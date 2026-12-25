@@ -18,6 +18,13 @@ fn is_safe_cli_path(raw: &str) -> bool {
         && !raw.chars().any(srx_proto::is_invisible_or_control)
 }
 
+fn sanitize_err_token(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| !srx_proto::is_invisible_or_control(c))
+        .take(64)
+        .collect()
+}
+
 fn main() -> ExitCode {
     srx_sandbox_sys::unset_provider_secrets();
     let rt = match tokio::runtime::Builder::new_current_thread()
@@ -92,7 +99,10 @@ async fn run() -> ExitCode {
                     "lan" => Some(r#"{"egress":"LanVpnMesh"}"#.to_owned()),
                     "internet" => Some(r#"{"egress":"InternetRelay"}"#.to_owned()),
                     other => {
-                        eprintln!("ERROR: invalid --egress value: {other}");
+                        eprintln!(
+                            "ERROR: invalid --egress value: {}",
+                            sanitize_err_token(other)
+                        );
                         return ExitCode::FAILURE;
                     }
                 };
@@ -112,7 +122,7 @@ async fn run() -> ExitCode {
                 i += 1;
             }
             other => {
-                eprintln!("ERROR: unknown flag: {other}");
+                eprintln!("ERROR: unknown flag: {}", sanitize_err_token(other));
                 return ExitCode::FAILURE;
             }
         }
@@ -204,7 +214,7 @@ fn default_state_dir() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::is_safe_cli_path;
+    use super::{is_safe_cli_path, sanitize_err_token};
 
     #[test]
     fn adr0034_cli_path_guard_rejects_fillers_and_tag_chars() {
@@ -218,5 +228,44 @@ mod tests {
             assert!(!is_safe_cli_path(bad), "expected reject for {bad:?}");
         }
         assert!(is_safe_cli_path("/var/run/srxd/state"));
+    }
+
+    #[test]
+    fn cli_path_guard_blocks_invisible_format_and_unicode_tags() {
+        assert!(is_safe_cli_path("/tmp/srx-state"));
+        assert!(!is_safe_cli_path(""));
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{061C}',
+            '\u{115F}',
+            '\u{17B4}',
+            '\u{180E}',
+            '\u{200B}',
+            '\u{2028}',
+            '\u{202E}',
+            '\u{2060}',
+            '\u{2066}',
+            '\u{3164}',
+            '\u{FEFF}',
+            '\u{FFA0}',
+            '\u{E0001}',
+            '\u{E007F}',
+        ] {
+            let bad = format!("/tmp/srx{ch}state");
+            assert!(
+                !is_safe_cli_path(&bad),
+                "expected rejection for U+{:04X}",
+                ch as u32
+            );
+        }
+    }
+
+    #[test]
+    fn sanitize_err_token_strips_control_and_invisible_chars_and_bounds_len() {
+        let dirty = "bad\x1b[31m\u{202E}\u{200B}\u{E0001}flag\n";
+        assert_eq!(sanitize_err_token(dirty), "bad[31mflag");
+        let long = "x".repeat(120);
+        assert_eq!(sanitize_err_token(&long).len(), 64);
     }
 }
