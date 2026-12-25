@@ -12,7 +12,6 @@ use crate::airgap::{collect_ambient_egress_keys, strip_terminal_hazards};
 use clap::Args;
 use serde::Serialize;
 use srx_sandbox::{EgressEnforcement, run_doctor_probes};
-use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -51,7 +50,7 @@ const AGENT_CONFIG_FILES: &[&str] = &[
     ".vscode/mcp.json",
 ];
 
-const UNPINNED_RUNNERS: &[&str] = &["npx", "uvx", "bunx", "pipx"];
+const UNPINNED_RUNNERS: &[&str] = &["npx", "uvx", "bunx", "pipx", "pnpx"];
 
 const HOME_CREDENTIAL_FILES: &[(&str, &str)] = &[
     (".ssh/id_ed25519", "~/.ssh/id_ed25519"),
@@ -237,31 +236,78 @@ fn read_regular_file_capped(path: &Path, max_bytes: u64) -> Option<String> {
     String::from_utf8(buf).ok()
 }
 
-fn parse_gitignore_patterns(root: &Path) -> BTreeSet<String> {
-    let mut patterns = BTreeSet::new();
-    let gi_path = root.join(".gitignore");
-    let Some(content) = read_regular_file_capped(&gi_path, MAX_SCAN_CONFIG_BYTES) else {
-        return patterns;
+fn read_regular_file_under_root_capped(root: &Path, rel: &str, max_bytes: u64) -> Option<String> {
+    let mut cursor = root.to_path_buf();
+    let comps: Vec<&str> = Path::new(rel)
+        .components()
+        .map(|c| match c {
+            Component::Normal(s) => s.to_str(),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    if comps.is_empty() {
+        return None;
+    }
+    for (idx, seg) in comps.iter().enumerate() {
+        cursor.push(seg);
+        let meta = fs::symlink_metadata(&cursor).ok()?;
+        if meta.file_type().is_symlink() {
+            return None;
+        }
+        if idx + 1 < comps.len() {
+            if !meta.file_type().is_dir() {
+                return None;
+            }
+        } else if !meta.file_type().is_file() {
+            return None;
+        }
+    }
+    read_regular_file_capped(&cursor, max_bytes)
+}
+
+fn parse_gitignore_rules(root: &Path) -> Vec<(bool, String)> {
+    let mut rules = Vec::new();
+    let Some(content) =
+        read_regular_file_under_root_capped(root, ".gitignore", MAX_SCAN_CONFIG_BYTES)
+    else {
+        return rules;
     };
     for raw in content.lines() {
         let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('!') {
+        if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        patterns.insert(trimmed.to_owned());
+        if let Some(neg) = trimmed.strip_prefix('!') {
+            let pat = neg.trim();
+            if !pat.is_empty() {
+                rules.push((true, pat.to_owned()));
+            }
+        } else {
+            rules.push((false, trimmed.to_owned()));
+        }
     }
-    patterns
+    rules
 }
 
-fn dotenv_is_gitignored(name: &str, patterns: &BTreeSet<String>) -> bool {
-    let rooted = format!("/{name}");
-    if patterns.contains(name) || patterns.contains(&rooted) {
+fn gitignore_pattern_matches_dotenv(name: &str, pat: &str) -> bool {
+    let normalized = pat.strip_prefix('/').unwrap_or(pat);
+    if normalized == name {
         return true;
     }
-    if name != ".env" && (patterns.contains(".env.*") || patterns.contains("/.env.*")) {
+    if name != ".env" && normalized == ".env.*" {
         return true;
     }
-    patterns.contains(".env*") || patterns.contains("/.env*")
+    normalized == ".env*"
+}
+
+fn dotenv_is_gitignored(name: &str, rules: &[(bool, String)]) -> bool {
+    let mut ignored = false;
+    for (is_negated, pat) in rules {
+        if gitignore_pattern_matches_dotenv(name, pat) {
+            ignored = !*is_negated;
+        }
+    }
+    ignored
 }
 
 fn is_token_delimited(text: &str, token: &str) -> bool {
@@ -279,10 +325,16 @@ fn is_token_delimited(text: &str, token: &str) -> bool {
         let after_ok = after.is_none_or(|c| {
             matches!(
                 c,
-                '"' | '\'' | ' ' | '\t' | '\n' | '\r' | ',' | ']' | ')' | ';'
+                '"' | '\'' | ' ' | '\t' | '\n' | '\r' | ',' | ']' | ')' | ';' | '.'
             )
         });
-        if before_ok && after_ok {
+        let ext_ok = if after == Some('.') {
+            let rest = &search[after_idx..];
+            rest.starts_with(".cmd") || rest.starts_with(".exe")
+        } else {
+            true
+        };
+        if before_ok && after_ok && ext_ok {
             return true;
         }
         search = &search[after_idx..];
@@ -291,18 +343,25 @@ fn is_token_delimited(text: &str, token: &str) -> bool {
 }
 
 fn detect_unpinned_runners(content: &str) -> Vec<&'static str> {
+    let lower = content.to_ascii_lowercase();
     let mut hits = Vec::new();
     for &runner in UNPINNED_RUNNERS {
-        if is_token_delimited(content, runner) {
+        if is_token_delimited(&lower, runner) {
             hits.push(runner);
         }
     }
-    let lower = content.to_ascii_lowercase();
-    let has_fetcher = lower.contains("curl ") || lower.contains("wget ");
-    let has_shell_pipe = lower.contains("| sh")
-        || lower.contains("|sh")
-        || lower.contains("| bash")
-        || lower.contains("|bash");
+    let has_fetcher = is_token_delimited(&lower, "curl") || is_token_delimited(&lower, "wget");
+    let has_shell_pipe = lower.split('|').skip(1).any(|rhs| {
+        let first = rhs
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_end_matches(['"', '\'', '}', ']', ')', ';', ',']);
+        matches!(
+            first,
+            "sh" | "bash" | "zsh" | "dash" | "/bin/sh" | "/bin/bash"
+        )
+    });
     if has_fetcher && has_shell_pipe {
         hits.push("curl|sh");
     }
@@ -474,7 +533,7 @@ pub fn evaluate_exposure_scan(
         });
     }
 
-    let gitignore = parse_gitignore_patterns(root);
+    let gitignore = parse_gitignore_rules(root);
     let mut dotenv_notes = Vec::new();
     for &dotenv in DOTENV_FILES {
         if is_regular_non_symlink(&root.join(dotenv)) {
@@ -817,6 +876,7 @@ pub fn cmd_scan(args: ScanArgs) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -1092,6 +1152,27 @@ mod tests {
         }
         let _ = fs::remove_dir_all(&home);
         let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn gitignore_negation_and_case_insensitive_runners_are_enforced() {
+        let dir = temp_dir("negation-runners");
+        let _ = fs::write(dir.join(".env"), "FOO=bar\n");
+        let _ = fs::write(dir.join(".gitignore"), ".env*\n!.env\n");
+        let _ = fs::write(
+            dir.join(".mcp.json"),
+            "{\"command\":\"NPX.cmd\",\"script\":\"curl\thttps://example.test | zsh\"}",
+        );
+
+        let report = match evaluate_exposure_scan(&dir, &[], &[], &[], &strict_host()) {
+            Ok(r) => r,
+            Err(e) => panic!("scan failed: {e}"),
+        };
+        let text = render_text_report(&report);
+        assert!(text.contains(".env (not listed in .gitignore)"));
+        assert!(text.contains("npx"));
+        assert!(text.contains("curl|sh"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]
