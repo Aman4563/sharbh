@@ -255,6 +255,35 @@ pub fn verify_helper_manifest(
         .map_err(|_| ComputerError::HelperSignatureInvalid)
 }
 
+fn is_windows_reserved_device(seg: &str) -> bool {
+    let stem = seg.split('.').next().unwrap_or(seg);
+    matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 /// Verifies a helper binary beneath `root` against `expected_sha256` using constant-time equality.
 pub fn verify_helper_binary_under(
     root: &ConfinedDir,
@@ -274,11 +303,16 @@ pub fn verify_helper_binary_under(
         || rel_path.contains('\\')
         || rel_path.contains(':')
         || rel_path
-            .split('/')
-            .any(|seg| seg.is_empty() || seg == "." || seg == "..")
-        || rel_path
             .chars()
             .any(|c| c.is_control() || crate::is_invisible_format(c))
+        || rel_path.split('/').any(|seg| {
+            seg.is_empty()
+                || seg == "."
+                || seg == ".."
+                || seg.ends_with('.')
+                || seg.ends_with(' ')
+                || is_windows_reserved_device(seg)
+        })
     {
         return Err(ComputerError::HelperBinaryTampered(
             "invalid helper binary relative path".to_owned(),
@@ -392,5 +426,23 @@ impl EmulatorRunner for VerifiedLocalEmulatorRunner {
             kind.expected_helper_name(),
             manifest.version
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emulator_origin_rejects_leading_zero_port_and_reserved_device_names() {
+        assert!(!is_well_formed_https_origin(
+            "https://releases.sharbh.dev:0443/scrcpy"
+        ));
+        assert!(is_well_formed_https_origin(
+            "https://releases.sharbh.dev:443/scrcpy"
+        ));
+        assert!(is_windows_reserved_device("CON.exe"));
+        assert!(is_windows_reserved_device("nul"));
+        assert!(!is_windows_reserved_device("scrcpy"));
     }
 }
