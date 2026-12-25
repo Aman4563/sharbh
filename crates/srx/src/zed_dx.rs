@@ -24,6 +24,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const MAX_CLI_ZED_FILE_BYTES: u64 = 1024 * 1024;
+const MAX_CLI_ZED_THEME_FILES: usize = 64;
 
 /// Subcommands under `srx zed`.
 #[derive(Debug, Subcommand)]
@@ -231,6 +232,22 @@ struct DeltaAuditReport {
     unsafe_keys: Vec<String>,
 }
 
+fn sanitize_err_token(raw: &str) -> String {
+    const MAX_CHARS: usize = 64;
+    let mut out = String::new();
+    for (idx, ch) in raw.chars().enumerate() {
+        if idx >= MAX_CHARS {
+            out.push_str("...");
+            break;
+        }
+        if ch.is_control() || srx_policy::is_invisible_format(ch) {
+            out.push_str(&format!("\\u{{{:04X}}}", ch as u32));
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
 fn resolve_zed_dir(dir: &Path) -> PathBuf {
     let nested = dir.join(".zed");
     if let Ok(meta) = fs::symlink_metadata(&nested)
@@ -310,10 +327,14 @@ fn scan_zed_dir(base: &Path, scope: SettingScope) -> Result<ZedImportReport, Str
         && meta.file_type().is_dir()
         && let Ok(entries) = fs::read_dir(&themes_dir)
     {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("json")
-                && let Some(raw) = read_regular_capped(&path)
+        let mut theme_paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("json"))
+            .collect();
+        theme_paths.sort();
+        for path in theme_paths.into_iter().take(MAX_CLI_ZED_THEME_FILES) {
+            if let Some(raw) = read_regular_capped(&path)
                 && let Ok(fam) = import_zed_theme_jsonc(&raw)
             {
                 report.themes = report.themes.saturating_add(fam.themes.len());
@@ -340,7 +361,10 @@ fn validate_share_link(thread_id: &str, relay: &str) -> Result<String, String> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
     {
-        return Err(format!("invalid thread_id: `{thread_id}`"));
+        return Err(format!(
+            "invalid thread_id: `{}`",
+            sanitize_err_token(thread_id)
+        ));
     }
     let validated =
         srx_policy::validate_relay_authority(relay.trim()).map_err(|err| err.to_string())?;
@@ -464,7 +488,7 @@ pub fn run_delta(cmd: DeltaCommand) -> i32 {
                 if json {
                     let payload = serde_json::json!({
                         "thread_id": thread_id,
-                        "relay": relay,
+                        "relay": relay.trim(),
                         "link": link,
                     });
                     println!("{payload}");
@@ -1227,12 +1251,27 @@ mod tests {
         for (tid, relay) in [
             ("thread-1", "https://delta.dev/r"),
             ("thread-1", "https://api.zed.dev/r"),
+            ("thread-1", "https://api.zed.dev."),
+            ("thread-1", "https://zed%2edev"),
+            ("thread-1", "https://zed\u{200B}.dev"),
             ("thread-1", "https://zed.industries/r"),
             ("thread-1", "http://127.0.0.1/r"),
+            ("thread-1", "http://localhost.evil.com/r"),
+            ("thread-1", "http://127.0.0.1.evil.com/r"),
+            ("thread-1", "http://localhost@evil.com/r"),
             ("thread-1", "http://[::1]:8080/r"),
             ("thread-1", "https://169.254.169.254/latest"),
             ("thread-1", "https://10.0.0.1/r"),
             ("thread-1", "https://ok@delta.dev/r"),
+            ("thread-1", "https://user:pass@relay.example.org"),
+            ("thread-1", "https://relay.example.org?a=1"),
+            ("thread-1", "https://relay.example.org#frag"),
+            ("thread-1", "https://relay.example.org\\x"),
+            ("thread-1", "https://"),
+            ("thread-1", "http://127.0.0.1:0"),
+            (".", "https://relay.example.org/r"),
+            ("..", "https://relay.example.org/r"),
+            ("a..b", "https://relay.example.org/r"),
             ("../bad", "https://relay.example.org/r"),
             ("thread-1\u{202E}", "https://relay.example.org/r"),
         ] {
@@ -1245,5 +1284,12 @@ mod tests {
             validate_share_link("thread-1", "https://relay.example.org:8443/r").ok(),
             Some("srx://thread/thread-1?relay=https://relay.example.org:8443/r".to_owned())
         );
+
+        let err = match validate_share_link("\x1b[31mbad", "https://relay.example.org") {
+            Err(e) => e,
+            Ok(other) => panic!("expected error, got {other}"),
+        };
+        assert!(!err.contains('\x1b'));
+        assert!(err.contains("\\u{001B}"));
     }
 }
