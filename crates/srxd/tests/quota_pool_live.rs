@@ -290,3 +290,200 @@ async fn live_uds_quota_pool_plane_isolation_5d_window_cas_and_kiosk_denial() {
     let _ = std::fs::remove_dir_all(&state_dir);
     let _ = std::fs::remove_dir_all(&work_dir);
 }
+
+#[tokio::test]
+async fn live_uds_header_fallback_and_reconciled_quota_sync_updates_summary_and_hydrates() {
+    let state_dir = temp_dir("qf");
+    let work_dir = temp_dir("qw");
+    let rt = Arc::new(
+        DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))
+        .unwrap_or_else(|e| panic!("open runtime: {e}")),
+    );
+    let client_sock = rt.client_sock.clone();
+    let admin_sock = rt.admin_sock.clone();
+    let shutdown = Arc::new(Notify::new());
+    let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+    for _ in 0..40 {
+        if client_sock.exists() && admin_sock.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let client_sock_t = client_sock.clone();
+    let admin_sock_t = admin_sock.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut client = LocalRpcClient::connect(&client_sock_t, SocketPlane::Client)
+            .unwrap_or_else(|e| panic!("connect client: {e}"));
+        let mut admin = LocalRpcClient::connect(&admin_sock_t, SocketPlane::Admin)
+            .unwrap_or_else(|e| panic!("connect admin: {e}"));
+
+        let acct_id = canonical_account_id("local", "supervised-local");
+        let acct_fp = account_fingerprint(acct_id);
+        let now_ns = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_nanos()).ok())
+            .unwrap_or(1_000_000_000);
+
+        // Push malformed-only header fallback snapshot as local_ledger with header_parse_fallbacks = 2.
+        let fallback_sync = serde_json::json!({
+            "account_id": acct_id,
+            "account_fp": acct_fp,
+            "provider": "local",
+            "handle_label": "supervised-local",
+            "auth_kind": "static_api_key",
+            "status": "healthy",
+            "reason_code": null,
+            "consecutive_faults": 0u8,
+            "retry_wall_ms": 0u64,
+            "cooldown_until_ns": null,
+            "weight": 1u32,
+            "trust_ring": "local",
+            "draining": false,
+            "quota_window": {
+                "window_kind": "rolling_5h",
+                "billing_class": "local_free",
+                "trust_ring": "local",
+                "source": "local_ledger",
+                "draining": false,
+                "limit_requests": null,
+                "remaining_requests": null,
+                "limit_tokens": 50_000u64,
+                "remaining_tokens": 45_000u64,
+                "reset_at_ns": null,
+                "pool_epoch": 1u64,
+                "header_parse_fallbacks": 2u32
+            }
+        });
+        let _ = admin
+            .call_raw(
+                CMD_LLM_POOL_SYNC,
+                serde_json::to_vec(&fallback_sync).unwrap_or_else(|e| panic!("encode sync1: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("CMD_LLM_POOL_SYNC fallback: {e}"));
+
+        // Hydrate returns local_ledger window and kernel_db retains header_parse_fallbacks = 2.
+        let hydrate1: LlmPoolHydrateResp = serde_json::from_slice(
+            &admin
+                .call_raw(CMD_LLM_POOL_HYDRATE, Vec::new())
+                .unwrap_or_else(|e| panic!("hydrate1: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("decode hydrate1: {e}"));
+        let h1_q = hydrate1
+            .quotas
+            .iter()
+            .find(|w| w.account_fp == acct_fp && w.window_kind == "rolling_5h")
+            .unwrap_or_else(|| panic!("missing local_ledger rolling_5h row in hydrate1"));
+        assert_eq!(h1_q.source, "local_ledger");
+        assert_eq!(h1_q.remaining_tokens, Some(45_000));
+
+        let qsum1: QuotaSummaryResp = serde_json::from_slice(
+            &client
+                .call_raw(CMD_QUOTA_SUMMARY, Vec::new())
+                .unwrap_or_else(|e| panic!("qsum1: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("decode qsum1: {e}"));
+        let rev1 = qsum1.quota_revision;
+        let q1_w = qsum1
+            .windows
+            .iter()
+            .find(|w| w.account_fp == acct_fp && w.window_kind == "rolling_5h")
+            .unwrap_or_else(|| panic!("missing rolling_5h in qsum1"));
+        assert_eq!(q1_w.source, "local_ledger");
+        assert_eq!(q1_w.remaining_tokens, Some(45_000));
+
+        // Follow-up reconciled sync with higher pool_epoch advances revision and persists reconciled values.
+        let reconciled_sync = serde_json::json!({
+            "account_id": acct_id,
+            "account_fp": acct_fp,
+            "provider": "local",
+            "handle_label": "supervised-local",
+            "auth_kind": "static_api_key",
+            "status": "healthy",
+            "reason_code": null,
+            "consecutive_faults": 0u8,
+            "retry_wall_ms": 0u64,
+            "cooldown_until_ns": null,
+            "weight": 1u32,
+            "trust_ring": "local",
+            "draining": false,
+            "quota_window": {
+                "window_kind": "rolling_5h",
+                "billing_class": "local_free",
+                "trust_ring": "local",
+                "source": "reconciled",
+                "draining": false,
+                "limit_requests": null,
+                "remaining_requests": null,
+                "limit_tokens": 50_000u64,
+                "remaining_tokens": 42_000u64,
+                "reset_at_ns": now_ns + 3_600_000_000_000i64,
+                "pool_epoch": 2u64,
+                "header_parse_fallbacks": 2u32
+            }
+        });
+        let _ = admin
+            .call_raw(
+                CMD_LLM_POOL_SYNC,
+                serde_json::to_vec(&reconciled_sync).unwrap_or_else(|e| panic!("encode sync2: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("CMD_LLM_POOL_SYNC reconciled: {e}"));
+
+        let qsum2: QuotaSummaryResp = serde_json::from_slice(
+            &client
+                .call_raw(CMD_QUOTA_SUMMARY, Vec::new())
+                .unwrap_or_else(|e| panic!("qsum2: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("decode qsum2: {e}"));
+        assert!(qsum2.quota_revision > rev1);
+        let q2_w = qsum2
+            .windows
+            .iter()
+            .find(|w| w.account_fp == acct_fp && w.window_kind == "rolling_5h")
+            .unwrap_or_else(|| panic!("missing rolling_5h in qsum2"));
+        assert_eq!(q2_w.source, "reconciled");
+        assert_eq!(q2_w.remaining_tokens, Some(42_000));
+
+        let hydrate2: LlmPoolHydrateResp = serde_json::from_slice(
+            &admin
+                .call_raw(CMD_LLM_POOL_HYDRATE, Vec::new())
+                .unwrap_or_else(|e| panic!("hydrate2: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("decode hydrate2: {e}"));
+        let h2_q = hydrate2
+            .quotas
+            .iter()
+            .find(|w| w.account_fp == acct_fp && w.window_kind == "rolling_5h")
+            .unwrap_or_else(|| panic!("missing reconciled rolling_5h in hydrate2"));
+        assert_eq!(h2_q.source, "reconciled");
+        assert_eq!(h2_q.remaining_tokens, Some(42_000));
+
+        let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
+    })
+    .await
+    .unwrap_or_else(|e| panic!("blocking task panicked: {e}"));
+
+    let _ = tokio::time::timeout(Duration::from_secs(5), server_task).await;
+    drop(rt);
+    let db = srx_store::KernelStore::open(&state_dir.join("srx-kernel.db"))
+        .unwrap_or_else(|e| panic!("reopen kernel_db: {e}"));
+    let rows = db
+        .list_llm_account_quota_states()
+        .unwrap_or_else(|e| panic!("list quota states: {e}"));
+    let acct_id = canonical_account_id("local", "supervised-local");
+    let stored = rows
+        .iter()
+        .find(|r| r.account_id == acct_id && r.window_kind == "rolling_5h")
+        .unwrap_or_else(|| panic!("missing stored quota row"));
+    assert_eq!(stored.header_parse_fallbacks, 2);
+    assert_eq!(stored.source, "reconciled");
+    assert_eq!(stored.remaining_tokens, Some(42_000));
+    drop(db);
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&work_dir);
+}

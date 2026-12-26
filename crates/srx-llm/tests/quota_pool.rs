@@ -917,3 +917,63 @@ async fn pool_telemetry_tracks_cache_miss_thrash_header_fallback_and_refresh_tim
     assert!(pool.refresh_once(&h1).await.is_err());
     assert_eq!(pool.telemetry_snapshot().oauth_refresh_timeout_total, 1);
 }
+
+#[tokio::test]
+async fn record_headers_retains_malformed_only_fallbacks_and_wires_pool_telemetry() {
+    use srx_llm::{
+        QuotaPolicy, QuotaSource, QuotaTracker, StickyCredentialPool, TokenRefresher, quota_key,
+    };
+
+    struct FailRefresher;
+    #[async_trait::async_trait]
+    impl TokenRefresher for FailRefresher {
+        async fn refresh(&self, _account: &AccountHandle) -> Result<(), LlmError> {
+            Err(LlmError::TransportFailed {
+                detail: "token refresh timed out".to_owned(),
+            })
+        }
+    }
+
+    use std::sync::atomic::{AtomicI64, Ordering};
+    let now_ns: i64 = 1_760_000_000_000_000_000;
+    let clock = Arc::new(AtomicI64::new(now_ns));
+    let clock_c = Arc::clone(&clock);
+    let tracker = QuotaTracker::with_clock(
+        QuotaPolicy::default(),
+        Arc::new(move || clock_c.load(Ordering::SeqCst)),
+    );
+    let pool = StickyCredentialPool::new(Arc::new(FailRefresher));
+    let key = quota_key("openai", &AccountHandle("acct-fallback".to_owned()));
+
+    let malformed = vec![
+        ("x-ratelimit-remaining-requests".to_owned(), "bogus".to_owned()),
+        ("retry-after".to_owned(), "not-a-date".to_owned()),
+    ];
+    let fallbacks = tracker.record_headers_at(&key, &malformed, now_ns);
+    assert_eq!(fallbacks, 2);
+
+    let snap = tracker
+        .snapshot(&key)
+        .unwrap_or_else(|| panic!("expected snapshot for malformed-only headers"));
+    assert_eq!(snap.source, QuotaSource::LocalLedger);
+    assert_eq!(snap.header_parse_fallbacks, 2);
+
+    pool.record_quota_header_parse_fallbacks(u64::from(fallbacks));
+    assert_eq!(
+        pool.telemetry_snapshot().quota_header_parse_fallback_total,
+        2
+    );
+
+    let valid = vec![
+        ("x-ratelimit-limit-requests".to_owned(), "100".to_owned()),
+        ("x-ratelimit-remaining-requests".to_owned(), "80".to_owned()),
+    ];
+    clock.store(now_ns + 1_000_000, Ordering::SeqCst);
+    assert_eq!(tracker.record_headers_at(&key, &valid, now_ns + 1_000_000), 0);
+    let reconciled = tracker
+        .snapshot(&key)
+        .unwrap_or_else(|| panic!("expected reconciled snapshot"));
+    assert_eq!(reconciled.source, QuotaSource::Reconciled);
+    assert_eq!(reconciled.header_parse_fallbacks, 2);
+    assert_eq!(reconciled.remaining_requests, Some(80));
+}

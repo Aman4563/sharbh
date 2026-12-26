@@ -801,13 +801,21 @@ impl StickyCredentialPool {
         inner.rotation_ledger.iter().cloned().collect()
     }
 
-    /// Increments `quota_header_parse_fallback_total` when a provider header falls back to local estimation.
-    pub fn record_quota_header_parse_fallback(&self) {
+    /// Increments `quota_header_parse_fallback_total` by `count`.
+    pub fn record_quota_header_parse_fallbacks(&self, count: u64) {
+        if count == 0 {
+            return;
+        }
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.telemetry.quota_header_parse_fallback_total = inner
             .telemetry
             .quota_header_parse_fallback_total
-            .saturating_add(1);
+            .saturating_add(count);
+    }
+
+    /// Increments `quota_header_parse_fallback_total` when a provider header falls back to local estimation.
+    pub fn record_quota_header_parse_fallback(&self) {
+        self.record_quota_header_parse_fallbacks(1);
     }
 
     /// Returns a snapshot of the 3 AM rotation and quota telemetry counters.

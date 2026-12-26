@@ -1329,11 +1329,12 @@ mod serve_impl {
     use sha2::{Digest, Sha256};
     use srx_llm::{
         AmberBackpressureController, AuthKind, LeaseRevoke, LeaseRevokeAck, LlmError, PoolSyncSink,
-        PoolSyncUpdate, QuotaPolicy, QuotaTracker, QuotaWindowKind, RateLimitHeaders,
-        RouteDecision, RouterState, RuntimeClass, SrxdWorkerClient, StickyCredentialPool,
-        TokenRefresher, TrustRing, WeightCasStore, WorkerFrame, WorkerInferReq,
-        default_weights_dir, encode_req_id, estimate_model_mib, extract_req_id, extract_trace_ctx,
-        parse_limit_kind, quota_key, select_route, verify_model,
+        PoolSyncUpdate, QuotaPolicy, QuotaSnapshot, QuotaTracker, QuotaWindowKind,
+        RateLimitHeaders, RouteDecision, RouterState, RuntimeClass, SrxdWorkerClient,
+        StickyCredentialPool, TokenRefresher, TrustRing, WeightCasStore, WorkerFrame,
+        WorkerInferReq, default_weights_dir, encode_req_id, estimate_model_mib, extract_req_id,
+        extract_trace_ctx, parse_limit_kind, quota_key, quota_window_kind_wire, select_route,
+        verify_model,
     };
     use srx_proto::rpc_kind::{
         CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_CANCEL,
@@ -1555,6 +1556,110 @@ mod serve_impl {
         pricing_rev_sha256: Option<String>,
         spend_lease: Option<Arc<SpendLeaseLedger>>,
         cost_center: Option<String>,
+        pool_epoch: std::sync::atomic::AtomicU64,
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_quota_window_sync_payload(
+        provider: &str,
+        handle: &AccountHandle,
+        snap: &QuotaSnapshot,
+        auth_kind: &str,
+        trust_ring: &str,
+        billing_class: &str,
+        draining: bool,
+        pool_epoch: u64,
+        now_ns: i64,
+    ) -> serde_json::Value {
+        let account_id = srx_proto::canonical_account_id(provider, &handle.0);
+        let account_fp = srx_proto::account_fingerprint(account_id);
+        let handle_label = srx_proto::scrub_handle_label(&handle.0, account_id);
+        let in_cooldown = snap.retry_after_until_ns.is_some_and(|t| t > now_ns);
+        let status = if in_cooldown { "cooldown" } else { "healthy" };
+        let reason_code = if in_cooldown {
+            Some("rate_limit_header")
+        } else {
+            None
+        };
+        let reset_at_ns = [
+            snap.retry_after_until_ns,
+            snap.reset_requests_at_ns,
+            snap.reset_tokens_at_ns,
+            snap.quota_reset_at_ns,
+        ]
+        .into_iter()
+        .flatten()
+        .max();
+        serde_json::json!({
+            "account_id": account_id,
+            "account_fp": account_fp,
+            "provider": provider,
+            "handle_label": handle_label,
+            "auth_kind": auth_kind,
+            "status": status,
+            "reason_code": reason_code,
+            "consecutive_faults": 0u8,
+            "retry_wall_ms": 0u64,
+            "cooldown_until_ns": snap.retry_after_until_ns,
+            "weight": 1u32,
+            "trust_ring": trust_ring,
+            "draining": draining,
+            "quota_window": {
+                "window_kind": quota_window_kind_wire(
+                    snap.limit_kind.unwrap_or(QuotaWindowKind::Rolling5h),
+                ),
+                "billing_class": billing_class,
+                "trust_ring": trust_ring,
+                "source": snap.source.wire_str(),
+                "draining": draining,
+                "limit_requests": snap.limit_requests,
+                "remaining_requests": snap.remaining_requests,
+                "limit_tokens": snap.limit_tokens,
+                "remaining_tokens": snap.remaining_tokens,
+                "reset_at_ns": reset_at_ns,
+                "pool_epoch": pool_epoch,
+                "header_parse_fallbacks": snap.header_parse_fallbacks,
+            }
+        })
+    }
+
+    async fn sync_harvested_quota(
+        state: &ServeState,
+        provider: &str,
+        handle: &AccountHandle,
+        quota_key_str: &str,
+        now_ns: i64,
+    ) {
+        let Some(snap) = state.quota.snapshot(quota_key_str) else {
+            return;
+        };
+        let trust_ring = if provider == "local" {
+            "local"
+        } else {
+            "personal"
+        };
+        let billing_class = if provider == "local" {
+            "local_free"
+        } else {
+            "quota_pack"
+        };
+        let pool_epoch = state
+            .pool_epoch
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .max(1);
+        let payload = build_quota_window_sync_payload(
+            provider,
+            handle,
+            &snap,
+            "static_api_key",
+            trust_ring,
+            billing_class,
+            false,
+            pool_epoch,
+            now_ns,
+        );
+        let _: Result<serde_json::Value, _> =
+            state.client.call_json(CMD_LLM_POOL_SYNC, &payload).await;
     }
 
     #[derive(Default)]
@@ -1731,10 +1836,12 @@ mod serve_impl {
             )
             .await;
         // Hydrate persisted pool accounts and quota windows from srxd (non-fatal on older daemons).
+        let mut hydrated_pool_epoch = 1u64;
         if let Ok(hydrated) = client
             .call_json::<_, LlmPoolHydrateResp>(CMD_LLM_POOL_HYDRATE, &serde_json::json!({}))
             .await
         {
+            hydrated_pool_epoch = hydrated.pool_epoch.max(1);
             for acct in hydrated.accounts {
                 let auth_kind = if acct.auth_kind == "oauth" {
                     AuthKind::OAuth
@@ -1811,6 +1918,7 @@ mod serve_impl {
             pricing_rev_sha256: finops_cfg.pricing_rev_sha256,
             spend_lease: finops_cfg.spend_lease,
             cost_center: finops_cfg.cost_center,
+            pool_epoch: std::sync::atomic::AtomicU64::new(hydrated_pool_epoch),
         });
 
         let flush_state = Arc::clone(&state);
@@ -2722,7 +2830,24 @@ mod serve_impl {
                     Ok(rx) => rx,
                     Err(err) => {
                         if let Some(hdrs) = transport_client.take_last_rate_limit_headers() {
-                            state.quota.record_headers(&acct_quota_key, &hdrs);
+                            let fallbacks = state.quota.record_headers(&acct_quota_key, &hdrs);
+                            if fallbacks > 0 {
+                                state
+                                    .pool
+                                    .record_quota_header_parse_fallbacks(u64::from(fallbacks));
+                            }
+                            let now_ns = SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+                                .unwrap_or(0);
+                            sync_harvested_quota(
+                                &state,
+                                "local",
+                                &acct_handle,
+                                &acct_quota_key,
+                                now_ns,
+                            )
+                            .await;
                         }
                         if state
                             .active_cancels
@@ -2816,16 +2941,23 @@ mod serve_impl {
                         }
                     }
                 }
+                let now_ns = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+                    .unwrap_or(0);
+                let mut quota_dirty = false;
                 if let Some(hdrs) = transport_client.take_last_rate_limit_headers() {
-                    state.quota.record_headers(&acct_quota_key, &hdrs);
+                    let fallbacks = state.quota.record_headers(&acct_quota_key, &hdrs);
+                    if fallbacks > 0 {
+                        state
+                            .pool
+                            .record_quota_header_parse_fallbacks(u64::from(fallbacks));
+                    }
+                    quota_dirty = true;
                 }
                 if let Some(ref u) = last_usage {
                     let used = u.input_tokens.saturating_add(u.output_tokens);
                     if used > 0 {
-                        let now_ns = SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
-                            .unwrap_or(0);
                         state.quota.record_local_usage_at(
                             &acct_quota_key,
                             u64::from(used),
@@ -2834,7 +2966,12 @@ mod serve_impl {
                             5 * 3_600_000,
                             now_ns,
                         );
+                        quota_dirty = true;
                     }
+                }
+                if quota_dirty {
+                    sync_harvested_quota(&state, "local", &acct_handle, &acct_quota_key, now_ns)
+                        .await;
                 }
                 last_gateway_meta = transport_client.last_gateway_meta();
                 last_verified_attestation = transport_client.last_verified_attestation();
@@ -3678,6 +3815,86 @@ mod serve_impl {
                 EngineKind::LlamaServer
             )));
             assert!(!route_uses_two_slot_kv(&RouteDecision::CloudProxy));
+        }
+
+        #[test]
+        fn build_quota_window_sync_payload_scrubs_handle_and_maps_fallback_and_reconciled_windows()
+        {
+            let handle = AccountHandle("alice@example.com".to_owned());
+            let expected_id = srx_proto::canonical_account_id("openai", &handle.0);
+            let expected_fp = srx_proto::account_fingerprint(expected_id);
+            let now_ns: i64 = 1_760_000_000_000_000_000;
+
+            let fallback_snap = QuotaSnapshot {
+                key: quota_key("openai", &handle),
+                limit_requests: None,
+                remaining_requests: None,
+                limit_tokens: None,
+                remaining_tokens: None,
+                retry_after_until_ns: None,
+                reset_requests_at_ns: None,
+                reset_tokens_at_ns: None,
+                limit_kind: None,
+                quota_reset_at_ns: None,
+                source: srx_llm::QuotaSource::LocalLedger,
+                header_parse_fallbacks: 2,
+                updated_at_ns: now_ns,
+            };
+            let fallback_payload = build_quota_window_sync_payload(
+                "openai",
+                &handle,
+                &fallback_snap,
+                "oauth",
+                "personal",
+                "quota_pack",
+                false,
+                3,
+                now_ns,
+            );
+            let label = fallback_payload["handle_label"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(!label.contains('@'));
+            assert!(!label.contains("alice@example.com"));
+            assert_eq!(fallback_payload["account_fp"], expected_fp);
+            assert_eq!(expected_fp.len(), 12);
+            assert!(expected_fp.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+            assert_eq!(fallback_payload["status"], "healthy");
+            assert!(fallback_payload["reason_code"].is_null());
+            assert_eq!(fallback_payload["quota_window"]["source"], "local_ledger");
+            assert_eq!(fallback_payload["quota_window"]["header_parse_fallbacks"], 2);
+            assert_eq!(fallback_payload["quota_window"]["window_kind"], "rolling_5h");
+            assert_eq!(fallback_payload["quota_window"]["pool_epoch"], 3);
+
+            let reconciled_snap = QuotaSnapshot {
+                retry_after_until_ns: Some(now_ns + 30_000_000_000),
+                limit_kind: Some(QuotaWindowKind::Rolling7d),
+                source: srx_llm::QuotaSource::Reconciled,
+                header_parse_fallbacks: 2,
+                remaining_requests: Some(0),
+                limit_requests: Some(100),
+                ..fallback_snap
+            };
+            let reconciled_payload = build_quota_window_sync_payload(
+                "openai",
+                &handle,
+                &reconciled_snap,
+                "oauth",
+                "personal",
+                "quota_pack",
+                true,
+                4,
+                now_ns,
+            );
+            assert_eq!(reconciled_payload["status"], "cooldown");
+            assert_eq!(reconciled_payload["reason_code"], "rate_limit_header");
+            assert_eq!(reconciled_payload["draining"], true);
+            assert_eq!(reconciled_payload["quota_window"]["source"], "reconciled");
+            assert_eq!(reconciled_payload["quota_window"]["window_kind"], "rolling_7d");
+            assert_eq!(
+                reconciled_payload["quota_window"]["reset_at_ns"],
+                now_ns + 30_000_000_000
+            );
         }
 
         #[test]

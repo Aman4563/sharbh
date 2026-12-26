@@ -54,6 +54,27 @@ pub enum QuotaSource {
     Reconciled,
 }
 
+impl QuotaSource {
+    /// Returns the canonical `CMD_LLM_POOL_SYNC` wire string for this provenance.
+    pub const fn wire_str(self) -> &'static str {
+        match self {
+            Self::OfficialHeader => "official_header",
+            Self::LocalLedger => "local_ledger",
+            Self::Reconciled => "reconciled",
+        }
+    }
+}
+
+/// Returns the canonical `CMD_LLM_POOL_SYNC` wire string for `kind`.
+pub const fn quota_window_kind_wire(kind: QuotaWindowKind) -> &'static str {
+    match kind {
+        QuotaWindowKind::Burst => "burst",
+        QuotaWindowKind::Rolling5h => "rolling_5h",
+        QuotaWindowKind::Rolling7d => "rolling_7d",
+        QuotaWindowKind::Rolling30d => "rolling_30d",
+    }
+}
+
 /// Point-in-time quota record stored inside [`QuotaTracker`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuotaSnapshot {
@@ -919,30 +940,73 @@ impl QuotaTracker {
     }
 
     /// Parses and records raw `(name, value)` headers at the tracker time.
-    pub fn record_headers(&self, key: &str, headers: &[(String, String)]) {
+    ///
+    /// Returns the number of recognized rate-limit headers that fell back to local estimation.
+    pub fn record_headers(&self, key: &str, headers: &[(String, String)]) -> u32 {
         let now_ns = self.now_ns();
-        self.record_headers_at(key, headers, now_ns);
+        self.record_headers_at(key, headers, now_ns)
     }
 
     /// Parses and records raw `(name, value)` headers at explicit timestamp `now_ns`.
-    pub fn record_headers_at(&self, key: &str, headers: &[(String, String)], now_ns: i64) {
+    ///
+    /// Returns the number of recognized rate-limit headers that fell back to local estimation.
+    pub fn record_headers_at(&self, key: &str, headers: &[(String, String)], now_ns: i64) -> u32 {
         let (parsed, fallbacks) = RateLimitHeaders::from_headers_with_fallbacks(headers, now_ns);
         if !parsed.is_empty() {
             self.record_at(key, &parsed, now_ns);
         }
-        if fallbacks > 0 {
-            let trimmed = key.trim();
-            if trimmed.is_empty()
-                || trimmed.len() > MAX_QUOTA_KEY_BYTES
-                || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
-            {
-                return;
-            }
-            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(snap) = entries.get_mut(trimmed) {
-                snap.header_parse_fallbacks = snap.header_parse_fallbacks.saturating_add(fallbacks);
-            }
+        if fallbacks == 0 {
+            return 0;
         }
+        let trimmed = key.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > MAX_QUOTA_KEY_BYTES
+            || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
+        {
+            return 0;
+        }
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(snap) = entries.get_mut(trimmed) {
+            snap.header_parse_fallbacks = snap.header_parse_fallbacks.saturating_add(fallbacks);
+            snap.updated_at_ns = snap.updated_at_ns.max(now_ns);
+            return fallbacks;
+        }
+        let cap = self.policy.max_tracked_keys.max(1);
+        if entries.len() >= cap {
+            entries.retain(|_, snap| {
+                expire_windows(snap, now_ns);
+                has_active_window(snap, now_ns)
+            });
+        }
+        while entries.len() >= cap {
+            let oldest = entries
+                .iter()
+                .min_by_key(|(k, snap)| (snap.updated_at_ns, k.as_str()))
+                .map(|(k, _)| k.clone());
+            let Some(evict_key) = oldest else {
+                break;
+            };
+            entries.remove(&evict_key);
+        }
+        entries.insert(
+            trimmed.to_owned(),
+            QuotaSnapshot {
+                key: trimmed.to_owned(),
+                limit_requests: None,
+                remaining_requests: None,
+                limit_tokens: None,
+                remaining_tokens: None,
+                retry_after_until_ns: None,
+                reset_requests_at_ns: None,
+                reset_tokens_at_ns: None,
+                limit_kind: None,
+                quota_reset_at_ns: None,
+                source: QuotaSource::LocalLedger,
+                header_parse_fallbacks: fallbacks,
+                updated_at_ns: now_ns,
+            },
+        );
+        fallbacks
     }
 
     /// Fuses local rolling token accounting into the snapshot for `key`.
