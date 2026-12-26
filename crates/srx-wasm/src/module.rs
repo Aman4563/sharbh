@@ -1332,6 +1332,17 @@ pub mod asm_fixture {
     }
 }
 
+/// Hard byte ceiling for one mediated `outliner-extension` plugin patch (`256 KiB`).
+pub const MAX_OUTLINER_PATCH_BYTES: usize = 256 * 1024;
+
+fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for i in 0..32 {
+        diff |= a[i] ^ b[i];
+    }
+    core::hint::black_box(diff) == 0
+}
+
 /// Mediated patch proposal emitted by a `WASI 0.3` `outliner-extension` plugin (`FF-236`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutlinerPatchProposal {
@@ -1345,7 +1356,8 @@ pub struct OutlinerPatchProposal {
 /// Validates an `outliner-extension` patch proposal before any host write occurs (`FF-236`).
 ///
 /// Fails closed unless `policy_verdict` is `Permit`, `rel_path` passes
-/// `srx_policy::is_safe_vault_rel_path`, `expected_blake3` matches `actual_blake3`, and
+/// `srx_policy::is_safe_vault_rel_path`, `expected_blake3` matches `actual_blake3` in constant
+/// time, `patch_bytes` is bounded valid UTF-8 free of control/BiDi/invisible chars, and
 /// `LinearSecretMatcher` reports zero secrets inside `patch_bytes`.
 pub fn mediate_outliner_plugin_patch(proposal: &OutlinerPatchProposal) -> Result<(), WasmError> {
     if proposal.policy_verdict != srx_wit::WitPolicyGateVerdict::Permit {
@@ -1360,9 +1372,24 @@ pub fn mediate_outliner_plugin_patch(proposal: &OutlinerPatchProposal) -> Result
             proposal.rel_path
         )));
     }
-    if proposal.expected_blake3 != proposal.actual_blake3 {
+    if !ct_eq_32(&proposal.expected_blake3, &proposal.actual_blake3) {
         return Err(WasmError::InvalidModule(
             "outliner plugin patch CAS conflict: expected_blake3 mismatch".to_owned(),
+        ));
+    }
+    if proposal.patch_bytes.len() > MAX_OUTLINER_PATCH_BYTES {
+        return Err(WasmError::InvalidModule(format!(
+            "outliner plugin patch exceeds {MAX_OUTLINER_PATCH_BYTES} bytes"
+        )));
+    }
+    let text = std::str::from_utf8(&proposal.patch_bytes).map_err(|_| {
+        WasmError::InvalidModule("outliner plugin patch must be valid UTF-8".to_owned())
+    })?;
+    if text.chars().any(|c| {
+        srx_policy::is_invisible_format(c) || (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    }) {
+        return Err(WasmError::InvalidModule(
+            "outliner plugin patch contains forbidden control, BiDi, or invisible chars".to_owned(),
         ));
     }
     use srx_policy::SecretMatcher;
@@ -1372,6 +1399,18 @@ pub fn mediate_outliner_plugin_patch(proposal: &OutlinerPatchProposal) -> Result
     ) {
         return Err(WasmError::InvalidModule(
             "outliner plugin patch blocked: secret detected".to_owned(),
+        ));
+    }
+    let stripped: String = text
+        .chars()
+        .filter(|c| !c.is_control() && !srx_policy::is_invisible_format(*c))
+        .collect();
+    if matches!(
+        srx_policy::LinearSecretMatcher::default().scan(stripped.as_bytes()),
+        srx_policy::ScrubStatus::SecretFound { .. }
+    ) {
+        return Err(WasmError::InvalidModule(
+            "outliner plugin patch blocked: obfuscated secret detected".to_owned(),
         ));
     }
     Ok(())
@@ -1470,9 +1509,25 @@ mod tests {
         stale_cas.expected_blake3 = [4u8; 32];
         assert!(mediate_outliner_plugin_patch(&stale_cas).is_err());
 
-        let mut secret = base;
+        let mut secret = base.clone();
         secret.patch_bytes = b"OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz123456\n".to_vec();
         assert!(mediate_outliner_plugin_patch(&secret).is_err());
+
+        for bad_bytes in [
+            vec![b'a'; MAX_OUTLINER_PATCH_BYTES + 1],
+            vec![0xFF, 0xFE],
+            b"ok\0bad".to_vec(),
+            b"ok\x1b[31mred".to_vec(),
+            "ok\u{202E}bad".as_bytes().to_vec(),
+            "ok\u{E0041}bad".as_bytes().to_vec(),
+            "sk-proj-\u{200B}abcdefghijklmnopqrstuvwxyz123456"
+                .as_bytes()
+                .to_vec(),
+        ] {
+            let mut bad = base.clone();
+            bad.patch_bytes = bad_bytes;
+            assert!(mediate_outliner_plugin_patch(&bad).is_err());
+        }
     }
 
     #[test]
