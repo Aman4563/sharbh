@@ -125,11 +125,19 @@ pub struct PdfAnnotationSidecar {
 const fn is_invisible_or_bidi(ch: char) -> bool {
     matches!(
         ch,
-        '\u{061C}'
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180E}'
             | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
             | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
             | '\u{E0000}'..='\u{E007F}'
     )
 }
@@ -202,7 +210,7 @@ fn quote_yaml(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
     for ch in value.chars() {
-        if ch.is_control() && ch != '\t' && ch != '\n' {
+        if (ch.is_control() && ch != '\t' && ch != '\n') || is_invisible_or_bidi(ch) {
             continue;
         }
         match ch {
@@ -222,7 +230,7 @@ fn unquote_yaml(raw: &str) -> Result<String, String> {
     if trimmed.starts_with('&') || trimmed.starts_with('*') || trimmed.starts_with('!') {
         return Err("YAML anchors, aliases, and custom tags are forbidden".to_owned());
     }
-    if let Some(rest) = trimmed.strip_prefix('"') {
+    let decoded = if let Some(rest) = trimmed.strip_prefix('"') {
         let Some(inner) = rest.strip_suffix('"') else {
             return Err("unterminated double-quoted YAML string".to_owned());
         };
@@ -242,10 +250,17 @@ fn unquote_yaml(raw: &str) -> Result<String, String> {
                 out.push(ch);
             }
         }
-        Ok(out)
+        out
     } else {
-        Ok(trimmed.to_owned())
+        trimmed.to_owned()
+    };
+    if decoded
+        .chars()
+        .any(|c| is_invisible_or_bidi(c) || (c.is_control() && !matches!(c, '\n' | '\t')))
+    {
+        return Err("YAML string contains forbidden control, BiDi, or invisible chars".to_owned());
     }
+    Ok(decoded)
 }
 
 fn parse_kv(line: &str) -> Result<(&str, &str), String> {
@@ -255,17 +270,132 @@ fn parse_kv(line: &str) -> Result<(&str, &str), String> {
     Ok((k.trim(), v.trim()))
 }
 
+fn normalized_for_xss_scan(text: &str) -> String {
+    text.chars()
+        .filter(|c| !is_invisible_or_bidi(*c) && !c.is_ascii_whitespace())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
 fn reject_svg_or_script_payload(text: &str) -> Result<(), String> {
-    let lower = text.to_ascii_lowercase();
-    if lower.contains("<svg") || lower.contains("<script") || lower.contains("javascript:") {
-        return Err("SVG or executable script payloads are forbidden".to_owned());
+    if text
+        .chars()
+        .any(|ch| is_invisible_or_bidi(ch) || (ch.is_control() && !matches!(ch, '\n' | '\t')))
+    {
+        return Err("forbidden control, BiDi, or invisible characters detected".to_owned());
+    }
+    let normalized = normalized_for_xss_scan(text);
+    for needle in [
+        "<svg",
+        "<script",
+        "<iframe",
+        "<object",
+        "<embed",
+        "javascript:",
+        "vbscript:",
+        "data:text/html",
+        "data:image/svg+xml",
+        "onload=",
+        "onerror=",
+    ] {
+        if normalized.contains(needle) {
+            return Err("SVG or executable script payloads are forbidden".to_owned());
+        }
     }
     Ok(())
+}
+
+fn validate_short_id(raw: &str, label: &str) -> Result<(), String> {
+    if raw.is_empty()
+        || raw.len() > 128
+        || raw
+            .chars()
+            .any(|c| c.is_control() || is_invisible_or_bidi(c))
+    {
+        return Err(format!(
+            "invalid {label}: must be 1..=128 bytes with no control or invisible chars"
+        ));
+    }
+    reject_svg_or_script_payload(raw)
+}
+
+fn validate_hex_color(raw: &str) -> Result<(), String> {
+    let Some(hex) = raw.strip_prefix('#') else {
+        return Err(format!(
+            "invalid color '{raw}': expected #rgb/#rrggbb/#rrggbbaa"
+        ));
+    };
+    if !matches!(hex.len(), 3 | 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "invalid color '{raw}': expected #rgb/#rrggbb/#rrggbbaa"
+        ));
+    }
+    Ok(())
+}
+
+fn validate_embed_target(target: &str) -> Result<(), String> {
+    if target.is_empty() {
+        return Ok(());
+    }
+    if target.len() > 256
+        || target.starts_with('/')
+        || target.contains('\0')
+        || target.contains('\\')
+        || target.contains(':')
+        || target.contains("..")
+    {
+        return Err(format!("unsafe embed target '{target}'"));
+    }
+    reject_svg_or_script_payload(target)?;
+    for seg in target.to_ascii_lowercase().split('/') {
+        if matches!(
+            seg,
+            ".git" | ".ssh" | ".gnupg" | ".aws" | ".kube" | ".srx" | ".env"
+        ) || seg.starts_with(".env.")
+        {
+            return Err(format!("sensitive embed target '{target}' rejected"));
+        }
+    }
+    Ok(())
+}
+
+fn extract_edn_quoted(after: &str) -> String {
+    let mut out = String::new();
+    let mut escaped = false;
+    for ch in after.chars() {
+        if escaped {
+            match ch {
+                '\\' | '"' => out.push(ch),
+                'n' => out.push('\n'),
+                't' => out.push('\t'),
+                other => {
+                    out.push('\\');
+                    out.push(other);
+                }
+            }
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        if ch == '"' {
+            break;
+        }
+        if !is_invisible_or_bidi(ch) && (!ch.is_control() || matches!(ch, '\n' | '\t')) {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 /// Renders a [`WhiteboardDocument`] into canonical bounded YAML.
 pub fn render_whiteboard_yaml(doc: &WhiteboardDocument) -> Result<String, String> {
     use std::fmt::Write;
+    if doc.version != 1 {
+        return Err(format!("unsupported whiteboard version {}", doc.version));
+    }
     if doc.shapes.len() > MAX_WHITEBOARD_SHAPES {
         return Err(format!(
             "whiteboard shapes {} exceed cap {MAX_WHITEBOARD_SHAPES}",
@@ -281,8 +411,15 @@ pub fn render_whiteboard_yaml(doc: &WhiteboardDocument) -> Result<String, String
     } else {
         out.push_str("shapes:\n");
         for s in &doc.shapes {
+            validate_short_id(&s.id, "whiteboard shape id")?;
             reject_svg_or_script_payload(&s.label)?;
             reject_svg_or_script_payload(&s.target)?;
+            if matches!(
+                s.kind,
+                WhiteboardShapeKind::PageEmbed | WhiteboardShapeKind::BlockEmbed
+            ) {
+                validate_embed_target(&s.target)?;
+            }
             let _ = writeln!(out, "  - id: {}", quote_yaml(&s.id));
             let _ = writeln!(out, "    kind: {}", s.kind.as_str());
             let _ = writeln!(out, "    x_bp: {}", s.x_bp.min(10_000));
@@ -397,8 +534,21 @@ pub fn parse_whiteboard_yaml(raw: &str) -> Result<WhiteboardDocument, String> {
             "whiteboard shapes exceed cap {MAX_WHITEBOARD_SHAPES}"
         ));
     }
+    let resolved_version = version.unwrap_or(1);
+    if resolved_version != 1 {
+        return Err(format!("unsupported whiteboard version {resolved_version}"));
+    }
+    for s in &shapes {
+        validate_short_id(&s.id, "whiteboard shape id")?;
+        if matches!(
+            s.kind,
+            WhiteboardShapeKind::PageEmbed | WhiteboardShapeKind::BlockEmbed
+        ) {
+            validate_embed_target(&s.target)?;
+        }
+    }
     Ok(WhiteboardDocument {
-        version: version.unwrap_or(1),
+        version: resolved_version,
         title,
         shapes,
     })
@@ -444,6 +594,7 @@ pub fn import_logseq_edn_whiteboard(
     title: &str,
     edn_raw: &str,
 ) -> Result<(WhiteboardDocument, Vec<String>), String> {
+    reject_svg_or_script_payload(title)?;
     if edn_raw.len() > MAX_WHITEBOARD_BYTES {
         return Err(format!(
             "EDN whiteboard {} bytes exceeds cap {MAX_WHITEBOARD_BYTES}",
@@ -456,14 +607,20 @@ pub fn import_logseq_edn_whiteboard(
 
     for raw_line in edn_raw.lines() {
         let trimmed = raw_line.trim();
-        let lower = trimmed.to_ascii_lowercase();
-        if lower.contains(":script")
-            || lower.contains(":custom-js")
-            || lower.contains(":custom.js")
-            || lower.contains(":html")
-            || lower.contains("<script")
-            || lower.contains("<svg")
-            || lower.contains("javascript:")
+        let norm = normalized_for_xss_scan(trimmed);
+        if norm.contains(":script")
+            || norm.contains(":custom-js")
+            || norm.contains(":custom.js")
+            || norm.contains(":html")
+            || norm.contains("<script")
+            || norm.contains("<svg")
+            || norm.contains("<iframe")
+            || norm.contains("javascript:")
+            || norm.contains("vbscript:")
+            || norm.contains("data:text/html")
+            || norm.contains("data:image/svg+xml")
+            || norm.contains("onload=")
+            || norm.contains("onerror=")
         {
             warnings.push(format!(
                 "stripped unsafe EDN whiteboard entry: {}",
@@ -477,7 +634,7 @@ pub fn import_logseq_edn_whiteboard(
                 break;
             }
             let after = &trimmed[idx + 7..];
-            let label: String = after.chars().take_while(|c| *c != '"').collect();
+            let label = extract_edn_quoted(after);
             shape_seq = shape_seq.saturating_add(1);
             let y = u16::try_from((shape_seq.saturating_mul(600)) % 9_000).unwrap_or(0);
             shapes.push(WhiteboardShape {
@@ -496,7 +653,14 @@ pub fn import_logseq_edn_whiteboard(
                 break;
             }
             let after = &trimmed[idx + 12..];
-            let target: String = after.chars().take_while(|c| *c != '"').collect();
+            let target = extract_edn_quoted(after);
+            if validate_embed_target(&target).is_err() {
+                warnings.push(format!(
+                    "stripped unsafe EDN page-name target: {}",
+                    target.chars().take(64).collect::<String>()
+                ));
+                continue;
+            }
             shape_seq = shape_seq.saturating_add(1);
             let y = u16::try_from((shape_seq.saturating_mul(600)) % 9_000).unwrap_or(0);
             shapes.push(WhiteboardShape {
@@ -525,6 +689,12 @@ pub fn import_logseq_edn_whiteboard(
 /// Renders a [`PdfAnnotationSidecar`] into canonical bounded YAML.
 pub fn render_pdf_annot_yaml(sidecar: &PdfAnnotationSidecar) -> Result<String, String> {
     use std::fmt::Write;
+    if sidecar.version != 1 {
+        return Err(format!(
+            "unsupported pdf sidecar version {}",
+            sidecar.version
+        ));
+    }
     validate_safe_slug(&sidecar.pdf_stem, "pdf stem")?;
     if sidecar.annotations.len() > MAX_PDF_ANNOTATIONS {
         return Err(format!(
@@ -540,6 +710,11 @@ pub fn render_pdf_annot_yaml(sidecar: &PdfAnnotationSidecar) -> Result<String, S
     } else {
         out.push_str("annotations:\n");
         for a in &sidecar.annotations {
+            validate_short_id(&a.id, "pdf annotation id")?;
+            if a.page == 0 {
+                return Err("pdf annotation page must be >= 1".to_owned());
+            }
+            validate_hex_color(&a.color)?;
             reject_svg_or_script_payload(&a.note_redacted)?;
             let _ = writeln!(out, "  - id: {}", quote_yaml(&a.id));
             let _ = writeln!(out, "    page: {}", a.page);
@@ -653,8 +828,22 @@ pub fn parse_pdf_annot_yaml(raw: &str) -> Result<PdfAnnotationSidecar, String> {
     if annotations.len() > MAX_PDF_ANNOTATIONS {
         return Err(format!("pdf annotations exceed cap {MAX_PDF_ANNOTATIONS}"));
     }
+    let resolved_version = version.unwrap_or(1);
+    if resolved_version != 1 {
+        return Err(format!(
+            "unsupported pdf sidecar version {resolved_version}"
+        ));
+    }
+    validate_safe_slug(&pdf_stem, "pdf stem")?;
+    for a in &annotations {
+        validate_short_id(&a.id, "pdf annotation id")?;
+        if a.page == 0 {
+            return Err("pdf annotation page must be >= 1".to_owned());
+        }
+        validate_hex_color(&a.color)?;
+    }
     Ok(PdfAnnotationSidecar {
-        version: version.unwrap_or(1),
+        version: resolved_version,
         pdf_stem,
         annotations,
     })
@@ -782,5 +971,46 @@ mod tests {
             );
             assert!(pdf_annot_rel_path(bad).is_err(), "expected reject: {bad:?}");
         }
+    }
+
+    #[test]
+    fn batch_ay_hardens_xss_split_invisible_edn_and_sidecar_invariants() {
+        assert!(whiteboard_rel_path("a\u{3164}b").is_err());
+        assert!(pdf_annot_rel_path("a\u{3164}b").is_err());
+
+        for bad_wb in [
+            "version: 1\ntitle: \"<\u{200B}svg/>\"\nshapes: []\n",
+            "version: 1\ntitle: \"vbscript:alert(1)\"\nshapes: []\n",
+            "version: 1\ntitle: \"data:text/html,hi\"\nshapes: []\n",
+            "version: 1\ntitle: \"onload=1\"\nshapes: []\n",
+            "version: 1\ntitle: \"ok\"\nshapes:\n  - id: \"s1\"\n    kind: page_embed\n    x_bp: 0\n    y_bp: 0\n    w_bp: 100\n    h_bp: 100\n    label: \"x\"\n    target: \"../../.env\"\n",
+        ] {
+            assert!(
+                parse_whiteboard_yaml(bad_wb).is_err(),
+                "expected whiteboard reject for {bad_wb:?}"
+            );
+        }
+
+        for bad_pdf in [
+            "version: 1\nannotations: []\n",
+            "version: 0\npdf_stem: \"paper\"\nannotations: []\n",
+            "version: 1\npdf_stem: \"paper\"\nannotations:\n  - id: \"a1\"\n    page: 0\n    kind: highlight\n    x_bp: 0\n    y_bp: 0\n    w_bp: 100\n    h_bp: 100\n    color: \"#fff\"\n    note_redacted: \"ok\"\n",
+            "version: 1\npdf_stem: \"paper\"\nannotations:\n  - id: \"a1\"\n    page: 1\n    kind: highlight\n    x_bp: 0\n    y_bp: 0\n    w_bp: 100\n    h_bp: 100\n    color: \"red;background:url(x)\"\n    note_redacted: \"ok\"\n",
+        ] {
+            assert!(
+                parse_pdf_annot_yaml(bad_pdf).is_err(),
+                "expected pdf sidecar reject for {bad_pdf:?}"
+            );
+        }
+
+        assert!(import_logseq_edn_whiteboard("<script>x</script>", "{:shapes []}").is_err());
+        let (doc, warnings) = import_logseq_edn_whiteboard(
+            "Clean",
+            "{:shapes [\n  {:text \"Quoted \\\"ok\\\"\"}\n  {:page-name \"../../.env\"}\n]}\n",
+        )
+        .unwrap_or_else(|e| panic!("edn import: {e}"));
+        assert_eq!(doc.shapes.len(), 1);
+        assert_eq!(doc.shapes[0].label, "Quoted \"ok\"");
+        assert_eq!(warnings.len(), 1);
     }
 }
