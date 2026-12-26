@@ -329,6 +329,51 @@ mod unix_identity_gateway_tests {
         let fed_list: Value = serde_json::from_str(&body)?;
         assert_eq!(fed_list["bindings"].as_array().map(Vec::len), Some(0));
 
+        // 9f. TV kiosk downgrade (X-Srx-Surface: tv) allows only Vault-0 status and rejects all else.
+        let kiosk_status_raw = format!(
+            "GET /api/v1/identity/status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nX-Srx-Surface: tv\r\n\r\n"
+        );
+        let (head, body) = http_raw(port, &kiosk_status_raw).await?;
+        assert!(head.contains("200 OK"), "{head} {body}");
+        let ks: Value = serde_json::from_str(&body)?;
+        assert_eq!(ks["active"], json!(true));
+        let vaults = ks["vault_epochs"]
+            .as_array()
+            .ok_or("missing vault_epochs")?;
+        for v in vaults {
+            assert_eq!(
+                v["vault_id"],
+                json!(0),
+                "kiosk status must expose Vault 0 only: {body}"
+            );
+        }
+        for forbidden_get in [
+            "/api/v1/identity/devices",
+            "/api/v1/identity/federation/list",
+            "/api/v1/identity/profiles",
+            "/api/v1/identity/recovery/export",
+            "/api/v1/identity/mailbox/status",
+        ] {
+            let raw = format!(
+                "GET {forbidden_get} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nX-Srx-Surface: tv\r\n\r\n"
+            );
+            let (head, body) = http_raw(port, &raw).await?;
+            assert!(
+                head.contains("403 Forbidden"),
+                "expected 403 for TV kiosk GET {forbidden_get}: {head} {body}"
+            );
+        }
+        let revoke_body = json!({ "node_id_hex": "22".repeat(32) }).to_string();
+        let kiosk_post = format!(
+            "POST /api/v1/identity/devices/revoke HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nX-Srx-Surface: tv\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{revoke_body}",
+            revoke_body.len()
+        );
+        let (head, body) = http_raw(port, &kiosk_post).await?;
+        assert!(
+            head.contains("403 Forbidden"),
+            "expected 403 for TV kiosk POST revoke: {head} {body}"
+        );
+
         let (head, body) = http_post(
             port,
             "/api/v1/identity/federation/bind",

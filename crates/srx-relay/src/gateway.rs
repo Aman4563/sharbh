@@ -1098,7 +1098,7 @@ async fn handle_client(
     }
     if principal == AuthPrincipal::ReadOnlyKiosk && is_kiosk_forbidden_get(&req.path) {
         let err =
-            serde_json::json!({ "error": "kiosk token cannot export identity recovery material" });
+            serde_json::json!({ "error": "kiosk token can read only /api/v1/identity/status" });
         return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref()).await;
     }
 
@@ -1534,6 +1534,21 @@ async fn handle_client(
         Ok(resp_bytes) => {
             let final_bytes = if cmd == CMD_PAIR_LIST {
                 redact_pair_list(&resp_bytes)
+            } else if principal == AuthPrincipal::ReadOnlyKiosk && cmd == CMD_ID_STATUS {
+                match filter_kiosk_identity_status(&resp_bytes) {
+                    Some(filtered) => filtered,
+                    None => {
+                        let err = serde_json::json!({ "error": "invalid identity status payload" });
+                        return write_json(
+                            &mut stream,
+                            502,
+                            "Bad Gateway",
+                            &err,
+                            origin.as_deref(),
+                        )
+                        .await;
+                    }
+                }
             } else {
                 resp_bytes
             };
@@ -1571,7 +1586,15 @@ fn is_kiosk_surface(raw: &str) -> bool {
 }
 
 fn is_kiosk_forbidden_get(path: &str) -> bool {
-    path == "/api/v1/identity/recovery/export" || path.starts_with("/api/v1/identity/recovery/")
+    path.starts_with("/api/v1/identity/") && path != "/api/v1/identity/status"
+}
+
+fn filter_kiosk_identity_status(resp_bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut status: srx_proto::IdStatusResp = serde_json::from_slice(resp_bytes).ok()?;
+    status
+        .vault_epochs
+        .retain(|v| v.vault_id == srx_proto::VaultId::AppearanceWallboard);
+    serde_json::to_vec(&status).ok()
 }
 
 fn has_unsafe_gateway_char(c: char) -> bool {
@@ -4499,7 +4522,48 @@ mod opencode_tests {
             assert!(!is_kiosk_surface(surf), "unexpected kiosk match for {surf}");
         }
         assert!(is_kiosk_forbidden_get("/api/v1/identity/recovery/export"));
+        assert!(is_kiosk_forbidden_get("/api/v1/identity/devices"));
+        assert!(is_kiosk_forbidden_get("/api/v1/identity/federation/list"));
+        assert!(is_kiosk_forbidden_get("/api/v1/identity/profiles"));
+        assert!(is_kiosk_forbidden_get("/api/v1/identity/mailbox/status"));
+        assert!(!is_kiosk_forbidden_get("/api/v1/identity/status"));
         assert!(!is_kiosk_forbidden_get("/api/v1/status"));
+
+        let status = srx_proto::IdStatusResp {
+            active: true,
+            srx_id: Some("srx:id:1122334455667788".to_owned()),
+            egress_tier: srx_proto::EgressTier::LanVpnMesh,
+            device_count: 2,
+            revoked_count: 0,
+            vault_epochs: vec![
+                srx_proto::VaultEpochSummary {
+                    vault_id: srx_proto::VaultId::AppearanceWallboard,
+                    current_epoch: 1,
+                    envelope_ver: 1,
+                },
+                srx_proto::VaultEpochSummary {
+                    vault_id: srx_proto::VaultId::Workspace,
+                    current_epoch: 2,
+                    envelope_ver: 1,
+                },
+                srx_proto::VaultEpochSummary {
+                    vault_id: srx_proto::VaultId::Secrets,
+                    current_epoch: 3,
+                    envelope_ver: 2,
+                },
+            ],
+        };
+        let raw_status = serde_json::to_vec(&status).unwrap_or_else(|e| panic!("ser: {e}"));
+        let filtered_raw = filter_kiosk_identity_status(&raw_status)
+            .unwrap_or_else(|| panic!("expected filtered status"));
+        let filtered: srx_proto::IdStatusResp =
+            serde_json::from_slice(&filtered_raw).unwrap_or_else(|e| panic!("de: {e}"));
+        assert_eq!(filtered.vault_epochs.len(), 1);
+        assert_eq!(
+            filtered.vault_epochs[0].vault_id,
+            srx_proto::VaultId::AppearanceWallboard
+        );
+        assert!(filter_kiosk_identity_status(b"not-json").is_none());
 
         for bad in [
             "../etc/passwd",
