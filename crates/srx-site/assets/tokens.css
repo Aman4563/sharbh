@@ -306,10 +306,10 @@ a:hover { color: var(--srx-link-hover); text-decoration-thickness: 2px; }
 }
 .brand-link img { width: 30px; height: 30px; border-radius: var(--srx-r-sm); box-shadow: 0 0 0 1px var(--srx-border-strong); }
 
-.nav-primary { display: none; align-items: center; gap: 0.25rem; }
+.nav-primary { display: none; align-items: center; gap: 0.15rem; }
 .nav-primary a {
-  color: var(--srx-prose); text-decoration: none; font-size: 0.88rem; font-weight: 560;
-  padding: 0.42rem 0.78rem; border-radius: var(--srx-r-sm); white-space: nowrap;
+  color: var(--srx-prose); text-decoration: none; font-size: 0.86rem; font-weight: 560;
+  padding: 0.36rem 0.56rem; border-radius: var(--srx-r-sm); white-space: nowrap;
   transition: background-color 140ms ease, color 140ms ease;
 }
 .nav-primary a:hover { color: var(--srx-ink); background: var(--srx-elevated); }
@@ -324,12 +324,12 @@ a:hover { color: var(--srx-link-hover); text-decoration-thickness: 2px; }
 
 .nav-actions { display: inline-flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
 .mode-switch {
-  display: inline-flex; align-items: center; gap: 2px; height: 36px; padding: 3px;
-  border-radius: var(--srx-r-pill); border: 1px solid var(--srx-border); background: var(--srx-panel);
+  display: inline-flex; align-items: center; gap: 2px; height: 34px; padding: 3px;
+  border-radius: var(--srx-r-ctrl); border: 1px solid var(--srx-border); background: var(--srx-panel);
 }
 .mode-opt {
-  display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
-  border-radius: var(--srx-r-pill); color: var(--srx-muted); cursor: pointer; border: 1px solid transparent;
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+  border-radius: calc(var(--srx-r-ctrl) - 3px); color: var(--srx-muted); cursor: pointer; border: 1px solid transparent;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 .mode-opt:hover { color: var(--srx-ink); background: var(--srx-elevated); }
@@ -412,7 +412,7 @@ a:hover { color: var(--srx-link-hover); text-decoration-thickness: 2px; }
 .mobile-menu-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
   min-height: 44px; min-width: 44px; padding: 0 0.78rem;
-  border-radius: var(--srx-r-sm); border: 1px solid var(--srx-border);
+  border-radius: var(--srx-r-ctrl); border: 1px solid var(--srx-border);
   background: var(--srx-panel); color: var(--srx-ink); font-size: 0.84rem; font-weight: 650;
   font-family: inherit; cursor: pointer;
 }
@@ -463,15 +463,18 @@ a:hover { color: var(--srx-link-hover); text-decoration-thickness: 2px; }
   .nav-icon-btn { min-width: 44px; min-height: 44px; }
   .brand-link { font-size: 0.88rem; }
 }
-@media (max-width: 1180px) {
+@media (max-width: 1320px) {
   .brand-link .nav-pill-hide { display: none; }
 }
 @media (min-width: 1040px) {
-  .header-inner { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1rem; }
+  .header-inner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.75rem; }
   .brand-link { justify-self: start; min-width: 0; }
-  .nav-primary { display: flex; justify-self: center; }
+  .nav-primary { display: flex; justify-self: center; min-width: 0; }
   .nav-actions { justify-self: end; min-width: 0; }
   .mobile-menu-btn { display: none; }
+}
+@media (min-width: 1440px) {
+  .header-inner { max-width: 1440px; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1rem; }
 }
 .home-band + .home-band { margin-top: var(--srx-section-gap); }
 
@@ -783,10 +786,10 @@ strong { color: var(--srx-ink); }
 }
 
 /* --- Hero Split & Living Multi-Pane ADE Stage --- */
-.hero-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; align-items: center; padding: 1.1rem 0 1.4rem; }
+.hero-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--srx-sp-5); align-items: center; padding: 1.1rem 0 1.4rem; }
 .hero-split > * { min-width: 0; }
 @media (min-width: 980px) {
-  .hero-split { grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr); gap: 2.5rem; padding: 2rem 0 1.8rem; }
+  .hero-split { grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr); gap: var(--srx-section-gap); padding: 2rem 0 1.8rem; }
 }
 .hero-pills { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem 0.75rem; margin-top: 0.35rem; }
 .hero-pills .eyebrow { margin-bottom: 0; }
@@ -924,7 +927,7 @@ strong { color: var(--srx-ink); }
 
 /* --- Zero-Deadzone Pinned 3D Exploded Architecture Stage --- */
 .stack-stage { margin: var(--srx-section-gap) 0; position: relative; min-height: auto; }
-.stack-sticky { display: grid; gap: 2rem; align-items: center; }
+.stack-sticky { display: grid; gap: var(--srx-sp-5); align-items: center; }
 @media (min-width: 960px) {
   .stack-sticky { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .stack-scene { min-height: 360px; padding: 2.5rem 1rem 1.5rem; }
@@ -1656,7 +1659,7 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 .gallery-label { font-family: var(--srx-font-mono); font-size: 0.78rem; color: var(--srx-muted); display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: auto; }
 
 .site-footer { border-top: 1px solid var(--srx-border); background: var(--srx-panel); padding-block: var(--srx-section-gap) var(--srx-sp-5); margin-top: 0; font-size: 0.84rem; color: var(--srx-muted); }
-.footer-cols { display: grid; gap: 1.5rem; grid-template-columns: 1fr; max-width: 1280px; margin: 0 auto 1.6rem; padding-inline: var(--srx-container-px); }
+.footer-cols { display: grid; gap: var(--srx-sp-5); grid-template-columns: 1fr; max-width: 1280px; margin: 0 auto var(--srx-sp-5); padding-inline: var(--srx-container-px); }
 @media (min-width: 480px) { .footer-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 820px) { .footer-cols { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .footer-col h4 { font-family: var(--srx-font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--srx-accent-hi); margin: 0 0 0.65rem; }
