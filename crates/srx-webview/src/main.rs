@@ -28,6 +28,7 @@ const fn is_invisible_cli_char(ch: char) -> bool {
             | '\u{3164}'
             | '\u{FEFF}'
             | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
             | '\u{E0000}'..='\u{E007F}'
     )
 }
@@ -287,6 +288,9 @@ fn parse_serve_args(args: &[String]) -> Result<ServeOptions, String> {
             .to_owned()
     })?;
     if sock_path.is_empty()
+        || sock_path.trim() != sock_path
+        || sock_path.starts_with('-')
+        || sock_path.contains('\\')
         || Path::new(sock_path)
             .components()
             .any(|c| matches!(c, std::path::Component::ParentDir))
@@ -347,7 +351,10 @@ fn run_serve(opts: ServeOptions) -> Result<(), String> {
     if opts.requests == 0 {
         loop {
             if let Err(err) = server.serve_one_for_role(&engine, opts.mode) {
-                eprintln!("srx-webview request error: {err}");
+                eprintln!(
+                    "srx-webview request error: {}",
+                    sanitize_cli_arg(&err.to_string())
+                );
             }
         }
     }
@@ -533,5 +540,16 @@ mod tests {
             ]))
             .is_err()
         );
+        for bad_sock in [
+            "-flag.sock",
+            "/tmp/a\\b.sock",
+            " /tmp/wv.sock",
+            "/tmp/a\u{FFF9}b.sock",
+        ] {
+            assert!(
+                parse_cli_args(&args(&["serve", "--sock", bad_sock])).is_err(),
+                "expected rejection for --sock {bad_sock:?}"
+            );
+        }
     }
 }

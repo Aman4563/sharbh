@@ -78,9 +78,19 @@ pub enum TaggedIpcFrame {
 pub fn encode_tagged_frame(frame: &TaggedIpcFrame) -> Result<Vec<u8>, WebviewError> {
     let (tag, payload) = match frame {
         TaggedIpcFrame::Json(bytes) => {
+            if bytes.is_empty() {
+                return Err(WebviewError::Ipc(
+                    "JSON tagged frame must not be empty".to_owned(),
+                ));
+            }
             if bytes.contains(&0) {
                 return Err(WebviewError::Ipc(
                     "JSON tagged frame must not contain NUL bytes".to_owned(),
+                ));
+            }
+            if std::str::from_utf8(bytes).is_err() {
+                return Err(WebviewError::Ipc(
+                    "JSON tagged frame must be valid UTF-8".to_owned(),
                 ));
             }
             crate::precheck_json_depth(bytes, crate::MAX_JSON_NESTING_DEPTH)?;
@@ -135,9 +145,19 @@ pub fn decode_tagged_frame(bytes: &[u8]) -> Result<TaggedIpcFrame, WebviewError>
     let payload = &bytes[5..];
     match tag {
         IPC_TAG_JSON => {
+            if payload.is_empty() {
+                return Err(WebviewError::Ipc(
+                    "JSON tagged frame must not be empty".to_owned(),
+                ));
+            }
             if payload.contains(&0) {
                 return Err(WebviewError::Ipc(
                     "JSON tagged frame must not contain NUL bytes".to_owned(),
+                ));
+            }
+            if std::str::from_utf8(payload).is_err() {
+                return Err(WebviewError::Ipc(
+                    "JSON tagged frame must be valid UTF-8".to_owned(),
                 ));
             }
             crate::precheck_json_depth(payload, crate::MAX_JSON_NESTING_DEPTH)?;
@@ -418,10 +438,27 @@ pub fn dispatch_ipc_request_for_role(
             profile,
             target,
             action_json,
-        } => match engine.invoke_ref_sync(&profile, &target, &action_json) {
-            Ok(msg) => WebviewIpcResponse::success(serde_json::json!({ "result": msg })),
-            Err(e) => WebviewIpcResponse::failure(e),
-        },
+        } => {
+            if action_json.len() > 64 * 1024 {
+                return WebviewIpcResponse::failure(WebviewError::Ipc(
+                    "invoke_ref action_json exceeds 64 KiB".to_owned(),
+                ));
+            }
+            if action_json.as_bytes().contains(&0) {
+                return WebviewIpcResponse::failure(WebviewError::Ipc(
+                    "invoke_ref action_json must not contain NUL bytes".to_owned(),
+                ));
+            }
+            if let Err(err) =
+                crate::precheck_json_depth(action_json.as_bytes(), crate::MAX_JSON_NESTING_DEPTH)
+            {
+                return WebviewIpcResponse::failure(err);
+            }
+            match engine.invoke_ref_sync(&profile, &target, &action_json) {
+                Ok(msg) => WebviewIpcResponse::success(serde_json::json!({ "result": msg })),
+                Err(e) => WebviewIpcResponse::failure(e),
+            }
+        }
         WebviewIpcRequest::RenderPdfPreview {
             pdf_bytes,
             page_index,
@@ -467,13 +504,26 @@ pub fn dispatch_ipc_request_for_role(
             profile,
             handle,
             frame_epoch,
-        } => match engine.pick_element_for_chat(&profile, &handle, frame_epoch) {
-            Ok(selection) => match serde_json::to_value(selection) {
-                Ok(val) => WebviewIpcResponse::success(val),
-                Err(e) => WebviewIpcResponse::failure(WebviewError::Ipc(e.to_string())),
-            },
-            Err(e) => WebviewIpcResponse::failure(e),
-        },
+        } => {
+            if handle.is_empty()
+                || handle.len() > 128
+                || handle
+                    .chars()
+                    .any(|c| c.is_control() || crate::is_invisible_format(c))
+            {
+                return WebviewIpcResponse::failure(WebviewError::Ipc(
+                    "add_to_chat handle must be 1..=128 bytes with no control or invisible chars"
+                        .to_owned(),
+                ));
+            }
+            match engine.pick_element_for_chat(&profile, &handle, frame_epoch) {
+                Ok(selection) => match serde_json::to_value(selection) {
+                    Ok(val) => WebviewIpcResponse::success(val),
+                    Err(e) => WebviewIpcResponse::failure(WebviewError::Ipc(e.to_string())),
+                },
+                Err(e) => WebviewIpcResponse::failure(e),
+            }
+        }
         WebviewIpcRequest::InspectLogs { profile } => match engine.inspect_logs(&profile) {
             Ok(snapshot) => match serde_json::to_value(snapshot) {
                 Ok(val) => WebviewIpcResponse::success(val),
@@ -891,7 +941,12 @@ mod unix_uds {
 
     impl Drop for WebviewIpcServer {
         fn drop(&mut self) {
-            let _ = fs::remove_file(&self.sock_path);
+            if let Ok(meta) = fs::symlink_metadata(&self.sock_path)
+                && !meta.file_type().is_symlink()
+                && meta.file_type().is_socket()
+            {
+                let _ = fs::remove_file(&self.sock_path);
+            }
         }
     }
 
@@ -953,6 +1008,11 @@ mod unix_uds {
                 .map_err(|e| WebviewError::Ipc(format!("flush request failed: {e}")))?;
             let mut reader = BufReader::new(stream);
             let line = read_bounded_line(&mut reader, MAX_IPC_FRAME_BYTES)?;
+            if line.as_bytes().contains(&0) {
+                return Err(WebviewError::Ipc(
+                    "IPC response frame must not contain NUL bytes".to_owned(),
+                ));
+            }
             crate::precheck_json_depth(line.as_bytes(), crate::MAX_JSON_NESTING_DEPTH)?;
             serde_json::from_str::<WebviewIpcResponse>(&line)
                 .map_err(|e| WebviewError::Ipc(format!("decode response failed: {e}")))
@@ -1044,5 +1104,43 @@ mod tests {
             WebviewIpcClient::send(&sock, &WebviewIpcRequest::Ping),
             Err(WebviewError::Ipc(_))
         ));
+    }
+
+    #[test]
+    fn batch_ay_hardens_tagged_json_invoke_ref_and_add_to_chat() {
+        assert!(encode_tagged_frame(&TaggedIpcFrame::Json(Vec::new())).is_err());
+        assert!(encode_tagged_frame(&TaggedIpcFrame::Json(vec![0xFF, 0xFE])).is_err());
+        assert!(decode_tagged_frame(&[IPC_TAG_JSON, 0, 0, 0, 0]).is_err());
+        assert!(decode_tagged_frame(&[IPC_TAG_JSON, 0, 0, 0, 2, 0xFF, 0xFE]).is_err());
+
+        let engine = IsolatedWebviewEngine::default();
+        let prof =
+            BrowserProfileId::parse("ipc-hardening").unwrap_or_else(|e| panic!("profile: {e}"));
+        let deep_action = format!("{}{}", "[".repeat(70), "]".repeat(70));
+        for bad_action in [deep_action, "{\"k\":\"v\0\"}".to_owned()] {
+            let resp = dispatch_ipc_request(
+                &engine,
+                WebviewIpcRequest::InvokeRef {
+                    profile: prof.clone(),
+                    target: ElementRef {
+                        handle: "@e1".to_owned(),
+                        role: "button".to_owned(),
+                        accessible_name: "Go".to_owned(),
+                        frame_epoch: 1,
+                    },
+                    action_json: bad_action,
+                },
+            );
+            assert!(!resp.ok);
+        }
+        let bad_handle = dispatch_ipc_request(
+            &engine,
+            WebviewIpcRequest::AddToChat {
+                profile: prof,
+                handle: "@e1\u{202E}".to_owned(),
+                frame_epoch: 1,
+            },
+        );
+        assert!(!bad_handle.ok);
     }
 }
