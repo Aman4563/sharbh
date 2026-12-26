@@ -1967,11 +1967,19 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                         );
                     } else {
                         println!(
-                            "identity: active={} id_log_entries={} v0={:?} v1={:?} revoked={} mode_0600={:?}",
+                            "identity: active={} id_log_entries={} v0={:?} v1={:?} v2={:?} v3={:?} v4={:?} max_env_ver={} pqc_xwing={} fed={}/{} profiles={} revoked={} mode_0600={:?}",
                             summary.active,
                             summary.id_log_entries,
                             summary.vault_0_epoch,
                             summary.vault_1_epoch,
+                            summary.vault_2_epoch,
+                            summary.vault_3_epoch,
+                            summary.vault_4_epoch,
+                            summary.max_envelope_ver,
+                            summary.pqc_xwing_active,
+                            summary.federation_active,
+                            summary.federation_revoked,
+                            summary.profile_count,
                             summary.revoked_devices,
                             summary.db_mode_0600
                         );

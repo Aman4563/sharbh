@@ -82,65 +82,143 @@ pub struct DoctorIdentitySummary {
     pub id_log_entries: usize,
     pub vault_0_epoch: Option<u64>,
     pub vault_1_epoch: Option<u64>,
+    #[serde(default)]
+    pub vault_2_epoch: Option<u64>,
+    #[serde(default)]
+    pub vault_3_epoch: Option<u64>,
+    #[serde(default)]
+    pub vault_4_epoch: Option<u64>,
+    #[serde(default)]
+    pub max_envelope_ver: u16,
+    #[serde(default)]
+    pub pqc_xwing_active: bool,
+    #[serde(default)]
+    pub federation_active: usize,
+    #[serde(default)]
+    pub federation_revoked: usize,
+    #[serde(default)]
+    pub profile_count: usize,
     pub revoked_devices: usize,
     pub db_mode_0600: Option<bool>,
+}
+
+fn empty_identity_doctor_summary(
+    db_mode_0600: Option<bool>,
+    profile_count: usize,
+) -> DoctorIdentitySummary {
+    DoctorIdentitySummary {
+        active: false,
+        srx_id_present: false,
+        id_log_entries: 0,
+        vault_0_epoch: None,
+        vault_1_epoch: None,
+        vault_2_epoch: None,
+        vault_3_epoch: None,
+        vault_4_epoch: None,
+        max_envelope_ver: 0,
+        pqc_xwing_active: false,
+        federation_active: 0,
+        federation_revoked: 0,
+        profile_count,
+        revoked_devices: 0,
+        db_mode_0600,
+    }
+}
+
+fn count_valid_isolated_profiles(state_dir: &Path, has_default_root: bool) -> usize {
+    let mut count = usize::from(has_default_root);
+    let profiles_dir = state_dir.join("profiles");
+    let Ok(dir_meta) = fs::symlink_metadata(&profiles_dir) else {
+        return count;
+    };
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        return count;
+    }
+    let Ok(entries) = fs::read_dir(&profiles_dir) else {
+        return count;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if name != "default" && srx_store::validate_profile_slug(&name).is_ok() {
+            count = count.saturating_add(1);
+        }
+    }
+    count
 }
 
 /// Collects secret-free Sharbh Identity health metadata for `srx doctor --identity`.
 pub fn collect_identity_doctor_summary(state_dir: &Path) -> DoctorIdentitySummary {
     let db_path = state_dir.join("srx-identity.db");
-    if !db_path.is_file() {
-        return DoctorIdentitySummary {
-            active: false,
-            srx_id_present: false,
-            id_log_entries: 0,
-            vault_0_epoch: None,
-            vault_1_epoch: None,
-            revoked_devices: 0,
-            db_mode_0600: None,
-        };
+    let Ok(meta) = fs::symlink_metadata(&db_path) else {
+        return empty_identity_doctor_summary(
+            None,
+            count_valid_isolated_profiles(state_dir, false),
+        );
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return empty_identity_doctor_summary(
+            None,
+            count_valid_isolated_profiles(state_dir, false),
+        );
     }
     #[cfg(unix)]
     let db_mode_0600 = {
         use std::os::unix::fs::PermissionsExt;
-        fs::symlink_metadata(&db_path)
-            .ok()
-            .map(|m| (m.permissions().mode() & 0o777) == 0o600)
+        Some((meta.permissions().mode() & 0o777) == 0o600)
     };
     #[cfg(not(unix))]
     let db_mode_0600 = None;
     let Ok(store) = srx_store::IdentityStore::open(&db_path) else {
-        return DoctorIdentitySummary {
-            active: false,
-            srx_id_present: false,
-            id_log_entries: 0,
-            vault_0_epoch: None,
-            vault_1_epoch: None,
-            revoked_devices: 0,
+        return empty_identity_doctor_summary(
             db_mode_0600,
-        };
+            count_valid_isolated_profiles(state_dir, false),
+        );
     };
     let srx_id_present = store.root().ok().flatten().is_some();
     let entries = store.list_id_log().unwrap_or_default();
     let revoked_devices = srx_collab::merge_id_log_dag(&entries)
         .ok()
         .map_or(0, |dag| dag.revoked_nodes.len());
-    let vault_0_epoch = store
-        .vault_epoch(srx_proto::VaultId::AppearanceWallboard)
-        .ok()
-        .flatten()
-        .map(|r| r.current_epoch);
-    let vault_1_epoch = store
-        .vault_epoch(srx_proto::VaultId::Workspace)
-        .ok()
-        .flatten()
-        .map(|r| r.current_epoch);
+    let mut max_envelope_ver: u16 = 0;
+    let mut read_vault = |vault: srx_proto::VaultId| -> Option<u64> {
+        let row = store.vault_epoch(vault).ok().flatten()?;
+        max_envelope_ver = max_envelope_ver.max(row.envelope_ver);
+        Some(row.current_epoch)
+    };
+    let vault_0_epoch = read_vault(srx_proto::VaultId::AppearanceWallboard);
+    let vault_1_epoch = read_vault(srx_proto::VaultId::Workspace);
+    let vault_2_epoch = read_vault(srx_proto::VaultId::SecurityPolicy);
+    let vault_3_epoch = read_vault(srx_proto::VaultId::Secrets);
+    let vault_4_epoch = read_vault(srx_proto::VaultId::HistoryMemory);
+    let pqc_xwing_active =
+        srx_id_present && max_envelope_ver >= srx_proto::IDENTITY_ENVELOPE_VER_V2_XWING;
+    let bindings = store.list_federated_bindings().unwrap_or_default();
+    let federation_active = bindings.iter().filter(|b| !b.revoked).count();
+    let federation_revoked = bindings.iter().filter(|b| b.revoked).count();
+    let profile_count = count_valid_isolated_profiles(state_dir, srx_id_present);
     DoctorIdentitySummary {
         active: srx_id_present,
         srx_id_present,
         id_log_entries: entries.len(),
         vault_0_epoch,
         vault_1_epoch,
+        vault_2_epoch,
+        vault_3_epoch,
+        vault_4_epoch,
+        max_envelope_ver,
+        pqc_xwing_active,
+        federation_active,
+        federation_revoked,
+        profile_count,
         revoked_devices,
         db_mode_0600,
     }

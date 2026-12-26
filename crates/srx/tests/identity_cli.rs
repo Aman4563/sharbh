@@ -58,6 +58,10 @@ fn identity_cli_covers_cuj1_through_cuj4_and_doctor_identity()
 
     let doctor = run_srx(&["doctor", "--identity", "--state-dir", sa, "--json"])?;
     assert_eq!(doctor["active"], serde_json::json!(true));
+    assert!(doctor["max_envelope_ver"].as_u64().is_some_and(|v| v >= 1));
+    assert_eq!(doctor["federation_active"], serde_json::json!(0));
+    assert_eq!(doctor["federation_revoked"], serde_json::json!(0));
+    assert_eq!(doctor["profile_count"], serde_json::json!(1));
     assert!(!doctor.to_string().contains("SRX-RK1-"));
 
     // CUJ 2: add laptop + link-tv ABCD-1234 + list.
@@ -1150,6 +1154,31 @@ fn identity_cli_v040_federation_and_profile_isolation() -> Result<(), Box<dyn st
         "--json",
     ])?;
     assert_eq!(rev["revoked"], serde_json::json!(true));
+
+    let doctor = run_srx(&["doctor", "--identity", "--state-dir", sdir, "--json"])?;
+    assert_eq!(doctor["active"], serde_json::json!(true));
+    assert_eq!(doctor["federation_active"], serde_json::json!(0));
+    assert_eq!(doctor["federation_revoked"], serde_json::json!(1));
+    assert_eq!(doctor["profile_count"], serde_json::json!(3));
+    assert!(!doctor.to_string().contains("SRX-RK1-"));
+    assert!(!doctor.to_string().contains("alice"));
+
+    #[cfg(unix)]
+    {
+        let sym_dir = temp_dir("doctor-sym");
+        let sym_db = sym_dir.join("srx-identity.db");
+        std::os::unix::fs::symlink(state.join("srx-identity.db"), &sym_db)?;
+        let sym_doc = run_srx(&[
+            "doctor",
+            "--identity",
+            "--state-dir",
+            sym_dir.to_str().ok_or("bad sym_dir")?,
+            "--json",
+        ])?;
+        assert_eq!(sym_doc["active"], serde_json::json!(false));
+        assert_eq!(sym_doc["srx_id_present"], serde_json::json!(false));
+        let _ = fs::remove_dir_all(&sym_dir);
+    }
 
     let _ = fs::remove_dir_all(&state);
     Ok(())
