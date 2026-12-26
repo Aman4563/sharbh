@@ -276,9 +276,9 @@ fn punct_dollar(cx: f64, cap: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec<Maste
 }
 
 fn punct_percent(w: f64, cap: f64, v: f64, h: f64, d: f64) -> Vec<MasterContour> {
-    let r_o = 288.0;
-    let ring_w = (v * 0.58).min(148.0);
-    let r_i = (r_o - ring_w).max(140.0);
+    let r_o = 294.0;
+    let ring_w = (v * 0.54).min(134.0);
+    let r_i = (r_o - ring_w).max(156.0);
     let _ = h;
     let lx = 326.0;
     let rx = w - 326.0;
@@ -287,7 +287,7 @@ fn punct_percent(w: f64, cap: f64, v: f64, h: f64, d: f64) -> Vec<MasterContour>
         circle_contour(lx, cap - r_o, r_i, false),
         circle_contour(rx, r_o, r_o, true),
         circle_contour(rx, r_o, r_i, false),
-        hcap_seg_contour(260.0, 0.0, w - 260.0, cap, d * 0.72),
+        hcap_seg_contour(260.0, 0.0, w - 260.0, cap, d * 0.66),
     ]
 }
 
@@ -582,8 +582,8 @@ fn punct_at(cx: f64, cap: f64, desc: f64, w: f64, v: f64, h: f64) -> Vec<MasterC
     let cy = (cap + desc * 0.45) * 0.5;
     let rx_o = w * 0.5 - 48.0;
     let ry_o = (cap - desc * 0.45) * 0.5;
-    let rv = (v * 0.52).min(138.0);
-    let rh = (h * 0.52).min(124.0);
+    let rv = (v * 0.48).min(126.0);
+    let rh = (h * 0.48).min(114.0);
     let outer = open_bowl_contour(
         cx,
         cy,
@@ -595,12 +595,12 @@ fn punct_at(cx: f64, cap: f64, desc: f64, w: f64, v: f64, h: f64) -> Vec<MasterC
         2.0 * PI - 0.85,
         6,
     );
-    let gap_x = 96.0;
-    let gap_y = 112.0;
+    let gap_x = 104.0;
+    let gap_y = 118.0;
     let irx_o = (rx_o - rv - gap_x).max(200.0);
     let iry_o = (ry_o - rh - gap_y).max(260.0);
-    let iv = (v * 0.56).min(148.0);
-    let ih = (h * 0.56).min(132.0);
+    let iv = (v * 0.52).min(134.0);
+    let ih = (h * 0.52).min(120.0);
     let in_outer = superellipse_contour(cx, cy, irx_o, iry_o, SQUIRCLE_K, true);
     let in_hole = superellipse_contour(
         cx,

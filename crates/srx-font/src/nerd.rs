@@ -8,7 +8,7 @@ use crate::ir::{
     ql,
 };
 use crate::latin::{FontWeight, GeneratedGlyph};
-use crate::outline::{ASCENDER, DESCENDER, GlyphOutline, MONO_ADVANCE};
+use crate::outline::{ASCENDER, DESCENDER, GlyphOutline, MONO_ADVANCE, PathCmd};
 use crate::svg::{IconWidthMode, compile_ir_icon};
 
 pub use crate::trinity_vectors::{SHARBH_PUA_END, SHARBH_PUA_START};
@@ -71,15 +71,15 @@ fn build_powerline_glyph(
     mode: IconWidthMode,
     stroke: f64,
 ) -> (u16, GlyphOutline) {
-    const BLEED_X: f64 = 48.0;
-    const BLEED_Y: f64 = 24.0;
+    const BLEED_X: f64 = 64.0;
+    const BLEED_Y: f64 = 30.0;
     let w = f64::from(pl_adv);
     let y0 = f64::from(DESCENDER) - BLEED_Y;
     let y1 = f64::from(ASCENDER) + BLEED_Y;
     let x0 = -BLEED_X;
     let x1 = w + BLEED_X;
     let ym = (y0 + y1) * 0.5;
-    let t = 96.0;
+    let t = (stroke * 0.56).clamp(96.0, 140.0);
     let mut o = GlyphOutline::empty();
 
     match cp {
@@ -208,17 +208,21 @@ fn build_powerline_glyph(
         }
         0xE0B2 => o.add_polygon(&[(x1, y0), (x0, ym), (x1, y1)], true),
         0xE0B3 => o.add_stroke_polyline_flat(&[(w, y0 + t * 0.5), (0.0, ym), (w, y1 - t * 0.5)], t),
-        // Right/left semicircles
+        // Right/left semicircles compiled via exact smooth cubic curves.
         0xE0B4 => {
-            let mut pts = vec![(x0, y1), (x0, y0)];
-            for i in 0..=12 {
-                let a = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * (i as f64) / 12.0;
-                pts.push((
-                    x1 * crate::math::cos(a).max(0.0),
-                    ym + (y1 - ym) * crate::math::sin(a),
-                ));
-            }
-            o.add_polygon(&pts, true);
+            const K: f64 = 0.552_284_75;
+            let ry = y1 - ym;
+            o.compile_path(
+                &[
+                    PathCmd::Move(x0, y0),
+                    PathCmd::Line(0.0, y0),
+                    PathCmd::Cubic(x1 * K, y0, x1, ym - ry * K, x1, ym),
+                    PathCmd::Cubic(x1, ym + ry * K, x1 * K, y1, 0.0, y1),
+                    PathCmd::Line(x0, y1),
+                    PathCmd::Close,
+                ],
+                true,
+            );
         }
         0xE0B5 => o.add_stroke_arc_flat(
             0.0,
@@ -231,15 +235,20 @@ fn build_powerline_glyph(
             16,
         ),
         0xE0B6 => {
-            let mut pts = vec![(x1, y0), (x1, y1)];
-            for i in 0..=12 {
-                let a = std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * (i as f64) / 12.0;
-                pts.push((
-                    w + (w + BLEED_X) * crate::math::cos(a).min(0.0),
-                    ym + (y1 - ym) * crate::math::sin(a),
-                ));
-            }
-            o.add_polygon(&pts, true);
+            const K: f64 = 0.552_284_75;
+            let ry = y1 - ym;
+            let r_span = w + BLEED_X;
+            o.compile_path(
+                &[
+                    PathCmd::Move(x1, y1),
+                    PathCmd::Line(w, y1),
+                    PathCmd::Cubic(w - r_span * K, y1, x0, ym + ry * K, x0, ym),
+                    PathCmd::Cubic(x0, ym - ry * K, w - r_span * K, y0, w, y0),
+                    PathCmd::Line(x1, y0),
+                    PathCmd::Close,
+                ],
+                true,
+            );
         }
         0xE0B7 => o.add_stroke_arc_flat(
             w,

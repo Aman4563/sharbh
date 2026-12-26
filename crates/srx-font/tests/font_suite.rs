@@ -2464,3 +2464,239 @@ fn wave9_phase2_declarative_sans_zero_overlap_point_compat_and_metrics() {
         assert!(html.contains(needle), "specimen missing `{needle}`");
     }
 }
+
+#[test]
+fn wave9_phase3_tier2_devanagari_box_powerline_greek_math_and_arrows() {
+    use srx_font::nerd::build_nerd_font_glyphs;
+    use srx_font::outline::GlyphOutline;
+    use srx_font::scripts::build_extended_scripts;
+    use srx_font::svg::IconWidthMode;
+
+    fn assert_cardinal_extrema(label: &str, outline: &GlyphOutline) {
+        for (ci, c) in outline.contours.iter().enumerate() {
+            let m = c.0.len();
+            for i in 0..m {
+                let p0 = c.0[i];
+                let p1 = c.0[(i + 1) % m];
+                if p0.on_curve && !p1.on_curve {
+                    let p2 = c.0[(i + 2) % m];
+                    if p2.on_curve {
+                        assert!(
+                            p1.x >= p0.x.min(p2.x) && p1.x <= p0.x.max(p2.x),
+                            "{label} c{ci} X-extremum off-curve: {}, {}, {}",
+                            p0.x,
+                            p1.x,
+                            p2.x
+                        );
+                        assert!(
+                            p1.y >= p0.y.min(p2.y) && p1.y <= p0.y.max(p2.y),
+                            "{label} c{ci} Y-extremum off-curve: {}, {}, {}",
+                            p0.y,
+                            p1.y,
+                            p2.y
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // 1. Devanagari SHIRO_Y=1220 preserved, open loops in Regular/Bold, matra y_min >= 40, cardinal extrema.
+    for weight in [FontWeight::Regular, FontWeight::Bold] {
+        for style in [FontStyle::Upright, FontStyle::Italic] {
+            let deva = build_devanagari(weight, style, GlyphMetricMode::Mono);
+            for g in &deva {
+                assert_cardinal_extrema(
+                    &format!("deva {} ({weight:?} {style:?})", g.name),
+                    &g.outline,
+                );
+            }
+            if style == FontStyle::Upright {
+                for cp in [0x093Fu32, 0x0940] {
+                    let g = deva
+                        .iter()
+                        .find(|g| g.codepoints.contains(&cp))
+                        .unwrap_or_else(|| panic!("missing U+{cp:04X}"));
+                    let b = g.outline.bbox();
+                    assert!(
+                        b.y_min >= 40 && b.y_max <= 1700,
+                        "U+{cp:04X} ({weight:?}) vertical bbox [{}, {}] out of [40, 1700]",
+                        b.y_min,
+                        b.y_max
+                    );
+                }
+                for (cp, name) in [
+                    (0x0936u32, "श"),
+                    (0x092D, "भ"),
+                    (0x092E, "म"),
+                    (0x0928, "न"),
+                ] {
+                    let g = deva
+                        .iter()
+                        .find(|g| g.codepoints.contains(&cp))
+                        .unwrap_or_else(|| panic!("missing {name}"));
+                    let max_inner_span = g
+                        .outline
+                        .contours
+                        .iter()
+                        .filter(|c| c.signed_area_2x() > 0.0)
+                        .map(|c| {
+                            let xs = c.0.iter().map(|p| i32::from(p.x));
+                            let ys = c.0.iter().map(|p| i32::from(p.y));
+                            let w = xs.clone().max().unwrap_or(0) - xs.min().unwrap_or(0);
+                            let h = ys.clone().max().unwrap_or(0) - ys.min().unwrap_or(0);
+                            w.min(h)
+                        })
+                        .max()
+                        .unwrap_or(0);
+                    assert!(
+                        max_inner_span >= 108,
+                        "Devanagari {name} ({weight:?}) inner loop span {max_inner_span} < 108"
+                    );
+                }
+            }
+        }
+    }
+
+    // 2. Single-line & rounded box corners emit 1 single zero-overlap contour with calibrated bleed.
+    let mono_lat = build_latin_and_symbols(
+        FontWeight::Regular,
+        FontStyle::Upright,
+        GlyphMetricMode::Mono,
+    );
+    for cp in [
+        0x250Cu32, 0x2510, 0x2514, 0x2518, 0x256D, 0x256E, 0x256F, 0x2570,
+    ] {
+        let g = mono_lat
+            .iter()
+            .find(|g| g.codepoints.contains(&cp))
+            .unwrap_or_else(|| panic!("missing box U+{cp:04X}"));
+        assert_eq!(
+            g.outline.contours.len(),
+            1,
+            "box corner U+{cp:04X} expected 1 contour, got {}",
+            g.outline.contours.len()
+        );
+        let b = g.outline.bbox();
+        assert!(
+            b.x_min <= -20 || b.x_max >= 1248,
+            "box corner U+{cp:04X} missing X bleed: [{}, {}]",
+            b.x_min,
+            b.x_max
+        );
+        assert!(
+            b.y_min <= -524 || b.y_max >= 1924,
+            "box corner U+{cp:04X} missing Y bleed: [{}, {}]",
+            b.y_min,
+            b.y_max
+        );
+        assert_cardinal_extrema(&format!("box U+{cp:04X}"), &g.outline);
+    }
+    let dbl_tl = mono_lat
+        .iter()
+        .find(|g| g.codepoints.contains(&0x2554))
+        .unwrap_or_else(|| panic!("missing U+2554"));
+    assert_eq!(dbl_tl.outline.contours.len(), 4);
+
+    // 3. Powerline U+E0B0/E0B2/E0B4/E0B6 bleed cleanly and pills use exact smooth cubics.
+    let nerd_mono = build_nerd_font_glyphs(FontWeight::Regular, IconWidthMode::Mono);
+    for cp in [0xE0B0u32, 0xE0B2, 0xE0B4, 0xE0B6] {
+        let g = nerd_mono
+            .iter()
+            .find(|g| g.codepoints.contains(&cp))
+            .unwrap_or_else(|| panic!("missing Powerline U+{cp:04X}"));
+        let b = g.outline.bbox();
+        assert!(
+            b.x_min <= -60 && b.x_max >= 1288 && b.y_min <= -526 && b.y_max >= 1926,
+            "Powerline U+{cp:04X} bleed out of spec: [{}, {}] x [{}, {}]",
+            b.x_min,
+            b.x_max,
+            b.y_min,
+            b.y_max
+        );
+        if cp == 0xE0B4 || cp == 0xE0B6 {
+            let has_off = g
+                .outline
+                .contours
+                .iter()
+                .any(|c| c.0.iter().any(|p| !p.on_curve));
+            assert!(
+                has_off,
+                "Powerline pill U+{cp:04X} must use quadratic curves"
+            );
+            assert_cardinal_extrema(&format!("powerline U+{cp:04X}"), &g.outline);
+        }
+    }
+
+    // 4. BMP arrows U+2190..=U+2195 and ⟳ (U+27F3) span full legible width/height inside [40, 1188].
+    for weight in [FontWeight::Regular, FontWeight::Bold] {
+        let lat = build_latin_and_symbols(weight, FontStyle::Upright, GlyphMetricMode::Mono);
+        for cp in [0x2190u32, 0x2191, 0x2192, 0x2193, 0x2194, 0x2195, 0x27F3] {
+            let g = lat
+                .iter()
+                .find(|g| g.codepoints.contains(&cp))
+                .unwrap_or_else(|| panic!("missing U+{cp:04X}"));
+            let b = g.outline.bbox();
+            assert!(
+                b.x_min >= 40 && b.x_max <= 1188,
+                "U+{cp:04X} ({weight:?}) X bbox [{}, {}] outside [40, 1188]",
+                b.x_min,
+                b.x_max
+            );
+            if matches!(cp, 0x2190 | 0x2192 | 0x27F3) {
+                assert!(
+                    b.x_max - b.x_min >= 900,
+                    "U+{cp:04X} ({weight:?}) width {} < 900",
+                    b.x_max - b.x_min
+                );
+            }
+            if matches!(cp, 0x2191 | 0x2193) {
+                assert!(
+                    b.y_max - b.y_min >= 1100,
+                    "U+{cp:04X} ({weight:?}) height {} < 1100",
+                    b.y_max - b.y_min
+                );
+            }
+        }
+    }
+
+    // 5. Greek & Math Mono glyphs stay inside [-10, 1250] upright with 100% cardinal extrema across 4 styles.
+    for weight in [FontWeight::Regular, FontWeight::Bold] {
+        for style in [FontStyle::Upright, FontStyle::Italic] {
+            let ext = build_extended_scripts(weight, style, GlyphMetricMode::Mono);
+            for g in &ext {
+                if let Some(&cp) = g.codepoints.first()
+                    && ((0x0391..=0x03C9).contains(&cp) || (0x2200..=0x22FF).contains(&cp))
+                {
+                    assert_cardinal_extrema(
+                        &format!("ext U+{cp:04X} ({weight:?} {style:?})"),
+                        &g.outline,
+                    );
+                    if style == FontStyle::Upright {
+                        let b = g.outline.bbox();
+                        assert!(
+                            b.x_min >= -10 && b.x_max <= 1250,
+                            "ext U+{cp:04X} ({weight:?}) upright bbox [{}, {}] outside [-10, 1250]",
+                            b.x_min,
+                            b.x_max
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // 6. Specimen includes Wave 9 Phase 3 subtitle, Powerline pill badge, and Tier-2 Dark/Light stress grid.
+    let variants = build_all_variants().unwrap_or_else(|e| panic!("build_all_variants: {e}"));
+    let html = render_specimen_html(&variants);
+    for needle in [
+        "Wave 9 Phase 3",
+        "Tier-2 Stress &mdash; Dark (#0D1117)",
+        "Tier-2 Stress &mdash; Light (#FFFFFF)",
+        "&#xE0B6;",
+        "&#xE0B4;",
+        "&#x27F3;",
+    ] {
+        assert!(html.contains(needle), "specimen missing `{needle}`");
+    }
+}

@@ -4,7 +4,7 @@
 
 use crate::outline::{
     ASCENDER, CAP_HEIGHT, DESCENDER, GlyphOutline, ITALIC_SLANT_TAN, MONO_ADVANCE, OVERSHOOT,
-    X_HEIGHT,
+    PathCmd, X_HEIGHT,
 };
 
 /// Font slope/style selector.
@@ -351,8 +351,8 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
     let h = master.h_bar;
     let d = master.diag_stem;
     let s = d * 0.90;
-    let cx = 600.0;
-    let cy = 620.0;
+    let cx = f64::from(MONO_ADVANCE) * 0.5;
+    let cy = 680.0;
     let mut o = GlyphOutline::empty();
     match cp {
         0x00B0 => o.add_ring(cx, 1280.0, 175.0, (175.0 - s * 0.65).max(30.0)),
@@ -423,53 +423,65 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
             o.add_circle(980.0, 120.0, s * 0.65, true);
         }
         0x2190 => {
-            o.add_hbar(160.0 + s * 0.55, 1060.0, cy, h * 0.90);
+            let aw = (h * 0.82).min(198.0);
+            let ad = (d * 0.82).min(198.0);
+            o.add_hbar(190.0 + aw * 0.70, 1118.0, cy, aw);
             o.add_stroke_polyline_flat(
-                &[(480.0, cy + 320.0), (160.0, cy), (480.0, cy - 320.0)],
-                d * 0.90,
+                &[(520.0, cy + 340.0), (190.0, cy), (520.0, cy - 340.0)],
+                ad,
             );
         }
         0x2191 => {
-            o.add_vstem(cx, 120.0, 1180.0 - s * 0.55, v * 0.90);
+            let aw = (v * 0.82).min(198.0);
+            let ad = (d * 0.82).min(198.0);
+            o.add_vstem(cx, 100.0, 1300.0 - aw * 0.70, aw);
             o.add_stroke_polyline_flat(
-                &[(cx - 300.0, 860.0), (cx, 1180.0), (cx + 300.0, 860.0)],
-                d * 0.90,
+                &[(cx - 330.0, 950.0), (cx, 1300.0), (cx + 330.0, 950.0)],
+                ad,
             );
         }
         0x2192 => {
-            o.add_hbar(140.0, 1040.0 - s * 0.55, cy, h * 0.90);
+            let aw = (h * 0.82).min(198.0);
+            let ad = (d * 0.82).min(198.0);
+            o.add_hbar(110.0, 1038.0 - aw * 0.70, cy, aw);
             o.add_stroke_polyline_flat(
-                &[(720.0, cy + 320.0), (1040.0, cy), (720.0, cy - 320.0)],
-                d * 0.90,
+                &[(708.0, cy + 340.0), (1038.0, cy), (708.0, cy - 340.0)],
+                ad,
             );
         }
         0x2193 => {
-            o.add_vstem(cx, 120.0 + s * 0.55, 1180.0, v * 0.90);
+            let aw = (v * 0.82).min(198.0);
+            let ad = (d * 0.82).min(198.0);
+            o.add_vstem(cx, 100.0 + aw * 0.70, 1300.0, aw);
             o.add_stroke_polyline_flat(
-                &[(cx - 300.0, 440.0), (cx, 120.0), (cx + 300.0, 440.0)],
-                d * 0.90,
+                &[(cx - 330.0, 450.0), (cx, 100.0), (cx + 330.0, 450.0)],
+                ad,
             );
         }
         0x2194 => {
-            o.add_hbar(120.0 + s * 0.55, 1080.0 - s * 0.55, cy, h * 0.88);
+            let aw = (h * 0.82).min(198.0);
+            let ad = (d * 0.82).min(198.0);
+            o.add_hbar(190.0 + aw * 0.70, 1038.0 - aw * 0.70, cy, aw);
             o.add_stroke_polyline_flat(
-                &[(380.0, cy + 280.0), (120.0, cy), (380.0, cy - 280.0)],
-                d * 0.88,
+                &[(456.0, cy + 290.0), (190.0, cy), (456.0, cy - 290.0)],
+                ad,
             );
             o.add_stroke_polyline_flat(
-                &[(820.0, cy + 280.0), (1080.0, cy), (820.0, cy - 280.0)],
-                d * 0.88,
+                &[(772.0, cy + 290.0), (1038.0, cy), (772.0, cy - 290.0)],
+                ad,
             );
         }
         0x2195 => {
-            o.add_vstem(cx, 120.0 + s * 0.55, 1180.0 - s * 0.55, v * 0.96);
+            let aw = (v * 0.82).min(198.0);
+            let ad = (d * 0.82).min(198.0);
+            o.add_vstem(cx, 100.0 + aw * 0.70, 1300.0 - aw * 0.70, aw);
             o.add_stroke_polyline_flat(
-                &[(cx - 260.0, 920.0), (cx, 1180.0), (cx + 260.0, 920.0)],
-                d * 0.88,
+                &[(cx - 270.0, 1030.0), (cx, 1300.0), (cx + 270.0, 1030.0)],
+                ad,
             );
             o.add_stroke_polyline_flat(
-                &[(cx - 260.0, 380.0), (cx, 120.0), (cx + 260.0, 380.0)],
-                d * 0.88,
+                &[(cx - 270.0, 370.0), (cx, 100.0), (cx + 270.0, 370.0)],
+                ad,
             );
         }
         0x25CB | 0x25CC => o.add_ring(cx, cy, 420.0, 420.0 - s * 0.86),
@@ -573,19 +585,32 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
             o.add_stroke_segment(960.0, 260.0, 240.0, 980.0, s * 0.96);
         }
         0x27F3 => {
+            let cw_r = 405.0;
+            let cw_s = (s * 0.62).min(144.0);
+            let ang = 0.68;
             o.add_stroke_arc_flat(
                 cx,
-                640.0,
-                430.0,
-                430.0,
-                0.4,
-                2.0 * std::f64::consts::PI - 0.6,
-                s * 0.86,
+                cy,
+                cw_r,
+                cw_r,
+                ang,
+                2.0 * std::f64::consts::PI - 0.35,
+                cw_s,
                 20,
             );
-            o.add_stroke_polyline_flat(
-                &[(835.0, 1050.0), (1010.0, 815.0), (745.0, 755.0)],
-                s * 0.76,
+            let nx = crate::math::cos(ang);
+            let ny = crate::math::sin(ang);
+            let tx = ny;
+            let ty = -nx;
+            let ax = cx + cw_r * nx;
+            let ay = cy + cw_r * ny;
+            o.add_polygon(
+                &[
+                    (ax + tx * 270.0, ay + ty * 270.0),
+                    (ax - tx * 45.0 + nx * 215.0, ay - ty * 45.0 + ny * 215.0),
+                    (ax - tx * 45.0 - nx * 215.0, ay - ty * 45.0 - ny * 215.0),
+                ],
+                true,
             );
         }
         0x2297 => {
@@ -744,12 +769,55 @@ fn draw_box_char(cp: u32, weight: FontWeight) -> GlyphOutline {
     };
 
     if let Some((l, r, u, d)) = arms {
-        const BLEED_X: f64 = 16.0;
-        const BLEED_Y: f64 = 12.0;
+        const BLEED_X: f64 = 24.0;
+        const BLEED_Y: f64 = 28.0;
         let gap = light * 1.45;
         let dbl_t = light * 0.85;
         let dbl_half = dbl_t * 0.5;
         let thick = |k: u8| if k == 2 { heavy } else { light };
+        if (l == 0) != (r == 0) && (u == 0) != (d == 0) {
+            let h_arm = l.max(r);
+            let v_arm = u.max(d);
+            if h_arm == v_arm && (h_arm == 1 || h_arm == 2) {
+                let ht = thick(h_arm) * 0.5;
+                let pts = match (r > 0, d > 0) {
+                    (true, true) => [
+                        (cx - ht, y0 - BLEED_Y),
+                        (cx - ht, cy + ht),
+                        (w_cell + BLEED_X, cy + ht),
+                        (w_cell + BLEED_X, cy - ht),
+                        (cx + ht, cy - ht),
+                        (cx + ht, y0 - BLEED_Y),
+                    ],
+                    (false, true) => [
+                        (-BLEED_X, cy + ht),
+                        (cx + ht, cy + ht),
+                        (cx + ht, y0 - BLEED_Y),
+                        (cx - ht, y0 - BLEED_Y),
+                        (cx - ht, cy - ht),
+                        (-BLEED_X, cy - ht),
+                    ],
+                    (true, false) => [
+                        (cx - ht, y1 + BLEED_Y),
+                        (cx + ht, y1 + BLEED_Y),
+                        (cx + ht, cy + ht),
+                        (w_cell + BLEED_X, cy + ht),
+                        (w_cell + BLEED_X, cy - ht),
+                        (cx - ht, cy - ht),
+                    ],
+                    (false, false) => [
+                        (-BLEED_X, cy + ht),
+                        (cx - ht, cy + ht),
+                        (cx - ht, y1 + BLEED_Y),
+                        (cx + ht, y1 + BLEED_Y),
+                        (cx + ht, cy - ht),
+                        (-BLEED_X, cy - ht),
+                    ],
+                };
+                o.add_polygon(&pts, true);
+                return o;
+            }
+        }
         if l == r && l > 0 && u == 0 && d == 0 {
             if l == 3 {
                 add_h(&mut o, -BLEED_X, w_cell + BLEED_X, dbl_t, gap);
@@ -887,65 +955,80 @@ fn draw_box_char(cp: u32, weight: FontWeight) -> GlyphOutline {
         return o;
     }
 
-    // Rounded corners U+256D..=U+2570 with flat-cut quadratic-Bezier quarter-arcs and seam-bleed stems.
-    const BLEED_X: f64 = 16.0;
-    const BLEED_Y: f64 = 12.0;
+    // Rounded corners U+256D..=U+2570 compiled as single zero-overlap closed PathCmd contours.
+    const BLEED_X: f64 = 24.0;
+    const BLEED_Y: f64 = 28.0;
+    const K: f64 = 0.552_284_75;
+    let r_o = 320.0 + light * 0.5;
+    let r_i = 320.0 - light * 0.5;
     match cp {
         0x256D => {
-            o.add_optical_arc_flat(
-                cx + 320.0,
-                cy - 320.0,
-                320.0,
-                320.0,
-                std::f64::consts::FRAC_PI_2,
-                std::f64::consts::PI,
-                light,
-                light,
+            let (xc, yc) = (cx + 320.0, cy - 320.0);
+            o.compile_path(
+                &[
+                    PathCmd::Move(w_cell + BLEED_X, yc + r_o),
+                    PathCmd::Line(xc, yc + r_o),
+                    PathCmd::Cubic(xc - r_o * K, yc + r_o, xc - r_o, yc + r_o * K, xc - r_o, yc),
+                    PathCmd::Line(xc - r_o, y0 - BLEED_Y),
+                    PathCmd::Line(xc - r_i, y0 - BLEED_Y),
+                    PathCmd::Line(xc - r_i, yc),
+                    PathCmd::Cubic(xc - r_i, yc + r_i * K, xc - r_i * K, yc + r_i, xc, yc + r_i),
+                    PathCmd::Line(w_cell + BLEED_X, yc + r_i),
+                    PathCmd::Close,
+                ],
+                true,
             );
-            add_h(&mut o, cx + 320.0, w_cell + BLEED_X, light, 0.0);
-            add_v(&mut o, y0 - BLEED_Y, cy - 320.0, light, 0.0);
         }
         0x256E => {
-            o.add_optical_arc_flat(
-                cx - 320.0,
-                cy - 320.0,
-                320.0,
-                320.0,
-                0.0,
-                std::f64::consts::FRAC_PI_2,
-                light,
-                light,
+            let (xc, yc) = (cx - 320.0, cy - 320.0);
+            o.compile_path(
+                &[
+                    PathCmd::Move(-BLEED_X, yc + r_o),
+                    PathCmd::Line(xc, yc + r_o),
+                    PathCmd::Cubic(xc + r_o * K, yc + r_o, xc + r_o, yc + r_o * K, xc + r_o, yc),
+                    PathCmd::Line(xc + r_o, y0 - BLEED_Y),
+                    PathCmd::Line(xc + r_i, y0 - BLEED_Y),
+                    PathCmd::Line(xc + r_i, yc),
+                    PathCmd::Cubic(xc + r_i, yc + r_i * K, xc + r_i * K, yc + r_i, xc, yc + r_i),
+                    PathCmd::Line(-BLEED_X, yc + r_i),
+                    PathCmd::Close,
+                ],
+                true,
             );
-            add_h(&mut o, -BLEED_X, cx - 320.0, light, 0.0);
-            add_v(&mut o, y0 - BLEED_Y, cy - 320.0, light, 0.0);
         }
         0x256F => {
-            o.add_optical_arc_flat(
-                cx - 320.0,
-                cy + 320.0,
-                320.0,
-                320.0,
-                -std::f64::consts::FRAC_PI_2,
-                0.0,
-                light,
-                light,
+            let (xc, yc) = (cx - 320.0, cy + 320.0);
+            o.compile_path(
+                &[
+                    PathCmd::Move(-BLEED_X, yc - r_o),
+                    PathCmd::Line(xc, yc - r_o),
+                    PathCmd::Cubic(xc + r_o * K, yc - r_o, xc + r_o, yc - r_o * K, xc + r_o, yc),
+                    PathCmd::Line(xc + r_o, y1 + BLEED_Y),
+                    PathCmd::Line(xc + r_i, y1 + BLEED_Y),
+                    PathCmd::Line(xc + r_i, yc),
+                    PathCmd::Cubic(xc + r_i, yc - r_i * K, xc + r_i * K, yc - r_i, xc, yc - r_i),
+                    PathCmd::Line(-BLEED_X, yc - r_i),
+                    PathCmd::Close,
+                ],
+                true,
             );
-            add_h(&mut o, -BLEED_X, cx - 320.0, light, 0.0);
-            add_v(&mut o, cy + 320.0, y1 + BLEED_Y, light, 0.0);
         }
         0x2570 => {
-            o.add_optical_arc_flat(
-                cx + 320.0,
-                cy + 320.0,
-                320.0,
-                320.0,
-                std::f64::consts::PI,
-                std::f64::consts::PI * 1.5,
-                light,
-                light,
+            let (xc, yc) = (cx + 320.0, cy + 320.0);
+            o.compile_path(
+                &[
+                    PathCmd::Move(w_cell + BLEED_X, yc - r_o),
+                    PathCmd::Line(xc, yc - r_o),
+                    PathCmd::Cubic(xc - r_o * K, yc - r_o, xc - r_o, yc - r_o * K, xc - r_o, yc),
+                    PathCmd::Line(xc - r_o, y1 + BLEED_Y),
+                    PathCmd::Line(xc - r_i, y1 + BLEED_Y),
+                    PathCmd::Line(xc - r_i, yc),
+                    PathCmd::Cubic(xc - r_i, yc - r_i * K, xc - r_i * K, yc - r_i, xc, yc - r_i),
+                    PathCmd::Line(w_cell + BLEED_X, yc - r_i),
+                    PathCmd::Close,
+                ],
+                true,
             );
-            add_h(&mut o, cx + 320.0, w_cell + BLEED_X, light, 0.0);
-            add_v(&mut o, cy + 320.0, y1 + BLEED_Y, light, 0.0);
         }
         // Diagonals U+2571..=U+2573 (box-clipped strictly to bleed bounds)
         0x2571..=0x2573 => {
@@ -1009,8 +1092,8 @@ fn draw_box_char(cp: u32, weight: FontWeight) -> GlyphOutline {
 
 /// Draws full-cell Block Elements (`U+2580..=U+259F`) with calibrated seam bleed.
 fn draw_block_char(cp: u32) -> GlyphOutline {
-    const BLEED_X: f64 = 16.0;
-    const BLEED_Y: f64 = 12.0;
+    const BLEED_X: f64 = 24.0;
+    const BLEED_Y: f64 = 28.0;
     let mut o = GlyphOutline::empty();
     let w = f64::from(MONO_ADVANCE);
     let y0 = f64::from(DESCENDER);

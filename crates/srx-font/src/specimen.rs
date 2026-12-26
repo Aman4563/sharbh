@@ -98,7 +98,7 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 </head>
 <body>
 <h1>Sharbh Clean-Room Apache-2.0 Nerd Font Suite</h1>
-<p class="meta">Zero-dependency pure-Rust generator (crates/srx-font). All 14 deterministic TTF binaries carry Apache-2.0 License metadata and zero OFL text. Wave 9 Phase 2: declarative zero-overlap Mono, 19 coding ligatures, and Proportional UI-Sans masters (xh 1096, tabular 1140 digits, kern), font-synthesis: none, unhinted gasp 0x000A.</p>
+<p class="meta">Zero-dependency pure-Rust generator (crates/srx-font). All 14 deterministic TTF binaries carry Apache-2.0 License metadata and zero OFL text. Wave 9 Phase 3: Devanagari breathing room (BASE_Y 48, 178/248 stems, SHIRO_Y 1220), single-contour Box corners, smooth cubic Powerline pills and bleed, Greek/Math Bold spacing, crisp arrows/&#x27F3;, and Mono BI @/% polish.</p>
 
 <section>
 <h2>0. Side-by-Side Readability Stress Test (12 / 13 / 14 / 16 px &mdash; Dark &amp; Light)</h2>
@@ -153,6 +153,7 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 
 <section>
 <h2>1. Sharbh Nerd Font (Proportional UI Sans + kern)</h2>
+<p class="meta">Wave 9 Phase 2: declarative zero-overlap UI-Sans masters (xh 1096, tabular 1140 digits, Bold 264/224/244).</p>
 <div class="row" style="font-weight:400;">Regular: AVATAR WAVE To Ty Va We Yo — 0123456789 (slashed zero)</div>
 <div class="row" style="font-weight:700;">Bold: AVATAR WAVE To Ty Va We Yo — 0123456789</div>
 <div class="row" style="font-weight:400;font-style:italic;">Italic: Clean-room Apache-2.0 typography for Sharbh ADE.</div>
@@ -214,6 +215,7 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 &#x2551; PASS &#x2551;  &#x2502; BOLD &#x2502;
 &#x255A;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x2550;&#x255D;  &#x2570;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x256F;</pre>
 <div class="pl"><span style="background:#EA580C;color:#0D1117;padding:0 8px;">&#xE900; sharbh</span><span style="color:#EA580C;background:#1E293B;margin-left:-1px;">&#xE0B0;</span><span style="background:#1E293B;color:#38BDF8;padding:0 8px;">&#xE0A0; main</span><span style="color:#1E293B;margin-left:-1px;">&#xE0B0;</span></div>
+<div class="pl" style="margin-left:16px;"><span style="color:#0EA5E9;">&#xE0B6;</span><span style="background:#0EA5E9;color:#0D1117;padding:0 8px;margin:0 -1px;">&#xE900; pill</span><span style="color:#0EA5E9;">&#xE0B4;</span></div>
 </section>
 
 <section>
@@ -235,7 +237,7 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 <h2>4. Extended Latin, Sanskrit IAST, Greek, Math &amp; Devanagari</h2>
 <div class="row">Latin-1 &amp; Ext-A: ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞß · ĀāĂăĄąĆćČčŁłŒœŚśŠšŽž · € © ® £ ¥</div>
 <div class="row">Sanskrit IAST: Śarabheśvara · Śūlinī · Pratyaṅgirā · Ṛgveda · Ḍḍ Ḥḥ Ḷḷ Ṃṃ Ṇṇ Ṣṣ Ṭṭ</div>
-<div class="row mono">Greek &amp; Math: ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ · αβγδεζηθικλμνξοπρςστυφχψω · ∀∂∃∅∇∈∉∑∏√∞∧∨∩∪∫≈≠≡≤≥⊂⊆⊕⊢⊥⊨ · ℂℕℚℝℤ</div>
+<div class="row mono" style="font-size:15px;">Greek &amp; Math: ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ · αβγδεζηθικλμνξοπρςστυφχψω · ∀∂∃∅∇∈∉∑∏√∞∧∨∩∪∫≈≠≡≤≥⊂⊆⊕⊢⊥⊨ · ℂℕℚℝℤ</div>
 <div class="row mono" style="font-weight:700;">Greek &amp; Math Bold: ΑΓΔΘΛΞΠΣΦΨΩ · αβγδεζηθλμξπρςστυφχψω · ℂℕℚℝℤ · ¢£¤¥§©®µ¶«»¿ÆæŒœÐð€</div>
 <div class="row mono" style="font-style:italic;">Greek &amp; Math Italic: ΑΓΔΘΛΞΠΣΦΨΩ · αβγδεζηθλμξπρςστυφχψω · ℂℕℚℝℤ · æœíj́ı €</div>
 <div class="row mono" style="font-weight:700;font-style:italic;">Greek &amp; Math Bold Italic: ΑΓΔΘΛΞΠΣΦΨΩ · αβγδεζηθλμξπρςστυφχψω · ℂℕℚℝℤ · æœðþß €</div>
@@ -246,6 +248,24 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 <div class="row">Devanagari Repha, Rakar &amp; Marks (GDEF + rphf/blwf/vatu/half): शर्भ · धर्म · कर्म · ग्रह · ब्रह्म · भ्रम · म्र · स्वागत · सत्य · प्रत्यङ्गिरा · शूलिनी</div>
 <div class="row">Devanagari pres Matra-i &amp; mkmk Stacking: कि · शि · स्वि · अग्नि · त्वि · श्वि · में · हैं · केँ · कॅं · कर्मं · धर्में · आशीर्वाद · सूर्य · शरभेश्वर</div>
 <div class="row mono">Mono Devanagari (pres + mkmk): शर्भ · धर्म · धर्में · स्वि · अग्नि · प्रत्यङ्गिरा · केँ · कर्मं · आशीर्वाद</div>
+<div class="cmp-grid">
+<div class="cmp-card cmp-dark">
+<div class="cmp-label">Tier-2 Stress &mdash; Dark (#0D1117)</div>
+<div class="mono cmp-sample" style="font-size:13px;">Deva: शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद</div>
+<div class="mono cmp-sample" style="font-size:14px;"><strong>Deva Bold:</strong> शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद</div>
+<div class="mono cmp-sample" style="font-size:13px;">Box/PL: &#x250C;&#x2500;&#x2510; &#x2554;&#x2550;&#x2557; &#x256D;&#x2500;&#x256E; &#xE0B0; &#xE0B2; &#xE0B4; &#xE0B6;</div>
+<div class="mono cmp-sample" style="font-size:14px;"><strong>Greek/Math:</strong> &#x03B1;&#x03B2;&#x03B3;&#x03B4;&#x03B5;&#x03B6;&#x03B7;&#x03B8;&#x03BB;&#x03BC;&#x03C0;&#x03C3;&#x03C6;&#x03C8;&#x03C9; &#x2200;&#x2202;&#x2203;&#x2205;&#x2208;&#x2209;&#x2211;&#x222B;&#x2248;&#x2260;&#x2261;&#x2264;&#x2265;&#x2295;</div>
+<div class="mono cmp-sample" style="font-size:14px;"><strong>Arrows:</strong> &#x2190;&#x2191;&#x2192;&#x2193;&#x2194;&#x2195; &#x2713; &#x27F3; &middot; @#$%&amp;*</div>
+</div>
+<div class="cmp-card cmp-light">
+<div class="cmp-label">Tier-2 Stress &mdash; Light (#FFFFFF)</div>
+<div class="mono cmp-sample" style="font-size:13px;">Deva: शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद</div>
+<div class="mono cmp-sample" style="font-size:14px;"><strong>Deva Bold:</strong> शरभ शूलिनी प्रत्यङ्गिरा धर्में आशीर्वाद</div>
+<div class="mono cmp-sample" style="font-size:13px;">Box/PL: &#x250C;&#x2500;&#x2510; &#x2554;&#x2550;&#x2557; &#x256D;&#x2500;&#x256E; &#xE0B0; &#xE0B2; &#xE0B4; &#xE0B6;</div>
+<div class="mono cmp-sample" style="font-size:14px;"><strong>Greek/Math:</strong> &#x03B1;&#x03B2;&#x03B3;&#x03B4;&#x03B5;&#x03B6;&#x03B7;&#x03B8;&#x03BB;&#x03BC;&#x03C0;&#x03C3;&#x03C6;&#x03C8;&#x03C9; &#x2200;&#x2202;&#x2203;&#x2205;&#x2208;&#x2209;&#x2211;&#x222B;&#x2248;&#x2260;&#x2261;&#x2264;&#x2265;&#x2295;</div>
+<div class="mono cmp-sample" style="font-size:14px;"><strong>Arrows:</strong> &#x2190;&#x2191;&#x2192;&#x2193;&#x2194;&#x2195; &#x2713; &#x27F3; &middot; @#$%&amp;*</div>
+</div>
+</div>
 </section>
 
 <section>
