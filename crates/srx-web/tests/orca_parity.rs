@@ -149,6 +149,32 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
         assert_eq!(st, 403, "expected 403 for KioskViewer on {path}: {resp}");
     }
 
+    // KioskViewer is forbidden (403) on every Orca mutating HTML form route.
+    for (path, body) in [
+        (
+            "/workspace/daemon/task/create",
+            &format!("session_token={kiosk_tok}&run_id=r1&title=t"),
+        ),
+        (
+            "/workspace/daemon/worker/start",
+            &format!("session_token={kiosk_tok}&run_id=r1&task_id=t1&agent=claude"),
+        ),
+        (
+            "/workspace/daemon/inbox/send",
+            &format!("session_token={kiosk_tok}&run_id=r1&recipient=@all&body=hi"),
+        ),
+        (
+            "/workspace/daemon/gate/create",
+            &format!("session_token={kiosk_tok}&run_id=r1&question=ship?"),
+        ),
+    ] {
+        let (st, resp) = call_once(&server, "POST", path, body, None);
+        assert_eq!(
+            st, 403,
+            "expected 403 for KioskViewer form POST on {path}: {resp}"
+        );
+    }
+
     // Read-only inbox check (mark_read: false) passes role gate and hits missing state_dir (400).
     let (st, resp) = call_once(
         &server,
@@ -159,7 +185,7 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     );
     assert_eq!(st, 400, "read-only inbox check: {resp}");
 
-    // Workspace SSR HTML contains Orca Parity summary strip with zero <script tags.
+    // Workspace SSR HTML contains Orca Parity summary strip and Operator controls with zero <script tags.
     let session = WebSessionSummary {
         session_token: "tok".to_owned(),
         sas_code: "123-456".to_owned(),
@@ -173,7 +199,10 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
         morph_profile: "f2".to_owned(),
     };
     let board = WorkspacePlanBoard::default();
-    let daemon = DaemonSnapshot::default();
+    let daemon = DaemonSnapshot {
+        connected: true,
+        ..DaemonSnapshot::default()
+    };
     let probe = PolicyProbeInput::default();
     let html = render_workspace_page(&WorkspaceView {
         egress: EgressTier::AirgapLocal,
@@ -203,5 +232,44 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(html.contains("srx worktree create"));
     assert!(html.contains("@worktree:"));
     assert!(html.contains("srx import orca"));
+    assert!(html.contains("name=\"cow_seed\""));
+    assert!(html.contains("action=\"/workspace/daemon/task/create\""));
+    assert!(html.contains("action=\"/workspace/daemon/worker/start\""));
+    assert!(html.contains("action=\"/workspace/daemon/inbox/send\""));
+    assert!(html.contains("action=\"/workspace/daemon/gate/create\""));
     assert!(!html.to_ascii_lowercase().contains("<script"));
+
+    // KioskViewer SSR HTML omits mutating Orca orchestration forms.
+    let kiosk_session = WebSessionSummary {
+        role: "KioskViewer".to_owned(),
+        ..session
+    };
+    let kiosk_html = render_workspace_page(&WorkspaceView {
+        egress: EgressTier::AirgapLocal,
+        session: &kiosk_session,
+        active_sessions: 1,
+        workspace_label: "sharbh",
+        current_dir: "",
+        entries: &[],
+        open_file: None,
+        highlight_line: None,
+        diff_view: None,
+        search_query: "",
+        search_scope_dir: false,
+        search_hits: &[],
+        plan_board: &board,
+        daemon: &daemon,
+        active_session_output: None,
+        worktree_diff: None,
+        audit_events: &[],
+        probe_form: &probe,
+        decision: None,
+        minted_invite: None,
+        notice: None,
+        browser_snapshot: None,
+    });
+    assert!(!kiosk_html.contains("action=\"/workspace/daemon/task/create\""));
+    assert!(!kiosk_html.contains("action=\"/workspace/daemon/worker/start\""));
+    assert!(!kiosk_html.contains("action=\"/workspace/daemon/inbox/send\""));
+    assert!(!kiosk_html.contains("action=\"/workspace/daemon/gate/create\""));
 }

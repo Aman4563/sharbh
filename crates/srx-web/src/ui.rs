@@ -3218,7 +3218,51 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
 <input class=\"input\" type=\"text\" name=\"slug\" placeholder=\"wt-slug\" required>\
+<label class=\"badge\"><input type=\"checkbox\" name=\"cow_seed\" value=\"1\" checked> CoW</label>\
 <button class=\"btn btn-primary\" type=\"submit\">Create Worktree</button></form>"
+        )
+    } else {
+        String::new()
+    };
+    let orca_controls_html = if is_operator {
+        format!(
+            "<details class=\"card-spacer\"><summary>Orca Orchestration Controls</summary>\
+<div class=\"grid grid-2 card-spacer\">\
+<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/task/create\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<label class=\"field-lbl\">Create Task</label>\
+<input class=\"input\" type=\"text\" name=\"run_id\" placeholder=\"run_id\" required>\
+<input class=\"input\" type=\"text\" name=\"title\" placeholder=\"task title\" required>\
+<input class=\"input\" type=\"text\" name=\"spec\" placeholder=\"spec\">\
+<button class=\"btn\" type=\"submit\">Add Task</button></form>\
+<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/worker/start\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<label class=\"field-lbl\">Start Worker</label>\
+<input class=\"input\" type=\"text\" name=\"run_id\" placeholder=\"run_id\" required>\
+<input class=\"input\" type=\"text\" name=\"task_id\" placeholder=\"task_id\" required>\
+<input class=\"input\" type=\"text\" name=\"agent\" placeholder=\"agent (claude)\" required>\
+<input class=\"input\" type=\"text\" name=\"target_server\" placeholder=\"--on server (optional)\">\
+<input class=\"input\" type=\"text\" name=\"inject_prompt\" placeholder=\"--inject prompt (optional)\">\
+<button class=\"btn btn-primary\" type=\"submit\">Start Worker</button></form>\
+<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/inbox/send\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<label class=\"field-lbl\">Send Mailbox Message</label>\
+<input class=\"input\" type=\"text\" name=\"run_id\" placeholder=\"run_id\" required>\
+<input class=\"input\" type=\"text\" name=\"recipient\" placeholder=\"@all, @idle, @worktree:id\" required>\
+<input class=\"input\" type=\"text\" name=\"body\" placeholder=\"message body\" required>\
+<button class=\"btn\" type=\"submit\">Send</button></form>\
+<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/gate/create\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<label class=\"field-lbl\">Create Decision Gate</label>\
+<input class=\"input\" type=\"text\" name=\"run_id\" placeholder=\"run_id\" required>\
+<input class=\"input\" type=\"text\" name=\"question\" placeholder=\"decision question\" required>\
+<input class=\"input\" type=\"text\" name=\"options\" placeholder=\"approve,reject\">\
+<button class=\"btn\" type=\"submit\">Create Gate</button></form>\
+</div></details>"
         )
     } else {
         String::new()
@@ -4098,6 +4142,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <div><h3>{ic_play}Runs</h3>{create_run_form}<div class=\"audit-list\">{run_rows}</div></div>\
 <div><h3>{ic_worktree}Worktrees</h3>{create_wt_form}<div class=\"audit-list\">{wt_rows}</div></div>\
 </div>\
+{orca_controls_html}\
 {worktree_diff_html}\
 {swarm_feed_html}\
 </div>\n\

@@ -2832,6 +2832,10 @@ fn dispatch(
                 .get("base_ref")
                 .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty());
+            let cow_seed = matches!(
+                form.get("cow_seed").map(String::as_str),
+                Some("1" | "true" | "on")
+            );
             let notice_res = match &cfg.state_dir {
                 Some(sd) => match create_daemon_worktree(
                     sd,
@@ -2839,7 +2843,7 @@ fn dispatch(
                         slug,
                         branch,
                         base_ref,
-                        cow_seed: false,
+                        cow_seed,
                     },
                 ) {
                     Ok(rec) => {
@@ -3265,6 +3269,438 @@ fn dispatch(
                             "daemon_gate_resolve",
                             &session.role,
                             &gate_id,
+                            "DENY",
+                        );
+                        ("alert-bad", e.to_string())
+                    }
+                },
+                None => (
+                    "alert-warn",
+                    "Standalone mode: pass --state-dir to bridge srxd.".to_owned(),
+                ),
+            };
+            render_ws_html(
+                cfg,
+                auth,
+                now_ns,
+                &session,
+                dir,
+                &entries,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "",
+                false,
+                &[],
+                &probe,
+                None,
+                None,
+                Some((notice_res.0, &notice_res.1)),
+            )
+        }
+        ("POST", "/workspace/daemon/task/create") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or logged out.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_task_create",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Only Operator sessions can create tasks.".to_owned()),
+                );
+            }
+            let dir = form.get("dir").map(String::as_str).unwrap_or("");
+            let entries = load_dir_entries(cfg, dir).unwrap_or_default();
+            let probe = PolicyProbeInput::default();
+            let run_id = form
+                .get("run_id")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let title = form
+                .get("title")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let spec = form
+                .get("spec")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let notice_res = match &cfg.state_dir {
+                Some(sd) => match create_daemon_task(
+                    sd,
+                    &TaskCreateReq {
+                        run_id,
+                        title,
+                        spec,
+                        depends_on: Vec::new(),
+                    },
+                ) {
+                    Ok(task) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_task_create",
+                            &session.role,
+                            &task.id,
+                            "OK",
+                        );
+                        ("alert-ok", format!("Task '{}' created.", task.id))
+                    }
+                    Err(e) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_task_create",
+                            &session.role,
+                            "form",
+                            "DENY",
+                        );
+                        ("alert-bad", e.to_string())
+                    }
+                },
+                None => (
+                    "alert-warn",
+                    "Standalone mode: pass --state-dir to bridge srxd.".to_owned(),
+                ),
+            };
+            render_ws_html(
+                cfg,
+                auth,
+                now_ns,
+                &session,
+                dir,
+                &entries,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "",
+                false,
+                &[],
+                &probe,
+                None,
+                None,
+                Some((notice_res.0, &notice_res.1)),
+            )
+        }
+        ("POST", "/workspace/daemon/worker/start") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or logged out.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_worker_start",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Only Operator sessions can start workers.".to_owned()),
+                );
+            }
+            let dir = form.get("dir").map(String::as_str).unwrap_or("");
+            let entries = load_dir_entries(cfg, dir).unwrap_or_default();
+            let probe = PolicyProbeInput::default();
+            let run_id = form
+                .get("run_id")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let task_id = form
+                .get("task_id")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let agent = form
+                .get("agent")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let target_server = form
+                .get("target_server")
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty());
+            let inject_prompt = form
+                .get("inject_prompt")
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty());
+            let notice_res = match &cfg.state_dir {
+                Some(sd) => match start_daemon_worker(
+                    sd,
+                    &WorkerStartReq {
+                        run_id,
+                        task_id,
+                        worktree_id: None,
+                        agent,
+                        command: Vec::new(),
+                        parent_depth: 0,
+                        target_server,
+                        inject_prompt,
+                    },
+                ) {
+                    Ok(disp) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_worker_start",
+                            &session.role,
+                            &disp.dispatch_id,
+                            "OK",
+                        );
+                        (
+                            "alert-ok",
+                            format!("Worker dispatch '{}' started.", disp.dispatch_id),
+                        )
+                    }
+                    Err(e) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_worker_start",
+                            &session.role,
+                            "form",
+                            "DENY",
+                        );
+                        ("alert-bad", e.to_string())
+                    }
+                },
+                None => (
+                    "alert-warn",
+                    "Standalone mode: pass --state-dir to bridge srxd.".to_owned(),
+                ),
+            };
+            render_ws_html(
+                cfg,
+                auth,
+                now_ns,
+                &session,
+                dir,
+                &entries,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "",
+                false,
+                &[],
+                &probe,
+                None,
+                None,
+                Some((notice_res.0, &notice_res.1)),
+            )
+        }
+        ("POST", "/workspace/daemon/inbox/send") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or logged out.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_inbox_send",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden(
+                        "Only Operator sessions can send inbox messages.".to_owned(),
+                    ),
+                );
+            }
+            let dir = form.get("dir").map(String::as_str).unwrap_or("");
+            let entries = load_dir_entries(cfg, dir).unwrap_or_default();
+            let probe = PolicyProbeInput::default();
+            let run_id = form
+                .get("run_id")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let recipient = form
+                .get("recipient")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let body = form
+                .get("body")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let notice_res = match &cfg.state_dir {
+                Some(sd) => match send_daemon_mailbox(
+                    sd,
+                    &MailboxSendReq {
+                        run_id,
+                        sender: "web-operator".to_owned(),
+                        recipient,
+                        body,
+                    },
+                ) {
+                    Ok(msg) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_inbox_send",
+                            &session.role,
+                            &msg.id,
+                            "OK",
+                        );
+                        ("alert-ok", format!("Message '{}' sent.", msg.id))
+                    }
+                    Err(e) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_inbox_send",
+                            &session.role,
+                            "form",
+                            "DENY",
+                        );
+                        ("alert-bad", e.to_string())
+                    }
+                },
+                None => (
+                    "alert-warn",
+                    "Standalone mode: pass --state-dir to bridge srxd.".to_owned(),
+                ),
+            };
+            render_ws_html(
+                cfg,
+                auth,
+                now_ns,
+                &session,
+                dir,
+                &entries,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "",
+                false,
+                &[],
+                &probe,
+                None,
+                None,
+                Some((notice_res.0, &notice_res.1)),
+            )
+        }
+        ("POST", "/workspace/daemon/gate/create") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or logged out.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_gate_create",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Only Operator sessions can create gates.".to_owned()),
+                );
+            }
+            let dir = form.get("dir").map(String::as_str).unwrap_or("");
+            let entries = load_dir_entries(cfg, dir).unwrap_or_default();
+            let probe = PolicyProbeInput::default();
+            let run_id = form
+                .get("run_id")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let question = form
+                .get("question")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let parsed_opts: Vec<String> = form
+                .get("options")
+                .map(|raw| {
+                    raw.split(',')
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty())
+                        .take(8)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let options = if parsed_opts.is_empty() {
+                vec!["approve".to_owned(), "reject".to_owned()]
+            } else {
+                parsed_opts
+            };
+            let notice_res = match &cfg.state_dir {
+                Some(sd) => match create_daemon_gate(
+                    sd,
+                    &GateCreateReq {
+                        run_id,
+                        task_id: None,
+                        question,
+                        options,
+                    },
+                ) {
+                    Ok(gate) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_gate_create",
+                            &session.role,
+                            &gate.id,
+                            "OK",
+                        );
+                        ("alert-ok", format!("Gate '{}' created.", gate.id))
+                    }
+                    Err(e) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_gate_create",
+                            &session.role,
+                            "form",
                             "DENY",
                         );
                         ("alert-bad", e.to_string())
