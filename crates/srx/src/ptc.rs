@@ -88,13 +88,102 @@ pub enum PtcAction {
     },
 }
 
+fn is_invisible_or_bidi(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
+fn sanitize_terminal_text(raw: &str, preserve_newlines: bool) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\x1b' => match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for next in chars.by_ref() {
+                        if ('@'..='~').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                Some(']' | 'P' | 'X' | '^' | '_') => {
+                    let _ = chars.next();
+                    while let Some(next) = chars.next() {
+                        if next == '\x07' || next == '\u{009C}' {
+                            break;
+                        }
+                        if next == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    for next in chars.by_ref() {
+                        if !('\x20'..='\x2F').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                None => {}
+            },
+            '\u{009B}' => {
+                for next in chars.by_ref() {
+                    if ('@'..='~').contains(&next) {
+                        break;
+                    }
+                }
+            }
+            '\u{0090}' | '\u{0098}' | '\u{009D}' | '\u{009E}' | '\u{009F}' => {
+                while let Some(next) = chars.next() {
+                    if next == '\x07' || next == '\u{009C}' {
+                        break;
+                    }
+                    if next == '\x1b' && chars.peek() == Some(&'\\') {
+                        let _ = chars.next();
+                        break;
+                    }
+                }
+            }
+            '\n' | '\t' if preserve_newlines => out.push(ch),
+            _ if ch.is_control() || is_invisible_or_bidi(ch) => {}
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 fn decode_hex_n<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], String> {
-    let trimmed = raw.trim();
-    if trimmed.len() != N * 2 {
+    if raw != raw.trim()
+        || raw
+            .chars()
+            .any(|c| c.is_control() || is_invisible_or_bidi(c))
+    {
+        return Err(format!(
+            "{label} must not contain whitespace, control, or invisible characters"
+        ));
+    }
+    if raw.len() != N * 2 {
         return Err(format!("{label} must be exactly {} hex characters", N * 2));
     }
     let mut out = [0u8; N];
-    let bytes = trimmed.as_bytes();
+    let bytes = raw.as_bytes();
     for i in 0..N {
         let hi = hex_nibble(bytes[i * 2]).ok_or_else(|| format!("invalid hex in {label}"))?;
         let lo = hex_nibble(bytes[i * 2 + 1]).ok_or_else(|| format!("invalid hex in {label}"))?;
@@ -138,8 +227,33 @@ fn build_resume_req(
     Ok(req)
 }
 
+fn build_cancel_req(exec_id: u64, session_id: &str) -> Result<PtcCancelReq, String> {
+    if exec_id == 0 {
+        return Err("exec_id must be >= 1".to_owned());
+    }
+    let sid = decode_hex_16(session_id, "session_id")?;
+    if sid == [0u8; 16] {
+        return Err("session_id must not be all zeros".to_owned());
+    }
+    Ok(PtcCancelReq {
+        exec_id,
+        session_id: SessionId(sid),
+    })
+}
+
 fn parse_rollback_handle_input(raw: &str) -> Result<PtcRollbackReq, String> {
     let json_text = if let Some(path_str) = raw.strip_prefix('@') {
+        if path_str.is_empty()
+            || path_str.trim() != path_str
+            || path_str
+                .chars()
+                .any(|c| c == '\0' || c.is_control() || is_invisible_or_bidi(c))
+            || Path::new(path_str)
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err("invalid rollback handle file path".to_owned());
+        }
         let bytes = srx_sys::read_regular_file_capped(
             Path::new(path_str),
             MAX_ROLLBACK_HANDLE_FILE_BYTES,
@@ -149,6 +263,14 @@ fn parse_rollback_handle_input(raw: &str) -> Result<PtcRollbackReq, String> {
         String::from_utf8(bytes)
             .map_err(|e| format!("rollback handle file must be valid UTF-8: {e}"))?
     } else {
+        if (raw.len() as u64) > MAX_ROLLBACK_HANDLE_FILE_BYTES {
+            return Err(format!(
+                "inline rollback handle JSON exceeds {MAX_ROLLBACK_HANDLE_FILE_BYTES} bytes"
+            ));
+        }
+        if raw.as_bytes().contains(&0) {
+            return Err("inline rollback handle JSON must not contain NUL bytes".to_owned());
+        }
         raw.to_owned()
     };
     let handle: TurnRollbackHandle = serde_json::from_str(&json_text)
@@ -221,6 +343,9 @@ pub fn cmd_ptc(action: PtcAction) -> Result<ExitCode, String> {
             state_dir,
             json,
         } => {
+            if exec_id == Some(0) {
+                return Err("exec_id must be >= 1".to_owned());
+            }
             let dir = state_dir.unwrap_or_else(default_state_dir);
             let rep: PtcStatusRep = call_postcard(
                 &dir,
@@ -246,10 +371,7 @@ pub fn cmd_ptc(action: PtcAction) -> Result<ExitCode, String> {
             json,
         } => {
             let dir = state_dir.unwrap_or_else(default_state_dir);
-            let req = PtcCancelReq {
-                exec_id,
-                session_id: SessionId(decode_hex_16(&session_id, "session_id")?),
-            };
+            let req = build_cancel_req(exec_id, &session_id)?;
             let cancelled: bool = call_postcard(&dir, CMD_PTC_CANCEL, &req, "CMD_PTC_CANCEL")?;
             let human = format!("srx ptc cancel: exec_id={exec_id} cancelled={cancelled}");
             emit_json_or_text(
@@ -286,11 +408,16 @@ pub fn cmd_ptc(action: PtcAction) -> Result<ExitCode, String> {
             let req = parse_rollback_handle_input(&handle_json)?;
             let rep: PtcRollbackRep =
                 call_postcard(&dir, CMD_PTC_ROLLBACK, &req, "CMD_PTC_ROLLBACK")?;
+            let safe_paths: Vec<String> = rep
+                .rolled_back_paths
+                .iter()
+                .map(|p| sanitize_terminal_text(p, false))
+                .collect();
             let human = format!(
                 "srx ptc rollback: exec_id={} restored={} files={}",
                 rep.exec_id,
                 rep.rolled_back_paths.len(),
-                rep.rolled_back_paths.join(",")
+                safe_paths.join(",")
             );
             emit_json_or_text(&rep, json, &human)?;
             Ok(ExitCode::SUCCESS)
@@ -308,9 +435,10 @@ pub fn cmd_ptc(action: PtcAction) -> Result<ExitCode, String> {
             let req = build_read_span_req(&session_id, exec_id, slot_id, offset, max_bytes)?;
             let rep: PtcReadSpanRep =
                 call_postcard(&dir, CMD_PTC_READ_SPAN, &req, "CMD_PTC_READ_SPAN")?;
+            let safe_data = sanitize_terminal_text(&rep.data_utf8, true);
             let human = format!(
-                "srx ptc read-span: exec_id={} slot_id={} offset={} total={} eof={}\n{}",
-                rep.exec_id, rep.slot_id, rep.offset, rep.total_bytes, rep.eof, rep.data_utf8
+                "srx ptc read-span: exec_id={} slot_id={} offset={} total={} eof={}\n{safe_data}",
+                rep.exec_id, rep.slot_id, rep.offset, rep.total_bytes, rep.eof
             );
             emit_json_or_text(&rep, json, &human)?;
             Ok(ExitCode::SUCCESS)
@@ -380,5 +508,22 @@ mod tests {
         assert!(build_read_span_req(&"11".repeat(16), 5, 2, 0, 64 * 1024).is_err());
         assert!(build_read_span_req(&"11".repeat(16), 0, 2, 0, 64).is_err());
         assert!(build_read_span_req(&"11".repeat(16), 5, 0, 0, 64).is_err());
+    }
+
+    #[test]
+    fn batch_ay_hardens_inline_caps_cancel_validation_and_terminal_sanitization() {
+        let oversized = "a".repeat((MAX_ROLLBACK_HANDLE_FILE_BYTES as usize) + 1);
+        assert!(parse_rollback_handle_input(&oversized).is_err());
+        assert!(parse_rollback_handle_input("{\"a\":\"\0\"}").is_err());
+        assert!(parse_rollback_handle_input("@").is_err());
+        assert!(parse_rollback_handle_input("@../escape.json").is_err());
+
+        assert!(build_cancel_req(0, &"11".repeat(16)).is_err());
+        assert!(build_cancel_req(1, &"00".repeat(16)).is_err());
+        assert!(build_cancel_req(1, &"11".repeat(16)).is_ok());
+
+        let hostile = "ok\x1b[31m\x1b]52;c;abcd\x07\u{009B}32m\u{202E}\u{E0041}\nline2";
+        assert_eq!(sanitize_terminal_text(hostile, true), "ok\nline2");
+        assert_eq!(sanitize_terminal_text(hostile, false), "okline2");
     }
 }
