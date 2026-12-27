@@ -3483,11 +3483,13 @@ fn plugin_invoke_hub_wasi_runs_signed_export_via_srx_wasm() -> Result<(), Box<dy
     let hub_path = base.join("hub.json");
     let plugin_path = base.join("plugin.json");
     let cedar_path = base.join("overlay.cedar");
+    let cas_input_path = base.join("cas-input.txt");
     let spec_path = base.join("spec.json");
     std::fs::write(&wasm_path, ADD_WASM_FIXTURE)?;
     std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
     std::fs::write(&plugin_path, serde_json::to_vec(&plugin_manifest)?)?;
     std::fs::write(&cedar_path, cedar_src)?;
+    std::fs::write(&cas_input_path, b"hello hub cas")?;
 
     let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
     let cache_str = cache_dir.to_str().ok_or("non-UTF-8 cache dir")?;
@@ -3501,6 +3503,7 @@ fn plugin_invoke_hub_wasi_runs_signed_export_via_srx_wasm() -> Result<(), Box<dy
             "allowed_capabilities": proof_caps,
             "allow_wasi_plugins": allow,
             "repo_id": "Tantrh/plugins",
+            "cas_inputs": [cas_input_path],
         });
         std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
         Ok(())
@@ -3552,6 +3555,15 @@ fn plugin_invoke_hub_wasi_runs_signed_export_via_srx_wasm() -> Result<(), Box<dy
     assert_eq!(parsed["plugin_id"], "cli-hub-invoke");
     assert_eq!(parsed["values"], serde_json::json!([42]));
     assert!(parsed["fuel_used"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(
+        parsed["cas_input_handles"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(parsed["cas_input_handles"][0]["handle_id"], 1);
+    assert_eq!(parsed["cas_input_handles"][0]["byte_len"], 13);
+    assert_eq!(parsed["events"], serde_json::json!([]));
+    assert_eq!(parsed["ui_slot_patches"], serde_json::json!([]));
+    assert_eq!(parsed["outliner_proposals"], serde_json::json!([]));
     if parsed["aot_enabled"] == true {
         let cwasm_count = std::fs::read_dir(&cache_dir)?
             .filter_map(Result::ok)

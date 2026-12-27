@@ -39,6 +39,9 @@ const MAX_HUB_ALLOWED_CAPS: usize = 64;
 const MAX_HUB_REPO_ID_BYTES: usize = 256;
 const MAX_INVOKE_ARGS_JSON_BYTES: usize = 4 * 1024;
 const MAX_INVOKE_I32_ARGS: usize = 64;
+const MAX_HUB_CAS_INPUTS: usize = 8;
+const MAX_HUB_CAS_INPUT_BYTES: u64 = 64 * 1024;
+const MAX_HUB_OUTLINER_TARGETS: usize = 8;
 
 #[cfg(unix)]
 const fn unix_o_nofollow() -> i32 {
@@ -517,7 +520,10 @@ fn read_portable_wasm_nofollow(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 fn sha256_hex_lower(bytes: &[u8]) -> String {
-    let digest = sha256_bytes(bytes);
+    hex_encode_32(&sha256_bytes(bytes))
+}
+
+fn hex_encode_32(digest: &[u8; 32]) -> String {
     let mut out = String::with_capacity(64);
     for b in digest {
         out.push_str(&format!("{b:02x}"));
@@ -601,6 +607,18 @@ fn decode_hex_32(raw: &str) -> Result<[u8; 32], String> {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+struct HubOutlinerTargetSpec {
+    rel_path: String,
+    current_blake3_hex: String,
+}
+
+struct HubInvocationSeeds {
+    cas_inputs: Vec<Vec<u8>>,
+    outliner_targets: Vec<(String, [u8; 32])>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct HubPluginVerifySpec {
     hub_manifest_path: String,
     plugin_manifest_path: String,
@@ -614,6 +632,10 @@ struct HubPluginVerifySpec {
     allow_wasi_plugins: bool,
     #[serde(default)]
     repo_id: String,
+    #[serde(default)]
+    cas_inputs: Vec<String>,
+    #[serde(default)]
+    outliner_targets: Vec<HubOutlinerTargetSpec>,
 }
 
 fn validate_cwasm_cache_dir(dir: &Path) -> Result<(), String> {
@@ -634,7 +656,16 @@ fn validate_cwasm_cache_dir(dir: &Path) -> Result<(), String> {
 fn load_and_activate_hub_plugin(
     spec_path: &str,
     cwasm_cache_dir: Option<&Path>,
-) -> Result<(SandboxedWasmHost, srx_wasm::HubWasiActivation, PluginManifest, String), String> {
+) -> Result<
+    (
+        SandboxedWasmHost,
+        srx_wasm::HubWasiActivation,
+        PluginManifest,
+        String,
+        HubInvocationSeeds,
+    ),
+    String,
+> {
     if let Some(dir) = cwasm_cache_dir {
         validate_cwasm_cache_dir(dir)?;
     }
@@ -660,6 +691,31 @@ fn load_and_activate_hub_plugin(
         || (!spec.repo_id.is_empty() && is_unsafe_path_str(&spec.repo_id))
     {
         return Err("invalid or unsafe repo_id".to_owned());
+    }
+    if spec.cas_inputs.len() > MAX_HUB_CAS_INPUTS {
+        return Err(format!("cas_inputs count exceeds {MAX_HUB_CAS_INPUTS}"));
+    }
+    let mut cas_inputs = Vec::with_capacity(spec.cas_inputs.len());
+    for path in &spec.cas_inputs {
+        cas_inputs.push(read_regular_file_nofollow(
+            Path::new(path),
+            MAX_HUB_CAS_INPUT_BYTES,
+            "cas input",
+        )?);
+    }
+    if spec.outliner_targets.len() > MAX_HUB_OUTLINER_TARGETS {
+        return Err(format!(
+            "outliner_targets count exceeds {MAX_HUB_OUTLINER_TARGETS}"
+        ));
+    }
+    let mut outliner_targets = Vec::with_capacity(spec.outliner_targets.len());
+    let mut outliner_validator = srx_wasm::InvocationOutlinerHost::new();
+    for target in &spec.outliner_targets {
+        let blake3 = decode_hex_32(&target.current_blake3_hex)?;
+        outliner_validator
+            .register_target(&target.rel_path, blake3)
+            .map_err(|e| format!("invalid outliner target: {e}"))?;
+        outliner_targets.push((target.rel_path.clone(), blake3));
     }
 
     let hub_bytes = read_regular_file_nofollow(
@@ -735,11 +791,21 @@ fn load_and_activate_hub_plugin(
     )
     .map_err(|e| e.to_string())?;
 
-    Ok((host, act, plugin_manifest, sha256))
+    Ok((
+        host,
+        act,
+        plugin_manifest,
+        sha256,
+        HubInvocationSeeds {
+            cas_inputs,
+            outliner_targets,
+        },
+    ))
 }
 
 fn run_verify_hub_plugin(spec_path: &str, json_output: bool) -> Result<(), String> {
-    let (host, act, _plugin_manifest, sha256) = load_and_activate_hub_plugin(spec_path, None)?;
+    let (host, act, _plugin_manifest, sha256, _seeds) =
+        load_and_activate_hub_plugin(spec_path, None)?;
 
     if json_output {
         let payload = json!({
@@ -862,9 +928,26 @@ fn run_invoke_hub_plugin(
     }
     let payload = serde_json::to_vec(&i32_args).map_err(|e| e.to_string())?;
 
-    let (host, act, plugin_manifest, sha256) =
+    let (host, act, plugin_manifest, sha256, seeds) =
         load_and_activate_hub_plugin(spec_path, cwasm_cache_dir.map(Path::new))?;
     let mut ctx = srx_wasm::V2InvocationContext::new(act.policy_gate);
+    let mut cas_input_handles = Vec::with_capacity(seeds.cas_inputs.len());
+    for bytes in seeds.cas_inputs {
+        let handle = ctx
+            .cas_table
+            .create_handle(bytes)
+            .map_err(|e| e.to_string())?;
+        cas_input_handles.push(json!({
+            "handle_id": handle.handle_id,
+            "byte_len": handle.byte_len,
+            "sha256": hex_encode_32(&handle.digest),
+        }));
+    }
+    for (rel_path, blake3) in seeds.outliner_targets {
+        ctx.outliner
+            .register_target(rel_path, blake3)
+            .map_err(|e| e.to_string())?;
+    }
     let call = srx_wasm::ExtensionCall {
         extension_id: act.plugin_id.clone(),
         cas_digest: plugin_manifest.wasm_sha256,
@@ -876,6 +959,19 @@ fn run_invoke_hub_plugin(
     let out_bytes = host.invoke_v2_ctx(&call, &mut ctx).map_err(|e| e.to_string())?;
     let exec_val: serde_json::Value =
         serde_json::from_slice(&out_bytes).map_err(|e| format!("decode invoke output: {e}"))?;
+    let outliner_proposals: Vec<serde_json::Value> = ctx
+        .outliner
+        .proposals()
+        .iter()
+        .map(|p| {
+            json!({
+                "rel_path": p.rel_path,
+                "expected_blake3": hex_encode_32(&p.expected_blake3),
+                "actual_blake3": hex_encode_32(&p.actual_blake3),
+                "patch_utf8": String::from_utf8_lossy(&p.patch_bytes),
+            })
+        })
+        .collect();
 
     if json_output {
         let payload = json!({
@@ -892,6 +988,10 @@ fn run_invoke_hub_plugin(
             "ui_slot_patches_count": ctx.ui_slots.len(),
             "outliner_proposals_count": ctx.outliner.proposals().len(),
             "tool_invocations_count": ctx.tool_host.invocations().len(),
+            "cas_input_handles": cas_input_handles,
+            "events": ctx.events.events(),
+            "ui_slot_patches": ctx.ui_slots.patches(),
+            "outliner_proposals": outliner_proposals,
         });
         let rendered = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
         println!("{rendered}");

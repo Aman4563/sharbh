@@ -1027,3 +1027,265 @@ fn srx_wasm_cli_invoke_hub_plugin_runs_export_and_caches_cwasm()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+fn digest_clock_event_probe_wasm() -> Vec<u8> {
+    let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+    let push_sec = |buf: &mut Vec<u8>, id: u8, body: &[u8]| {
+        buf.push(id);
+        let mut n = body.len();
+        loop {
+            let mut byte = (n & 0x7f) as u8;
+            n >>= 7;
+            if n != 0 {
+                byte |= 0x80;
+            }
+            buf.push(byte);
+            if n == 0 {
+                break;
+            }
+        }
+        buf.extend_from_slice(body);
+    };
+    push_sec(
+        &mut out,
+        1,
+        &[
+            5, 0x60, 2, 0x7e, 0x7f, 1, 0x7f, 0x60, 0, 1, 0x7e, 0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1,
+            0x7f, 0x60, 4, 0x7e, 0x7e, 0x7f, 0x7f, 1, 0x7f, 0x60, 1, 0x7f, 1, 0x7f,
+        ],
+    );
+    let mut imp = vec![4u8];
+    for (mod_name, fname, ty_idx) in [
+        (&b"sharbh:core/cas-store@2.0.0"[..], &b"digest"[..], 0u8),
+        (&b"wasi:clocks/monotonic-clock@0.3.0"[..], &b"now"[..], 1u8),
+        (
+            &b"sharbh:core/event-stream@2.0.0"[..],
+            &b"emit-event"[..],
+            2u8,
+        ),
+        (&b"sharbh:core/cas-store@2.0.0"[..], &b"read-chunk"[..], 3u8),
+    ] {
+        imp.push(mod_name.len() as u8);
+        imp.extend_from_slice(mod_name);
+        imp.push(fname.len() as u8);
+        imp.extend_from_slice(fname);
+        imp.push(0x00);
+        imp.push(ty_idx);
+    }
+    push_sec(&mut out, 2, &imp);
+    push_sec(&mut out, 3, &[1, 4]);
+    push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+    let mut exp = vec![2u8];
+    exp.push(6);
+    exp.extend_from_slice(b"memory");
+    exp.extend_from_slice(&[0x02, 0x00]);
+    exp.push(3);
+    exp.extend_from_slice(b"run");
+    exp.extend_from_slice(&[0x00, 0x04]);
+    push_sec(&mut out, 7, &exp);
+    let func_body: &[u8] = &[
+        1, 1, 0x7f, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0xc0, 0x00, 0x41, 0x80, 0x08, 0x10, 0x03,
+        0x21, 0x01, 0x10, 0x01, 0x1a, 0x41, 0xc0, 0x00, 0x41, 0x0a, 0x41, 0xca, 0x00, 0x20, 0x01,
+        0x41, 0x0a, 0x6b, 0x10, 0x02, 0x1a, 0x20, 0x00, 0xad, 0x41, 0x00, 0x10, 0x00, 0x0b,
+    ];
+    let mut code = vec![1u8, func_body.len() as u8];
+    code.extend_from_slice(func_body);
+    push_sec(&mut out, 10, &code);
+    out
+}
+
+#[test]
+fn srx_wasm_cli_invoke_hub_plugin_seeds_cas_emits_scrubbed_event_and_rejects_bad_seeds()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-wasm");
+    let dir = std::env::temp_dir().join(format!("srx-wasm-hub-v2-io-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+
+    let sk = SigningKey::from_bytes(&[0x81u8; 32]);
+    let pk_hex: String = sk
+        .verifying_key()
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+
+    let wasm = digest_clock_event_probe_wasm();
+    let wasm_digest = sha256(&wasm);
+    let wasm_hex = srx_policy::sha256_hex_lower(&wasm);
+    let world = "sharbh:core/tool-provider@2.0.0";
+    let cedar_src = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"forbidden.tool"
+);"#;
+    let proof_caps = vec![
+        "sharbh:core/cas-store@2.0.0".to_owned(),
+        "sharbh:core/event-stream@2.0.0".to_owned(),
+        "wasi:clocks/monotonic-clock@0.3.0".to_owned(),
+    ];
+
+    let mut plugin_manifest = PluginManifest {
+        plugin_id: "cli-hub-v2-io".to_owned(),
+        version: "2.0.0".to_owned(),
+        wit_world: world.to_owned(),
+        wasm_sha256: wasm_digest,
+        declared_capabilities: vec![
+            WitCapability::BlobRead,
+            WitCapability::ClockRead,
+            WitCapability::EventEmit,
+        ],
+        limits: ExtensionLimits::default(),
+        sigstore_pin: SigstorePin {
+            oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+            subject: "repo:Tantrh/plugins".to_owned(),
+            repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
+            expected_sha256: wasm_digest,
+        },
+        signer_public_key: [0u8; 32],
+        signature: Vec::new(),
+    };
+    sign_plugin_manifest(&mut plugin_manifest, &sk)?;
+
+    let hub_manifest = srx_proto::HubManifest {
+        schema_version: 1,
+        id: "cli-hub-v2-io".to_owned(),
+        class: srx_proto::HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: wasm_hex,
+        byte_size: wasm.len() as u64,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![srx_policy::sha256_hex_lower(&wasm)],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: proof_caps.clone(),
+            cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+            max_fuel_budget: ExtensionLimits::default().fuel_budget,
+            max_linear_memory_bytes: ExtensionLimits::default().max_linear_memory_bytes,
+            max_wall_timeout_ms: ExtensionLimits::default().wall_timeout_ms,
+            max_table_elements: ExtensionLimits::default().max_table_elements,
+        }),
+    };
+
+    let cas_blob = b"audit.note{\"msg\":\"tok ghp_abcdefghijklmnopqrstuvwxyz0123456789\"}";
+    let wasm_path = dir.join("probe.wasm");
+    let hub_path = dir.join("hub.json");
+    let plugin_path = dir.join("plugin.json");
+    let cedar_path = dir.join("overlay.cedar");
+    let cas_path = dir.join("cas-input.bin");
+    let spec_path = dir.join("spec.json");
+    std::fs::write(&wasm_path, &wasm)?;
+    std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
+    std::fs::write(&plugin_path, serde_json::to_vec(&plugin_manifest)?)?;
+    std::fs::write(&cedar_path, cedar_src)?;
+    std::fs::write(&cas_path, cas_blob)?;
+
+    let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
+    let write_spec =
+        |cas_file: &std::path::Path, target_rel: &str| -> Result<(), Box<dyn std::error::Error>> {
+            let obj = json!({
+                "hub_manifest_path": hub_path,
+                "plugin_manifest_path": plugin_path,
+                "wasm_path": wasm_path,
+                "cedar_policy_path": cedar_path,
+                "trusted_signers_hex": [pk_hex],
+                "allowed_capabilities": proof_caps,
+                "allow_wasi_plugins": true,
+                "repo_id": "Tantrh/plugins",
+                "cas_inputs": [cas_file],
+                "outliner_targets": [
+                    {
+                        "rel_path": target_rel,
+                        "current_blake3_hex": "11".repeat(32),
+                    }
+                ],
+            });
+            std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
+            Ok(())
+        };
+
+    // 1. Symlinked cas_inputs entry fails closed.
+    #[cfg(unix)]
+    {
+        let link_cas = dir.join("cas-link.bin");
+        std::os::unix::fs::symlink(&cas_path, &link_cas)?;
+        write_spec(&link_cas, "notes/daily.md")?;
+        let sym_out = Command::new(bin)
+            .args(["--verify-hub-plugin", spec_str, "--json"])
+            .output()?;
+        assert!(!sym_out.status.success());
+    }
+
+    // 2. Path traversal in outliner_targets fails closed.
+    write_spec(&cas_path, "../escape.md")?;
+    let bad_target = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(!bad_target.status.success());
+
+    // 3. Valid spec passes verification.
+    write_spec(&cas_path, "notes/daily.md")?;
+    let verify_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(
+        verify_out.status.success(),
+        "expected verify-hub-plugin with v2 seeds to pass: {}",
+        String::from_utf8_lossy(&verify_out.stderr)
+    );
+    let verified: Value = serde_json::from_slice(&verify_out.stdout)?;
+    assert_eq!(verified["verified"], true);
+
+    // 4. Under aot-wasmtime, live invoke reads seeded CAS handle and emits scrubbed event.
+    #[cfg(feature = "aot-wasmtime")]
+    {
+        let cas_sha256_hex = srx_policy::sha256_hex_lower(cas_blob);
+        let invoke_out = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "run",
+                "--args-json",
+                "[1]",
+                "--json",
+            ])
+            .output()?;
+        assert!(
+            invoke_out.status.success(),
+            "expected invoke-hub-plugin v2 probe to pass: {}",
+            String::from_utf8_lossy(&invoke_out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&invoke_out.stdout)?;
+        assert_eq!(parsed["ok"], true);
+        assert_eq!(parsed["values"], json!([32]));
+        assert_eq!(parsed["aot_enabled"], true);
+        assert_eq!(
+            parsed["cas_input_handles"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(parsed["cas_input_handles"][0]["handle_id"], 1);
+        assert_eq!(parsed["cas_input_handles"][0]["byte_len"], cas_blob.len());
+        assert_eq!(parsed["cas_input_handles"][0]["sha256"], cas_sha256_hex);
+        assert_eq!(parsed["events_count"], 1);
+        assert_eq!(parsed["events"][0]["topic"], "audit.note");
+        assert!(parsed["events"][0]["redacted_hits"].as_u64().unwrap_or(0) >= 1);
+        assert!(
+            !parsed["events"][0]["payload_json"]
+                .as_str()
+                .unwrap_or("")
+                .contains("ghp_")
+        );
+        assert_eq!(parsed["ui_slot_patches"], json!([]));
+        assert_eq!(parsed["outliner_proposals"], json!([]));
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
