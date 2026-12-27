@@ -5035,7 +5035,18 @@ fn render_search_directory(
         }
         s.push_str("</tbody></table></div>\n</section>\n<!--/email_off-->\n");
     }
+    s.push_str(render_trika_cross_links());
     s
+}
+
+fn render_trika_cross_links() -> &'static str {
+    "<section id=\"trika-portals\">\n\
+<h2>Trika Reference and Search Portals</h2>\n\
+<ul>\n\
+<li><a href=\"https://shulni.dev/reference/\" rel=\"noopener noreferrer\">Shulni Reference</a> &middot; <a href=\"https://shulni.dev/docs/search/\" rel=\"noopener noreferrer\">Shulni Search</a></li>\n\
+<li><a href=\"https://prangri.dev/reference/\" rel=\"noopener noreferrer\">Prangri Reference</a> &middot; <a href=\"https://prangri.dev/docs/search/\" rel=\"noopener noreferrer\">Prangri Search</a></li>\n\
+</ul>\n\
+</section>\n"
 }
 
 fn render_reference_page(
@@ -5157,6 +5168,7 @@ fn render_reference_page(
         THEME_FAMILIES.len() * 4,
         data.community_themes.len(),
     ));
+    s.push_str(render_trika_cross_links());
     s
 }
 
