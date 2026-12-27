@@ -54,6 +54,19 @@ fn gh_pages_robots_meta(target: SiteTarget, route: &str) -> &'static str {
     }
 }
 
+fn canonical_url(target: SiteTarget, resolver: &UrlResolver, route: &str) -> String {
+    if target == SiteTarget::GhPages && is_gh_pages_duplicate_route(route) {
+        let normalized = if route.starts_with('/') {
+            route.to_owned()
+        } else {
+            format!("/{route}")
+        };
+        format!("https://sharbh.dev{normalized}")
+    } else {
+        resolver.canonical(route)
+    }
+}
+
 fn render_website_headers(
     allow_arcade: bool,
     allow_replay: bool,
@@ -623,7 +636,7 @@ fn page_shell_with_meta(
         format!("{title} — Sharbh")
     };
     let short_sha: String = git_sha.chars().take(7).collect();
-    let canonical = resolver.canonical(route);
+    let canonical = canonical_url(target, resolver, route);
 
     let theme_radios = "<input class=\"theme-radio\" type=\"radio\" name=\"srx-theme\" id=\"theme-light\">\
 <input class=\"theme-radio\" type=\"radio\" name=\"srx-theme\" id=\"theme-auto\" checked>\
@@ -7639,4 +7652,31 @@ fn render_brand_page(
         ));
     }
     s
+}
+
+#[cfg(test)]
+mod canonical_url_tests {
+    use super::{SiteTarget, UrlResolver, canonical_url};
+
+    #[test]
+    fn gh_pages_duplicate_routes_canonicalize_to_sharbh_dev() {
+        let gh = UrlResolver::new("https://sharbhdev.github.io", "/sharbh");
+        let web = UrlResolver::new("https://sharbh.dev", "/");
+        assert_eq!(
+            canonical_url(SiteTarget::GhPages, &gh, "/"),
+            "https://sharbh.dev/"
+        );
+        assert_eq!(
+            canonical_url(SiteTarget::GhPages, &gh, "/brand/"),
+            "https://sharbh.dev/brand/"
+        );
+        assert_eq!(
+            canonical_url(SiteTarget::GhPages, &gh, "/specs/"),
+            "https://sharbhdev.github.io/sharbh/specs/"
+        );
+        assert_eq!(
+            canonical_url(SiteTarget::Website, &web, "/"),
+            "https://sharbh.dev/"
+        );
+    }
 }
