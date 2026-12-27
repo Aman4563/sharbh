@@ -2031,10 +2031,10 @@ impl SharbhDesktopView {
 
     /// Hydrates Roam Places, Inbox, Invites, Onboarding, and Plugins from `srxd`.
     pub fn refresh_roam_from_daemon(&mut self) {
-        let Some(dir) = self.shell.daemon_state_dir().map(Path::to_path_buf) else {
+        let Some(dir) = self.shell.daemon_state_dir() else {
             return;
         };
-        let bridge = crate::daemon::UiDaemonBridge::new(dir);
+        let bridge = crate::daemon::DesktopDaemonClient::new(dir);
         if let Ok(resp) = bridge.roam_plugin_list() {
             self.roam.plugins = resp.plugins;
         }
@@ -2062,8 +2062,8 @@ impl SharbhDesktopView {
             return Err("TV kiosk mode is strictly read-only.".to_owned());
         }
         self.roam.toggle_plugin(name, enabled)?;
-        if let Some(dir) = self.shell.daemon_state_dir().map(Path::to_path_buf) {
-            let bridge = crate::daemon::UiDaemonBridge::new(dir);
+        if let Some(dir) = self.shell.daemon_state_dir() {
+            let bridge = crate::daemon::DesktopDaemonClient::new(dir);
             if let Err(err) = bridge.roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
                 name: name.to_owned(),
                 enabled,

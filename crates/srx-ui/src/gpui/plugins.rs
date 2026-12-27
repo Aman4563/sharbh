@@ -674,10 +674,10 @@ pub fn render_live_daemon_plugins_section(
                         .text_color(rgba8(chrome.accent_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(dir) = this.shell.daemon_state_dir().map(std::path::Path::to_path_buf) {
+                            if let Some(dir) = this.shell.daemon_state_dir() {
                                 spawn_plugin_rpc(
                                     cx,
-                                    move || crate::daemon::UiDaemonBridge::new(dir).roam_plugin_apply(),
+                                    move || crate::daemon::DesktopDaemonClient::new(dir).roam_plugin_apply(),
                                     |this, res| {
                                         this.status_message = match res {
                                             Ok(r) => format!(
@@ -996,14 +996,12 @@ pub fn render_live_daemon_plugins_section(
                         .on_click(cx.listener(|this, _, _, cx| {
                             let step = this.roam.workspace.onboarding.current_step.min(11);
                             this.roam.workspace.complete_onboarding_step(step);
-                            if let Some(dir) =
-                                this.shell.daemon_state_dir().map(std::path::Path::to_path_buf)
-                            {
+                            if let Some(dir) = this.shell.daemon_state_dir() {
                                 let dto = this.roam.workspace.onboarding.clone();
                                 spawn_plugin_rpc(
                                     cx,
                                     move || {
-                                        crate::daemon::UiDaemonBridge::new(dir)
+                                        crate::daemon::DesktopDaemonClient::new(dir)
                                             .roam_onboarding_sync(&dto)
                                     },
                                     |this, res| {
@@ -1056,11 +1054,7 @@ pub fn render_live_daemon_plugins_section(
                                     .text_color(rgba8(chrome.status_pass))
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(dir) = this
-                                            .shell
-                                            .daemon_state_dir()
-                                            .map(std::path::Path::to_path_buf)
-                                        {
+                                        if let Some(dir) = this.shell.daemon_state_dir() {
                                             let req = srx_proto::RoamInboxRespondReq {
                                                 request_id: rid_ok.clone(),
                                                 decision: "submitted".to_owned(),
@@ -1072,7 +1066,7 @@ pub fn render_live_daemon_plugins_section(
                                             spawn_plugin_rpc(
                                                 cx,
                                                 move || {
-                                                    crate::daemon::UiDaemonBridge::new(dir)
+                                                    crate::daemon::DesktopDaemonClient::new(dir)
                                                         .roam_inbox_respond(&req)
                                                 },
                                                 |this, res| {
@@ -1104,11 +1098,7 @@ pub fn render_live_daemon_plugins_section(
                                     .text_color(rgba8(chrome.status_warn))
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(dir) = this
-                                            .shell
-                                            .daemon_state_dir()
-                                            .map(std::path::Path::to_path_buf)
-                                        {
+                                        if let Some(dir) = this.shell.daemon_state_dir() {
                                             let req = srx_proto::RoamInboxRespondReq {
                                                 request_id: rid_no.clone(),
                                                 decision: "declined".to_owned(),
@@ -1120,7 +1110,7 @@ pub fn render_live_daemon_plugins_section(
                                             spawn_plugin_rpc(
                                                 cx,
                                                 move || {
-                                                    crate::daemon::UiDaemonBridge::new(dir)
+                                                    crate::daemon::DesktopDaemonClient::new(dir)
                                                         .roam_inbox_respond(&req)
                                                 },
                                                 |this, res| {

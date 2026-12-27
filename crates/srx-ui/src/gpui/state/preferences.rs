@@ -546,6 +546,7 @@ impl SharbhDesktopView {
 
     /// Pulls fresh state from `srxd` and updates the status footer.
     pub fn refresh_daemon(&mut self) {
+        let mut should_refresh_roam = false;
         match self.shell.sync_daemon() {
             Ok(state) => {
                 if let Some(id) = &self.selected_worktree
@@ -582,7 +583,7 @@ impl SharbhDesktopView {
                         .retain(|id, _| live_ids.contains(id));
                     self.session_cursors.retain(|id, _| live_ids.contains(id));
                     self.last_term_dims.retain(|id, _| live_ids.contains(id));
-                    self.refresh_roam_from_daemon();
+                    should_refresh_roam = true;
                 }
                 if self.selected_session.is_none() {
                     self.selected_session = state.sessions.first().map(|s| s.session_id.clone());
@@ -643,6 +644,9 @@ impl SharbhDesktopView {
             Err(err) => {
                 self.status_message = format!("Sync failed: {err}");
             }
+        }
+        if should_refresh_roam {
+            self.refresh_roam_from_daemon();
         }
     }
 
