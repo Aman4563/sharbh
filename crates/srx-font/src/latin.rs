@@ -322,6 +322,195 @@ pub fn build_latin_and_symbols(
     glyphs
 }
 
+/// Builds Latin, BMP Greek/math/status, Box Drawing, and Block Elements interpolated at
+/// `t in [0.0, 1.0]` between `FontWeight::Regular` (`0.0`) and `FontWeight::Bold` (`1.0`).
+///
+/// # Errors
+/// Returns an error if any declarative ASCII master fails point-compatibility interpolation.
+pub fn build_latin_and_symbols_interpolated(
+    t: f64,
+    style: FontStyle,
+    metric_mode: GlyphMetricMode,
+) -> Result<Vec<GeneratedGlyph>, String> {
+    let mut glyphs = Vec::with_capacity(300);
+    let italic_pivot = f64::from(X_HEIGHT) * 0.35;
+    let slant_tan = if style.is_italic() {
+        ITALIC_SLANT_TAN
+    } else {
+        0.0
+    };
+    let space_adv = match metric_mode {
+        GlyphMetricMode::Mono => MONO_ADVANCE,
+        GlyphMetricMode::Proportional => 480,
+    };
+    glyphs.push(GeneratedGlyph {
+        name: "space".to_owned(),
+        codepoints: vec![0x0020, 0x00A0],
+        advance: space_adv,
+        outline: GlyphOutline::empty(),
+    });
+
+    for cp in 0x0021u32..=0x007Eu32 {
+        let ch = char::from_u32(cp).unwrap_or('?');
+        let (reg, bold) = match metric_mode {
+            GlyphMetricMode::Mono => (
+                crate::masters::build_mono_ascii_master(ch, FontWeight::Regular, style.is_italic()),
+                crate::masters::build_mono_ascii_master(ch, FontWeight::Bold, style.is_italic()),
+            ),
+            GlyphMetricMode::Proportional => (
+                crate::masters::sans::build_sans_ascii_master(
+                    ch,
+                    FontWeight::Regular,
+                    style.is_italic(),
+                ),
+                crate::masters::sans::build_sans_ascii_master(
+                    ch,
+                    FontWeight::Bold,
+                    style.is_italic(),
+                ),
+            ),
+        };
+        let interp = crate::masters::interpolate_master(&reg, &bold, t)?;
+        let mut o = crate::masters::compile_master_upright(&interp);
+        if style.is_italic() {
+            o.shear_italic(slant_tan, italic_pivot);
+        }
+        let advance = match metric_mode {
+            GlyphMetricMode::Mono => MONO_ADVANCE,
+            GlyphMetricMode::Proportional => interp.advance,
+        };
+        glyphs.push(GeneratedGlyph {
+            name: ascii_glyph_name(ch),
+            codepoints: vec![cp],
+            advance,
+            outline: o,
+        });
+    }
+
+    let master = TypefaceMaster {
+        v_stem: 196.0 + (290.0 - 196.0) * t,
+        h_bar: 168.0 + (248.0 - 168.0) * t,
+        diag_stem: 182.0 + (268.0 - 182.0) * t,
+        overshoot: OVERSHOOT as f64,
+        cap: CAP_HEIGHT as f64,
+        xh: X_HEIGHT as f64,
+        desc: -380.0,
+        ink_trap: 22.0 + (32.0 - 22.0) * t,
+        slant_tan,
+        cursive: style.is_italic(),
+        mono: matches!(metric_mode, GlyphMetricMode::Mono),
+    };
+    let extras: &[(u32, &str)] = &[
+        (0x00B0, "degree"),
+        (0x00B1, "plusminus"),
+        (0x00D7, "multiply"),
+        (0x00F7, "divide"),
+        (0x0394, "Delta"),
+        (0x03A6, "Phi"),
+        (0x03A8, "Psi"),
+        (0x03BB, "lambda"),
+        (0x03C8, "psi"),
+        (0x2013, "endash"),
+        (0x2014, "emdash"),
+        (0x2026, "ellipsis"),
+        (0x2190, "arrowleft"),
+        (0x2191, "arrowup"),
+        (0x2192, "arrowright"),
+        (0x2193, "arrowdown"),
+        (0x2194, "arrowboth"),
+        (0x2195, "arrowupdn"),
+        (0x25CB, "circle_open"),
+        (0x25CF, "circle_filled"),
+        (0x25D0, "circle_half"),
+        (0x25C8, "diamond_inner"),
+        (0x25C6, "diamond_filled"),
+        (0x25CE, "bullseye"),
+        (0x25C9, "fisheye"),
+        (0x25A1, "square_open"),
+        (0x25A3, "square_inner"),
+        (0x25B2, "triangle_up"),
+        (0x25BC, "triangle_down"),
+        (0x25B6, "triangle_right"),
+        (0x25C0, "triangle_left"),
+        (0x25D4, "quarter_circle"),
+        (0x25E9, "square_half"),
+        (0x25CC, "circle_dotted"),
+        (0x25EB, "square_bisect"),
+        (0x2610, "ballot_box"),
+        (0x2611, "ballot_check"),
+        (0x2612, "ballot_x"),
+        (0x26A0, "warning"),
+        (0x26A1, "lightning"),
+        (0x2713, "check"),
+        (0x2717, "cross"),
+        (0x2716, "cross_heavy"),
+        (0x27F3, "cw_arrow"),
+        (0x2297, "circle_x"),
+        (0x2298, "circle_slash"),
+        (0x229E, "square_plus"),
+        (0x22A0, "square_x"),
+        (0x2299, "circle_dot"),
+        (0x231B, "hourglass"),
+        (0x25F7, "clock_quad"),
+        (0x25F4, "circle_ul"),
+        (0x26B7, "key_glyph"),
+        (0x00A7, "section"),
+        (0x00B7, "middot"),
+    ];
+    for &(cp, name) in extras {
+        let mut o = draw_extra_symbol(cp, master);
+        if style.is_italic() {
+            o.shear_italic(ITALIC_SLANT_TAN, italic_pivot);
+        }
+        let adv = match metric_mode {
+            GlyphMetricMode::Mono => {
+                o.center_in_advance(MONO_ADVANCE);
+                MONO_ADVANCE
+            }
+            GlyphMetricMode::Proportional => {
+                let b = o.bbox();
+                let natural = ((f64::from(b.x_max) - f64::from(b.x_min)) + 200.0)
+                    .clamp(700.0, f64::from(MONO_ADVANCE));
+                let target = natural.round() as u16;
+                o.center_in_advance(target);
+                target
+            }
+        };
+        glyphs.push(GeneratedGlyph {
+            name: name.to_owned(),
+            codepoints: vec![cp],
+            advance: adv,
+            outline: o,
+        });
+    }
+
+    let box_weight = if t >= 0.5 {
+        FontWeight::Bold
+    } else {
+        FontWeight::Regular
+    };
+    for cp in 0x2500u32..=0x257Fu32 {
+        let o = draw_box_char(cp, box_weight);
+        glyphs.push(GeneratedGlyph {
+            name: format!("uni{cp:04X}"),
+            codepoints: vec![cp],
+            advance: MONO_ADVANCE,
+            outline: o,
+        });
+    }
+    for cp in 0x2580u32..=0x259Fu32 {
+        let o = draw_block_char(cp);
+        glyphs.push(GeneratedGlyph {
+            name: format!("uni{cp:04X}"),
+            codepoints: vec![cp],
+            advance: MONO_ADVANCE,
+            outline: o,
+        });
+    }
+
+    Ok(glyphs)
+}
+
 fn ascii_glyph_name(ch: char) -> String {
     if ch.is_ascii_alphanumeric() {
         ch.to_string()
@@ -585,16 +774,17 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
             o.add_stroke_segment(960.0, 260.0, 240.0, 980.0, s * 0.96);
         }
         0x27F3 => {
-            let cw_r = 405.0;
-            let cw_s = (s * 0.62).min(144.0);
-            let ang = 0.68;
+            let cw_cy = cy + 20.0;
+            let cw_r = 430.0;
+            let cw_s = (s * 0.84).min(176.0);
+            let ang = 0.78;
             o.add_stroke_arc_flat(
                 cx,
-                cy,
+                cw_cy,
                 cw_r,
                 cw_r,
                 ang,
-                2.0 * std::f64::consts::PI - 0.35,
+                2.0 * std::f64::consts::PI - 0.50,
                 cw_s,
                 20,
             );
@@ -603,12 +793,12 @@ fn draw_extra_symbol(cp: u32, master: TypefaceMaster) -> GlyphOutline {
             let tx = ny;
             let ty = -nx;
             let ax = cx + cw_r * nx;
-            let ay = cy + cw_r * ny;
+            let ay = cw_cy + cw_r * ny;
             o.add_polygon(
                 &[
                     (ax + tx * 270.0, ay + ty * 270.0),
-                    (ax - tx * 45.0 + nx * 215.0, ay - ty * 45.0 + ny * 215.0),
-                    (ax - tx * 45.0 - nx * 215.0, ay - ty * 45.0 - ny * 215.0),
+                    (ax - tx * 70.0 + nx * 210.0, ay - ty * 70.0 + ny * 210.0),
+                    (ax - tx * 70.0 - nx * 200.0, ay - ty * 70.0 - ny * 200.0),
                 ],
                 true,
             );

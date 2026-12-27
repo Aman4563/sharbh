@@ -1167,8 +1167,8 @@ fn web_subset_emits_19_verified_compact_slices_and_manifest() {
 
     let run1 = build_all_web_subsets().unwrap_or_else(|e| panic!("web-subset 1 failed: {e}"));
     let run2 = build_all_web_subsets().unwrap_or_else(|e| panic!("web-subset 2 failed: {e}"));
-    assert_eq!(run1.len(), 19);
-    assert_eq!(WEB_SUBSET_SPECS.len(), 19);
+    assert_eq!(run1.len(), 21);
+    assert_eq!(WEB_SUBSET_SPECS.len(), 21);
 
     for (a, b) in run1.iter().zip(run2.iter()) {
         assert_eq!(a.spec.filename, b.spec.filename);
@@ -1194,7 +1194,7 @@ fn web_subset_emits_19_verified_compact_slices_and_manifest() {
     );
 
     let manifest = render_web_manifest_toml(&run1);
-    assert!(manifest.contains("subset_count = 19"));
+    assert!(manifest.contains("subset_count = 21"));
     assert!(manifest.contains("spdx = \"Apache-2.0\""));
     for s in &run1 {
         assert!(manifest.contains(s.spec.filename));
@@ -2699,4 +2699,92 @@ fn wave9_phase3_tier2_devanagari_box_powerline_greek_math_and_arrows() {
     ] {
         assert!(html.contains(needle), "specimen missing `{needle}`");
     }
+}
+
+#[test]
+fn wave9_phase4_interpolated_medium_web_slices_and_polish() {
+    use srx_font::scripts::build_extended_scripts;
+    use srx_font::{WEB_SUBSET_SPECS, build_all_web_subsets, render_web_manifest_toml};
+
+    // 1. All 21 web subsets (incl. interpolated Medium 500 Mono & UI-Sans Latin) build deterministically.
+    let subsets = build_all_web_subsets().unwrap_or_else(|e| panic!("build_all_web_subsets: {e}"));
+    assert_eq!(subsets.len(), 21);
+    assert_eq!(WEB_SUBSET_SPECS.len(), 21);
+    let total_raw: usize = subsets.iter().map(|s| s.audit.byte_len).sum();
+    assert!(
+        total_raw < 1_572_864,
+        "total raw SFNT bytes {total_raw} >= 1.5 MiB cap"
+    );
+
+    let mono_med = subsets
+        .iter()
+        .find(|s| s.spec.filename == "SharbhMonoNerdFont-Medium-latin.ttf")
+        .unwrap_or_else(|| panic!("missing SharbhMonoNerdFont-Medium-latin.ttf"));
+    let sans_med = subsets
+        .iter()
+        .find(|s| s.spec.filename == "SharbhNerdFont-Medium-latin.ttf")
+        .unwrap_or_else(|| panic!("missing SharbhNerdFont-Medium-latin.ttf"));
+    assert_eq!(mono_med.audit.weight_class, 500);
+    assert!(!mono_med.audit.is_italic);
+    assert!(mono_med.audit.has_gsub);
+    assert!(
+        mono_med.audit.byte_len < 45_000,
+        "Mono Medium latin {} >= 45_000",
+        mono_med.audit.byte_len
+    );
+    assert_eq!(sans_med.audit.weight_class, 500);
+    assert!(!sans_med.audit.is_italic);
+    assert!(sans_med.audit.kern_pair_count >= 220);
+    assert!(
+        sans_med.audit.byte_len < 45_000,
+        "Sans Medium latin {} >= 45_000",
+        sans_med.audit.byte_len
+    );
+
+    let manifest = render_web_manifest_toml(&subsets);
+    assert!(manifest.contains("subset_count = 21"));
+    assert!(manifest.contains("filename = \"SharbhMonoNerdFont-Medium-latin.ttf\""));
+    assert!(manifest.contains("filename = \"SharbhNerdFont-Medium-latin.ttf\""));
+    assert!(manifest.contains("weight = 500"));
+
+    // 2. Mono Bold specials keep >= 120 funits clear sidebearing per side inside [120, 1108].
+    let ext_bold =
+        build_extended_scripts(FontWeight::Bold, FontStyle::Upright, GlyphMetricMode::Mono);
+    for cp in [
+        0x00A4u32, 0x00A9, 0x00AE, 0x00C6, 0x00E6, 0x0152, 0x0153, 0x00D0, 0x00F0, 0x20AC,
+    ] {
+        let g = ext_bold
+            .iter()
+            .find(|g| g.codepoints.contains(&cp))
+            .unwrap_or_else(|| panic!("missing U+{cp:04X}"));
+        let b = g.outline.bbox();
+        assert!(
+            b.x_min >= 120 && b.x_max <= 1108,
+            "Mono Bold U+{cp:04X} bbox [{}, {}] outside [120, 1108]",
+            b.x_min,
+            b.x_max
+        );
+    }
+
+    // 3. Clockwise refresh arrow ⟳ (U+27F3) stays inside [40, 1188] with width >= 900.
+    for weight in [FontWeight::Regular, FontWeight::Bold] {
+        let lat = build_latin_and_symbols(weight, FontStyle::Upright, GlyphMetricMode::Mono);
+        let cw = lat
+            .iter()
+            .find(|g| g.codepoints.contains(&0x27F3))
+            .unwrap_or_else(|| panic!("missing U+27F3"));
+        let b = cw.outline.bbox();
+        assert!(
+            b.x_min >= 40 && b.x_max <= 1188 && b.x_max - b.x_min >= 900,
+            "U+27F3 ({weight:?}) bbox [{}, {}] out of spec",
+            b.x_min,
+            b.x_max
+        );
+    }
+
+    // 4. Specimen displays Wave 9 Phase 4 subtitle and wraps Regular Greek & Math row cleanly.
+    let variants = build_all_variants().unwrap_or_else(|e| panic!("build_all_variants: {e}"));
+    let html = render_specimen_html(&variants);
+    assert!(html.contains("Wave 9 Phase 4"));
+    assert!(html.contains("white-space:normal;"));
 }

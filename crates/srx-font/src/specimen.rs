@@ -60,9 +60,10 @@ pub fn render_specimen_html(variants: &[BuiltVariant]) -> String {
         };
         let css_family = escape_css_single_quoted(v.spec.family);
         let css_filename = escape_css_single_quoted(v.spec.filename);
+        let sha8 = &v.audit.sha256[..8.min(v.audit.sha256.len())];
         let _ = writeln!(
             out,
-            "@font-face {{ font-family: '{css_family}'; src: url('./{css_filename}') format('truetype'); font-weight: {weight}; font-style: {style}; }}",
+            "@font-face {{ font-family: '{css_family}'; src: url('./{css_filename}?v={sha8}') format('truetype'); font-weight: {weight}; font-style: {style}; }}",
         );
     }
     out.push_str(
@@ -98,7 +99,7 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 </head>
 <body>
 <h1>Sharbh Clean-Room Apache-2.0 Nerd Font Suite</h1>
-<p class="meta">Zero-dependency pure-Rust generator (crates/srx-font). All 14 deterministic TTF binaries carry Apache-2.0 License metadata and zero OFL text. Wave 9 Phase 3: Devanagari breathing room (BASE_Y 48, 178/248 stems, SHIRO_Y 1220), single-contour Box corners, smooth cubic Powerline pills and bleed, Greek/Math Bold spacing, crisp arrows/&#x27F3;, and Mono BI @/% polish.</p>
+<p class="meta">Zero-dependency pure-Rust generator (crates/srx-font). All 14 deterministic TTF binaries carry Apache-2.0 License metadata and zero OFL text. Wave 9 Phase 4: 21 web-subset slices with interpolated Medium (500) Mono &amp; UI-Sans, crisp &#x27F3; arrowhead, non-colliding Bold specials, and unclipped Greek/Math.</p>
 
 <section>
 <h2>0. Side-by-Side Readability Stress Test (12 / 13 / 14 / 16 px &mdash; Dark &amp; Light)</h2>
@@ -235,9 +236,10 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 
 <section>
 <h2>4. Extended Latin, Sanskrit IAST, Greek, Math &amp; Devanagari</h2>
+<p class="meta">Wave 9 Phase 3: Devanagari breathing room, single-contour Box corners, Powerline smooth cubic pills, Greek/Math Bold spacing, and arrows/&#x27F3;.</p>
 <div class="row">Latin-1 &amp; Ext-A: ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞß · ĀāĂăĄąĆćČčŁłŒœŚśŠšŽž · € © ® £ ¥</div>
 <div class="row">Sanskrit IAST: Śarabheśvara · Śūlinī · Pratyaṅgirā · Ṛgveda · Ḍḍ Ḥḥ Ḷḷ Ṃṃ Ṇṇ Ṣṣ Ṭṭ</div>
-<div class="row mono" style="font-size:15px;">Greek &amp; Math: ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ · αβγδεζηθικλμνξοπρςστυφχψω · ∀∂∃∅∇∈∉∑∏√∞∧∨∩∪∫≈≠≡≤≥⊂⊆⊕⊢⊥⊨ · ℂℕℚℝℤ</div>
+<div class="row mono" style="font-size:15px;white-space:normal;">Greek &amp; Math: ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ · αβγδεζηθικλμνξοπρςστυφχψω · ∀∂∃∅∇∈∉∑∏√∞∧∨∩∪∫≈≠≡≤≥⊂⊆⊕⊢⊥⊨ · ℂℕℚℝℤ</div>
 <div class="row mono" style="font-weight:700;">Greek &amp; Math Bold: ΑΓΔΘΛΞΠΣΦΨΩ · αβγδεζηθλμξπρςστυφχψω · ℂℕℚℝℤ · ¢£¤¥§©®µ¶«»¿ÆæŒœÐð€</div>
 <div class="row mono" style="font-style:italic;">Greek &amp; Math Italic: ΑΓΔΘΛΞΠΣΦΨΩ · αβγδεζηθλμξπρςστυφχψω · ℂℕℚℝℤ · æœíj́ı €</div>
 <div class="row mono" style="font-weight:700;font-style:italic;">Greek &amp; Math Bold Italic: ΑΓΔΘΛΞΠΣΦΨΩ · αβγδεζηθλμξπρςστυφχψω · ℂℕℚℝℤ · æœðþß €</div>

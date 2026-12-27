@@ -1272,104 +1272,136 @@ pub struct WebSubsetSpec {
     pub variant_filename: &'static str,
     pub slice: WebSubsetSlice,
     pub filename: &'static str,
+    pub weight_override: Option<u16>,
 }
 
-/// Canonical 19 webfont slices for `sharbh.dev` and `gh-pages` (`unicode-range` split).
+/// Canonical 21 webfont slices for `sharbh.dev` and `gh-pages` (`unicode-range` split + Medium 500).
 pub const WEB_SUBSET_SPECS: &[WebSubsetSpec] = &[
     WebSubsetSpec {
         variant_filename: "SharbhNerdFont-Regular.ttf",
         slice: WebSubsetSlice::Latin,
         filename: "SharbhNerdFont-Regular-latin.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhNerdFont-Regular.ttf",
         slice: WebSubsetSlice::Scripts,
         filename: "SharbhNerdFont-Regular-scripts.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhNerdFont-Bold.ttf",
         slice: WebSubsetSlice::Latin,
         filename: "SharbhNerdFont-Bold-latin.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhNerdFont-Bold.ttf",
         slice: WebSubsetSlice::Scripts,
         filename: "SharbhNerdFont-Bold-scripts.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhNerdFont-Italic.ttf",
         slice: WebSubsetSlice::Latin,
         filename: "SharbhNerdFont-Italic-latin.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhNerdFont-Italic.ttf",
         slice: WebSubsetSlice::Scripts,
         filename: "SharbhNerdFont-Italic-scripts.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhNerdFont-BoldItalic.ttf",
         slice: WebSubsetSlice::Latin,
         filename: "SharbhNerdFont-BoldItalic-latin.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhNerdFont-BoldItalic.ttf",
         slice: WebSubsetSlice::Scripts,
         filename: "SharbhNerdFont-BoldItalic-scripts.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhMonoNerdFont-Regular.ttf",
         slice: WebSubsetSlice::Latin,
         filename: "SharbhMonoNerdFont-Regular-latin.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhMonoNerdFont-Regular.ttf",
         slice: WebSubsetSlice::Scripts,
         filename: "SharbhMonoNerdFont-Regular-scripts.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhMonoNerdFont-Bold.ttf",
         slice: WebSubsetSlice::Latin,
         filename: "SharbhMonoNerdFont-Bold-latin.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhMonoNerdFont-Bold.ttf",
         slice: WebSubsetSlice::Scripts,
         filename: "SharbhMonoNerdFont-Bold-scripts.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhMonoNerdFont-Italic.ttf",
         slice: WebSubsetSlice::Latin,
         filename: "SharbhMonoNerdFont-Italic-latin.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhMonoNerdFont-Italic.ttf",
         slice: WebSubsetSlice::Scripts,
         filename: "SharbhMonoNerdFont-Italic-scripts.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhMonoNerdFont-BoldItalic.ttf",
         slice: WebSubsetSlice::Latin,
         filename: "SharbhMonoNerdFont-BoldItalic-latin.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhMonoNerdFont-BoldItalic.ttf",
         slice: WebSubsetSlice::Scripts,
         filename: "SharbhMonoNerdFont-BoldItalic-scripts.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhMonoNerdFontMono-Regular.ttf",
         slice: WebSubsetSlice::Latin,
         filename: "SharbhMonoNerdFontMono-Regular-latin.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhSymbolsNerdFont-Regular.ttf",
         slice: WebSubsetSlice::Symbols,
         filename: "SharbhSymbolsNerdFont-Regular-symbols.ttf",
+        weight_override: None,
     },
     WebSubsetSpec {
         variant_filename: "SharbhSymbolsNerdFontMono-Regular.ttf",
         slice: WebSubsetSlice::Symbols,
         filename: "SharbhSymbolsNerdFontMono-Regular-symbols.ttf",
+        weight_override: None,
+    },
+    WebSubsetSpec {
+        variant_filename: "SharbhNerdFont-Regular.ttf",
+        slice: WebSubsetSlice::Latin,
+        filename: "SharbhNerdFont-Medium-latin.ttf",
+        weight_override: Some(500),
+    },
+    WebSubsetSpec {
+        variant_filename: "SharbhMonoNerdFont-Regular.ttf",
+        slice: WebSubsetSlice::Latin,
+        filename: "SharbhMonoNerdFont-Medium-latin.ttf",
+        weight_override: Some(500),
     },
 ];
 
@@ -1426,13 +1458,34 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
     let mut mkmk_mark2: Vec<MarkMarkAnchorSpec> = Vec::new();
     let mut kern_pairs = Vec::new();
 
+    let is_medium = sub.weight_override == Some(500);
+    let weight_class = sub
+        .weight_override
+        .unwrap_or_else(|| variant.weight.os2_weight_class());
     match sub.slice {
         WebSubsetSlice::Latin => {
-            for g in build_latin_and_symbols(variant.weight, variant.style, variant.metric_mode) {
+            let latin_glyphs = if is_medium {
+                crate::latin::build_latin_and_symbols_interpolated(
+                    1.0 / 3.0,
+                    variant.style,
+                    variant.metric_mode,
+                )?
+            } else {
+                build_latin_and_symbols(variant.weight, variant.style, variant.metric_mode)
+            };
+            for g in latin_glyphs {
                 push_base_or_mark(g, &mut glyphs, &mut cp_to_gid, &mut gdef_classes);
             }
             if variant.include_ligatures {
-                for lig in build_coding_ligatures(variant.weight, variant.style) {
+                let ligs = if is_medium {
+                    crate::masters::ligatures::build_mono_coding_ligatures_interpolated(
+                        1.0 / 3.0,
+                        variant.style,
+                    )?
+                } else {
+                    build_coding_ligatures(variant.weight, variant.style)
+                };
+                for lig in ligs {
                     let mut inputs = Vec::with_capacity(lig.sequence.len());
                     let mut ok = true;
                     for ch in lig.sequence.chars() {
@@ -1694,8 +1747,14 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
         }
     }
 
-    let subfamily = variant.style.subfamily(variant.weight);
-    let file_suffix = variant.style.file_suffix(variant.weight);
+    let (subfamily, file_suffix) = if is_medium && !variant.style.is_italic() {
+        ("Medium", "Medium")
+    } else {
+        (
+            variant.style.subfamily(variant.weight),
+            variant.style.file_suffix(variant.weight),
+        )
+    };
     let full_name = format!("{} {subfamily}", variant.family);
     let ps_name = format!(
         "{}-{file_suffix}-{}",
@@ -1711,7 +1770,7 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
         postscript_name: ps_name.clone(),
         unique_id: format!("{version};SRX ;{ps_name}"),
         version_str: format!("Version {version}"),
-        weight_class: variant.weight.os2_weight_class(),
+        weight_class,
         is_italic: variant.style.is_italic(),
         is_fixed_pitch: variant.is_fixed_pitch,
         panose_proportion: variant.panose_proportion,
@@ -1795,7 +1854,13 @@ pub fn render_web_manifest_toml(subsets: &[BuiltWebSubset]) -> String {
         let _ = writeln!(out, "[[subset]]");
         let _ = writeln!(out, "filename = \"{}\"", s.spec.filename);
         let _ = writeln!(out, "family = \"{}\"", s.variant.family);
-        let _ = writeln!(out, "weight = {}", s.variant.weight.os2_weight_class());
+        let _ = writeln!(
+            out,
+            "weight = {}",
+            s.spec
+                .weight_override
+                .unwrap_or_else(|| s.variant.weight.os2_weight_class())
+        );
         let _ = writeln!(out, "style = \"{style}\"");
         let _ = writeln!(out, "slice = \"{}\"", s.spec.slice.slug());
         let _ = writeln!(out, "unicode_range = \"{}\"", s.spec.slice.unicode_range());

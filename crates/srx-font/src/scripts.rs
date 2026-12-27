@@ -249,8 +249,8 @@ fn finalize_glyph_inner(
             if allow_fit_scale {
                 let b = o.bbox();
                 let bw = f64::from(b.x_max) - f64::from(b.x_min);
-                if bw > f64::from(MONO_ADVANCE) - 100.0 {
-                    let s = (f64::from(MONO_ADVANCE) - 120.0) / bw;
+                if bw > f64::from(MONO_ADVANCE) - 240.0 {
+                    let s = (f64::from(MONO_ADVANCE) - 260.0) / bw;
                     o.scale_and_translate(s, 1.0, 0.0, 0.0);
                 }
             }
@@ -329,13 +329,13 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
         }
         0x00A4 => {
             // Currency ¤
-            o.add_squircle_ring(540.0, cap * 0.46, 300.0, 300.0, v * 0.84, h * 0.80, 0.22);
+            o.add_squircle_ring(540.0, cap * 0.46, 265.0, 265.0, v * 0.84, h * 0.80, 0.22);
             for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                 o.add_stroke_segment(
-                    540.0 + sx * 210.0,
-                    cap * 0.46 + sy * 210.0,
-                    540.0 + sx * 390.0,
-                    cap * 0.46 + sy * 390.0,
+                    540.0 + sx * 185.0,
+                    cap * 0.46 + sy * 185.0,
+                    540.0 + sx * 340.0,
+                    cap * 0.46 + sy * 340.0,
                     s * 0.82,
                 );
             }
@@ -364,15 +364,16 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
         }
         0x00A9 => {
             // Copyright ©
-            o.add_ring(600.0, cap * 0.5, 535.0, (535.0 - s * 0.60).max(220.0));
+            let cx = f64::from(MONO_ADVANCE) * 0.5;
+            o.add_ring(cx, cap * 0.5, 430.0, (430.0 - s * 0.58).max(190.0));
             o.add_stroke_arc_flat(
-                620.0,
+                cx + 14.0,
                 cap * 0.5,
-                245.0,
-                275.0,
+                190.0,
+                210.0,
                 0.65,
                 2.0 * PI - 0.65,
-                s * 0.60,
+                s * 0.58,
                 16,
             );
             f64::from(MONO_ADVANCE)
@@ -406,19 +407,20 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
         }
         0x00AE => {
             // Registered ®
-            o.add_ring(600.0, cap * 0.5, 535.0, (535.0 - s * 0.60).max(220.0));
-            o.add_vstem(420.0, cap * 0.22, cap * 0.78, v * 0.56);
+            let cx = f64::from(MONO_ADVANCE) * 0.5;
+            o.add_ring(cx, cap * 0.5, 430.0, (430.0 - s * 0.58).max(190.0));
+            o.add_vstem(cx - 140.0, cap * 0.28, cap * 0.72, v * 0.52);
             o.add_stroke_polyline_flat(
                 &[
-                    (420.0, cap * 0.78),
-                    (670.0, cap * 0.78),
-                    (760.0, cap * 0.64),
-                    (670.0, cap * 0.50),
-                    (420.0, cap * 0.50),
+                    (cx - 140.0, cap * 0.72),
+                    (cx + 50.0, cap * 0.72),
+                    (cx + 125.0, cap * 0.61),
+                    (cx + 50.0, cap * 0.50),
+                    (cx - 140.0, cap * 0.50),
                 ],
-                s * 0.56,
+                s * 0.52,
             );
-            o.add_stroke_segment(620.0, cap * 0.50, 790.0, cap * 0.22, s * 0.56);
+            o.add_stroke_segment(cx + 12.0, cap * 0.50, cx + 145.0, cap * 0.28, s * 0.52);
             f64::from(MONO_ADVANCE)
         }
         0x00AF => {

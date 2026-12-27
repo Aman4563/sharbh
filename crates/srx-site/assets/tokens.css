@@ -1170,11 +1170,11 @@ strong { color: var(--srx-ink); }
 .cli-hint { color: var(--srx-muted); margin-left: auto; font-size: 0.68rem; }
 .code-frame pre { margin: 0; border: 0; border-radius: 0; padding: var(--srx-sp-3); background: transparent; overflow-x: auto; box-shadow: none; }
 code {
-  font-family: var(--srx-font-mono); font-size: 0.85em; overflow-wrap: anywhere;
+  font-family: var(--srx-font-mono); font-size: 0.85em; font-weight: 500; overflow-wrap: anywhere;
   font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0;
   background: var(--srx-elevated); border: 1px solid var(--srx-border); border-radius: 5px; padding: 0.08rem 0.34rem; color: var(--srx-ink);
 }
-pre code { background: none; border: 0; padding: 0; font-size: 0.86rem; line-height: 1.58; overflow-wrap: normal; }
+pre code { background: none; border: 0; padding: 0; font-size: 0.86rem; font-weight: 400; line-height: 1.58; overflow-wrap: normal; }
 .cli-line::before { content: "$ "; color: var(--srx-accent-hi); user-select: none; -webkit-user-select: none; }
 .cli-cmd { user-select: all; -webkit-user-select: all; cursor: pointer; }
 .syn-kw { color: var(--srx-syn-kw); font-weight: 700; }

@@ -267,6 +267,57 @@ pub fn build_mono_coding_ligatures(weight: FontWeight, style: FontStyle) -> Vec<
     out
 }
 
+/// Builds all 19 canonical coding ligatures interpolated at `t in [0.0, 1.0]` between
+/// `FontWeight::Regular` (`0.0`) and `FontWeight::Bold` (`1.0`).
+///
+/// # Errors
+/// Returns an error if any ligature master fails point-compatibility interpolation.
+pub fn build_mono_coding_ligatures_interpolated(
+    t: f64,
+    style: FontStyle,
+) -> Result<Vec<LigatureSpec>, String> {
+    let m_reg = MonoMetrics::for_weight(FontWeight::Regular);
+    let m_bold = MonoMetrics::for_weight(FontWeight::Bold);
+    let specs: &[(&str, &str)] = &[
+        ("===", "lig_triple_eq"),
+        ("<->", "lig_bidir_arrow"),
+        ("..=", "lig_range_eq"),
+        ("->", "lig_arrow_right"),
+        ("=>", "lig_fat_arrow"),
+        ("<-", "lig_arrow_left"),
+        ("::", "lig_path_sep"),
+        ("|>", "lig_pipe_fwd"),
+        ("<|", "lig_pipe_bwd"),
+        ("!=", "lig_not_eq"),
+        ("==", "lig_eq_eq"),
+        ("<=", "lig_le"),
+        (">=", "lig_ge"),
+        ("..", "lig_range"),
+        ("&&", "lig_logic_and"),
+        ("||", "lig_logic_or"),
+        ("//", "lig_slash_slash"),
+        ("/*", "lig_comment_open"),
+        ("*/", "lig_comment_close"),
+    ];
+    let mut out = Vec::with_capacity(specs.len());
+    for &(seq, name) in specs {
+        let reg = build_mono_ligature_master(seq, m_reg);
+        let bold = build_mono_ligature_master(seq, m_bold);
+        let med = super::interpolate_master(&reg, &bold, t)?;
+        let outline = compile_master(&med, style);
+        out.push(LigatureSpec {
+            sequence: seq,
+            glyph: GeneratedGlyph {
+                name: name.to_owned(),
+                codepoints: Vec::new(),
+                advance: med.advance,
+                outline,
+            },
+        });
+    }
+    Ok(out)
+}
+
 fn shift_contours(contours: &mut [MasterContour], dx: f64, dy: f64) {
     use crate::outline::PathCmd;
     for c in contours {

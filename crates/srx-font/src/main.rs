@@ -263,7 +263,7 @@ fn print_usage() {
         "  specimen [--out <path.html> | --out-dir <dir>]\n                                                Generate offline HTML specimen page"
     );
     println!(
-        "  web-subset [--out-dir <dir>]                  Build 19 compact SFNT webfont slices + web-manifest.toml"
+        "  web-subset [--out-dir <dir>]                  Build 21 compact SFNT webfont slices + web-manifest.toml"
     );
     println!(
         "  icons check                                   Validate all 734 Trinity, UI, File, and Nerd v3 IR icons"
