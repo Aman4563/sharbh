@@ -1868,6 +1868,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
     match slug {
         "sharbh" => Some("Guide &middot; Concept Brief"),
         "mandrh" => Some("Guide &middot; Agentic OS Substrate"),
+        "vyuha" => Some("Guide &middot; Sharbh Vyuha"),
         "linkedin" => Some("Guide &middot; LinkedIn Presence"),
         "gtm" => Some("Guide &middot; GTM Strategy"),
         "business" => Some("Guide &middot; Business Model"),
@@ -5287,7 +5288,7 @@ fn render_learn_katas(target: SiteTarget, data: &SiteData, resolver: &UrlResolve
 
 fn render_trika_cross_links() -> &'static str {
     "<section id=\"trika-portals\">\n\
-<h2>Trika Reference and Search Portals</h2>\n\
+<h2>Vyuha Reference and Search Portals</h2>\n\
 <ul>\n\
 <li><a href=\"https://shulni.dev/reference/\" rel=\"noopener noreferrer\">Shulni Reference</a> &middot; <a href=\"https://shulni.dev/docs/search/\" rel=\"noopener noreferrer\">Shulni Search</a></li>\n\
 <li><a href=\"https://prangri.dev/reference/\" rel=\"noopener noreferrer\">Prangri Reference</a> &middot; <a href=\"https://prangri.dev/docs/search/\" rel=\"noopener noreferrer\">Prangri Search</a></li>\n\
