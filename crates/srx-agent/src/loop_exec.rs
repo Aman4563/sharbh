@@ -3,14 +3,15 @@
 use crate::{
     AccountHandle, AgentCodemodeClient, AgentError, AgentSessionSnapshot, BlobDigest, BtwOutcome,
     CacheRetention, CheckpointLedger, CommandRunner, CompactionGuard, CompactionReport,
-    DefaultPreCompressHook, EditFallbackMode, GoalHaltReason, GoalLoopGuard, GoalRunOutcome,
-    GoalStartRequest, HashAnchoredEdit, InboxMode, LoopThrashGuard, MAX_FILE_HISTORY_DIGESTS,
-    MAX_SNAPSHOT_FILE_BYTES, MAX_TOOL_CALLS_PER_TURN, McpBridge, McpScopePolicy, MemoryCasStore,
-    ModeTransitionAuthority, ModeTransitionRecord, OVERFLOW_RETRY_FACTORS, PreCompressHook,
-    PromptAssembler, PromptBudget, PtcDispatcher, READ_ONLY_TOOLS, RedactedSessionId,
-    SESSION_SNAPSHOT_SCHEMA_VERSION, SessionInbox, SteerHandle, TaintLane, TaintTracker,
-    ToolExecJournal, TranscriptEntry, apply_hash_anchored_edit, approx_tokens,
-    build_ptc_output_envelope, compute_line_anchor,
+    DecisionContext, DecisionModel, DecisionReceipt, DefaultPreCompressHook,
+    DeterministicDecisionModel, EditFallbackMode, GoalHaltReason, GoalLoopGuard, GoalRunOutcome,
+    GoalStartRequest, HardAbortController, HashAnchoredEdit, InboxMode, LoopThrashGuard,
+    MAX_ACTIVE_SUBAGENTS, MAX_FILE_HISTORY_DIGESTS, MAX_SNAPSHOT_FILE_BYTES,
+    MAX_TOOL_CALLS_PER_TURN, McpBridge, McpScopePolicy, MemoryCasStore, ModeTransitionAuthority,
+    ModeTransitionRecord, OVERFLOW_RETRY_FACTORS, PreCompressHook, PromptAssembler, PromptBudget,
+    PtcDispatcher, READ_ONLY_TOOLS, RedactedSessionId, SESSION_SNAPSHOT_SCHEMA_VERSION,
+    SessionInbox, SteerHandle, TaintLane, TaintTracker, ToolExecJournal, TranscriptEntry,
+    apply_hash_anchored_edit, approx_tokens, build_ptc_output_envelope, compute_line_anchor,
     goal::{
         MAX_BTW_CONTEXT_BYTES, MAX_TRACKED_HISTORY_FILES, atomic_write_file,
         build_audit_outbox_entry, compute_snapshot_digest, current_unix_ns, decode_hex, digest_hex,
@@ -55,6 +56,38 @@ const MAX_COMPACTION_SUMMARY_INPUT_CHARS: usize = 4 * 1024;
 const DEFAULT_CMD_TIMEOUT: Duration = Duration::from_secs(30);
 const LANE_C_STUB_PREFIX: &str = "[taint=LaneC ";
 const MAX_WEBFETCH_URL_BYTES: usize = 2_048;
+const MAX_TODO_JSON_BYTES: usize = 256 * 1024;
+static EPHEMERAL_KEY_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn derive_ephemeral_verifying_key() -> [u8; 32] {
+    let mut seed = [0u8; 28];
+    let pid = std::process::id();
+    let seq = EPHEMERAL_KEY_SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    seed[0..4].copy_from_slice(&pid.to_le_bytes());
+    seed[4..12].copy_from_slice(&seq.to_le_bytes());
+    seed[12..28].copy_from_slice(&nanos.to_le_bytes());
+    let key = sha256_blob(&seed).0.0;
+    if key == [0u8; 32] {
+        let mut fallback = [0u8; 32];
+        fallback[0] = 1;
+        fallback
+    } else {
+        key
+    }
+}
+
+/// Recorded subagent delegation tracked by [`BuiltinWorkspaceTools`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SubagentDelegation {
+    pub id: String,
+    pub tool: String,
+    pub target: String,
+    pub status: &'static str,
+}
 
 const fn is_webfetch_invisible_char(c: char) -> bool {
     matches!(
@@ -352,6 +385,10 @@ pub struct BuiltinWorkspaceTools {
     command_runner: Option<Arc<dyn CommandRunner>>,
     sandbox_tier: SandboxTier,
     egress_tier: EgressTier,
+    todo_items_json: String,
+    todo_cas_digest: Option<BlobDigest>,
+    subagent_delegations: Vec<SubagentDelegation>,
+    next_subagent_seq: u64,
 }
 
 impl BuiltinWorkspaceTools {
@@ -379,6 +416,10 @@ impl BuiltinWorkspaceTools {
             command_runner: None,
             sandbox_tier: SandboxTier::Tier2OsSandbox,
             egress_tier: EgressTier::AirgapLocal,
+            todo_items_json: "[]".to_owned(),
+            todo_cas_digest: None,
+            subagent_delegations: Vec::new(),
+            next_subagent_seq: 1,
         })
     }
 
@@ -398,6 +439,16 @@ impl BuiltinWorkspaceTools {
     /// Returns the number of CAS pre-image checkpoints captured.
     pub fn checkpoint_count(&self) -> usize {
         self.checkpoint_count
+    }
+
+    /// Returns the CAS digest of the most recent persisted todo list, if any.
+    pub fn todo_cas_digest(&self) -> Option<BlobDigest> {
+        self.todo_cas_digest
+    }
+
+    /// Returns the number of recorded subagent delegations in this workspace session.
+    pub fn active_subagent_count(&self) -> usize {
+        self.subagent_delegations.len()
     }
 
     /// Returns the canonical workspace root path.
@@ -569,9 +620,8 @@ impl BuiltinWorkspaceTools {
             ),
             "webfetch" => self.tool_webfetch(args),
             "websearch" => self.tool_websearch(args),
-            "subagent_spawn" | "subagent_wait" | "subagent_cancel" => {
-                self.tool_subagent(name, args)
-            }
+            "subagent_spawn" | "subagent_wait" | "subagent_cancel" | "subagent_list"
+            | "list_subagents" => self.tool_subagent(name, args),
             other => (false, format!("unknown tool: {other}")),
         }
     }
@@ -645,8 +695,18 @@ impl BuiltinWorkspaceTools {
             Ok(s) => s,
             Err(e) => return (false, format!("serialize todos: {e}")),
         };
-        let digest = sha256_blob(json.as_bytes());
-        let _ = self.cas.put_sync(json.as_bytes());
+        if json.len() > MAX_TODO_JSON_BYTES {
+            return (
+                false,
+                format!("todo list exceeds {MAX_TODO_JSON_BYTES} byte cap"),
+            );
+        }
+        let digest = match self.cas.put_sync(json.as_bytes()) {
+            Ok(d) => d,
+            Err(e) => return (false, format!("persist todos to CAS: {e}")),
+        };
+        self.todo_items_json = json;
+        self.todo_cas_digest = Some(digest);
         (
             true,
             format!(
@@ -661,7 +721,21 @@ impl BuiltinWorkspaceTools {
     }
 
     fn tool_todo_read(&self) -> (bool, String) {
-        (true, "[]".to_owned())
+        let raw = if let Some(digest) = self.todo_cas_digest {
+            match self
+                .cas
+                .read_span_sync(digest, 0, MAX_TODO_JSON_BYTES as u32)
+            {
+                Ok(bytes) => {
+                    String::from_utf8(bytes).unwrap_or_else(|_| self.todo_items_json.clone())
+                }
+                Err(_) => self.todo_items_json.clone(),
+            }
+        } else {
+            self.todo_items_json.clone()
+        };
+        let (redacted, _) = cached_secret_matcher().redact(&raw);
+        (true, redacted)
     }
 
     fn tool_ask_question(&self, args: &serde_json::Value) -> (bool, String) {
@@ -781,18 +855,49 @@ impl BuiltinWorkspaceTools {
         )
     }
 
-    fn tool_subagent(&self, name: &str, args: &serde_json::Value) -> (bool, String) {
-        let task = args
+    fn tool_subagent(&mut self, name: &str, args: &serde_json::Value) -> (bool, String) {
+        if matches!(name, "subagent_list" | "list_subagents") {
+            let payload = serde_json::json!({
+                "delegations": self.subagent_delegations,
+                "active_subagents": self.subagent_delegations.len(),
+                "max_active_subagents": MAX_ACTIVE_SUBAGENTS,
+            });
+            return (true, payload.to_string());
+        }
+        let Some(task) = args
             .get("prompt")
             .or_else(|| args.get("id"))
             .and_then(serde_json::Value::as_str)
-            .unwrap_or("");
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return (
+                false,
+                "missing required string argument 'prompt' or 'id'".to_owned(),
+            );
+        };
+        if self.subagent_delegations.len() >= MAX_ACTIVE_SUBAGENTS {
+            return (
+                false,
+                format!("max_active_subagents limit ({MAX_ACTIVE_SUBAGENTS}) reached"),
+            );
+        }
         let (safe, _) = cached_secret_matcher().redact(task);
+        let delegation_id = format!("sub-{}", self.next_subagent_seq);
+        self.next_subagent_seq = self.next_subagent_seq.saturating_add(1);
+        self.subagent_delegations.push(SubagentDelegation {
+            id: delegation_id.clone(),
+            tool: name.to_owned(),
+            target: safe.clone(),
+            status: "delegated_to_orchestrator",
+        });
         let payload = serde_json::json!({
             "tool": name,
+            "delegation_id": delegation_id,
             "target": safe,
             "status": "delegated_to_orchestrator",
-            "max_active_subagents": 16,
+            "active_subagents": self.subagent_delegations.len(),
+            "max_active_subagents": MAX_ACTIVE_SUBAGENTS,
         });
         (true, payload.to_string())
     }
@@ -1806,19 +1911,22 @@ pub struct AgentLoopRunner<T: LlmTransport> {
     goal_round: u32,
     next_audit_seq: u64,
     btw_seq: AtomicU64,
+    explicit_verifying_key: bool,
+    hard_abort: HardAbortController,
 }
 
 impl<T: LlmTransport> AgentLoopRunner<T> {
-    /// Creates a new runner for `config.workspace_root`.
+    /// Creates a new runner for `config.workspace_root` with an ephemeral non-static receipt key.
     ///
     /// Callers that verify signed receipts must call [`Self::with_verifying_key`].
     pub fn new(transport: T, config: AgentLoopConfig) -> Result<Self, AgentError> {
         let tools = BuiltinWorkspaceTools::new(&config.workspace_root)?
             .with_tiers(config.sandbox, config.egress);
-        let default_key = sha256_blob(b"srx-agent-default-verifying-key-v1").0.0;
-        let policy = CedarPolicyEngine::new(default_key).map_err(|e| AgentError::PolicyDenied {
-            reason: e.to_string(),
-        })?;
+        let ephemeral_key = derive_ephemeral_verifying_key();
+        let policy =
+            CedarPolicyEngine::new(ephemeral_key).map_err(|e| AgentError::PolicyDenied {
+                reason: e.to_string(),
+            })?;
         let session_id = config.session_id;
         let agent_mode_str = format!("{:?}", config.agent_mode).to_ascii_lowercase();
         Ok(Self {
@@ -1863,6 +1971,8 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             goal_round: 0,
             next_audit_seq: 1,
             btw_seq: AtomicU64::new(0),
+            explicit_verifying_key: false,
+            hard_abort: HardAbortController::new(),
         })
     }
 
@@ -1876,7 +1986,23 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
         self.policy = CedarPolicyEngine::new(key).map_err(|e| AgentError::PolicyDenied {
             reason: e.to_string(),
         })?;
+        self.explicit_verifying_key = true;
         Ok(self)
+    }
+
+    /// Returns `true` when the caller supplied an explicit receipt verifying key.
+    pub fn has_explicit_verifying_key(&self) -> bool {
+        self.explicit_verifying_key
+    }
+
+    /// Returns mutable access to the runner's [`HardAbortController`].
+    pub fn hard_abort_controller(&mut self) -> &mut HardAbortController {
+        &mut self.hard_abort
+    }
+
+    /// Evaluates a loop step using the zero-network [`DeterministicDecisionModel`].
+    pub fn evaluate_decision(&self, ctx: &DecisionContext) -> DecisionReceipt {
+        DeterministicDecisionModel.decide(ctx)
     }
 
     /// Configures the compaction window and safety margin (`V-AGT-15`).

@@ -261,6 +261,269 @@ const MAX_LOOPBACK_TRAILER_BYTES: usize = 16 * 1024;
 const MAX_LOOPBACK_TRAILER_LINES: usize = 64;
 const MAX_LOOPBACK_ACCOUNT_BYTES: usize = 256;
 const MAX_LOOPBACK_ERR_SNIPPET_BYTES: usize = 512;
+const MAX_SSE_HEADER_BYTES: usize = 64 * 1024;
+const MAX_SSE_LINE_BYTES: usize = 256 * 1024;
+
+fn validate_loopback_request(
+    host: &str,
+    port: u16,
+    protocol: WireProtocol,
+    account: &AccountHandle,
+    req: &LlmRequest,
+    stream: bool,
+) -> Result<(std::net::SocketAddr, String), LlmError> {
+    if account.0.trim().is_empty()
+        || account.0.len() > MAX_LOOPBACK_ACCOUNT_BYTES
+        || account
+            .0
+            .chars()
+            .any(|c| c == '\0' || c.is_control() || is_bidi_or_tag(c))
+    {
+        return Err(LlmError::TransportFailed {
+            detail: "invalid, control, or bidi/tag character in account handle".to_owned(),
+        });
+    }
+    let ip: std::net::IpAddr = host.parse().map_err(|_| LlmError::NonLoopbackRejected {
+        endpoint: format!("{host}:{port}"),
+    })?;
+    if !ip.is_loopback() || port == 0 {
+        return Err(LlmError::NonLoopbackRejected {
+            endpoint: format!("{host}:{port}"),
+        });
+    }
+    let addr = std::net::SocketAddr::new(ip, port);
+    let path = match protocol {
+        WireProtocol::AnthropicMessages => "/v1/messages",
+        WireProtocol::OpenAiChat | WireProtocol::SrxRaw => "/v1/chat/completions",
+    };
+    let body = build_loopback_request_body(protocol, req, stream)?;
+    let host_hdr = if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    let anth_hdr = if protocol == WireProtocol::AnthropicMessages {
+        format!("anthropic-version: {ANTHROPIC_API_VERSION}\r\n")
+    } else {
+        String::new()
+    };
+    let http_req = format!(
+        "POST {path} HTTP/1.1\r\nHost: {host_hdr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{anth_hdr}X-Srx-Account: {}\r\n\r\n{body}",
+        body.len(),
+        account.0
+    );
+    Ok((addr, http_req))
+}
+
+async fn read_bounded_line<R: tokio::io::AsyncBufRead + Unpin>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<Option<String>, LlmError> {
+    use tokio::io::AsyncBufReadExt;
+    let mut buf = Vec::new();
+    loop {
+        let available = reader
+            .fill_buf()
+            .await
+            .map_err(|e| LlmError::TransportFailed {
+                detail: format!("read stream line: {e}"),
+            })?;
+        if available.is_empty() {
+            if buf.is_empty() {
+                return Ok(None);
+            }
+            break;
+        }
+        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+            let take = pos + 1;
+            if buf.len().saturating_add(take) > max_bytes {
+                return Err(LlmError::TransportFailed {
+                    detail: "SSE line exceeded 256 KiB cap".to_owned(),
+                });
+            }
+            buf.extend_from_slice(&available[..take]);
+            reader.consume(take);
+            break;
+        }
+        let len = available.len();
+        if buf.len().saturating_add(len) > max_bytes {
+            return Err(LlmError::TransportFailed {
+                detail: "SSE line exceeded 256 KiB cap".to_owned(),
+            });
+        }
+        buf.extend_from_slice(available);
+        reader.consume(len);
+    }
+    let line = String::from_utf8(buf).map_err(|_| LlmError::TransportFailed {
+        detail: "non-UTF-8 SSE line".to_owned(),
+    })?;
+    Ok(Some(line))
+}
+
+fn parse_http_response_head(head: &str) -> Result<(u16, bool, Option<usize>), LlmError> {
+    let mut lines = head.split("\r\n");
+    let status_line = lines.next().ok_or_else(|| LlmError::TransportFailed {
+        detail: "missing HTTP status line".to_owned(),
+    })?;
+    if status_line.contains('\r') || status_line.contains('\n') {
+        return Err(LlmError::TransportFailed {
+            detail: "bare CR/LF in HTTP status line".to_owned(),
+        });
+    }
+    let after_ver = status_line
+        .strip_prefix("HTTP/1.1 ")
+        .or_else(|| status_line.strip_prefix("HTTP/1.0 "))
+        .ok_or_else(|| LlmError::TransportFailed {
+            detail: "unsupported HTTP response version".to_owned(),
+        })?;
+    let code_str = after_ver
+        .split_once(' ')
+        .map_or(after_ver, |(code, _)| code);
+    if code_str.len() != 3 || !code_str.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(LlmError::TransportFailed {
+            detail: "malformed HTTP status code".to_owned(),
+        });
+    }
+    let status: u16 = code_str.parse().map_err(|_| LlmError::TransportFailed {
+        detail: "missing HTTP status".to_owned(),
+    })?;
+    if !(100..=599).contains(&status) {
+        return Err(LlmError::TransportFailed {
+            detail: "out-of-range HTTP status code".to_owned(),
+        });
+    }
+    let mut is_chunked = false;
+    let mut content_length: Option<usize> = None;
+    for line in lines {
+        if line.is_empty() {
+            continue;
+        }
+        if line.contains('\r') || line.contains('\n') {
+            return Err(LlmError::TransportFailed {
+                detail: "bare CR/LF in HTTP response header".to_owned(),
+            });
+        }
+        let Some((k, v)) = line.split_once(':') else {
+            return Err(LlmError::TransportFailed {
+                detail: "malformed HTTP response header line".to_owned(),
+            });
+        };
+        if k.is_empty() || !k.bytes().all(is_http_token_byte) {
+            return Err(LlmError::TransportFailed {
+                detail: "invalid HTTP response header name".to_owned(),
+            });
+        }
+        let val = v.trim_matches(|c| c == ' ' || c == '\t');
+        if k.eq_ignore_ascii_case("transfer-encoding") {
+            if is_chunked || !val.eq_ignore_ascii_case("chunked") {
+                return Err(LlmError::TransportFailed {
+                    detail: "unsupported or duplicate transfer-encoding header".to_owned(),
+                });
+            }
+            is_chunked = true;
+        } else if k.eq_ignore_ascii_case("content-length") {
+            if content_length.is_some() {
+                return Err(LlmError::TransportFailed {
+                    detail: "duplicate content-length header".to_owned(),
+                });
+            }
+            if val.is_empty() || !val.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(LlmError::TransportFailed {
+                    detail: "invalid content-length header".to_owned(),
+                });
+            }
+            let cl: usize = val.parse().map_err(|_| LlmError::TransportFailed {
+                detail: "content-length overflow".to_owned(),
+            })?;
+            content_length = Some(cl);
+        }
+    }
+    if is_chunked && content_length.is_some() {
+        return Err(LlmError::TransportFailed {
+            detail: "conflicting transfer-encoding and content-length headers".to_owned(),
+        });
+    }
+    Ok((status, is_chunked, content_length))
+}
+
+async fn read_sse_body_line<R: tokio::io::AsyncBufRead + Unpin>(
+    reader: &mut R,
+    is_chunked: bool,
+    chunk_rem: &mut usize,
+    pending: &mut Vec<u8>,
+) -> Result<Option<String>, LlmError> {
+    if !is_chunked {
+        return read_bounded_line(reader, MAX_SSE_LINE_BYTES).await;
+    }
+    use tokio::io::AsyncReadExt;
+    loop {
+        if let Some(pos) = pending.iter().position(|&b| b == b'\n') {
+            let line_bytes: Vec<u8> = pending.drain(..=pos).collect();
+            let line = String::from_utf8(line_bytes).map_err(|_| LlmError::TransportFailed {
+                detail: "non-UTF-8 chunked SSE line".to_owned(),
+            })?;
+            return Ok(Some(line));
+        }
+        if *chunk_rem == 0 {
+            let Some(size_line) = read_bounded_line(reader, 1024).await? else {
+                if pending.is_empty() {
+                    return Ok(None);
+                }
+                let line_bytes = std::mem::take(pending);
+                let line =
+                    String::from_utf8(line_bytes).map_err(|_| LlmError::TransportFailed {
+                        detail: "non-UTF-8 chunked SSE line".to_owned(),
+                    })?;
+                return Ok(Some(line));
+            };
+            let trimmed = size_line.trim_end_matches(['\r', '\n']);
+            if trimmed.is_empty() {
+                continue;
+            }
+            let hex = trimmed.split(';').next().unwrap_or("").trim();
+            let sz = usize::from_str_radix(hex, 16).map_err(|_| LlmError::TransportFailed {
+                detail: "invalid HTTP chunk size".to_owned(),
+            })?;
+            if sz == 0 {
+                if pending.is_empty() {
+                    return Ok(None);
+                }
+                let line_bytes = std::mem::take(pending);
+                let line =
+                    String::from_utf8(line_bytes).map_err(|_| LlmError::TransportFailed {
+                        detail: "non-UTF-8 chunked SSE line".to_owned(),
+                    })?;
+                return Ok(Some(line));
+            }
+            *chunk_rem = sz;
+        }
+        let room = MAX_SSE_LINE_BYTES.saturating_sub(pending.len());
+        if room == 0 {
+            return Err(LlmError::TransportFailed {
+                detail: "SSE line exceeded 256 KiB cap".to_owned(),
+            });
+        }
+        let to_read = (*chunk_rem).min(room).min(4096);
+        let mut tmp = vec![0u8; to_read];
+        let n = reader
+            .read(&mut tmp)
+            .await
+            .map_err(|e| LlmError::TransportFailed {
+                detail: format!("read chunked SSE body: {e}"),
+            })?;
+        if n == 0 {
+            return Err(LlmError::TransportFailed {
+                detail: "unexpected EOF in chunked SSE body".to_owned(),
+            });
+        }
+        pending.extend_from_slice(&tmp[..n]);
+        *chunk_rem -= n;
+        if *chunk_rem == 0 {
+            let mut crlf = [0u8; 2];
+            let _ = reader.read_exact(&mut crlf).await;
+        }
+    }
+}
 
 fn is_http_token_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric()
@@ -1084,6 +1347,252 @@ impl LlmTransport for LoopbackProxyTransport {
             usage: Some(usage.clone()),
         });
         Ok((chunks, usage))
+    }
+
+    async fn stream_events(
+        &self,
+        account: &AccountHandle,
+        req: LlmRequest,
+        cancel: CancelToken,
+    ) -> Result<AgentStreamHandle, LlmError> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
+        let (addr, http_req) =
+            validate_loopback_request(&self.host, self.port, self.protocol, account, &req, true)?;
+        let (tx, rx) = tokio::sync::mpsc::channel(DEFAULT_AGENT_STREAM_CAPACITY);
+        let task_cancel = cancel.clone();
+
+        tokio::spawn(async move {
+            if task_cancel.is_cancelled() {
+                let _ = tx
+                    .send(Ok(StreamEvent::Done(FinishReason::Cancelled)))
+                    .await;
+                return;
+            }
+            let connect_res = tokio::select! {
+                biased;
+                () = task_cancel.cancelled() => {
+                    let _ = tx.send(Ok(StreamEvent::Done(FinishReason::Cancelled))).await;
+                    return;
+                }
+                res = tokio::time::timeout(
+                    std::time::Duration::from_millis(LOOPBACK_HTTP_TIMEOUT_MS),
+                    tokio::net::TcpStream::connect(addr),
+                ) => res,
+            };
+            let mut sock = match connect_res {
+                Ok(Ok(s)) => s,
+                Ok(Err(e)) => {
+                    let _ = tx
+                        .send(Err(LlmError::TransportFailed {
+                            detail: format!("connect {addr}: {e}"),
+                        }))
+                        .await;
+                    return;
+                }
+                Err(_) => {
+                    let _ = tx
+                        .send(Err(LlmError::TransportFailed {
+                            detail: "loopback SSE connect timed out".to_owned(),
+                        }))
+                        .await;
+                    return;
+                }
+            };
+            if let Err(e) = sock.write_all(http_req.as_bytes()).await {
+                let _ = tx
+                    .send(Err(LlmError::TransportFailed {
+                        detail: format!("write request: {e}"),
+                    }))
+                    .await;
+                return;
+            }
+
+            let mut reader = BufReader::new(sock);
+            let mut head = String::new();
+            loop {
+                let line_res = tokio::select! {
+                    biased;
+                    () = task_cancel.cancelled() => {
+                        let _ = tx.send(Ok(StreamEvent::Done(FinishReason::Cancelled))).await;
+                        return;
+                    }
+                    res = read_bounded_line(&mut reader, MAX_SSE_HEADER_BYTES) => res,
+                };
+                let line = match line_res {
+                    Ok(Some(l)) => l,
+                    Ok(None) => {
+                        let _ = tx
+                            .send(Err(LlmError::TransportFailed {
+                                detail: "malformed HTTP response".to_owned(),
+                            }))
+                            .await;
+                        return;
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Err(e)).await;
+                        return;
+                    }
+                };
+                if line == "\r\n" || line == "\n" {
+                    break;
+                }
+                if head.len().saturating_add(line.len()) > MAX_SSE_HEADER_BYTES {
+                    let _ = tx
+                        .send(Err(LlmError::TransportFailed {
+                            detail: "HTTP response headers exceeded 64 KiB cap".to_owned(),
+                        }))
+                        .await;
+                    return;
+                }
+                head.push_str(&line);
+            }
+
+            let (status, is_chunked, _content_length) = match parse_http_response_head(&head) {
+                Ok(parsed) => parsed,
+                Err(e) => {
+                    let _ = tx.send(Err(e)).await;
+                    return;
+                }
+            };
+            if !(200..300).contains(&status) {
+                let mut err_buf = vec![0u8; MAX_LOOPBACK_ERR_SNIPPET_BYTES];
+                let n = reader.read(&mut err_buf).await.unwrap_or(0);
+                let body = String::from_utf8_lossy(&err_buf[..n]);
+                let err = if status == 402 {
+                    LlmError::BillingExhausted
+                } else if status == 401 || status == 403 {
+                    LlmError::PermissionDenied { status }
+                } else if status == 429 || status == 529 {
+                    LlmError::RateLimited {
+                        retry_after_ms: 1_000,
+                    }
+                } else {
+                    let snippet =
+                        sanitize_http_error_snippet(&body, MAX_LOOPBACK_ERR_SNIPPET_BYTES);
+                    LlmError::TransportFailed {
+                        detail: format!("unexpected HTTP status {status}: {snippet}"),
+                    }
+                };
+                let _ = tx.send(Err(err)).await;
+                return;
+            }
+
+            let mut seq = 1u64;
+            let mut usage = LlmUsage {
+                input_tokens: 0,
+                cached_input_tokens: 0,
+                cache_creation_input_tokens: 0,
+                output_tokens: 0,
+                cache_miss_reason: None,
+                estimated_usd_micros: 0,
+            };
+            let mut finish_reason = FinishReason::Stop;
+            let mut chunk_rem = 0usize;
+            let mut pending = Vec::new();
+            let mut saw_usage = false;
+
+            loop {
+                if task_cancel.is_cancelled() {
+                    let _ = tx
+                        .send(Ok(StreamEvent::Done(FinishReason::Cancelled)))
+                        .await;
+                    return;
+                }
+                let line_res = tokio::select! {
+                    biased;
+                    () = task_cancel.cancelled() => {
+                        let _ = tx.send(Ok(StreamEvent::Done(FinishReason::Cancelled))).await;
+                        return;
+                    }
+                    res = read_sse_body_line(&mut reader, is_chunked, &mut chunk_rem, &mut pending) => res,
+                };
+                let line = match line_res {
+                    Ok(Some(l)) => l,
+                    Ok(None) => break,
+                    Err(e) => {
+                        let _ = tx.send(Err(e)).await;
+                        return;
+                    }
+                };
+                let trimmed = line.trim();
+                let Some(payload) = trimmed.strip_prefix("data:") else {
+                    continue;
+                };
+                let data = payload.trim();
+                if data == "[DONE]" {
+                    break;
+                }
+                let Ok(val) = serde_json::from_str::<serde_json::Value>(data) else {
+                    continue;
+                };
+                if let Some(err_obj) = val.get("error").filter(|v| !v.is_null()) {
+                    let code = sanitize_stream_error_code(
+                        err_obj
+                            .get("type")
+                            .or_else(|| err_obj.get("code"))
+                            .and_then(serde_json::Value::as_str),
+                    );
+                    let _ = tx
+                        .send(Err(LlmError::TransportFailed {
+                            detail: format!("loopback stream error: {code}"),
+                        }))
+                        .await;
+                    return;
+                }
+                if val
+                    .pointer("/choices/0/delta/tool_calls")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|a| !a.is_empty())
+                {
+                    finish_reason = FinishReason::ToolUse;
+                }
+                if let Some(fr) = val
+                    .pointer("/choices/0/finish_reason")
+                    .or_else(|| val.pointer("/delta/stop_reason"))
+                    .and_then(serde_json::Value::as_str)
+                {
+                    finish_reason = match fr {
+                        "tool_calls" | "tool_use" => FinishReason::ToolUse,
+                        "length" | "max_tokens" => FinishReason::Length,
+                        _ => finish_reason,
+                    };
+                }
+                let before = usage.clone();
+                merge_loopback_usage(&mut usage, &val);
+                if usage != before {
+                    saw_usage = true;
+                }
+                let delta = val
+                    .pointer("/choices/0/delta/content")
+                    .or_else(|| val.pointer("/delta/text"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if !delta.is_empty() {
+                    let chunk = StreamChunk {
+                        seq,
+                        text_delta: delta.to_owned(),
+                        done: false,
+                        usage: None,
+                    };
+                    seq = seq.saturating_add(1);
+                    if tx.send(Ok(StreamEvent::Delta(chunk))).await.is_err() {
+                        return;
+                    }
+                }
+                if val.get("type").and_then(serde_json::Value::as_str) == Some("message_stop") {
+                    break;
+                }
+            }
+
+            if saw_usage || usage.input_tokens > 0 || usage.output_tokens > 0 {
+                let _ = tx
+                    .send(Ok(StreamEvent::Usage(usage, UsageSource::ProviderExact)))
+                    .await;
+            }
+            let _ = tx.send(Ok(StreamEvent::Done(finish_reason))).await;
+        });
+
+        Ok(AgentStreamHandle::new(rx, cancel))
     }
 
     async fn soft_unload(&self, _timeout_ms: u64) -> Result<(), LlmError> {
