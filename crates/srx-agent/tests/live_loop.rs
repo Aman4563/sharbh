@@ -227,6 +227,7 @@ async fn loopback_transport_hoists_anthropic_cache_control_and_parses_cache_usag
         ])
         .to_string(),
         tools_json: None,
+        trace_ctx: None,
     };
 
     // 1. Anthropic SSE: system hoisted with cache_control, message_start + message_delta merged.
@@ -437,6 +438,7 @@ async fn wave5b_loopback_transport_tools_cache_grammar_thinking_and_stream_error
         max_output_tokens: 64,
         messages_json: r#"[{"role":"user","content":"hello"}]"#.to_owned(),
         tools_json: Some(srx_agent::prompt::zone0_tools_json()),
+        trace_ctx: None,
     };
 
     let anth = LoopbackProxyTransport::new("127.0.0.1", port)
@@ -596,6 +598,7 @@ async fn wave5c_loopback_transport_decodes_chunked_json_split_sse_and_rejects_sm
         max_output_tokens: 32,
         messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
         tools_json: None,
+        trace_ctx: None,
     };
 
     let client = LoopbackProxyTransport::new("127.0.0.1", port)
@@ -677,6 +680,7 @@ async fn batch_av_loopback_transport_rejects_tag_chars_smuggled_headers_and_bad_
         max_output_tokens: 32,
         messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
         tools_json: None,
+        trace_ctx: None,
     };
 
     let client = LoopbackProxyTransport::new("127.0.0.1", port)

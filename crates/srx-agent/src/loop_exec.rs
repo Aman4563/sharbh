@@ -2452,6 +2452,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             max_output_tokens: self.config.max_output_tokens,
             messages_json,
             tools_json: None,
+            trace_ctx: None,
         };
         let (chunks, _usage) = self
             .transport
@@ -2756,6 +2757,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
                 max_output_tokens: 256,
                 messages_json: prompt_json,
                 tools_json: None,
+                trace_ctx: None,
             };
             if let Ok((chunks, usage)) = self
                 .transport
@@ -3873,6 +3875,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             max_output_tokens: self.config.max_output_tokens,
             messages_json,
             tools_json: Some(zone0_tools_json()),
+            trace_ctx: None,
         })
     }
 

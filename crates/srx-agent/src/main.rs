@@ -399,6 +399,7 @@ async fn run_hyperplan_cli(args: &[String]) -> Result<(), String> {
             max_output_tokens: 64,
             messages_json,
             tools_json: None,
+            trace_ctx: None,
         };
         let account = AccountHandle("loopback".to_owned());
         if let Ok((text, _usage)) = transport.complete(&account, llm_req).await {

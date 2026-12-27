@@ -6,6 +6,7 @@
 pub mod cas;
 pub mod codemode;
 pub mod contract;
+pub mod decision;
 pub mod edit;
 pub mod forges;
 pub mod goal;
@@ -28,6 +29,12 @@ pub use codemode::{
     ToolOutputEnvelope, build_ptc_output_envelope, ptc_local_grammar_constraint,
 };
 pub use contract::{ContractError, SrxContract, TOOL_ENVELOPE_DELIM, split_tool_envelope};
+pub use decision::{
+    AbortOutcome, AbortPhase, Bps, CANCELLED_BY_USER_STEER_STATUS, CommittedToolCall,
+    DECISION_TIMEOUT_MS, DecisionAction, DecisionContext, DecisionModel, DecisionReceipt,
+    DecisionReceiptBatcher, DeterministicDecisionModel, HardAbortController, KvCachePlan,
+    KvZoneLayout, MAX_PENDING_DECISION_RECEIPTS, SyntheticToolResult,
+};
 pub use edit::{
     EditFallbackMode, FreshAnchor, HashAnchorOutcome, HashAnchoredEdit, apply_hash_anchored_edit,
     compute_line_anchor, fresh_anchors,
@@ -87,16 +94,17 @@ pub use trackers::{
 };
 pub use types::{
     ALL_ACCOUNT_PROVIDERS, AccountHandle, AccountProfileStore, AccountProvider, AcpClient,
-    AcpEvent, AgentError, BlobDigest, BrowserSnapshotRef, ByoExecutionTier, CacheMissReason,
-    CacheRetention, CancelToken, CasStore, CommandRunner, CreatedIssue, DefaultPreCompressHook,
-    FencedSessionPivot, ForgeKind, ForgeProvider, GrammarConstraint, InboxMode, IssueSummary,
-    IssueTrackerProvider, LlmError, LlmRequest, LlmTransport, LlmUsage, LoopbackProxyTransport,
-    MapCompleteness, MapNodeSummary, MapProvider, MapQueryRequest, MapQueryResponse, McpBridge,
-    McpScopePolicy, ModelIntent, OSC7501_FALLBACK_WINDOW_MS, OnnxProvider, PivotSource,
-    PreCompressHook, PreCompressSnapshot, PromptBudget, PullRequestSummary, QuotaTracker,
-    QuotaWindow, RedactedSessionId, RepoInspector, RuleApplyMode, StreamChunk, SwarmRoleDescriptor,
+    AcpEvent, AgentError, AgentStreamHandle, BlobDigest, BrowserSnapshotRef, ByoExecutionTier,
+    CacheMissReason, CacheRetention, CancelToken, CasStore, CommandRunner, CreatedIssue,
+    DEFAULT_AGENT_STREAM_CAPACITY, DefaultPreCompressHook, FencedSessionPivot, FinishReason,
+    ForgeKind, ForgeProvider, GrammarConstraint, InboxMode, IssueSummary, IssueTrackerProvider,
+    LlmError, LlmRequest, LlmTransport, LlmUsage, LoopbackProxyTransport, MapCompleteness,
+    MapNodeSummary, MapProvider, MapQueryRequest, MapQueryResponse, McpBridge, McpScopePolicy,
+    ModelIntent, OSC7501_FALLBACK_WINDOW_MS, OnnxProvider, PivotSource, PreCompressHook,
+    PreCompressSnapshot, PromptBudget, PullRequestSummary, QuotaTracker, QuotaWindow,
+    RedactedSessionId, RepoInspector, RuleApplyMode, StreamChunk, StreamEvent, SwarmRoleDescriptor,
     SwarmRoleId, SwarmRoleRegistry, ToolExecRecord, ToolExecState, ToolProvider, ToolResult,
-    ToolStub, WireProtocol,
+    ToolStub, UsageSource, WireProtocol,
 };
 pub use usage::{
     MAX_USAGE_FIELD_BYTES, MAX_USAGE_LINE_BYTES, MAX_USAGE_LINES, MAX_USAGE_LOG_BYTES,

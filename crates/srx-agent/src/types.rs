@@ -11,7 +11,8 @@ use std::fmt;
 use thiserror::Error;
 
 pub use srx_proto::{
-    AccountHandle, BlobDigest, CacheMissReason, CacheRetention, LlmUsage, ModelIntent, StreamChunk,
+    AccountHandle, BlobDigest, CacheMissReason, CacheRetention, FinishReason, LlmUsage,
+    ModelIntent, StreamChunk, StreamEvent, UsageSource,
 };
 
 /// Output grammar constraint passed in agent-local [`LlmRequest`] payloads.
@@ -104,6 +105,8 @@ pub struct LlmRequest {
     pub messages_json: String,
     #[serde(default)]
     pub tools_json: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_ctx: Option<[u8; 24]>,
 }
 
 /// Agent-local LLM transport errors (decoupled from `srx-llm`).
@@ -126,6 +129,52 @@ pub enum LlmError {
     GrammarRejected,
 }
 
+/// Default bounded capacity for [`AgentStreamHandle`] channels.
+pub const DEFAULT_AGENT_STREAM_CAPACITY: usize = 64;
+
+/// Bounded, cancellable handle over canonical [`StreamEvent`] items.
+pub struct AgentStreamHandle {
+    rx: tokio::sync::mpsc::Receiver<Result<StreamEvent, LlmError>>,
+    cancel: CancelToken,
+}
+
+impl AgentStreamHandle {
+    /// Creates a new stream handle backed by `rx` and `cancel`.
+    pub fn new(
+        rx: tokio::sync::mpsc::Receiver<Result<StreamEvent, LlmError>>,
+        cancel: CancelToken,
+    ) -> Self {
+        Self { rx, cancel }
+    }
+
+    /// Alias for [`Self::new`].
+    pub fn from_parts(
+        rx: tokio::sync::mpsc::Receiver<Result<StreamEvent, LlmError>>,
+        cancel: CancelToken,
+    ) -> Self {
+        Self::new(rx, cancel)
+    }
+
+    /// Requests cancellation of this stream.
+    pub fn cancel(&self) {
+        self.cancel.cancel();
+    }
+
+    /// Returns `true` when cancellation has been requested.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
+
+    /// Receives the next event, aborting immediately with [`LlmError::StreamCancelled`] if cancelled.
+    pub async fn recv(&mut self) -> Option<Result<StreamEvent, LlmError>> {
+        tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => Some(Err(LlmError::StreamCancelled)),
+            item = self.rx.recv() => item,
+        }
+    }
+}
+
 /// Agent-local transport trait preserving `Vec<StreamChunk>` semantics for `AgentLoopRunner`.
 #[async_trait]
 pub trait LlmTransport: Send + Sync + 'static {
@@ -141,6 +190,28 @@ pub trait LlmTransport: Send + Sync + 'static {
         req: LlmRequest,
         cancel: CancelToken,
     ) -> Result<(Vec<StreamChunk>, LlmUsage), LlmError>;
+
+    /// Strangler bridge exposing incremental [`StreamEvent`] items over a bounded channel.
+    async fn stream_events(
+        &self,
+        account: &AccountHandle,
+        req: LlmRequest,
+        cancel: CancelToken,
+    ) -> Result<AgentStreamHandle, LlmError> {
+        let (chunks, usage) = self.stream(account, req, cancel.clone()).await?;
+        let capacity = DEFAULT_AGENT_STREAM_CAPACITY.max(chunks.len().saturating_add(2));
+        let (tx, rx) = tokio::sync::mpsc::channel(capacity);
+        for chunk in chunks {
+            if tx.send(Ok(StreamEvent::Delta(chunk))).await.is_err() {
+                break;
+            }
+        }
+        let _ = tx
+            .send(Ok(StreamEvent::Usage(usage, UsageSource::ProviderExact)))
+            .await;
+        let _ = tx.send(Ok(StreamEvent::Done(FinishReason::Stop))).await;
+        Ok(AgentStreamHandle::new(rx, cancel))
+    }
 
     async fn soft_unload(&self, timeout_ms: u64) -> Result<(), LlmError>;
 }
@@ -1726,6 +1797,7 @@ mod tools_json_tests {
             max_output_tokens: 64,
             messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
             tools_json: Some(crate::prompt::zone0_tools_json()),
+            trace_ctx: None,
         };
         let oai: serde_json::Value = serde_json::from_str(
             &build_loopback_request_body(WireProtocol::OpenAiChat, &req, false)
