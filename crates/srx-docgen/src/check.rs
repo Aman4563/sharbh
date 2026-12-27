@@ -72,6 +72,7 @@ const STYLE_STRICT_DOCS: &[&str] = &[
     "brand/DESIGN.md",
     "brand/ICONOGRAPHY.md",
     "brand/VOICE.md",
+    "design/linkedin.md",
     "pitch/README.md",
     "learn/troubleshooting.md",
     "learn/cookbook-wrap.md",
@@ -1759,6 +1760,8 @@ fn is_investor_surface(rel: &str) -> bool {
         || rel.starts_with("investors/")
         || rel == "design/venture.md"
         || rel == "design/investors.md"
+        || rel == "brand/VOICE.md"
+        || rel == "design/linkedin.md"
 }
 
 fn check_pitch_solicitation(rel: &str, text: &str, out: &mut Vec<Violation>) {
@@ -2103,5 +2106,50 @@ mod tests {
         check_public_ascii_author("README.md", "Copyright 2026 Sarvex ☠ Jatasra", &mut bad);
         assert_eq!(bad.len(), 1);
         assert_eq!(bad[0].code, "PUBLIC_ASCII_AUTHOR");
+    }
+
+    #[test]
+    fn linkedin_and_voice_enforce_strict_style_and_non_solicitation() {
+        assert!(STYLE_STRICT_DOCS.contains(&"brand/VOICE.md"));
+        assert!(STYLE_STRICT_DOCS.contains(&"design/linkedin.md"));
+        assert!(is_investor_surface("brand/VOICE.md"));
+        assert!(is_investor_surface("design/linkedin.md"));
+
+        let clean = "Local-first Rust runtime that isolates code agents. Apache-2.0. v0.0.1.";
+        for path in ["brand/VOICE.md", "design/linkedin.md"] {
+            let mut ok = Vec::new();
+            check_pitch_solicitation(path, clean, &mut ok);
+            assert!(ok.is_empty(), "unexpected violations for {path}: {ok:?}");
+        }
+
+        let mut bad_voice = Vec::new();
+        check_pitch_solicitation(
+            "brand/VOICE.md",
+            "Join our seed round via SAFE.",
+            &mut bad_voice,
+        );
+        assert_eq!(bad_voice.len(), 2, "expected 2 violations: {bad_voice:?}");
+        assert!(
+            bad_voice
+                .iter()
+                .all(|v| v.code == "PITCH_SOLICITATION_TERM")
+        );
+
+        let mut bad_linkedin = Vec::new();
+        check_pitch_solicitation(
+            "design/linkedin.md",
+            "Avoid general solicitation under rule 502(c).",
+            &mut bad_linkedin,
+        );
+        assert_eq!(
+            bad_linkedin.len(),
+            2,
+            "expected 2 violations: {bad_linkedin:?}"
+        );
+        assert!(
+            bad_linkedin
+                .iter()
+                .all(|v| v.code == "PITCH_SOLICITATION_TERM")
+        );
     }
 }
