@@ -31,7 +31,6 @@ pub fn render_titlebar(
     let chrome = spec.chrome();
     let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
-    let chip_r = morph_chip_radius_px(intent);
     let inner_r = morph_inner_radius_px(intent);
     let pill_r = morph_control_radius_px(intent);
     let live = view.shell.live_state();

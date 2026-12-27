@@ -1582,7 +1582,7 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_worktree_runs_and_live_git_diff_hunks() {
-        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
+        use srx_ui::gpui_app::SharbhDesktopView;
         use std::process::Command;
 
         let dir = temp_dir("gl");
@@ -1845,7 +1845,7 @@ mod unix_desktop_tests {
     #[cfg(feature = "gpui-native")]
     #[test]
     fn gpui_view_loads_worktree_diff_and_staged_diff_over_live_ipc() {
-        use srx_ui::gpui_app::{MainStageOverlay, SharbhDesktopView};
+        use srx_ui::gpui_app::SharbhDesktopView;
 
         let dir = temp_dir("gwtd");
         spawn_mock_daemon(dir.clone());
