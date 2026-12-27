@@ -33,6 +33,8 @@ Choose the entry door that matches your goal today.
 | Guide | Audience | Focus |
 | :--- | :--- | :--- |
 | [quickstart.md](./quickstart.md) | New users and evaluators | One offline smoke command in under 5 minutes. |
+| [cookbook-wrap.md](./cookbook-wrap.md) | New users and evaluators | Run `srx doctor`, `srx demo --json`, and `srx wrap` offline. |
+| [troubleshooting.md](./troubleshooting.md) | All contributors | Four-part cards for DCO hooks, `STE-001`, `SRX_NO_PREBUILT`, and macOS posture. |
 | [intern.md](./intern.md) | New contributors | Local-first mental model, verdict tiers, and safe fork PR loop. |
 | [developer.md](./developer.md) | Runtime and policy engineers | Prompt budgets, `/undo` checkpoints, and Cedar policy rules. |
 | [architect.md](./architect.md) | Systems architects | Four-plane isolation, IPC contracts, ADRs, and blind relay. |

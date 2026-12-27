@@ -555,6 +555,8 @@ pub fn build_site_with_replay(
         flagship_wasm_gzip_bytes: flagship_assets.as_ref().map(|a| a.wasm_gzip_bytes),
         flagship_boot_js_gzip_bytes: flagship_assets.as_ref().map(|a| a.boot_js_gzip_bytes),
         tools_page_gzip_bytes: stats.tools_page_gzip_bytes,
+        cli_commands: data.ref_facts.cmds.len(),
+        diagnostics: data.ref_facts.diags.len(),
         total_bytes: stats.total_bytes,
         release_manifest_sha256: data.release_manifest.map(|m| m.manifest_sha256),
         bench_receipt_sha256: data.bench_receipt.map(|r| r.receipt_sha256),

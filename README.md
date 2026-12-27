@@ -135,20 +135,23 @@ Every surface connects to the same resident `srxd` kernel over authenticated IPC
 | **TV Kiosk** | `srx-kit::tv` (10-foot read-only UI) | `v0.3.0` | D-pad wallboard (`<= 2 Hz` redraw) with phone step-up approvals. |
 
 <details>
-<summary><strong>Planned <code>v0.1.0</code> CLI Preview and Core Capabilities</strong></summary>
+<summary><strong>CLI Commands: Shipped <code>0.0.1</code> Smoke Tools and Planned <code>v0.1.0</code> Preview</strong></summary>
 
-**Design preview only — no packaged `v0.1.0` release exists yet (`VERSION 0.0.1`).** Target platforms for `v0.1.0` are macOS, Linux, Windows (ConPTY and Job Objects), iOS, and Android.
+**Local source build (`VERSION 0.0.1`):** `srx doctor`, `srx scan`, `srx init`, `srx wrap`, `srx demo --json`, and `srx audit roi` build from source today via `cargo run -p srx -- <command>`. No packaged `v0.1.0` installer exists yet. Target platforms for `v0.1.0` are macOS, Linux, Windows (ConPTY and Job Objects), iOS, and Android.
 
 ```bash
-# Planned v0.1.0 workflow (no install package exists yet)
+# Shipped 0.0.1 CLI workflow (build from source with cargo run -p srx -- ...)
 srx doctor                    # Check OS sandbox, Cedar rules, confined PTC, and audit chain
-srx config show --defaults    # Show built-in fail-closed defaults and layers
-srx surface --ui              # Resolve gpui desktop surface (or launch srx-ui)
-srx surface --tui             # Resolve local TUI surface (or run srx on a TTY)
 srx scan                      # Audit local AI key, MCP, dotenv, and sandbox exposure offline
 srx init                      # Create tighten-only .srx/policy.cedar and .srx/config.toml baseline
 srx wrap -- cargo test        # Run any command or agent with ambient secrets stripped
+srx demo --json               # Deterministic 4-layer security containment proof JSON
 srx audit roi                 # Emit offline signed 3-bucket FinOps audit receipt
+
+# Planned v0.1.0 surface and interactive commands (no install package exists yet)
+srx config show --defaults    # Show built-in fail-closed defaults and layers
+srx surface --ui              # Resolve gpui desktop surface (or launch srx-ui)
+srx surface --tui             # Resolve local TUI surface (or run srx on a TTY)
 srx demo --live --card ./proof/card.png --report ./proof/report.html --share-url  # Live 4-layer proof + HTML report
 srx demo --lab org-mdm        # Offline proof lab (org-mdm, optical, grammar, scrub, finops, or ptc)
 

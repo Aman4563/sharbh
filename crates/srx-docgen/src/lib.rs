@@ -3,6 +3,7 @@ pub mod community;
 pub mod deferred;
 pub mod glossary;
 pub mod narrative;
+pub mod refcheck;
 pub mod render;
 pub mod scan;
 pub mod sha256;
@@ -252,5 +253,6 @@ pub fn check_all(root: &Path) -> io::Result<(RepoFacts, Vec<Violation>)> {
     let mut violations = check::check_repo(root, &facts)?;
     let brand_tokens = facts.tokens.as_ref().and_then(|r| r.as_ref().ok());
     community::check_community_themes(root, brand_tokens, &mut violations)?;
+    let _ = refcheck::check_repo(root, &mut violations)?;
     Ok((facts, violations))
 }

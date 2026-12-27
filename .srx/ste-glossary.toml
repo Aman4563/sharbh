@@ -273,6 +273,18 @@ technical_names = [
   "srx-ptc",
   "sutra",
   "yantra",
+  "Troubleshooting",
+  "Quickstart",
+  "Cookbook",
+  "Subcommand",
+  "Exit code",
+  "Lockfile",
+  "Toolchain",
+  "Worktree",
+  "Symlink",
+  "Reproducer",
+  "ABI header",
+  "Diagnostic code",
 ]
 
 technical_verbs = [

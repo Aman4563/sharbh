@@ -34,6 +34,8 @@ pub struct BuildManifest {
     pub flagship_wasm_gzip_bytes: Option<usize>,
     pub flagship_boot_js_gzip_bytes: Option<usize>,
     pub tools_page_gzip_bytes: usize,
+    pub cli_commands: usize,
+    pub diagnostics: usize,
     pub total_bytes: u64,
     pub release_manifest_sha256: Option<String>,
     pub bench_receipt_sha256: Option<String>,
@@ -138,6 +140,8 @@ impl BuildManifest {
             "tools_page_gzip_bytes",
             JsonValue::Int(self.tools_page_gzip_bytes as i64),
         );
+        obj.set("cli_commands", JsonValue::Int(self.cli_commands as i64));
+        obj.set("diagnostics", JsonValue::Int(self.diagnostics as i64));
         obj.set("total_bytes", JsonValue::Int(self.total_bytes as i64));
         obj.set(
             "release_manifest_sha256",

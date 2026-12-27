@@ -243,6 +243,12 @@ fn build_doc_route_map(
         for (slug, doc) in &data.learn_handbooks {
             map.insert(doc.rel_path.clone(), format!("/learn/{slug}/"));
         }
+    } else {
+        for (slug, doc) in &data.learn_handbooks {
+            if slug == "troubleshooting" || slug.starts_with("cookbook-") {
+                map.insert(doc.rel_path.clone(), format!("/learn/{slug}/"));
+            }
+        }
     }
     if target == SiteTarget::Website && mode == BuildMode::Full {
         for tool in &data.tools {
@@ -1856,6 +1862,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "portal" => Some("Guide &middot; Web Platform"),
         "pillars" => Some("Guide &middot; Public Pillars"),
         "onboarding" => Some("Guide &middot; Contributor Onboarding"),
+        "reference" => Some("Guide &middot; Source-Verified Reference"),
         "arcade" => Some("Guide &middot; Developer Arcade"),
         "flagship" => Some("Guide &middot; Flagship Arcade"),
         "icons" => Some("Guide &middot; Icon System"),
@@ -2130,6 +2137,15 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
     llms.push_str("\n## Product Pages\n");
     for (route, label) in [
         ("/journeys/", "Six-Surface Journeys & Wireframe Atlases"),
+        (
+            "/reference/",
+            "Source-Verified Reference (CLI, Crates, Diagnostics, Environment)",
+        ),
+        (
+            "/learn/cookbook-wrap/",
+            "Cookbook: Check Health and Wrap Commands",
+        ),
+        ("/learn/troubleshooting/", "Sharbh Troubleshooting Guide"),
         ("/models/", "42-Provider Model Catalog"),
         ("/workflows/", "Multi-Surface Workflows"),
         ("/showcase/", "Morph Fidelity Showcase"),
@@ -2723,31 +2739,7 @@ fn build_gh_pages(
         );
     }
 
-    let full_links = if mode == BuildMode::Full {
-        format!(
-            "<li><a href=\"{}\">llms-full.txt</a> — Full normative Markdown corpus (excludes competitor dossiers).</li>\n\
-<li><a href=\"{}\">rss.xml</a> — Changelog RSS 2.0 feed.</li>\n",
-            resolver.href("/llms-full.txt"),
-            resolver.href("/rss.xml")
-        )
-    } else {
-        String::new()
-    };
-    let ref_body = format!(
-        "<h1>Repository Reference and Governance</h1>\n<ul>\n\
-<li><a href=\"{}\">AGENTS.md (in-site)</a> — Workspace rules and ASD-STE100 standard.</li>\n\
-<li><a href=\"{}\">Brand Design System (in-site)</a> — {} Trika families ({} polarity themes, {} CVD states) and {} community packs.</li>\n\
-{full_links}\
-<li><a href=\"https://github.com/SharbhDev/sharbh/blob/main/CONTRIBUTING.md\">CONTRIBUTING.md</a> — Signed commit policy.</li>\n\
-<li><a href=\"https://github.com/SharbhDev/sharbh/blob/main/SECURITY.md\">SECURITY.md</a> — Disclosure policy.</li>\n\
-</ul>\n",
-        resolver.href("/guides/agents/"),
-        resolver.href("/guides/design-system/"),
-        THEME_FAMILIES.len(),
-        THEME_FAMILIES.len() * 2,
-        THEME_FAMILIES.len() * 4,
-        data.community_themes.len(),
-    );
+    let ref_body = render_reference_page(&p, mode, data, resolver);
     insert(
         "/journeys/",
         "Journeys",
@@ -2756,10 +2748,30 @@ fn build_gh_pages(
     );
     insert(
         "/reference/",
-        "Reference",
-        "Governance and security reference.",
+        "Source-Verified Reference",
+        "CLI commands, workspace crates, diagnostics, environment variables, and governance links.",
         &ref_body,
     );
+    for (slug, doc) in &data.learn_handbooks {
+        if slug == "troubleshooting" || slug.starts_with("cookbook-") {
+            let ren = render_markdown_doc_with_assets(
+                &doc.body_md,
+                &resolver.base_path,
+                Some("learn"),
+                &route_map,
+                &resolver.asset_versions,
+            );
+            let body = format!(
+                "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / <a href=\"{}\">Reference</a> / {}</p>\n\
+<article class=\"prose\">\n{}\n</article>\n",
+                resolver.href("/"),
+                resolver.href("/reference/"),
+                html_escape(&doc.title),
+                ren.html,
+            );
+            insert(&format!("/learn/{slug}/"), &doc.title, &doc.summary, &body);
+        }
+    }
 
     static_files.insert("llms.txt".to_owned(), build_llms_txt(data, &p, resolver));
     static_files.insert(
@@ -4383,6 +4395,33 @@ srx acp --state-dir ~/.srx</code></pre>\n\
             &html,
         );
     }
+    insert(
+        "/reference/",
+        "Source-Verified Reference",
+        "CLI commands, workspace crates, diagnostics, environment variables, and governance links.",
+        &render_reference_page(&p, mode, data, resolver),
+    );
+    for (slug, doc) in &data.learn_handbooks {
+        if slug == "quickstart" || PERSONA_TRACKS.iter().any(|t| t.slug == slug) {
+            continue;
+        }
+        let ren = render_markdown_doc_with_assets(
+            &doc.body_md,
+            &resolver.base_path,
+            Some("learn"),
+            &route_map,
+            &resolver.asset_versions,
+        );
+        let body = format!(
+            "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / <a href=\"{}\">Learn</a> / {}</p>\n\
+<article class=\"prose\">\n{}\n</article>\n",
+            href_fn("/"),
+            href_fn("/learn/"),
+            html_escape(&doc.title),
+            ren.html,
+        );
+        insert(&format!("/learn/{slug}/"), &doc.title, &doc.summary, &body);
+    }
     let play_replay_href = if resolver.replay_sri.is_some() {
         Some(resolver.href("/contain/replay/"))
     } else {
@@ -4939,6 +4978,180 @@ fn render_search_directory(
         ));
     }
     s.push_str("</nav></div>\n</div>\n");
+    if !data.ref_facts.cmds.is_empty()
+        || !data.ref_facts.crates.is_empty()
+        || !data.ref_facts.diags.is_empty()
+        || !data.ref_facts.envs.is_empty()
+    {
+        let ref_href = resolver.href("/reference/");
+        let tb_href = resolver.href("/learn/troubleshooting/");
+        s.push_str("<!--email_off-->\n");
+        s.push_str("<section id=\"reference-symbols\">\n");
+        s.push_str("<h2>Reference Symbols (CLI, Crates, Diagnostics, Environment)</h2>\n");
+        s.push_str("<p class=\"muted\">Flat browser-searchable index (Ctrl+F / Cmd+F). Zero JavaScript.</p>\n");
+        s.push_str("<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Kind</th><th>Symbol</th><th>Summary</th></tr></thead><tbody>\n");
+        for c in &data.ref_facts.cmds {
+            let label = format!("{} {}", c.bin, c.subcmd);
+            s.push_str(&format!(
+                "<tr><td>CLI</td><td><a href=\"{ref_href}#cmd-{}\"><code>{}</code></a></td><td>{}</td></tr>\n",
+                html_escape(&c.id),
+                html_escape(&label),
+                html_escape(&c.summary),
+            ));
+        }
+        for k in &data.ref_facts.crates {
+            s.push_str(&format!(
+                "<tr><td>Crate</td><td><a href=\"{ref_href}#crate-{}\"><code>{}</code></a></td><td>{}</td></tr>\n",
+                html_escape(&k.name),
+                html_escape(&k.name),
+                html_escape(&k.summary),
+            ));
+        }
+        for d in &data.ref_facts.diags {
+            let fix_link = if d.code == "STE-001" {
+                format!(" (<a href=\"{tb_href}#STE-001\">fix</a>)")
+            } else {
+                String::new()
+            };
+            s.push_str(&format!(
+                "<tr><td>Diag</td><td><a href=\"{ref_href}#diag-{}\"><code>{}</code></a></td><td>{}{fix_link}</td></tr>\n",
+                html_escape(&d.code),
+                html_escape(&d.code),
+                html_escape(&d.summary),
+            ));
+        }
+        for e in &data.ref_facts.envs {
+            s.push_str(&format!(
+                "<tr><td>Env</td><td><a href=\"{ref_href}#env-{}\"><code>{}</code></a></td><td>{}</td></tr>\n",
+                html_escape(&e.name),
+                html_escape(&e.name),
+                html_escape(&e.summary),
+            ));
+        }
+        s.push_str("</tbody></table></div>\n</section>\n<!--/email_off-->\n");
+    }
+    s
+}
+
+fn render_reference_page(
+    p: &DocPrefix,
+    mode: BuildMode,
+    data: &SiteData,
+    resolver: &UrlResolver,
+) -> String {
+    let rf = &data.ref_facts;
+    let ver = if rf.version.is_empty() {
+        data.facts.version.as_str()
+    } else {
+        rf.version.as_str()
+    };
+    let full_links = if mode == BuildMode::Full {
+        format!(
+            "<li><a href=\"{}\">llms-full.txt</a> — Full normative Markdown corpus (excludes competitor dossiers).</li>\n\
+<li><a href=\"{}\">rss.xml</a> — Changelog RSS 2.0 feed.</li>\n",
+            resolver.href("/llms-full.txt"),
+            resolver.href("/rss.xml")
+        )
+    } else {
+        String::new()
+    };
+    let learn_link = format!(
+        "<li><a href=\"{}\">Cookbook: Check Health and Wrap Commands</a> — Step-by-step shipped workflow.</li>\n\
+<li><a href=\"{}\">Sharbh Troubleshooting Guide</a> — Exact error, cause, fix, and verify cards.</li>\n",
+        resolver.href("/learn/cookbook-wrap/"),
+        resolver.href("/learn/troubleshooting/"),
+    );
+    let mut s = format!(
+        "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / Reference</p>\n\
+<h1>Source-Verified Reference (v{})</h1>\n\
+<p class=\"lead\">Generated from <code>.srx/reference-facts.yaml</code> with zero JavaScript. Use Ctrl+F or Cmd+F to jump directly to any command, crate, diagnostic, or environment variable.</p>\n\
+<p class=\"btn-row\">\
+<a class=\"btn\" href=\"#cli\">CLI ({})</a> \
+<a class=\"btn\" href=\"#crates\">Crates ({})</a> \
+<a class=\"btn\" href=\"#diagnostics\">Diagnostics ({})</a> \
+<a class=\"btn\" href=\"#env\">Env ({})</a> \
+<a class=\"btn\" href=\"#governance\">Governance</a>\
+</p>\n<!--email_off-->\n",
+        resolver.href("/"),
+        html_escape(ver),
+        rf.cmds.len(),
+        rf.crates.len(),
+        rf.diags.len(),
+        rf.envs.len(),
+    );
+
+    s.push_str("<section id=\"cli\"><h2>CLI Commands</h2>\n<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Command</th><th>Flags</th><th>Summary</th></tr></thead><tbody>\n");
+    for c in &rf.cmds {
+        let label = format!("{} {}", c.bin, c.subcmd);
+        let flags = if c.flags.is_empty() {
+            "—"
+        } else {
+            c.flags.as_str()
+        };
+        s.push_str(&format!(
+            "<tr id=\"cmd-{}\"><td><code>{}</code></td><td><code>{}</code></td><td>{}</td></tr>\n",
+            html_escape(&c.id),
+            html_escape(&label),
+            html_escape(flags),
+            html_escape(&c.summary),
+        ));
+    }
+    s.push_str("</tbody></table></div></section>\n");
+
+    s.push_str("<section id=\"crates\"><h2>Workspace Crates</h2>\n<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Crate</th><th>Zero-Dep</th><th>Summary</th></tr></thead><tbody>\n");
+    for k in &rf.crates {
+        s.push_str(&format!(
+            "<tr id=\"crate-{}\"><td><code>{}</code></td><td>{}</td><td>{}</td></tr>\n",
+            html_escape(&k.name),
+            html_escape(&k.name),
+            html_escape(&k.zero_dep),
+            html_escape(&k.summary),
+        ));
+    }
+    s.push_str("</tbody></table></div></section>\n");
+
+    s.push_str("<section id=\"diagnostics\"><h2>Diagnostics</h2>\n<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Code</th><th>Subsystem</th><th>Kind</th><th>Auto-Fix</th><th>Summary</th></tr></thead><tbody>\n");
+    for d in &rf.diags {
+        s.push_str(&format!(
+            "<tr id=\"diag-{}\"><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+            html_escape(&d.code),
+            html_escape(&d.code),
+            html_escape(&d.subsystem),
+            html_escape(&d.kind),
+            html_escape(&d.auto_fix),
+            html_escape(&d.summary),
+        ));
+    }
+    s.push_str("</tbody></table></div></section>\n");
+
+    s.push_str("<section id=\"env\"><h2>Environment Variables</h2>\n<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Variable</th><th>Status</th><th>Summary</th></tr></thead><tbody>\n");
+    for e in &rf.envs {
+        s.push_str(&format!(
+            "<tr id=\"env-{}\"><td><code>{}</code></td><td>{}</td><td>{}</td></tr>\n",
+            html_escape(&e.name),
+            html_escape(&e.name),
+            html_escape(&e.status),
+            html_escape(&e.summary),
+        ));
+    }
+    s.push_str("</tbody></table></div></section>\n<!--/email_off-->\n");
+
+    s.push_str(&format!(
+        "<section id=\"governance\"><h2>Repository Reference and Governance</h2>\n<ul>\n\
+{learn_link}\
+<li><a href=\"{}\">AGENTS.md (in-site)</a> — Workspace rules and ASD-STE100 standard.</li>\n\
+<li><a href=\"{}\">Brand Design System (in-site)</a> — {} Trika families ({} polarity themes, {} CVD states) and {} community packs.</li>\n\
+{full_links}\
+<li><a href=\"https://github.com/SharbhDev/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">CONTRIBUTING.md</a> — Signed commit policy.</li>\n\
+<li><a href=\"https://github.com/SharbhDev/sharbh/blob/main/SECURITY.md\" rel=\"noopener noreferrer\">SECURITY.md</a> — Disclosure policy.</li>\n\
+</ul></section>\n",
+        resolver.href(&format!("{}/agents/", p.guides)),
+        resolver.href(&format!("{}/design-system/", p.guides)),
+        THEME_FAMILIES.len(),
+        THEME_FAMILIES.len() * 2,
+        THEME_FAMILIES.len() * 4,
+        data.community_themes.len(),
+    ));
     s
 }
 

@@ -29,6 +29,7 @@ mod org;
 mod plugin;
 mod proximity;
 mod ptc;
+mod ref_export;
 mod report;
 mod scan;
 mod t3_cli;
@@ -164,6 +165,9 @@ struct Cli {
     /// Default agent mode (`Build`, `Plan`, `General`, `Explore`).
     #[arg(long = "agent", default_value = "Build")]
     agent_mode: String,
+    /// Export flat schema-1 reference facts YAML for golden parity tests.
+    #[arg(long = "export-reference-facts", hide = true)]
+    export_reference_facts: bool,
     #[command(subcommand)]
     command: Option<Box<Commands>>,
 }
@@ -1439,6 +1443,13 @@ enum ShellArg {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if cli.export_reference_facts {
+        print!(
+            "{}",
+            ref_export::render_reference_facts_yaml(&Cli::command())
+        );
+        return ExitCode::SUCCESS;
+    }
     match run(cli) {
         Ok(code) => code,
         Err(msg) => {

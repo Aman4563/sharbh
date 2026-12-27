@@ -24,7 +24,7 @@ pub struct Violation {
 }
 
 impl Violation {
-    fn error(file: String, line: usize, code: &'static str, message: String) -> Self {
+    pub(crate) fn error(file: String, line: usize, code: &'static str, message: String) -> Self {
         Self {
             file,
             line,
@@ -73,6 +73,8 @@ const STYLE_STRICT_DOCS: &[&str] = &[
     "brand/ICONOGRAPHY.md",
     "brand/VOICE.md",
     "pitch/README.md",
+    "learn/troubleshooting.md",
+    "learn/cookbook-wrap.md",
 ];
 
 const HEADER_DIRS: &[&str] = &[
@@ -1437,7 +1439,7 @@ fn lexical_normalize(path: &Path) -> PathBuf {
     out
 }
 
-fn is_within_root(root: &Path, candidate: &Path) -> bool {
+pub(crate) fn is_within_root(root: &Path, candidate: &Path) -> bool {
     let norm_root = lexical_normalize(root);
     let norm_candidate = lexical_normalize(candidate);
     if !norm_candidate.starts_with(&norm_root) {

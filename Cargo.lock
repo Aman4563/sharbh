@@ -9712,6 +9712,7 @@ dependencies = [
  "srx-icons",
  "srx-kernel",
  "srx-kit",
+ "srx-lint",
  "srx-mcp",
  "srx-policy",
  "srx-proto",

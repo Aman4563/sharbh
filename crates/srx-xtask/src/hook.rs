@@ -341,6 +341,8 @@ fn select_pre_commit_checks(staged: &[String]) -> PreCommitPlan {
             || path.starts_with("research/")
             || path.starts_with("journeys/")
             || path.starts_with("brand/")
+            || path == ".srx/reference-facts.yaml"
+            || path == "crates/srx-docgen/src/refcheck.rs"
             || path.starts_with("scripts/")
         {
             plan.docs = true;

@@ -331,6 +331,50 @@ pub struct TrinityMessaging {
 /// Design documents intentionally excluded from single-page HTML emission (e.g., if oversized).
 pub const OVERSIZED_DESIGN_DOCS: &[&str] = &[];
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefCmd {
+    pub bin: String,
+    pub subcmd: String,
+    pub id: String,
+    pub status: String,
+    pub flags: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefCrate {
+    pub name: String,
+    pub zero_dep: String,
+    pub status: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefDiag {
+    pub code: String,
+    pub subsystem: String,
+    pub kind: String,
+    pub auto_fix: String,
+    pub status: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefEnv {
+    pub name: String,
+    pub status: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReferenceFacts {
+    pub version: String,
+    pub cmds: Vec<RefCmd>,
+    pub crates: Vec<RefCrate>,
+    pub diags: Vec<RefDiag>,
+    pub envs: Vec<RefEnv>,
+}
+
 #[derive(Debug, Clone)]
 pub struct SiteData {
     pub repo_root: PathBuf,
@@ -349,6 +393,7 @@ pub struct SiteData {
     pub research_briefs: Vec<DocPage>,
     pub guide_docs: Vec<DocPage>,
     pub learn_handbooks: BTreeMap<String, DocPage>,
+    pub ref_facts: ReferenceFacts,
     pub changelog_md: String,
     pub matrix_md: String,
     pub roadmap_md: String,
@@ -577,6 +622,7 @@ pub fn ingest_repo(
     let research_briefs = scan_dir_md_docs(root, "research", true, false)?;
     let guide_docs = load_guide_docs(root)?;
     let learn_handbooks = load_learn_handbooks(root)?;
+    let ref_facts = load_reference_facts(root)?;
 
     let changelog_path = root.join("CHANGELOG.md");
     let changelog_md = if changelog_path.is_file() {
@@ -633,6 +679,7 @@ pub fn ingest_repo(
         research_briefs,
         guide_docs,
         learn_handbooks,
+        ref_facts,
         changelog_md,
         matrix_md,
         roadmap_md,
@@ -2179,18 +2226,133 @@ fn build_doc_page(slug: String, rel_path: String, source_dir: String, text: Stri
     }
 }
 
-fn load_learn_handbooks(root: &Path) -> Result<BTreeMap<String, DocPage>, SiteError> {
-    let mut out = BTreeMap::new();
-    for slug in ["quickstart", "intern", "developer", "architect", "manager"] {
-        let rel = format!("learn/{slug}.md");
-        let path = root.join(&rel);
-        if !path.is_file() {
+fn is_ref_safe(s: &str) -> bool {
+    !s.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+            )
+    })
+}
+
+fn load_reference_facts(root: &Path) -> Result<ReferenceFacts, SiteError> {
+    let path = root.join(".srx/reference-facts.yaml");
+    if !path.is_file() {
+        return Ok(ReferenceFacts::default());
+    }
+    let raw = read_regular_utf8_capped(&path, MAX_SITE_TEXT_FILE_BYTES)?;
+    parse_reference_facts(&raw)
+}
+
+fn parse_reference_facts(raw: &str) -> Result<ReferenceFacts, SiteError> {
+    let mut facts = ReferenceFacts::default();
+    for (idx, line) in raw.lines().enumerate() {
+        let lineno = idx + 1;
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        let text = read_regular_utf8_capped(&path, MAX_SITE_TEXT_FILE_BYTES)?;
+        if !is_ref_safe(trimmed) {
+            return Err(SiteError::InvalidManifest(format!(
+                ".srx/reference-facts.yaml:{lineno}: forbidden control or BiDi character"
+            )));
+        }
+        if let Some(v) = trimmed.strip_prefix("version:") {
+            facts.version = v.trim().trim_matches('"').to_owned();
+        } else if let Some(rest) = trimmed.strip_prefix("cmd:") {
+            let parts: Vec<&str> = rest.trim().splitn(6, '|').collect();
+            if parts.len() != 6 {
+                return Err(SiteError::InvalidManifest(format!(
+                    ".srx/reference-facts.yaml:{lineno}: malformed cmd row"
+                )));
+            }
+            facts.cmds.push(RefCmd {
+                bin: parts[0].trim().to_owned(),
+                subcmd: parts[1].trim().to_owned(),
+                id: parts[2].trim().to_owned(),
+                status: parts[3].trim().to_owned(),
+                flags: parts[4].trim().to_owned(),
+                summary: parts[5].trim().to_owned(),
+            });
+        } else if let Some(rest) = trimmed.strip_prefix("crate:") {
+            let parts: Vec<&str> = rest.trim().splitn(4, '|').collect();
+            if parts.len() != 4 {
+                return Err(SiteError::InvalidManifest(format!(
+                    ".srx/reference-facts.yaml:{lineno}: malformed crate row"
+                )));
+            }
+            facts.crates.push(RefCrate {
+                name: parts[0].trim().to_owned(),
+                zero_dep: parts[1].trim().to_owned(),
+                status: parts[2].trim().to_owned(),
+                summary: parts[3].trim().to_owned(),
+            });
+        } else if let Some(rest) = trimmed.strip_prefix("diag:") {
+            let parts: Vec<&str> = rest.trim().splitn(6, '|').collect();
+            if parts.len() != 6 {
+                return Err(SiteError::InvalidManifest(format!(
+                    ".srx/reference-facts.yaml:{lineno}: malformed diag row"
+                )));
+            }
+            facts.diags.push(RefDiag {
+                code: parts[0].trim().to_owned(),
+                subsystem: parts[1].trim().to_owned(),
+                kind: parts[2].trim().to_owned(),
+                auto_fix: parts[3].trim().to_owned(),
+                status: parts[4].trim().to_owned(),
+                summary: parts[5].trim().to_owned(),
+            });
+        } else if let Some(rest) = trimmed.strip_prefix("env:") {
+            let parts: Vec<&str> = rest.trim().splitn(3, '|').collect();
+            if parts.len() != 3 {
+                return Err(SiteError::InvalidManifest(format!(
+                    ".srx/reference-facts.yaml:{lineno}: malformed env row"
+                )));
+            }
+            facts.envs.push(RefEnv {
+                name: parts[0].trim().to_owned(),
+                status: parts[1].trim().to_owned(),
+                summary: parts[2].trim().to_owned(),
+            });
+        }
+    }
+    Ok(facts)
+}
+
+fn load_learn_handbooks(root: &Path) -> Result<BTreeMap<String, DocPage>, SiteError> {
+    let mut out = BTreeMap::new();
+    let dir = root.join("learn");
+    if !dir.is_dir() {
+        return Ok(out);
+    }
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        let ft = entry.file_type()?;
+        if ft.is_symlink() || !ft.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.ends_with(".md") || name == "README.md" {
+            continue;
+        }
+        let slug = name.trim_end_matches(".md").to_owned();
+        if !is_safe_slug(&slug) {
+            continue;
+        }
+        entries.push((slug, format!("learn/{name}"), path));
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    for (slug, rel, path) in entries {
+        let raw = read_regular_utf8_capped(&path, MAX_SITE_TEXT_FILE_BYTES)?;
+        let text = strip_front_matter(&raw).to_owned();
         out.insert(
-            slug.to_owned(),
-            build_doc_page(slug.to_owned(), rel, "learn".to_owned(), text),
+            slug.clone(),
+            build_doc_page(slug, rel, "learn".to_owned(), text),
         );
     }
     Ok(out)
@@ -2225,6 +2387,7 @@ fn load_guide_docs(root: &Path) -> Result<Vec<DocPage>, SiteError> {
         ("settings", "design/settings.md"),
         ("journeys", "design/journeys.md"),
         ("portal", "design/portal.md"),
+        ("reference", "design/reference.md"),
         ("pillars", "design/pillars.md"),
         ("arcade", "design/arcade.md"),
         ("flagship", "design/flagship.md"),

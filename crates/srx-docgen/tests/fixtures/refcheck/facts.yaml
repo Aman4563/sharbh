@@ -1,0 +1,8 @@
+schema: 1
+repo: sharbh
+version: "0.0.1"
+cmd: cargo|xtask docs check|cargo-xtask-docs-check|shipped||Run doc checks offline.
+cmd: srx|doctor|srx-doctor|shipped|--json|Check local runtime health.
+crate: srx|false|shipped|Unified Sharbh CLI binary.
+diag: STE-001|ste100|mechanical|false|shipped|ASD-STE100 forbids contractions.
+env: SRX_NO_PREBUILT|shipped|Build xtask helpers from source.
