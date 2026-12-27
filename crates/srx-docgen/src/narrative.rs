@@ -1098,6 +1098,9 @@ pub fn validate_narrative(ledger: &NarrativeLedger, version: &str) -> Vec<Narrat
     if let Some(text) = &ledger.trinity.prangri {
         check_prose_field("trinity.prangri", text, banned, &mut errs);
     }
+    if let Some(text) = &ledger.trinity.mandrh {
+        check_prose_field("trinity.mandrh", text, banned, &mut errs);
+    }
 
     for p in &ledger.proof_pillars {
         check_prose_field(
@@ -1253,7 +1256,7 @@ lint_rules:
     fn trinity_canonical_blurbs_parse_and_validate() {
         let with_blurbs = VALID_SAMPLE.replace(
             "  wings:\n",
-            "  sharbh: \"Sharbh runs local code agents across six native surfaces.\"\n  shulni: \"Shulni compiles explicit effects to ISO C11 and WASI 0.3.\"\n  prangri: \"Prangri builds security-hardened Apache-2.0 UI in Shulni.\"\n  wings:\n",
+            "  sharbh: \"Sharbh runs local code agents across six native surfaces.\"\n  shulni: \"Shulni compiles explicit effects to ISO C11 and WASI 0.3.\"\n  prangri: \"Prangri builds security-hardened Apache-2.0 UI in Shulni.\"\n  mandrh: \"Mandrh isolates autonomous agents in hardware-verified compartments (ADR-0033).\"\n  wings:\n",
         );
         let Ok(ledger) = parse_narrative_yaml(&with_blurbs) else {
             panic!("narrative yaml with trinity blurbs must parse");
@@ -1270,6 +1273,27 @@ lint_rules:
             ledger.trinity.prangri.as_deref(),
             Some("Prangri builds security-hardened Apache-2.0 UI in Shulni.")
         );
+        assert_eq!(
+            ledger.trinity.mandrh.as_deref(),
+            Some("Mandrh isolates autonomous agents in hardware-verified compartments (ADR-0033).")
+        );
         assert!(validate_narrative(&ledger, "0.0.1").is_empty());
+    }
+
+    #[test]
+    fn mandrh_blurb_hype_term_is_rejected() {
+        let bad = VALID_SAMPLE.replace(
+            "  wings:\n",
+            "  mandrh: \"Mandrh is a cockpit for agents.\"\n  wings:\n",
+        );
+        let Ok(ledger) = parse_narrative_yaml(&bad) else {
+            panic!("must parse");
+        };
+        let errs = validate_narrative(&ledger, "0.0.1");
+        assert!(
+            errs.iter()
+                .any(|e| e.code == "NARRATIVE_HYPE" && e.message.contains("trinity.mandrh")),
+            "expected NARRATIVE_HYPE for trinity.mandrh, got: {errs:?}"
+        );
     }
 }
