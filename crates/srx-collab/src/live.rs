@@ -1,7 +1,8 @@
 //! Clean-room live P2P collaboration models: peer cursors, cycle-free follow mode,
 //! channel trees with CRDT notes, and audio-first call rooms (`FF-105`, `FF-163`).
 //!
-//! Uses local/self-hosted `iroh`/`str0m` abstractions with zero Zed Cloud dependencies.
+//! Uses clean-room `Apache-2.0` CRDT (`LocalCrdtStore`) and AV signaling (`AudioCallRoom`)
+//! over `iroh` (`blob-iroh`) with zero Zed Cloud, `loro`, or `str0m` dependencies.
 
 use crate::mesh::{LocalAvRoomTransport, resolve_sdp_glare};
 use crate::{AvRoomTransport, CollabError, PeerIdentity, SdpGlareRole};

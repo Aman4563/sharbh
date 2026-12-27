@@ -31,7 +31,7 @@ fn delta_log_records_causal_ops_acp_events_agent_blame_and_scrubs_secrets() -> R
     })?;
     assert_eq!(op1, 1);
     assert!(!log.ops()[0].summary.contains("sk-secret12345"));
-    assert!(log.ops()[0].summary.contains("[REDACTED]"));
+    assert!(log.ops()[0].summary.contains("[REDACTED:SRX]"));
 
     let op2 = log.record_acp_event(DeltaAcpEvent {
         source_cli: "agy-acp".to_owned(),
@@ -142,14 +142,94 @@ fn delta_virtual_worktrees_rewind_immutably_and_remap_comments() -> Result<(), V
     assert_eq!(log.worktrees()["vwt-main"].head_op_id, op1);
     assert_eq!(log.ops().len(), 2);
 
-    // Self-hosted thread links reject proprietary Zed/Delta Cloud hosts.
+    // Self-hosted thread links reject proprietary Zed/Delta Cloud hosts, traversal IDs, SSRF IPs, and invisible chars.
+    assert!(build_self_hosted_thread_link("..", "https://relay.example.org").is_err());
+    assert!(build_self_hosted_thread_link("a..b", "https://relay.example.org").is_err());
+    assert!(build_self_hosted_thread_link(".", "https://relay.example.org").is_err());
     assert!(build_self_hosted_thread_link("thread-a", "https://delta.dev/relay").is_err());
     assert!(build_self_hosted_thread_link("thread-a", "https://zed.dev").is_err());
     assert!(build_self_hosted_thread_link("thread-a", "https://zed.industries").is_err());
     assert!(build_self_hosted_thread_link("thread-a", "http://evil.example/relay").is_err());
+    assert!(
+        build_self_hosted_thread_link("thread-a", "https://169.254.169.254/latest").is_err()
+    );
+    assert!(build_self_hosted_thread_link("thread-a", "https://10.0.0.1/relay").is_err());
+    assert!(build_self_hosted_thread_link("thread-a", "http://127.0.0.1:8080/relay").is_err());
+    assert!(build_self_hosted_thread_link("thread-a", "https://[::1]/relay").is_err());
+    assert!(
+        build_self_hosted_thread_link("thread-a", "https://user@relay.example.org/relay").is_err()
+    );
+    assert!(
+        build_self_hosted_thread_link("thread-a", "https://relay\u{200B}.example.org").is_err()
+    );
     assert_eq!(
         build_self_hosted_thread_link("thread-a", "https://relay.example.org")?,
         "srx://thread/thread-a?relay=https://relay.example.org"
     );
+    assert_eq!(
+        build_self_hosted_thread_link("thread-a", "wss://relay.example.org:8443/p2p")?,
+        "srx://thread/thread-a?relay=wss://relay.example.org:8443/p2p"
+    );
+    Ok(())
+}
+
+#[test]
+fn delta_scrubs_bearer_tokens_and_invisible_format_chars() -> Result<(), VcsError> {
+    let mut log = DeltaLog::new([5u8; 32]);
+    let change_id = ChangeId([0x22; 16]);
+    let op_id = log.record_op(DeltaOpInput {
+        parent_op_ids: Vec::new(),
+        thread_id: "thread-sec",
+        turn_id: 1,
+        worktree_id: "vwt-main",
+        author: DeltaAuthorKind::Human {
+            actor: "alice".to_owned(),
+        },
+        change_id,
+        diff_bytes: b"+ok\n",
+        prompt_bytes: b"p",
+        file_path: "src/lib.rs",
+        line_start: 1,
+        line_end: 2,
+        line_delta: 0,
+        summary: "auth\u{200B} \u{202E}Bearer eyJsecret_token_value\u{E0001} ok",
+        timestamp_ns: 10,
+    })?;
+    let summary = &log.ops()[0].summary;
+    assert!(!summary.contains("eyJsecret_token_value"));
+    assert!(summary.contains("[REDACTED:SRX]"));
+    assert!(
+        !summary
+            .chars()
+            .any(|c| matches!(c, '\u{200B}' | '\u{202E}' | '\u{E0001}'))
+    );
+
+    let cid = log.add_anchored_comment(
+        "thread-sec",
+        "src/lib.rs",
+        1,
+        op_id,
+        "bob\u{200B}",
+        "note \u{202E}Bearer eyJcomment_token\u{E0001}",
+    )?;
+    let comment = log
+        .comments_for_thread("thread-sec")
+        .into_iter()
+        .find(|c| c.id == cid);
+    assert!(comment.is_some());
+    if let Some(c) = comment {
+        assert!(!c.body.contains("eyJcomment_token"));
+        assert!(c.body.contains("[REDACTED:SRX]"));
+        assert!(
+            !c.author
+                .chars()
+                .any(|ch| matches!(ch, '\u{200B}' | '\u{202E}' | '\u{E0001}'))
+        );
+        assert!(
+            !c.body
+                .chars()
+                .any(|ch| matches!(ch, '\u{200B}' | '\u{202E}' | '\u{E0001}'))
+        );
+    }
     Ok(())
 }

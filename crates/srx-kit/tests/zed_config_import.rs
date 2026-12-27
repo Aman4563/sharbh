@@ -179,3 +179,18 @@ fn zed_keymap_debug_snippets_and_theme_importers_work() -> Result<(), SurfaceErr
     assert_eq!(fam.themes[0].players[0].cursor, "#58a6ff");
     Ok(())
 }
+
+#[test]
+fn zed_settings_jsonc_rejects_bidi_zero_width_and_unicode_tags() {
+    for (label, ch) in [
+        ("bidi-rlo", '\u{202E}'),
+        ("zero-width-space", '\u{200B}'),
+        ("unicode-tag", '\u{E0001}'),
+    ] {
+        let raw = format!(r#"{{"tab_size": 4, "theme": "Ayu{ch}Dark"}}"#);
+        assert!(
+            import_zed_settings_jsonc(&raw, SettingScope::Workspace).is_err(),
+            "expected {label} rejection"
+        );
+    }
+}

@@ -5,9 +5,11 @@
 //! Pure Rust, `#![forbid(unsafe_code)]`, zero copyleft code, zero raw secret storage.
 
 use crate::VcsError;
-use crate::audit::is_bidi_override;
 use crate::blame::{compute_patch_hash, compute_prompt_digest};
 use serde::{Deserialize, Serialize};
+use srx_policy::{
+    LinearSecretMatcher, SecretMatcher, is_invisible_format, validate_relay_authority,
+};
 use srx_proto::ChangeId;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,11 +22,12 @@ pub const MAX_ANCHORED_COMMENTS: usize = 4_096;
 /// Maximum UTF-8 bytes allowed in an operation summary after scrubbing.
 pub const MAX_DELTA_SUMMARY_BYTES: usize = 512;
 
-const FORBIDDEN_CLOUD_HOSTS: &[&str] = &["delta.dev", "zed.dev", "zed.industries"];
-
 fn validate_clean_id(id: &str, label: &str) -> Result<(), VcsError> {
     if id.is_empty()
         || id.len() > 128
+        || id == "."
+        || id == ".."
+        || id.contains("..")
         || !id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
@@ -40,7 +43,9 @@ fn validate_rel_path(path: &str) -> Result<(), VcsError> {
         || path.starts_with('/')
         || path.contains('\\')
         || path.split('/').any(|s| s == "..")
-        || path.chars().any(|c| c.is_control() || is_bidi_override(c))
+        || path
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
     {
         return Err(VcsError::Io(format!("invalid Delta file path: {path}")));
     }
@@ -48,30 +53,23 @@ fn validate_rel_path(path: &str) -> Result<(), VcsError> {
 }
 
 fn scrub_summary_text(raw: &str, max_bytes: usize) -> String {
-    let mut cleaned = String::with_capacity(raw.len().min(max_bytes));
+    let scan_cap = max_bytes.saturating_mul(4).max(1_024);
+    let mut cleaned = String::with_capacity(raw.len().min(scan_cap));
     for ch in raw.chars() {
-        if is_bidi_override(ch) || ch.is_control() {
+        if is_invisible_format(ch) || ch.is_control() {
             continue;
         }
-        if cleaned.len().saturating_add(ch.len_utf8()) > max_bytes {
+        if cleaned.len().saturating_add(ch.len_utf8()) > scan_cap {
             break;
         }
         cleaned.push(ch);
     }
-    let mut redacted_tokens = Vec::new();
-    for tok in cleaned.split_whitespace() {
-        let lower = tok.to_ascii_lowercase();
-        if tok.starts_with("sk-")
-            || tok.starts_with("ghp_")
-            || tok.starts_with("AKIA")
-            || lower.starts_with("bearer")
-        {
-            redacted_tokens.push("[REDACTED]");
-        } else {
-            redacted_tokens.push(tok);
-        }
+    let (redacted, _) = LinearSecretMatcher::new().redact(cleaned.trim());
+    let mut end = redacted.len().min(max_bytes);
+    while end > 0 && !redacted.is_char_boundary(end) {
+        end -= 1;
     }
-    redacted_tokens.join(" ")
+    redacted[..end].to_owned()
 }
 
 /// Author identity recorded on each causal [`DeltaOp`].
@@ -480,27 +478,10 @@ impl DeltaLog {
 /// proprietary `delta.dev`, `zed.dev`, and `zed.industries` endpoints.
 pub fn build_self_hosted_thread_link(thread_id: &str, relay_url: &str) -> Result<String, VcsError> {
     validate_clean_id(thread_id, "thread_id")?;
-    let trimmed = relay_url.trim();
-    if trimmed.is_empty()
-        || trimmed
-            .chars()
-            .any(|c| c.is_control() || is_bidi_override(c))
-    {
-        return Err(VcsError::Io("invalid relay URL".to_owned()));
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    if FORBIDDEN_CLOUD_HOSTS.iter().any(|h| lower.contains(h)) {
-        return Err(VcsError::Io(
-            "proprietary Zed/Delta Cloud endpoints are refused".to_owned(),
-        ));
-    }
-    let scheme_ok = lower.starts_with("https://")
-        || lower.starts_with("http://127.0.0.1")
-        || lower.starts_with("http://localhost");
-    if !scheme_ok {
-        return Err(VcsError::Io(
-            "relay URL must use https:// or loopback http://".to_owned(),
-        ));
-    }
-    Ok(format!("srx://thread/{thread_id}?relay={trimmed}"))
+    let validated =
+        validate_relay_authority(relay_url.trim()).map_err(|e| VcsError::Io(e.to_string()))?;
+    Ok(format!(
+        "srx://thread/{thread_id}?relay={}",
+        validated.canonical_url
+    ))
 }

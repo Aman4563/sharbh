@@ -53,17 +53,8 @@ const FORBIDDEN_DEBUG_ENV_KEYS: &[&str] = &[
 ];
 
 fn is_bidi_or_control(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    ) || (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-}
-
-fn contains_bidi_only(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
+    crate::secret_compat::is_bidi_or_invisible_control(c)
+        || (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
 }
 
 fn contains_forbidden_cloud_url(s: &str) -> bool {
@@ -89,9 +80,12 @@ fn parse_zed_jsonc(raw: &str, label: &str) -> Result<Value, SurfaceError> {
             detail: format!("{label} exceeds {MAX_ZED_CONFIG_BYTES} bytes"),
         });
     }
-    if raw.chars().any(contains_bidi_only) {
+    if raw
+        .chars()
+        .any(crate::secret_compat::is_bidi_or_invisible_control)
+    {
         return Err(SurfaceError::Platform(format!(
-            "{label} contains forbidden Unicode BiDi override character"
+            "{label} contains forbidden Unicode BiDi or invisible format character"
         )));
     }
     let _doc = JsoncDocument::parse(raw)
