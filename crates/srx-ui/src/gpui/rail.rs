@@ -600,17 +600,41 @@ pub fn render_rail(
                         .when(!kiosk, |el| {
                             el.child(
                                 div()
-                                    .id("rail-new-wt")
-                                    .p_1()
-                                    .rounded(px(chip_r))
-                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let res = this.create_quick_worktree();
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
-                                    .child(icon("plus", 12.0, chrome.fg_secondary)),
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .id("rail-new-wt-cow")
+                                            .px_1()
+                                            .py(px(1.0))
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_xs()
+                                            .text_color(rgba8(chrome.fg_secondary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let res = this.create_quick_worktree_cow();
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child("CoW"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("rail-new-wt")
+                                            .p_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let res = this.create_quick_worktree();
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child(icon("plus", 12.0, chrome.fg_secondary)),
+                                    ),
                             )
                         }),
                 )

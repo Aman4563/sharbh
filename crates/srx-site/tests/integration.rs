@@ -6419,6 +6419,8 @@ fn orca_migration_page_builds_cleanly_for_website() {
     assert!(html.contains("srx skills get orchestration"));
     assert!(html.contains("srx import orca"));
     assert!(html.contains("auto_run_denied = true"));
+    assert!(html.contains("CoW"));
+    assert!(html.contains("/worker-done"));
     assert!(
         srx_site::verify::verify_tier1_no_executable_scripts(
             std::path::Path::new("migrate/orca/index.html"),

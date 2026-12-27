@@ -1350,29 +1350,55 @@ fn render_agents_body(
     if !kiosk {
         col = col.child(
             div()
-                .id("insp-new-run")
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap_1()
-                .px_2()
-                .py_1()
-                .rounded(px(chip_r))
-                .bg(rgba8(chrome.accent_primary))
-                .text_xs()
-                .text_color(rgba8(chrome.accent_on_primary))
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let res = this.start_run(None).map(|_| ());
-                    this.apply_action_status(res);
-                    cx.notify();
-                }))
-                .child(icon("play", 11.0, chrome.accent_on_primary))
-                .child("New Agent Run"),
+                .child(
+                    div()
+                        .id("insp-new-run")
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.accent_primary))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_on_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let res = this.start_run(None).map(|_| ());
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                        .child(icon("play", 11.0, chrome.accent_on_primary))
+                        .child("New Agent Run"),
+                )
+                .child(
+                    div()
+                        .id("insp-preview-orca-yaml")
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let res = this.execute_palette_action("orca: preview orca.yaml");
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                        .child("Preview orca.yaml"),
+                ),
         );
     }
     for run in &live.runs {
         let rid = run.id.clone();
+        let rid_inbox = run.id.clone();
         col = col.child(
             div()
                 .flex()
@@ -1389,20 +1415,48 @@ fn render_agents_body(
                         .text_color(rgba8(chrome.fg_primary))
                         .child(format!("{} ({})", run.name, run.status)),
                 )
-                .when(!kiosk && run.status == "active", |el| {
-                    el.child(
-                        div()
-                            .id(SharedString::from(format!("insp-stop-{}", run.id)))
-                            .text_color(rgba8(chrome.status_fail))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let res = this.stop_run(rid.clone()).map(|_| ());
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child("Stop"),
-                    )
-                }),
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("insp-run-inbox-{}", run.id)))
+                                .px_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let res = this
+                                        .check_orca_mailbox(
+                                            rid_inbox.clone(),
+                                            "@all".to_owned(),
+                                            false,
+                                        )
+                                        .map(|_| ());
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Inbox"),
+                        )
+                        .when(!kiosk && run.status == "active", |el| {
+                            el.child(
+                                div()
+                                    .id(SharedString::from(format!("insp-stop-{}", run.id)))
+                                    .text_color(rgba8(chrome.status_fail))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = this.stop_run(rid.clone()).map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Stop"),
+                            )
+                        }),
+                ),
         );
     }
     if let Some(summary) = view.last_bg_tasks.as_ref()
