@@ -5,17 +5,17 @@ use crate::{default_state_dir, print_or_json};
 use clap::Subcommand;
 use srx_policy::{scrub_roam_text, validate_public_host_entry, validate_roam_plugin_name};
 use srx_proto::{
-    CMD_ROAM_DOCS_READ, CMD_ROAM_HANDOFF_RESET, CMD_ROAM_INBOX_LIST,
-    CMD_ROAM_INBOX_RESPOND, CMD_ROAM_INVITE_CREATE, CMD_ROAM_INVITE_LIST, CMD_ROAM_INVITE_REVOKE,
-    CMD_ROAM_ONBOARDING_SYNC, CMD_ROAM_PLACE_ARCHIVE, CMD_ROAM_PLACE_LIST, CMD_ROAM_PLACE_MOVE,
-    CMD_ROAM_PLACE_UPSERT, CMD_ROAM_PLUGIN_APPLY, CMD_ROAM_PLUGIN_LIST, CMD_ROAM_PLUGIN_TOGGLE,
-    CMD_ROAM_ROLE_SET, CMD_ROAM_SEARCH_MESSAGES, RoamDocsReq, RoamDocsResp, RoamHandoffResetReq,
-    RoamHandoffResetResp, RoamInboxItemDto, RoamInboxRespondReq, RoamInviteCreateReq,
-    RoamInviteDto, RoamInviteListResp, RoamInviteRevokeReq, RoamOnboardingDto,
-    RoamPlaceArchiveReq, RoamPlaceArchiveResp, RoamPlaceDto, RoamPlaceKind, RoamPlaceListReq,
-    RoamPlaceListResp, RoamPlaceMoveReq, RoamPlaceMoveResp, RoamPluginApplyResp,
-    RoamPluginListResp, RoamPluginToggleReq, RoamPluginToggleResp, RoamRole, RoamRoleSetReq,
-    RoamRoleSetResp, RoamSearchMessagesReq, RoamSearchMessagesResp, SocketPlane,
+    CMD_ROAM_DOCS_READ, CMD_ROAM_HANDOFF_RESET, CMD_ROAM_INBOX_LIST, CMD_ROAM_INBOX_RESPOND,
+    CMD_ROAM_INVITE_CREATE, CMD_ROAM_INVITE_LIST, CMD_ROAM_INVITE_REVOKE, CMD_ROAM_ONBOARDING_SYNC,
+    CMD_ROAM_PLACE_ARCHIVE, CMD_ROAM_PLACE_LIST, CMD_ROAM_PLACE_MOVE, CMD_ROAM_PLACE_UPSERT,
+    CMD_ROAM_PLUGIN_APPLY, CMD_ROAM_PLUGIN_LIST, CMD_ROAM_PLUGIN_TOGGLE, CMD_ROAM_ROLE_SET,
+    CMD_ROAM_SEARCH_MESSAGES, RoamDocsReq, RoamDocsResp, RoamHandoffResetReq, RoamHandoffResetResp,
+    RoamInboxItemDto, RoamInboxRespondReq, RoamInviteCreateReq, RoamInviteDto, RoamInviteListResp,
+    RoamInviteRevokeReq, RoamOnboardingDto, RoamPlaceArchiveReq, RoamPlaceArchiveResp,
+    RoamPlaceDto, RoamPlaceKind, RoamPlaceListReq, RoamPlaceListResp, RoamPlaceMoveReq,
+    RoamPlaceMoveResp, RoamPluginApplyResp, RoamPluginListResp, RoamPluginToggleReq,
+    RoamPluginToggleResp, RoamRole, RoamRoleSetReq, RoamRoleSetResp, RoamSearchMessagesReq,
+    RoamSearchMessagesResp, SocketPlane,
 };
 use std::path::{Path, PathBuf};
 
@@ -192,6 +192,159 @@ fn parse_role(raw: &str) -> Result<RoamRole, String> {
     }
 }
 
+const MAX_ROAM_IMPORT_BYTES: usize = 1024 * 1024;
+const MAX_ROAM_IMPORT_JSON_DEPTH: usize = 32;
+
+fn read_regular_file_bounded(path: &Path, max_bytes: usize) -> Result<String, String> {
+    use std::io::Read as _;
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("Failed inspecting {}: {e}", path.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(format!(
+            "Refusing to read non-regular or symlinked file {}",
+            path.display()
+        ));
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(crate::audit::unix_o_nofollow() | crate::audit::unix_o_nonblock());
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| format!("Failed opening {}: {e}", path.display()))?;
+    let opened_meta = file
+        .metadata()
+        .map_err(|e| format!("Failed stat {}: {e}", path.display()))?;
+    if !opened_meta.file_type().is_file() {
+        return Err(format!(
+            "Refusing to read non-regular file {}",
+            path.display()
+        ));
+    }
+    if opened_meta.len() > max_bytes as u64 {
+        return Err(format!(
+            "Refusing to read {} ({} B exceeds {max_bytes} B limit)",
+            path.display(),
+            opened_meta.len()
+        ));
+    }
+    let mut buf = Vec::new();
+    file.take((max_bytes as u64).saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Failed reading {}: {e}", path.display()))?;
+    if buf.len() > max_bytes {
+        return Err(format!(
+            "Refusing to read {} (exceeds {max_bytes} B limit)",
+            path.display()
+        ));
+    }
+    String::from_utf8(buf).map_err(|e| format!("Invalid UTF-8 in {}: {e}", path.display()))
+}
+
+fn check_roam_json_directives(
+    val: &serde_json::Value,
+    depth: usize,
+    blocked: &mut bool,
+) -> Result<(), String> {
+    if depth > MAX_ROAM_IMPORT_JSON_DEPTH {
+        return Err(format!(
+            "JSONC nesting depth exceeded {MAX_ROAM_IMPORT_JSON_DEPTH}"
+        ));
+    }
+    match val {
+        serde_json::Value::String(s) => {
+            let lower = s.to_ascii_lowercase();
+            if lower.contains("npm:") || lower.contains("npx:") || lower.contains("bunx:") {
+                *blocked = true;
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                check_roam_json_directives(item, depth + 1, blocked)?;
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for (k, v) in map {
+                if matches!(
+                    k.to_ascii_lowercase().as_str(),
+                    "command" | "hooks" | "pretooluse" | "posttooluse" | "shell"
+                ) {
+                    *blocked = true;
+                }
+                check_roam_json_directives(v, depth + 1, blocked)?;
+            }
+        }
+        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {}
+    }
+    Ok(())
+}
+
+fn write_roam_import_yaml(target_dir: &Path, out_yaml: &str) -> Result<(), String> {
+    use std::io::Write as _;
+    match std::fs::symlink_metadata(target_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err(format!(
+                    "Refusing to write into non-directory or symlinked {}",
+                    target_dir.display()
+                ));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir(target_dir)
+                .map_err(|err| format!("Failed creating {}: {err}", target_dir.display()))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                let _ =
+                    std::fs::set_permissions(target_dir, std::fs::Permissions::from_mode(0o700));
+            }
+        }
+        Err(e) => {
+            return Err(format!("Failed inspecting {}: {e}", target_dir.display()));
+        }
+    }
+    let target_file = target_dir.join("roam-import.yaml");
+    match std::fs::symlink_metadata(&target_file) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(format!(
+                "Refusing to overwrite symlink or non-regular file {}",
+                target_file.display()
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(format!("Failed inspecting {}: {e}", target_file.display()));
+        }
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(crate::audit::unix_o_nofollow())
+            .mode(0o600);
+    }
+    let mut file = opts
+        .open(&target_file)
+        .map_err(|e| format!("Failed opening {}: {e}", target_file.display()))?;
+    let opened_meta = file
+        .metadata()
+        .map_err(|e| format!("Failed stat {}: {e}", target_file.display()))?;
+    if !opened_meta.file_type().is_file() {
+        return Err(format!(
+            "Refusing to write non-regular file {}",
+            target_file.display()
+        ));
+    }
+    file.write_all(out_yaml.as_bytes())
+        .map_err(|e| format!("Failed writing roam-import.yaml: {e}"))
+}
+
 /// Strips JSONC `//` line comments and trailing commas in pure Rust.
 pub fn strip_jsonc(raw: &str) -> String {
     let mut no_comments = String::with_capacity(raw.len());
@@ -226,8 +379,26 @@ pub fn strip_jsonc(raw: &str) -> String {
     }
     let mut out = String::with_capacity(no_comments.len());
     let bytes = no_comments.as_bytes();
-    for (i, &b) in bytes.iter().enumerate() {
-        if b == b',' {
+    in_str = false;
+    esc = false;
+    for (i, ch) in no_comments.char_indices() {
+        if in_str {
+            out.push(ch);
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            in_str = true;
+            out.push(ch);
+            continue;
+        }
+        if ch == ',' {
             let mut j = i + 1;
             while j < bytes.len() && bytes[j].is_ascii_whitespace() {
                 j += 1;
@@ -236,19 +407,27 @@ pub fn strip_jsonc(raw: &str) -> String {
                 continue;
             }
         }
-        out.push(b as char);
+        out.push(ch);
     }
     out
 }
 
 /// Executes fail-closed passive `srx import-roam <path>` (dry-run by default).
 pub fn cmd_import_roam(path: &Path, apply: bool, use_json: bool) -> Result<(), String> {
+    let path_meta = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("Failed inspecting {}: {e}", path.display()))?;
+    if path_meta.file_type().is_symlink() {
+        return Err(format!(
+            "Refusing to import from symlinked path {}",
+            path.display()
+        ));
+    }
     let files = ["pi.json", "models.json", "mcp.json", "keybindings.json"];
     let mut imported_files = Vec::new();
     let mut blocked_items = Vec::new();
     let mut secrets_scrubbed = false;
     for name in files {
-        let cand = if path.is_file() {
+        let cand = if path_meta.is_file() {
             if path.file_name().and_then(|n| n.to_str()) == Some(name) {
                 path.to_path_buf()
             } else {
@@ -257,21 +436,31 @@ pub fn cmd_import_roam(path: &Path, apply: bool, use_json: bool) -> Result<(), S
         } else {
             path.join(name)
         };
-        if !cand.exists() {
-            continue;
+        match std::fs::symlink_metadata(&cand) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("Failed inspecting {}: {e}", cand.display())),
+            Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+                return Err(format!(
+                    "Refusing to import non-regular or symlinked file {}",
+                    cand.display()
+                ));
+            }
+            Ok(_) => {}
         }
-        let raw = std::fs::read_to_string(&cand)
-            .map_err(|e| format!("Failed reading {}: {e}", cand.display()))?;
+        let raw = read_regular_file_bounded(&cand, MAX_ROAM_IMPORT_BYTES)?;
         let (scrubbed, redacted) = scrub_roam_text(&raw);
         if redacted {
             secrets_scrubbed = true;
         }
-        if scrubbed.contains("npm:") || scrubbed.contains("\"command\"") {
+        let cleaned = strip_jsonc(&scrubbed);
+        let parsed: serde_json::Value = serde_json::from_str(&cleaned)
+            .map_err(|e| format!("Invalid JSONC in {}: {e}", cand.display()))?;
+        let mut blocked =
+            scrubbed.to_ascii_lowercase().contains("npm:") || scrubbed.contains("\"command\"");
+        check_roam_json_directives(&parsed, 0, &mut blocked)?;
+        if blocked {
             blocked_items.push(format!("{name}: blocked executable npm:/hook directive"));
         }
-        let cleaned = strip_jsonc(&scrubbed);
-        let _: serde_json::Value = serde_json::from_str(&cleaned)
-            .map_err(|e| format!("Invalid JSONC in {}: {e}", cand.display()))?;
         imported_files.push(name.to_owned());
     }
     let out_yaml = format!(
@@ -286,15 +475,24 @@ roam_a2a_enabled: false\n",
         secrets_scrubbed
     );
     if apply {
-        let target_dir = if path.is_dir() {
+        let target_dir = if path_meta.is_dir() {
             path.join(".srx")
         } else {
-            PathBuf::from(".srx")
+            let parent = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            let parent_meta = std::fs::symlink_metadata(parent)
+                .map_err(|e| format!("Failed inspecting {}: {e}", parent.display()))?;
+            if parent_meta.file_type().is_symlink() || !parent_meta.file_type().is_dir() {
+                return Err(format!(
+                    "Refusing to write under symlinked or non-directory {}",
+                    parent.display()
+                ));
+            }
+            parent.join(".srx")
         };
-        std::fs::create_dir_all(&target_dir)
-            .map_err(|e| format!("Failed creating {}: {e}", target_dir.display()))?;
-        std::fs::write(target_dir.join("roam-import.yaml"), &out_yaml)
-            .map_err(|e| format!("Failed writing roam-import.yaml: {e}"))?;
+        write_roam_import_yaml(&target_dir, &out_yaml)?;
     }
     let report = serde_json::json!({
         "applied": apply,
@@ -437,7 +635,8 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     )?;
                 }
                 "move" => {
-                    let place_id = id.ok_or_else(|| "--id is required for place move".to_owned())?;
+                    let place_id =
+                        id.ok_or_else(|| "--id is required for place move".to_owned())?;
                     let target_parent_id =
                         target.ok_or_else(|| "--target is required for place move".to_owned())?;
                     let resp: RoamPlaceMoveResp = rpc_call(
@@ -496,11 +695,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                             limit: 100,
                         },
                     )?;
-                    let txt = format!(
-                        "{} places, {} things",
-                        resp.places.len(),
-                        resp.things.len()
-                    );
+                    let txt = format!("{} places, {} things", resp.places.len(), resp.things.len());
                     emit_roam(json || global_json, &resp, &txt)?;
                 }
             }
@@ -516,7 +711,8 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             let sd = state_dir.unwrap_or_else(default_state_dir);
             match op.as_str() {
                 "new" => {
-                    let pname = name.ok_or_else(|| "--name is required for plugin new".to_owned())?;
+                    let pname =
+                        name.ok_or_else(|| "--name is required for plugin new".to_owned())?;
                     validate_roam_plugin_name(&pname, false).map_err(|e| e.to_string())?;
                     let root = dir.unwrap_or_else(|| sd.join("plugins").join(&pname));
                     scaffold_roam_plugin(&root, &pname)?;
@@ -528,7 +724,8 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     )
                 }
                 "on" | "off" => {
-                    let pname = name.ok_or_else(|| "--name is required for plugin on/off".to_owned())?;
+                    let pname =
+                        name.ok_or_else(|| "--name is required for plugin on/off".to_owned())?;
                     let enabled = op == "on";
                     let resp: RoamPluginToggleResp = rpc_call(
                         &sd,
@@ -562,7 +759,8 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     )
                 }
                 "info" => {
-                    let pname = name.ok_or_else(|| "--name is required for plugin info".to_owned())?;
+                    let pname =
+                        name.ok_or_else(|| "--name is required for plugin info".to_owned())?;
                     let resp: RoamPluginListResp =
                         rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_PLUGIN_LIST)?;
                     let row = resp
@@ -885,5 +1083,64 @@ mod roam_cli_tests {
         assert!(dir.join("CHANGELOG.md").is_file());
         assert!(dir.join("docs/overview.md").is_file());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn strip_jsonc_preserves_utf8_and_commas_inside_strings() {
+        let raw = r#"{"label":"café 日本語,}", "list":["a, ]",],}"#;
+        let clean = strip_jsonc(raw);
+        let v: serde_json::Value = serde_json::from_str(&clean).unwrap();
+        assert_eq!(v["label"], "café 日本語,}");
+        assert_eq!(v["list"][0], "a, ]");
+    }
+
+    #[test]
+    fn cmd_import_roam_rejects_symlink_source_target_and_oversized_file() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "srx-roam-import-test-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+
+        let pi = root.join("pi.json");
+        std::fs::write(&pi, r#"{"\u0063ommand":"echo hi","ok":true}"#).unwrap();
+        assert!(cmd_import_roam(&root, true, true).is_ok());
+        let yaml_path = root.join(".srx").join("roam-import.yaml");
+        let yaml = std::fs::read_to_string(&yaml_path).unwrap();
+        assert!(yaml.contains("blocked_count: 1"));
+
+        let oversized = vec![b' '; MAX_ROAM_IMPORT_BYTES + 16];
+        std::fs::write(&pi, oversized).unwrap();
+        assert!(cmd_import_roam(&root, false, true).is_err());
+
+        #[cfg(unix)]
+        {
+            let secret = root.join("secret.json");
+            std::fs::write(&secret, r#"{"ok":true}"#).unwrap();
+            let _ = std::fs::remove_file(&pi);
+            std::os::unix::fs::symlink(&secret, &pi).unwrap();
+            assert!(cmd_import_roam(&root, false, true).is_err());
+            let _ = std::fs::remove_file(&pi);
+            std::fs::write(&pi, r#"{"ok":true}"#).unwrap();
+
+            let _ = std::fs::remove_file(&yaml_path);
+            let victim = root.join("victim.txt");
+            std::fs::write(&victim, "keep").unwrap();
+            std::os::unix::fs::symlink(&victim, &yaml_path).unwrap();
+            assert!(cmd_import_roam(&root, true, true).is_err());
+            assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+
+            let _ = std::fs::remove_dir_all(root.join(".srx"));
+            let outside = root.join("outside");
+            std::fs::create_dir_all(&outside).unwrap();
+            std::os::unix::fs::symlink(&outside, root.join(".srx")).unwrap();
+            assert!(cmd_import_roam(&root, true, true).is_err());
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
