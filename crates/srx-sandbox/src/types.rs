@@ -113,6 +113,16 @@ pub struct SandboxHandle {
     pub residual_risk_note: Option<String>,
 }
 
+/// Confined child process with owned `stdin`/`stdout`/`stderr` pipes (`ADR-0035`).
+#[derive(Debug)]
+pub struct PipedSandboxChild {
+    pub handle: SandboxHandle,
+    pub pid: u32,
+    pub stdin: std::process::ChildStdin,
+    pub stdout: std::process::ChildStdout,
+    pub stderr: std::process::ChildStderr,
+}
+
 /// Foundation trait implemented by `SandboxTier 1` through `SandboxTier 3` backends.
 pub trait SandboxProvider: Send + Sync {
     fn probe_capabilities(&self) -> SandboxCapabilities;

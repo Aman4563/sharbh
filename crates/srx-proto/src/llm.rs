@@ -9,6 +9,80 @@ use core::fmt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+/// Canonical LLM provider wire protocol shared across `srx-llm`, `srx-agent`, and `srxd` (`ADR-0035`).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde_repr::Serialize_repr,
+    serde_repr::Deserialize_repr,
+)]
+#[repr(u8)]
+pub enum WireProtocol {
+    /// Legacy Sharbh loopback JSON protocol (`/v1/complete`).
+    #[default]
+    SrxLoopback = 0,
+    /// OpenAI Chat Completions JSON and SSE protocol (`/v1/chat/completions`).
+    OpenAiChat = 1,
+    /// OpenAI Responses API JSON and SSE protocol (`/v1/responses`).
+    OpenAiResponses = 2,
+    /// Anthropic Messages JSON and SSE protocol (`/v1/messages`).
+    AnthropicMessages = 3,
+    /// Google Gemini `streamGenerateContent` protocol.
+    GoogleGemini = 4,
+    /// AWS Bedrock Converse protocol.
+    AwsBedrockConverse = 5,
+}
+
+impl WireProtocol {
+    /// Returns the default HTTP request path for this protocol.
+    pub const fn default_path(self) -> &'static str {
+        match self {
+            Self::SrxLoopback => "/v1/complete",
+            Self::OpenAiChat => "/v1/chat/completions",
+            Self::OpenAiResponses => "/v1/responses",
+            Self::AnthropicMessages => "/v1/messages",
+            Self::GoogleGemini => "/v1beta/models/generateContent",
+            Self::AwsBedrockConverse => "/converse",
+        }
+    }
+
+    /// Returns the canonical kebab-case slug for this protocol.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SrxLoopback => "srx-loopback",
+            Self::OpenAiChat => "openai-chat",
+            Self::OpenAiResponses => "openai-responses",
+            Self::AnthropicMessages => "anthropic-messages",
+            Self::GoogleGemini => "google-gemini",
+            Self::AwsBedrockConverse => "aws-bedrock-converse",
+        }
+    }
+
+    /// Parses a CLI or config protocol slug.
+    pub fn parse_slug(raw: &str) -> Option<Self> {
+        match raw.to_ascii_lowercase().as_str() {
+            "srx" | "raw" | "srx-raw" | "loopback" | "srx-loopback" => Some(Self::SrxLoopback),
+            "openai" | "openai-chat" | "openai_chat" | "chat" => Some(Self::OpenAiChat),
+            "openai-responses" | "openai_responses" | "responses" | "opencode-zen-responses" => {
+                Some(Self::OpenAiResponses)
+            }
+            "anthropic" | "anthropic-messages" | "anthropic_messages" | "messages" => {
+                Some(Self::AnthropicMessages)
+            }
+            "google" | "gemini" | "google-gemini" | "google_gemini" => Some(Self::GoogleGemini),
+            "bedrock" | "aws-bedrock" | "aws-bedrock-converse" | "converse" => {
+                Some(Self::AwsBedrockConverse)
+            }
+            _ => None,
+        }
+    }
+}
+
 /// Domain-separation prefix for canonical deterministic LLM account IDs.
 pub const ACCOUNT_ID_DOMAIN: &[u8] = b"srx.llm.account.v1\0";
 

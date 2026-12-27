@@ -846,6 +846,13 @@ pub trait TextBuffer: Send + Sync {
     ) -> Result<BufferRev, BufferError>;
 }
 
+/// One LSP text edit interpreted under a negotiated [`srx_proto::PositionEncoding`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LspTextEdit {
+    pub range: srx_proto::LspRange,
+    pub new_text: String,
+}
+
 /// Pure-Rust `TextBuffer` that uses `ropey::Rope` (`1.6.x`, LF-only line breaks).
 #[derive(Debug, Clone)]
 pub struct RopeBuffer {
@@ -1201,6 +1208,127 @@ impl RopeBuffer {
         Some(self.rope.line(idx).to_string())
     }
 
+    /// Converts an LSP `(line, character)` coordinate under `encoding` to a UTF-8 `ByteOffset` in `O(log n)`.
+    ///
+    /// Clamps out-of-range lines to EOF, clamps columns past line content (excluding `\r\n`/`\n`),
+    /// and clamps offsets inside multi-byte scalars or UTF-16 surrogate pairs to scalar start.
+    pub fn position_to_byte(
+        &self,
+        pos: srx_proto::LspPosition,
+        encoding: srx_proto::PositionEncoding,
+    ) -> Result<ByteOffset, BufferError> {
+        let total_lines = self.rope.len_lines();
+        if total_lines == 0 {
+            return Ok(ByteOffset(0));
+        }
+        let line_idx = pos.line as usize;
+        if line_idx >= total_lines {
+            return Ok(ByteOffset(self.rope.len_bytes() as u64));
+        }
+        let line_start_char = self.rope.line_to_char(line_idx);
+        let line_start_byte = self.rope.line_to_byte(line_idx);
+        let line_slice = self.rope.line(line_idx);
+        let mut content_len_chars = line_slice.len_chars();
+        if content_len_chars > 0 && line_slice.char(content_len_chars - 1) == '\n' {
+            content_len_chars -= 1;
+            if content_len_chars > 0 && line_slice.char(content_len_chars - 1) == '\r' {
+                content_len_chars -= 1;
+            }
+        }
+        let line_end_char = line_start_char + content_len_chars;
+        let line_end_byte = self.rope.char_to_byte(line_end_char);
+
+        let target_byte = match encoding {
+            srx_proto::PositionEncoding::Utf32 => {
+                let target_char = line_start_char
+                    .saturating_add(pos.character as usize)
+                    .min(line_end_char);
+                self.rope.char_to_byte(target_char)
+            }
+            srx_proto::PositionEncoding::Utf8 => {
+                let raw_byte = line_start_byte
+                    .saturating_add(pos.character as usize)
+                    .min(line_end_byte);
+                let ch = self.rope.byte_to_char(raw_byte);
+                self.rope.char_to_byte(ch)
+            }
+            srx_proto::PositionEncoding::Utf16 => {
+                let line_start_u16 = self.rope.char_to_utf16_cu(line_start_char);
+                let line_end_u16 = self.rope.char_to_utf16_cu(line_end_char);
+                let target_u16 = line_start_u16
+                    .saturating_add(pos.character as usize)
+                    .min(line_end_u16);
+                let ch = self.rope.utf16_cu_to_char(target_u16);
+                let ch_byte = self.rope.char_to_byte(ch);
+                ch_byte.min(line_end_byte)
+            }
+        };
+        Ok(ByteOffset(target_byte as u64))
+    }
+
+    /// Converts a UTF-8 `ByteOffset` on a scalar boundary to an LSP `(line, character)` coordinate in `O(log n)`.
+    pub fn byte_to_position(
+        &self,
+        byte: ByteOffset,
+        encoding: srx_proto::PositionEncoding,
+    ) -> Result<srx_proto::LspPosition, BufferError> {
+        let idx = self.byte_to_usize(byte)?;
+        self.ensure_char_boundary(idx, byte)?;
+        let line = self.rope.byte_to_line(idx);
+        let line_start_byte = self.rope.line_to_byte(line);
+        let line_start_char = self.rope.line_to_char(line);
+        let col = match encoding {
+            srx_proto::PositionEncoding::Utf8 => idx.saturating_sub(line_start_byte),
+            srx_proto::PositionEncoding::Utf32 => {
+                self.rope.byte_to_char(idx).saturating_sub(line_start_char)
+            }
+            srx_proto::PositionEncoding::Utf16 => {
+                let ch = self.rope.byte_to_char(idx);
+                let u16_off = self.rope.char_to_utf16_cu(ch);
+                let line_start_u16 = self.rope.char_to_utf16_cu(line_start_char);
+                u16_off.saturating_sub(line_start_u16)
+            }
+        };
+        Ok(srx_proto::LspPosition {
+            line: u32::try_from(line).unwrap_or(u32::MAX),
+            character: u32::try_from(col).unwrap_or(u32::MAX),
+        })
+    }
+
+    /// Atomically converts and applies a batch of LSP edits checked against `expected` revision.
+    pub fn apply_lsp_edits(
+        &mut self,
+        expected: BufferRev,
+        edits: &[LspTextEdit],
+        encoding: srx_proto::PositionEncoding,
+    ) -> Result<BufferRev, BufferError> {
+        if self.read_only {
+            return Err(BufferError::ReadOnlyBuffer);
+        }
+        if expected != self.rev {
+            return Err(BufferError::RevisionMismatch {
+                expected,
+                actual: self.rev,
+            });
+        }
+        let mut converted = Vec::with_capacity(edits.len());
+        for edit in edits {
+            let start = self.position_to_byte(edit.range.start, encoding)?;
+            let end = self.position_to_byte(edit.range.end, encoding)?;
+            if start.0 > end.0 {
+                return Err(BufferError::OutOfBounds {
+                    requested: start.0,
+                    len: end.0,
+                });
+            }
+            converted.push(TextEdit {
+                range: start..end,
+                replacement: edit.new_text.clone(),
+            });
+        }
+        self.apply_batch(expected, &converted)
+    }
+
     fn byte_to_usize(&self, byte: ByteOffset) -> Result<usize, BufferError> {
         let len = self.rope.len_bytes() as u64;
         if byte.0 > len {
@@ -1438,6 +1566,157 @@ fn detect_line_ending(text: &str) -> LineEnding {
         return LineEnding::Crlf;
     }
     LineEnding::Lf
+}
+
+#[cfg(test)]
+mod lsp_offset_tests {
+    use super::*;
+    use srx_proto::{LspPosition, LspRange, PositionEncoding};
+
+    #[test]
+    fn lsp_positions_handle_utf8_utf16_surrogates_and_crlf() {
+        let buf = RopeBuffer::from_str("a😀b\r\ncé\n");
+        // Line 0 content: "a😀b" (bytes: 1+4+1=6, utf16: 1+2+1=4, utf32: 3)
+        assert_eq!(
+            buf.position_to_byte(
+                LspPosition {
+                    line: 0,
+                    character: 1
+                },
+                PositionEncoding::Utf16
+            ),
+            Ok(ByteOffset(1))
+        );
+        // Mid-surrogate (utf16 col 2 inside 😀) clamps to scalar start (byte 1)
+        assert_eq!(
+            buf.position_to_byte(
+                LspPosition {
+                    line: 0,
+                    character: 2
+                },
+                PositionEncoding::Utf16
+            ),
+            Ok(ByteOffset(1))
+        );
+        assert_eq!(
+            buf.position_to_byte(
+                LspPosition {
+                    line: 0,
+                    character: 3
+                },
+                PositionEncoding::Utf16
+            ),
+            Ok(ByteOffset(5))
+        );
+        // Column past line end excludes \r\n (clamps to byte 6)
+        assert_eq!(
+            buf.position_to_byte(
+                LspPosition {
+                    line: 0,
+                    character: 99
+                },
+                PositionEncoding::Utf16
+            ),
+            Ok(ByteOffset(6))
+        );
+        // Round-trip byte -> position for 'b' (byte 5)
+        assert_eq!(
+            buf.byte_to_position(ByteOffset(5), PositionEncoding::Utf16),
+            Ok(LspPosition {
+                line: 0,
+                character: 3
+            })
+        );
+        assert_eq!(
+            buf.byte_to_position(ByteOffset(5), PositionEncoding::Utf32),
+            Ok(LspPosition {
+                line: 0,
+                character: 2
+            })
+        );
+        assert_eq!(
+            buf.byte_to_position(ByteOffset(5), PositionEncoding::Utf8),
+            Ok(LspPosition {
+                line: 0,
+                character: 5
+            })
+        );
+        // Line 1 'é' starts at byte 9 (after "a😀b\r\nc")
+        assert_eq!(
+            buf.byte_to_position(ByteOffset(9), PositionEncoding::Utf8),
+            Ok(LspPosition {
+                line: 1,
+                character: 1
+            })
+        );
+        assert_eq!(
+            buf.position_to_byte(
+                LspPosition {
+                    line: 1,
+                    character: 2
+                },
+                PositionEncoding::Utf8
+            ),
+            Ok(ByteOffset(9))
+        );
+        // Out-of-range line clamps to EOF
+        assert_eq!(
+            buf.position_to_byte(
+                LspPosition {
+                    line: 99,
+                    character: 0
+                },
+                PositionEncoding::Utf16
+            ),
+            Ok(buf.len_bytes())
+        );
+    }
+
+    #[test]
+    fn apply_lsp_edits_checks_rev_and_applies_atomically() {
+        let mut buf = RopeBuffer::from_str("let x = \"😀\";\nlet y = 1;\n");
+        let edits = [
+            LspTextEdit {
+                range: LspRange {
+                    start: LspPosition {
+                        line: 0,
+                        character: 9,
+                    },
+                    end: LspPosition {
+                        line: 0,
+                        character: 11,
+                    },
+                },
+                new_text: "ok".to_owned(),
+            },
+            LspTextEdit {
+                range: LspRange {
+                    start: LspPosition {
+                        line: 1,
+                        character: 8,
+                    },
+                    end: LspPosition {
+                        line: 1,
+                        character: 9,
+                    },
+                },
+                new_text: "42".to_owned(),
+            },
+        ];
+        assert!(matches!(
+            buf.apply_lsp_edits(BufferRev(9), &edits, PositionEncoding::Utf16),
+            Err(BufferError::RevisionMismatch { .. })
+        ));
+        let new_rev = buf
+            .apply_lsp_edits(BufferRev(0), &edits, PositionEncoding::Utf16)
+            .unwrap_or_else(|e| panic!("apply_lsp_edits failed: {e}"));
+        assert_eq!(new_rev, BufferRev(1));
+        assert_eq!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())
+                .unwrap_or_default(),
+            "let x = \"ok\";\nlet y = 42;\n"
+        );
+    }
 }
 
 fn find_next_wrapped(haystack: &str, needle: &str, from: usize) -> Option<(usize, usize)> {

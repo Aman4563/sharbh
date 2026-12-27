@@ -217,8 +217,22 @@ bitflags! {
         const OUTLINER_V4_EXT       = 1 << 36;
         const MANDRH_HOST_V1        = 1 << 37;
         const ROAM_PARITY_V1        = 1 << 38;
+        const PROTOCOL_WAVE1_V1     = 1 << 39;
+        const PROTOCOL_WAVE2_V1     = 1 << 40;
     }
 }
+
+/// Official Agent Client Protocol (`agentclientprotocol.com`) integer wire version (`ADR-0035`).
+pub const ACP_PROTOCOL_VERSION: u32 = 1;
+
+/// Latest Model Context Protocol wire version negotiated first (`ADR-0035`).
+pub const MCP_PROTOCOL_VERSION_LATEST: &str = "2025-11-25";
+
+/// Baseline Model Context Protocol wire version supported as negotiation fallback (`ADR-0035`).
+pub const MCP_PROTOCOL_VERSION_FALLBACK: &str = "2025-03-26";
+
+/// Target Language Server Protocol capability version with `3.17` fallback (`ADR-0035`).
+pub const LSP_TARGET_VERSION: &str = "3.18";
 
 /// Non-critical extension TLV tag carrying 24 raw bytes (`TraceId(16)` then `SpanId(8)`).
 pub const EXT_TAG_TRACE_CTX: u16 = 0x0001;
@@ -400,6 +414,15 @@ pub mod rpc_kind {
     pub const CMD_MCP_REVOKE: u16 = crate::daemon_rpc::CMD_MCP_REVOKE;
     pub const CMD_MCP_GRANTS_LIST: u16 = crate::daemon_rpc::CMD_MCP_GRANTS_LIST;
     pub const CMD_MCP_CALL: u16 = crate::daemon_rpc::CMD_MCP_CALL;
+    // Extended MCP `2025-11-25` RPCs (`CapFlags::PROTOCOL_WAVE1_V1`, `0x0346..=0x034F`, `ADR-0035`).
+    pub const MCP_EXT_RANGE_START: u16 = 0x0346;
+    pub const MCP_EXT_RANGE_END: u16 = 0x034F;
+    // Live ACP turn, cancel, and permission RPCs (`0x0355..=0x036F`, avoiding `0x0350..=0x0354`).
+    pub const ACP_RANGE_START: u16 = 0x0355;
+    pub const ACP_RANGE_END: u16 = 0x036F;
+    // Live DAP debug worker RPCs (`CapFlags::PROTOCOL_WAVE2_V1`, `0x0370..=0x037F`, `ADR-0035`).
+    pub const DAP_RANGE_START: u16 = 0x0370;
+    pub const DAP_RANGE_END: u16 = 0x037F;
     pub const PROVENANCE_START: u16 = 0x0410;
     pub const VCS_TIMELINE_START: u16 = 0x0412;
     pub const VCS_STACK_START: u16 = 0x0420;
@@ -426,9 +449,18 @@ pub mod rpc_kind {
     pub const CMD_WHITEBOARD_PATCH: u16 = crate::daemon_rpc::CMD_WHITEBOARD_PATCH;
     pub const CMD_PDF_ANNOTATION_LIST: u16 = crate::daemon_rpc::CMD_PDF_ANNOTATION_LIST;
     pub const CMD_PDF_ANNOTATION_UPSERT: u16 = crate::daemon_rpc::CMD_PDF_ANNOTATION_UPSERT;
+    // Async LSP `3.18`/`3.17` RPCs (`0x0830..=0x083F`, avoiding Outliner Core `0x0810..=0x082F`, `ADR-0035`).
+    pub const LSP_RANGE_START: u16 = 0x0830;
+    pub const LSP_RANGE_END: u16 = 0x083F;
+    // SCIP symbol graph RPCs (`0x0840..=0x084F`, `ADR-0035`).
+    pub const SCIP_RANGE_START: u16 = 0x0840;
+    pub const SCIP_RANGE_END: u16 = 0x084F;
     pub const VERIFY_RANGE_START: u16 = 0x0900;
     pub const CMD_VERIFY_SELF_TEST: u16 = crate::daemon_rpc::CMD_VERIFY_SELF_TEST;
     pub const CMD_VERIFY_STATUS: u16 = crate::daemon_rpc::CMD_VERIFY_STATUS;
+    // Opt-in telemetry, OTLP/HTTP JSON, and SARIF RPCs (`0x0930..=0x093F`, `ADR-0035`).
+    pub const TELEMETRY_RANGE_START: u16 = 0x0930;
+    pub const TELEMETRY_RANGE_END: u16 = 0x093F;
     pub const COLLAB_START: u16 = 0x0A01;
     // Zero-RF air-gap offline bundle operations (`ADR-0017`, `0x0A02..=0x0A08`).
     pub const CMD_BUNDLE_EXPORT: u16 = 0x0A02;
@@ -555,5 +587,25 @@ mod mandrh_reservation_tests {
                 assert_ne!(op, other);
             }
         }
+    }
+
+    #[test]
+    fn protocols_wave_wire_constants_are_disjoint() {
+        assert_eq!(CapFlags::PROTOCOL_WAVE1_V1.bits(), 1 << 39);
+        assert_eq!(CapFlags::PROTOCOL_WAVE2_V1.bits(), 1 << 40);
+        assert!(!CapFlags::PROTOCOL_WAVE1_V1.intersects(CapFlags::ROAM_PARITY_V1));
+        assert!(!CapFlags::PROTOCOL_WAVE2_V1.intersects(CapFlags::PROTOCOL_WAVE1_V1));
+        const {
+            assert!(rpc_kind::MCP_EXT_RANGE_START > rpc_kind::CMD_MCP_CALL);
+            assert!(rpc_kind::MCP_EXT_RANGE_END < 0x0350);
+            assert!(rpc_kind::ACP_RANGE_START > 0x0354);
+            assert!(rpc_kind::ACP_RANGE_END < rpc_kind::DAP_RANGE_START);
+            assert!(rpc_kind::DAP_RANGE_END < rpc_kind::PROVENANCE_START);
+            assert!(rpc_kind::LSP_RANGE_START > 0x082F);
+            assert!(rpc_kind::LSP_RANGE_END < rpc_kind::SCIP_RANGE_START);
+            assert!(rpc_kind::SCIP_RANGE_END < rpc_kind::VERIFY_RANGE_START);
+            assert!(rpc_kind::TELEMETRY_RANGE_START > rpc_kind::CMD_VERIFY_STATUS);
+            assert!(rpc_kind::TELEMETRY_RANGE_END < rpc_kind::COLLAB_START);
+        };
     }
 }

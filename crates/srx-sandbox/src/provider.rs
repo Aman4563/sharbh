@@ -232,6 +232,68 @@ impl SandboxProvider for LocalSandboxProvider {
     }
 
     fn spawn(&self, spec: &SandboxSpec) -> Result<SandboxHandle, SandboxError> {
+        let (handle, _child) = self.spawn_internal(spec, false)?;
+        Ok(handle)
+    }
+
+    fn suspend(&self, _handle: &SandboxHandle) -> Result<(), SandboxError> {
+        Err(SandboxError::PlatformMismatch {
+            required: "Tier1MicroVm".to_owned(),
+            actual: "local-process".to_owned(),
+        })
+    }
+
+    fn resume(&self, _handle: &SandboxHandle) -> Result<(), SandboxError> {
+        Err(SandboxError::PlatformMismatch {
+            required: "Tier1MicroVm".to_owned(),
+            actual: "local-process".to_owned(),
+        })
+    }
+
+    fn terminate_tree(&self, handle: &SandboxHandle) -> Result<(), SandboxError> {
+        self.terminate_tree_with_grace(handle, Duration::from_millis(200))
+    }
+}
+
+impl LocalSandboxProvider {
+    /// Spawns a confined child process with piped `stdin`/`stdout`/`stderr` (`ADR-0035`).
+    pub fn spawn_piped(
+        &self,
+        spec: &SandboxSpec,
+    ) -> Result<crate::PipedSandboxChild, SandboxError> {
+        let (handle, pipes) = self.spawn_internal(spec, true)?;
+        let Some((pid, stdin, stdout, stderr)) = pipes else {
+            let _ = self.terminate_tree(&handle);
+            return Err(SandboxError::HelperSpawnFailed(
+                "piped sandbox child missing stdio handles".to_owned(),
+            ));
+        };
+        Ok(crate::PipedSandboxChild {
+            handle,
+            pid,
+            stdin,
+            stdout,
+            stderr,
+        })
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn spawn_internal(
+        &self,
+        spec: &SandboxSpec,
+        stdio_piped: bool,
+    ) -> Result<
+        (
+            SandboxHandle,
+            Option<(
+                u32,
+                std::process::ChildStdin,
+                std::process::ChildStdout,
+                std::process::ChildStderr,
+            )>,
+        ),
+        SandboxError,
+    > {
         if spec.command.is_empty() || spec.command[0].is_empty() {
             return Err(SandboxError::PolicyDenied(
                 "sandbox command must be non-empty".to_owned(),
@@ -330,14 +392,28 @@ impl SandboxProvider for LocalSandboxProvider {
             allow_metal: false,
             metal_cache_dir: None,
             restrict_socket_umask: false,
-            stdio_piped: false,
+            stdio_piped,
             use_seatbelt_if_available: spec.requested_tier != SandboxTier::Tier3WorktreeOnly,
             inherit_handles: spec.inherit_handles.clone(),
         };
 
-        let child = spawn_confined_process(&plan)
+        let mut child = spawn_confined_process(&plan)
             .map_err(|e| SandboxError::HelperSpawnFailed(e.to_string()))?;
-        let instance_id = format!("sbx-{}", child.pid);
+        let pid = child.pid;
+        let pipes = if stdio_piped {
+            match (child.take_stdin(), child.take_stdout(), child.take_stderr()) {
+                (Some(stdin), Some(stdout), Some(stderr)) => Some((pid, stdin, stdout, stderr)),
+                _ => {
+                    let _ = terminate_process_group(&mut child, Duration::from_millis(50));
+                    return Err(SandboxError::HelperSpawnFailed(
+                        "confined child failed to expose stdio pipes".to_owned(),
+                    ));
+                }
+            }
+        } else {
+            None
+        };
+        let instance_id = format!("sbx-{pid}");
         let has_os_sandbox = self.probe.landlock_abi.is_some()
             || self.probe.has_bwrap
             || self.probe.has_seatbelt
@@ -378,33 +454,16 @@ impl SandboxProvider for LocalSandboxProvider {
             .map_err(|_| SandboxError::HelperSpawnFailed("handle map lock poisoned".into()))?;
         guard.insert(instance_id.clone(), child);
 
-        Ok(SandboxHandle {
-            instance_id,
-            tier_used: actual_tier,
-            residual_risk_note,
-        })
+        Ok((
+            SandboxHandle {
+                instance_id,
+                tier_used: actual_tier,
+                residual_risk_note,
+            },
+            pipes,
+        ))
     }
 
-    fn suspend(&self, _handle: &SandboxHandle) -> Result<(), SandboxError> {
-        Err(SandboxError::PlatformMismatch {
-            required: "Tier1MicroVm".to_owned(),
-            actual: "local-process".to_owned(),
-        })
-    }
-
-    fn resume(&self, _handle: &SandboxHandle) -> Result<(), SandboxError> {
-        Err(SandboxError::PlatformMismatch {
-            required: "Tier1MicroVm".to_owned(),
-            actual: "local-process".to_owned(),
-        })
-    }
-
-    fn terminate_tree(&self, handle: &SandboxHandle) -> Result<(), SandboxError> {
-        self.terminate_tree_with_grace(handle, Duration::from_millis(200))
-    }
-}
-
-impl LocalSandboxProvider {
     /// Terminates a spawned process tree with an explicit `SIGTERM` grace duration.
     pub fn terminate_tree_with_grace(
         &self,
@@ -429,4 +488,51 @@ impl LocalSandboxProvider {
 /// Convenience helper for `srx doctor` and `srxd`.
 pub fn run_doctor_probes() -> DoctorReport {
     LocalSandboxProvider::default().doctor_report()
+}
+
+#[cfg(test)]
+mod piped_tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[cfg(unix)]
+    #[test]
+    fn spawn_piped_exchanges_stdio_and_terminates_cleanly() {
+        let tmp = std::env::temp_dir().join(format!("srx-spawn-piped-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp);
+        let provider = LocalSandboxProvider::new(false);
+        let spec = SandboxSpec {
+            session_id: srx_proto::SessionId([0x11; 16]),
+            requested_tier: SandboxTier::Tier3WorktreeOnly,
+            egress_tier: EgressTier::AirgapLocal,
+            worktree_root: tmp.to_string_lossy().into_owned(),
+            read_only_mounts: Vec::new(),
+            command: vec!["/bin/cat".to_owned()],
+            clean_env: std::collections::BTreeMap::new(),
+            wall_timeout: Duration::from_secs(5),
+            memory_limit_bytes: 64 * 1024 * 1024,
+            cpu_quota_percent: 100,
+            max_pids: 16,
+            local_ca_bundle_path: None,
+            proxy_listen_addr: None,
+            writable_dirs: Vec::new(),
+            allow_unix_socket_dir: None,
+            inherit_handles: Vec::new(),
+        };
+        let mut child = provider
+            .spawn_piped(&spec)
+            .unwrap_or_else(|e| panic!("spawn_piped failed: {e}"));
+        let res = (|| -> std::io::Result<String> {
+            child.stdin.write_all(b"hello-piped\n")?;
+            child.stdin.flush()?;
+            drop(child.stdin);
+            let mut out = String::new();
+            child.stdout.read_to_string(&mut out)?;
+            Ok(out)
+        })();
+        let _ = provider.terminate_tree(&child.handle);
+        let _ = std::fs::remove_dir_all(&tmp);
+        let out = res.unwrap_or_else(|e| panic!("pipe io failed: {e}"));
+        assert_eq!(out, "hello-piped\n");
+    }
 }

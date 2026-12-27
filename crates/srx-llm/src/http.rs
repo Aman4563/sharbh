@@ -715,7 +715,11 @@ impl HyperLocalClient {
             }
         }
         if let Some(ref key) = self.api_key {
-            builder = builder.header(AUTHORIZATION, format!("Bearer {}", key.as_str()));
+            if anthropic_version {
+                builder = builder.header("x-api-key", key.as_str());
+            } else {
+                builder = builder.header(AUTHORIZATION, format!("Bearer {}", key.as_str()));
+            }
         }
         if anthropic_version {
             builder = builder.header("anthropic-version", ANTHROPIC_API_VERSION);

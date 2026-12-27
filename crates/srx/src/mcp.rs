@@ -198,42 +198,9 @@ fn parse_action_risk(raw: &str) -> Result<ActionRisk, String> {
     }
 }
 
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x20000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0;
-
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
-    )
-}
+use srx_proto::is_bidi_override;
+#[cfg(unix)]
+use srx_sys::UNIX_O_NOFOLLOW;
 
 fn validate_mcp_state_dir(state_dir: &Path) -> Result<(), String> {
     if state_dir.as_os_str().is_empty()
@@ -253,45 +220,6 @@ fn validate_mcp_state_dir(state_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn is_blocked_env_key(key: &str) -> bool {
-    let upper = key.to_ascii_uppercase();
-    upper.starts_with("LD_")
-        || upper.starts_with("DYLD_")
-        || upper.starts_with("AWS_SECRET")
-        || upper.starts_with("AWS_SESSION")
-        || (upper.starts_with("CARGO_TARGET_") && upper.ends_with("_RUNNER"))
-        || upper.ends_with("_API_KEY")
-        || upper.ends_with("_TOKEN")
-        || upper.ends_with("_SECRET")
-        || upper.ends_with("_PASSWORD")
-        || upper.ends_with("_CREDENTIAL")
-        || upper.ends_with("_PRIVATE_KEY")
-        || upper.ends_with("_ACCESS_KEY")
-        || matches!(
-            upper.as_str(),
-            "API_KEY"
-                | "TOKEN"
-                | "SECRET"
-                | "PASSWORD"
-                | "GH_TOKEN"
-                | "GITHUB_TOKEN"
-                | "BASH_ENV"
-                | "ENV"
-                | "PYTHONSTARTUP"
-                | "PYTHONPATH"
-                | "NODE_OPTIONS"
-                | "RUBYOPT"
-                | "PERL5OPT"
-                | "GIT_SSH_COMMAND"
-                | "GIT_EXTERNAL_DIFF"
-                | "GIT_EXEC_PATH"
-                | "IFS"
-                | "PROMPT_COMMAND"
-                | "ZDOTDIR"
-                | "RUSTC_WRAPPER"
-        )
-}
-
 fn validate_env_key(key: &str) -> Result<(), String> {
     if key.is_empty()
         || key.contains('=')
@@ -301,9 +229,9 @@ fn validate_env_key(key: &str) -> Result<(), String> {
     {
         return Err(format!("invalid environment key '{key}'"));
     }
-    if is_blocked_env_key(key) {
+    if srx_kernel::mcp_wire::is_blocked_mcp_env_key(key) {
         return Err(format!(
-            "environment key '{key}' is blocked for MCP servers"
+            "environment key '{key}' is blocked for MCP servers. Use 'srx auth login' and 'srx-proxy' scoped header injection instead of raw env vars."
         ));
     }
     Ok(())
@@ -319,21 +247,34 @@ fn hash_pinned_binary(path: &Path) -> Result<(String, String), String> {
     {
         return Err("MCP binary path must not contain parent directory traversal".to_owned());
     }
-    let path_str = path
+    let raw_str = path
         .to_str()
         .ok_or_else(|| "MCP binary path must be valid UTF-8".to_owned())?;
-    if path_str
+    if raw_str
         .chars()
         .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
     {
         return Err("MCP binary path contains invalid control or BiDi characters".to_owned());
     }
-    let meta = fs::symlink_metadata(path)
-        .map_err(|e| format!("cannot stat binary '{}': {e}", path.display()))?;
+    let canonical = fs::canonicalize(path)
+        .map_err(|e| format!("cannot resolve binary '{}': {e}", path.display()))?;
+    let path_str = canonical
+        .to_str()
+        .ok_or_else(|| "canonical MCP binary path must be valid UTF-8".to_owned())?;
+    if path_str
+        .chars()
+        .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+    {
+        return Err(
+            "canonical MCP binary path contains invalid control or BiDi characters".to_owned(),
+        );
+    }
+    let meta = fs::symlink_metadata(&canonical)
+        .map_err(|e| format!("cannot stat binary '{}': {e}", canonical.display()))?;
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
         return Err(format!(
             "binary '{}' must be a regular non-symlink file",
-            path.display()
+            canonical.display()
         ));
     }
     #[cfg(unix)]
@@ -343,11 +284,14 @@ fn hash_pinned_binary(path: &Path) -> Result<(String, String), String> {
         if mode & 0o002 != 0 {
             return Err(format!(
                 "binary '{}' must not be world-writable",
-                path.display()
+                canonical.display()
             ));
         }
         if mode & 0o111 == 0 {
-            return Err(format!("binary '{}' must be executable", path.display()));
+            return Err(format!(
+                "binary '{}' must be executable",
+                canonical.display()
+            ));
         }
     }
     let mut opts = OpenOptions::new();
@@ -358,15 +302,18 @@ fn hash_pinned_binary(path: &Path) -> Result<(String, String), String> {
         opts.custom_flags(UNIX_O_NOFOLLOW);
     }
     let mut file = opts
-        .open(path)
-        .map_err(|e| format!("cannot open binary '{}': {e}", path.display()))?;
-    let file_meta = file
-        .metadata()
-        .map_err(|e| format!("cannot inspect opened binary '{}': {e}", path.display()))?;
+        .open(&canonical)
+        .map_err(|e| format!("cannot open binary '{}': {e}", canonical.display()))?;
+    let file_meta = file.metadata().map_err(|e| {
+        format!(
+            "cannot inspect opened binary '{}': {e}",
+            canonical.display()
+        )
+    })?;
     if !file_meta.file_type().is_file() {
         return Err(format!(
             "opened binary '{}' is not a regular file",
-            path.display()
+            canonical.display()
         ));
     }
     #[cfg(unix)]
@@ -375,7 +322,7 @@ fn hash_pinned_binary(path: &Path) -> Result<(String, String), String> {
         if (file_meta.dev(), file_meta.ino()) != (meta.dev(), meta.ino()) {
             return Err(format!(
                 "binary '{}' changed between stat and open",
-                path.display()
+                canonical.display()
             ));
         }
     }
@@ -384,7 +331,7 @@ fn hash_pinned_binary(path: &Path) -> Result<(String, String), String> {
     loop {
         let n = file
             .read(&mut buf)
-            .map_err(|e| format!("cannot read binary '{}': {e}", path.display()))?;
+            .map_err(|e| format!("cannot read binary '{}': {e}", canonical.display()))?;
         if n == 0 {
             break;
         }
@@ -609,6 +556,20 @@ pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
                 validate_env_key(key)?;
             }
             let (binary_path, sha_hex) = hash_pinned_binary(&binary)?;
+            let mut sha_bytes = [0u8; 32];
+            for (idx, slot) in sha_bytes.iter_mut().enumerate() {
+                let start = idx * 2;
+                *slot = u8::from_str_radix(&sha_hex[start..start + 2], 16)
+                    .map_err(|_| "internal SHA-256 hex encode failure".to_owned())?;
+            }
+            srx_kernel::mcp_wire::validate_launcher_spec(&srx_kernel::mcp_wire::McpServerSpec {
+                server_id: server_id.clone(),
+                binary_path: binary_path.clone(),
+                expected_sha256: Some(srx_proto::ContentDigest(sha_bytes)),
+                args: args.clone(),
+                env_allowlist: env_allowlist.clone(),
+            })
+            .map_err(|e| format!("{e}. Use a pinned native binary or Streamable HTTP URL instead of an interpreter wrapper."))?;
             let dir = state_dir.unwrap_or_else(default_state_dir);
             ensure_private_state_dir(&dir)?;
             let mut entries = load_entries(&dir)?;

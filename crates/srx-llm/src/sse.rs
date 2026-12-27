@@ -1,7 +1,6 @@
 //! Bounded HTTP/1.1 chunked decoder and incremental OpenAI/Anthropic SSE parser.
 
 use crate::{GrammarConstraint, LlmError, LlmRequest, LlmUsage};
-use serde::{Deserialize, Serialize};
 
 /// Maximum buffered bytes allowed for one Server-Sent Event (`1 MiB`).
 pub const MAX_SSE_EVENT_BYTES: usize = 1024 * 1024;
@@ -10,52 +9,8 @@ pub const MAX_SSE_DATA_LINES: usize = 16_384;
 /// Maximum hex digits accepted in one chunk-size header line.
 const MAX_CHUNK_SIZE_LINE_BYTES: usize = 64;
 
-/// Wire protocol spoken by [`crate::LoopbackProxyTransport`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum WireProtocol {
-    /// Legacy Sharbh loopback JSON protocol (`/v1/complete`).
-    #[default]
-    SrxLoopback,
-    /// OpenAI Chat Completions JSON and SSE protocol (`/v1/chat/completions`).
-    OpenAiChat,
-    /// OpenAI Responses API JSON and SSE protocol (`/v1/responses`).
-    OpenAiResponses,
-    /// Anthropic Messages JSON and SSE protocol (`/v1/messages`).
-    AnthropicMessages,
-    /// Google Gemini `streamGenerateContent` protocol.
-    GoogleGemini,
-    /// AWS Bedrock Converse protocol.
-    AwsBedrockConverse,
-}
-
-impl WireProtocol {
-    /// Returns the default HTTP request path for this protocol.
-    pub const fn default_path(self) -> &'static str {
-        match self {
-            Self::SrxLoopback => "/v1/complete",
-            Self::OpenAiChat => "/v1/chat/completions",
-            Self::OpenAiResponses => "/v1/responses",
-            Self::AnthropicMessages => "/v1/messages",
-            Self::GoogleGemini => "/v1beta/models/generateContent",
-            Self::AwsBedrockConverse => "/converse",
-        }
-    }
-
-    /// Parses a CLI protocol name.
-    pub fn parse_slug(raw: &str) -> Option<Self> {
-        match raw.to_ascii_lowercase().as_str() {
-            "srx" | "loopback" | "srx-loopback" => Some(Self::SrxLoopback),
-            "openai" | "openai-chat" | "chat" => Some(Self::OpenAiChat),
-            "openai-responses" | "responses" | "opencode-zen-responses" => {
-                Some(Self::OpenAiResponses)
-            }
-            "anthropic" | "anthropic-messages" | "messages" => Some(Self::AnthropicMessages),
-            "google" | "gemini" | "google-gemini" => Some(Self::GoogleGemini),
-            "bedrock" | "aws-bedrock" | "converse" => Some(Self::AwsBedrockConverse),
-            _ => None,
-        }
-    }
-}
+/// Wire protocol dialect canonicalized in [`srx_proto::WireProtocol`] (`ADR-0035`).
+pub use srx_proto::WireProtocol;
 
 /// One decoded Server-Sent Event frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -528,6 +483,7 @@ pub fn build_provider_request_body_ext(
                 serde_json::json!(req.max_output_tokens),
             );
             body.insert("stream".to_owned(), serde_json::json!(stream));
+            body.insert("store".to_owned(), serde_json::json!(false));
             if use_cache && req.prefix_hash.0.0 != [0u8; 32] {
                 body.insert(
                     "prompt_cache_key".to_owned(),
@@ -1528,4 +1484,35 @@ fn json_u32(val: &serde_json::Value, key: &str) -> u32 {
         .and_then(serde_json::Value::as_u64)
         .and_then(|n| u32::try_from(n).ok())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod adr0035_tests {
+    use super::*;
+
+    #[test]
+    fn openai_responses_request_defaults_store_false() {
+        let req = LlmRequest {
+            session: srx_proto::SessionId([1u8; 16]),
+            idempotency_key: srx_proto::IdempotencyKey([2u8; 16]),
+            prefix_hash: srx_proto::BlobDigest(srx_proto::ContentDigest([0u8; 32])),
+            model_id: "gpt-5".to_owned(),
+            intent: srx_proto::ModelIntent::Standard,
+            cache_retention: srx_proto::CacheRetention::None,
+            grammar: GrammarConstraint::None,
+            max_output_tokens: 128,
+            messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+            declassification_receipt_b64: None,
+            upstream_host: None,
+            upstream_scheme: None,
+            upstream_path: None,
+            wire_protocol: Some(WireProtocol::OpenAiResponses),
+            trace_ctx: None,
+        };
+        let raw = build_provider_request_body(WireProtocol::OpenAiResponses, &req, true)
+            .unwrap_or_else(|e| panic!("build failed: {e}"));
+        let parsed: serde_json::Value =
+            serde_json::from_str(&raw).unwrap_or_else(|e| panic!("json parse failed: {e}"));
+        assert_eq!(parsed.get("store").and_then(|v| v.as_bool()), Some(false));
+    }
 }

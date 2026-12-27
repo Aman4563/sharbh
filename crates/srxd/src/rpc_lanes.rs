@@ -3,9 +3,11 @@
 //! A handler holds one permit of its lane while it runs. Lanes do not wait for each other.
 
 use srx_proto::rpc_kind::{
-    CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_POOL_HYDRATE,
-    CMD_LLM_POOL_SYNC, CMD_POOL_ACTION, CMD_POOL_STATUS, CMD_PRESSURE_UPDATE, CMD_QUOTA_SUMMARY,
-    SWARM_LOOP_START, SWARM_WORK_DISPATCH,
+    ACP_RANGE_END, ACP_RANGE_START, CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST,
+    CMD_LLM_POOL_HYDRATE, CMD_LLM_POOL_SYNC, CMD_POOL_ACTION, CMD_POOL_STATUS, CMD_PRESSURE_UPDATE,
+    CMD_QUOTA_SUMMARY, DAP_RANGE_END, DAP_RANGE_START, LSP_RANGE_END, LSP_RANGE_START,
+    MCP_EXT_RANGE_END, MCP_EXT_RANGE_START, SCIP_RANGE_END, SCIP_RANGE_START, SWARM_LOOP_START,
+    SWARM_WORK_DISPATCH,
 };
 use srx_proto::{
     CMD_COLLAB_FOLLOW, CMD_COLLAB_JOIN, CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS,
@@ -31,6 +33,12 @@ const GIT_LANE_PERMITS: u16 = 2;
 const PTY_LANE_PERMITS: u16 = 8;
 /// Concurrent quota and credential-pool status/action operations isolated from `Serial`.
 const QUOTA_LANE_PERMITS: u16 = 4;
+/// Concurrent LSP and SCIP worker RPCs isolated from `Serial` (`ADR-0035`).
+const LSP_LANE_PERMITS: u16 = 4;
+/// Concurrent live DAP debug worker RPCs isolated from `Serial` (`ADR-0035`).
+const DEBUG_LANE_PERMITS: u16 = 2;
+/// Concurrent live ACP agent-turn RPCs isolated from `Serial` (`ADR-0035`).
+const AGENT_LANE_PERMITS: u16 = 4;
 /// Concurrent lazy `srx-index serve` graph RPCs isolated from `Serial`.
 const INDEX_LANE_PERMITS: u16 = 2;
 
@@ -61,6 +69,12 @@ pub(crate) enum Lane {
     Quota,
     /// Lazy `srx-index serve` File Graph RPCs isolated from `Serial`.
     Index,
+    /// Concurrent LSP and SCIP operations isolated from `Serial` (`ADR-0035`).
+    Lsp,
+    /// Concurrent DAP debug operations isolated from `Serial` (`ADR-0035`).
+    Debug,
+    /// Concurrent ACP agent turn operations isolated from `Serial` (`ADR-0035`).
+    Agent,
 }
 
 impl Lane {
@@ -75,7 +89,10 @@ impl Lane {
             | CMD_COLLAB_PEER_CURSORS => Self::Control,
             CMD_LEASE_REQUEST | CMD_LEASE_RELEASE | CMD_PRESSURE_UPDATE | CMD_LLM_POOL_SYNC
             | CMD_LLM_POOL_HYDRATE | CMD_AUDIT_ENVELOPE => Self::Relay,
-            CMD_MCP_PROBE | CMD_MCP_CALL => Self::Mcp,
+            CMD_MCP_PROBE | CMD_MCP_CALL | MCP_EXT_RANGE_START..=MCP_EXT_RANGE_END => Self::Mcp,
+            LSP_RANGE_START..=LSP_RANGE_END | SCIP_RANGE_START..=SCIP_RANGE_END => Self::Lsp,
+            DAP_RANGE_START..=DAP_RANGE_END => Self::Debug,
+            ACP_RANGE_START..=ACP_RANGE_END => Self::Agent,
             CMD_WORKTREE_STATUS
             | CMD_WORKTREE_DIFF
             | CMD_WORKTREE_DIFF_SUMMARY
@@ -114,6 +131,9 @@ pub(crate) struct RpcLanes {
     pty: Arc<Semaphore>,
     quota: Arc<Semaphore>,
     index: Arc<Semaphore>,
+    lsp: Arc<Semaphore>,
+    debug: Arc<Semaphore>,
+    agent: Arc<Semaphore>,
 }
 
 impl RpcLanes {
@@ -128,6 +148,9 @@ impl RpcLanes {
             pty: Arc::new(Semaphore::new(usize::from(PTY_LANE_PERMITS))),
             quota: Arc::new(Semaphore::new(usize::from(QUOTA_LANE_PERMITS))),
             index: Arc::new(Semaphore::new(usize::from(INDEX_LANE_PERMITS))),
+            lsp: Arc::new(Semaphore::new(usize::from(LSP_LANE_PERMITS))),
+            debug: Arc::new(Semaphore::new(usize::from(DEBUG_LANE_PERMITS))),
+            agent: Arc::new(Semaphore::new(usize::from(AGENT_LANE_PERMITS))),
         }
     }
 
@@ -142,6 +165,9 @@ impl RpcLanes {
             Lane::Pty => &self.pty,
             Lane::Quota => &self.quota,
             Lane::Index => &self.index,
+            Lane::Lsp => &self.lsp,
+            Lane::Debug => &self.debug,
+            Lane::Agent => &self.agent,
         }
     }
 
@@ -159,6 +185,9 @@ impl RpcLanes {
             (&self.pty, PTY_LANE_PERMITS),
             (&self.quota, QUOTA_LANE_PERMITS),
             (&self.index, INDEX_LANE_PERMITS),
+            (&self.lsp, LSP_LANE_PERMITS),
+            (&self.debug, DEBUG_LANE_PERMITS),
+            (&self.agent, AGENT_LANE_PERMITS),
         ];
         let mut held = Vec::with_capacity(lanes.len());
         let _ = tokio::time::timeout(budget, async {
@@ -220,6 +249,16 @@ mod tests {
             (CMD_SRS_DUE_LIST, Lane::Index),
             (CMD_SRS_RECORD_REVIEW, Lane::Index),
             (CMD_GRAPH_FORCE_LAYOUT, Lane::Index),
+            (MCP_EXT_RANGE_START, Lane::Mcp),
+            (MCP_EXT_RANGE_END, Lane::Mcp),
+            (LSP_RANGE_START, Lane::Lsp),
+            (LSP_RANGE_END, Lane::Lsp),
+            (SCIP_RANGE_START, Lane::Lsp),
+            (SCIP_RANGE_END, Lane::Lsp),
+            (DAP_RANGE_START, Lane::Debug),
+            (DAP_RANGE_END, Lane::Debug),
+            (ACP_RANGE_START, Lane::Agent),
+            (ACP_RANGE_END, Lane::Agent),
             (srx_proto::CMD_OUTLINER_PATCH_FILE, Lane::Serial),
             (srx_proto::CMD_WHITEBOARD_LOAD, Lane::Serial),
             (srx_proto::CMD_WHITEBOARD_PATCH, Lane::Serial),

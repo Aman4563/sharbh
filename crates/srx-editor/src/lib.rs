@@ -35,8 +35,9 @@ pub mod undo_tree;
 
 pub use buffer::{
     BufferEncoding, BufferError, CursorSelection, DEFAULT_MULTI_CURSOR_LIMIT, FileTurnCheckpoint,
-    HostSyncState, ImePreedit, LineEnding, LinePermuteOp, MAX_MULTI_CURSOR_LIMIT, MultiCursorState,
-    RopeBuffer, TextBuffer, TextEdit, permute_lines_edits, reindent_edits, wrap_paragraph_edits,
+    HostSyncState, ImePreedit, LineEnding, LinePermuteOp, LspTextEdit, MAX_MULTI_CURSOR_LIMIT,
+    MultiCursorState, RopeBuffer, TextBuffer, TextEdit, permute_lines_edits, reindent_edits,
+    wrap_paragraph_edits,
 };
 pub use diff::{
     AnnotationAnchorStatus, DEFAULT_WORD_DIFF_MAX_CELLS, DEFAULT_WORD_DIFF_MAX_LINE_BYTES,
