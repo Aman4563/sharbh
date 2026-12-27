@@ -4622,6 +4622,124 @@ fn dispatch(
                 Some((notice_res.0, &notice_res.1)),
             )
         }
+        ("POST", "/workspace/daemon/inbox/check") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or logged out.".to_owned()),
+                );
+            };
+            let mark_read = matches!(
+                form.get("mark_read").map(String::as_str),
+                Some("1" | "true" | "on")
+            );
+            if mark_read && session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_inbox_check",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden(
+                        "Only Operator sessions can mark mailbox messages read.".to_owned(),
+                    ),
+                );
+            }
+            let dir = form.get("dir").map(String::as_str).unwrap_or("");
+            let entries = load_dir_entries(cfg, dir).unwrap_or_default();
+            let probe = PolicyProbeInput::default();
+            let run_id = form
+                .get("run_id")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let recipient = form
+                .get("recipient")
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "@all".to_owned());
+            let notice_res = match &cfg.state_dir {
+                Some(sd) => match check_daemon_mailbox(
+                    sd,
+                    &MailboxCheckReq {
+                        run_id: run_id.clone(),
+                        recipient: recipient.clone(),
+                        mark_read,
+                    },
+                ) {
+                    Ok(msgs) => {
+                        let matcher = LinearSecretMatcher::new();
+                        let preview = msgs
+                            .iter()
+                            .take(10)
+                            .map(|m| {
+                                let body = matcher.redact(&m.body).0;
+                                format!("{} -> {}: {}", m.sender, m.recipient, body)
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" | ");
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_inbox_check",
+                            &session.role,
+                            &format!("{run_id}:{recipient}"),
+                            "OK",
+                        );
+                        let summary = if preview.is_empty() {
+                            format!("Inbox {run_id} ({recipient}, 0): empty.")
+                        } else {
+                            format!("Inbox {run_id} ({recipient}, {}): {preview}", msgs.len())
+                        };
+                        ("alert-ok", summary)
+                    }
+                    Err(e) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_inbox_check",
+                            &session.role,
+                            "form",
+                            "DENY",
+                        );
+                        ("alert-bad", e.to_string())
+                    }
+                },
+                None => (
+                    "alert-warn",
+                    "Standalone mode: pass --state-dir to bridge srxd.".to_owned(),
+                ),
+            };
+            render_ws_html(
+                cfg,
+                auth,
+                now_ns,
+                &session,
+                dir,
+                &entries,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "",
+                false,
+                &[],
+                &probe,
+                None,
+                None,
+                Some((notice_res.0, &notice_res.1)),
+            )
+        }
         ("POST", "/workspace/daemon/gate/create") => {
             let form = parse_form(&req.body);
             let token = form.get("session_token").map(String::as_str).unwrap_or("");

@@ -3303,6 +3303,21 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     } else {
         String::new()
     };
+    let mark_read_checkbox = if is_operator {
+        "<label class=\"badge\"><input type=\"checkbox\" name=\"mark_read\" value=\"1\"> Mark read</label>"
+    } else {
+        ""
+    };
+    let orca_mailbox_reader_html = format!(
+        "<details class=\"card-spacer\"><summary>Orca Mailbox Reader</summary>\
+<form class=\"btn-row card-spacer\" method=\"post\" action=\"/workspace/daemon/inbox/check\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input class=\"input\" type=\"text\" name=\"run_id\" placeholder=\"run_id\" required>\
+<input class=\"input\" type=\"text\" name=\"recipient\" value=\"@all\" placeholder=\"@all, @idle, @worktree:id\" required>\
+{mark_read_checkbox}\
+<button class=\"btn\" type=\"submit\">Check Inbox</button></form></details>"
+    );
     let mut gate_rows = String::new();
     for gate in &view.daemon.gates {
         let decision_suffix = gate
@@ -4179,6 +4194,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <div><h3>{ic_worktree}Worktrees</h3>{create_wt_form}<div class=\"audit-list\">{wt_rows}</div></div>\
 </div>\
 {orca_controls_html}\
+{orca_mailbox_reader_html}\
 {worktree_diff_html}\
 {swarm_feed_html}\
 </div>\n\

@@ -578,6 +578,7 @@ impl OrchestrationStore {
                     }
                 }
             }
+            apply_committed_worktreeinclude(&self.workspace_root, &target_path);
         } else if req.cow_seed {
             NativeCowClone
                 .clone_tree(
@@ -3199,34 +3200,236 @@ fn capture_diff_stat(cwd: &Path) -> Result<String, DaemonError> {
     Ok(stat)
 }
 
+fn is_blocked_worktreeinclude_path(rel: &str) -> bool {
+    const MAX_PATH_BYTES: usize = 1_024;
+    if rel.is_empty()
+        || rel.len() > MAX_PATH_BYTES
+        || rel.starts_with('/')
+        || rel.starts_with('\\')
+        || rel.contains('\\')
+        || rel.contains('\0')
+        || rel.contains(':')
+        || rel.bytes().any(|b| b < 0x20 || b == 0x7f)
+        || rel.chars().any(char::is_control)
+    {
+        return true;
+    }
+    let lower = rel.to_ascii_lowercase();
+    for seg in lower.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." || seg == ".git" {
+            return true;
+        }
+    }
+    let file_name = lower.rsplit('/').next().unwrap_or(&lower);
+    file_name == ".env"
+        || file_name.starts_with(".env.")
+        || file_name.starts_with("id_rsa")
+        || file_name.starts_with("id_ed25519")
+        || file_name.starts_with("id_ecdsa")
+        || file_name.starts_with("id_dsa")
+        || (file_name.starts_with("credentials") && file_name.ends_with(".json"))
+        || (file_name.starts_with("service-account") && file_name.ends_with(".json"))
+        || file_name.ends_with(".pem")
+        || file_name.ends_with(".key")
+        || file_name.ends_with(".p12")
+        || file_name.ends_with(".pfx")
+        || file_name.ends_with(".jks")
+        || file_name.ends_with(".keystore")
+        || file_name.ends_with(".kdbx")
+        || file_name.ends_with(".tfvars")
+        || file_name.starts_with("terraform.tfstate")
+        || lower.starts_with(".aws/")
+        || lower.contains("/.aws/")
+        || lower.starts_with(".ssh/")
+        || lower.contains("/.ssh/")
+        || lower.starts_with(".gnupg/")
+        || lower.contains("/.gnupg/")
+        || lower == ".kube/config"
+        || lower.ends_with("/.kube/config")
+        || lower == ".docker/config.json"
+        || lower.ends_with("/.docker/config.json")
+}
+
+fn parse_worktreeinclude_entries(raw: &str) -> Vec<String> {
+    const MAX_ENTRIES: usize = 256;
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('[') {
+            continue;
+        }
+        let candidate = if let Some((k, v)) = trimmed.split_once('=') {
+            if k.trim() == "path" {
+                v.trim().trim_matches('"').trim_matches('\'')
+            } else {
+                continue;
+            }
+        } else {
+            trimmed
+        };
+        if !candidate.is_empty() {
+            out.push(candidate.to_owned());
+            if out.len() >= MAX_ENTRIES {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn has_symlink_component(root: &Path, rel: &str) -> bool {
+    let mut cur = root.to_path_buf();
+    for seg in rel.split('/') {
+        cur.push(seg);
+        if let Ok(meta) = std::fs::symlink_metadata(&cur)
+            && meta.file_type().is_symlink()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Copies regular, non-secret, non-symlink files declared in committed `HEAD:.worktreeinclude`.
+fn apply_committed_worktreeinclude(src_root: &Path, dst_root: &Path) {
+    const MAX_MANIFEST_BYTES: usize = 64 * 1024;
+    const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+    const MAX_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
+
+    let mut cmd = hardened_git_command(src_root);
+    cmd.args(["show", "HEAD:.worktreeinclude"]);
+    let Ok(out) = run_command_bounded(
+        &mut cmd,
+        "git show HEAD:.worktreeinclude",
+        None,
+        GIT_READ_TIMEOUT,
+        MAX_MANIFEST_BYTES,
+        MAX_GIT_STDERR_BYTES,
+    ) else {
+        return;
+    };
+    if !out.status.success() || out.stdout_truncated {
+        return;
+    }
+    let Ok(manifest) = std::str::from_utf8(&out.stdout) else {
+        return;
+    };
+    let matcher = LinearSecretMatcher::new();
+    let mut copied_total = 0u64;
+    for rel in parse_worktreeinclude_entries(manifest) {
+        if is_blocked_worktreeinclude_path(&rel) {
+            continue;
+        }
+        if has_symlink_component(src_root, &rel) || has_symlink_component(dst_root, &rel) {
+            continue;
+        }
+        let src_path = src_root.join(&rel);
+        let Ok(meta) = std::fs::symlink_metadata(&src_path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink()
+            || !meta.file_type().is_file()
+            || meta.len() > MAX_FILE_BYTES
+            || copied_total.saturating_add(meta.len()) > MAX_TOTAL_BYTES
+        {
+            continue;
+        }
+        let Ok(file) = std::fs::File::open(&src_path) else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if file
+            .take(MAX_FILE_BYTES.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .is_err()
+            || bytes.len() as u64 > MAX_FILE_BYTES
+        {
+            continue;
+        }
+        if matcher.scan(&bytes) != ScrubStatus::Clean {
+            continue;
+        }
+        let dst_path = dst_root.join(&rel);
+        if std::fs::symlink_metadata(&dst_path).is_ok() {
+            continue;
+        }
+        if let Some(parent) = dst_path.parent()
+            && std::fs::create_dir_all(parent).is_err()
+        {
+            continue;
+        }
+        if std::fs::write(&dst_path, &bytes).is_ok() {
+            copied_total = copied_total.saturating_add(bytes.len() as u64);
+        }
+    }
+}
+
 fn seed_git_worktree_cow(src_root: &Path, dst_root: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(src_root) else {
+    // Only seed clean tracked files from HEAD so gitignored secrets (e.g. .env.local),
+    // dirty local edits, and untracked files never leak into an isolated worktree.
+    let mut ls = hardened_git_command(src_root);
+    ls.args(["ls-tree", "-r", "-z", "--name-only", "HEAD"]);
+    let Ok(ls_out) = run_command_bounded(
+        &mut ls,
+        "git ls-tree HEAD",
+        None,
+        GIT_READ_TIMEOUT,
+        MAX_GIT_STDOUT_BYTES,
+        MAX_GIT_STDERR_BYTES,
+    ) else {
         return false;
     };
-    for entry in entries {
-        let Ok(entry) = entry else {
-            return false;
-        };
-        let name = entry.file_name();
-        if name == ".git" {
-            continue;
-        }
-        let src_path = entry.path();
-        let Ok(meta) = std::fs::symlink_metadata(&src_path) else {
-            return false;
-        };
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        let dst_path = dst_root.join(&name);
-        if meta.file_type().is_dir() {
-            if NativeCowClone
-                .clone_tree(&src_path.to_string_lossy(), &dst_path.to_string_lossy())
-                .is_err()
+    if !ls_out.status.success() || ls_out.stdout_truncated {
+        return false;
+    }
+    let mut dirty = std::collections::HashSet::new();
+    let mut diff = hardened_git_command(src_root);
+    diff.args(["diff-index", "--name-only", "-z", "HEAD"]);
+    if let Ok(diff_out) = run_command_bounded(
+        &mut diff,
+        "git diff-index HEAD",
+        None,
+        GIT_READ_TIMEOUT,
+        MAX_GIT_STDOUT_BYTES,
+        MAX_GIT_STDERR_BYTES,
+    ) && diff_out.status.success()
+        && !diff_out.stdout_truncated
+    {
+        for raw in diff_out.stdout.split(|b| *b == 0) {
+            if let Ok(s) = std::str::from_utf8(raw)
+                && !s.is_empty()
             {
-                return false;
+                dirty.insert(s.to_owned());
             }
-        } else if meta.file_type().is_file() && std::fs::copy(&src_path, &dst_path).is_err() {
+        }
+    }
+    for raw in ls_out.stdout.split(|b| *b == 0) {
+        if raw.is_empty() {
+            continue;
+        }
+        let Ok(rel) = std::str::from_utf8(raw) else {
+            return false;
+        };
+        if dirty.contains(rel) || rel == ".git" || rel.starts_with(".git/") {
+            continue;
+        }
+        if has_symlink_component(src_root, rel) || has_symlink_component(dst_root, rel) {
+            continue;
+        }
+        let src_path = src_root.join(rel);
+        let Ok(meta) = std::fs::symlink_metadata(&src_path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            continue;
+        }
+        let dst_path = dst_root.join(rel);
+        if let Some(parent) = dst_path.parent()
+            && std::fs::create_dir_all(parent).is_err()
+        {
+            return false;
+        }
+        if std::fs::copy(&src_path, &dst_path).is_err() {
             return false;
         }
     }
@@ -3850,6 +4053,82 @@ mod tests {
         assert_eq!(wt_msgs[0].recipient, "@all");
         assert_eq!(wt_msgs[1].recipient, "@idle");
         assert_eq!(wt_msgs[2].recipient, format!("@worktree:{}", wt_cow.id));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn worktree_create_applies_committed_worktreeinclude_and_blocks_dirty_and_secrets() {
+        let dir =
+            std::env::temp_dir().join(format!("srxd-wtinc-{}", uuid::Uuid::now_v7().simple()));
+        let repo = dir.join("repo");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(repo.join("local")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .status()
+                .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+            assert!(status.success(), "git {args:?} failed");
+        };
+        git(&["init", "-b", "main"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        std::fs::write(repo.join(".gitignore"), "local/\n.env.local\n")
+            .unwrap_or_else(|e| panic!("write .gitignore: {e}"));
+        std::fs::write(
+            repo.join(".worktreeinclude"),
+            "local/dev.txt\nlocal/has_secret.txt\n.env.local\n../escape.txt\n",
+        )
+        .unwrap_or_else(|e| panic!("write .worktreeinclude: {e}"));
+        std::fs::write(repo.join("README.md"), "hello\n")
+            .unwrap_or_else(|e| panic!("write README: {e}"));
+        git(&["add", ".gitignore", ".worktreeinclude", "README.md"]);
+        git(&["commit", "-m", "init"]);
+
+        // Ignored runtime files in source repo.
+        std::fs::write(repo.join("local/dev.txt"), "seed-ok\n")
+            .unwrap_or_else(|e| panic!("write dev.txt: {e}"));
+        std::fs::write(repo.join("local/dirty-only.txt"), "must-skip\n")
+            .unwrap_or_else(|e| panic!("write dirty-only.txt: {e}"));
+        std::fs::write(
+            repo.join("local/has_secret.txt"),
+            "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234\n",
+        )
+        .unwrap_or_else(|e| panic!("write has_secret.txt: {e}"));
+        std::fs::write(repo.join(".env.local"), "API_KEY=secret\n")
+            .unwrap_or_else(|e| panic!("write .env.local: {e}"));
+        // Dirty uncommitted edit to .worktreeinclude must be ignored.
+        std::fs::write(
+            repo.join(".worktreeinclude"),
+            "local/dev.txt\nlocal/dirty-only.txt\n",
+        )
+        .unwrap_or_else(|e| panic!("dirty .worktreeinclude: {e}"));
+
+        let store = OrchestrationStore::open(&dir.join("state"), repo)
+            .unwrap_or_else(|e| panic!("open store: {e}"));
+        let wt = store
+            .worktree_create(&WorktreeCreateReq {
+                slug: "wtinc-test".to_owned(),
+                branch: Some("task/wtinc-test".to_owned()),
+                base_ref: Some("HEAD".to_owned()),
+                cow_seed: true,
+            })
+            .unwrap_or_else(|e| panic!("worktree_create: {e}"));
+        let wt_path = PathBuf::from(&wt.path);
+        assert_eq!(
+            std::fs::read_to_string(wt_path.join("local/dev.txt"))
+                .ok()
+                .as_deref(),
+            Some("seed-ok\n")
+        );
+        assert!(!wt_path.join("local/dirty-only.txt").exists());
+        assert!(!wt_path.join("local/has_secret.txt").exists());
+        assert!(!wt_path.join(".env.local").exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

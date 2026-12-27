@@ -171,6 +171,10 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
             "/workspace/daemon/gate/create",
             &format!("session_token={kiosk_tok}&run_id=r1&question=ship?"),
         ),
+        (
+            "/workspace/daemon/inbox/check",
+            &format!("session_token={kiosk_tok}&run_id=r1&recipient=@all&mark_read=1"),
+        ),
     ] {
         let (st, resp) = call_once(&server, "POST", path, body, None);
         assert_eq!(
@@ -178,6 +182,17 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
             "expected 403 for KioskViewer form POST on {path}: {resp}"
         );
     }
+
+    // Read-only HTML form inbox check (no mark_read) is allowed for KioskViewer (200 standalone).
+    let (st, resp) = call_once(
+        &server,
+        "POST",
+        "/workspace/daemon/inbox/check",
+        &format!("session_token={kiosk_tok}&run_id=r1&recipient=@all"),
+        None,
+    );
+    assert_eq!(st, 200, "read-only kiosk HTML inbox check: {resp}");
+    assert!(resp.contains("Standalone mode"));
 
     // Read-only inbox check (mark_read: false) passes role gate and hits missing state_dir (400).
     let (st, resp) = call_once(
@@ -241,6 +256,8 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(html.contains("action=\"/workspace/daemon/worker/start\""));
     assert!(html.contains("action=\"/workspace/daemon/worker/done\""));
     assert!(html.contains("action=\"/workspace/daemon/inbox/send\""));
+    assert!(html.contains("action=\"/workspace/daemon/inbox/check\""));
+    assert!(html.contains("name=\"mark_read\""));
     assert!(html.contains("action=\"/workspace/daemon/gate/create\""));
     assert!(!html.to_ascii_lowercase().contains("<script"));
 
@@ -277,5 +294,7 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/worker/start\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/worker/done\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/inbox/send\""));
+    assert!(kiosk_html.contains("action=\"/workspace/daemon/inbox/check\""));
+    assert!(!kiosk_html.contains("name=\"mark_read\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/gate/create\""));
 }

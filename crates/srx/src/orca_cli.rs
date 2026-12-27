@@ -1020,7 +1020,6 @@ pub fn cmd_inbox(action: InboxAction) -> Result<(), String> {
             }
             let deadline =
                 std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs.min(300));
-            let expected_sender = to.trim_start_matches('@');
             loop {
                 let msgs: Vec<MailboxMessage> = rpc_call(
                     &dir,
@@ -1029,12 +1028,12 @@ pub fn cmd_inbox(action: InboxAction) -> Result<(), String> {
                     &MailboxCheckReq {
                         run_id: run.clone(),
                         recipient: from.clone(),
-                        mark_read: true,
+                        mark_read: false,
                     },
                 )?;
                 if let Some(reply) = msgs
                     .into_iter()
-                    .find(|m| m.sender == to || m.sender == expected_sender)
+                    .find(|m| matches_inbox_ask_reply(m, &sent.id, sent.created_ns, &from, &to))
                 {
                     let human = format!("[{} -> {}] {}", reply.sender, reply.recipient, reply.body);
                     return emit(
@@ -1499,4 +1498,95 @@ mod approval_binding_tests {
             "ap-1  [pending]  Force push  (thread=unbound digest=none risk=unspecified)"
         );
     }
+
+    #[test]
+    fn matches_inbox_ask_reply_handles_selectors_direct_and_rejects_echo_or_stale() {
+        let base = MailboxMessage {
+            id: "m-reply".to_owned(),
+            run_id: "r1".to_owned(),
+            sender: "claude".to_owned(),
+            recipient: "coordinator".to_owned(),
+            body: "green".to_owned(),
+            read: false,
+            created_ns: 200,
+        };
+        assert!(matches_inbox_ask_reply(
+            &base,
+            "m-sent",
+            100,
+            "coordinator",
+            "@idle"
+        ));
+        assert!(matches_inbox_ask_reply(
+            &base,
+            "m-sent",
+            100,
+            "coordinator",
+            "@all"
+        ));
+        assert!(matches_inbox_ask_reply(
+            &base,
+            "m-sent",
+            100,
+            "coordinator",
+            "claude"
+        ));
+        assert!(matches_inbox_ask_reply(
+            &base,
+            "m-sent",
+            100,
+            "coordinator",
+            "@claude"
+        ));
+        assert!(!matches_inbox_ask_reply(
+            &base,
+            "m-sent",
+            100,
+            "coordinator",
+            "codex"
+        ));
+        // Reject self-echo id, stale timestamp, and sender == from.
+        assert!(!matches_inbox_ask_reply(
+            &base,
+            "m-reply",
+            100,
+            "coordinator",
+            "@all"
+        ));
+        assert!(!matches_inbox_ask_reply(
+            &base,
+            "m-sent",
+            300,
+            "coordinator",
+            "@all"
+        ));
+        let self_msg = MailboxMessage {
+            sender: "coordinator".to_owned(),
+            ..base
+        };
+        assert!(!matches_inbox_ask_reply(
+            &self_msg,
+            "m-sent",
+            100,
+            "coordinator",
+            "@all"
+        ));
+    }
+}
+
+pub(crate) fn matches_inbox_ask_reply(
+    msg: &MailboxMessage,
+    sent_id: &str,
+    sent_created_ns: i64,
+    from: &str,
+    to: &str,
+) -> bool {
+    if msg.id == sent_id || msg.created_ns < sent_created_ns || msg.sender == from {
+        return false;
+    }
+    if to == "@all" || to == "@idle" {
+        return true;
+    }
+    let expected_sender = to.trim_start_matches('@');
+    msg.sender == to || msg.sender == expected_sender
 }
