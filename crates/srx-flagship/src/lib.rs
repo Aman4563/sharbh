@@ -15,12 +15,12 @@ mod tests {
     use crate::core::math::{delta_e_ok, format_utc_day, simulate_machado_deutan};
     use crate::core::protocol::{
         GAME_ID_METRO, GAME_ID_VAULT, IN_BOARD, IN_JUMP, IN_LEFT, IN_RIGHT, IN_ROLL, InputState,
-        OPT_REDUCED_MOTION, RC_INVALID_GAME, RC_OK,
+        MESH_COUNT, OPT_REDUCED_MOTION, RC_INVALID_GAME, RC_OK,
     };
     use crate::core::runner::RunnerGame;
     use crate::core::scene::SceneFrame;
     use crate::core::sim::{FlagshipGame, WorldPack};
-    use crate::core::webgl2::shaders::{FS_BAKE, FS_COMPOSITE, FS_GEM, FS_PBR};
+    use crate::core::webgl2::shaders::{FS_BAKE, FS_COMPOSITE, FS_GEM, FS_PBR, FS_SKY, FS_VFX};
 
     #[test]
     fn runner_physics_input_buffer_coyote_board_and_chunk_solvability() {
@@ -126,9 +126,14 @@ mod tests {
             glsl_bytes <= 24_576,
             "GLSL {glsl_bytes} B exceeds 24,576 B cap"
         );
-        assert!(FS_BAKE.contains("RGBM"));
-        assert!(FS_PBR.contains("uUseRgbm"));
+        assert_eq!(MESH_COUNT, 20);
+        assert!(FS_BAKE.contains("key="));
+        assert!(FS_SKY.contains("uSkyMode"));
+        assert!(FS_PBR.contains("uPtPos"));
+        assert!(FS_PBR.contains("evalLight"));
+        assert!(FS_VFX.contains("vCol.rgb*vCol.a"));
         assert!(FS_GEM.contains("uSceneCopy"));
+        assert!(FS_COMPOSITE.contains("uChroma"));
         assert!(FS_COMPOSITE.contains("aces("));
         let boot = emit_boot_js();
         assert!(
@@ -293,10 +298,10 @@ mod tests {
         assert!(boot.contains("dv.setUint8(21,"));
         assert!(boot.contains("dv.setUint8(22,"));
 
-        // 7. Phase 5 HDR IBL / bloom balance stays calibrated after RGBM decode fix.
+        // 7. PBR v2 HDR IBL / bloom balance stays calibrated across RGBM and RGBA16F.
         assert!(crate::core::scene::PostFxParams::default().bloom_threshold >= 1.1);
-        assert!(FS_GEM.contains("fres*0.52"));
-        assert!(FS_PBR.contains("ibl*F*0.55"));
+        assert!(FS_GEM.contains("fres*0.68"));
+        assert!(FS_PBR.contains("ibl*(Fr+vec3(cc*0.18))*0.65"));
     }
 
     #[test]

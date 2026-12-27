@@ -60,7 +60,7 @@ The Tier-2 Flagship Arcade solves all four gaps with isolated excluded crates, G
 | Core workspace partition | `0` crates added | `0` crates added | Crates stay in root `[workspace].exclude` |
 | External Cargo crates | `0` | `0` | `0` (`cargo deny` clean, `Apache-2.0`) |
 | Tracked `.js` and binary media | `0` files | `0` files | `git ls-files '*.js'` and media checks stay empty |
-| Non-test Rust SLOC | `<= 2,500` (`sys <= 200`) | `~10,100` (`core` + `world`) | `<= 12,000` (`sys <= 200`) |
+| Non-test Rust SLOC | `<= 2,500` (`sys <= 200`) | `~13,000` (`core` + `world`) | `<= 15,000` (`sys <= 200`) |
 | WASM bundle (gzip) | `~33.7 KiB` (`<= 160 KiB`) | `140–260 KiB` | `<= 512,000 B` (`500 KiB`) |
 | `boot.js` emitter (gzip) | `~4.02 KiB` (`<= 4 KiB`) | `7–9 KiB` | `<= 12,288 B` (`12 KiB`) |
 | GLSL ES 3.00 source (raw) | `~4.75 KiB` (`<= 5 KiB`) | `14–18 KiB` | `<= 24,576 B` (`24 KiB`) |
