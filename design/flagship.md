@@ -13,11 +13,11 @@
 
 The Tier-2 Flagship Arcade adds thirty-two clean-room 3D browser games beside the 24 live Stage-8 corridor games across the Sharbh Vyuha. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn,mn}-flagship` and `crates/{srx,sn,pn,mn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
 
-Each repository ships eight genres with distinct mechanical rules:
+Each Trinity repository ships nine genres with distinct mechanical rules (`27` Trinity titles across `sharbh`, `shulni`, and `prangri`, plus Mandrh's 8):
 
-* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, and `green` (Cyber Green with holo-boost strips).
-* **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, and `slagputt` (Forge Putt with Magma Bumpers).
-* **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, and `prismputt` (Prism Putt with Portal Pairs).
+* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, `green`, and `billiards` (Cyber Cue with Laser Sight).
+* **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, `slagputt`, and `slagcue` (Forge Cue with Power Break).
+* **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, `prismputt`, and `prismcue` (Prism Cue with Refract Bank).
 * **Active Pointer — Mandrh ([SharbhDev/mandrh](https://github.com/SharbhDev/mandrh), `mandrh.dev/play/`):** `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, and `green` (Summit Green with elevation tiers and sand traps).
 
 The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile. A pure-Rust `sim` / `scene` / `webgl2` trait boundary lets future Prangri native hosts drive the same simulation core.

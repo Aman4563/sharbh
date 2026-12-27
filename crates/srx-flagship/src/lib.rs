@@ -310,6 +310,10 @@ mod tests {
         assert_eq!(eng.tick(16_667), RC_OK);
         assert!(eng.render().is_ok());
         assert!(eng.last_draw_calls() <= 40);
+        for _ in 0..120 {
+            assert_eq!(eng.tick(16_667), RC_OK);
+            assert!(eng.render().is_ok());
+        }
 
         let mut b = BreakerGame::new(SharbhWorld, 20_812, 0, 0);
         let init_bricks = b.remaining_destructible();
@@ -371,6 +375,10 @@ mod tests {
         assert_eq!(eng.tick(16_667), RC_OK);
         assert!(eng.render().is_ok());
         assert!(eng.last_draw_calls() <= 40);
+        for _ in 0..120 {
+            assert_eq!(eng.tick(16_667), RC_OK);
+            assert!(eng.render().is_ok());
+        }
 
         let mut g = TowerGame::new(SharbhWorld, 20_812, 0, 0);
         let (cr, cc) = (g.cursor_r, g.cursor_c);
@@ -430,6 +438,10 @@ mod tests {
         assert_eq!(eng.tick(16_667), RC_OK);
         assert!(eng.render().is_ok());
         assert!(eng.last_draw_calls() <= 40);
+        for _ in 0..120 {
+            assert_eq!(eng.tick(16_667), RC_OK);
+            assert!(eng.render().is_ok());
+        }
 
         let mut g = PinballGame::new(SharbhWorld, 20_812, 0, 0);
         let mut aud = Vec::new();
@@ -490,6 +502,10 @@ mod tests {
         assert_eq!(eng.tick(16_667), RC_OK);
         assert!(eng.render().is_ok());
         assert!(eng.last_draw_calls() <= 40);
+        for _ in 0..120 {
+            assert_eq!(eng.tick(16_667), RC_OK);
+            assert!(eng.render().is_ok());
+        }
 
         let mut g = DriftGame::new(SharbhWorld, 20_812, 0, 0);
         let mut aud = Vec::new();
@@ -550,6 +566,10 @@ mod tests {
         assert_eq!(eng.tick(16_667), RC_OK);
         assert!(eng.render().is_ok());
         assert!(eng.last_draw_calls() <= 40);
+        for _ in 0..120 {
+            assert_eq!(eng.tick(16_667), RC_OK);
+            assert!(eng.render().is_ok());
+        }
 
         let mut g = StarGame::new(SharbhWorld, 20_812, 0, 0);
         let mut aud = Vec::new();
@@ -598,6 +618,10 @@ mod tests {
         assert_eq!(eng.tick(16_667), RC_OK);
         assert!(eng.render().is_ok());
         assert!(eng.last_draw_calls() <= 40);
+        for _ in 0..120 {
+            assert_eq!(eng.tick(16_667), RC_OK);
+            assert!(eng.render().is_ok());
+        }
 
         let mut g = GolfGame::new(SharbhWorld, 20_812, 0, 0);
         let mut aud = Vec::new();
@@ -642,5 +666,67 @@ mod tests {
         assert!(!frame.instances.is_empty());
         assert!(!frame.refractive.is_empty());
         assert!(emit_boot_js().contains("gid===8"));
+    }
+
+    #[test]
+    fn pool_aim_break_collision_pocket_and_render() {
+        use crate::core::pool::PoolGame;
+        use crate::core::protocol::{GAME_ID_POOL, IN_BOARD, IN_LEFT, IN_SWAP};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_POOL, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("pool init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok());
+        assert!(eng.last_draw_calls() <= 40);
+        for _ in 0..120 {
+            assert_eq!(eng.tick(16_667), RC_OK);
+            assert!(eng.render().is_ok());
+        }
+
+        let mut g = PoolGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        let y0 = g.aim_yaw();
+        let s0 = g.shots_left();
+        let cx0 = g.cue_x();
+        let cz0 = g.cue_z();
+        for _ in 0..4 {
+            g.tick(
+                1.0 / 60.0,
+                InputState {
+                    actions: IN_LEFT,
+                    ..InputState::default()
+                },
+                &mut aud,
+            );
+        }
+        assert!(g.aim_yaw() > y0);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_SWAP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert_eq!(g.shots_left(), s0 - 1);
+        for _ in 0..24 {
+            g.tick(1.0 / 60.0, InputState::default(), &mut aud);
+        }
+        assert!((g.cue_x() - cx0).hypot(g.cue_z() - cz0) > 1.0);
+
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(!frame.refractive.is_empty());
+        assert!(emit_boot_js().contains("gid===9"));
     }
 }
