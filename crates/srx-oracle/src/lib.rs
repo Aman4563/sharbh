@@ -9,7 +9,7 @@ pub mod probe;
 pub mod store;
 pub mod types;
 
-pub(crate) use srx_proto::{is_bidi_override, is_invisible_format};
+pub(crate) use srx_proto::is_invisible_format;
 
 pub(crate) fn sanitize_oracle_text(raw: &str, max_bytes: usize) -> String {
     let mut out = String::with_capacity(raw.len().min(max_bytes));

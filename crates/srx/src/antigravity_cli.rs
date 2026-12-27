@@ -1075,6 +1075,8 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 roam_widgets_sandbox_only,
                 roam_backup_target,
                 roam_onboarding_completed,
+                work_mode: None,
+                browser_tab_muted: None,
                 project_scoped,
                 trusted_workspace: !project_scoped,
             };
