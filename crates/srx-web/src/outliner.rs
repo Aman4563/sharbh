@@ -9,6 +9,52 @@ use srx_proto::{GraphBacklinksResp, GraphPageListResp, GraphQueryResp, GraphStat
 
 /// Maximum input bytes permitted for sandboxed Outliner asset serving (`10 MiB`).
 pub const MAX_WEB_OUTLINER_ASSET_BYTES: usize = 10 * 1024 * 1024;
+/// Maximum vault note file size read for SSR/form outliner routes (`600 KiB`).
+pub const MAX_WEB_OUTLINER_FILE_BYTES: u64 = 600 * 1024;
+
+/// Safely reads a vault-relative regular note (`<= 600 KiB`), refusing symlinks and traversal.
+pub fn safe_read_vault_note(
+    vault_root: &std::path::Path,
+    rel_path: &str,
+) -> Result<Option<(String, [u8; 32])>, WebError> {
+    if !srx_policy::is_safe_vault_rel_path(rel_path) {
+        return Err(WebError::Forbidden(
+            "Unsafe vault note path rejected.".to_owned(),
+        ));
+    }
+    let mut cur = vault_root.to_path_buf();
+    let parts: Vec<&str> = rel_path.split('/').collect();
+    for seg in &parts[..parts.len().saturating_sub(1)] {
+        cur.push(seg);
+        if let Ok(m) = std::fs::symlink_metadata(&cur)
+            && (m.file_type().is_symlink() || !m.file_type().is_dir())
+        {
+            return Err(WebError::Forbidden(
+                "Intermediate vault directory is not safe.".to_owned(),
+            ));
+        }
+    }
+    let candidate = vault_root.join(rel_path);
+    let meta = match std::fs::symlink_metadata(&candidate) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(WebError::BadRequest(format!("stat failed: {e}"))),
+    };
+    if !meta.file_type().is_file() {
+        return Err(WebError::Forbidden(
+            "Refusing non-regular file or symlink.".to_owned(),
+        ));
+    }
+    if meta.len() > MAX_WEB_OUTLINER_FILE_BYTES {
+        return Err(WebError::BadRequest(
+            "Note exceeds 600 KiB outliner limit.".to_owned(),
+        ));
+    }
+    let text =
+        std::fs::read_to_string(&candidate).map_err(|e| WebError::BadRequest(format!("{e}")))?;
+    let digest = srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(&text));
+    Ok(Some((text, digest)))
+}
 
 fn is_bidi_or_tag(ch: char) -> bool {
     matches!(
@@ -193,6 +239,46 @@ pub fn render_outliner_island_page(rel_path: &str) -> String {
     ssr_shell("Outliner Editor", &body)
 }
 
+/// Renders the `0 B JS` SSR `/outliner` editor with CAS form saves for authenticated Operators.
+pub fn render_outliner_editor_page(
+    rel_path: &str,
+    markdown: &str,
+    blake3_hex: &str,
+    session_token: Option<&str>,
+    notice: Option<&str>,
+    is_operator: bool,
+) -> String {
+    let mut body = format!("<h1>Outliner Editor: {}</h1>", html_escape(rel_path));
+    if let Some(msg) = notice {
+        body.push_str(&format!("<p role=\"status\">{}</p>", html_escape(msg)));
+    }
+    if let Some(tok) = session_token
+        && is_operator
+    {
+        body.push_str(&format!(
+            "<form method=\"post\" action=\"/outliner/save\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_len\" value=\"{}\">\
+<textarea name=\"markdown\" rows=\"20\" cols=\"80\">{}</textarea><br>\
+<button type=\"submit\">Save Note</button></form>",
+            html_escape(tok),
+            html_escape(rel_path),
+            html_escape(blake3_hex),
+            markdown.len(),
+            html_escape(markdown)
+        ));
+    } else {
+        body.push_str(&format!(
+            "<p>Read-only view (Operator session required to save).</p><pre>{}</pre>",
+            html_escape(markdown)
+        ));
+    }
+    body.push_str("<p>Zero persistent browser storage (FF-185).</p>");
+    ssr_shell("Outliner Editor", &body)
+}
+
 /// Renders the `0 B JS` SSR `/srs` spaced-repetition due queue (`DOCUMENT_CSP`, `FF-234`).
 pub fn render_srs_page(cards: &[srx_proto::SrsCardEntry], due_total: u64) -> String {
     let mut body = format!(
@@ -208,6 +294,61 @@ pub fn render_srs_page(cards: &[srx_proto::SrsCardEntry], due_total: u64) -> Str
             card.interval_days,
             html_escape(&card.prompt_redacted)
         ));
+    }
+    if cards.is_empty() {
+        body.push_str("<li>No cards due.</li>");
+    }
+    body.push_str("</ul>");
+    ssr_shell("SRS Review", &body)
+}
+
+/// Renders the `0 B JS` interactive `/srs` queue with native `<details>` flip and rating forms.
+pub fn render_srs_page_interactive(
+    cards: &[srx_proto::SrsCardEntry],
+    due_total: u64,
+    session_token: Option<&str>,
+    notice: Option<&str>,
+    is_operator: bool,
+) -> String {
+    let mut body = format!(
+        "<h1>SRS Review Queue</h1><p>Due total: {due_total} · Shown: {}</p>",
+        cards.len()
+    );
+    if let Some(msg) = notice {
+        body.push_str(&format!("<p role=\"status\">{}</p>", html_escape(msg)));
+    }
+    body.push_str("<ul>");
+    for card in cards {
+        let answer = if card.answer_redacted.trim().is_empty() {
+            "(no answer body)"
+        } else {
+            &card.answer_redacted
+        };
+        body.push_str(&format!(
+            "<li><strong>{}</strong> ({}) — ease {} bp · interval {} d · {}<details><summary>Show Answer</summary><p>{}</p></details>",
+            html_escape(&card.slug),
+            html_escape(&card.rel_path),
+            card.ease_bp,
+            card.interval_days,
+            html_escape(&card.prompt_redacted),
+            html_escape(answer)
+        ));
+        if let Some(tok) = session_token
+            && is_operator
+        {
+            body.push_str(&format!(
+                "<form method=\"post\" action=\"/outliner/srs/review\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_id\" value=\"{}\">\
+<button type=\"submit\" name=\"rating\" value=\"Again\">Again</button> \
+<button type=\"submit\" name=\"rating\" value=\"Hard\">Hard</button> \
+<button type=\"submit\" name=\"rating\" value=\"Good\">Good</button> \
+<button type=\"submit\" name=\"rating\" value=\"Easy\">Easy</button></form>",
+                html_escape(tok),
+                card.block_id
+            ));
+        }
+        body.push_str("</li>");
     }
     if cards.is_empty() {
         body.push_str("<li>No cards due.</li>");

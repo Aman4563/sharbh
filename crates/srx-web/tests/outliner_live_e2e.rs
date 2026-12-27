@@ -682,5 +682,203 @@ mod unix_web_outliner_live_e2e {
         );
         assert_strict_zero_js_csp(&nbr_auth, "GET /neighbors auth");
         assert!(nbr_auth.body.contains("2026_12_27"), "{}", nbr_auth.body);
+
+        // 6. Verify GET /journal and GET /notes/:slug zero-leak unauth + live auth + backlinks.
+        let op_tok = extract_form_token(&op_page.body);
+        let obs_tok = extract_form_token(&obs_page.body);
+        let j_unauth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/journal?path=journals/2026_12_27.md",
+            &[],
+            "",
+        );
+        assert_strict_zero_js_csp(&j_unauth, "GET /journal unauth");
+        assert!(!j_unauth.body.contains("Ship Wave 9"));
+
+        let j_auth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/journal?path=journals/2026_12_27.md",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&j_auth, "GET /journal auth");
+        assert!(
+            j_auth.body.contains("Ship Wave 9") && j_auth.body.contains("arch"),
+            "{}",
+            j_auth.body
+        );
+
+        let n_unauth = call_one_shot(&server, addr, "GET", "/notes/arch", &[], "");
+        assert_strict_zero_js_csp(&n_unauth, "GET /notes/arch unauth");
+        assert!(!n_unauth.body.contains("Architecture overview"));
+
+        let n_auth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/notes/arch",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&n_auth, "GET /notes/arch auth");
+        assert!(
+            n_auth.body.contains("Architecture overview") && n_auth.body.contains("2026_12_27"),
+            "{}",
+            n_auth.body
+        );
+
+        // 7. Verify POST /api/v1/outliner/read and /reindex (Operator 200, Observer 403 on reindex).
+        let read_resp = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/read",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &json!({
+                "vault_root": vault_root,
+                "rel_path": "journals/2026_12_27.md",
+            })
+            .to_string(),
+        );
+        assert_eq!(read_resp.status, 200, "{}", read_resp.body);
+        let read_json: Value =
+            serde_json::from_str(&read_resp.body).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(read_json["exists"], true);
+        assert_eq!(read_json["secret_blocked"], false);
+        let blake_arr = read_json["blake3"].clone();
+        let blake_hex = read_json["blake3_hex"].as_str().unwrap_or("").to_owned();
+        let orig_len = read_json["bytes_len"].as_u64().unwrap_or(0);
+
+        let reindex_body = json!({
+            "vault_root": vault_root,
+            "rel_path": "journals/2026_12_27.md",
+            "expected_blake3": blake_arr,
+        })
+        .to_string();
+        let obs_reindex = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/reindex",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &obs_bearer),
+            ],
+            &reindex_body,
+        );
+        assert_eq!(obs_reindex.status, 403);
+        let op_reindex = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/reindex",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &reindex_body,
+        );
+        assert_eq!(op_reindex.status, 200, "{}", op_reindex.body);
+
+        // 8. Verify GET /outliner form + POST /outliner/save (Observer 403, Operator 200 persists to disk).
+        let ed_auth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/outliner?path=journals/2026_12_27.md",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_eq!(ed_auth.status, 200);
+        assert!(ed_auth.body.contains("action=\"/outliner/save\""));
+        assert!(ed_auth.body.contains(&blake_hex));
+
+        let updated_md = "- TODO Ship Wave 15 #card\n  - See [[arch]]\n";
+        let obs_save = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/save",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path={}&expected_blake3={blake_hex}&expected_len={orig_len}&markdown={}",
+                percent_encode(&obs_tok),
+                percent_encode("journals/2026_12_27.md"),
+                percent_encode(updated_md),
+            ),
+        );
+        assert_eq!(obs_save.status, 403);
+        let op_save = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/save",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path={}&expected_blake3={blake_hex}&expected_len={orig_len}&markdown={}",
+                percent_encode(&op_tok),
+                percent_encode("journals/2026_12_27.md"),
+                percent_encode(updated_md),
+            ),
+        );
+        assert_eq!(op_save.status, 200, "{}", op_save.body);
+        assert!(op_save.body.contains("Saved journals/2026_12_27.md"));
+        let disk_after = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read disk: {e}"));
+        assert!(disk_after.contains("Ship Wave 15"), "disk={disk_after:?}");
+
+        // 9. Verify POST /outliner/srs/review (Observer 403, Operator 200).
+        let srs_due = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/srs/due",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &json!({
+                "vault_root": vault_root,
+                "now_epoch_s": 4_102_444_800i64,
+                "limit": 10,
+            })
+            .to_string(),
+        );
+        assert_eq!(srs_due.status, 200, "{}", srs_due.body);
+        let srs_json: Value = serde_json::from_str(&srs_due.body).unwrap_or_else(|e| panic!("{e}"));
+        let block_id = srs_json["cards"][0]["block_id"].as_i64().unwrap_or(0);
+        assert!(block_id > 0, "{}", srs_due.body);
+        let obs_srs = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/srs/review",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&block_id={block_id}&rating=Good",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_srs.status, 403);
+        let op_srs = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/srs/review",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&block_id={block_id}&rating=Good",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_eq!(op_srs.status, 200, "{}", op_srs.body);
+        assert!(op_srs.body.contains("Reviewed"));
     }
 }

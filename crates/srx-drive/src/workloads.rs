@@ -7721,20 +7721,34 @@ foreground = "#333333"
             render_agenda_page(&query),
             render_neighbors_page(&neighbors),
         ];
-        let ssr_zero_js_and_zero_storage = outputs.iter().all(|html| {
-            let lower = html.to_ascii_lowercase();
-            !lower.contains("<script")
-                && !lower.contains("localstorage")
-                && !lower.contains("indexeddb")
-                && !lower.contains("serviceworker")
-        });
+        let http_ssr_ok = ["/notes", "/journal", "/agenda", "/neighbors"]
+            .into_iter()
+            .all(|route| {
+                let (status, head, body) = probe_web_loopback_http("GET", route, "");
+                let lower = body.to_ascii_lowercase();
+                status == 200
+                    && head.contains("script-src 'none'")
+                    && !lower.contains("<script")
+                    && !lower.contains("localstorage")
+                    && !lower.contains("indexeddb")
+                    && !lower.contains("serviceworker")
+            });
+        let ssr_zero_js_and_zero_storage = http_ssr_ok
+            && outputs.iter().all(|html| {
+                let lower = html.to_ascii_lowercase();
+                !lower.contains("<script")
+                    && !lower.contains("localstorage")
+                    && !lower.contains("indexeddb")
+                    && !lower.contains("serviceworker")
+            });
 
         let minimal_png = [
             0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H',
             b'D', b'R',
         ];
-        let svg_and_traversal_rejected = validate_web_outliner_asset("assets/bad.svg", b"<svg/>")
-            .is_err()
+        let (trav_status, _, _) = probe_web_loopback_http("GET", "/journal?path=../escape.md", "");
+        let svg_and_traversal_rejected = (trav_status == 400 || trav_status == 403)
+            && validate_web_outliner_asset("assets/bad.svg", b"<svg/>").is_err()
             && validate_web_outliner_asset("../escape.png", &minimal_png).is_err();
         let png_asset_accepted = validate_web_outliner_asset("assets/ok.png", &minimal_png).is_ok();
 
@@ -8019,7 +8033,20 @@ foreground = "#333333"
         let svg = srx_kit::render_force_graph_svg(&l1, 640, 480);
         let srs_html = srx_web::outliner::render_srs_page(&due_a.cards, due_a.due_total);
         let graph_html = srx_web::outliner::render_graph_page(&l1);
-        let web_srs_and_graph_zero_js_ok = svg.starts_with("<svg ")
+        let (srs_http_status, srs_http_head, srs_http_body) =
+            probe_web_loopback_http("GET", "/srs", "");
+        let (graph_http_status, graph_http_head, graph_http_body) =
+            probe_web_loopback_http("GET", "/graph", "");
+        let (unauth_review_status, _, _) =
+            probe_web_loopback_http("POST", "/api/v1/outliner/srs/review", "{}");
+        let web_srs_and_graph_zero_js_ok = srs_http_status == 200
+            && srs_http_head.contains("script-src 'none'")
+            && !srs_http_body.to_ascii_lowercase().contains("<script")
+            && graph_http_status == 200
+            && graph_http_head.contains("script-src 'none'")
+            && !graph_http_body.to_ascii_lowercase().contains("<script")
+            && unauth_review_status == 401
+            && svg.starts_with("<svg ")
             && !svg.contains("<script")
             && !srs_html.contains("<script")
             && !graph_html.contains("<script")
@@ -9385,6 +9412,47 @@ fn count_font_binaries_in_dir(dir: &std::path::Path, depth: usize) -> Result<usi
         }
     }
     Ok(count)
+}
+
+fn probe_web_loopback_http(method: &str, path: &str, body: &str) -> (u16, String, String) {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    let Ok(server) = srx_web::WebServer::bind(srx_web::WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        root_dir: None,
+        workspace_dir: None,
+        state_dir: None,
+        relay_urls: Vec::new(),
+        egress: srx_proto::EgressTier::AirgapLocal,
+        allow_remote: false,
+        surface_config_path: None,
+    }) else {
+        return (0, String::new(), String::new());
+    };
+    let addr = server.local_addr();
+    let handle = std::thread::spawn(move || {
+        let _ = server.serve_once();
+    });
+    let Ok(mut stream) = TcpStream::connect(addr) else {
+        let _ = handle.join();
+        return (0, String::new(), String::new());
+    };
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(req.as_bytes());
+    let mut raw = String::new();
+    let _ = stream.read_to_string(&mut raw);
+    let _ = handle.join();
+    let (head, body_part) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    (status, head.to_ascii_lowercase(), body_part.to_owned())
 }
 
 #[cfg(test)]

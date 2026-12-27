@@ -937,6 +937,121 @@ impl WasmtimeAotHost {
                             "bind outliner-host propose-patch failed: {e}"
                         ))
                     })?;
+                linker
+                    .func_wrap(
+                        "sharbh:core/outliner-host@2.0.0",
+                        "get-page",
+                        |mut caller: Caller<'_, V2StoreState>,
+                         slug_ptr: i32,
+                         slug_len: i32,
+                         dst_ptr: i32,
+                         dst_cap: i32|
+                         -> i32 {
+                            let (Ok(sp), Ok(sl), Ok(dp), Ok(dc)) = (
+                                usize::try_from(slug_ptr),
+                                usize::try_from(slug_len),
+                                usize::try_from(dst_ptr),
+                                usize::try_from(dst_cap),
+                            ) else {
+                                return -1;
+                            };
+                            if sl == 0
+                                || sl > crate::runtime::MAX_OUTLINER_PATH_BYTES
+                                || dc == 0
+                                || sp.checked_add(sl).is_none()
+                                || dp.checked_add(dc).is_none()
+                            {
+                                return -1;
+                            }
+                            let Some(Extern::Memory(mem)) = caller.get_export("memory") else {
+                                return -1;
+                            };
+                            let mut slug_buf = vec![0u8; sl];
+                            if mem.read(&caller, sp, &mut slug_buf).is_err() {
+                                return -1;
+                            }
+                            let Ok(slug) = core::str::from_utf8(&slug_buf) else {
+                                return -1;
+                            };
+                            let gate = Arc::clone(&caller.data().ctx.policy_gate);
+                            let Ok(page) = caller.data().ctx.outliner.get_page(slug, gate.as_ref())
+                            else {
+                                return -1;
+                            };
+                            if page.len() > dc {
+                                return -1;
+                            }
+                            if mem.write(&mut caller, dp, page.as_bytes()).is_err() {
+                                return -1;
+                            }
+                            i32::try_from(page.len()).unwrap_or(-1)
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!("bind outliner-host get-page failed: {e}"))
+                    })?;
+                linker
+                    .func_wrap(
+                        "sharbh:core/outliner-host@2.0.0",
+                        "run-query",
+                        |mut caller: Caller<'_, V2StoreState>,
+                         expr_ptr: i32,
+                         expr_len: i32,
+                         limit: i32,
+                         dst_ptr: i32,
+                         dst_cap: i32|
+                         -> i32 {
+                            let (Ok(ep), Ok(el), Ok(lim), Ok(dp), Ok(dc)) = (
+                                usize::try_from(expr_ptr),
+                                usize::try_from(expr_len),
+                                u32::try_from(limit),
+                                usize::try_from(dst_ptr),
+                                usize::try_from(dst_cap),
+                            ) else {
+                                return -1;
+                            };
+                            if el == 0
+                                || el > crate::runtime::MAX_OUTLINER_QUERY_EXPR_BYTES
+                                || dc == 0
+                                || ep.checked_add(el).is_none()
+                                || dp.checked_add(dc).is_none()
+                            {
+                                return -1;
+                            }
+                            let Some(Extern::Memory(mem)) = caller.get_export("memory") else {
+                                return -1;
+                            };
+                            let mut expr_buf = vec![0u8; el];
+                            if mem.read(&caller, ep, &mut expr_buf).is_err() {
+                                return -1;
+                            }
+                            let Ok(expr) = core::str::from_utf8(&expr_buf) else {
+                                return -1;
+                            };
+                            let gate = Arc::clone(&caller.data().ctx.policy_gate);
+                            let Ok(reply) =
+                                caller
+                                    .data()
+                                    .ctx
+                                    .outliner
+                                    .run_query(expr, lim, gate.as_ref())
+                            else {
+                                return -1;
+                            };
+                            if reply.len() > dc {
+                                return -1;
+                            }
+                            if mem.write(&mut caller, dp, reply.as_bytes()).is_err() {
+                                return -1;
+                            }
+                            i32::try_from(reply.len()).unwrap_or(-1)
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!(
+                            "bind outliner-host run-query failed: {e}"
+                        ))
+                    })?;
             }
             if has_ui_slot_host_cap(caps) {
                 linker
@@ -1950,6 +2065,214 @@ mod tests {
         assert_eq!(outliner.proposals()[0].rel_path, rel_path);
         assert_eq!(outliner.proposals()[0].expected_blake3, digest);
         assert_eq!(outliner.proposals()[0].patch_bytes, clean_patch);
+        Ok(())
+    }
+
+    fn outliner_read_query_probe_wasm() -> Vec<u8> {
+        // Imports cas-store::read-chunk, outliner-host::get-page, outliner-host::run-query.
+        // Exports memory, read_page(handle, slug_len, dst_cap) -> i32, query(handle, expr_len, limit, dst_cap) -> i32.
+        let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+        let push_sec = |buf: &mut Vec<u8>, id: u8, body: &[u8]| {
+            buf.push(id);
+            let mut n = body.len();
+            loop {
+                let mut byte = (n & 0x7f) as u8;
+                n >>= 7;
+                if n != 0 {
+                    byte |= 0x80;
+                }
+                buf.push(byte);
+                if n == 0 {
+                    break;
+                }
+            }
+            buf.extend_from_slice(body);
+        };
+        // Types:
+        // 0: (i64, i64, i32, i32) -> i32   read-chunk
+        // 1: (i32, i32, i32, i32) -> i32   get-page
+        // 2: (i32, i32, i32, i32, i32) -> i32 run-query
+        // 3: (i32, i32, i32) -> i32        export read_page(handle, slug_len, dst_cap)
+        // 4: (i32, i32, i32, i32) -> i32   export query(handle, expr_len, limit, dst_cap)
+        push_sec(
+            &mut out,
+            1,
+            &[
+                5, 0x60, 4, 0x7e, 0x7e, 0x7f, 0x7f, 1, 0x7f, 0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1,
+                0x7f, 0x60, 5, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f, 0x60, 3, 0x7f, 0x7f, 0x7f, 1,
+                0x7f, 0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f,
+            ],
+        );
+        let mut imp = vec![3u8];
+        for (mod_name, fname, ty_idx) in [
+            (&b"sharbh:core/cas-store@2.0.0"[..], &b"read-chunk"[..], 0u8),
+            (
+                &b"sharbh:core/outliner-host@2.0.0"[..],
+                &b"get-page"[..],
+                1u8,
+            ),
+            (
+                &b"sharbh:core/outliner-host@2.0.0"[..],
+                &b"run-query"[..],
+                2u8,
+            ),
+        ] {
+            imp.push(mod_name.len() as u8);
+            imp.extend_from_slice(mod_name);
+            imp.push(fname.len() as u8);
+            imp.extend_from_slice(fname);
+            imp.push(0x00);
+            imp.push(ty_idx);
+        }
+        push_sec(&mut out, 2, &imp);
+        push_sec(&mut out, 3, &[2, 3, 4]);
+        push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+        let mut exp = vec![3u8];
+        exp.push(6);
+        exp.extend_from_slice(b"memory");
+        exp.extend_from_slice(&[0x02, 0x00]);
+        exp.push(9);
+        exp.extend_from_slice(b"read_page");
+        exp.extend_from_slice(&[0x00, 0x03]);
+        exp.push(5);
+        exp.extend_from_slice(b"query");
+        exp.extend_from_slice(&[0x00, 0x04]);
+        push_sec(&mut out, 7, &exp);
+        // read_page: read handle at mem[0..1024], call get-page(0, slug_len, 1024, dst_cap)
+        let body_read: &[u8] = &[
+            0x00, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0x00, 0x41, 0x80, 0x08, 0x10, 0x00, 0x1a,
+            0x41, 0x00, 0x20, 0x01, 0x41, 0x80, 0x08, 0x20, 0x02, 0x10, 0x01, 0x0b,
+        ];
+        // query: read handle at mem[0..1024], call run-query(0, expr_len, limit, 1024, dst_cap)
+        let body_query: &[u8] = &[
+            0x00, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0x00, 0x41, 0x80, 0x08, 0x10, 0x00, 0x1a,
+            0x41, 0x00, 0x20, 0x01, 0x20, 0x02, 0x41, 0x80, 0x08, 0x20, 0x03, 0x10, 0x02, 0x0b,
+        ];
+        let mut code = vec![2u8, body_read.len() as u8];
+        code.extend_from_slice(body_read);
+        code.push(body_query.len() as u8);
+        code.extend_from_slice(body_query);
+        push_sec(&mut out, 10, &code);
+        out
+    }
+
+    #[test]
+    fn aot_v2_outliner_get_page_and_run_query_enforce_cap_policy_and_redaction()
+    -> Result<(), WasmError> {
+        let host = WasmtimeAotHost::new()?;
+        let wasm = outliner_read_query_probe_wasm();
+        let limits = ExtensionLimits::default();
+        let mut outliner = crate::runtime::InvocationOutlinerHost::new();
+        outliner.register_page(
+            "arch",
+            "- Overview TODO\n- token ghp_1234567890abcdef1234567890abcdef1234\n",
+        )?;
+
+        let mut table = crate::runtime::InvocationCasHandleTable::new();
+        let slug_h = table.create_handle(b"arch".to_vec())?;
+        let query_h = table.create_handle(b"TODO".to_vec())?;
+        let view_h = table.create_handle(b":view (fn [r] r)".to_vec())?;
+        let mut events = crate::runtime::InvocationEventLog::new();
+
+        let allow_gate = Arc::new(crate::runtime::AllowlistPolicyGate::new(
+            [
+                "outliner_get_page".to_owned(),
+                "outliner_run_query".to_owned(),
+            ],
+            std::iter::empty(),
+            std::iter::empty(),
+        ));
+        let deny_gate = Arc::new(crate::runtime::AllowlistPolicyGate::new(
+            std::iter::empty(),
+            std::iter::empty(),
+            std::iter::empty(),
+        ));
+        let no_caps = WitCapabilitySet::from_declared(vec![WitCapability::BlobRead])
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        assert!(matches!(
+            host.execute_i32_export_v2_full(
+                &wasm,
+                "read_page",
+                &[slug_h.handle_id as i32, 4, 256],
+                &limits,
+                &no_caps,
+                &mut table,
+                &mut events,
+                &mut outliner,
+                allow_gate.clone(),
+            ),
+            Err(WasmError::UndeclaredCapability(_))
+        ));
+
+        let iface = WitInterfaceId::parse("sharbh:core/outliner-host@2.0.0")
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let full_caps = WitCapabilitySet::from_declared(vec![
+            WitCapability::BlobRead,
+            WitCapability::Custom(iface),
+        ])
+        .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+
+        // Denied by policy gate.
+        let denied = host.execute_i32_export_v2_full(
+            &wasm,
+            "read_page",
+            &[slug_h.handle_id as i32, 4, 256],
+            &limits,
+            &full_caps,
+            &mut table,
+            &mut events,
+            &mut outliner,
+            deny_gate,
+        )?;
+        assert_eq!(denied.values, vec![-1]);
+
+        // Allowed get-page returns redacted byte count (> 0).
+        let read_ok = host.execute_i32_export_v2_full(
+            &wasm,
+            "read_page",
+            &[slug_h.handle_id as i32, 4, 256],
+            &limits,
+            &full_caps,
+            &mut table,
+            &mut events,
+            &mut outliner,
+            allow_gate.clone(),
+        )?;
+        assert!(read_ok.values[0] > 0);
+        let direct_page = outliner.get_page("arch", allow_gate.as_ref())?;
+        assert!(direct_page.contains("Overview TODO"));
+        assert!(!direct_page.contains("ghp_1234567890"));
+
+        // :view lambda rejected.
+        let view_denied = host.execute_i32_export_v2_full(
+            &wasm,
+            "query",
+            &[view_h.handle_id as i32, 16, 10, 512],
+            &limits,
+            &full_caps,
+            &mut table,
+            &mut events,
+            &mut outliner,
+            allow_gate.clone(),
+        )?;
+        assert_eq!(view_denied.values, vec![-1]);
+
+        // Allowed run-query returns JSON array bytes (> 0).
+        let query_ok = host.execute_i32_export_v2_full(
+            &wasm,
+            "query",
+            &[query_h.handle_id as i32, 4, 10, 512],
+            &limits,
+            &full_caps,
+            &mut table,
+            &mut events,
+            &mut outliner,
+            allow_gate.clone(),
+        )?;
+        assert!(query_ok.values[0] > 0);
+        let direct_q = outliner.run_query("TODO", 10, allow_gate.as_ref())?;
+        assert!(direct_q.contains("\"slug\":\"arch\""));
+        assert!(direct_q.contains("Overview TODO"));
         Ok(())
     }
 

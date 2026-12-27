@@ -192,16 +192,16 @@ pub fn render_migrate_logseq_page(resolver: &UrlResolver) -> String {
 <p class=\"prose\">Run without <code>--apply</code> to preview every kept key, stripped script key, blocked shortcut, and Org-mode warning. Pass <code>--apply</code> only after you review the structured report.</p>\n\
 <h2>2. Open Your Daily Journal from CLI</h2>\n\
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
-<pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">srx journal open --repo /path/to/vault</span></span>\n\
-<span class=\"cli-line\"><span class=\"cli-cmd\">srx notes backlinks --repo /path/to/vault --target Architecture</span></span></code></pre></div>\n\
+<pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">srx journal open --vault /path/to/vault</span></span>\n\
+<span class=\"cli-line\"><span class=\"cli-cmd\">srx notes backlinks Architecture --vault /path/to/vault</span></span></code></pre></div>\n\
 <p class=\"prose\">Markdown files stay plain text on disk under <code>journals/</code> and <code>pages/</code>. Sharbh builds its local SQLite graph index only when you run a notes or outliner command.</p>\n\
 <h2>3. Passive Safety Boundaries</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Logseq Artifact</th><th>Sharbh Behavior</th><th>Reason</th></tr></thead><tbody>\
 <tr><td><code>logseq/config.edn</code></td><td>Imported with <code>1 MiB</code>, depth <code>16</code>, and <code>2,048</code>-entry caps</td><td>Blocks parser resource exhaustion and invalid syntax</td></tr>\
 <tr><td><code>:custom.js</code>, <code>:custom.css</code>, <code>:macros</code></td><td>Stripped and reported</td><td>Prevents arbitrary script or stylesheet injection</td></tr>\
-<tr><td><code>:default-queries</code>, <code>:view</code> lambdas</td><td>Stripped and reported</td><td>Defers Datalog and blocks executable view closures</td></tr>\
+<tr><td><code>:default-queries</code>, <code>:view</code> lambdas</td><td>Stripped and reported</td><td>Blocks executable Clojure view closures; use declarative <code>#+BEGIN_QUERY</code> Datalog presets via <code>srx notes datalog</code></td></tr>\
 <tr><td><code>SafetyCapsuleLock</code> shortcuts</td><td>Blocked during keymap import</td><td>Protects fail-closed safety chords from hijack</td></tr>\
-<tr><td><code>:preferred-format :org</code></td><td>Accepted with warning</td><td><code>v0.1.0</code> supports Markdown vaults; Org-mode is deferred</td></tr>\
+<tr><td><code>:preferred-format :org</code></td><td>Accepted with warning</td><td><code>v0.1.0</code> defaults to Markdown vaults; lossless OrgOutliner (<code>.org</code>) parsing ships in <code>v0.4.0</code></td></tr>\
 <tr><td>SVG assets (<code>.svg</code>, <code>.svgz</code>)</td><td>Rejected in outliner renderer</td><td>Blocks active SVG script payloads on Desktop and Web</td></tr>\
 </tbody></table></div>\n\
 <h2>Next Steps</h2>\n\

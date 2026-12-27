@@ -74,7 +74,7 @@ pub const PERSONA_TRACKS: &[PersonaTrack] = &[
         summary: "Master prompt budgets, CAS /undo checkpoints, and fail-closed sandbox policies.",
         badge_name: "Zero-Trust Builder",
         icon_name: "terminal",
-        games: &["cedar", "tokens", "undo"],
+        games: &["cedar", "tokens", "undo", "outliner"],
         steps: &[
             TrackStep {
                 title: "Sharbh Overview",
@@ -93,6 +93,12 @@ pub const PERSONA_TRACKS: &[PersonaTrack] = &[
                 target: "features/vcs.md#1-core-mechanisms",
                 is_repo_file: true,
                 note: "See two-phase snapshot recovery.",
+            },
+            TrackStep {
+                title: "Native Outliner & Knowledge Graph",
+                target: "design/outliner.md",
+                is_repo_file: true,
+                note: "Study dual-grammar Markdown/Org blocks, CAS saves, and 6-surface parity.",
             },
             TrackStep {
                 title: "Sandbox Security Invariants",

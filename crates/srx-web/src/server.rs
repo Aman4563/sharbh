@@ -1412,24 +1412,104 @@ fn hex_blake3(digest: &[u8; 32]) -> String {
     out
 }
 
+fn decode_hex_32(raw: &str) -> Option<[u8; 32]> {
+    let trimmed = raw.trim();
+    if trimmed.len() != 64 || !trimmed.is_ascii() {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    let mut out = [0u8; 32];
+    for (idx, slot) in out.iter_mut().enumerate() {
+        let hi = (bytes[idx * 2] as char).to_digit(16)?;
+        let lo = (bytes[idx * 2 + 1] as char).to_digit(16)?;
+        *slot = u8::try_from((hi << 4) | lo).ok()?;
+    }
+    Some(out)
+}
+
+fn slug_from_rel_path(rel_path: &str) -> String {
+    let file = rel_path.rsplit('/').next().unwrap_or(rel_path);
+    file.strip_suffix(".md")
+        .or_else(|| file.strip_suffix(".org"))
+        .unwrap_or(file)
+        .to_ascii_lowercase()
+}
+
+fn resolve_vault_slug_rel_path(workspace_dir: &Path, slug: &str) -> String {
+    let lower = slug.to_ascii_lowercase();
+    for candidate in [
+        format!("pages/{lower}.md"),
+        format!("journals/{lower}.md"),
+        format!("pages/{lower}.org"),
+        format!("pages/{slug}.md"),
+    ] {
+        if let Ok(Some(_)) = crate::outliner::safe_read_vault_note(workspace_dir, &candidate) {
+            return candidate;
+        }
+    }
+    format!("pages/{lower}.md")
+}
+
+fn read_redacted_vault_note(
+    workspace_dir: &Path,
+    rel_path: &str,
+) -> Result<(String, [u8; 32], bool), WebError> {
+    let Some((text, digest)) = crate::outliner::safe_read_vault_note(workspace_dir, rel_path)?
+    else {
+        return Ok((String::new(), [0u8; 32], false));
+    };
+    let matcher = srx_policy::LinearSecretMatcher::default();
+    if matches!(
+        srx_policy::SecretMatcher::scan(&matcher, text.as_bytes()),
+        srx_policy::ScrubStatus::SecretFound { .. }
+    ) {
+        let (redacted, _) = srx_policy::SecretMatcher::redact(&matcher, &text);
+        Ok((redacted, digest, true))
+    } else {
+        Ok((text, digest, false))
+    }
+}
+
+fn parse_srs_rating(raw: &str) -> Option<srx_proto::SrsRating> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "again" | "1" => Some(srx_proto::SrsRating::Again),
+        "hard" | "2" => Some(srx_proto::SrsRating::Hard),
+        "good" | "3" => Some(srx_proto::SrsRating::Good),
+        "easy" | "4" => Some(srx_proto::SrsRating::Easy),
+        _ => None,
+    }
+}
+
+fn authenticated_outliner_role_ctx<'a>(
+    req: &HttpRequest,
+    cfg: &'a WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> Option<(&'a Path, &'a Path, String, String, String)> {
+    let token = bearer_token(&req.headers)?.to_owned();
+    let role = auth
+        .lock()
+        .ok()
+        .and_then(|mut a| a.get_session(&token, now_ns).map(|s| s.role.clone()))?;
+    let state_dir = cfg.state_dir.as_deref()?;
+    let workspace_dir = cfg.workspace_dir.as_deref()?;
+    Some((
+        state_dir,
+        workspace_dir,
+        workspace_dir.to_string_lossy().into_owned(),
+        role,
+        token,
+    ))
+}
+
 fn authenticated_outliner_ctx<'a>(
     req: &HttpRequest,
     cfg: &'a WebSecurityConfig,
     auth: &Mutex<WebAuthState>,
     now_ns: i64,
 ) -> Option<(&'a Path, String)> {
-    let token = bearer_token(&req.headers)?;
-    let valid = auth
-        .lock()
-        .ok()
-        .and_then(|mut a| a.get_session(token, now_ns))
-        .is_some();
-    if !valid {
-        return None;
-    }
-    let state_dir = cfg.state_dir.as_deref()?;
-    let workspace_dir = cfg.workspace_dir.as_deref()?;
-    Some((state_dir, workspace_dir.to_string_lossy().into_owned()))
+    let (state_dir, _, vault_root, _, _) = authenticated_outliner_role_ctx(req, cfg, auth, now_ns)?;
+    Some((state_dir, vault_root))
 }
 
 fn validate_outliner_slug(slug: &str) -> Result<&str, WebError> {
@@ -1623,10 +1703,81 @@ fn dispatch(
                 .map(String::as_str)
                 .unwrap_or("journals/today.md");
             match validate_outliner_ssr_path(rel_path) {
-                Ok(safe_path) => HttpResponse::html(
-                    200,
-                    crate::outliner::render_journal_page(safe_path, "", None),
-                ),
+                Ok(safe_path) => {
+                    if let Some((state_dir, workspace_dir, vault_root, _, _)) =
+                        authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
+                    {
+                        let markdown = read_redacted_vault_note(workspace_dir, safe_path)
+                            .map(|(t, _, _)| t)
+                            .unwrap_or_default();
+                        let slug = slug_from_rel_path(safe_path);
+                        let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                            state_dir,
+                            &srx_proto::GraphBacklinksReq {
+                                vault_root,
+                                target_slug: slug,
+                                include_unlinked: true,
+                                cursor: None,
+                                limit: 64,
+                            },
+                        )
+                        .ok();
+                        HttpResponse::html(
+                            200,
+                            crate::outliner::render_journal_page(
+                                safe_path,
+                                &markdown,
+                                backlinks.as_ref(),
+                            ),
+                        )
+                    } else {
+                        HttpResponse::html(
+                            200,
+                            crate::outliner::render_journal_page(safe_path, "", None),
+                        )
+                    }
+                }
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", path) if path.starts_with("/notes/") => {
+            let slug = &path["/notes/".len()..];
+            match validate_outliner_slug(slug) {
+                Ok(safe_slug) => {
+                    if let Some((state_dir, workspace_dir, vault_root, _, _)) =
+                        authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
+                    {
+                        let rel_path = resolve_vault_slug_rel_path(workspace_dir, safe_slug);
+                        let markdown = read_redacted_vault_note(workspace_dir, &rel_path)
+                            .map(|(t, _, _)| t)
+                            .unwrap_or_default();
+                        let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                            state_dir,
+                            &srx_proto::GraphBacklinksReq {
+                                vault_root,
+                                target_slug: safe_slug.to_ascii_lowercase(),
+                                include_unlinked: true,
+                                cursor: None,
+                                limit: 64,
+                            },
+                        )
+                        .ok();
+                        HttpResponse::html(
+                            200,
+                            crate::outliner::render_journal_page(
+                                &rel_path,
+                                &markdown,
+                                backlinks.as_ref(),
+                            ),
+                        )
+                    } else {
+                        let rel_path = format!("pages/{safe_slug}.md");
+                        HttpResponse::html(
+                            200,
+                            crate::outliner::render_journal_page(&rel_path, "", None),
+                        )
+                    }
+                }
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
@@ -1710,8 +1861,8 @@ fn dispatch(
             }
         }
         ("GET", "/srs") => {
-            if let Some((state_dir, vault_root)) =
-                authenticated_outliner_ctx(req, cfg, auth, now_ns)
+            if let Some((state_dir, _, vault_root, role, token)) =
+                authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
                 && let Ok(resp) = crate::daemon::list_daemon_srs_due(
                     state_dir,
                     &srx_proto::SrsDueListReq {
@@ -1724,7 +1875,13 @@ fn dispatch(
             {
                 HttpResponse::html(
                     200,
-                    crate::outliner::render_srs_page(&resp.cards, resp.due_total),
+                    crate::outliner::render_srs_page_interactive(
+                        &resp.cards,
+                        resp.due_total,
+                        Some(&token),
+                        None,
+                        role == "Operator",
+                    ),
                 )
             } else {
                 HttpResponse::html(200, crate::outliner::render_srs_page(&[], 0))
@@ -1866,15 +2023,469 @@ fn dispatch(
                 .map(String::as_str)
                 .unwrap_or("journals/today.md");
             match validate_outliner_ssr_path(rel_path) {
-                Ok(safe_path) => HttpResponse {
-                    status: 200,
-                    reason: "OK",
-                    content_type: "text/html; charset=utf-8",
-                    headers: editor_document_headers(),
-                    body: crate::outliner::render_outliner_island_page(safe_path).into_bytes(),
-                },
+                Ok(safe_path) => {
+                    let body = if let Some((_, workspace_dir, _, role, token)) =
+                        authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
+                    {
+                        let (markdown, digest, secret_redacted) =
+                            read_redacted_vault_note(workspace_dir, safe_path)
+                                .unwrap_or_else(|_| (String::new(), [0u8; 32], false));
+                        let notice = secret_redacted
+                            .then_some("Secret detected and redacted; saving blocked until clean.");
+                        let hex = hex_blake3(&digest);
+                        crate::outliner::render_outliner_editor_page(
+                            safe_path,
+                            &markdown,
+                            &hex,
+                            Some(&token),
+                            notice,
+                            role == "Operator" && !secret_redacted,
+                        )
+                    } else {
+                        crate::outliner::render_outliner_island_page(safe_path)
+                    };
+                    HttpResponse {
+                        status: 200,
+                        reason: "OK",
+                        content_type: "text/html; charset=utf-8",
+                        headers: editor_document_headers(),
+                        body: body.into_bytes(),
+                    }
+                }
                 Err(err) => HttpResponse::err_json(&err),
             }
+        }
+        ("POST", "/outliner/open") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let view = form.get("view").map(String::as_str).unwrap_or("outliner");
+            match view {
+                "notes" => {
+                    let pages = crate::daemon::list_daemon_graph_pages(
+                        state_dir,
+                        &srx_proto::GraphPageListReq {
+                            vault_root: vault_root.clone(),
+                            namespace_prefix: None,
+                            cursor: None,
+                            limit: 100,
+                        },
+                    )
+                    .unwrap_or(srx_proto::GraphPageListResp {
+                        graph_rev: 0,
+                        pages: Vec::new(),
+                        next_cursor: None,
+                        has_more: false,
+                        cas_overflow_digest: None,
+                    });
+                    let status = crate::daemon::query_daemon_graph_status(
+                        state_dir,
+                        &srx_proto::GraphStatusReq { vault_root },
+                    )
+                    .ok();
+                    HttpResponse::html(
+                        200,
+                        crate::outliner::render_notes_page(&pages, status.as_ref()),
+                    )
+                }
+                "srs" => {
+                    let resp = crate::daemon::list_daemon_srs_due(
+                        state_dir,
+                        &srx_proto::SrsDueListReq {
+                            vault_root,
+                            now_epoch_s: (now_ns / 1_000_000_000).max(0),
+                            limit: 50,
+                            cursor: None,
+                        },
+                    );
+                    match resp {
+                        Ok(r) => HttpResponse::html(
+                            200,
+                            crate::outliner::render_srs_page_interactive(
+                                &r.cards,
+                                r.due_total,
+                                Some(token),
+                                None,
+                                session.role == "Operator",
+                            ),
+                        ),
+                        Err(err) => HttpResponse::err_html(cfg.egress, &err),
+                    }
+                }
+                "graph" => {
+                    let layout = crate::daemon::compute_daemon_graph_layout(
+                        state_dir,
+                        &srx_proto::GraphForceLayoutReq {
+                            vault_root,
+                            max_nodes: 128,
+                            max_edges: 256,
+                            iterations: 40,
+                        },
+                    )
+                    .unwrap_or(srx_proto::GraphForceLayoutResp {
+                        graph_rev: 0,
+                        iterations_run: 0,
+                        truncated: false,
+                        nodes: Vec::new(),
+                        edges: Vec::new(),
+                    });
+                    HttpResponse::html(200, crate::outliner::render_graph_page(&layout))
+                }
+                "journal" => {
+                    let rel = form
+                        .get("path")
+                        .map(String::as_str)
+                        .unwrap_or("journals/today.md");
+                    let safe_path = match validate_outliner_ssr_path(rel) {
+                        Ok(p) => p,
+                        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                    };
+                    let markdown = read_redacted_vault_note(workspace_dir, safe_path)
+                        .map(|(t, _, _)| t)
+                        .unwrap_or_default();
+                    let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                        state_dir,
+                        &srx_proto::GraphBacklinksReq {
+                            vault_root,
+                            target_slug: slug_from_rel_path(safe_path),
+                            include_unlinked: true,
+                            cursor: None,
+                            limit: 64,
+                        },
+                    )
+                    .ok();
+                    HttpResponse::html(
+                        200,
+                        crate::outliner::render_journal_page(
+                            safe_path,
+                            &markdown,
+                            backlinks.as_ref(),
+                        ),
+                    )
+                }
+                _ => {
+                    let rel = form
+                        .get("path")
+                        .map(String::as_str)
+                        .unwrap_or("journals/today.md");
+                    let safe_path = match validate_outliner_ssr_path(rel) {
+                        Ok(p) => p,
+                        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                    };
+                    let (markdown, digest, redacted) =
+                        read_redacted_vault_note(workspace_dir, safe_path)
+                            .unwrap_or_else(|_| (String::new(), [0u8; 32], false));
+                    let hex = hex_blake3(&digest);
+                    let html = crate::outliner::render_outliner_editor_page(
+                        safe_path,
+                        &markdown,
+                        &hex,
+                        Some(token),
+                        redacted.then_some("Secret detected and redacted."),
+                        session.role == "Operator" && !redacted,
+                    );
+                    HttpResponse {
+                        status: 200,
+                        reason: "OK",
+                        content_type: "text/html; charset=utf-8",
+                        headers: editor_document_headers(),
+                        body: html.into_bytes(),
+                    }
+                }
+            }
+        }
+        ("POST", "/outliner/save") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can modify outliner data."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let rel = form.get("rel_path").map(String::as_str).unwrap_or("");
+            let safe_path = match validate_outliner_ssr_path(rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let expected_hex = form
+                .get("expected_blake3")
+                .map(String::as_str)
+                .unwrap_or("");
+            let Some(expected_blake3) = decode_hex_32(expected_hex) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid expected_blake3.".to_owned()),
+                );
+            };
+            let expected_len = form
+                .get("expected_len")
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            let markdown = form
+                .get("markdown")
+                .map(String::as_str)
+                .unwrap_or("")
+                .to_owned();
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    markdown.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    safe_path,
+                    "DENY",
+                );
+                let html = crate::outliner::render_outliner_editor_page(
+                    safe_path,
+                    &markdown,
+                    expected_hex,
+                    Some(token),
+                    Some("SAVE BLOCKED: secret detected in note text."),
+                    true,
+                );
+                return HttpResponse {
+                    status: 400,
+                    reason: "Bad Request",
+                    content_type: "text/html; charset=utf-8",
+                    headers: editor_document_headers(),
+                    body: html.into_bytes(),
+                };
+            }
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let patch_res = crate::daemon::patch_daemon_outliner_file(
+                state_dir,
+                &srx_proto::OutlinerPatchFileReq {
+                    vault_root,
+                    rel_path: safe_path.to_owned(),
+                    expected_blake3,
+                    edits: vec![srx_proto::OutlinerPatchOp {
+                        start_byte: 0,
+                        end_byte: expected_len,
+                        replacement: markdown.clone(),
+                    }],
+                },
+            );
+            let (status, reason, next_hex, notice) = match patch_res {
+                Ok(resp) if !resp.conflict && resp.diagnostic.is_none() => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_path,
+                        "OK",
+                    );
+                    (
+                        200,
+                        "OK",
+                        hex_blake3(&resp.new_blake3),
+                        format!("Saved {safe_path} ({} B).", resp.bytes_written),
+                    )
+                }
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_path,
+                        "DENY",
+                    );
+                    let msg = resp
+                        .diagnostic
+                        .unwrap_or_else(|| "CAS conflict on disk; reload note.".to_owned());
+                    (409, "Conflict", hex_blake3(&resp.new_blake3), msg)
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_path,
+                        "DENY",
+                    );
+                    (400, "Bad Request", expected_hex.to_owned(), err.to_string())
+                }
+            };
+            let html = crate::outliner::render_outliner_editor_page(
+                safe_path,
+                &markdown,
+                &next_hex,
+                Some(token),
+                Some(&notice),
+                true,
+            );
+            HttpResponse {
+                status,
+                reason,
+                content_type: "text/html; charset=utf-8",
+                headers: editor_document_headers(),
+                body: html.into_bytes(),
+            }
+        }
+        ("POST", "/outliner/srs/review") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_srs_review",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can review SRS cards."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let Some(block_id) = form.get("block_id").and_then(|s| s.parse::<i64>().ok()) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid block_id.".to_owned()),
+                );
+            };
+            let Some(rating) = form.get("rating").and_then(|s| parse_srs_rating(s)) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid SRS rating.".to_owned()),
+                );
+            };
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let now_epoch_s = (now_ns / 1_000_000_000).max(0);
+            let notice = match crate::daemon::record_daemon_srs_review(
+                state_dir,
+                &srx_proto::SrsRecordReviewReq {
+                    vault_root: vault_root.clone(),
+                    block_id,
+                    rating,
+                    now_epoch_s,
+                },
+            ) {
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_srs_review",
+                        &session.role,
+                        &resp.card.slug,
+                        "OK",
+                    );
+                    format!(
+                        "Reviewed '{}' ({:?}) — next interval {}d.",
+                        resp.card.slug, resp.card.last_rating, resp.card.interval_days
+                    )
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_srs_review",
+                        &session.role,
+                        "form",
+                        "DENY",
+                    );
+                    return HttpResponse::err_html(cfg.egress, &err);
+                }
+            };
+            let due = crate::daemon::list_daemon_srs_due(
+                state_dir,
+                &srx_proto::SrsDueListReq {
+                    vault_root,
+                    now_epoch_s,
+                    limit: 50,
+                    cursor: None,
+                },
+            )
+            .ok();
+            let (cards, due_total) = due
+                .as_ref()
+                .map_or((&[][..], 0), |d| (d.cards.as_slice(), d.due_total));
+            HttpResponse::html(
+                200,
+                crate::outliner::render_srs_page_interactive(
+                    cards,
+                    due_total,
+                    Some(token),
+                    Some(&notice),
+                    true,
+                ),
+            )
         }
         ("GET", "/roam") => {
             let (mask, start_app) = if let Some(sd) = cfg.state_dir.as_deref() {
@@ -1905,7 +2516,11 @@ fn dispatch(
         }
         ("GET", "/roam/plugins") => {
             let is_op = bearer_token(&req.headers)
-                .and_then(|tok| auth.lock().ok().and_then(|mut a| a.get_session(tok, now_ns)))
+                .and_then(|tok| {
+                    auth.lock()
+                        .ok()
+                        .and_then(|mut a| a.get_session(tok, now_ns))
+                })
                 .is_some_and(|s| s.role == "Operator");
             let plugins = cfg
                 .state_dir
@@ -1929,22 +2544,25 @@ fn dispatch(
             }
         }
         ("GET", "/places") => {
-            let show_all = req.query.get("all").is_some_and(|v| v == "1" || v == "true");
+            let show_all = req
+                .query
+                .get("all")
+                .is_some_and(|v| v == "1" || v == "true");
             let include_archived = req
                 .query
                 .get("archived")
                 .is_some_and(|v| v == "1" || v == "true");
             let html = if let Some(sd) = cfg.state_dir.as_deref()
-                && let Ok(resp) = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceListResp>(
-                    sd,
-                    srx_proto::CMD_ROAM_PLACE_LIST,
-                    Some(&srx_proto::RoamPlaceListReq {
-                        include_archived,
-                        include_config_things: show_all,
-                        limit: 100,
-                    }),
-                )
-            {
+                && let Ok(resp) =
+                    crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceListResp>(
+                        sd,
+                        srx_proto::CMD_ROAM_PLACE_LIST,
+                        Some(&srx_proto::RoamPlaceListReq {
+                            include_archived,
+                            include_config_things: show_all,
+                            limit: 100,
+                        }),
+                    ) {
                 crate::roam::render_roam_places_live(
                     show_all,
                     include_archived,
@@ -1964,11 +2582,10 @@ fn dispatch(
         }
         ("GET", "/inbox") => {
             let html = if let Some(sd) = cfg.state_dir.as_deref()
-                && let Ok(items) = crate::daemon::call_daemon_roam_json::<(), Vec<srx_proto::RoamInboxItemDto>>(
-                    sd,
-                    srx_proto::CMD_ROAM_INBOX_LIST,
-                    None,
-                )
+                && let Ok(items) = crate::daemon::call_daemon_roam_json::<
+                    (),
+                    Vec<srx_proto::RoamInboxItemDto>,
+                >(sd, srx_proto::CMD_ROAM_INBOX_LIST, None)
             {
                 crate::roam::render_roam_inbox_live(&items)
             } else {
@@ -1984,11 +2601,10 @@ fn dispatch(
         }
         ("GET", "/invites") => {
             let html = if let Some(sd) = cfg.state_dir.as_deref()
-                && let Ok(resp) = crate::daemon::call_daemon_roam_json::<(), srx_proto::RoamInviteListResp>(
-                    sd,
-                    srx_proto::CMD_ROAM_INVITE_LIST,
-                    None,
-                )
+                && let Ok(resp) = crate::daemon::call_daemon_roam_json::<
+                    (),
+                    srx_proto::RoamInviteListResp,
+                >(sd, srx_proto::CMD_ROAM_INVITE_LIST, None)
             {
                 crate::roam::render_roam_invites_live(&resp.invites)
             } else {
@@ -2009,12 +2625,12 @@ fn dispatch(
                 .cloned()
                 .unwrap_or_else(|| "default".to_owned());
             let html = if let Some(sd) = cfg.state_dir.as_deref()
-                && let Ok(resp) = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamStepsInfoResp>(
-                    sd,
-                    srx_proto::CMD_ROAM_STEPS_INFO,
-                    Some(&srx_proto::RoamStepsInfoReq { session_id: sid }),
-                )
-            {
+                && let Ok(resp) =
+                    crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamStepsInfoResp>(
+                        sd,
+                        srx_proto::CMD_ROAM_STEPS_INFO,
+                        Some(&srx_proto::RoamStepsInfoReq { session_id: sid }),
+                    ) {
                 crate::roam::render_roam_steps_live(&resp)
             } else {
                 crate::roam::render_roam_steps()
@@ -2034,12 +2650,12 @@ fn dispatch(
                 .cloned()
                 .unwrap_or_else(|| "default".to_owned());
             let html = if let Some(sd) = cfg.state_dir.as_deref()
-                && let Ok(resp) = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamStepsInfoResp>(
-                    sd,
-                    srx_proto::CMD_ROAM_STEPS_INFO,
-                    Some(&srx_proto::RoamStepsInfoReq { session_id: sid }),
-                )
-            {
+                && let Ok(resp) =
+                    crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamStepsInfoResp>(
+                        sd,
+                        srx_proto::CMD_ROAM_STEPS_INFO,
+                        Some(&srx_proto::RoamStepsInfoReq { session_id: sid }),
+                    ) {
                 crate::roam::render_roam_session_info_live(&resp)
             } else {
                 crate::roam::render_roam_session_info()
@@ -2115,19 +2731,19 @@ fn dispatch(
         }
         ("GET", "/canvas") => {
             let html = if let Some(sd) = cfg.state_dir.as_deref()
-                && let Ok(ops) = crate::daemon::call_daemon_roam_json::<_, Vec<srx_proto::RoamCanvasOpDto>>(
-                    sd,
-                    srx_proto::CMD_ROAM_CANVAS_OP,
-                    Some(&srx_proto::RoamCanvasOpReq {
-                        place_id: "global".to_owned(),
-                        author_id: "web".to_owned(),
-                        action: "list".to_owned(),
-                        tool: srx_proto::RoamCanvasTool::Text,
-                        payload_json: String::new(),
-                        is_tv_kiosk: false,
-                    }),
-                )
-            {
+                && let Ok(ops) =
+                    crate::daemon::call_daemon_roam_json::<_, Vec<srx_proto::RoamCanvasOpDto>>(
+                        sd,
+                        srx_proto::CMD_ROAM_CANVAS_OP,
+                        Some(&srx_proto::RoamCanvasOpReq {
+                            place_id: "global".to_owned(),
+                            author_id: "web".to_owned(),
+                            action: "list".to_owned(),
+                            tool: srx_proto::RoamCanvasTool::Text,
+                            payload_json: String::new(),
+                            is_tv_kiosk: false,
+                        }),
+                    ) {
                 crate::roam::render_roam_canvas_live(&ops)
             } else {
                 crate::roam::render_roam_canvas()
@@ -2151,16 +2767,16 @@ fn dispatch(
             let q = req.query.get("q").map(String::as_str).unwrap_or("");
             let html = if !q.is_empty()
                 && let Some(sd) = cfg.state_dir.as_deref()
-                && let Ok(resp) = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamSearchMessagesResp>(
-                    sd,
-                    srx_proto::CMD_ROAM_SEARCH_MESSAGES,
-                    Some(&srx_proto::RoamSearchMessagesReq {
-                        query: q.to_owned(),
-                        place_id: None,
-                        limit: 50,
-                    }),
-                )
-            {
+                && let Ok(resp) =
+                    crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamSearchMessagesResp>(
+                        sd,
+                        srx_proto::CMD_ROAM_SEARCH_MESSAGES,
+                        Some(&srx_proto::RoamSearchMessagesReq {
+                            query: q.to_owned(),
+                            place_id: None,
+                            limit: 50,
+                        }),
+                    ) {
                 crate::roam::render_roam_search_live(q, &resp.hits)
             } else {
                 crate::roam::render_roam_search(q)
@@ -2212,7 +2828,9 @@ fn dispatch(
                 "/places/create" => {
                     let title = form.get("title").map(String::as_str).unwrap_or("").trim();
                     if title.is_empty() {
-                        Err(WebError::BadRequest("Place title must not be empty.".to_owned()))
+                        Err(WebError::BadRequest(
+                            "Place title must not be empty.".to_owned(),
+                        ))
                     } else {
                         let id = format!("place-{}", now_ns.unsigned_abs() % 1_000_000);
                         crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceDto>(
@@ -2234,7 +2852,9 @@ fn dispatch(
                     }
                 }
                 "/places/move" => match (form.get("place_id"), form.get("target_parent_id")) {
-                    (Some(pid), Some(target)) if !pid.trim().is_empty() && !target.trim().is_empty() => {
+                    (Some(pid), Some(target))
+                        if !pid.trim().is_empty() && !target.trim().is_empty() =>
+                    {
                         crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceMoveResp>(
                             sd,
                             srx_proto::CMD_ROAM_PLACE_MOVE,
@@ -2324,43 +2944,47 @@ fn dispatch(
                     }
                     _ => Err(WebError::BadRequest("Plugin name is required.".to_owned())),
                 },
-                "/roam/plugins/apply" => {
-                    crate::daemon::call_daemon_roam_json::<(), srx_proto::RoamPluginApplyResp>(
-                        sd,
-                        srx_proto::CMD_ROAM_PLUGIN_APPLY,
-                        None,
-                    )
-                    .map(|_| "/roam/plugins")
-                }
-                "/roam/onboarding/step" => match form.get("step").and_then(|v| v.parse::<u8>().ok()) {
-                    Some(step) => crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
-                        sd,
-                        srx_proto::CMD_ROAM_ONBOARDING_SYNC,
-                        Some(&srx_proto::RoamOnboardingDto {
-                            profile_id: "default".to_owned(),
-                            ..srx_proto::RoamOnboardingDto::default()
-                        }),
-                    )
-                    .and_then(|cur| {
-                        let mask = cur.completed_mask | (1u32 << step.min(11));
-                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
+                "/roam/plugins/apply" => crate::daemon::call_daemon_roam_json::<
+                    (),
+                    srx_proto::RoamPluginApplyResp,
+                >(
+                    sd, srx_proto::CMD_ROAM_PLUGIN_APPLY, None
+                )
+                .map(|_| "/roam/plugins"),
+                "/roam/onboarding/step" => {
+                    match form.get("step").and_then(|v| v.parse::<u8>().ok()) {
+                        Some(step) => crate::daemon::call_daemon_roam_json::<
+                            _,
+                            srx_proto::RoamOnboardingDto,
+                        >(
                             sd,
                             srx_proto::CMD_ROAM_ONBOARDING_SYNC,
                             Some(&srx_proto::RoamOnboardingDto {
-                                profile_id: cur.profile_id,
-                                completed_mask: mask,
-                                current_step: step.saturating_add(1).min(11),
-                                dismissed: cur.dismissed,
-                                updated_ns: now_ns,
+                                profile_id: "default".to_owned(),
                                 ..srx_proto::RoamOnboardingDto::default()
                             }),
                         )
-                    })
-                    .map(|_| "/roam"),
-                    None => Err(WebError::BadRequest(
-                        "Onboarding step index is required.".to_owned(),
-                    )),
-                },
+                        .and_then(|cur| {
+                            let mask = cur.completed_mask | (1u32 << step.min(11));
+                            crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
+                                sd,
+                                srx_proto::CMD_ROAM_ONBOARDING_SYNC,
+                                Some(&srx_proto::RoamOnboardingDto {
+                                    profile_id: cur.profile_id,
+                                    completed_mask: mask,
+                                    current_step: step.saturating_add(1).min(11),
+                                    dismissed: cur.dismissed,
+                                    updated_ns: now_ns,
+                                    ..srx_proto::RoamOnboardingDto::default()
+                                }),
+                            )
+                        })
+                        .map(|_| "/roam"),
+                        None => Err(WebError::BadRequest(
+                            "Onboarding step index is required.".to_owned(),
+                        )),
+                    }
+                }
                 "/inbox/respond" => match form.get("request_id") {
                     Some(request_id) if !request_id.trim().is_empty() => {
                         let decision = form
@@ -2416,21 +3040,22 @@ fn dispatch(
                         }
                     };
                     match payload_res {
-                        Ok(payload_json) => {
-                            crate::daemon::call_daemon_roam_json::<_, Vec<srx_proto::RoamCanvasOpDto>>(
-                                sd,
-                                srx_proto::CMD_ROAM_CANVAS_OP,
-                                Some(&srx_proto::RoamCanvasOpReq {
-                                    place_id: "global".to_owned(),
-                                    author_id: "web-operator".to_owned(),
-                                    action: action.to_owned(),
-                                    tool: srx_proto::RoamCanvasTool::Text,
-                                    payload_json,
-                                    is_tv_kiosk: false,
-                                }),
-                            )
-                            .map(|_| "/canvas")
-                        }
+                        Ok(payload_json) => crate::daemon::call_daemon_roam_json::<
+                            _,
+                            Vec<srx_proto::RoamCanvasOpDto>,
+                        >(
+                            sd,
+                            srx_proto::CMD_ROAM_CANVAS_OP,
+                            Some(&srx_proto::RoamCanvasOpReq {
+                                place_id: "global".to_owned(),
+                                author_id: "web-operator".to_owned(),
+                                action: action.to_owned(),
+                                tool: srx_proto::RoamCanvasTool::Text,
+                                payload_json,
+                                is_tv_kiosk: false,
+                            }),
+                        )
+                        .map(|_| "/canvas"),
                         Err(e) => Err(e),
                     }
                 }
@@ -2440,8 +3065,14 @@ fn dispatch(
                         Some("editor") => srx_proto::RoamRole::Editor,
                         _ => srx_proto::RoamRole::Participant,
                     };
-                    let ttl_secs = form.get("ttl_secs").and_then(|v| v.parse().ok()).unwrap_or(3600);
-                    let max_uses = form.get("max_uses").and_then(|v| v.parse().ok()).unwrap_or(0);
+                    let ttl_secs = form
+                        .get("ttl_secs")
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(3600);
+                    let max_uses = form
+                        .get("max_uses")
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0);
                     crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamInviteDto>(
                         sd,
                         srx_proto::CMD_ROAM_INVITE_CREATE,
@@ -2456,7 +3087,9 @@ fn dispatch(
                     )
                     .map(|_| "/invites")
                 }
-                _ => Err(WebError::BadRequest("Unknown Roam mutation route.".to_owned())),
+                _ => Err(WebError::BadRequest(
+                    "Unknown Roam mutation route.".to_owned(),
+                )),
             };
             match redirect_to {
                 Ok(dest) => HttpResponse::see_other(dest),
@@ -7628,6 +8261,8 @@ fn dispatch(
         | ("POST", "/api/v1/outliner/query")
         | ("POST", "/api/v1/outliner/neighbors")
         | ("POST", "/api/v1/outliner/patch")
+        | ("POST", "/api/v1/outliner/reindex")
+        | ("POST", "/api/v1/outliner/read")
         | ("POST", "/api/v1/outliner/datalog")
         | ("POST", "/api/v1/outliner/srs/due")
         | ("POST", "/api/v1/outliner/srs/review")
@@ -7658,11 +8293,13 @@ fn dispatch(
             let is_mutating = matches!(
                 req.path.as_str(),
                 "/api/v1/outliner/patch"
+                    | "/api/v1/outliner/reindex"
                     | "/api/v1/outliner/srs/review"
                     | "/api/v1/outliner/whiteboard/patch"
                     | "/api/v1/outliner/pdf/upsert"
             );
             let audit_action = match req.path.as_str() {
+                "/api/v1/outliner/reindex" => "outliner_reindex",
                 "/api/v1/outliner/srs/review" => "outliner_srs_review",
                 "/api/v1/outliner/whiteboard/patch" => "outliner_whiteboard_patch",
                 "/api/v1/outliner/pdf/upsert" => "outliner_pdf_upsert",
@@ -7837,6 +8474,54 @@ fn dispatch(
                 .and_then(|v| {
                     serde_json::to_value(v).map_err(|e| WebError::BadRequest(e.to_string()))
                 }),
+                "/api/v1/outliner/reindex" => serde_json::from_slice::<
+                    srx_proto::GraphReindexPathReq,
+                >(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("invalid JSON: {e}")))
+                .and_then(|mut r| {
+                    if !srx_policy::is_safe_vault_rel_path(&r.rel_path) {
+                        return Err(WebError::BadRequest(
+                            "Unsafe outliner rel_path rejected.".to_owned(),
+                        ));
+                    }
+                    r.vault_root = confine_outliner_vault_root(workspace_dir, &r.vault_root)?;
+                    crate::daemon::reindex_daemon_graph_path(state_dir, &r)
+                })
+                .and_then(|v| {
+                    serde_json::to_value(v).map_err(|e| WebError::BadRequest(e.to_string()))
+                }),
+                "/api/v1/outliner/read" => {
+                    #[derive(Deserialize)]
+                    struct OutlinerReadReq {
+                        vault_root: String,
+                        rel_path: String,
+                    }
+                    serde_json::from_slice::<OutlinerReadReq>(&req.body)
+                        .map_err(|e| WebError::BadRequest(format!("invalid JSON: {e}")))
+                        .and_then(|r| {
+                            if !srx_policy::is_safe_vault_rel_path(&r.rel_path) {
+                                return Err(WebError::BadRequest(
+                                    "Unsafe outliner rel_path rejected.".to_owned(),
+                                ));
+                            }
+                            let _ = confine_outliner_vault_root(workspace_dir, &r.vault_root)?;
+                            let exists =
+                                crate::outliner::safe_read_vault_note(workspace_dir, &r.rel_path)?
+                                    .is_some();
+                            let (text, digest, secret_blocked) =
+                                read_redacted_vault_note(workspace_dir, &r.rel_path)?;
+                            let bytes_len = text.len();
+                            Ok(json!({
+                                "rel_path": r.rel_path,
+                                "exists": exists,
+                                "blake3": digest,
+                                "blake3_hex": hex_blake3(&digest),
+                                "bytes_len": bytes_len,
+                                "secret_blocked": secret_blocked,
+                                "text": text,
+                            }))
+                        })
+                }
                 "/api/v1/outliner/pdf/upsert" => serde_json::from_slice::<
                     srx_proto::PdfAnnotationUpsertReq,
                 >(&req.body)

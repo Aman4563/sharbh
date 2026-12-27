@@ -37,6 +37,14 @@ pub const MAX_EVENT_JSON_DEPTH: usize = 32;
 pub const MAX_OUTLINER_PROPOSALS: usize = 16;
 /// Maximum byte length of one outliner patch target path (`FF-236`).
 pub const MAX_OUTLINER_PATH_BYTES: usize = 256;
+/// Maximum cached pages registered for `outliner-host::get-page` / `run-query`.
+pub const MAX_OUTLINER_PAGES: usize = 64;
+/// Maximum byte length of one registered outliner page (`256 KiB`).
+pub const MAX_OUTLINER_PAGE_BYTES: usize = 256 * 1024;
+/// Maximum byte length of one `outliner-host::run-query` expression (`4 KiB`).
+pub const MAX_OUTLINER_QUERY_EXPR_BYTES: usize = 4_096;
+/// Maximum byte length of one `outliner-host::run-query` JSON reply (`64 KiB`).
+pub const MAX_OUTLINER_QUERY_REPLY_BYTES: usize = 64 * 1024;
 /// Maximum UI slot patches accepted per plugin invocation (`sharbh:core/ui-slot-host@2.0.0`).
 pub const MAX_UI_SLOT_PATCHES: usize = 32;
 /// Maximum byte length of one UI slot identifier.
@@ -517,9 +525,28 @@ impl V2InvocationContext {
 
 /// Bounded, policy- and CAS-mediated outliner patch host scoped to one `sharbh:core@2.0.0`
 /// invocation (`sharbh:core/outliner-host@2.0.0::propose-patch`, `FF-236`).
+fn validate_outliner_page_slug(raw: &str) -> Result<String, WasmError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_OUTLINER_PATH_BYTES
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_or_control(c))
+    {
+        return Err(WasmError::InvalidModule(format!(
+            "invalid outliner page slug '{trimmed}'"
+        )));
+    }
+    Ok(trimmed.to_ascii_lowercase())
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InvocationOutlinerHost {
     targets: BTreeMap<String, [u8; 32]>,
+    pages: BTreeMap<String, String>,
     proposals: Vec<crate::module::OutlinerPatchProposal>,
 }
 
@@ -529,8 +556,106 @@ impl InvocationOutlinerHost {
     pub fn new() -> Self {
         Self {
             targets: BTreeMap::new(),
+            pages: BTreeMap::new(),
             proposals: Vec::new(),
         }
+    }
+
+    /// Registers a secret-redacted page snapshot for `outliner-host::get-page` and `run-query`.
+    pub fn register_page(
+        &mut self,
+        slug: impl Into<String>,
+        body: impl Into<String>,
+    ) -> Result<(), WasmError> {
+        let raw_slug = slug.into();
+        let norm = validate_outliner_page_slug(&raw_slug)?;
+        let raw_body = body.into();
+        if raw_body.len() > MAX_OUTLINER_PAGE_BYTES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        if !self.pages.contains_key(&norm) && self.pages.len() >= MAX_OUTLINER_PAGES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        let (redacted, _) = srx_policy::SecretMatcher::redact(
+            &srx_policy::LinearSecretMatcher::default(),
+            &raw_body,
+        );
+        self.pages.insert(norm, redacted);
+        Ok(())
+    }
+
+    /// Reads one registered page after verifying `outliner_get_page` with `gate`.
+    pub fn get_page(&self, slug: &str, gate: &dyn WasiV2PolicyGate) -> Result<String, WasmError> {
+        let norm = validate_outliner_page_slug(slug)?;
+        let verdict = gate.check_action("outliner_get_page", &norm)?;
+        if verdict != WitPolicyGateVerdict::Permit {
+            return Err(WasmError::PolicyDenied(
+                "outliner_get_page denied by policy-gate".to_owned(),
+            ));
+        }
+        self.pages
+            .get(&norm)
+            .cloned()
+            .ok_or_else(|| WasmError::InvalidModule(format!("unknown outliner page '{norm}'")))
+    }
+
+    /// Runs a bounded substring query across registered pages after `gate` authorization.
+    pub fn run_query(
+        &self,
+        query_expr: &str,
+        limit: u32,
+        gate: &dyn WasiV2PolicyGate,
+    ) -> Result<String, WasmError> {
+        if query_expr.is_empty() || query_expr.len() > MAX_OUTLINER_QUERY_EXPR_BYTES {
+            return Err(WasmError::InvalidModule(
+                "outliner query_expr must be 1..=4096 bytes".to_owned(),
+            ));
+        }
+        if query_expr
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_or_control(c))
+        {
+            return Err(WasmError::InvalidModule(
+                "outliner query_expr contains forbidden control chars".to_owned(),
+            ));
+        }
+        if query_expr.to_ascii_lowercase().contains(":view") {
+            return Err(WasmError::PolicyDenied(
+                "executable :view lambdas are forbidden in outliner queries".to_owned(),
+            ));
+        }
+        let verdict = gate.check_action("outliner_run_query", query_expr)?;
+        if verdict != WitPolicyGateVerdict::Permit {
+            return Err(WasmError::PolicyDenied(
+                "outliner_run_query denied by policy-gate".to_owned(),
+            ));
+        }
+        let needle = query_expr.trim().to_ascii_lowercase();
+        let cap = usize::try_from(limit.clamp(1, 64)).unwrap_or(64);
+        let mut rows = Vec::new();
+        for (slug, body) in &self.pages {
+            for (ord, line) in body.lines().enumerate() {
+                if needle.is_empty() || line.to_ascii_lowercase().contains(&needle) {
+                    rows.push(serde_json::json!({
+                        "slug": slug,
+                        "ord": ord,
+                        "body_redacted": line,
+                    }));
+                    if rows.len() >= cap {
+                        break;
+                    }
+                }
+            }
+            if rows.len() >= cap {
+                break;
+            }
+        }
+        let json = serde_json::to_string(&rows)
+            .map_err(|e| WasmError::InvalidModule(format!("query json encode: {e}")))?;
+        if json.len() > MAX_OUTLINER_QUERY_REPLY_BYTES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        Ok(json)
     }
 
     /// Registers a safe vault-relative target path and its current BLAKE3 digest.
