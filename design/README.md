@@ -36,6 +36,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [renderer.md](./renderer.md) | Active Pointer to `prangri/design/renderer.md` (GPU renderer and `StranglerSeam`). |
 | [shulini.md](./shulini.md) | Active Pointer to `shulni/design/shulni.md` (Track B language and SBC architecture). |
 | [mandrh.md](./mandrh.md) | Active Pointer to `mandrh/design/mandrh.md` (Agentic OS substrate, Two-Ring ABI, and hardened UKI architecture). |
+| [vyuha.md](./vyuha.md) | Eight-repository `Sharbh Vyuha` consolidation design (`sharbh`, `shulni`, `prangri`, `mandrh`, `hub`, `catalog`, `gateway`, `.github`) aligning code validators, `G13` `#181021`/`#F6E5F0` tokens, `ADR-0033`/`0034`, four portals, and read-only GraphQL org parity. |
 | [brand.md](./brand.md) | Design-token system specification backing `brand/`. |
 | [manikya.md](./manikya.md) | Manikya (ruby) obsidian and burnished molten-gold identity for Sharbh (`sharbh-dark`, `sharbh-light`, `sharbh.dev`, `mark.svg`, Foundry 3D), `nalanda` to `patra` retirement, `loha` neutral fallback, and `TOKEN_DIFF_WASHOUT` / `TOKEN_ACCENT_WARN_COLLISION` gates. |
 | [font.md](./font.md) | First-party clean-room `Apache-2.0` Nerd Font suite (`Normal`, `Mono`, `Symbols`, patcher, `PUA`) and 6-framework analysis. |
