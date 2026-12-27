@@ -1485,6 +1485,11 @@ mod envelope {
         }
         let mut seen_ids = BTreeSet::new();
         for stanza in stanzas {
+            if stanza.recipient_id == [0u8; 32] {
+                return Err(IdentityError::InvalidInput(
+                    "stanza recipient_id must not be all-zero".to_owned(),
+                ));
+            }
             if !seen_ids.insert(stanza.recipient_id) {
                 return Err(IdentityError::InvalidInput(
                     "duplicate recipient_id in DEK stanza list".to_owned(),
@@ -1638,9 +1643,9 @@ mod envelope {
                 "envelope vault_epoch must be non-zero".to_owned(),
             ));
         }
-        if env.header.envelope_ver < IDENTITY_ENVELOPE_VER_V1 {
+        if env.header.envelope_ver != IDENTITY_ENVELOPE_VER_V1 {
             return Err(IdentityError::InvalidInput(format!(
-                "envelope_ver {} below minimum {IDENTITY_ENVELOPE_VER_V1}",
+                "unsupported v1 envelope_ver {} (expected {IDENTITY_ENVELOPE_VER_V1})",
                 env.header.envelope_ver
             )));
         }

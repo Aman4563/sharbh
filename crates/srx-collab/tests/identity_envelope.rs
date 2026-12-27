@@ -461,7 +461,8 @@ fn recovery_kit_and_idlog_strict_bounds_reject_malformed_inputs() -> Result<(), 
 fn envelope_rejects_duplicate_zero_recipients_bad_version_and_empty_stanzas()
 -> Result<(), IdentityError> {
     use srx_collab::{
-        X25519Key, open_vault_snapshot, seal_vault_snapshot, wrap_dek_for_recipients,
+        X25519Key, open_vault_snapshot, seal_vault_snapshot, unwrap_dek_for_recipient,
+        wrap_dek_for_recipients,
     };
 
     let srx_id = [0x33u8; 32];
@@ -508,6 +509,43 @@ fn envelope_rejects_duplicate_zero_recipients_bad_version_and_empty_stanzas()
     let mut bad_ver = env.clone();
     bad_ver.header.envelope_ver = 0;
     assert!(open_vault_snapshot(&bad_ver, &desk_cert, [2u8; 32], &dev_key, 1).is_err());
+
+    let mut v2_ver = env.clone();
+    v2_ver.header.envelope_ver = 2;
+    sign_vault_header(&mut v2_ver.header, &desk_sk);
+    assert!(matches!(
+        open_vault_snapshot(&v2_ver, &desk_cert, [2u8; 32], &dev_key, 1),
+        Err(IdentityError::InvalidInput(_))
+    ));
+
+    let mut future_ver = env.clone();
+    future_ver.header.envelope_ver = 99;
+    sign_vault_header(&mut future_ver.header, &desk_sk);
+    assert!(matches!(
+        open_vault_snapshot(&future_ver, &desk_cert, [2u8; 32], &dev_key, 1),
+        Err(IdentityError::InvalidInput(_))
+    ));
+
+    let mut zero_stanza_env = env.clone();
+    let mut zero_stanza = env.header.stanzas[0].clone();
+    zero_stanza.recipient_id = [0u8; 32];
+    zero_stanza_env.header.stanzas.push(zero_stanza);
+    sign_vault_header(&mut zero_stanza_env.header, &desk_sk);
+    assert!(matches!(
+        unwrap_dek_for_recipient(
+            srx_id,
+            VaultId::Workspace,
+            1,
+            [2u8; 32],
+            &dev_key,
+            &zero_stanza_env.header.stanzas
+        ),
+        Err(IdentityError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        open_vault_snapshot(&zero_stanza_env, &desk_cert, [2u8; 32], &dev_key, 1),
+        Err(IdentityError::InvalidInput(_))
+    ));
 
     let mut empty_stanzas = env;
     empty_stanzas.header.stanzas.clear();
