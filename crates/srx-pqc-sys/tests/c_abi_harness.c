@@ -216,6 +216,11 @@ int main(void) {
             fprintf(stderr, "mldsa65 verify failed\n");
             return 1;
         }
+        if (srx_pqc_mldsa65_sign(sk, sig, 16u, ctx, sizeof(ctx) - 1u, dsa_rand, sig) != 0u ||
+            srx_pqc_mldsa65_sign(sk, msg, sizeof(msg) - 1u, sig, 16u, dsa_rand, sig) != 0u) {
+            fprintf(stderr, "mldsa65 sign accepted overlapping buffers\n");
+            return 1;
+        }
         sig[0] ^= 0x01u;
         if (srx_pqc_mldsa65_verify(vk, msg, sizeof(msg) - 1u, ctx, sizeof(ctx) - 1u, sig) != 0u) {
             fprintf(stderr, "mldsa65 accepted tampered signature\n");
@@ -286,6 +291,11 @@ int main(void) {
             srx_pqc_slab_destroy(slab);
             return 1;
         }
+        if (srx_pqc_slab_alloc(slab, 7u, (const uint8_t *)slab, 16u) != 0u) {
+            fprintf(stderr, "slab alloc accepted overlapping slab handle\n");
+            srx_pqc_slab_destroy(slab);
+            return 1;
+        }
         if (srx_pqc_slab_ct_eq(slab, h_dk, dk_buf, sizeof(dk_buf)) != 1u ||
             srx_pqc_slab_ct_eq(slab, h_sk, sk_buf, sizeof(sk_buf)) != 1u) {
             fprintf(stderr, "slab ct_eq rejected matching secret\n");
@@ -348,6 +358,11 @@ int main(void) {
             fprintf(stderr, "compsig verify failed\n");
             return 1;
         }
+        if (srx_pqc_compsig_sign(comp_sk, comp_sig, 16u, comp_ctx, sizeof(comp_ctx) - 1u, comp_rand, comp_sig) != 0u ||
+            srx_pqc_compsig_sign(comp_sk, comp_msg, sizeof(comp_msg) - 1u, comp_sig, 16u, comp_rand, comp_sig) != 0u) {
+            fprintf(stderr, "compsig sign accepted overlapping buffers\n");
+            return 1;
+        }
         comp_sig[0] ^= 0x01u;
         if (srx_pqc_compsig_verify(comp_vk, comp_msg, sizeof(comp_msg) - 1u, comp_ctx, sizeof(comp_ctx) - 1u, comp_sig) != 0u) {
             fprintf(stderr, "compsig accepted flipped r\n");
@@ -398,6 +413,10 @@ int main(void) {
         }
         if (srx_pqc_mcu_vault_init(&g_mcu_vault, SRX_MCU_ARCH_CORTEX_M33_THUMB2, 1u) != 1u) {
             fprintf(stderr, "mcu vault Cortex-M33 init failed\n");
+            return 1;
+        }
+        if (srx_pqc_mcu_vault_alloc(&g_mcu_vault, 7u, (const uint8_t *)&g_mcu_vault.slots[0], 32u) != 0u) {
+            fprintf(stderr, "mcu vault alloc accepted overlapping vault buffer\n");
             return 1;
         }
         h_dk = srx_pqc_mcu_vault_alloc(&g_mcu_vault, 7u, mcu_dk, sizeof(mcu_dk));

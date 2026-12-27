@@ -60,7 +60,11 @@ impl SupportedKxGroup for X25519MlKem768Group {
         let (ek, dk) = mlkem768_keypair(seed64);
         zeroize_slice(&mut seed64);
         let mlkem_dk = ZeroizingDk(dk);
-        if is_all_zero(&ek) {
+        if is_all_zero(&ek)
+            || is_all_zero(&mlkem_dk.0)
+            || classical.pub_key().len() != X25519_PUB_LEN
+            || is_all_zero(classical.pub_key())
+        {
             return Err(INVALID_KEY_SHARE);
         }
 
@@ -80,6 +84,9 @@ impl SupportedKxGroup for X25519MlKem768Group {
             return Err(INVALID_KEY_SHARE);
         }
         let (pq_ek_bytes, classical_pk) = client_share.split_at(MLKEM768_EK_BYTES);
+        if is_all_zero(pq_ek_bytes) || is_all_zero(classical_pk) {
+            return Err(INVALID_KEY_SHARE);
+        }
         let ek_arr: &[u8; MLKEM768_EK_BYTES] =
             pq_ek_bytes.try_into().map_err(|_| INVALID_KEY_SHARE)?;
 
@@ -91,13 +98,17 @@ impl SupportedKxGroup for X25519MlKem768Group {
             return Err(INVALID_KEY_SHARE);
         };
         zeroize_slice(&mut seed32);
+        if is_all_zero(&ct) || cl.pub_key.len() != X25519_PUB_LEN || is_all_zero(&cl.pub_key) {
+            zeroize_slice(&mut pq_ss);
+            return Err(INVALID_KEY_SHARE);
+        }
 
         let mut pub_key = Vec::with_capacity(SERVER_SHARE_LEN);
         pub_key.extend_from_slice(&ct);
         pub_key.extend_from_slice(&cl.pub_key);
 
         let cl_bytes = cl.secret.secret_bytes();
-        if is_all_zero(&pq_ss) || is_all_zero(cl_bytes) {
+        if is_all_zero(&pq_ss) || cl_bytes.len() != X25519_PUB_LEN || is_all_zero(cl_bytes) {
             zeroize_slice(&mut pq_ss);
             return Err(INVALID_KEY_SHARE);
         }
@@ -140,6 +151,9 @@ impl ActiveKeyExchange for ActiveX25519MlKem768 {
             return Err(INVALID_KEY_SHARE);
         }
         let (pq_ct_bytes, classical_pk) = peer_pub_key.split_at(MLKEM768_CT_BYTES);
+        if is_all_zero(pq_ct_bytes) || is_all_zero(classical_pk) {
+            return Err(INVALID_KEY_SHARE);
+        }
         let ct_arr: &[u8; MLKEM768_CT_BYTES] =
             pq_ct_bytes.try_into().map_err(|_| INVALID_KEY_SHARE)?;
 
@@ -148,13 +162,16 @@ impl ActiveKeyExchange for ActiveX25519MlKem768 {
             mut mlkem_dk,
             ..
         } = *self;
+        if is_all_zero(&mlkem_dk.0) {
+            return Err(INVALID_KEY_SHARE);
+        }
 
         let cl_ss = classical.complete(classical_pk)?;
         let mut pq_ss = mlkem768_decapsulate(&mlkem_dk.0, ct_arr);
         zeroize_slice(&mut mlkem_dk.0);
 
         let cl_bytes = cl_ss.secret_bytes();
-        if is_all_zero(&pq_ss) || is_all_zero(cl_bytes) {
+        if is_all_zero(&pq_ss) || cl_bytes.len() != X25519_PUB_LEN || is_all_zero(cl_bytes) {
             zeroize_slice(&mut pq_ss);
             return Err(INVALID_KEY_SHARE);
         }
@@ -176,7 +193,14 @@ impl ActiveKeyExchange for ActiveX25519MlKem768 {
         self: Box<Self>,
         peer_pub_key: &[u8],
     ) -> Result<SharedSecret, Error> {
-        self.classical.complete(peer_pub_key)
+        if peer_pub_key.len() != X25519_PUB_LEN || is_all_zero(peer_pub_key) {
+            return Err(INVALID_KEY_SHARE);
+        }
+        let ss = self.classical.complete(peer_pub_key)?;
+        if ss.secret_bytes().len() != X25519_PUB_LEN || is_all_zero(ss.secret_bytes()) {
+            return Err(INVALID_KEY_SHARE);
+        }
+        Ok(ss)
     }
 
     fn pub_key(&self) -> &[u8] {
@@ -203,6 +227,11 @@ pub fn pqc_ring_provider() -> CryptoProvider {
 
 /// Builds a TLS 1.3-only `ClientConfig` backed by [`pqc_ring_provider`].
 pub fn build_pqc_tls13_client_config(roots: RootCertStore) -> Result<ClientConfig, Error> {
+    if roots.is_empty() {
+        return Err(Error::General(
+            "TLS root certificate store must not be empty".into(),
+        ));
+    }
     ClientConfig::builder_with_provider(Arc::new(pqc_ring_provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_root_certificates(roots)
@@ -237,6 +266,76 @@ mod tests {
         bad_share[0] = 0xFF;
         bad_share[1] = 0xFF;
         assert!(X25519MLKEM768.start_and_complete(&bad_share).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_all_zero_shares_hybrid_component_and_empty_roots() -> Result<(), Error> {
+        let client = X25519MLKEM768.start()?;
+        let server = X25519MLKEM768.start_and_complete(client.pub_key())?;
+
+        assert!(
+            X25519MLKEM768
+                .start_and_complete(&[0u8; CLIENT_SHARE_LEN])
+                .is_err()
+        );
+
+        let mut zero_ek_client = vec![0u8; CLIENT_SHARE_LEN];
+        zero_ek_client[MLKEM768_EK_BYTES..].copy_from_slice(&client.pub_key()[MLKEM768_EK_BYTES..]);
+        assert!(X25519MLKEM768.start_and_complete(&zero_ek_client).is_err());
+
+        let mut zero_x25519_client = vec![0u8; CLIENT_SHARE_LEN];
+        zero_x25519_client[..MLKEM768_EK_BYTES]
+            .copy_from_slice(&client.pub_key()[..MLKEM768_EK_BYTES]);
+        assert!(
+            X25519MLKEM768
+                .start_and_complete(&zero_x25519_client)
+                .is_err()
+        );
+
+        assert!(
+            X25519MLKEM768
+                .start()?
+                .complete(&[0u8; SERVER_SHARE_LEN])
+                .is_err()
+        );
+
+        let mut zero_ct_server = vec![0u8; SERVER_SHARE_LEN];
+        zero_ct_server[MLKEM768_CT_BYTES..].copy_from_slice(&server.pub_key[MLKEM768_CT_BYTES..]);
+        assert!(X25519MLKEM768.start()?.complete(&zero_ct_server).is_err());
+
+        let mut zero_x25519_server = vec![0u8; SERVER_SHARE_LEN];
+        zero_x25519_server[..MLKEM768_CT_BYTES]
+            .copy_from_slice(&server.pub_key[..MLKEM768_CT_BYTES]);
+        assert!(
+            X25519MLKEM768
+                .start()?
+                .complete(&zero_x25519_server)
+                .is_err()
+        );
+
+        assert!(
+            X25519MLKEM768
+                .start()?
+                .complete_hybrid_component(&[0x11u8; 31])
+                .is_err()
+        );
+        assert!(
+            X25519MLKEM768
+                .start()?
+                .complete_hybrid_component(&[0u8; 32])
+                .is_err()
+        );
+
+        let hybrid = X25519MLKEM768.start()?;
+        let (_grp, cl_pub) = hybrid
+            .hybrid_component()
+            .ok_or_else(|| Error::General("missing hybrid component".into()))?;
+        let srv = rustls::crypto::ring::kx_group::X25519.start_and_complete(cl_pub)?;
+        let cli_ss = hybrid.complete_hybrid_component(&srv.pub_key)?;
+        assert_eq!(cli_ss.secret_bytes(), srv.secret.secret_bytes());
+
+        assert!(build_pqc_tls13_client_config(RootCertStore::empty()).is_err());
         Ok(())
     }
 }
