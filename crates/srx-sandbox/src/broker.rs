@@ -16,27 +16,7 @@ pub const MAX_BROKER_REF_BYTES: usize = 512;
 pub const MAX_BROKER_SECRET_BYTES: usize = 64 * 1024;
 
 /// Returns `true` for ASCII C0/DEL, C1 controls, BiDi override/isolate markers, and zero-width chars.
-pub(crate) fn is_bidi_or_invisible_control(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{0000}'..='\u{001F}'
-            | '\u{007F}'
-            | '\u{0080}'..='\u{009F}'
-            | '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+pub(crate) use srx_proto::is_invisible_or_control as is_bidi_or_invisible_control;
 
 /// Parsed opaque credential reference resolved strictly inside `srx-proxy --broker`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

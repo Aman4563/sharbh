@@ -23,20 +23,7 @@ use zeroize::Zeroizing;
 const MAX_PROXY_CONFIG_BYTES: usize = 256 * 1024;
 const MAX_BROKER_STDIN_BYTES: usize = 64 * 1024;
 
-fn is_bidi_or_invisible_control(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{0000}'..='\u{001F}'
-            | '\u{007F}'
-            | '\u{0080}'..='\u{009F}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+use srx_proto::is_invisible_or_control as is_bidi_or_invisible_control;
 
 #[cfg(any(
     target_os = "macos",

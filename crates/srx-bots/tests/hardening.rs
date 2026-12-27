@@ -748,3 +748,38 @@ fn eval_rejects_duplicate_case_ids_and_serde_denies_unknown_fields() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn verify_room_message_rejects_weak_ed25519_key() {
+    let mut weak_pk = [0u8; 32];
+    weak_pk[0] = 1;
+    let weak_vk = match ed25519_dalek::VerifyingKey::from_bytes(&weak_pk) {
+        Ok(vk) => vk,
+        Err(e) => panic!("identity point must decode: {e}"),
+    };
+    assert!(weak_vk.is_weak());
+
+    let sk = SigningKey::from_bytes(&[0x33u8; 32]);
+    let sender = BotIdentity {
+        bot_id: "bot-weak".to_owned(),
+        host_id: "host-a".to_owned(),
+        verifying_key: weak_pk,
+    };
+    let msg = match sign_room_message(
+        &sk,
+        uuid::Uuid::from_u128(1),
+        "room-weak",
+        &sender.bot_id,
+        &sender.host_id,
+        "hello",
+        TrustRank::OperatorSigned,
+        100,
+    ) {
+        Ok(m) => m,
+        Err(e) => panic!("sign room message: {e}"),
+    };
+    assert!(matches!(
+        verify_room_message(&sender, &msg, 100, 60),
+        Err(BotError::SignatureInvalid(ref reason)) if reason.contains("weak Ed25519")
+    ));
+}

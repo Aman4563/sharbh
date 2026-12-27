@@ -258,6 +258,7 @@ pub fn verify_ocpatch_manifest(
     let sig = Signature::from_bytes(&manifest.ed25519_sig);
     for key_bytes in &policy.pinned_verifying_keys {
         if let Ok(vk) = VerifyingKey::from_bytes(key_bytes)
+            && !vk.is_weak()
             && vk.verify_strict(&msg, &sig).is_ok()
         {
             return Ok(());

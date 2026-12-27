@@ -318,7 +318,7 @@ fn ocpatch_rejects_leading_zero_port_invisibles_traversal_zero_digests_and_key_c
     }
 
     // Invisible chars in manifest version rejected.
-    for bad_ver in ["0.4.0\u{3164}", "0.4.0\u{E0001}"] {
+    for bad_ver in ["0.4.0\u{3164}", "0.4.0\u{FFF9}", "0.4.0\u{E0001}"] {
         let mut m = manifest.clone();
         m.version = bad_ver.to_owned();
         sign_ocpatch_manifest(&mut m, &sk);
@@ -351,6 +351,30 @@ fn ocpatch_rejects_leading_zero_port_invisibles_traversal_zero_digests_and_key_c
         apply_ocpatch_v1(
             &cap_policy,
             &manifest,
+            url,
+            &base,
+            &patch,
+            &IdentityDecompressor
+        ),
+        Err(OcpatchError::InvalidSignature)
+    ));
+
+    // Weak small-order Ed25519 identity point pinned as updater key is rejected.
+    let mut weak_pk = [0u8; 32];
+    weak_pk[0] = 1;
+    let weak_vk = match ed25519_dalek::VerifyingKey::from_bytes(&weak_pk) {
+        Ok(vk) => vk,
+        Err(e) => panic!("identity point must decode: {e}"),
+    };
+    assert!(weak_vk.is_weak());
+    let mut weak_policy = policy;
+    weak_policy.pinned_verifying_keys = vec![weak_pk];
+    let mut weak_manifest = manifest;
+    weak_manifest.ed25519_sig = [0u8; 64];
+    assert!(matches!(
+        apply_ocpatch_v1(
+            &weak_policy,
+            &weak_manifest,
             url,
             &base,
             &patch,

@@ -206,6 +206,11 @@ pub fn verify_room_message(
     }
     let vk = VerifyingKey::from_bytes(&identity.verifying_key)
         .map_err(|_| BotError::SignatureInvalid("invalid Ed25519 verifying key".to_owned()))?;
+    if identity.verifying_key == [0u8; 32] || vk.is_weak() {
+        return Err(BotError::SignatureInvalid(
+            "weak Ed25519 verifying key rejected".to_owned(),
+        ));
+    }
     if msg.signature_hex.len() != 128 || !msg.signature_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(BotError::SignatureInvalid(
             "signature_hex must be exactly 128 ASCII hex characters".to_owned(),

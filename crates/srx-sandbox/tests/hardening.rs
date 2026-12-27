@@ -526,11 +526,16 @@ fn srx_jail_rejects_excessive_ro_mounts_and_control_worktree() {
         .unwrap_or_else(|e| panic!("srx-jail ro cap run failed: {e}"));
     assert!(!out.status.success());
 
-    let ctrl_out = Command::new(bin)
-        .args(["--worktree", "/tmp\u{202E}", "--", "/usr/bin/true"])
-        .output()
-        .unwrap_or_else(|e| panic!("srx-jail ctrl run failed: {e}"));
-    assert!(!ctrl_out.status.success());
+    for bad_wt in ["/tmp\u{202E}", "/tmp\u{3164}", "/tmp\u{E0001}"] {
+        let ctrl_out = Command::new(bin)
+            .args(["--worktree", bad_wt, "--", "/usr/bin/true"])
+            .output()
+            .unwrap_or_else(|e| panic!("srx-jail ctrl run failed: {e}"));
+        assert!(
+            !ctrl_out.status.success(),
+            "expected failure for {bad_wt:?}"
+        );
+    }
 }
 
 #[test]
@@ -588,8 +593,9 @@ fn sandbox_pass2_preview_csrf_broker_invisibles_and_streaming_scrubber_hardening
         Ok(4401)
     );
 
-    // BrokerSecretRef rejects Hangul filler U+3164 and Unicode tag U+E0001.
+    // BrokerSecretRef rejects Hangul filler U+3164, interlinear annotation U+FFF9, and Unicode tag U+E0001.
     assert!(parse_broker_secret_ref("aws://us-east-1/id\u{3164}name").is_err());
+    assert!(parse_broker_secret_ref("aws://us-east-1/id\u{FFF9}name").is_err());
     assert!(parse_broker_secret_ref("keychain://svc/acct\u{E0001}").is_err());
 
     // StreamingSecretScrubber detects ANSI-split, BiDi/ZWSP-split, and double-URL-encoded secrets.

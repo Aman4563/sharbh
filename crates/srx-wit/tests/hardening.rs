@@ -253,7 +253,14 @@ fn sigstore_pin_and_manifest_enforce_https_traversal_world_and_nonzero_key()
     ));
 
     // Path traversal in plugin_id rejected.
-    for bad_id in ["../evil", "a/b", "a\\b", "id\u{2066}"] {
+    for bad_id in [
+        "../evil",
+        "a/b",
+        "a\\b",
+        "id\u{2066}",
+        "id\u{3164}",
+        "id\u{FFF9}",
+    ] {
         let mut m = base_manifest(wasm);
         m.plugin_id = bad_id.to_owned();
         sign_plugin_manifest(&mut m, &sk)?;
