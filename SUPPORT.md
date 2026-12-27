@@ -72,6 +72,7 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Source-verified reference docs:** [design/reference.md](./design/reference.md)
 * **Cross-surface UI reliability:** [design/reliability.md](./design/reliability.md)
 * **Five-layer ADE architecture:** [design/rings.md](./design/rings.md)
+* **SharbhDev LinkedIn presence:** [design/linkedin.md](./design/linkedin.md)
 * **Visual design system:** [brand/DESIGN.md](./brand/DESIGN.md)
 * **Brand and UI iconography:** [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md)
 * **Verbal identity kit:** [brand/VOICE.md](./brand/VOICE.md)
