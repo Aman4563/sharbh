@@ -1,8 +1,8 @@
 //! Append-only hash-chained `srx-audit.db` store and monotonic circuit breaker ledger.
 
 use crate::ddl::{
-    AUDIT_V1_DDL, apply_pragmas, chmod_sidecars_0600_nofollow, is_invisible_format,
-    open_db_nofollow, open_db_read_only_nofollow,
+    AUDIT_V1_DDL, DbCustodyLock, apply_pragmas, is_invisible_format, open_db_nofollow,
+    open_db_read_only_nofollow, prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
 use crate::{ComputeReceiptRow, RouteDecisionEvent};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -165,14 +165,18 @@ pub(crate) fn require_clean_text(field: &str, value: &str) -> Result<(), KernelE
 pub struct AuditStore {
     conn: Mutex<Connection>,
     breaker_cfg: BreakerConfig,
+    // Keep last so Rust drops `Connection` before releasing `<db_path>.lock`.
+    _custody_lock: Option<DbCustodyLock>,
 }
 
 impl AuditStore {
     /// Opens or initializes an on-disk `srx-audit.db` file with append-only `ABORT` triggers.
     pub fn open(path: &Path, breaker_cfg: BreakerConfig) -> Result<Self, KernelError> {
+        let custody_lock = DbCustodyLock::acquire(path)?;
+        prepare_db_and_sidecars_0600(path)?;
         let conn = open_db_nofollow(path)?;
-        let store = Self::init(conn, false, breaker_cfg)?;
-        chmod_sidecars_0600_nofollow(path)?;
+        let store = Self::init(conn, false, breaker_cfg, Some(custody_lock))?;
+        verify_sidecars_0600_lstat(path)?;
         Ok(store)
     }
 
@@ -196,6 +200,7 @@ impl AuditStore {
         Ok(Self {
             conn: Mutex::new(conn),
             breaker_cfg: BreakerConfig::default(),
+            _custody_lock: None,
         })
     }
 
@@ -287,7 +292,7 @@ impl AuditStore {
     pub fn open_in_memory(breaker_cfg: BreakerConfig) -> Result<Self, KernelError> {
         let conn = Connection::open_in_memory()
             .map_err(|e| KernelError::Storage(format!("open memory audit db failed: {e}")))?;
-        Self::init(conn, true, breaker_cfg)
+        Self::init(conn, true, breaker_cfg, None)
     }
 
     /// Returns the configured [`BreakerConfig`] caps for this audit store.
@@ -329,6 +334,7 @@ impl AuditStore {
         conn: Connection,
         is_memory: bool,
         breaker_cfg: BreakerConfig,
+        custody_lock: Option<DbCustodyLock>,
     ) -> Result<Self, KernelError> {
         apply_pragmas(&conn, 2048, is_memory)?;
         let current_ver: u32 = conn
@@ -374,6 +380,7 @@ impl AuditStore {
         Ok(Self {
             conn: Mutex::new(conn),
             breaker_cfg,
+            _custody_lock: custody_lock,
         })
     }
 

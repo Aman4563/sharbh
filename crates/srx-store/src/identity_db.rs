@@ -1,6 +1,9 @@
 //! Non-rewindable SQLite WAL store for `srx-identity.db` (`design/identity.md`).
 
-use crate::ddl::{apply_pragmas, chmod_sidecars_0600_nofollow, open_db_nofollow};
+use crate::ddl::{
+    DbCustodyLock, apply_pragmas, open_db_nofollow, prepare_db_and_sidecars_0600,
+    verify_sidecars_0600_lstat,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use srx_kernel::KernelError;
@@ -395,14 +398,18 @@ fn reject_symlink_dir(path: &Path, label: &str) -> Result<(), KernelError> {
 pub struct IdentityStore {
     conn: Mutex<Connection>,
     path: Option<PathBuf>,
+    // Keep last so Rust drops `Connection` before releasing `<db_path>.lock`.
+    _custody_lock: Option<DbCustodyLock>,
 }
 
 impl IdentityStore {
     /// Opens or initializes an on-disk `srx-identity.db` with `O_NOFOLLOW` and mode `0600`.
     pub fn open(path: &Path) -> Result<Self, KernelError> {
+        let custody_lock = DbCustodyLock::acquire(path)?;
+        prepare_db_and_sidecars_0600(path)?;
         let conn = open_db_nofollow(path)?;
-        let store = Self::init(conn, false, Some(path.to_path_buf()))?;
-        chmod_sidecars_0600_nofollow(path)?;
+        let store = Self::init(conn, false, Some(path.to_path_buf()), Some(custody_lock))?;
+        verify_sidecars_0600_lstat(path)?;
         Ok(store)
     }
 
@@ -410,10 +417,15 @@ impl IdentityStore {
     pub fn open_in_memory() -> Result<Self, KernelError> {
         let conn = Connection::open_in_memory()
             .map_err(|e| KernelError::Storage(format!("open in-memory identity db: {e}")))?;
-        Self::init(conn, true, None)
+        Self::init(conn, true, None, None)
     }
 
-    fn init(conn: Connection, is_memory: bool, path: Option<PathBuf>) -> Result<Self, KernelError> {
+    fn init(
+        conn: Connection,
+        is_memory: bool,
+        path: Option<PathBuf>,
+        custody_lock: Option<DbCustodyLock>,
+    ) -> Result<Self, KernelError> {
         apply_pragmas(&conn, 4_096, is_memory)?;
         let ver: u32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
@@ -457,6 +469,7 @@ impl IdentityStore {
         Ok(Self {
             conn: Mutex::new(conn),
             path,
+            _custody_lock: custody_lock,
         })
     }
 

@@ -632,16 +632,21 @@ fn concurrent_wal_outbox_and_audit_chain_remain_intact() {
     let kernel_path = dir.join("srx-kernel.db");
     let audit_path = dir.join("srx-audit.db");
 
-    // Open and write brand-new on-disk DBs concurrently across migration, enqueue, and append.
+    // Open single-writer on-disk DBs once and write concurrently across 4 threads.
     let shared_event_id = Uuid::now_v7();
     let total_unique = 4usize * 5usize + 1usize; // 4 threads * 5 unique + 1 shared
+    let kernel_shared = std::sync::Arc::new(
+        KernelStore::open(&kernel_path).unwrap_or_else(|e| panic!("kernel open: {e}")),
+    );
+    let audit_shared = std::sync::Arc::new(
+        AuditStore::open(&audit_path, BreakerConfig::default())
+            .unwrap_or_else(|e| panic!("audit open: {e}")),
+    );
     let mut handles = Vec::new();
     for worker in 0..4usize {
-        let kp = kernel_path.clone();
-        let ap = audit_path.clone();
+        let k = std::sync::Arc::clone(&kernel_shared);
+        let a = std::sync::Arc::clone(&audit_shared);
         handles.push(std::thread::spawn(move || -> Result<(), KernelError> {
-            let k = KernelStore::open(&kp)?;
-            let a = AuditStore::open(&ap, BreakerConfig::default())?;
             let shared_entry = AuditOutboxEntry {
                 outbox_seq: OutboxSeq(0),
                 event_id: shared_event_id,
@@ -677,6 +682,8 @@ fn concurrent_wal_outbox_and_audit_chain_remain_intact() {
             panic!("concurrent WAL worker failed: {e}");
         }
     }
+    drop(kernel_shared);
+    drop(audit_shared);
 
     let kernel = KernelStore::open(&kernel_path).unwrap_or_else(|e| panic!("kernel reopen: {e}"));
     let audit = AuditStore::open(&audit_path, BreakerConfig::default())
@@ -1108,12 +1115,24 @@ fn concurrent_open_brand_new_db_handles_create_race() {
             Ok(())
         }));
     }
+    let mut ok_count = 0usize;
     for h in handles {
         let res = h
             .join()
             .unwrap_or_else(|_| panic!("cold-open worker panicked"));
-        assert!(res.is_ok(), "concurrent cold-open failed: {res:?}");
+        match res {
+            Ok(()) => ok_count += 1,
+            Err(KernelError::Storage(msg)) => assert!(
+                msg.contains("database custody lock"),
+                "unexpected storage error on cold-open race: {msg}"
+            ),
+            Err(other) => panic!("unexpected error on cold-open race: {other:?}"),
+        }
     }
+    assert!(
+        ok_count >= 1,
+        "at least one concurrent cold-open must succeed"
+    );
 
     #[cfg(unix)]
     {

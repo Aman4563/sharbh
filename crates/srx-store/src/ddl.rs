@@ -5,6 +5,137 @@ use srx_kernel::KernelError;
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static STORE_CUSTODY_FENCE_CONTENTION_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+/// Returns total per-database custody lock contention events recorded in this process (`K-INV-22`).
+pub fn store_custody_fence_contention_total() -> u64 {
+    STORE_CUSTODY_FENCE_CONTENTION_TOTAL.load(Ordering::Relaxed)
+}
+
+/// Exclusive per-database advisory writer lock backed by `<db_path>.lock` (`K-INV-22`).
+///
+/// The lock file is never unlinked on drop so peer processes contend on the same inode.
+pub struct DbCustodyLock {
+    _file: std::fs::File,
+}
+
+impl DbCustodyLock {
+    /// Acquires an exclusive non-blocking advisory lock on `<db_path>.lock`.
+    pub fn acquire(db_path: &Path) -> Result<Self, KernelError> {
+        let resolved = resolve_and_check_db_path(db_path)?;
+        match std::fs::symlink_metadata(&resolved) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                    return Err(KernelError::Storage(format!(
+                        "db path '{}' must be a regular non-symlink file",
+                        resolved.display()
+                    )));
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(KernelError::Storage(format!(
+                    "stat db path '{}' failed: {e}",
+                    resolved.display()
+                )));
+            }
+        }
+        let lock_path = sidecar_file(&resolved, ".lock");
+        if let Ok(meta) = std::fs::symlink_metadata(&lock_path)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+        {
+            return Err(KernelError::Storage(format!(
+                "database custody lock '{}' must be a regular non-symlink file",
+                lock_path.display()
+            )));
+        }
+        let file = {
+            #[cfg(unix)]
+            {
+                use std::fs::OpenOptions;
+                use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+                let f = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .mode(0o600)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                    .open(&lock_path)
+                    .map_err(|e| {
+                        KernelError::Storage(format!(
+                            "open custody lock '{}' failed: {e}",
+                            lock_path.display()
+                        ))
+                    })?;
+                let meta = f.metadata().map_err(|e| {
+                    KernelError::Storage(format!(
+                        "stat custody lock '{}': {e}",
+                        lock_path.display()
+                    ))
+                })?;
+                if !meta.file_type().is_file() {
+                    return Err(KernelError::Storage(format!(
+                        "database custody lock '{}' is not a regular file",
+                        lock_path.display()
+                    )));
+                }
+                if (meta.mode() & 0o777) != 0o600 {
+                    f.set_permissions(std::fs::Permissions::from_mode(0o600))
+                        .map_err(|e| {
+                            KernelError::Storage(format!(
+                                "set_permissions 0600 on custody lock '{}' failed: {e}",
+                                lock_path.display()
+                            ))
+                        })?;
+                }
+                f
+            }
+            #[cfg(not(unix))]
+            {
+                let f = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .open(&lock_path)
+                    .map_err(|e| {
+                        KernelError::Storage(format!(
+                            "open custody lock '{}' failed: {e}",
+                            lock_path.display()
+                        ))
+                    })?;
+                let meta = f.metadata().map_err(|e| {
+                    KernelError::Storage(format!(
+                        "stat custody lock '{}': {e}",
+                        lock_path.display()
+                    ))
+                })?;
+                if !meta.file_type().is_file() {
+                    return Err(KernelError::Storage(format!(
+                        "database custody lock '{}' is not a regular file",
+                        lock_path.display()
+                    )));
+                }
+                f
+            }
+        };
+        match file.try_lock() {
+            Ok(()) => Ok(Self { _file: file }),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                STORE_CUSTODY_FENCE_CONTENTION_TOTAL.fetch_add(1, Ordering::Relaxed);
+                Err(KernelError::Storage(format!(
+                    "database custody lock '{}' is held by another writer",
+                    lock_path.display()
+                )))
+            }
+            Err(std::fs::TryLockError::Error(e)) => Err(KernelError::Storage(format!(
+                "lock custody file '{}' failed: {e}",
+                lock_path.display()
+            ))),
+        }
+    }
+}
 
 pub(crate) use srx_proto::is_invisible_format;
 
@@ -56,41 +187,100 @@ fn resolve_and_check_db_path(path: &Path) -> Result<PathBuf, KernelError> {
     Ok(resolved)
 }
 
-/// Restricts existing SQLite sidecars (`-wal`, `-shm`, `-journal`) to mode `0600` via open FD.
+/// Ensures the database file and present sidecars (`-wal`, `-shm`, `-journal`) carry mode `0600`
+/// before `Connection::open` acquires SQLite `fcntl` locks (`K-INV-22`).
 #[cfg(unix)]
-pub(crate) fn chmod_sidecars_0600_nofollow(path: &Path) -> Result<(), KernelError> {
+pub fn prepare_db_and_sidecars_0600(path: &Path) -> Result<(), KernelError> {
     use std::fs::OpenOptions;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
     let resolved = resolve_and_check_db_path(path)?;
-    for suffix in ["-wal", "-shm", "-journal"] {
-        let sidecar = sidecar_file(&resolved, suffix);
-        match OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&sidecar)
-        {
-            Ok(file) => {
-                let meta = file.metadata().map_err(|e| {
-                    KernelError::Storage(format!("stat sidecar '{}': {e}", sidecar.display()))
+
+    let repair_if_needed =
+        |target: &Path, prev: &std::fs::Metadata, label: &str| -> Result<(), KernelError> {
+            if prev.file_type().is_symlink() || !prev.file_type().is_file() {
+                return Err(KernelError::Storage(format!(
+                    "{label} '{}' must be a regular non-symlink file",
+                    target.display()
+                )));
+            }
+            if (prev.mode() & 0o777) == 0o600 {
+                return Ok(());
+            }
+            let file = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(target)
+                .map_err(|e| {
+                    KernelError::Storage(format!(
+                        "open {label} '{}' nofollow failed: {e}",
+                        target.display()
+                    ))
                 })?;
-                if !meta.file_type().is_file() {
-                    return Err(KernelError::Storage(format!(
-                        "sqlite sidecar '{}' is not a regular file",
-                        sidecar.display()
-                    )));
-                }
-                file.set_permissions(std::fs::Permissions::from_mode(0o600))
-                    .map_err(|e| {
+            let open_meta = file.metadata().map_err(|e| {
+                KernelError::Storage(format!("stat {label} '{}': {e}", target.display()))
+            })?;
+            if !open_meta.file_type().is_file()
+                || open_meta.dev() != prev.dev()
+                || open_meta.ino() != prev.ino()
+            {
+                return Err(KernelError::Storage(format!(
+                    "{label} '{}' changed during mode remediation (TOCTOU detected)",
+                    target.display()
+                )));
+            }
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| {
+                    KernelError::Storage(format!(
+                        "set_permissions 0600 on {label} '{}' failed: {e}",
+                        target.display()
+                    ))
+                })
+        };
+
+    match std::fs::symlink_metadata(&resolved) {
+        Ok(meta) => repair_if_needed(&resolved, &meta, "db path")?,
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(&resolved)
+            {
+                Ok(_) => {}
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                    let meta = std::fs::symlink_metadata(&resolved).map_err(|stat_err| {
                         KernelError::Storage(format!(
-                            "set_permissions 0600 on sidecar '{}' failed: {e}",
-                            sidecar.display()
+                            "stat db path '{}' failed: {stat_err}",
+                            resolved.display()
                         ))
                     })?;
+                    repair_if_needed(&resolved, &meta, "db path")?;
+                }
+                Err(e) => {
+                    return Err(KernelError::Storage(format!(
+                        "create db '{}' failed: {e}",
+                        resolved.display()
+                    )));
+                }
             }
+        }
+        Err(e) => {
+            return Err(KernelError::Storage(format!(
+                "stat db path '{}' failed: {e}",
+                resolved.display()
+            )));
+        }
+    }
+
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let sidecar = sidecar_file(&resolved, suffix);
+        match std::fs::symlink_metadata(&sidecar) {
+            Ok(meta) => repair_if_needed(&sidecar, &meta, "sqlite sidecar")?,
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => {
                 return Err(KernelError::Storage(format!(
-                    "open sidecar '{}' nofollow failed: {e}",
+                    "stat sidecar '{}' failed: {e}",
                     sidecar.display()
                 )));
             }
@@ -99,17 +289,68 @@ pub(crate) fn chmod_sidecars_0600_nofollow(path: &Path) -> Result<(), KernelErro
     Ok(())
 }
 
+/// Validates path safety without file-mode changes on non-Unix targets.
 #[cfg(not(unix))]
-pub(crate) fn chmod_sidecars_0600_nofollow(_path: &Path) -> Result<(), KernelError> {
+pub fn prepare_db_and_sidecars_0600(path: &Path) -> Result<(), KernelError> {
+    let _ = resolve_and_check_db_path(path)?;
+    Ok(())
+}
+
+/// Verifies `.db` and any present sidecars (`-wal`, `-shm`, `-journal`) are regular non-symlinks
+/// at mode `0600` using descriptor-free `symlink_metadata()` (`K-INV-22`).
+#[cfg(unix)]
+pub fn verify_sidecars_0600_lstat(path: &Path) -> Result<(), KernelError> {
+    use std::os::unix::fs::PermissionsExt;
+    let resolved = resolve_and_check_db_path(path)?;
+    let check_meta =
+        |target: &Path, meta: &std::fs::Metadata, label: &str| -> Result<(), KernelError> {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(KernelError::Storage(format!(
+                    "{label} '{}' must be a regular non-symlink file",
+                    target.display()
+                )));
+            }
+            let mode = meta.permissions().mode() & 0o777;
+            if mode != 0o600 {
+                return Err(KernelError::Storage(format!(
+                    "{label} '{}' mode {mode:o} exceeds required 0600",
+                    target.display()
+                )));
+            }
+            Ok(())
+        };
+    let db_meta = std::fs::symlink_metadata(&resolved).map_err(|e| {
+        KernelError::Storage(format!("stat db path '{}' failed: {e}", resolved.display()))
+    })?;
+    check_meta(&resolved, &db_meta, "db path")?;
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let sidecar = sidecar_file(&resolved, suffix);
+        match std::fs::symlink_metadata(&sidecar) {
+            Ok(meta) => check_meta(&sidecar, &meta, "sqlite sidecar")?,
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(KernelError::Storage(format!(
+                    "stat sidecar '{}' failed: {e}",
+                    sidecar.display()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// No-op on non-Unix targets where POSIX file mode bits do not apply.
+#[cfg(not(unix))]
+pub fn verify_sidecars_0600_lstat(_path: &Path) -> Result<(), KernelError> {
     Ok(())
 }
 
 /// Opens a SQLite database file while rejecting a symlinked leaf file (`SQLITE_OPEN_NOFOLLOW`),
-/// symlinked `-wal`/`-shm` sidecars, and enforcing mode `0600` on Unix.
-/// Canonicalizes the parent directory first so OS symlinks such as macOS `/var -> /private/var` succeed.
-pub(crate) fn open_db_nofollow(path: &Path) -> Result<Connection, KernelError> {
+/// symlinked `-wal`/`-shm` sidecars, and without opening temporary descriptors on present `.db` files.
+/// Call [`prepare_db_and_sidecars_0600`] first when opening under [`DbCustodyLock`].
+pub fn open_db_nofollow(path: &Path) -> Result<Connection, KernelError> {
     let resolved = resolve_and_check_db_path(path)?;
-    let mut pre_meta: Option<std::fs::Metadata> = None;
+    let mut exists = false;
     match std::fs::symlink_metadata(&resolved) {
         Ok(meta) => {
             if meta.file_type().is_symlink() || !meta.file_type().is_file() {
@@ -118,7 +359,7 @@ pub(crate) fn open_db_nofollow(path: &Path) -> Result<Connection, KernelError> {
                     resolved.display()
                 )));
             }
-            pre_meta = Some(meta);
+            exists = true;
         }
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => {
@@ -129,69 +370,28 @@ pub(crate) fn open_db_nofollow(path: &Path) -> Result<Connection, KernelError> {
         }
     }
     #[cfg(unix)]
-    {
+    if !exists {
         use std::fs::OpenOptions;
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-        let open_existing_regular = |path: &Path| -> Result<std::fs::File, KernelError> {
-            let file = OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(path)
-                .map_err(|e| {
-                    KernelError::Storage(format!(
-                        "open db nofollow '{}' failed: {e}",
-                        path.display()
-                    ))
-                })?;
-            let meta = file.metadata().map_err(|e| {
-                KernelError::Storage(format!("stat open db '{}' failed: {e}", path.display()))
-            })?;
-            if !meta.file_type().is_file() {
+        use std::os::unix::fs::OpenOptionsExt;
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&resolved)
+        {
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => {
                 return Err(KernelError::Storage(format!(
-                    "db path '{}' must be a regular non-symlink file",
-                    path.display()
-                )));
-            }
-            if let Some(prev) = &pre_meta
-                && (meta.dev() != prev.dev() || meta.ino() != prev.ino())
-            {
-                return Err(KernelError::Storage(format!(
-                    "db path '{}' changed during open (TOCTOU detected)",
-                    path.display()
-                )));
-            }
-            Ok(file)
-        };
-        let file = if pre_meta.is_none() {
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(&resolved)
-            {
-                Ok(file) => file,
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => open_existing_regular(&resolved)?,
-                Err(e) => {
-                    return Err(KernelError::Storage(format!(
-                        "create db '{}' failed: {e}",
-                        resolved.display()
-                    )));
-                }
-            }
-        } else {
-            open_existing_regular(&resolved)?
-        };
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| {
-                KernelError::Storage(format!(
-                    "set_permissions 0600 on '{}' failed: {e}",
+                    "create db '{}' failed: {e}",
                     resolved.display()
-                ))
-            })?;
+                )));
+            }
+        }
     }
     #[cfg(not(unix))]
-    let _ = pre_meta;
+    let _ = exists;
     reject_sidecars(&resolved)?;
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
         | OpenFlags::SQLITE_OPEN_CREATE
@@ -201,8 +401,7 @@ pub(crate) fn open_db_nofollow(path: &Path) -> Result<Connection, KernelError> {
 }
 
 /// Opens an existing SQLite database strictly read-only while rejecting symlinked leaf files
-/// and symlinked `-wal`/`-shm`/`-journal` sidecars.
-/// Canonicalizes the parent directory first so OS symlinks such as macOS `/var -> /private/var` succeed.
+/// and symlinked `-wal`/`-shm`/`-journal` sidecars without temporary descriptor opens.
 pub(crate) fn open_db_read_only_nofollow(path: &Path) -> Result<Connection, KernelError> {
     let resolved = resolve_and_check_db_path(path)?;
     let meta = std::fs::symlink_metadata(&resolved)
@@ -212,36 +411,6 @@ pub(crate) fn open_db_read_only_nofollow(path: &Path) -> Result<Connection, Kern
             "db path '{}' must be a regular non-symlink file",
             resolved.display()
         )));
-    }
-    #[cfg(unix)]
-    {
-        use std::fs::OpenOptions;
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&resolved)
-            .map_err(|e| {
-                KernelError::Storage(format!(
-                    "open read-only db nofollow '{}' failed: {e}",
-                    resolved.display()
-                ))
-            })?;
-        let open_meta = file.metadata().map_err(|e| {
-            KernelError::Storage(format!(
-                "stat read-only db '{}' failed: {e}",
-                resolved.display()
-            ))
-        })?;
-        if !open_meta.file_type().is_file()
-            || open_meta.dev() != meta.dev()
-            || open_meta.ino() != meta.ino()
-        {
-            return Err(KernelError::Storage(format!(
-                "db path '{}' changed or is non-regular during read-only open",
-                resolved.display()
-            )));
-        }
     }
     reject_sidecars(&resolved)?;
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY

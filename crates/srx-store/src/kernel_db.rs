@@ -9,8 +9,8 @@ use crate::ddl::{
     KERNEL_V7_USER_VERSION, KERNEL_V8_DDL, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL,
     KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_USER_VERSION, KERNEL_V11_DDL,
     KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
-    KERNEL_V13_USER_VERSION, apply_pragmas, chmod_sidecars_0600_nofollow, is_invisible_format,
-    open_db_nofollow,
+    KERNEL_V13_USER_VERSION, DbCustodyLock, apply_pragmas, is_invisible_format, open_db_nofollow,
+    prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
@@ -460,6 +460,8 @@ pub struct KernelStore {
     db_path: Option<PathBuf>,
     /// Usable host memory budget in bytes (`0` = fail-closed default until probed).
     host_budget_bytes: AtomicU64,
+    // Keep last so Rust drops `Connection` before releasing `<db_path>.lock`.
+    _custody_lock: Option<DbCustodyLock>,
 }
 
 fn system_now_ns() -> i64 {
@@ -477,15 +479,17 @@ impl KernelStore {
 
     /// Opens or initializes an on-disk `srx-kernel.db` file using `now_ns` for migration backfill.
     pub fn open_at(path: &Path, now_ns: i64) -> Result<Self, KernelError> {
+        let custody_lock = DbCustodyLock::acquire(path)?;
+        prepare_db_and_sidecars_0600(path)?;
         let conn = open_db_nofollow(path)?;
-        Self::init(conn, false, Some(path), now_ns)
+        Self::init(conn, false, Some(path), now_ns, Some(custody_lock))
     }
 
     /// Opens an in-memory `srx-kernel.db` instance for unit and integration tests.
     pub fn open_in_memory() -> Result<Self, KernelError> {
         let conn = Connection::open_in_memory()
             .map_err(|e| KernelError::Storage(format!("open memory kernel db failed: {e}")))?;
-        Self::init(conn, true, None, system_now_ns())
+        Self::init(conn, true, None, system_now_ns(), None)
     }
 
     /// Updates the usable host memory budget enforced by [`ResourceLeaseBroker::request_slot`].
@@ -499,6 +503,7 @@ impl KernelStore {
         is_memory: bool,
         db_path: Option<&Path>,
         now_ns: i64,
+        custody_lock: Option<DbCustodyLock>,
     ) -> Result<Self, KernelError> {
         apply_pragmas(&conn, 6144, is_memory)?;
         let current_ver: u32 = conn
@@ -1540,12 +1545,13 @@ impl KernelStore {
             [],
         );
         if !is_memory && let Some(path) = db_path {
-            chmod_sidecars_0600_nofollow(path)?;
+            verify_sidecars_0600_lstat(path)?;
         }
         Ok(Self {
             conn: Mutex::new(conn),
             db_path: db_path.map(Path::to_path_buf),
             host_budget_bytes: AtomicU64::new(0),
+            _custody_lock: custody_lock,
         })
     }
 
