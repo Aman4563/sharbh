@@ -145,12 +145,18 @@ pub enum InlineSpan {
     Bold(String),
     Italic(String),
     Code(String),
+    Highlight(String),
+    Strike(String),
+    Cloze(String),
+    Query(String),
     WikiLink(String),
     Tag(String),
     BlockRef(String),
     EmbedCode(String),
     EmbedThread(String),
     EmbedTerminal(String),
+    EmbedPage(String),
+    EmbedBlock(String),
     Url(String),
 }
 
@@ -169,9 +175,21 @@ pub struct OutlinerBlock {
     pub task_state: Option<TaskMarker>,
     /// `1` = `[#A]`, `2` = `[#B]`, `3` = `[#C]`.
     pub priority: Option<u8>,
+    pub scheduled_ns: Option<i64>,
+    pub deadline_ns: Option<i64>,
     pub properties: Vec<BlockProperty>,
     pub links: Vec<OutlinerLink>,
     pub spans: Vec<InlineSpan>,
+}
+
+impl OutlinerBlock {
+    /// Returns the effective due timestamp (`deadline_ns` takes precedence over `scheduled_ns`).
+    pub const fn due_ns(&self) -> Option<i64> {
+        match self.deadline_ns {
+            Some(ns) => Some(ns),
+            None => self.scheduled_ns,
+        }
+    }
 }
 
 /// Parsed dual-grammar document representation.
@@ -180,6 +198,7 @@ pub struct BlockTree {
     pub grammar: DocumentGrammar,
     /// `true` when input exceeded [`MAX_OUTLINER_BYTES`] and skipped structured parsing.
     pub raw_fallback: bool,
+    pub page_properties: Vec<BlockProperty>,
     pub blocks: Vec<OutlinerBlock>,
 }
 
@@ -234,6 +253,7 @@ pub fn detect_document_grammar(
 
     let mut in_fence = false;
     let mut saw_body = false;
+    let mut saw_bullet = false;
     let mut in_front_matter = true;
     for line in text.lines() {
         let trimmed = line.trim();
@@ -254,68 +274,95 @@ pub fn detect_document_grammar(
         }
         in_front_matter = false;
         saw_body = true;
-        if !(trimmed.starts_with("- ")
+        if trimmed.starts_with("- ")
             || trimmed.starts_with("* ")
             || trimmed == "-"
-            || trimmed == "*")
+            || trimmed == "*"
         {
-            return DocumentGrammar::ProseSections;
+            saw_bullet = true;
+            continue;
         }
+        if saw_bullet && (line.starts_with(' ') || line.starts_with('\t')) {
+            continue;
+        }
+        return DocumentGrammar::ProseSections;
     }
     let _ = (saw_body, in_front_matter);
     DocumentGrammar::BulletOutliner
 }
 
 /// Validates and normalizes a Logseq page slug safely across macOS, Linux, and Windows.
+///
+/// Supports Logseq namespaces (`Project/Design` and `Project___Design` both normalize to
+/// `project/design`) while strictly rejecting traversal (`..`), absolute paths, backslashes,
+/// empty segments, invisible/BiDi chars, and Windows reserved device names on every segment.
 pub fn normalize_page_slug(raw: &str) -> Result<String, OutlinerError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(OutlinerError::EmptySlug);
     }
-    if trimmed
-        .chars()
-        .any(|c| c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'))
-    {
+    if trimmed.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{061C}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{FEFF}'
+                    | '\u{E0000}'..='\u{E007F}'
+            )
+    }) {
         return Err(OutlinerError::InvalidSlugChars);
     }
-    if trimmed.contains('/')
-        || trimmed.contains('\\')
-        || trimmed.contains("..")
+    if trimmed.contains('\\')
         || trimmed.contains('\0')
+        || trimmed.starts_with('/')
+        || trimmed.ends_with('/')
+        || trimmed.contains("//")
     {
         return Err(OutlinerError::InvalidSlugPath);
     }
-    let stem = trimmed.split('.').next().unwrap_or(trimmed);
-    let upper = stem.to_ascii_uppercase();
-    let is_reserved = matches!(
-        upper.as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    );
-    if is_reserved {
-        return Err(OutlinerError::ReservedDeviceName(upper));
+    let normalized_ns = trimmed.replace("___", "/");
+    let mut segments = Vec::new();
+    for raw_seg in normalized_ns.split('/') {
+        let seg = raw_seg.trim();
+        if seg.is_empty() || seg == "." || seg == ".." || seg.contains("..") {
+            return Err(OutlinerError::InvalidSlugPath);
+        }
+        let stem = seg.split('.').next().unwrap_or(seg);
+        let upper = stem.to_ascii_uppercase();
+        let is_reserved = matches!(
+            upper.as_str(),
+            "CON"
+                | "PRN"
+                | "AUX"
+                | "NUL"
+                | "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        );
+        if is_reserved {
+            return Err(OutlinerError::ReservedDeviceName(upper));
+        }
+        segments.push(seg.to_lowercase());
     }
-    Ok(trimmed.to_lowercase())
+    Ok(segments.join("/"))
 }
 
 /// Returns `true` only for safe `http://` and `https://` property URLs.
@@ -409,6 +456,55 @@ fn leading_indent_cols(line: &str) -> (usize, u16) {
     (byte_idx, (cols / 2) as u16)
 }
 
+fn ymd_to_epoch_ns(year: i64, month: u32, day: u32) -> Option<i64> {
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || !(1970..=9999).contains(&year) {
+        return None;
+    }
+    let m = i64::from(month);
+    let d = i64::from(day);
+    let y = year - i64::from(m <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = m + if m > 2 { -3 } else { 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    days.checked_mul(86_400_i64 * 1_000_000_000_i64)
+}
+
+fn parse_planning_timestamp(line: &str, keyword: &str) -> Option<i64> {
+    let idx = line.find(keyword)?;
+    let after = line[idx + keyword.len()..].trim_start();
+    let date_part = after.strip_prefix('<')?;
+    if date_part.len() < 10 {
+        return None;
+    }
+    let b = date_part.as_bytes();
+    if b[4] != b'-' || b[7] != b'-' {
+        return None;
+    }
+    let year: i64 = date_part[0..4].parse().ok()?;
+    let month: u32 = date_part[5..7].parse().ok()?;
+    let day: u32 = date_part[8..10].parse().ok()?;
+    let base_ns = ymd_to_epoch_ns(year, month, day)?;
+    let close = date_part.find('>')?;
+    let tail = &date_part[10..close];
+    for tok in tail.split_whitespace() {
+        let tb = tok.as_bytes();
+        if tb.len() == 5
+            && tb[2] == b':'
+            && tb[0..2].iter().all(u8::is_ascii_digit)
+            && tb[3..5].iter().all(u8::is_ascii_digit)
+            && let (Ok(hh), Ok(mm)) = (tok[0..2].parse::<i64>(), tok[3..5].parse::<i64>())
+            && hh < 24
+            && mm < 60
+        {
+            return base_ns.checked_add((hh * 3600 + mm * 60) * 1_000_000_000);
+        }
+    }
+    Some(base_ns)
+}
+
 fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
     let mut spans = Vec::new();
     let mut links = Vec::new();
@@ -423,6 +519,55 @@ fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
     };
 
     while i < bytes.len() {
+        // Inline code MUST precede links, tags, embeds, and block refs so `` `[[x]]` `` is literal.
+        if bytes[i] == b'`'
+            && let Some(rel_end) = text[i + 1..].find('`')
+        {
+            flush_plain(&mut plain, &mut spans);
+            spans.push(InlineSpan::Code(text[i + 1..i + 1 + rel_end].to_owned()));
+            i += 1 + rel_end + 1;
+            continue;
+        }
+        // Markdown alias link pointing at a Logseq page: [label]([[Page]])
+        if bytes[i] == b'['
+            && !text[i..].starts_with("[[")
+            && let Some(mid) = text[i + 1..].find("]([[")
+            && let Some(end_rel) = text[i + 1 + mid + 4..].find("]])")
+        {
+            let target = &text[i + 1 + mid + 4..i + 1 + mid + 4 + end_rel];
+            if !target.is_empty() {
+                flush_plain(&mut plain, &mut spans);
+                let kind = if target.to_ascii_lowercase().starts_with("plan/") {
+                    OutlinerLinkKind::Plan
+                } else {
+                    OutlinerLinkKind::Page
+                };
+                links.push(OutlinerLink {
+                    kind,
+                    target: target.to_owned(),
+                });
+                spans.push(InlineSpan::WikiLink(target.to_owned()));
+                i = i + 1 + mid + 4 + end_rel + 3;
+                continue;
+            }
+        }
+        // Multi-word tag: #[[multi word tag]]
+        if text[i..].starts_with("#[[")
+            && (i == 0 || bytes[i - 1].is_ascii_whitespace())
+            && let Some(rel_end) = text[i + 3..].find("]]")
+        {
+            let tag = &text[i + 3..i + 3 + rel_end];
+            if !tag.is_empty() {
+                flush_plain(&mut plain, &mut spans);
+                links.push(OutlinerLink {
+                    kind: OutlinerLinkKind::Tag,
+                    target: tag.to_owned(),
+                });
+                spans.push(InlineSpan::Tag(tag.to_owned()));
+                i += 3 + rel_end + 2;
+                continue;
+            }
+        }
         if text[i..].starts_with("[[")
             && let Some(rel_end) = text[i + 2..].find("]]")
         {
@@ -480,6 +625,45 @@ fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
                 i += 2 + rel_end + 2;
                 continue;
             }
+            if let Some(arg) = macro_body.strip_prefix("embed ") {
+                let target = arg.trim();
+                if let Some(page) = target.strip_prefix("[[").and_then(|s| s.strip_suffix("]]"))
+                    && !page.is_empty()
+                {
+                    flush_plain(&mut plain, &mut spans);
+                    links.push(OutlinerLink {
+                        kind: OutlinerLinkKind::Page,
+                        target: page.to_owned(),
+                    });
+                    spans.push(InlineSpan::EmbedPage(page.to_owned()));
+                    i += 2 + rel_end + 2;
+                    continue;
+                }
+                if let Some(uuid) = target.strip_prefix("((").and_then(|s| s.strip_suffix("))"))
+                    && !uuid.is_empty()
+                {
+                    flush_plain(&mut plain, &mut spans);
+                    links.push(OutlinerLink {
+                        kind: OutlinerLinkKind::Block,
+                        target: uuid.to_owned(),
+                    });
+                    spans.push(InlineSpan::EmbedBlock(uuid.to_owned()));
+                    i += 2 + rel_end + 2;
+                    continue;
+                }
+            }
+            if let Some(arg) = macro_body.strip_prefix("cloze ") {
+                flush_plain(&mut plain, &mut spans);
+                spans.push(InlineSpan::Cloze(arg.trim().to_owned()));
+                i += 2 + rel_end + 2;
+                continue;
+            }
+            if let Some(arg) = macro_body.strip_prefix("query ") {
+                flush_plain(&mut plain, &mut spans);
+                spans.push(InlineSpan::Query(arg.trim().to_owned()));
+                i += 2 + rel_end + 2;
+                continue;
+            }
         }
         if bytes[i] == b'#' && (i == 0 || bytes[i - 1].is_ascii_whitespace()) && i + 1 < bytes.len()
         {
@@ -499,12 +683,24 @@ fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
                 continue;
             }
         }
-        if bytes[i] == b'`'
-            && let Some(rel_end) = text[i + 1..].find('`')
+        if text[i..].starts_with("==")
+            && let Some(rel_end) = text[i + 2..].find("==")
+            && rel_end > 0
         {
             flush_plain(&mut plain, &mut spans);
-            spans.push(InlineSpan::Code(text[i + 1..i + 1 + rel_end].to_owned()));
-            i += 1 + rel_end + 1;
+            spans.push(InlineSpan::Highlight(
+                text[i + 2..i + 2 + rel_end].to_owned(),
+            ));
+            i += 2 + rel_end + 2;
+            continue;
+        }
+        if text[i..].starts_with("~~")
+            && let Some(rel_end) = text[i + 2..].find("~~")
+            && rel_end > 0
+        {
+            flush_plain(&mut plain, &mut spans);
+            spans.push(InlineSpan::Strike(text[i + 2..i + 2 + rel_end].to_owned()));
+            i += 2 + rel_end + 2;
             continue;
         }
         if text[i..].starts_with("**")
@@ -555,6 +751,7 @@ pub fn parse_outliner(rel_path: &str, in_marked_vault: bool, text: &str) -> Bloc
         return BlockTree {
             grammar,
             raw_fallback: true,
+            page_properties: Vec::new(),
             blocks: Vec::new(),
         };
     }
@@ -563,9 +760,11 @@ pub fn parse_outliner(rel_path: &str, in_marked_vault: bool, text: &str) -> Bloc
         return parse_org_outliner(text);
     }
 
+    let mut page_properties: Vec<BlockProperty> = Vec::new();
     let mut blocks: Vec<OutlinerBlock> = Vec::new();
     let mut stack: Vec<(u16, usize)> = Vec::new();
     let mut line_start_byte = 0usize;
+    let mut in_fence = false;
 
     for (line_idx, raw_seg) in text.split_inclusive('\n').enumerate() {
         let content_no_nl = raw_seg
@@ -577,12 +776,14 @@ pub fn parse_outliner(rel_path: &str, in_marked_vault: bool, text: &str) -> Bloc
 
         match grammar {
             DocumentGrammar::BulletOutliner => {
+                let is_fence_delim = trimmed.starts_with("```") || trimmed.starts_with("~~~");
                 let (indent_bytes, depth) = leading_indent_cols(content_no_nl);
                 let after_indent = &content_no_nl[indent_bytes..];
-                if let Some(rest) = after_indent
-                    .strip_prefix("- ")
-                    .or_else(|| after_indent.strip_prefix("* "))
-                    .or_else(|| (after_indent == "-" || after_indent == "*").then_some(""))
+                if !in_fence
+                    && let Some(rest) = after_indent
+                        .strip_prefix("- ")
+                        .or_else(|| after_indent.strip_prefix("* "))
+                        .or_else(|| (after_indent == "-" || after_indent == "*").then_some(""))
                 {
                     while stack.last().is_some_and(|(d, _)| *d >= depth) {
                         stack.pop();
@@ -597,6 +798,8 @@ pub fn parse_outliner(rel_path: &str, in_marked_vault: bool, text: &str) -> Bloc
                         None => (None, rest),
                     };
                     let priority = parse_priority(after_task);
+                    let scheduled_ns = parse_planning_timestamp(rest, "SCHEDULED:");
+                    let deadline_ns = parse_planning_timestamp(rest, "DEADLINE:");
                     let (spans, links) = parse_inline_and_links(rest);
 
                     let idx = blocks.len();
@@ -610,36 +813,64 @@ pub fn parse_outliner(rel_path: &str, in_marked_vault: bool, text: &str) -> Bloc
                         explicit_uuid: None,
                         task_state,
                         priority,
+                        scheduled_ns,
+                        deadline_ns,
                         properties: Vec::new(),
                         links,
                         spans,
                     });
                     stack.push((depth, idx));
-                } else if let Some(prop) = parse_property_line(trimmed)
+                    if rest.trim_start().starts_with("```") || rest.trim_start().starts_with("~~~")
+                    {
+                        in_fence = true;
+                    }
+                } else if !in_fence && let Some(prop) = parse_property_line(trimmed) {
+                    if let Some(last) = blocks.last_mut() {
+                        if prop.key == "id" && !prop.value.is_empty() {
+                            last.explicit_uuid = Some(prop.value.clone());
+                        }
+                        if prop.key == "alias" || prop.key == "aliases" {
+                            for alias in prop.value.split(',') {
+                                let a = alias.trim();
+                                if !a.is_empty() {
+                                    last.links.push(OutlinerLink {
+                                        kind: OutlinerLinkKind::Alias,
+                                        target: a.to_owned(),
+                                    });
+                                }
+                            }
+                        }
+                        last.properties.push(prop);
+                        last.byte_range.end = ByteOffset(seg_end as u64);
+                        last.line_end = line_idx;
+                    } else {
+                        page_properties.push(prop);
+                    }
+                } else if (in_fence || is_fence_delim || !trimmed.is_empty())
                     && let Some(last) = blocks.last_mut()
                 {
-                    if prop.key == "id" && !prop.value.is_empty() {
-                        last.explicit_uuid = Some(prop.value.clone());
+                    if is_fence_delim {
+                        in_fence = !in_fence;
                     }
-                    if prop.key == "alias" || prop.key == "aliases" {
-                        for alias in prop.value.split(',') {
-                            let a = alias.trim();
-                            if !a.is_empty() {
-                                last.links.push(OutlinerLink {
-                                    kind: OutlinerLinkKind::Alias,
-                                    target: a.to_owned(),
-                                });
+                    last.byte_range.end = ByteOffset(seg_end as u64);
+                    last.content_range.end =
+                        ByteOffset((line_start_byte + content_no_nl.len()) as u64);
+                    last.line_end = line_idx;
+                    if !in_fence && !is_fence_delim {
+                        if last.scheduled_ns.is_none() {
+                            last.scheduled_ns = parse_planning_timestamp(trimmed, "SCHEDULED:");
+                        }
+                        if last.deadline_ns.is_none() {
+                            last.deadline_ns = parse_planning_timestamp(trimmed, "DEADLINE:");
+                        }
+                        let (extra_spans, extra_links) = parse_inline_and_links(trimmed);
+                        last.spans.extend(extra_spans);
+                        for link in extra_links {
+                            if !last.links.contains(&link) {
+                                last.links.push(link);
                             }
                         }
                     }
-                    last.properties.push(prop);
-                    last.byte_range.end = ByteOffset(seg_end as u64);
-                    last.line_end = line_idx;
-                } else if !trimmed.is_empty()
-                    && let Some(last) = blocks.last_mut()
-                {
-                    last.byte_range.end = ByteOffset(seg_end as u64);
-                    last.line_end = line_idx;
                 }
             }
             DocumentGrammar::OrgOutliner => {}
@@ -662,6 +893,8 @@ pub fn parse_outliner(rel_path: &str, in_marked_vault: bool, text: &str) -> Bloc
                         explicit_uuid: None,
                         task_state: None,
                         priority: None,
+                        scheduled_ns: parse_planning_timestamp(trimmed, "SCHEDULED:"),
+                        deadline_ns: parse_planning_timestamp(trimmed, "DEADLINE:"),
                         properties,
                         links,
                         spans,
@@ -676,6 +909,7 @@ pub fn parse_outliner(rel_path: &str, in_marked_vault: bool, text: &str) -> Bloc
     BlockTree {
         grammar,
         raw_fallback: false,
+        page_properties,
         blocks,
     }
 }
@@ -686,10 +920,12 @@ pub fn parse_org_outliner(text: &str) -> BlockTree {
         return BlockTree {
             grammar: DocumentGrammar::OrgOutliner,
             raw_fallback: true,
+            page_properties: Vec::new(),
             blocks: Vec::new(),
         };
     }
 
+    let mut page_properties: Vec<BlockProperty> = Vec::new();
     let mut blocks: Vec<OutlinerBlock> = Vec::new();
     let mut stack: Vec<(u16, usize)> = Vec::new();
     let mut line_start_byte = 0usize;
@@ -764,7 +1000,7 @@ pub fn parse_org_outliner(text: &str) -> BlockTree {
         }
 
         let stars = content_no_nl.bytes().take_while(|&b| b == b'*').count();
-        if (1..=6).contains(&stars) && content_no_nl.as_bytes().get(stars) == Some(&b' ') {
+        if (1..=16).contains(&stars) && content_no_nl.as_bytes().get(stars) == Some(&b' ') {
             let depth = u16::try_from(stars - 1).unwrap_or(0);
             while stack.last().is_some_and(|(d, _)| *d >= depth) {
                 stack.pop();
@@ -779,8 +1015,8 @@ pub fn parse_org_outliner(text: &str) -> BlockTree {
                 None => (None, rest),
             };
             let priority = parse_priority(after_task);
-            let (mut spans, mut links) = parse_inline_and_links(rest);
-            parse_org_links_and_tags(rest, &mut spans, &mut links);
+            let (mut spans, mut links) = parse_org_inline(rest);
+            parse_org_tags(rest, &mut spans, &mut links);
 
             let idx = blocks.len();
             blocks.push(OutlinerBlock {
@@ -793,6 +1029,8 @@ pub fn parse_org_outliner(text: &str) -> BlockTree {
                 explicit_uuid: None,
                 task_state,
                 priority,
+                scheduled_ns: parse_planning_timestamp(rest, "SCHEDULED:"),
+                deadline_ns: parse_planning_timestamp(rest, "DEADLINE:"),
                 properties: Vec::new(),
                 links,
                 spans,
@@ -804,6 +1042,11 @@ pub fn parse_org_outliner(text: &str) -> BlockTree {
         {
             let body_end = line_start_byte + content_no_nl.len();
             let value = title_val.trim().to_owned();
+            page_properties.push(BlockProperty {
+                key: "title".to_owned(),
+                value: value.clone(),
+                prop_type: PropertyType::Text,
+            });
             blocks.push(OutlinerBlock {
                 byte_range: ByteOffset(line_start_byte as u64)..ByteOffset(seg_end as u64),
                 content_range: ByteOffset(line_start_byte as u64)..ByteOffset(body_end as u64),
@@ -814,6 +1057,8 @@ pub fn parse_org_outliner(text: &str) -> BlockTree {
                 explicit_uuid: None,
                 task_state: None,
                 priority: None,
+                scheduled_ns: None,
+                deadline_ns: None,
                 properties: vec![BlockProperty {
                     key: "title".to_owned(),
                     value,
@@ -822,17 +1067,43 @@ pub fn parse_org_outliner(text: &str) -> BlockTree {
                 links: Vec::new(),
                 spans: vec![InlineSpan::Text(content_no_nl.to_owned())],
             });
+        } else if let Some(alias_val) = trimmed
+            .strip_prefix("#+ALIAS:")
+            .or_else(|| trimmed.strip_prefix("#+alias:"))
+        {
+            page_properties.push(BlockProperty {
+                key: "alias".to_owned(),
+                value: alias_val.trim().to_owned(),
+                prop_type: PropertyType::Text,
+            });
+        } else if let Some(tag_val) = trimmed
+            .strip_prefix("#+FILETAGS:")
+            .or_else(|| trimmed.strip_prefix("#+filetags:"))
+        {
+            page_properties.push(BlockProperty {
+                key: "tags".to_owned(),
+                value: tag_val.trim().trim_matches(':').replace(':', ", "),
+                prop_type: PropertyType::Text,
+            });
         } else if !trimmed.is_empty()
             && let Some(last) = blocks.last_mut()
         {
-            let (_, extra_links) = parse_inline_and_links(content_no_nl);
+            if last.scheduled_ns.is_none() {
+                last.scheduled_ns = parse_planning_timestamp(trimmed, "SCHEDULED:");
+            }
+            if last.deadline_ns.is_none() {
+                last.deadline_ns = parse_planning_timestamp(trimmed, "DEADLINE:");
+            }
+            let (extra_spans, extra_links) = parse_org_inline(content_no_nl);
+            last.spans.extend(extra_spans);
             for l in extra_links {
                 if !last.links.contains(&l) {
                     last.links.push(l);
                 }
             }
-            parse_org_links_and_tags(content_no_nl, &mut last.spans, &mut last.links);
+            parse_org_tags(content_no_nl, &mut last.spans, &mut last.links);
             last.byte_range.end = ByteOffset(seg_end as u64);
+            last.content_range.end = ByteOffset((line_start_byte + content_no_nl.len()) as u64);
             last.line_end = line_idx;
         }
 
@@ -842,46 +1113,98 @@ pub fn parse_org_outliner(text: &str) -> BlockTree {
     BlockTree {
         grammar: DocumentGrammar::OrgOutliner,
         raw_fallback: false,
+        page_properties,
         blocks,
     }
 }
 
-fn parse_org_links_and_tags(
-    text: &str,
-    spans: &mut Vec<InlineSpan>,
-    links: &mut Vec<OutlinerLink>,
-) {
-    let mut rest = text;
-    while let Some(open) = rest.find("[[file:") {
-        let after_open = &rest[open + 7..];
-        let Some(close) = after_open.find("]]") else {
-            break;
-        };
-        let inner = &after_open[..close];
-        let target = inner
-            .split_once("][")
-            .map(|(t, _)| t)
-            .unwrap_or(inner)
-            .trim();
-        let slug = target
-            .rsplit('/')
-            .next()
-            .unwrap_or(target)
-            .trim_end_matches(".org")
-            .trim_end_matches(".md");
-        if !slug.is_empty() {
-            let link = OutlinerLink {
-                kind: OutlinerLinkKind::Page,
-                target: slug.to_ascii_lowercase(),
-            };
-            if !links.contains(&link) {
-                links.push(link);
-            }
-            spans.push(InlineSpan::WikiLink(slug.to_owned()));
-        }
-        rest = &after_open[close + 2..];
-    }
+fn parse_org_inline(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
+    let mut spans = Vec::new();
+    let mut links = Vec::new();
+    let mut buf = String::new();
+    let mut i = 0usize;
 
+    let flush = |buf: &mut String, spans: &mut Vec<InlineSpan>, links: &mut Vec<OutlinerLink>| {
+        if !buf.is_empty() {
+            let chunk = std::mem::take(buf);
+            let (s, l) = parse_inline_and_links(&chunk);
+            spans.extend(s);
+            for link in l {
+                if !links.contains(&link) {
+                    links.push(link);
+                }
+            }
+        }
+    };
+
+    while i < text.len() {
+        if text[i..].starts_with("[[")
+            && let Some(close_rel) = text[i + 2..].find("]]")
+        {
+            let inner = &text[i + 2..i + 2 + close_rel];
+            let target_raw = inner
+                .split_once("][")
+                .map(|(t, _)| t)
+                .unwrap_or(inner)
+                .trim();
+            flush(&mut buf, &mut spans, &mut links);
+            if let Some(id) = target_raw.strip_prefix("id:") {
+                let id_clean = id.trim();
+                if !id_clean.is_empty() {
+                    let link = OutlinerLink {
+                        kind: OutlinerLinkKind::Block,
+                        target: id_clean.to_owned(),
+                    };
+                    if !links.contains(&link) {
+                        links.push(link);
+                    }
+                    spans.push(InlineSpan::BlockRef(id_clean.to_owned()));
+                }
+            } else if let Some(file_path) = target_raw.strip_prefix("file:") {
+                let slug = file_path
+                    .trim()
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(file_path)
+                    .trim_end_matches(".org")
+                    .trim_end_matches(".md");
+                if !slug.is_empty() {
+                    let link = OutlinerLink {
+                        kind: OutlinerLinkKind::Page,
+                        target: slug.to_ascii_lowercase(),
+                    };
+                    if !links.contains(&link) {
+                        links.push(link);
+                    }
+                    spans.push(InlineSpan::WikiLink(slug.to_owned()));
+                }
+            } else if is_safe_property_url(target_raw) {
+                spans.push(InlineSpan::Url(target_raw.to_owned()));
+            } else if !target_raw.is_empty() {
+                let link = OutlinerLink {
+                    kind: OutlinerLinkKind::Page,
+                    target: target_raw.to_ascii_lowercase(),
+                };
+                if !links.contains(&link) {
+                    links.push(link);
+                }
+                spans.push(InlineSpan::WikiLink(target_raw.to_owned()));
+            }
+            i += 2 + close_rel + 2;
+            continue;
+        }
+        if let Some(ch) = text[i..].chars().next() {
+            buf.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    flush(&mut buf, &mut spans, &mut links);
+    (spans, links)
+}
+
+fn parse_org_tags(text: &str, spans: &mut Vec<InlineSpan>, links: &mut Vec<OutlinerLink>) {
     let trimmed = text.trim_end();
     if let Some(last_ws) = trimmed.rfind(|c: char| c.is_whitespace()) {
         let tail = &trimmed[last_ws + 1..];
@@ -923,6 +1246,46 @@ pub fn live_preview_for_block<'a>(
     BlockPreview::Rendered(&block.spans)
 }
 
+/// Returns the exclusive block index of the subtree rooted at `block_idx`.
+pub fn subtree_end_idx(tree: &BlockTree, block_idx: usize) -> usize {
+    let Some(root) = tree.blocks.get(block_idx) else {
+        return block_idx;
+    };
+    let mut end = block_idx + 1;
+    while end < tree.blocks.len() && tree.blocks[end].depth > root.depth {
+        end += 1;
+    }
+    end
+}
+
+fn subtree_byte_range(tree: &BlockTree, block_idx: usize) -> Option<(usize, usize)> {
+    let start = tree.blocks.get(block_idx)?.byte_range.start.0 as usize;
+    let end_idx = subtree_end_idx(tree, block_idx);
+    let end = tree.blocks.get(end_idx - 1)?.byte_range.end.0 as usize;
+    Some((start, end))
+}
+
+fn transform_lines_indent(slice: &str, add: bool) -> Option<String> {
+    let mut out = String::with_capacity(slice.len() + if add { 16 } else { 0 });
+    for seg in slice.split_inclusive('\n') {
+        if add {
+            if seg == "\n" || seg == "\r\n" {
+                out.push_str(seg);
+            } else {
+                out.push_str("  ");
+                out.push_str(seg);
+            }
+        } else if let Some(rest) = seg.strip_prefix("  ") {
+            out.push_str(rest);
+        } else if let Some(rest) = seg.strip_prefix('\t').or_else(|| seg.strip_prefix(' ')) {
+            out.push_str(rest);
+        } else {
+            out.push_str(seg);
+        }
+    }
+    if out == slice { None } else { Some(out) }
+}
+
 /// Produces a minimal two-space indent [`TextEdit`] for a `BulletOutliner` block.
 pub fn indent_block_edit(tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
     if tree.grammar != DocumentGrammar::BulletOutliner {
@@ -933,6 +1296,20 @@ pub fn indent_block_edit(tree: &BlockTree, block_idx: usize) -> Option<TextEdit>
     Some(TextEdit {
         range: start..start,
         replacement: String::from("  "),
+    })
+}
+
+/// Produces a lossless indent [`TextEdit`] shifting a block and all descendants right by 2 spaces.
+pub fn indent_subtree_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
+    if tree.grammar != DocumentGrammar::BulletOutliner {
+        return None;
+    }
+    let (start, end) = subtree_byte_range(tree, block_idx)?;
+    let slice = text.get(start..end)?;
+    let replacement = transform_lines_indent(slice, true)?;
+    Some(TextEdit {
+        range: ByteOffset(start as u64)..ByteOffset(end as u64),
+        replacement,
     })
 }
 
@@ -957,6 +1334,190 @@ pub fn outdent_block_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Opt
     })
 }
 
+/// Produces a lossless outdent [`TextEdit`] shifting a block and all descendants left by up to 2 spaces.
+pub fn outdent_subtree_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
+    if tree.grammar != DocumentGrammar::BulletOutliner {
+        return None;
+    }
+    let root = tree.blocks.get(block_idx)?;
+    let (start, end) = subtree_byte_range(tree, block_idx)?;
+    let slice = text.get(start..end)?;
+    if !(slice.starts_with(' ') || slice.starts_with('\t')) && root.depth == 0 {
+        return None;
+    }
+    let replacement = transform_lines_indent(slice, false)?;
+    Some(TextEdit {
+        range: ByteOffset(start as u64)..ByteOffset(end as u64),
+        replacement,
+    })
+}
+
+/// Swaps a block subtree with the preceding sibling subtree at the same depth.
+pub fn move_subtree_up_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
+    if tree.grammar != DocumentGrammar::BulletOutliner {
+        return None;
+    }
+    let depth = tree.blocks.get(block_idx)?.depth;
+    let mut prev_idx = block_idx;
+    while prev_idx > 0 {
+        prev_idx -= 1;
+        let d = tree.blocks[prev_idx].depth;
+        if d < depth {
+            return None;
+        }
+        if d == depth {
+            let (prev_start, prev_end) = subtree_byte_range(tree, prev_idx)?;
+            let (cur_start, cur_end) = subtree_byte_range(tree, block_idx)?;
+            let prev_slice = text.get(prev_start..prev_end)?;
+            let cur_slice = text.get(cur_start..cur_end)?;
+            let between = text.get(prev_end..cur_start)?;
+            let mut replacement = String::with_capacity(cur_end - prev_start);
+            if !cur_slice.ends_with('\n') && prev_slice.ends_with('\n') {
+                replacement.push_str(cur_slice);
+                replacement.push('\n');
+                replacement.push_str(between);
+                replacement.push_str(prev_slice.trim_end_matches('\n'));
+            } else {
+                replacement.push_str(cur_slice);
+                replacement.push_str(between);
+                replacement.push_str(prev_slice);
+            }
+            return Some(TextEdit {
+                range: ByteOffset(prev_start as u64)..ByteOffset(cur_end as u64),
+                replacement,
+            });
+        }
+    }
+    None
+}
+
+/// Swaps a block subtree with the following sibling subtree at the same depth.
+pub fn move_subtree_down_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
+    if tree.grammar != DocumentGrammar::BulletOutliner {
+        return None;
+    }
+    let depth = tree.blocks.get(block_idx)?.depth;
+    let next_idx = subtree_end_idx(tree, block_idx);
+    let next = tree.blocks.get(next_idx)?;
+    if next.depth != depth {
+        return None;
+    }
+    move_subtree_up_edit(text, tree, next_idx)
+}
+
+/// Inserts a new sibling bullet immediately after `block_idx`'s subtree.
+pub fn insert_sibling_block_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+    initial_body: &str,
+) -> Option<TextEdit> {
+    if tree.grammar != DocumentGrammar::BulletOutliner {
+        return None;
+    }
+    let root = tree.blocks.get(block_idx)?;
+    let (_, sub_end) = subtree_byte_range(tree, block_idx)?;
+    let lead_bytes = root.byte_range.start.0 as usize;
+    let indent_len = text
+        .get(lead_bytes..)
+        .map(|s| s.bytes().take_while(|&b| b == b' ' || b == b'\t').count())
+        .unwrap_or(0);
+    let indent = text.get(lead_bytes..lead_bytes + indent_len).unwrap_or("");
+    let needs_leading_nl = sub_end > 0
+        && !text
+            .as_bytes()
+            .get(sub_end - 1)
+            .is_some_and(|b| *b == b'\n');
+    let mut replacement = String::new();
+    if needs_leading_nl {
+        replacement.push('\n');
+    }
+    replacement.push_str(indent);
+    replacement.push_str("- ");
+    replacement.push_str(initial_body);
+    replacement.push('\n');
+    Some(TextEdit {
+        range: ByteOffset(sub_end as u64)..ByteOffset(sub_end as u64),
+        replacement,
+    })
+}
+
+/// Splits a focused bullet body at `split_body_byte` into two sibling bullets at the same indent.
+pub fn split_block_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+    split_body_byte: usize,
+) -> Option<TextEdit> {
+    if tree.grammar != DocumentGrammar::BulletOutliner {
+        return None;
+    }
+    let block = tree.blocks.get(block_idx)?;
+    let body_start = block.content_range.start.0 as usize;
+    let body_end = (block.content_range.end.0 as usize).min(text.len());
+    let body = text.get(body_start..body_end)?;
+    let split = split_body_byte.min(body.len());
+    if !body.is_char_boundary(split) {
+        return None;
+    }
+    let indent = "  ".repeat(usize::from(block.depth));
+    let tail = &body[split..];
+    Some(TextEdit {
+        range: ByteOffset((body_start + split) as u64)..ByteOffset(body_end as u64),
+        replacement: format!("\n{indent}- {tail}"),
+    })
+}
+
+/// Merges `block_idx`'s first-line body into the end of the preceding block and removes the marker.
+pub fn merge_with_previous_block_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+) -> Option<TextEdit> {
+    if tree.grammar != DocumentGrammar::BulletOutliner || block_idx == 0 {
+        return None;
+    }
+    let prev = tree.blocks.get(block_idx - 1)?;
+    let cur = tree.blocks.get(block_idx)?;
+    let prev_body_end = (prev.content_range.end.0 as usize).min(text.len());
+    let cur_body_start = cur.content_range.start.0 as usize;
+    let cur_body_end = (cur.content_range.end.0 as usize).min(text.len());
+    let cur_byte_end = (cur.byte_range.end.0 as usize).min(text.len());
+    let cur_body = text.get(cur_body_start..cur_body_end)?;
+    if cur_body_end >= prev_body_end && cur_byte_end >= cur_body_end {
+        let trailing = &text[cur_body_end..cur_byte_end];
+        let keep_nl = trailing
+            .strip_prefix("\r\n")
+            .or_else(|| trailing.strip_prefix('\n'))
+            .unwrap_or(trailing);
+        let mut replacement = String::from(cur_body);
+        if !keep_nl.is_empty() {
+            replacement.push('\n');
+            replacement.push_str(keep_nl.trim_end_matches('\n'));
+        }
+        let end_trim =
+            usize::from(text.as_bytes().get(cur_byte_end.saturating_sub(1)) == Some(&b'\n'));
+        return Some(TextEdit {
+            range: ByteOffset(prev_body_end as u64)
+                ..ByteOffset(cur_byte_end.saturating_sub(end_trim) as u64),
+            replacement,
+        });
+    }
+    None
+}
+
+/// Deletes a block and all its descendant blocks cleanly.
+pub fn delete_subtree_edit(tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
+    if tree.grammar != DocumentGrammar::BulletOutliner {
+        return None;
+    }
+    let (start, end) = subtree_byte_range(tree, block_idx)?;
+    Some(TextEdit {
+        range: ByteOffset(start as u64)..ByteOffset(end as u64),
+        replacement: String::new(),
+    })
+}
+
 /// Cycles a block's leading task marker (`TODO -> DOING -> DONE -> TODO`).
 pub fn toggle_task_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
     let block = tree.blocks.get(block_idx)?;
@@ -968,6 +1529,107 @@ pub fn toggle_task_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Optio
     Some(TextEdit {
         range: ByteOffset(start as u64)..ByteOffset((start + len) as u64),
         replacement: marker.next_cycle().as_keyword().to_owned(),
+    })
+}
+
+/// Adds or cycles a task keyword honoring `preferred_workflow` (`LATER`/`NOW` vs `TODO`/`DOING`).
+pub fn toggle_task_with_workflow_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+    prefer_later_now: bool,
+) -> Option<TextEdit> {
+    let block = tree.blocks.get(block_idx)?;
+    let start = block.content_range.start.0 as usize;
+    let end = (block.content_range.end.0 as usize).min(text.len());
+    let body = text.get(start..end)?;
+    if let Some((marker, len)) = TaskMarker::parse_leading(body) {
+        let next = if prefer_later_now {
+            match marker {
+                TaskMarker::Later => TaskMarker::Now,
+                TaskMarker::Now => TaskMarker::Done,
+                TaskMarker::Done => TaskMarker::Later,
+                other => other.next_cycle(),
+            }
+        } else {
+            marker.next_cycle()
+        };
+        return Some(TextEdit {
+            range: ByteOffset(start as u64)..ByteOffset((start + len) as u64),
+            replacement: next.as_keyword().to_owned(),
+        });
+    }
+    let prefix = if prefer_later_now { "LATER " } else { "TODO " };
+    Some(TextEdit {
+        range: ByteOffset(start as u64)..ByteOffset(start as u64),
+        replacement: prefix.to_owned(),
+    })
+}
+
+/// Cycles block priority (`None -> [#A] -> [#B] -> [#C] -> None`).
+pub fn cycle_priority_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
+    let block = tree.blocks.get(block_idx)?;
+    let start = block.content_range.start.0 as usize;
+    let end = (block.content_range.end.0 as usize).min(text.len());
+    let body = text.get(start..end)?;
+    let task_offset = match TaskMarker::parse_leading(body) {
+        Some((_, len)) => {
+            let ws = body[len..].len() - body[len..].trim_start().len();
+            len + ws
+        }
+        None => 0,
+    };
+    let rest = &body[task_offset..];
+    let prio_pos = start + task_offset;
+    for (cur, next) in [
+        ("[#A] ", "[#B] "),
+        ("[#B] ", "[#C] "),
+        ("[#C] ", ""),
+        ("[#A]", "[#B]"),
+        ("[#B]", "[#C]"),
+        ("[#C]", ""),
+    ] {
+        if rest.starts_with(cur) {
+            return Some(TextEdit {
+                range: ByteOffset(prio_pos as u64)..ByteOffset((prio_pos + cur.len()) as u64),
+                replacement: next.to_owned(),
+            });
+        }
+    }
+    Some(TextEdit {
+        range: ByteOffset(prio_pos as u64)..ByteOffset(prio_pos as u64),
+        replacement: "[#A] ".to_owned(),
+    })
+}
+
+/// Inserts an indented `id:: <uuid_str>` property line under `block_idx` if missing.
+pub fn ensure_block_uuid_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+    uuid_str: &str,
+) -> Option<TextEdit> {
+    if tree.grammar != DocumentGrammar::BulletOutliner || uuid_str.trim().is_empty() {
+        return None;
+    }
+    let block = tree.blocks.get(block_idx)?;
+    if block.explicit_uuid.is_some() {
+        return None;
+    }
+    let end = (block.byte_range.end.0 as usize).min(text.len());
+    let indent = "  ".repeat(usize::from(block.depth) + 1);
+    let needs_nl = end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n');
+    let mut replacement = String::new();
+    if needs_nl {
+        replacement.push('\n');
+    }
+    replacement.push_str(&indent);
+    replacement.push_str("id:: ");
+    replacement.push_str(uuid_str.trim());
+    replacement.push('\n');
+    Some(TextEdit {
+        range: ByteOffset(end as u64)..ByteOffset(end as u64),
+        replacement,
     })
 }
 
@@ -1087,8 +1749,20 @@ mod tests {
             normalize_page_slug("My Note").ok().as_deref(),
             Some("my note")
         );
+        assert_eq!(
+            normalize_page_slug("Project/Design").ok().as_deref(),
+            Some("project/design")
+        );
+        assert_eq!(
+            normalize_page_slug("Project___Design").ok().as_deref(),
+            Some("project/design")
+        );
         assert!(normalize_page_slug("../etc/passwd").is_err());
-        assert!(normalize_page_slug("foo/bar").is_err());
+        assert!(normalize_page_slug("/etc/passwd").is_err());
+        assert!(normalize_page_slug("foo//bar").is_err());
+        assert!(normalize_page_slug("foo/").is_err());
+        assert!(normalize_page_slug("foo\\bar").is_err());
+        assert!(normalize_page_slug("proj/CON").is_err());
         assert!(normalize_page_slug("CON").is_err());
         assert!(normalize_page_slug("nul.md").is_err());
         assert!(is_safe_property_url("https://sharbh.dev"));
@@ -1197,5 +1871,109 @@ mod tests {
         let big_tree = parse_outliner("pages/big.org", true, &big);
         assert_eq!(big_tree.grammar, DocumentGrammar::OrgOutliner);
         assert!(big_tree.raw_fallback);
+    }
+
+    #[test]
+    fn multiline_blocks_frontmatter_inline_code_precedence_and_planning_dates() {
+        let doc = "title:: My Vault Page\nalias:: mvp, alpha\n- TODO Review [[Main]] SCHEDULED: <2026-12-28 Mon 09:30>\n  Continuation with [[Second]] and #real-tag and `[[NotALink]]` and `#not-a-tag`\n  ==hi== ~~gone~~ #[[Multi Word]] [lbl]([[Aliased]]) {{embed [[EmbP]]}} {{embed ((u-99))}} {{cloze ans}}\n  id:: block-1\n  - Child\n";
+        let tree = parse_outliner("pages/mvp.md", true, doc);
+        assert_eq!(tree.grammar, DocumentGrammar::BulletOutliner);
+        assert_eq!(tree.page_properties.len(), 2);
+        assert_eq!(tree.page_properties[0].key, "title");
+        let b0 = &tree.blocks[0];
+        assert_eq!(b0.explicit_uuid.as_deref(), Some("block-1"));
+        assert!(b0.scheduled_ns.is_some());
+        assert!(b0.due_ns().is_some());
+        assert!(b0.links.iter().any(|l| l.target == "Main"));
+        assert!(b0.links.iter().any(|l| l.target == "Second"));
+        assert!(b0.links.iter().any(|l| l.target == "real-tag"));
+        assert!(b0.links.iter().any(|l| l.target == "Multi Word"));
+        assert!(b0.links.iter().any(|l| l.target == "Aliased"));
+        assert!(b0.links.iter().any(|l| l.target == "EmbP"));
+        assert!(
+            b0.links
+                .iter()
+                .any(|l| l.kind == OutlinerLinkKind::Block && l.target == "u-99")
+        );
+        assert!(!b0.links.iter().any(|l| l.target == "NotALink"));
+        assert!(!b0.links.iter().any(|l| l.target == "not-a-tag"));
+        assert!(
+            b0.spans
+                .iter()
+                .any(|s| matches!(s, InlineSpan::Highlight(v) if v == "hi"))
+        );
+        assert!(
+            b0.spans
+                .iter()
+                .any(|s| matches!(s, InlineSpan::Strike(v) if v == "gone"))
+        );
+        assert!(
+            b0.spans
+                .iter()
+                .any(|s| matches!(s, InlineSpan::Cloze(v) if v == "ans"))
+        );
+    }
+
+    #[test]
+    fn org_outliner_emits_no_bogus_file_brackets_link() {
+        let org = "* TODO See [[file:specs/proto.org][Proto Spec]]\n";
+        let tree = parse_outliner("pages/org.org", true, org);
+        let h = &tree.blocks[0];
+        assert!(
+            h.links
+                .iter()
+                .any(|l| l.kind == OutlinerLinkKind::Page && l.target == "proto")
+        );
+        assert!(!h.links.iter().any(|l| l.target.contains("][")));
+    }
+
+    #[test]
+    fn subtree_move_split_merge_priority_workflow_and_uuid_ops() {
+        let doc = "- First\n  - Child A\n- Second\n";
+        let tree = parse_outliner("journals/2026_12_27.md", true, doc);
+        let edit_down = move_subtree_down_edit(doc, &tree, 0).expect("move down");
+        let mut buf = RopeBuffer::from_str(doc);
+        buf.apply_batch(buf.rev(), &[edit_down]).expect("apply");
+        let moved = buf
+            .slice_utf8(ByteOffset(0)..buf.len_bytes())
+            .unwrap_or_default();
+        assert_eq!(moved, "- Second\n- First\n  - Child A\n");
+
+        let t2 = parse_outliner("journals/2026_12_27.md", true, "- alpha beta\n");
+        let sp = split_block_edit("- alpha beta\n", &t2, 0, 6).expect("split");
+        let mut b2 = RopeBuffer::from_str("- alpha beta\n");
+        b2.apply_batch(b2.rev(), &[sp]).expect("apply split");
+        assert_eq!(
+            b2.slice_utf8(ByteOffset(0)..b2.len_bytes())
+                .unwrap_or_default(),
+            "- alpha \n- beta\n"
+        );
+
+        let wf = toggle_task_with_workflow_edit("- alpha beta\n", &t2, 0, true).expect("wf");
+        let mut b3 = RopeBuffer::from_str("- alpha beta\n");
+        b3.apply_batch(b3.rev(), &[wf]).expect("apply wf");
+        assert_eq!(
+            b3.slice_utf8(ByteOffset(0)..b3.len_bytes())
+                .unwrap_or_default(),
+            "- LATER alpha beta\n"
+        );
+
+        let pr = cycle_priority_edit("- alpha beta\n", &t2, 0).expect("prio");
+        let mut b4 = RopeBuffer::from_str("- alpha beta\n");
+        b4.apply_batch(b4.rev(), &[pr]).expect("apply prio");
+        assert_eq!(
+            b4.slice_utf8(ByteOffset(0)..b4.len_bytes())
+                .unwrap_or_default(),
+            "- [#A] alpha beta\n"
+        );
+
+        let uid = ensure_block_uuid_edit("- alpha beta\n", &t2, 0, "u-123").expect("uuid");
+        let mut b5 = RopeBuffer::from_str("- alpha beta\n");
+        b5.apply_batch(b5.rev(), &[uid]).expect("apply uuid");
+        assert_eq!(
+            b5.slice_utf8(ByteOffset(0)..b5.len_bytes())
+                .unwrap_or_default(),
+            "- alpha beta\n  id:: u-123\n"
+        );
     }
 }

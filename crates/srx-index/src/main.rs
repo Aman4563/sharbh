@@ -729,12 +729,10 @@ fn validate_vault_root_dir(raw: &str) -> Result<PathBuf, (String, String)> {
 fn ensure_vault_scanned(
     idx: &SqliteSearchIndex,
     vault_root: &Path,
-    vault_id: &[u8; 32],
+    _vault_id: &[u8; 32],
 ) -> Result<(), (String, String)> {
-    let status = srx_index::graph_status(idx, vault_id, true)
-        .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
-    if status.page_count == 0 && srx_index::is_marked_vault(vault_root) {
-        let _ = srx_index::scan_vault(
+    if srx_index::is_marked_vault(vault_root) {
+        let _ = srx_index::reconcile_vault_if_stale(
             idx,
             vault_root,
             TrustRank::RepoUnverified,
@@ -791,6 +789,17 @@ fn handle_worker_envelope(
             let target = root.join(&req.rel_path);
             let exists = std::fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file());
             let resp = if exists {
+                if req.expected_blake3 != [0u8; 32]
+                    && let Ok(bytes) = std::fs::read(&target)
+                {
+                    let actual = *blake3::hash(&bytes).as_bytes();
+                    if actual != req.expected_blake3 {
+                        return Err((
+                            "blake3_mismatch".to_owned(),
+                            format!("expected_blake3 mismatch for {}", req.rel_path),
+                        ));
+                    }
+                }
                 srx_index::index_vault_file(
                     idx,
                     &root,
@@ -835,11 +844,12 @@ fn handle_worker_envelope(
             let root = validate_vault_root_dir(&req.vault_root)?;
             let vault_id = srx_index::compute_vault_id(&root);
             ensure_vault_scanned(idx, &root, &vault_id)?;
-            let resp = srx_index::graph_backlinks(
+            let resp = srx_index::graph_backlinks_paged(
                 idx,
                 &vault_id,
                 &req.target_slug,
                 req.include_unlinked,
+                req.cursor.as_deref(),
                 req.limit,
             )
             .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
@@ -859,8 +869,14 @@ fn handle_worker_envelope(
             let root = validate_vault_root_dir(&req.vault_root)?;
             let vault_id = srx_index::compute_vault_id(&root);
             ensure_vault_scanned(idx, &root, &vault_id)?;
-            let resp = srx_index::execute_flat_query(idx, &vault_id, &req.query_expr, req.limit)
-                .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+            let resp = srx_index::execute_flat_query_paged(
+                idx,
+                &vault_id,
+                &req.query_expr,
+                req.cursor.as_deref(),
+                req.limit,
+            )
+            .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
             encode_worker_json(&resp)
         }
         CMD_GRAPH_DATALOG_QUERY => {
@@ -877,8 +893,14 @@ fn handle_worker_envelope(
             let root = validate_vault_root_dir(&req.vault_root)?;
             let vault_id = srx_index::compute_vault_id(&root);
             ensure_vault_scanned(idx, &root, &vault_id)?;
-            let resp = srx_index::srs_due_list(idx, &vault_id, req.now_epoch_s, req.limit)
-                .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+            let resp = srx_index::srs_due_list_paged(
+                idx,
+                &vault_id,
+                req.now_epoch_s,
+                req.cursor.as_deref(),
+                req.limit,
+            )
+            .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
             encode_worker_json(&resp)
         }
         CMD_SRS_RECORD_REVIEW => {
@@ -916,9 +938,15 @@ fn handle_worker_envelope(
             let root = validate_vault_root_dir(&req.vault_root)?;
             let vault_id = srx_index::compute_vault_id(&root);
             ensure_vault_scanned(idx, &root, &vault_id)?;
-            let resp =
-                srx_index::graph_neighbors(idx, &vault_id, &req.center_slug, req.depth, req.limit)
-                    .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
+            let resp = srx_index::graph_neighbors_paged(
+                idx,
+                &vault_id,
+                &req.center_slug,
+                req.depth,
+                req.cursor.as_deref(),
+                req.limit,
+            )
+            .map_err(|e| ("index_error".to_owned(), e.to_string()))?;
             encode_worker_json(&resp)
         }
         _ => Err((

@@ -85,7 +85,7 @@ pub fn parse_flat_query(raw: &str) -> Result<QueryPlan, GraphQueryDiagnostic> {
     if upper.contains("#+BEGIN_QUERY") {
         return Err(diag(
             "DATALOG_DEFERRED",
-            "#+BEGIN_QUERY stratified Datalog is deferred to v0.2.0; use flat {{query ...}}",
+            "#+BEGIN_QUERY uses stratified Datalog; call CMD_GRAPH_DATALOG_QUERY (0x0818) or srx notes datalog",
         ));
     }
     if trimmed.contains(":view") {
@@ -202,15 +202,50 @@ fn extract_sexp_clauses(input: &str) -> Result<Vec<String>, GraphQueryDiagnostic
     Ok(out)
 }
 
+fn tokenize_clause_args(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_quote = false;
+    let mut escaped = false;
+    for ch in raw.chars() {
+        if in_quote {
+            if escaped {
+                cur.push(ch);
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_quote = false;
+            } else {
+                cur.push(ch);
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_quote = true,
+            c if c.is_whitespace() => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            _ => cur.push(ch),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
 fn parse_single_clause(raw: &str) -> Result<QueryClause, GraphQueryDiagnostic> {
-    let parts: Vec<&str> = raw.split_whitespace().collect();
-    let Some((&head, args)) = parts.split_first() else {
+    let parts = tokenize_clause_args(raw);
+    let Some((head, args)) = parts.split_first() else {
         return Err(diag("QUERY_SYNTAX", "empty predicate clause"));
     };
-    match head {
+    match head.as_str() {
         "page" if args.len() == 1 => Ok(QueryClause::Page(args[0].to_ascii_lowercase())),
         "tag" if args.len() == 1 => Ok(QueryClause::Tag(args[0].to_ascii_lowercase())),
-        "task" if args.len() == 1 => Ok(QueryClause::Task(args[0].to_ascii_uppercase())),
+        "task" | "todo" if args.len() == 1 => Ok(QueryClause::Task(args[0].to_ascii_uppercase())),
         "priority" if args.len() == 1 => {
             let p = match args[0].to_ascii_uppercase().as_str() {
                 "A" | "1" => 1,
@@ -228,7 +263,7 @@ fn parse_single_clause(raw: &str) -> Result<QueryClause, GraphQueryDiagnostic> {
         "has-property" if args.len() == 1 => {
             Ok(QueryClause::HasProperty(args[0].to_ascii_lowercase()))
         }
-        "property" if args.len() == 2 => Ok(QueryClause::PropertyEq {
+        "property" if args.len() >= 2 => Ok(QueryClause::PropertyEq {
             key: args[0].to_ascii_lowercase(),
             value: args[1..].join(" "),
         }),
@@ -301,7 +336,22 @@ pub fn execute_flat_query(
     query_expr: &str,
     limit: u32,
 ) -> Result<GraphQueryResp, IndexError> {
+    execute_flat_query_paged(idx, vault_id, query_expr, None, limit)
+}
+
+/// Paginated variant of [`execute_flat_query`] supporting `cursor = "offset:<n>"`.
+pub fn execute_flat_query_paged(
+    idx: &SqliteSearchIndex,
+    vault_id: &[u8; 32],
+    query_expr: &str,
+    cursor: Option<&str>,
+    limit: u32,
+) -> Result<GraphQueryResp, IndexError> {
     let rev = next_graph_rev(idx, vault_id)?;
+    let offset = cursor
+        .and_then(|c| c.strip_prefix("offset:"))
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(0);
     let plan = match parse_flat_query(query_expr) {
         Ok(p) => p,
         Err(diagnostic) => {
@@ -331,7 +381,10 @@ pub fn execute_flat_query(
         match clause {
             QueryClause::Page(slug) => {
                 bind.push(Value::Text(slug.clone()));
-                predicates.push(format!("p.slug = ?{}", bind.len()));
+                let p_idx = bind.len();
+                predicates.push(format!(
+                    "(LOWER(p.slug) = ?{p_idx} OR EXISTS (SELECT 1 FROM graph_links gl WHERE gl.vault_id = b.vault_id AND gl.src_block_id = b.block_id AND gl.dst_kind IN ('page','alias') AND LOWER(gl.dst_key) = ?{p_idx}))"
+                ));
             }
             QueryClause::Tag(tag) => {
                 bind.push(Value::Blob(vault_id.to_vec()));
@@ -421,7 +474,9 @@ pub fn execute_flat_query(
         sql.push_str(&predicates.join(joiner));
         sql.push(')');
     }
-    sql.push_str(" ORDER BY p.slug ASC, b.ord ASC LIMIT 1001");
+    sql.push_str(&format!(
+        " ORDER BY p.slug ASC, b.ord ASC LIMIT 1001 OFFSET {offset}"
+    ));
 
     let ro_conn = idx.open_readonly_query_conn()?;
     let run_on = |conn: &mut Connection| -> Result<GraphQueryResp, IndexError> {
@@ -459,10 +514,12 @@ pub fn execute_flat_query(
                 bytes = bytes.saturating_add(est);
                 rows.push(row);
             }
+            let next_cursor =
+                has_more.then(|| format!("offset:{}", offset.saturating_add(rows.len())));
             Ok(GraphQueryResp {
                 graph_rev: rev,
                 rows,
-                next_cursor: None,
+                next_cursor,
                 has_more,
                 cas_overflow_digest: None,
                 diagnostic: None,

@@ -41,6 +41,7 @@ pub struct EditorSession {
     pub large_file_readonly: bool,
     pub outliner_raw_source: bool,
     pub outliner_vault_marked: bool,
+    pub outliner_tree: Option<crate::outliner::BlockTree>,
     #[cfg(feature = "native-ts")]
     pub tokens: Option<crate::tokens::TokenStore>,
 }
@@ -75,6 +76,7 @@ impl EditorSession {
             large_file_readonly,
             outliner_raw_source: false,
             outliner_vault_marked: false,
+            outliner_tree: None,
             #[cfg(feature = "native-ts")]
             tokens: None,
         }
@@ -85,6 +87,15 @@ impl EditorSession {
         self.large_file_readonly
             || self.buffer.len_bytes().0 > LARGE_FILE_FALLBACK_BYTES
             || self.buffer.len_lines() > LARGE_FILE_FALLBACK_LINES
+    }
+
+    /// Re-parses the session's dual-grammar outliner `BlockTree` using `outliner_vault_marked`.
+    pub fn refresh_outliner_tree(&mut self, rel_path: &str, text: &str) {
+        self.outliner_tree = Some(crate::outliner::parse_outliner(
+            rel_path,
+            self.outliner_vault_marked,
+            text,
+        ));
     }
 
     /// Applies an edit batch atomically, records undo, updates bookmarks, and returns new rev.

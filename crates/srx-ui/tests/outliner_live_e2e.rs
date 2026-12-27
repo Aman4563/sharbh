@@ -148,6 +148,9 @@ mod unix_ui_outliner_live_e2e {
                 h_bp: 900,
                 label: "Wave9Node".to_owned(),
                 target: "arch".to_owned(),
+                from_id: None,
+                to_id: None,
+                color: None,
             }],
         };
         let wb_yaml =
@@ -192,6 +195,9 @@ mod unix_ui_outliner_live_e2e {
                 h_bp: 500,
                 label: FAKE_GH_SECRET.to_owned(),
                 target: String::new(),
+                from_id: None,
+                to_id: None,
+                color: None,
             }],
         };
         let secret_wb_yaml =
@@ -245,6 +251,8 @@ mod unix_ui_outliner_live_e2e {
                 h_bp: 500,
                 color: "#f5c542".to_owned(),
                 note_redacted: "Wave9Lemma".to_owned(),
+                quote_redacted: None,
+                block_uuid: None,
             }],
         };
         let pdf_yaml =
@@ -277,6 +285,8 @@ mod unix_ui_outliner_live_e2e {
                 h_bp: 500,
                 color: "#4aa3ff".to_owned(),
                 note_redacted: FAKE_GH_SECRET.to_owned(),
+                quote_redacted: None,
+                block_uuid: None,
             }],
         };
         let secret_pdf_yaml =

@@ -362,6 +362,9 @@ impl DesktopOutlinerState {
             h_bp: 900,
             label,
             target,
+            from_id: None,
+            to_id: None,
+            color: None,
         });
         self.auto_save_paused_reason = None;
         Ok(id)
@@ -455,6 +458,8 @@ impl DesktopOutlinerState {
             h_bp: 500,
             color: color.to_owned(),
             note_redacted: note,
+            quote_redacted: None,
+            block_uuid: None,
         });
         self.auto_save_paused_reason = None;
         Ok(id)
@@ -557,7 +562,25 @@ fn render_spans_plain(spans: &[InlineSpan]) -> String {
             | InlineSpan::Bold(s)
             | InlineSpan::Italic(s)
             | InlineSpan::Code(s)
+            | InlineSpan::Highlight(s)
+            | InlineSpan::Strike(s)
+            | InlineSpan::Cloze(s)
             | InlineSpan::Url(s) => out.push_str(s),
+            InlineSpan::Query(s) => {
+                out.push_str("{{query ");
+                out.push_str(s);
+                out.push_str("}}");
+            }
+            InlineSpan::EmbedPage(s) => {
+                out.push_str("[page: ");
+                out.push_str(s);
+                out.push(']');
+            }
+            InlineSpan::EmbedBlock(s) => {
+                out.push_str("[block: ");
+                out.push_str(s);
+                out.push(']');
+            }
             InlineSpan::WikiLink(s) => {
                 out.push_str("[[");
                 out.push_str(s);
@@ -1884,6 +1907,7 @@ mod tests {
                     rel_path: "pages/a.md".to_owned(),
                     ord: 0,
                     prompt_redacted: "Q1".to_owned(),
+                    answer_redacted: String::new(),
                     ease_bp: 2500,
                     interval_days: 1,
                     repetitions: 0,
@@ -1897,6 +1921,7 @@ mod tests {
                     rel_path: "pages/b.md".to_owned(),
                     ord: 0,
                     prompt_redacted: "Q2".to_owned(),
+                    answer_redacted: String::new(),
                     ease_bp: 2500,
                     interval_days: 1,
                     repetitions: 1,

@@ -8,7 +8,6 @@
 use crate::overlay::{KeybindingRule, SafetyCapsuleLock};
 use crate::sublime::ImportReport;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
 use thiserror::Error;
@@ -99,17 +98,38 @@ pub struct LogseqImportOutcome {
     pub rendered_toml: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum EdnValue {
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum EdnValue {
     Nil,
     Bool(bool),
     Int(i64),
+    Float(f64),
     Str(String),
     Keyword(String),
     Symbol(String),
     Map(Vec<(EdnValue, EdnValue)>),
     Vec(Vec<EdnValue>),
     Set(Vec<EdnValue>),
+}
+
+/// Parses one or more top-level EDN values using the bounded passive reader.
+pub(crate) fn parse_edn_stream(
+    raw: &str,
+    max_bytes: usize,
+) -> Result<Vec<EdnValue>, LogseqImportError> {
+    if raw.len() > max_bytes {
+        return Err(LogseqImportError::TooLarge { limit: max_bytes });
+    }
+    let mut parser = EdnParser::new(raw);
+    let mut out = Vec::new();
+    loop {
+        parser.skip_ws_and_comments();
+        if parser.pos >= parser.bytes.len() {
+            break;
+        }
+        out.push(parser.parse_value(0)?);
+    }
+    Ok(out)
 }
 
 struct EdnParser<'a> {
@@ -172,6 +192,10 @@ impl<'a> EdnParser<'a> {
                     self.pos += 2;
                     let items = self.parse_seq_until(b'}', depth + 1)?;
                     Ok(EdnValue::Set(items))
+                } else if self.bytes.get(self.pos + 1) == Some(&b'_') {
+                    self.pos += 2;
+                    let _discarded = self.parse_value(depth + 1)?;
+                    self.parse_value(depth)
                 } else {
                     Err(LogseqImportError::Parse(
                         "EDN reader tags/macros are rejected".to_owned(),
@@ -265,6 +289,19 @@ impl<'a> EdnParser<'a> {
                         'n' => out.push('\n'),
                         'r' => out.push('\r'),
                         't' => out.push('\t'),
+                        'u' => {
+                            let hex = self.src.get(self.pos..self.pos + 4).ok_or_else(|| {
+                                LogseqImportError::Parse("truncated \\u escape".to_owned())
+                            })?;
+                            let code = u32::from_str_radix(hex, 16).map_err(|_| {
+                                LogseqImportError::Parse("invalid \\u hex escape".to_owned())
+                            })?;
+                            let decoded = char::from_u32(code).ok_or_else(|| {
+                                LogseqImportError::Parse("invalid Unicode scalar in \\u".to_owned())
+                            })?;
+                            out.push(decoded);
+                            self.pos += 4;
+                        }
                         other => out.push(other),
                     }
                 }
@@ -312,6 +349,10 @@ impl<'a> EdnParser<'a> {
             _ => {
                 if let Ok(n) = tok.parse::<i64>() {
                     Ok(EdnValue::Int(n))
+                } else if let Ok(f) = tok.parse::<f64>()
+                    && f.is_finite()
+                {
+                    Ok(EdnValue::Float(f))
                 } else {
                     Ok(EdnValue::Symbol(tok.to_owned()))
                 }
@@ -403,7 +444,6 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
     let mut shortcuts = Vec::new();
     let mut warnings = Vec::new();
     let mut report = ImportReport::default();
-    let mut extra_settings: BTreeMap<String, String> = BTreeMap::new();
 
     for (key, val) in entries {
         let EdnValue::Keyword(k) = key else {
@@ -443,9 +483,12 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
                     _ => String::new(),
                 };
                 if raw_fmt == "org" {
+                    preferred_format = "org".to_owned();
                     warnings.push(
-                        ":preferred-format :org is deferred to v0.2.0; kept 'markdown'".to_owned(),
+                        ":preferred-format :org imported in passive OrgOutliner mode (zero Babel exec)"
+                            .to_owned(),
                     );
+                    report.imported_count = report.imported_count.saturating_add(1);
                 } else if raw_fmt == "markdown" {
                     preferred_format = "markdown".to_owned();
                     report.imported_count = report.imported_count.saturating_add(1);
@@ -454,8 +497,6 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
             "preferred-workflow" => {
                 if let EdnValue::Keyword(wf) | EdnValue::Str(wf) = val {
                     preferred_workflow = wf.to_ascii_lowercase();
-                    extra_settings
-                        .insert("preferred_workflow".to_owned(), preferred_workflow.clone());
                     report.imported_count = report.imported_count.saturating_add(1);
                 }
             }
@@ -476,7 +517,8 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
                     warnings.push("stripped :default-queries containing :view lambda".to_owned());
                 } else {
                     warnings.push(
-                        "skipped :default-queries (Datalog queries deferred to v0.2.0)".to_owned(),
+                        "skipped :default-queries (import queries manually into pages or /datalog)"
+                            .to_owned(),
                     );
                 }
                 report.skipped_commands.push(":default-queries".to_owned());
@@ -490,6 +532,12 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
                         };
                         let raw_chord = match sc_val {
                             EdnValue::Str(c) => c,
+                            EdnValue::Vec(items) => {
+                                let Some(EdnValue::Str(first)) = items.first() else {
+                                    continue;
+                                };
+                                first.clone()
+                            }
                             _ => continue,
                         };
                         let chord = normalize_logseq_chord(&raw_chord);
@@ -522,11 +570,11 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
 
     let mut rendered_toml = String::from("[outliner]\n");
     rendered_toml.push_str(&format!(
-        "pages_dir = \"{}\"\n",
+        "pages_directory = \"{}\"\n",
         escape_toml_basic(&pages_dir)
     ));
     rendered_toml.push_str(&format!(
-        "journals_dir = \"{}\"\n",
+        "journals_directory = \"{}\"\n",
         escape_toml_basic(&journals_dir)
     ));
     rendered_toml.push_str(&format!(
@@ -677,7 +725,7 @@ mod tests {
         let out = import_logseq_config_edn(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
         assert_eq!(out.pages_dir, "notes");
         assert_eq!(out.journals_dir, "journals");
-        assert_eq!(out.preferred_format, "markdown");
+        assert_eq!(out.preferred_format, "org");
         assert_eq!(out.preferred_workflow, "todo");
         assert_eq!(out.report.rejected_paths, vec!["../escape".to_owned()]);
         assert_eq!(out.report.blocked_safety_chords, vec!["Alt+A".to_owned()]);
@@ -689,7 +737,7 @@ mod tests {
         assert!(out.warnings.iter().any(|w| w.contains(":custom.css")));
         assert!(out.warnings.iter().any(|w| w.contains(":view")));
         assert!(out.rendered_toml.contains("[outliner]"));
-        assert!(out.rendered_toml.contains("pages_dir = \"notes\""));
+        assert!(out.rendered_toml.contains("pages_directory = \"notes\""));
     }
 
     #[test]
@@ -739,6 +787,7 @@ mod tests {
             .find(|l| l.starts_with("chord = "))
             .unwrap_or_else(|| panic!("missing chord line: {}", out.rendered_toml));
         assert!(chord_line.starts_with("chord = \"") && chord_line.ends_with('"'));
+        assert!(chord_line.contains("\\u0007"));
         assert!(!out.rendered_toml.contains("\ninjected"));
 
         #[cfg(unix)]

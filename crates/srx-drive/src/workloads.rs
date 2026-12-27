@@ -8035,6 +8035,9 @@ foreground = "#333333"
                 h_bp: 500,
                 label: "Node".to_owned(),
                 target: String::new(),
+                from_id: None,
+                to_id: None,
+                color: None,
             }],
         };
         let yaml = srx_kit::render_whiteboard_yaml(&doc).map_err(DriveError::Surface)?;
@@ -8064,6 +8067,8 @@ foreground = "#333333"
                 h_bp: 100,
                 color: "#fde047".to_owned(),
                 note_redacted: "Note".to_owned(),
+                quote_redacted: None,
+                block_uuid: None,
             }],
         };
         let pdf_yaml = srx_kit::render_pdf_annot_yaml(&sidecar).map_err(DriveError::Surface)?;

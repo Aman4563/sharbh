@@ -4622,40 +4622,52 @@ impl DaemonRuntime {
             }
             srx_proto::CMD_ROAM_PLUGIN_LIST => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLUGIN_LIST));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_PLUGIN_LIST,
+                    ));
                 }
                 encode_json(&self.handle_roam_plugin_list()?)
             }
             srx_proto::CMD_ROAM_PLUGIN_TOGGLE => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLUGIN_TOGGLE));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_PLUGIN_TOGGLE,
+                    ));
                 }
                 let req: srx_proto::RoamPluginToggleReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_plugin_toggle(&req)?)
             }
             srx_proto::CMD_ROAM_PLUGIN_APPLY => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLUGIN_APPLY));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_PLUGIN_APPLY,
+                    ));
                 }
                 encode_json(&self.handle_roam_plugin_apply()?)
             }
             srx_proto::CMD_ROAM_DOCS_READ => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_DOCS_READ));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_DOCS_READ,
+                    ));
                 }
                 let req: srx_proto::RoamDocsReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_docs_read(&req)?)
             }
             srx_proto::CMD_ROAM_PLACE_MOVE => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLACE_MOVE));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_PLACE_MOVE,
+                    ));
                 }
                 let req: srx_proto::RoamPlaceMoveReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_place_move(&req)?)
             }
             srx_proto::CMD_ROAM_PLACE_ARCHIVE => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLACE_ARCHIVE));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_PLACE_ARCHIVE,
+                    ));
                 }
                 let req: srx_proto::RoamPlaceArchiveReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_place_archive(&req)?)
@@ -7015,41 +7027,317 @@ impl DaemonRuntime {
         Ok(())
     }
 
+    fn strip_for_xss_scan(input: &str) -> String {
+        input
+            .chars()
+            .filter(|c| {
+                !c.is_control() && !srx_policy::is_invisible_format(*c) && !c.is_ascii_whitespace()
+            })
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
+    }
+
+    fn reject_sidecar_xss(raw: &str, label: &str) -> Result<(), DaemonError> {
+        if raw.chars().any(|c| {
+            (c.is_control() && !matches!(c, '\n' | '\t')) || srx_policy::is_invisible_format(c)
+        }) {
+            return Err(DaemonError::BadRequest(format!(
+                "{label} contains forbidden control, BiDi, or invisible chars"
+            )));
+        }
+        let norm = Self::strip_for_xss_scan(raw);
+        for needle in [
+            "<svg",
+            "<script",
+            "<iframe",
+            "<object",
+            "<embed",
+            "javascript:",
+            "vbscript:",
+            "data:text/html",
+            "data:image/svg",
+            "onload=",
+            "onerror=",
+        ] {
+            if norm.contains(needle) {
+                return Err(DaemonError::BadRequest(format!(
+                    "{label} forbids SVG or executable script payloads"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_sidecar_hex_color(raw: &str, label: &str) -> Result<(), DaemonError> {
+        let Some(hex) = raw.strip_prefix('#') else {
+            return Err(DaemonError::BadRequest(format!(
+                "{label} invalid color '{raw}'"
+            )));
+        };
+        if !matches!(hex.len(), 3 | 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(DaemonError::BadRequest(format!(
+                "{label} invalid color '{raw}'"
+            )));
+        }
+        Ok(())
+    }
+
+    fn unquote_sidecar_val(raw: &str, label: &str) -> Result<String, DaemonError> {
+        let trimmed = raw.trim();
+        if trimmed.starts_with('&') || trimmed.starts_with('*') || trimmed.starts_with('!') {
+            return Err(DaemonError::BadRequest(format!(
+                "{label} forbids YAML anchors, aliases, and custom tags"
+            )));
+        }
+        let decoded = if let Some(rest) = trimmed.strip_prefix('"') {
+            let Some(inner) = rest.strip_suffix('"') else {
+                return Err(DaemonError::BadRequest(format!(
+                    "{label} has unterminated double-quoted YAML string"
+                )));
+            };
+            inner
+                .replace("\\n", "\n")
+                .replace("\\t", "\t")
+                .replace("\\\"", "\"")
+                .replace("\\\\", "\\")
+        } else if let Some(rest) = trimmed.strip_prefix('\'') {
+            let Some(inner) = rest.strip_suffix('\'') else {
+                return Err(DaemonError::BadRequest(format!(
+                    "{label} has unterminated single-quoted YAML string"
+                )));
+            };
+            inner.replace("''", "'")
+        } else {
+            trimmed.to_owned()
+        };
+        Self::reject_sidecar_xss(&decoded, label)?;
+        Ok(decoded)
+    }
+
     fn validate_and_count_sidecar_yaml(
         yaml: &str,
         max_bytes: usize,
         max_items: usize,
         label: &str,
     ) -> Result<u32, DaemonError> {
+        let is_pdf = label.contains("pdf");
         if yaml.len() > max_bytes {
             return Err(DaemonError::BadRequest(format!(
                 "{label} exceeds {max_bytes} byte cap"
             )));
         }
-        let lower = yaml.to_ascii_lowercase();
-        if lower.contains("<svg") || lower.contains("<script") || lower.contains("javascript:") {
-            return Err(DaemonError::BadRequest(format!(
-                "{label} forbids SVG or executable script payloads"
-            )));
-        }
-        let mut count = 0usize;
+        Self::reject_sidecar_xss(yaml, label)?;
+
+        let mut version: Option<u32> = None;
+        let mut seen_ids = std::collections::BTreeSet::new();
+        let mut in_items = false;
+        let mut item_count = 0usize;
+        let mut cur_id: Option<String> = None;
+        let mut cur_kind: Option<String> = None;
+        let mut cur_target = String::new();
+        let mut cur_page: Option<u32> = None;
+        let list_key = if is_pdf { "annotations" } else { "shapes" };
+
+        let finalize_item = |cur_id: &mut Option<String>,
+                             cur_kind: &mut Option<String>,
+                             cur_target: &mut String,
+                             cur_page: &mut Option<u32>,
+                             seen_ids: &mut std::collections::BTreeSet<String>|
+         -> Result<(), DaemonError> {
+            let Some(id) = cur_id.take() else {
+                return Ok(());
+            };
+            if id.is_empty() || id.len() > 128 || !seen_ids.insert(id.clone()) {
+                return Err(DaemonError::BadRequest(format!(
+                    "{label} has empty, oversized, or duplicate id '{id}'"
+                )));
+            }
+            if let Some(k) = cur_kind.take() {
+                if is_pdf {
+                    if !matches!(k.as_str(), "highlight" | "sticky_note" | "ink_stroke") {
+                        return Err(DaemonError::BadRequest(format!(
+                            "{label} invalid annotation kind '{k}'"
+                        )));
+                    }
+                    if cur_page.take().unwrap_or(0) == 0 {
+                        return Err(DaemonError::BadRequest(format!(
+                            "{label} pdf annotation page must be >= 1"
+                        )));
+                    }
+                } else {
+                    if !matches!(
+                        k.as_str(),
+                        "rect" | "text" | "connector" | "page_embed" | "block_embed"
+                    ) {
+                        return Err(DaemonError::BadRequest(format!(
+                            "{label} invalid shape kind '{k}'"
+                        )));
+                    }
+                    if matches!(k.as_str(), "page_embed" | "block_embed")
+                        && !cur_target.is_empty()
+                        && !srx_policy::is_safe_vault_rel_path(cur_target)
+                    {
+                        return Err(DaemonError::BadRequest(format!(
+                            "{label} unsafe embed target '{cur_target}'"
+                        )));
+                    }
+                }
+            }
+            cur_target.clear();
+            *cur_page = None;
+            Ok(())
+        };
+
         for line in yaml.lines() {
             let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
             if trimmed.starts_with("<<:") || trimmed.starts_with('&') || trimmed.starts_with('*') {
                 return Err(DaemonError::BadRequest(format!(
                     "{label} forbids YAML anchors, aliases, and merge keys"
                 )));
             }
-            if trimmed.starts_with("- id:") {
-                count = count.saturating_add(1);
-                if count > max_items {
+            if !line.starts_with(' ') {
+                finalize_item(
+                    &mut cur_id,
+                    &mut cur_kind,
+                    &mut cur_target,
+                    &mut cur_page,
+                    &mut seen_ids,
+                )?;
+                let Some((k, v)) = trimmed.split_once(':') else {
                     return Err(DaemonError::BadRequest(format!(
-                        "{label} exceeds {max_items} item cap"
+                        "{label} malformed YAML line '{trimmed}'"
+                    )));
+                };
+                let (key, val) = (k.trim(), v.trim());
+                match key {
+                    "version" => {
+                        let v_num = val.parse::<u32>().map_err(|_| {
+                            DaemonError::BadRequest(format!("{label} invalid version '{val}'"))
+                        })?;
+                        version = Some(v_num);
+                        in_items = false;
+                    }
+                    "title" if !is_pdf => {
+                        let _ = Self::unquote_sidecar_val(val, label)?;
+                        in_items = false;
+                    }
+                    "pdf_stem" if is_pdf => {
+                        let stem = Self::unquote_sidecar_val(val, label)?;
+                        Self::validate_vault_sidecar_slug(&stem, "pdf stem")?;
+                        in_items = false;
+                    }
+                    k if k == list_key => {
+                        if val == "[]" {
+                            in_items = false;
+                        } else if val.is_empty() {
+                            in_items = true;
+                        } else {
+                            return Err(DaemonError::BadRequest(format!(
+                                "{label} invalid {list_key} header '{val}'"
+                            )));
+                        }
+                    }
+                    other => {
+                        return Err(DaemonError::BadRequest(format!(
+                            "{label} unknown top-level key '{other}'"
+                        )));
+                    }
+                }
+            } else if in_items {
+                let (kv_line, is_new_item) = if let Some(rest) = trimmed.strip_prefix("- ") {
+                    finalize_item(
+                        &mut cur_id,
+                        &mut cur_kind,
+                        &mut cur_target,
+                        &mut cur_page,
+                        &mut seen_ids,
+                    )?;
+                    item_count = item_count.saturating_add(1);
+                    if item_count > max_items {
+                        return Err(DaemonError::BadRequest(format!(
+                            "{label} exceeds {max_items} item cap"
+                        )));
+                    }
+                    (rest, true)
+                } else {
+                    (trimmed, false)
+                };
+                if !is_new_item && cur_id.is_none() && cur_kind.is_none() {
+                    return Err(DaemonError::BadRequest(format!(
+                        "{label} unexpected indented line '{trimmed}'"
                     )));
                 }
+                let Some((k, v)) = kv_line.split_once(':') else {
+                    return Err(DaemonError::BadRequest(format!(
+                        "{label} malformed item YAML line '{kv_line}'"
+                    )));
+                };
+                let (key, val) = (k.trim(), v.trim());
+                match key {
+                    "id" => cur_id = Some(Self::unquote_sidecar_val(val, label)?),
+                    "kind" => cur_kind = Some(Self::unquote_sidecar_val(val, label)?),
+                    "x_bp" | "y_bp" | "w_bp" | "h_bp" => {
+                        let bp = val.parse::<u16>().map_err(|_| {
+                            DaemonError::BadRequest(format!("{label} invalid {key} '{val}'"))
+                        })?;
+                        if bp > 10_000 {
+                            return Err(DaemonError::BadRequest(format!(
+                                "{label} {key}={bp} exceeds 10000 bp"
+                            )));
+                        }
+                    }
+                    "page" if is_pdf => {
+                        let p = val.parse::<u32>().map_err(|_| {
+                            DaemonError::BadRequest(format!("{label} invalid page '{val}'"))
+                        })?;
+                        if p == 0 {
+                            return Err(DaemonError::BadRequest(format!(
+                                "{label} page must be >= 1"
+                            )));
+                        }
+                        cur_page = Some(p);
+                    }
+                    "color" => {
+                        let c = Self::unquote_sidecar_val(val, label)?;
+                        Self::validate_sidecar_hex_color(&c, label)?;
+                    }
+                    "target" if !is_pdf => {
+                        cur_target = Self::unquote_sidecar_val(val, label)?;
+                    }
+                    "label" | "from_id" | "to_id" if !is_pdf => {
+                        let _ = Self::unquote_sidecar_val(val, label)?;
+                    }
+                    "note_redacted" | "quote_redacted" | "block_uuid" if is_pdf => {
+                        let _ = Self::unquote_sidecar_val(val, label)?;
+                    }
+                    other => {
+                        return Err(DaemonError::BadRequest(format!(
+                            "{label} unknown item key '{other}'"
+                        )));
+                    }
+                }
+            } else {
+                return Err(DaemonError::BadRequest(format!(
+                    "{label} unexpected indented line outside {list_key}: '{trimmed}'"
+                )));
             }
         }
-        Ok(u32::try_from(count).unwrap_or(u32::MAX))
+        finalize_item(
+            &mut cur_id,
+            &mut cur_kind,
+            &mut cur_target,
+            &mut cur_page,
+            &mut seen_ids,
+        )?;
+        if version != Some(1) {
+            return Err(DaemonError::BadRequest(format!(
+                "{label} requires version: 1"
+            )));
+        }
+        Ok(u32::try_from(item_count).unwrap_or(u32::MAX))
     }
 
     fn open_confined_vault(vault_root: &str) -> Result<ConfinedDir, DaemonError> {
@@ -7081,6 +7369,24 @@ impl DaemonRuntime {
         rel_path: &str,
         max_bytes: u64,
     ) -> Result<(Vec<u8>, [u8; 32], bool), DaemonError> {
+        // Verify every intermediate directory component is non-symlink before touching the leaf.
+        let mut cur = PathBuf::from(vault_root);
+        let parts: Vec<&str> = rel_path.split('/').collect();
+        for seg in &parts[..parts.len().saturating_sub(1)] {
+            cur.push(seg);
+            match std::fs::symlink_metadata(&cur) {
+                Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_dir() => {}
+                Ok(_) => {
+                    return Err(DaemonError::BadRequest(
+                        "sidecar parent directory is a symlink or non-directory".to_owned(),
+                    ));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok((Vec::new(), *blake3::hash(b"").as_bytes(), false));
+                }
+                Err(e) => return Err(DaemonError::Io(format!("stat sidecar dir failed: {e}"))),
+            }
+        }
         let target = Path::new(vault_root).join(rel_path);
         match std::fs::symlink_metadata(&target) {
             Ok(meta) => {
@@ -9382,8 +9688,10 @@ impl DaemonRuntime {
             ));
         }
         let trusted_pubkey = Self::decode_hex_32(&req.trusted_pubkey_hex)?;
-        let env: srx_kernel::collab::PluginCrlGossipEnvelope = serde_json::from_str(&req.envelope_json)
-            .map_err(|e| DaemonError::BadRequest(format!("invalid CRL gossip envelope: {e}")))?;
+        let env: srx_kernel::collab::PluginCrlGossipEnvelope =
+            serde_json::from_str(&req.envelope_json).map_err(|e| {
+                DaemonError::BadRequest(format!("invalid CRL gossip envelope: {e}"))
+            })?;
         if env.tap_id != req.tap_id {
             return Err(DaemonError::BadRequest(
                 "CRL gossip envelope tap_id does not match request tap_id".to_owned(),
@@ -11878,6 +12186,73 @@ mod inline_edit_tests {
         }
 
         let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn strict_sidecar_validation_rejects_obfuscated_xss_anchors_bad_color_traversal_and_symlinks()
+    -> Result<(), DaemonError> {
+        let valid_wb = "version: 1\ntitle: \"Arch\"\nshapes:\n  - id: \"s1\"\n    kind: rect\n    x_bp: 100\n    y_bp: 200\n    w_bp: 500\n    h_bp: 300\n    label: \"Node\"\n    target: \"\"\n";
+        assert_eq!(
+            DaemonRuntime::validate_and_count_sidecar_yaml(
+                valid_wb,
+                2 * 1024 * 1024,
+                2_000,
+                "whiteboard"
+            )?,
+            1
+        );
+        for bad_wb in [
+            "version: 1\ntitle: \"<\u{200B}svg/>\"\nshapes: []\n",
+            "version: 1\ntitle: &a \"x\"\nshapes: []\n",
+            "version: 1\ntitle: \"ok\"\nshapes:\n  - id: \"s1\"\n    kind: rect\n    color: \"red;url(x)\"\n",
+            "version: 1\ntitle: \"ok\"\nshapes:\n  - id: \"s1\"\n    kind: page_embed\n    target: \"../../.env\"\n",
+            "version: 0\ntitle: \"ok\"\nshapes: []\n",
+        ] {
+            assert!(
+                DaemonRuntime::validate_and_count_sidecar_yaml(
+                    bad_wb,
+                    2 * 1024 * 1024,
+                    2_000,
+                    "whiteboard"
+                )
+                .is_err(),
+                "expected reject for whiteboard yaml: {bad_wb:?}"
+            );
+        }
+        let bad_pdf_page = "version: 1\npdf_stem: \"paper\"\nannotations:\n  - id: \"a1\"\n    page: 0\n    kind: highlight\n    color: \"#fde047\"\n";
+        assert!(
+            DaemonRuntime::validate_and_count_sidecar_yaml(
+                bad_pdf_page,
+                1024 * 1024,
+                1_000,
+                "pdf annotation sidecar"
+            )
+            .is_err()
+        );
+        #[cfg(unix)]
+        {
+            let root = std::env::temp_dir().join(format!("srxd-sc-sym-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            let outside = root.join("outside");
+            let vault = root.join("vault");
+            std::fs::create_dir_all(&outside).map_err(|e| DaemonError::Io(e.to_string()))?;
+            std::fs::create_dir_all(&vault).map_err(|e| DaemonError::Io(e.to_string()))?;
+            std::os::unix::fs::symlink(&outside, vault.join("whiteboards"))
+                .map_err(|e| DaemonError::Io(e.to_string()))?;
+            let confined =
+                ConfinedDir::open(&vault).map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+            assert!(
+                DaemonRuntime::read_confined_sidecar(
+                    &confined,
+                    &vault.to_string_lossy(),
+                    "whiteboards/a.srx-board.yaml",
+                    1024
+                )
+                .is_err()
+            );
+            let _ = std::fs::remove_dir_all(&root);
+        }
         Ok(())
     }
 }

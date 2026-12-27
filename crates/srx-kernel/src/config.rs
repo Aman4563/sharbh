@@ -3072,6 +3072,14 @@ pub fn parse_desktop_launchers_config_layers(
     cfg
 }
 
+/// Shortcut rule imported under `[outliner].shortcuts` (clamped below `UserGlobal`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutlinerShortcutConfig {
+    pub chord: String,
+    pub command_id: String,
+}
+
 /// Resolved `[outliner]` configuration with passive Logseq overlay clamped below `UserGlobal`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -3083,6 +3091,8 @@ pub struct OutlinerConfig {
     #[serde(default)]
     pub preferred_format: Option<String>,
     #[serde(default)]
+    pub preferred_workflow: Option<String>,
+    #[serde(default)]
     pub journal_title_format: Option<String>,
     #[serde(default)]
     pub pages_directory: Option<String>,
@@ -3092,6 +3102,8 @@ pub struct OutlinerConfig {
     pub default_home: Option<String>,
     #[serde(default)]
     pub start_of_week: Option<u8>,
+    #[serde(default)]
+    pub shortcuts: Vec<OutlinerShortcutConfig>,
 }
 
 /// Validates and merges a passive `<config_dir>/logseq.toml` overlay strictly below `UserGlobal`.
@@ -3150,11 +3162,17 @@ pub fn load_logseq_overlay(
             .filter(|v| v == "journal" || v == "thread")
             .or(base.startup_view),
         preferred_format: user.preferred_format.or(base.preferred_format),
+        preferred_workflow: user.preferred_workflow.or(base.preferred_workflow),
         journal_title_format: user.journal_title_format.or(base.journal_title_format),
         pages_directory: user.pages_directory.or(base.pages_directory),
         journals_directory: user.journals_directory.or(base.journals_directory),
         default_home: user.default_home.or(base.default_home),
         start_of_week: user.start_of_week.or(base.start_of_week),
+        shortcuts: if user.shortcuts.is_empty() {
+            base.shortcuts
+        } else {
+            user.shortcuts
+        },
     }
 }
 
@@ -4239,5 +4257,33 @@ start_of_week = 1
         let sanitized = load_logseq_overlay(None, Some(unsafe_only));
         assert_eq!(sanitized.startup_view, None);
         assert_eq!(sanitized.pages_directory, None);
+    }
+
+    #[test]
+    fn logseq_overlay_loads_full_outliner_toml_schema_and_shortcuts() {
+        let user = r#"
+[outliner]
+preferred_workflow = "todo"
+pages_directory = "notes"
+"#;
+        let overlay = r#"
+[outliner]
+pages_directory = "pages"
+journals_directory = "journals"
+preferred_format = "markdown"
+preferred_workflow = "later"
+
+[[outliner.shortcuts]]
+chord = "cmd+k"
+command_id = "outliner.palette"
+"#;
+        let merged = load_logseq_overlay(Some(user), Some(overlay));
+        assert_eq!(merged.pages_directory.as_deref(), Some("notes"));
+        assert_eq!(merged.journals_directory.as_deref(), Some("journals"));
+        assert_eq!(merged.preferred_format.as_deref(), Some("markdown"));
+        assert_eq!(merged.preferred_workflow.as_deref(), Some("todo"));
+        assert_eq!(merged.shortcuts.len(), 1);
+        assert_eq!(merged.shortcuts[0].chord, "cmd+k");
+        assert_eq!(merged.shortcuts[0].command_id, "outliner.palette");
     }
 }

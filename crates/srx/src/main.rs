@@ -2748,6 +2748,7 @@ fn cmd_import_logseq(
     };
 
     let mut written_path = None;
+    let mut imported_whiteboards = Vec::new();
     if apply {
         let target_dir = config_dir.unwrap_or_else(|| PathBuf::from(".srx"));
         std::fs::create_dir_all(&target_dir)
@@ -2758,11 +2759,61 @@ fn cmd_import_logseq(
             .write_atomic_under(&confined, "logseq.toml", outcome.rendered_toml.as_bytes())
             .map_err(|e| format!("cannot write logseq.toml: {e}"))?;
         written_path = Some(target_dir.join("logseq.toml").display().to_string());
+
+        if meta.file_type().is_dir() {
+            let wb_src_dir = path.join("whiteboards");
+            if std::fs::symlink_metadata(&wb_src_dir)
+                .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
+                && let Ok(entries) = std::fs::read_dir(&wb_src_dir)
+            {
+                let wb_out_dir = target_dir.join("whiteboards");
+                let _ = std::fs::create_dir_all(&wb_out_dir);
+                if let Ok(wb_confined) = ConfinedDir::open(&wb_out_dir) {
+                    let matcher = srx_policy::LinearSecretMatcher::default();
+                    for entry in entries.flatten() {
+                        let fname = entry.file_name().to_string_lossy().to_string();
+                        if !fname.to_ascii_lowercase().ends_with(".edn") {
+                            continue;
+                        }
+                        let src_file = wb_src_dir.join(&fname);
+                        if !std::fs::symlink_metadata(&src_file)
+                            .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+                        {
+                            continue;
+                        }
+                        if let Ok(bytes) = std::fs::read(&src_file)
+                            && bytes.len() <= srx_kit::MAX_WHITEBOARD_BYTES
+                            && let Ok(raw_edn) = String::from_utf8(bytes)
+                        {
+                            let stem = fname.trim_end_matches(".edn").trim_end_matches(".EDN");
+                            if let Ok(rel_wb) = srx_kit::whiteboard_rel_path(stem)
+                                && let Ok((doc, _warns)) =
+                                    srx_kit::import_logseq_edn_whiteboard(stem, &raw_edn)
+                                && let Ok(yaml) = srx_kit::render_whiteboard_yaml(&doc)
+                                && !matches!(
+                                    srx_policy::SecretMatcher::scan(&matcher, yaml.as_bytes()),
+                                    srx_policy::ScrubStatus::SecretFound { .. }
+                                )
+                            {
+                                let leaf = rel_wb.rsplit('/').next().unwrap_or(&rel_wb);
+                                if NativeFs
+                                    .write_atomic_under(&wb_confined, leaf, yaml.as_bytes())
+                                    .is_ok()
+                                {
+                                    imported_whiteboards.push(leaf.to_owned());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     let payload = serde_json::json!({
         "applied": apply,
         "written_path": written_path,
+        "imported_whiteboards": imported_whiteboards,
         "outcome": outcome,
     });
     let human = format!(

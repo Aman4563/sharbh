@@ -8,8 +8,8 @@ use crate::graph::{next_graph_rev, trust_rank_val};
 use crate::query::{attach_readonly_guards_recursive, clear_readonly_guards};
 use crate::store::SqliteSearchIndex;
 use crate::types::IndexError;
-use rusqlite::params_from_iter;
 use rusqlite::types::Value;
+use rusqlite::{Connection, params_from_iter};
 use srx_proto::{
     DatalogResultPreset, GraphDatalogQueryReq, GraphDatalogQueryResp, GraphQueryDiagnostic,
     GraphQueryRow,
@@ -474,10 +474,8 @@ fn parse_where_groups(
                 check_clause_budget(clause_count)?;
                 let (target_slug, target_uuid) = if second.starts_with('?') {
                     (None, None)
-                } else if second.contains('-') && second.len() >= 8 {
-                    (None, Some(second))
                 } else {
-                    (Some(second.to_ascii_lowercase()), None)
+                    (Some(second.to_ascii_lowercase()), Some(second))
                 };
                 clauses.push(DatalogClause::Ancestor {
                     max_depth: depth,
@@ -775,7 +773,15 @@ fn compile_clause(clause: &DatalogClause, params: &mut Vec<Value>) -> String {
         } => {
             params.push(Value::Integer(i64::from(*max_depth)));
             let d_idx = params.len();
-            if let Some(uuid) = target_uuid {
+            if let (Some(slug), Some(uuid)) = (target_slug, target_uuid) {
+                params.push(Value::Text(uuid.clone()));
+                let u_idx = params.len();
+                params.push(Value::Text(slug.clone()));
+                let s_idx = params.len();
+                format!(
+                    "EXISTS (SELECT 1 FROM anc a JOIN graph_blocks ab ON ab.block_id = a.parent_id AND ab.vault_id = b.vault_id JOIN graph_pages ap ON ap.page_id = ab.page_id WHERE a.block_id = b.block_id AND a.depth <= ?{d_idx} AND (ab.explicit_uuid = ?{u_idx} OR LOWER(ap.slug) = ?{s_idx}))"
+                )
+            } else if let Some(uuid) = target_uuid {
                 params.push(Value::Text(uuid.clone()));
                 let u_idx = params.len();
                 format!(
@@ -856,13 +862,25 @@ pub fn execute_datalog_query(
         .iter()
         .map(|c| compile_clause(c, &mut params))
         .collect();
+    let offset = req
+        .cursor
+        .as_deref()
+        .and_then(|c| c.strip_prefix("offset:"))
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(0);
     let where_tail = if predicates.is_empty() {
         String::new()
     } else {
         format!(" AND {}", predicates.join(" AND "))
     };
+    let count_sql = format!(
+        "{cte}SELECT COUNT(*) FROM graph_blocks b JOIN graph_pages p ON p.page_id = b.page_id WHERE b.vault_id = ?1{where_tail}"
+    );
+    let count_params = params.clone();
     params.push(Value::Integer(i64::try_from(row_cap + 1).unwrap_or(1_001)));
     let limit_idx = params.len();
+    params.push(Value::Integer(i64::try_from(offset).unwrap_or(0)));
+    let offset_idx = params.len();
 
     let sql = format!(
         "{cte}SELECT p.slug, p.rel_path, b.ord, b.body_redacted, b.task_state, b.priority, b.due_ns, b.trust_rank \
@@ -870,43 +888,60 @@ pub fn execute_datalog_query(
          JOIN graph_pages p ON p.page_id = b.page_id \
          WHERE b.vault_id = ?1{where_tail} \
          ORDER BY p.slug ASC, b.ord ASC \
-         LIMIT ?{limit_idx}"
+         LIMIT ?{limit_idx} OFFSET ?{offset_idx}"
     );
 
-    let mut conn = idx.lock_conn()?;
-    attach_readonly_guards_recursive(&mut conn)?;
-    let query_res = (|| -> Result<Vec<GraphQueryRow>, IndexError> {
-        let mut stmt = conn.prepare(&sql).map_err(storage_err)?;
-        let iter = stmt
-            .query_map(params_from_iter(params.iter()), |row| {
-                let rank_i64: i64 = row.get(7)?;
-                let prio: Option<i64> = row.get(5)?;
-                Ok(GraphQueryRow {
-                    slug: row.get(0)?,
-                    rel_path: row.get(1)?,
-                    ord: u32::try_from(row.get::<_, i64>(2)?.max(0)).unwrap_or(0),
-                    body_redacted: row.get(3)?,
-                    task_state: row.get(4)?,
-                    priority: prio.and_then(|v| u8::try_from(v).ok()),
-                    due_ns: row.get(6)?,
-                    trust_rank: trust_rank_val(rank_i64),
+    let ro_conn = idx.open_readonly_query_conn()?;
+    let run_on = |conn: &mut Connection| -> Result<(u64, Vec<GraphQueryRow>), IndexError> {
+        attach_readonly_guards_recursive(conn)?;
+        let query_res = (|| -> Result<(u64, Vec<GraphQueryRow>), IndexError> {
+            let total_i64: i64 = conn
+                .query_row(&count_sql, params_from_iter(count_params.iter()), |r| {
+                    r.get(0)
                 })
-            })
-            .map_err(storage_err)?;
-        let mut out = Vec::new();
-        for item in iter {
-            out.push(item.map_err(storage_err)?);
-        }
-        Ok(out)
-    })();
-    clear_readonly_guards(&mut conn);
-    let mut rows = query_res?;
+                .map_err(storage_err)?;
+            let mut stmt = conn.prepare(&sql).map_err(storage_err)?;
+            let iter = stmt
+                .query_map(params_from_iter(params.iter()), |row| {
+                    let rank_i64: i64 = row.get(7)?;
+                    let prio: Option<i64> = row.get(5)?;
+                    Ok(GraphQueryRow {
+                        slug: row.get(0)?,
+                        rel_path: row.get(1)?,
+                        ord: u32::try_from(row.get::<_, i64>(2)?.max(0)).unwrap_or(0),
+                        body_redacted: row.get(3)?,
+                        task_state: row.get(4)?,
+                        priority: prio.and_then(|v| u8::try_from(v).ok()),
+                        due_ns: row.get(6)?,
+                        trust_rank: trust_rank_val(rank_i64),
+                    })
+                })
+                .map_err(storage_err)?;
+            let mut out = Vec::new();
+            for item in iter {
+                out.push(item.map_err(storage_err)?);
+            }
+            Ok((u64::try_from(total_i64.max(0)).unwrap_or(0), out))
+        })();
+        clear_readonly_guards(conn);
+        query_res
+    };
+
+    let (total_count, mut rows) = if let Some(mut conn) = ro_conn {
+        run_on(&mut conn)?
+    } else {
+        let mut conn = idx.lock_conn()?;
+        let _ = conn.execute_batch("PRAGMA query_only = ON;");
+        let out = run_on(&mut conn);
+        let _ = conn.execute_batch("PRAGMA query_only = OFF;");
+        out?
+    };
 
     let has_more = rows.len() > row_cap;
     if has_more {
         rows.truncate(row_cap);
     }
-    let total_count = u64::try_from(rows.len()).unwrap_or(0);
+    let next_cursor = has_more.then(|| format!("offset:{}", offset.saturating_add(rows.len())));
     if preset == DatalogResultPreset::Count {
         rows.clear();
     }
@@ -919,7 +954,7 @@ pub fn execute_datalog_query(
         recursive_depth: plan.recursive_depth,
         rows,
         total_count,
-        next_cursor: None,
+        next_cursor,
         has_more,
         cas_overflow_digest: None,
         diagnostic: None,
@@ -1176,5 +1211,39 @@ mod tests {
         )
         .unwrap_or_else(|e| panic!("d2: {e}"));
         assert_eq!(d2.rows.len(), 2);
+    }
+
+    #[test]
+    fn datalog_count_preset_reports_true_total_past_limit() {
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .unwrap_or_else(|e| panic!("open: {e}"));
+        let vault_id = *blake3::hash(b"datalog-count-vault").as_bytes();
+        let doc = "- TODO One\n- TODO Two\n- TODO Three\n- DONE Four\n";
+        index_vault_text(
+            &idx,
+            &vault_id,
+            "pages/tasks.md",
+            true,
+            doc,
+            1,
+            *blake3::hash(doc.as_bytes()).as_bytes(),
+            TrustRank::RepoUnverified,
+        )
+        .unwrap_or_else(|e| panic!("index: {e}"));
+
+        let resp = execute_datalog_query(
+            &idx,
+            &vault_id,
+            &GraphDatalogQueryReq {
+                vault_root: "/v".to_owned(),
+                query_expr: ":where [?b :block/marker \"TODO\"]".to_owned(),
+                preset: Some(DatalogResultPreset::Count),
+                limit: 1,
+                cursor: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("count query: {e}"));
+        assert_eq!(resp.total_count, 3);
+        assert!(resp.rows.is_empty());
     }
 }

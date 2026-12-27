@@ -118,9 +118,12 @@ pub use notebook::{
 pub use outliner::{
     BlockPreview, BlockProperty, BlockTree, DocumentGrammar, InlineSpan, MAX_OUTLINER_BYTES,
     MAX_TRANSCLUSION_DEPTH, OutlinerBlock, OutlinerError, OutlinerLink, OutlinerLinkKind,
-    PropertyType, TaskMarker, detect_document_grammar, indent_block_edit, is_safe_property_url,
-    live_preview_for_block, normalize_page_slug, outdent_block_edit, parse_outliner,
-    replace_block_body_edit, toggle_task_edit,
+    PropertyType, TaskMarker, cycle_priority_edit, delete_subtree_edit, detect_document_grammar,
+    ensure_block_uuid_edit, indent_block_edit, indent_subtree_edit, insert_sibling_block_edit,
+    is_safe_property_url, live_preview_for_block, merge_with_previous_block_edit,
+    move_subtree_down_edit, move_subtree_up_edit, normalize_page_slug, outdent_block_edit,
+    outdent_subtree_edit, parse_outliner, replace_block_body_edit, split_block_edit,
+    subtree_end_idx, toggle_task_edit, toggle_task_with_workflow_edit,
 };
 pub use paged::{
     FileFingerprint, MemoryPagedReader, PAGER_LRU_DESKTOP_BYTES, PAGER_LRU_TUI_BYTES,

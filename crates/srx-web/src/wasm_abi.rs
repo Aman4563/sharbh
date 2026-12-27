@@ -237,6 +237,9 @@ pub extern "C" fn srx_web_whiteboard_mutate(op_kind: u32) -> u32 {
                 h_bp: 900,
                 label,
                 target,
+                from_id: None,
+                to_id: None,
+                color: None,
             });
         }
         2 => {
@@ -386,6 +389,8 @@ pub extern "C" fn srx_web_pdf_annot_mutate(op_kind: u32) -> u32 {
                 h_bp: 500,
                 color: color.to_owned(),
                 note_redacted: note,
+                quote_redacted: None,
+                block_uuid: None,
             });
         }
         2 => {
@@ -555,13 +560,19 @@ pub extern "C" fn srx_web_outliner_render_spans(focused_block: u32, raw_mode: u3
                             | srx_editor::outliner::InlineSpan::Bold(s)
                             | srx_editor::outliner::InlineSpan::Italic(s)
                             | srx_editor::outliner::InlineSpan::Code(s)
+                            | srx_editor::outliner::InlineSpan::Highlight(s)
+                            | srx_editor::outliner::InlineSpan::Strike(s)
+                            | srx_editor::outliner::InlineSpan::Cloze(s)
+                            | srx_editor::outliner::InlineSpan::Query(s)
                             | srx_editor::outliner::InlineSpan::Url(s)
                             | srx_editor::outliner::InlineSpan::WikiLink(s)
                             | srx_editor::outliner::InlineSpan::Tag(s)
                             | srx_editor::outliner::InlineSpan::BlockRef(s)
                             | srx_editor::outliner::InlineSpan::EmbedCode(s)
                             | srx_editor::outliner::InlineSpan::EmbedThread(s)
-                            | srx_editor::outliner::InlineSpan::EmbedTerminal(s) => out.push_str(s),
+                            | srx_editor::outliner::InlineSpan::EmbedTerminal(s)
+                            | srx_editor::outliner::InlineSpan::EmbedPage(s)
+                            | srx_editor::outliner::InlineSpan::EmbedBlock(s) => out.push_str(s),
                         }
                     }
                     out

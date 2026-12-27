@@ -28,8 +28,9 @@ pub use embed::{
 };
 pub use graph::{
     DEFAULT_MAX_UNLINKED_HITS, DEFAULT_MAX_VAULT_FILES, GRAPH_PAGE_MAX_ITEMS, VaultScanSummary,
-    compute_vault_id, graph_backlinks, graph_neighbors, graph_page_list, graph_resolve_ref,
-    graph_status, index_vault_file, is_marked_vault, remove_vault_file, scan_vault,
+    compute_vault_id, graph_backlinks, graph_backlinks_paged, graph_neighbors,
+    graph_neighbors_paged, graph_page_list, graph_resolve_ref, graph_status, index_vault_file,
+    is_marked_vault, reconcile_vault_if_stale, remove_vault_file, scan_vault,
 };
 pub use language::{
     BUILTIN_LANGUAGES, LanguageConfig, MAX_TOOLCHAIN_MANIFEST_BYTES, ToolchainInfo,
@@ -57,7 +58,7 @@ pub use overlay::{
 };
 pub use query::{
     MAX_QUERY_BYTES, MAX_QUERY_CLAUSES, MAX_QUERY_ROWS, QUERY_MAX_JOINS, QueryClause, QueryPlan,
-    execute_flat_query, parse_flat_query,
+    execute_flat_query, execute_flat_query_paged, parse_flat_query,
 };
 pub use scip::{
     MAX_SCIP_EDGES_PER_FILE, MAX_SCIP_FILE_BYTES, MAX_SCIP_FILES_PER_WORKSPACE,
@@ -66,7 +67,8 @@ pub use scip::{
 };
 pub use srs::{
     SRS_EASE_DEFAULT_BP, SRS_EASE_MAX_BP, SRS_EASE_MIN_BP, SRS_MAX_DUE_LIST, SRS_MAX_INTERVAL_DAYS,
-    Sm2Next, sm2_transition, srs_due_list, srs_record_review, sync_srs_cards_for_vault,
+    Sm2Next, sm2_transition, srs_due_list, srs_due_list_paged, srs_record_review,
+    sync_srs_cards_for_vault,
 };
 pub use store::SqliteSearchIndex;
 pub use types::{

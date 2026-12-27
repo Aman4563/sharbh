@@ -161,7 +161,7 @@ pub fn sync_srs_cards_for_vault(
                FROM graph_links l
                WHERE l.vault_id = graph_srs_cards.vault_id
                  AND l.src_block_id = graph_srs_cards.block_id
-                 AND l.dst_kind = 'tag'
+                 AND l.dst_kind IN ('tag', 'page')
                  AND lower(l.dst_key) = 'card'
            )",
         params![&vault_id[..]],
@@ -179,7 +179,7 @@ pub fn sync_srs_cards_for_vault(
                 ON l.vault_id = b.vault_id
                AND l.src_block_id = b.block_id
              WHERE b.vault_id = ?1
-               AND l.dst_kind = 'tag'
+               AND l.dst_kind IN ('tag', 'page')
                AND lower(l.dst_key) = 'card'",
             params![&vault_id[..], i64::from(SRS_EASE_DEFAULT_BP), now_epoch_s],
         )
@@ -188,17 +188,68 @@ pub fn sync_srs_cards_for_vault(
     Ok(u64::try_from(inserted).unwrap_or(0))
 }
 
-/// Returns due `#card` entries for `vault_id` at `now_epoch_s` (`0x0819`).
+fn extract_card_answer(
+    conn: &rusqlite::Connection,
+    vault_id: &[u8; 32],
+    block_id: i64,
+    prompt: &str,
+) -> String {
+    let mut children = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT body_redacted FROM graph_blocks WHERE vault_id = ?1 AND parent_id = ?2 ORDER BY ord ASC LIMIT 16",
+    ) && let Ok(rows) = stmt.query_map(params![&vault_id[..], block_id], |r| r.get::<_, String>(0))
+    {
+        for text in rows.flatten() {
+            if !text.trim().is_empty() {
+                children.push(text);
+            }
+        }
+    }
+    if !children.is_empty() {
+        return children.join("\n");
+    }
+    let mut cloze = Vec::new();
+    let mut rest = prompt;
+    while let Some(open) = rest.find("{{cloze ") {
+        let after = &rest[open + 8..];
+        let Some(close) = after.find("}}") else {
+            break;
+        };
+        let ans = after[..close].trim();
+        if !ans.is_empty() {
+            cloze.push(ans.to_owned());
+        }
+        rest = &after[close + 2..];
+    }
+    cloze.join(" · ")
+}
+
+/// Returns due `#card` / `[[card]]` entries for `vault_id` at `now_epoch_s` (`0x0819`).
 pub fn srs_due_list(
     idx: &SqliteSearchIndex,
     vault_id: &[u8; 32],
     now_epoch_s: i64,
     limit: u32,
 ) -> Result<SrsDueListResp, IndexError> {
+    srs_due_list_paged(idx, vault_id, now_epoch_s, None, limit)
+}
+
+/// Keyset-paginated variant of [`srs_due_list`] using `cursor = "<due_epoch_s>:<block_id>"`.
+pub fn srs_due_list_paged(
+    idx: &SqliteSearchIndex,
+    vault_id: &[u8; 32],
+    now_epoch_s: i64,
+    cursor: Option<&str>,
+    limit: u32,
+) -> Result<SrsDueListResp, IndexError> {
     let _ = sync_srs_cards_for_vault(idx, vault_id, now_epoch_s)?;
     let rev = next_graph_rev(idx, vault_id)?;
     let page_cap = limit.clamp(1, SRS_MAX_DUE_LIST);
     let fetch_cap = i64::from(page_cap).saturating_add(1);
+    let cursor_pair = cursor.and_then(|c| {
+        let (d_s, id_s) = c.split_once(':')?;
+        Some((d_s.parse::<i64>().ok()?, id_s.parse::<i64>().ok()?))
+    });
 
     let conn = idx.lock_conn()?;
     let due_total: i64 = conn
@@ -212,66 +263,136 @@ pub fn srs_due_list(
         )
         .map_err(storage_err)?;
 
-    let mut stmt = conn
-        .prepare(
-            "SELECT
-                c.block_id,
-                p.slug,
-                p.rel_path,
-                b.ord,
-                b.body_redacted,
-                c.ease_bp,
-                c.interval_days,
-                c.repetitions,
-                c.lapses,
-                c.due_epoch_s,
-                c.last_rating
-             FROM graph_srs_cards c
-             INNER JOIN graph_blocks b
-                ON b.vault_id = c.vault_id
-               AND b.block_id = c.block_id
-             INNER JOIN graph_pages p
-                ON p.vault_id = b.vault_id
-               AND p.page_id = b.page_id
-             WHERE c.vault_id = ?1
-               AND c.due_epoch_s <= ?2
-             ORDER BY c.due_epoch_s ASC, c.block_id ASC
-             LIMIT ?3",
-        )
-        .map_err(storage_err)?;
-
-    let rows = stmt
-        .query_map(params![&vault_id[..], now_epoch_s, fetch_cap], |r| {
-            let ease_raw: i64 = r.get(5)?;
-            let interval_raw: i64 = r.get(6)?;
-            let reps_raw: i64 = r.get(7)?;
-            let lapses_raw: i64 = r.get(8)?;
-            let ord_raw: i64 = r.get(3)?;
-            Ok(SrsCardEntry {
-                block_id: r.get(0)?,
-                slug: r.get(1)?,
-                rel_path: r.get(2)?,
-                ord: u32::try_from(ord_raw.max(0)).unwrap_or(0),
-                prompt_redacted: r.get(4)?,
-                ease_bp: u16::try_from(
-                    ease_raw.clamp(i64::from(SRS_EASE_MIN_BP), i64::from(SRS_EASE_MAX_BP)),
-                )
-                .unwrap_or(SRS_EASE_DEFAULT_BP),
-                interval_days: u32::try_from(
-                    interval_raw.clamp(0, i64::from(SRS_MAX_INTERVAL_DAYS)),
-                )
-                .unwrap_or(0),
-                repetitions: u32::try_from(reps_raw.max(0)).unwrap_or(0),
-                lapses: u32::try_from(lapses_raw.max(0)).unwrap_or(0),
-                due_epoch_s: r.get(9)?,
-                last_rating: parse_rating(r.get(10)?),
-            })
-        })
-        .map_err(storage_err)?;
-
     let mut cards = Vec::new();
-    for item in rows {
-        cards.push(item.map_err(storage_err)?);
+    if let Some((c_due, c_bid)) = cursor_pair {
+        let mut stmt = conn
+            .prepare(
+                "SELECT
+                    c.block_id,
+                    p.slug,
+                    p.rel_path,
+                    b.ord,
+                    b.body_redacted,
+                    c.ease_bp,
+                    c.interval_days,
+                    c.repetitions,
+                    c.lapses,
+                    c.due_epoch_s,
+                    c.last_rating
+                 FROM graph_srs_cards c
+                 INNER JOIN graph_blocks b
+                    ON b.vault_id = c.vault_id
+                   AND b.block_id = c.block_id
+                 INNER JOIN graph_pages p
+                    ON p.vault_id = b.vault_id
+                   AND p.page_id = b.page_id
+                 WHERE c.vault_id = ?1
+                   AND c.due_epoch_s <= ?2
+                   AND (c.due_epoch_s > ?3 OR (c.due_epoch_s = ?3 AND c.block_id > ?4))
+                 ORDER BY c.due_epoch_s ASC, c.block_id ASC
+                 LIMIT ?5",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(
+                params![&vault_id[..], now_epoch_s, c_due, c_bid, fetch_cap],
+                |r| {
+                    let ease_raw: i64 = r.get(5)?;
+                    let interval_raw: i64 = r.get(6)?;
+                    let reps_raw: i64 = r.get(7)?;
+                    let lapses_raw: i64 = r.get(8)?;
+                    let ord_raw: i64 = r.get(3)?;
+                    Ok(SrsCardEntry {
+                        block_id: r.get(0)?,
+                        slug: r.get(1)?,
+                        rel_path: r.get(2)?,
+                        ord: u32::try_from(ord_raw.max(0)).unwrap_or(0),
+                        prompt_redacted: r.get(4)?,
+                        answer_redacted: String::new(),
+                        ease_bp: u16::try_from(
+                            ease_raw.clamp(i64::from(SRS_EASE_MIN_BP), i64::from(SRS_EASE_MAX_BP)),
+                        )
+                        .unwrap_or(SRS_EASE_DEFAULT_BP),
+                        interval_days: u32::try_from(
+                            interval_raw.clamp(0, i64::from(SRS_MAX_INTERVAL_DAYS)),
+                        )
+                        .unwrap_or(0),
+                        repetitions: u32::try_from(reps_raw.max(0)).unwrap_or(0),
+                        lapses: u32::try_from(lapses_raw.max(0)).unwrap_or(0),
+                        due_epoch_s: r.get(9)?,
+                        last_rating: parse_rating(r.get(10)?),
+                    })
+                },
+            )
+            .map_err(storage_err)?;
+        for item in rows {
+            cards.push(item.map_err(storage_err)?);
+        }
+    } else {
+        let mut stmt = conn
+            .prepare(
+                "SELECT
+                    c.block_id,
+                    p.slug,
+                    p.rel_path,
+                    b.ord,
+                    b.body_redacted,
+                    c.ease_bp,
+                    c.interval_days,
+                    c.repetitions,
+                    c.lapses,
+                    c.due_epoch_s,
+                    c.last_rating
+                 FROM graph_srs_cards c
+                 INNER JOIN graph_blocks b
+                    ON b.vault_id = c.vault_id
+                   AND b.block_id = c.block_id
+                 INNER JOIN graph_pages p
+                    ON p.vault_id = b.vault_id
+                   AND p.page_id = b.page_id
+                 WHERE c.vault_id = ?1
+                   AND c.due_epoch_s <= ?2
+                 ORDER BY c.due_epoch_s ASC, c.block_id ASC
+                 LIMIT ?3",
+            )
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(params![&vault_id[..], now_epoch_s, fetch_cap], |r| {
+                let ease_raw: i64 = r.get(5)?;
+                let interval_raw: i64 = r.get(6)?;
+                let reps_raw: i64 = r.get(7)?;
+                let lapses_raw: i64 = r.get(8)?;
+                let ord_raw: i64 = r.get(3)?;
+                Ok(SrsCardEntry {
+                    block_id: r.get(0)?,
+                    slug: r.get(1)?,
+                    rel_path: r.get(2)?,
+                    ord: u32::try_from(ord_raw.max(0)).unwrap_or(0),
+                    prompt_redacted: r.get(4)?,
+                    answer_redacted: String::new(),
+                    ease_bp: u16::try_from(
+                        ease_raw.clamp(i64::from(SRS_EASE_MIN_BP), i64::from(SRS_EASE_MAX_BP)),
+                    )
+                    .unwrap_or(SRS_EASE_DEFAULT_BP),
+                    interval_days: u32::try_from(
+                        interval_raw.clamp(0, i64::from(SRS_MAX_INTERVAL_DAYS)),
+                    )
+                    .unwrap_or(0),
+                    repetitions: u32::try_from(reps_raw.max(0)).unwrap_or(0),
+                    lapses: u32::try_from(lapses_raw.max(0)).unwrap_or(0),
+                    due_epoch_s: r.get(9)?,
+                    last_rating: parse_rating(r.get(10)?),
+                })
+            })
+            .map_err(storage_err)?;
+        for item in rows {
+            cards.push(item.map_err(storage_err)?);
+        }
+    }
+
+    for card in &mut cards {
+        card.answer_redacted =
+            extract_card_answer(&conn, vault_id, card.block_id, &card.prompt_redacted);
     }
 
     let cap_usize = usize::try_from(page_cap).unwrap_or(SRS_MAX_DUE_LIST as usize);
@@ -402,6 +523,7 @@ pub fn srs_record_review(
     )
     .map_err(storage_err)?;
 
+    let answer_redacted = extract_card_answer(&conn, vault_id, block_id, &prompt_redacted);
     Ok(SrsRecordReviewResp {
         graph_rev: rev,
         card: SrsCardEntry {
@@ -410,6 +532,7 @@ pub fn srs_record_review(
             rel_path,
             ord: u32::try_from(ord_raw.max(0)).unwrap_or(0),
             prompt_redacted,
+            answer_redacted,
             ease_bp: next.ease_bp,
             interval_days: next.interval_days,
             repetitions: next.repetitions,
@@ -532,5 +655,88 @@ mod tests {
         // Vault B's card remains independently due.
         let due_b = srs_due_list(&idx, &vault_b, now, 10).unwrap_or_else(|e| panic!("due_b: {e}"));
         assert_eq!(due_b.due_total, 1);
+    }
+
+    #[test]
+    fn srs_state_survives_page_reindex_and_populates_child_answer_and_cursor() {
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .unwrap_or_else(|e| panic!("open index: {e}"));
+        let vault_id = [0xCCu8; 32];
+        let now = 1_766_000_000i64;
+
+        let doc_v1 = "- What is Raft? #card\n  - Consensus algorithm\n- What is Paxos? [[card]]\n";
+        let d1 = *blake3::hash(doc_v1.as_bytes()).as_bytes();
+        index_vault_text(
+            &idx,
+            &vault_id,
+            "pages/Distributed.md",
+            true,
+            doc_v1,
+            1,
+            d1,
+            TrustRank::RepoUnverified,
+        )
+        .unwrap_or_else(|e| panic!("index v1: {e}"));
+
+        let page1 = srs_due_list_paged(&idx, &vault_id, now, None, 1)
+            .unwrap_or_else(|e| panic!("page1: {e}"));
+        assert_eq!(page1.due_total, 2);
+        assert_eq!(page1.cards.len(), 1);
+        assert!(page1.has_more);
+        let cursor = page1.next_cursor.as_deref().expect("next_cursor");
+        let page2 = srs_due_list_paged(&idx, &vault_id, now, Some(cursor), 1)
+            .unwrap_or_else(|e| panic!("page2: {e}"));
+        assert_eq!(page2.cards.len(), 1);
+        assert!(!page2.has_more);
+        assert_ne!(page1.cards[0].block_id, page2.cards[0].block_id);
+
+        let raft_card = page1
+            .cards
+            .iter()
+            .chain(page2.cards.iter())
+            .find(|c| c.prompt_redacted.contains("Raft"))
+            .expect("raft card");
+        assert!(
+            raft_card.answer_redacted.contains("Consensus algorithm"),
+            "expected child answer, got {:?}",
+            raft_card.answer_redacted
+        );
+
+        let reviewed = srs_record_review(&idx, &vault_id, raft_card.block_id, SrsRating::Good, now)
+            .unwrap_or_else(|e| panic!("review: {e}"));
+        assert_eq!(reviewed.card.repetitions, 1);
+        assert_eq!(reviewed.card.interval_days, 1);
+
+        // Reindex same page with an extra block and verify Raft card progress survives.
+        let doc_v2 = "- What is Raft? #card\n  - Consensus algorithm\n- What is Paxos? [[card]]\n- Extra note\n";
+        let d2 = *blake3::hash(doc_v2.as_bytes()).as_bytes();
+        index_vault_text(
+            &idx,
+            &vault_id,
+            "pages/Distributed.md",
+            true,
+            doc_v2,
+            2,
+            d2,
+            TrustRank::RepoUnverified,
+        )
+        .unwrap_or_else(|e| panic!("index v2: {e}"));
+
+        let due_after = srs_due_list_paged(&idx, &vault_id, now, None, 10)
+            .unwrap_or_else(|e| panic!("due_after: {e}"));
+        assert_eq!(due_after.due_total, 1);
+        assert!(due_after.cards[0].prompt_redacted.contains("Paxos"));
+
+        let future = now + 2 * SECONDS_PER_DAY;
+        let due_later = srs_due_list_paged(&idx, &vault_id, future, None, 10)
+            .unwrap_or_else(|e| panic!("due_later: {e}"));
+        let raft_after = due_later
+            .cards
+            .iter()
+            .find(|c| c.prompt_redacted.contains("Raft"))
+            .expect("raft card after reindex");
+        assert_eq!(raft_after.repetitions, 1);
+        assert_eq!(raft_after.interval_days, 1);
+        assert_eq!(raft_after.last_rating, Some(SrsRating::Good));
     }
 }

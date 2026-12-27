@@ -132,6 +132,9 @@ mod unix_tui_outliner_live_e2e {
                 h_bp: 900,
                 label: "Wave9Node".to_owned(),
                 target: "arch".to_owned(),
+                from_id: None,
+                to_id: None,
+                color: None,
             }],
         })
         .unwrap_or_else(|e| panic!("wb yaml: {e}"));
@@ -180,6 +183,8 @@ mod unix_tui_outliner_live_e2e {
                 h_bp: 500,
                 color: "#f5c542".to_owned(),
                 note_redacted: "Wave9Lemma".to_owned(),
+                quote_redacted: None,
+                block_uuid: None,
             }],
         })
         .unwrap_or_else(|e| panic!("pdf yaml: {e}"));

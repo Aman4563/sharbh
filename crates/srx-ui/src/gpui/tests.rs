@@ -3699,6 +3699,7 @@ fn outliner_v040_live_results_update_srs_graph_whiteboard_and_pdf_cas() {
         rel_path: "pages/sm2.md".to_owned(),
         ord: 0,
         prompt_redacted: "Recall ease floor".to_owned(),
+        answer_redacted: String::new(),
         ease_bp: 2500,
         interval_days: 1,
         repetitions: 0,

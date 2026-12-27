@@ -287,7 +287,13 @@ fn spans_to_plain(spans: &[InlineSpan]) -> String {
             | InlineSpan::Bold(s)
             | InlineSpan::Italic(s)
             | InlineSpan::Code(s)
+            | InlineSpan::Highlight(s)
+            | InlineSpan::Strike(s)
+            | InlineSpan::Cloze(s)
             | InlineSpan::Url(s) => out.push_str(s),
+            InlineSpan::Query(s) => out.push_str(&format!("{{{{query {s}}}}}")),
+            InlineSpan::EmbedPage(s) => out.push_str(&format!("[embed-page: {s}]")),
+            InlineSpan::EmbedBlock(s) => out.push_str(&format!("[embed-block: {s}]")),
             InlineSpan::WikiLink(s) => {
                 out.push_str("[[");
                 out.push_str(s);
@@ -752,6 +758,7 @@ mod tests {
             rel_path: "pages/sm2.md".to_owned(),
             ord: 0,
             prompt_redacted: "Define ease factor".to_owned(),
+            answer_redacted: String::new(),
             ease_bp: 2500,
             interval_days: 6,
             repetitions: 2,
@@ -812,6 +819,7 @@ mod tests {
                     rel_path: "pages/one.md".to_owned(),
                     ord: 0,
                     prompt_redacted: "Q1".to_owned(),
+                    answer_redacted: String::new(),
                     ease_bp: 2500,
                     interval_days: 1,
                     repetitions: 0,
@@ -825,6 +833,7 @@ mod tests {
                     rel_path: "pages/two.md".to_owned(),
                     ord: 0,
                     prompt_redacted: "Q2".to_owned(),
+                    answer_redacted: String::new(),
                     ease_bp: 2500,
                     interval_days: 1,
                     repetitions: 0,

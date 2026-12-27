@@ -136,6 +136,12 @@ pub fn compute_force_layout(
             if src_i == dst_i {
                 continue;
             }
+            if edges
+                .iter()
+                .any(|e| e.src_idx == src_i as u16 && e.dst_idx == dst_i as u16 && e.kind == kind)
+            {
+                continue;
+            }
             if edges.len() >= edge_cap {
                 truncated = true;
                 break;

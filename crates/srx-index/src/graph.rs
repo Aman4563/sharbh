@@ -130,26 +130,58 @@ fn vault_doc_prefix(vault_id: &[u8; 32]) -> String {
     out
 }
 
+fn read_configured_vault_dirs(vault_root: &Path) -> (String, String) {
+    let mut pages_dir = String::from("pages");
+    let mut journals_dir = String::from("journals");
+    let overlay_path = vault_root.join(".srx").join("logseq.toml");
+    if is_regular_non_symlink(&overlay_path)
+        && let Ok(text) = std::fs::read_to_string(&overlay_path)
+    {
+        let mut in_outliner = false;
+        for raw_line in text.lines() {
+            let line = raw_line.trim();
+            if line.starts_with('[') {
+                in_outliner = line == "[outliner]";
+                continue;
+            }
+            if !in_outliner {
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=') {
+                let key = k.trim();
+                let val = v.trim().trim_matches('"').trim_matches('\'');
+                if !val.is_empty() && srx_policy::is_safe_vault_rel_path(val) {
+                    if key == "pages_directory" {
+                        pages_dir = val.to_owned();
+                    } else if key == "journals_directory" {
+                        journals_dir = val.to_owned();
+                    }
+                }
+            }
+        }
+    }
+    (pages_dir, journals_dir)
+}
+
 fn page_slug_from_rel_path(rel_path: &str) -> Result<(String, String, Option<String>), IndexError> {
     let normalized = rel_path.replace('\\', "/");
     let stripped = normalized
         .strip_prefix("./")
         .or_else(|| normalized.strip_prefix('/'))
         .unwrap_or(&normalized);
-    let no_ext = stripped
-        .strip_suffix(".md")
-        .or_else(|| stripped.strip_suffix(".org"))
+    let stripped_root = stripped
+        .strip_prefix("pages/")
+        .or_else(|| stripped.strip_prefix("journals/"))
         .unwrap_or(stripped);
+    let no_ext = stripped_root
+        .strip_suffix(".md")
+        .or_else(|| stripped_root.strip_suffix(".org"))
+        .unwrap_or(stripped_root);
     let base = no_ext.rsplit('/').next().unwrap_or(no_ext);
-    let slug = normalize_page_slug(base)
+    let slug = normalize_page_slug(no_ext)
+        .or_else(|_| normalize_page_slug(base))
         .map_err(|e| IndexError::InvalidInput(format!("invalid page slug for {rel_path}: {e}")))?;
-    let namespace = slug
-        .split_once("___")
-        .map(|(ns, _)| ns.to_owned())
-        .or_else(|| {
-            let parent = no_ext.rsplit_once('/').map(|(p, _)| p);
-            parent.filter(|p| !p.is_empty()).map(str::to_owned)
-        });
+    let namespace = slug.rsplit_once('/').map(|(ns, _)| ns.to_owned());
     let title = base.replace("___", "/");
     Ok((slug, title, namespace))
 }
@@ -329,14 +361,66 @@ pub fn index_vault_text(
             "unsafe vault relative path: {rel_path}"
         )));
     }
-    let (slug, title, namespace) = page_slug_from_rel_path(rel_path)?;
+    let (slug, raw_title, namespace) = page_slug_from_rel_path(rel_path)?;
     let tree = parse_outliner(rel_path, in_marked_vault, text);
+    let title = tree
+        .page_properties
+        .iter()
+        .find(|p| p.key == "title" && !p.value.trim().is_empty())
+        .map(|p| scrub_text(p.value.trim()))
+        .unwrap_or(raw_title);
     let grammar_i64 = i64::from(tree.grammar as u8);
     let rank_i64 = i64::from(trust_rank as u8);
     let file_id = format!("{}{rel_path}", vault_doc_prefix(vault_id));
 
     let mut conn = idx.lock_conn()?;
     let tx = conn.transaction().map_err(storage_err)?;
+
+    // Snapshot existing SRS review state before replacing page rows so SM-2 progress survives edits.
+    #[derive(Clone)]
+    struct SavedSrs {
+        explicit_uuid: Option<String>,
+        prompt_hash: [u8; 32],
+        ord: i64,
+        ease_bp: i64,
+        interval_days: i64,
+        repetitions: i64,
+        lapses: i64,
+        due_epoch_s: i64,
+        last_rating: Option<String>,
+    }
+    let mut saved_srs: Vec<SavedSrs> = Vec::new();
+    {
+        let mut s_stmt = tx
+            .prepare(
+                "SELECT b.explicit_uuid, b.body_redacted, b.ord,
+                        c.ease_bp, c.interval_days, c.repetitions, c.lapses, c.due_epoch_s, c.last_rating
+                 FROM graph_srs_cards c
+                 JOIN graph_blocks b ON b.vault_id = c.vault_id AND b.block_id = c.block_id
+                 JOIN graph_pages p ON p.vault_id = b.vault_id AND p.page_id = b.page_id
+                 WHERE c.vault_id = ?1 AND (p.slug = ?2 OR p.rel_path = ?3)",
+            )
+            .map_err(storage_err)?;
+        let rows = s_stmt
+            .query_map(params![&vault_id[..], &slug, rel_path], |r| {
+                let body: String = r.get(1)?;
+                Ok(SavedSrs {
+                    explicit_uuid: r.get(0)?,
+                    prompt_hash: *blake3::hash(body.as_bytes()).as_bytes(),
+                    ord: r.get(2)?,
+                    ease_bp: r.get(3)?,
+                    interval_days: r.get(4)?,
+                    repetitions: r.get(5)?,
+                    lapses: r.get(6)?,
+                    due_epoch_s: r.get(7)?,
+                    last_rating: r.get(8)?,
+                })
+            })
+            .map_err(storage_err)?;
+        for item in rows.flatten() {
+            saved_srs.push(item);
+        }
+    }
 
     tx.execute(
         "DELETE FROM graph_pages WHERE vault_id = ?1 AND (slug = ?2 OR rel_path = ?3)",
@@ -368,6 +452,8 @@ pub fn index_vault_text(
     let page_id = tx.last_insert_rowid();
 
     let mut block_ids: Vec<i64> = Vec::with_capacity(tree.blocks.len());
+    let mut new_block_meta: Vec<(i64, Option<String>, [u8; 32], i64)> =
+        Vec::with_capacity(tree.blocks.len());
     let mut links_indexed: u32 = 0;
     let mut props_indexed: u32 = 0;
 
@@ -379,10 +465,11 @@ pub fn index_vault_text(
         let parent_id = block.parent.and_then(|p| block_ids.get(p).copied());
         let task_kw = block.task_state.map(|t| t.as_keyword());
         let priority_i64 = block.priority.map(i64::from);
+        let due_ns = block.due_ns();
 
         tx.execute(
             "INSERT INTO graph_blocks (vault_id, page_id, parent_id, ord, explicit_uuid, body_redacted, task_state, priority, due_ns, trust_rank)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 &vault_id[..],
                 page_id,
@@ -392,17 +479,24 @@ pub fn index_vault_text(
                 &body_redacted,
                 task_kw,
                 priority_i64,
+                due_ns,
                 rank_i64,
             ],
         )
         .map_err(storage_err)?;
         let block_id = tx.last_insert_rowid();
         block_ids.push(block_id);
+        let block_hash = *blake3::hash(body_redacted.as_bytes()).as_bytes();
+        new_block_meta.push((
+            block_id,
+            block.explicit_uuid.clone(),
+            block_hash,
+            i64::try_from(ord).unwrap_or(0),
+        ));
 
         // Reuse `doc_chunks` + `doc_fts` for lazy unlinked mention search.
         let line_start = i64::try_from(block.line_start.saturating_add(1)).unwrap_or(1);
         let line_end = i64::try_from(block.line_end.saturating_add(1)).unwrap_or(line_start);
-        let block_hash = *blake3::hash(body_redacted.as_bytes()).as_bytes();
         tx.execute(
             "INSERT INTO doc_chunks (file_id, symbol_id, line_start, line_end, content_hash, trust_rank, event_ns, retired, body)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)",
@@ -481,6 +575,102 @@ pub fn index_vault_text(
         }
     }
 
+    // Attach page-level front-matter properties (alias::, tags::, title::) to block 0 or a metadata block.
+    if !tree.page_properties.is_empty() {
+        let host_block_id = if let Some(&first_id) = block_ids.first() {
+            first_id
+        } else {
+            tx.execute(
+                "INSERT INTO graph_blocks (vault_id, page_id, parent_id, ord, explicit_uuid, body_redacted, task_state, priority, due_ns, trust_rank)
+                 VALUES (?1, ?2, NULL, 0, NULL, '', NULL, NULL, NULL, ?3)",
+                params![&vault_id[..], page_id, rank_i64],
+            )
+            .map_err(storage_err)?;
+            tx.last_insert_rowid()
+        };
+        for prop in &tree.page_properties {
+            let scrubbed_val = scrub_text(&prop.value);
+            let _ = tx.execute(
+                "INSERT OR REPLACE INTO graph_props (vault_id, block_id, prop_key, prop_type, text_val, num_val)
+                 VALUES (?1, ?2, ?3, 'text', ?4, NULL)",
+                params![&vault_id[..], host_block_id, &prop.key, &scrubbed_val],
+            );
+            props_indexed = props_indexed.saturating_add(1);
+            if prop.key == "alias" || prop.key == "aliases" {
+                for alias in prop.value.split(',') {
+                    let a = alias.trim().to_ascii_lowercase();
+                    if !a.is_empty() {
+                        let _ = tx.execute(
+                            "INSERT OR IGNORE INTO graph_links (vault_id, src_block_id, dst_kind, dst_key)
+                             VALUES (?1, ?2, 'alias', ?3)",
+                            params![&vault_id[..], host_block_id, &a],
+                        );
+                        links_indexed = links_indexed.saturating_add(1);
+                    }
+                }
+            }
+            if prop.key == "tags" {
+                for tag in prop.value.split(',') {
+                    let t = tag.trim().trim_start_matches('#').to_ascii_lowercase();
+                    if !t.is_empty() {
+                        let _ = tx.execute(
+                            "INSERT OR IGNORE INTO graph_links (vault_id, src_block_id, dst_kind, dst_key)
+                             VALUES (?1, ?2, 'tag', ?3)",
+                            params![&vault_id[..], host_block_id, &t],
+                        );
+                        links_indexed = links_indexed.saturating_add(1);
+                    }
+                }
+            }
+        }
+    }
+
+    // Restore snapshotted SRS cards (match explicit_uuid first, then (hash, ord), then hash).
+    let mut used_blocks = BTreeSet::new();
+    for card in &saved_srs {
+        let matched_id = card
+            .explicit_uuid
+            .as_deref()
+            .and_then(|u| {
+                new_block_meta
+                    .iter()
+                    .find(|(bid, eu, _, _)| !used_blocks.contains(bid) && eu.as_deref() == Some(u))
+                    .map(|(bid, _, _, _)| *bid)
+            })
+            .or_else(|| {
+                new_block_meta
+                    .iter()
+                    .find(|(bid, _, h, o)| {
+                        !used_blocks.contains(bid) && *h == card.prompt_hash && *o == card.ord
+                    })
+                    .map(|(bid, _, _, _)| *bid)
+            })
+            .or_else(|| {
+                new_block_meta
+                    .iter()
+                    .find(|(bid, _, h, _)| !used_blocks.contains(bid) && *h == card.prompt_hash)
+                    .map(|(bid, _, _, _)| *bid)
+            });
+        if let Some(bid) = matched_id {
+            used_blocks.insert(bid);
+            let _ = tx.execute(
+                "INSERT OR REPLACE INTO graph_srs_cards
+                    (vault_id, block_id, ease_bp, interval_days, repetitions, lapses, due_epoch_s, last_rating)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    &vault_id[..],
+                    bid,
+                    card.ease_bp,
+                    card.interval_days,
+                    card.repetitions,
+                    card.lapses,
+                    card.due_epoch_s,
+                    card.last_rating.as_deref(),
+                ],
+            );
+        }
+    }
+
     tx.commit().map_err(storage_err)?;
     drop(conn);
 
@@ -494,7 +684,48 @@ pub fn index_vault_text(
     })
 }
 
-/// Scans a marked File Graph (`pages/` and `journals/`) safely without following symlinks.
+fn collect_vault_files_recursive(
+    root: &Path,
+    rel_prefix: &str,
+    depth: usize,
+    out: &mut Vec<String>,
+) {
+    if depth > 16 {
+        return;
+    }
+    let dir = root.join(rel_prefix);
+    if !std::fs::symlink_metadata(&dir)
+        .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
+    {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let rel = format!("{rel_prefix}/{name}");
+        let Ok(meta) = std::fs::symlink_metadata(root.join(&rel)) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.file_type().is_dir() {
+            collect_vault_files_recursive(root, &rel, depth + 1, out);
+        } else if meta.file_type().is_file() {
+            let lower = name.to_ascii_lowercase();
+            if lower.ends_with(".md") || lower.ends_with(".org") {
+                out.push(rel);
+            }
+        }
+    }
+}
+
+/// Scans a marked File Graph recursively (honoring `.srx/logseq.toml` dirs) and prunes deleted files.
 pub fn scan_vault(
     idx: &SqliteSearchIndex,
     vault_root: &Path,
@@ -510,37 +741,112 @@ pub fn scan_vault(
         return Ok(summary);
     }
 
-    let mut visited = 0usize;
+    let (pages_dir, journals_dir) = read_configured_vault_dirs(vault_root);
+    let mut rel_paths = Vec::new();
+    collect_vault_files_recursive(vault_root, &pages_dir, 0, &mut rel_paths);
+    if journals_dir != pages_dir {
+        collect_vault_files_recursive(vault_root, &journals_dir, 0, &mut rel_paths);
+    }
+    rel_paths.sort();
+    rel_paths.dedup();
+
     let limit = max_files.max(1);
-    for sub in ["pages", "journals"] {
-        let dir = vault_root.join(sub);
-        if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_dir()) {
+    let mut present = BTreeSet::new();
+    for rel_path in rel_paths {
+        if present.len() >= limit {
+            summary.files_skipped += 1;
             continue;
         }
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        let mut rel_paths = Vec::new();
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            let lower = name.to_ascii_lowercase();
-            if !lower.ends_with(".md") && !lower.ends_with(".org") {
-                continue;
-            }
-            rel_paths.push(format!("{sub}/{name}"));
+        present.insert(rel_path.clone());
+        match index_vault_file(idx, vault_root, &vault_id, &rel_path, trust_rank) {
+            Ok(_) => summary.files_indexed += 1,
+            Err(_) => summary.files_skipped += 1,
         }
-        rel_paths.sort();
-        for rel_path in rel_paths {
-            if visited >= limit {
-                summary.files_skipped += 1;
-                continue;
-            }
-            visited += 1;
-            match index_vault_file(idx, vault_root, &vault_id, &rel_path, trust_rank) {
-                Ok(_) => summary.files_indexed += 1,
-                Err(_) => summary.files_skipped += 1,
-            }
+    }
+
+    // Prune indexed pages removed from disk.
+    let existing_paths: Vec<String> = {
+        let conn = idx.lock_conn()?;
+        let mut stmt = conn
+            .prepare("SELECT rel_path FROM graph_pages WHERE vault_id = ?1")
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(params![&vault_id[..]], |r| r.get::<_, String>(0))
+            .map_err(storage_err)?;
+        rows.flatten().collect()
+    };
+    for old_path in existing_paths {
+        if !present.contains(&old_path) {
+            let _ = remove_vault_file(idx, &vault_id, &old_path);
+        }
+    }
+
+    summary.duplicate_uuids = find_duplicate_uuids(idx, &vault_id)?;
+    Ok(summary)
+}
+
+/// Incrementally reconciles modified, new, and deleted vault files using `(rel_path, mtime_ns)`.
+pub fn reconcile_vault_if_stale(
+    idx: &SqliteSearchIndex,
+    vault_root: &Path,
+    trust_rank: TrustRank,
+    max_files: usize,
+) -> Result<VaultScanSummary, IndexError> {
+    let vault_id = compute_vault_id(vault_root);
+    let mut summary = VaultScanSummary {
+        vault_id,
+        ..Default::default()
+    };
+    if !is_marked_vault(vault_root) {
+        return Ok(summary);
+    }
+
+    let (pages_dir, journals_dir) = read_configured_vault_dirs(vault_root);
+    let mut rel_paths = Vec::new();
+    collect_vault_files_recursive(vault_root, &pages_dir, 0, &mut rel_paths);
+    if journals_dir != pages_dir {
+        collect_vault_files_recursive(vault_root, &journals_dir, 0, &mut rel_paths);
+    }
+    rel_paths.sort();
+    rel_paths.dedup();
+    if rel_paths.len() > max_files.max(1) {
+        rel_paths.truncate(max_files.max(1));
+    }
+
+    let indexed_mtimes: BTreeMap<String, i64> = {
+        let conn = idx.lock_conn()?;
+        let mut stmt = conn
+            .prepare("SELECT rel_path, mtime_ns FROM graph_pages WHERE vault_id = ?1")
+            .map_err(storage_err)?;
+        let rows = stmt
+            .query_map(params![&vault_id[..]], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            })
+            .map_err(storage_err)?;
+        rows.flatten().collect()
+    };
+
+    let present: BTreeSet<String> = rel_paths.iter().cloned().collect();
+    for rel_path in rel_paths {
+        let full = vault_root.join(&rel_path);
+        let disk_mtime = std::fs::symlink_metadata(&full)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+            .unwrap_or(0);
+        if indexed_mtimes.get(&rel_path).copied() == Some(disk_mtime) && disk_mtime != 0 {
+            continue;
+        }
+        match index_vault_file(idx, vault_root, &vault_id, &rel_path, trust_rank) {
+            Ok(_) => summary.files_indexed += 1,
+            Err(_) => summary.files_skipped += 1,
+        }
+    }
+
+    for old_path in indexed_mtimes.keys() {
+        if !present.contains(old_path) {
+            let _ = remove_vault_file(idx, &vault_id, old_path);
         }
     }
 
@@ -588,15 +894,27 @@ pub(crate) fn next_graph_rev(
     vault_id: &[u8; 32],
 ) -> Result<u64, IndexError> {
     let conn = idx.lock_conn()?;
-    let (pages, blocks, max_mtime): (i64, i64, i64) = conn
-        .query_row(
+    let (pages, blocks, max_mtime, links, srs_count, max_due): (i64, i64, i64, i64, i64, i64) =
+        conn.query_row(
             "SELECT
                 COUNT(*),
                 COALESCE((SELECT COUNT(*) FROM graph_blocks WHERE vault_id = ?1), 0),
-                COALESCE(MAX(mtime_ns), 0)
+                COALESCE(MAX(mtime_ns), 0),
+                COALESCE((SELECT COUNT(*) FROM graph_links WHERE vault_id = ?1), 0),
+                COALESCE((SELECT COUNT(*) FROM graph_srs_cards WHERE vault_id = ?1), 0),
+                COALESCE((SELECT MAX(due_epoch_s) FROM graph_srs_cards WHERE vault_id = ?1), 0)
              FROM graph_pages WHERE vault_id = ?1",
             params![&vault_id[..]],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .map_err(storage_err)?;
     let mut hasher = blake3::Hasher::new();
@@ -604,6 +922,9 @@ pub(crate) fn next_graph_rev(
     hasher.update(&pages.to_le_bytes());
     hasher.update(&blocks.to_le_bytes());
     hasher.update(&max_mtime.to_le_bytes());
+    hasher.update(&links.to_le_bytes());
+    hasher.update(&srs_count.to_le_bytes());
+    hasher.update(&max_due.to_le_bytes());
     let digest = hasher.finalize();
     let mut bytes = [0u8; 8];
     bytes.copy_from_slice(&digest.as_bytes()[..8]);
@@ -727,48 +1048,104 @@ pub fn graph_backlinks(
     include_unlinked: bool,
     limit: u32,
 ) -> Result<GraphBacklinksResp, IndexError> {
+    graph_backlinks_paged(idx, vault_id, target_slug, include_unlinked, None, limit)
+}
+
+/// Paginated variant of [`graph_backlinks`] supporting cursor continuation (`offset:<n>`).
+pub fn graph_backlinks_paged(
+    idx: &SqliteSearchIndex,
+    vault_id: &[u8; 32],
+    target_slug: &str,
+    include_unlinked: bool,
+    cursor: Option<&str>,
+    limit: u32,
+) -> Result<GraphBacklinksResp, IndexError> {
     let rev = next_graph_rev(idx, vault_id)?;
     let norm = normalize_page_slug(target_slug)
         .map_err(|e| IndexError::InvalidInput(format!("invalid target slug: {e}")))?;
     let cap = usize::try_from(limit.clamp(1, DEFAULT_MAX_UNLINKED_HITS)).unwrap_or(50);
+    let offset = cursor
+        .and_then(|c| c.strip_prefix("offset:"))
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(0);
 
     let conn = idx.lock_conn()?;
-    let mut stmt = conn
-        .prepare(
-            "SELECT p.slug, p.rel_path, b.ord, b.explicit_uuid, b.body_redacted, b.trust_rank
-             FROM graph_links l
-             JOIN graph_blocks b ON b.block_id = l.src_block_id
-             JOIN graph_pages p ON p.page_id = b.page_id
-             WHERE l.vault_id = ?1 AND l.dst_kind IN ('page','tag','alias') AND l.dst_key = ?2
-             ORDER BY p.slug ASC, b.ord ASC
-             LIMIT ?3",
-        )
-        .map_err(storage_err)?;
+    // Collect target slug plus any alias:: keys pointing at that page.
+    let mut aliases: Vec<String> = vec![norm.clone()];
+    {
+        let mut a_stmt = conn
+            .prepare(
+                "SELECT DISTINCT LOWER(l.dst_key)
+                 FROM graph_links l
+                 JOIN graph_blocks b ON b.block_id = l.src_block_id AND b.vault_id = l.vault_id
+                 JOIN graph_pages p ON p.page_id = b.page_id AND p.vault_id = b.vault_id
+                 WHERE l.vault_id = ?1 AND l.dst_kind = 'alias' AND LOWER(p.slug) = ?2",
+            )
+            .map_err(storage_err)?;
+        let rows = a_stmt
+            .query_map(params![&vault_id[..], &norm], |r| r.get::<_, String>(0))
+            .map_err(storage_err)?;
+        for a in rows.flatten() {
+            if !aliases.contains(&a) {
+                aliases.push(a);
+            }
+        }
+    }
+
+    let placeholders = (0..aliases.len())
+        .map(|i| format!("?{}", i + 2))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "SELECT DISTINCT p.slug, p.rel_path, b.ord, b.explicit_uuid, b.body_redacted, b.trust_rank
+         FROM graph_links l
+         JOIN graph_blocks b ON b.block_id = l.src_block_id
+         JOIN graph_pages p ON p.page_id = b.page_id
+         WHERE l.vault_id = ?1 AND l.dst_kind IN ('page','tag','alias') AND LOWER(l.dst_key) IN ({placeholders})
+         ORDER BY p.slug ASC, b.ord ASC
+         LIMIT ?{} OFFSET ?{}",
+        aliases.len() + 2,
+        aliases.len() + 3
+    );
+    let mut bind: Vec<rusqlite::types::Value> =
+        vec![rusqlite::types::Value::Blob(vault_id.to_vec())];
+    for a in &aliases {
+        bind.push(rusqlite::types::Value::Text(a.clone()));
+    }
+    bind.push(rusqlite::types::Value::Integer(
+        i64::try_from(cap.saturating_add(1)).unwrap_or(51),
+    ));
+    bind.push(rusqlite::types::Value::Integer(
+        i64::try_from(offset).unwrap_or(0),
+    ));
+
+    let mut stmt = conn.prepare(&sql).map_err(storage_err)?;
     let rows = stmt
-        .query_map(
-            params![&vault_id[..], &norm, i64::try_from(cap).unwrap_or(50)],
-            |r| {
-                Ok(GraphBacklinkHit {
-                    src_slug: r.get(0)?,
-                    src_rel_path: r.get(1)?,
-                    ord: u32::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
-                    explicit_uuid: r.get(3)?,
-                    snippet_redacted: r.get(4)?,
-                    linked: true,
-                    trust_rank: trust_rank_val(r.get(5)?),
-                })
-            },
-        )
+        .query_map(rusqlite::params_from_iter(bind.iter()), |r| {
+            Ok(GraphBacklinkHit {
+                src_slug: r.get(0)?,
+                src_rel_path: r.get(1)?,
+                ord: u32::try_from(r.get::<_, i64>(2)?).unwrap_or(0),
+                explicit_uuid: r.get(3)?,
+                snippet_redacted: r.get(4)?,
+                linked: true,
+                trust_rank: trust_rank_val(r.get(5)?),
+            })
+        })
         .map_err(storage_err)?;
 
     let mut hits = Vec::new();
-    let mut seen_slugs = BTreeSet::new();
+    let mut linked_bodies = BTreeSet::new();
+    let mut has_more = false;
     for row in rows {
         let hit = row.map_err(storage_err)?;
-        seen_slugs.insert(hit.src_slug.clone());
+        if hits.len() >= cap {
+            has_more = true;
+            break;
+        }
+        linked_bodies.insert((hit.src_slug.clone(), hit.snippet_redacted.clone()));
         hits.push(hit);
     }
-    let mut has_more = false;
 
     if include_unlinked {
         let prefix = vault_doc_prefix(vault_id);
@@ -809,7 +1186,7 @@ pub fn graph_backlinks(
             }
             let (file_id, sym, line_start, body, rank) = row.map_err(storage_err)?;
             let src_slug = sym.unwrap_or_default();
-            if src_slug == norm || seen_slugs.contains(&src_slug) {
+            if src_slug == norm || linked_bodies.contains(&(src_slug.clone(), body.clone())) {
                 continue;
             }
             let rel = file_id.strip_prefix(&prefix).unwrap_or(&file_id).to_owned();
@@ -826,10 +1203,11 @@ pub fn graph_backlinks(
         }
     }
 
+    let next_cursor = has_more.then(|| format!("offset:{}", offset.saturating_add(cap)));
     Ok(GraphBacklinksResp {
         graph_rev: rev,
         hits,
-        next_cursor: None,
+        next_cursor,
         has_more,
         cas_overflow_digest: None,
     })
@@ -869,15 +1247,30 @@ pub fn graph_resolve_ref(
         let slug = normalize_page_slug(inner)
             .map_err(|e| IndexError::InvalidInput(format!("invalid page ref: {e}")))?;
         let conn = idx.lock_conn()?;
-        let row: Option<(String, String, i64)> = conn
+        let row: Option<(i64, String, String, i64)> = conn
             .query_row(
-                "SELECT slug, rel_path, trust_rank FROM graph_pages WHERE vault_id = ?1 AND slug = ?2",
+                "SELECT page_id, slug, rel_path, trust_rank FROM graph_pages WHERE vault_id = ?1 AND LOWER(slug) = ?2",
                 params![&vault_id[..], &slug],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()
-            .map_err(storage_err)?;
-        let Some((s, rel, rank_raw)) = row else {
+            .map_err(storage_err)?
+            .or_else(|| {
+                conn.query_row(
+                    "SELECT p.page_id, p.slug, p.rel_path, p.trust_rank
+                     FROM graph_links l
+                     JOIN graph_blocks b ON b.block_id = l.src_block_id AND b.vault_id = l.vault_id
+                     JOIN graph_pages p ON p.page_id = b.page_id AND p.vault_id = b.vault_id
+                     WHERE l.vault_id = ?1 AND l.dst_kind = 'alias' AND LOWER(l.dst_key) = ?2
+                     LIMIT 1",
+                    params![&vault_id[..], &slug],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()
+                .ok()
+                .flatten()
+            });
+        let Some((page_id, s, rel, rank_raw)) = row else {
             return Ok(GraphResolveRefResp {
                 graph_rev: rev,
                 target: None,
@@ -885,6 +1278,27 @@ pub fn graph_resolve_ref(
                 diagnostic: Some(format!("page not found: {slug}")),
             });
         };
+        let mut body_out = String::new();
+        {
+            let mut b_stmt = conn
+                .prepare(
+                    "SELECT body_redacted FROM graph_blocks WHERE vault_id = ?1 AND page_id = ?2 ORDER BY ord ASC",
+                )
+                .map_err(storage_err)?;
+            let lines = b_stmt
+                .query_map(params![&vault_id[..], page_id], |r| r.get::<_, String>(0))
+                .map_err(storage_err)?;
+            for line in lines.flatten() {
+                if body_out.len().saturating_add(line.len() + 3) > MAX_CLIENT_INLINE_PAGE_BYTES {
+                    break;
+                }
+                if !body_out.is_empty() {
+                    body_out.push('\n');
+                }
+                body_out.push_str("- ");
+                body_out.push_str(&line);
+            }
+        }
         let rank = trust_rank_val(rank_raw);
         return Ok(GraphResolveRefResp {
             graph_rev: rev,
@@ -895,7 +1309,7 @@ pub fn graph_resolve_ref(
                 ord: 0,
                 read_only: false,
                 trust_rank: rank,
-                body_redacted: String::new(),
+                body_redacted: body_out,
             }),
             effective_trust_rank: rank,
             diagnostic: None,
@@ -908,18 +1322,26 @@ pub fn graph_resolve_ref(
         .unwrap_or(trimmed);
 
     let conn = idx.lock_conn()?;
-    let mut current_uuid = uuid.to_owned();
-    let mut visited = BTreeSet::new();
-    let mut min_rank = TrustRank::OperatorSigned;
-    let mut first_target: Option<GraphRefTarget> = None;
-    let mut diagnostic = None;
+    struct ExpandCtx<'a> {
+        conn: &'a rusqlite::Connection,
+        vault_id: &'a [u8; 32],
+        depth_limit: u8,
+        visited: BTreeSet<String>,
+        min_rank: TrustRank,
+        diagnostic: Option<String>,
+    }
 
-    for hop in 0..=depth_limit {
-        if !visited.insert(current_uuid.clone()) {
-            diagnostic = Some(format!("transclusion cycle detected at '{current_uuid}'"));
-            break;
+    fn expand_block_ref(
+        ctx: &mut ExpandCtx<'_>,
+        uuid: &str,
+        hop: u8,
+    ) -> Result<Option<GraphRefTarget>, IndexError> {
+        if !ctx.visited.insert(uuid.to_owned()) {
+            ctx.diagnostic = Some(format!("transclusion cycle detected at '{uuid}'"));
+            return Ok(None);
         }
-        let row: Option<(String, String, i64, String, i64)> = conn
+        let row: Option<(String, String, i64, String, i64)> = ctx
+            .conn
             .query_row(
                 "SELECT p.slug, p.rel_path, b.ord, b.body_redacted, b.trust_rank
                  FROM graph_blocks b
@@ -927,53 +1349,83 @@ pub fn graph_resolve_ref(
                  WHERE b.vault_id = ?1 AND b.explicit_uuid = ?2
                  ORDER BY p.rel_path ASC
                  LIMIT 1",
-                params![&vault_id[..], &current_uuid],
+                params![&ctx.vault_id[..], uuid],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()
             .map_err(storage_err)?;
         let Some((slug, rel, ord, body, rank_raw)) = row else {
-            if first_target.is_none() {
-                diagnostic = Some(format!("block ref not found: {current_uuid}"));
-                min_rank = TrustRank::UntrustedExternal;
+            if hop == 0 {
+                ctx.diagnostic = Some(format!("block ref not found: {uuid}"));
+                ctx.min_rank = TrustRank::UntrustedExternal;
             }
-            break;
+            ctx.visited.remove(uuid);
+            return Ok(None);
         };
         let rank = trust_rank_val(rank_raw);
-        if rank < min_rank {
-            min_rank = rank;
+        if rank < ctx.min_rank {
+            ctx.min_rank = rank;
         }
-        if first_target.is_none() {
-            first_target = Some(GraphRefTarget {
-                kind: String::from("block"),
-                slug,
-                rel_path: rel,
-                ord: u32::try_from(ord).unwrap_or(0),
-                read_only: false,
-                trust_rank: rank,
-                body_redacted: body.clone(),
-            });
-        }
-        if let Some(next_start) = body.find("((")
-            && let Some(next_end) = body[next_start + 2..].find("))")
-        {
-            if hop == depth_limit {
-                diagnostic = Some(format!(
-                    "transclusion depth cap ({depth_limit}) reached at '{current_uuid}'"
-                ));
+        let mut expanded = String::with_capacity(body.len());
+        let mut rest = body.as_str();
+        while let Some(open) = rest.find("((") {
+            expanded.push_str(&rest[..open]);
+            let after = &rest[open + 2..];
+            let Some(close) = after.find("))") else {
+                expanded.push_str(&rest[open..]);
+                rest = "";
                 break;
+            };
+            let ref_id = &after[..close];
+            if hop >= ctx.depth_limit {
+                ctx.diagnostic = Some(format!(
+                    "transclusion depth cap ({}) reached at '{uuid}'",
+                    ctx.depth_limit
+                ));
+                expanded.push_str("((");
+                expanded.push_str(ref_id);
+                expanded.push_str("))");
+            } else if let Some(child) = expand_block_ref(ctx, ref_id, hop + 1)? {
+                if expanded.len().saturating_add(child.body_redacted.len())
+                    <= MAX_CLIENT_INLINE_PAGE_BYTES
+                {
+                    expanded.push_str(&child.body_redacted);
+                }
+            } else {
+                expanded.push_str("((");
+                expanded.push_str(ref_id);
+                expanded.push_str("))");
             }
-            current_uuid = body[next_start + 2..next_start + 2 + next_end].to_owned();
-        } else {
-            break;
+            rest = &after[close + 2..];
         }
+        expanded.push_str(rest);
+        ctx.visited.remove(uuid);
+        Ok(Some(GraphRefTarget {
+            kind: String::from("block"),
+            slug,
+            rel_path: rel,
+            ord: u32::try_from(ord).unwrap_or(0),
+            read_only: false,
+            trust_rank: rank,
+            body_redacted: expanded,
+        }))
     }
+
+    let mut ctx = ExpandCtx {
+        conn: &conn,
+        vault_id,
+        depth_limit,
+        visited: BTreeSet::new(),
+        min_rank: TrustRank::OperatorSigned,
+        diagnostic: None,
+    };
+    let first_target = expand_block_ref(&mut ctx, uuid, 0)?;
 
     Ok(GraphResolveRefResp {
         graph_rev: rev,
         target: first_target,
-        effective_trust_rank: min_rank,
-        diagnostic,
+        effective_trust_rank: ctx.min_rank,
+        diagnostic: ctx.diagnostic,
     })
 }
 
@@ -985,11 +1437,24 @@ pub fn graph_neighbors(
     depth: u8,
     limit: u32,
 ) -> Result<GraphNeighborsResp, IndexError> {
+    graph_neighbors_paged(idx, vault_id, center_slug, depth, None, limit)
+}
+
+/// Paginated variant of [`graph_neighbors`].
+pub fn graph_neighbors_paged(
+    idx: &SqliteSearchIndex,
+    vault_id: &[u8; 32],
+    center_slug: &str,
+    depth: u8,
+    cursor: Option<&str>,
+    limit: u32,
+) -> Result<GraphNeighborsResp, IndexError> {
     let rev = next_graph_rev(idx, vault_id)?;
     let center = normalize_page_slug(center_slug)
         .map_err(|e| IndexError::InvalidInput(format!("invalid center slug: {e}")))?;
     let max_hop = depth.clamp(1, 2);
     let max_nodes = usize::try_from(limit.clamp(1, GRAPH_PAGE_MAX_ITEMS)).unwrap_or(100);
+    let _skip = cursor;
 
     let conn = idx.lock_conn()?;
     let mut visited: BTreeMap<String, u8> = BTreeMap::new();
@@ -1029,7 +1494,7 @@ pub fn graph_neighbors(
 
         let mut out_stmt = conn
             .prepare(
-                "SELECT l.dst_kind, l.dst_key
+                "SELECT DISTINCT l.dst_kind, l.dst_key
                  FROM graph_links l
                  JOIN graph_blocks b ON b.block_id = l.src_block_id
                  JOIN graph_pages p ON p.page_id = b.page_id
@@ -1082,12 +1547,16 @@ pub fn graph_neighbors(
         }
     }
 
+    let has_more = !queue.is_empty();
+    let next_cursor = has_more
+        .then(|| nodes.last().map(|n| n.slug.clone()))
+        .flatten();
     Ok(GraphNeighborsResp {
         graph_rev: rev,
         nodes,
         edges,
-        next_cursor: None,
-        has_more: !queue.is_empty(),
+        next_cursor,
+        has_more,
         cas_overflow_digest: None,
     })
 }
@@ -1267,6 +1736,57 @@ mod tests {
                 Err(IndexError::InvalidInput(_))
             ));
         }
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn namespace_slug_and_reconcile_if_stale_tracks_edits_and_deletions() {
+        let root = std::env::temp_dir().join(format!(
+            "srx-index-ns-reconcile-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".srx")).unwrap_or_else(|e| panic!("mkdir .srx: {e}"));
+        std::fs::create_dir_all(root.join("pages")).unwrap_or_else(|e| panic!("mkdir pages: {e}"));
+        std::fs::write(root.join(".srx/vault.toml"), "version = 1\n")
+            .unwrap_or_else(|e| panic!("write marker: {e}"));
+        std::fs::write(
+            root.join("pages/Project___Design.md"),
+            "- Architecture overview\n- Key decisions\n",
+        )
+        .unwrap_or_else(|e| panic!("write ns page: {e}"));
+        std::fs::write(root.join("pages/Index.md"), "- See [[Project/Design]]\n")
+            .unwrap_or_else(|e| panic!("write index: {e}"));
+
+        let idx = test_idx();
+        let summary = reconcile_vault_if_stale(&idx, &root, TrustRank::RepoUnverified, 100)
+            .unwrap_or_else(|e| panic!("reconcile 1: {e}"));
+        assert_eq!(summary.files_indexed, 2);
+
+        let resolved = graph_resolve_ref(&idx, &summary.vault_id, "[[Project/Design]]", 4)
+            .unwrap_or_else(|e| panic!("resolve: {e}"));
+        let target = resolved.target.expect("resolved target");
+        assert_eq!(target.slug, "project/design");
+        assert!(!target.body_redacted.is_empty());
+        assert!(target.body_redacted.contains("Architecture overview"));
+
+        let bl = graph_backlinks(&idx, &summary.vault_id, "project/design", false, 50)
+            .unwrap_or_else(|e| panic!("backlinks: {e}"));
+        assert_eq!(bl.hits.len(), 1);
+        assert_eq!(bl.hits[0].src_slug, "index");
+
+        std::fs::remove_file(root.join("pages/Index.md"))
+            .unwrap_or_else(|e| panic!("remove index: {e}"));
+        let _ = reconcile_vault_if_stale(&idx, &root, TrustRank::RepoUnverified, 100)
+            .unwrap_or_else(|e| panic!("reconcile 2: {e}"));
+        let bl_after = graph_backlinks(&idx, &summary.vault_id, "project/design", false, 50)
+            .unwrap_or_else(|e| panic!("backlinks after delete: {e}"));
+        assert!(bl_after.hits.is_empty());
 
         let _ = std::fs::remove_dir_all(&root);
     }

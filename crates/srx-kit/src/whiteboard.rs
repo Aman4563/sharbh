@@ -59,6 +59,12 @@ pub struct WhiteboardShape {
     pub h_bp: u16,
     pub label: String,
     pub target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 /// Canonical pure-Rust whiteboard document persisted under `whiteboards/<slug>.srx-board.yaml`.
@@ -111,6 +117,10 @@ pub struct PdfAnnotation {
     pub h_bp: u16,
     pub color: String,
     pub note_redacted: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_redacted: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_uuid: Option<String>,
 }
 
 /// Sidecar annotation file stored beside a read-only PDF under `assets/<stem>.pdf.annot.yaml`.
@@ -251,6 +261,11 @@ fn unquote_yaml(raw: &str) -> Result<String, String> {
             }
         }
         out
+    } else if let Some(rest) = trimmed.strip_prefix('\'') {
+        let Some(inner) = rest.strip_suffix('\'') else {
+            return Err("unterminated single-quoted YAML string".to_owned());
+        };
+        inner.replace("''", "'")
     } else {
         trimmed.to_owned()
     };
@@ -359,37 +374,6 @@ fn validate_embed_target(target: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn extract_edn_quoted(after: &str) -> String {
-    let mut out = String::new();
-    let mut escaped = false;
-    for ch in after.chars() {
-        if escaped {
-            match ch {
-                '\\' | '"' => out.push(ch),
-                'n' => out.push('\n'),
-                't' => out.push('\t'),
-                other => {
-                    out.push('\\');
-                    out.push(other);
-                }
-            }
-            escaped = false;
-            continue;
-        }
-        if ch == '\\' {
-            escaped = true;
-            continue;
-        }
-        if ch == '"' {
-            break;
-        }
-        if !is_invisible_or_bidi(ch) && (!ch.is_control() || matches!(ch, '\n' | '\t')) {
-            out.push(ch);
-        }
-    }
-    out
-}
-
 /// Renders a [`WhiteboardDocument`] into canonical bounded YAML.
 pub fn render_whiteboard_yaml(doc: &WhiteboardDocument) -> Result<String, String> {
     use std::fmt::Write;
@@ -428,6 +412,18 @@ pub fn render_whiteboard_yaml(doc: &WhiteboardDocument) -> Result<String, String
             let _ = writeln!(out, "    h_bp: {}", s.h_bp.min(10_000));
             let _ = writeln!(out, "    label: {}", quote_yaml(&s.label));
             let _ = writeln!(out, "    target: {}", quote_yaml(&s.target));
+            if let Some(from_id) = &s.from_id {
+                validate_short_id(from_id, "whiteboard connector from_id")?;
+                let _ = writeln!(out, "    from_id: {}", quote_yaml(from_id));
+            }
+            if let Some(to_id) = &s.to_id {
+                validate_short_id(to_id, "whiteboard connector to_id")?;
+                let _ = writeln!(out, "    to_id: {}", quote_yaml(to_id));
+            }
+            if let Some(color) = &s.color {
+                validate_hex_color(color)?;
+                let _ = writeln!(out, "    color: {}", quote_yaml(color));
+            }
         }
     }
     if out.len() > MAX_WHITEBOARD_BYTES {
@@ -510,6 +506,9 @@ pub fn parse_whiteboard_yaml(raw: &str) -> Result<WhiteboardDocument, String> {
                     h_bp: 600,
                     label: String::new(),
                     target: String::new(),
+                    from_id: None,
+                    to_id: None,
+                    color: None,
                 };
                 let (k, v) = parse_kv(rest)?;
                 apply_shape_field(&mut shape, k, v)?;
@@ -534,12 +533,19 @@ pub fn parse_whiteboard_yaml(raw: &str) -> Result<WhiteboardDocument, String> {
             "whiteboard shapes exceed cap {MAX_WHITEBOARD_SHAPES}"
         ));
     }
-    let resolved_version = version.unwrap_or(1);
+    let resolved_version = version.ok_or_else(|| "missing whiteboard version".to_owned())?;
     if resolved_version != 1 {
         return Err(format!("unsupported whiteboard version {resolved_version}"));
     }
+    let mut seen_ids = std::collections::BTreeSet::new();
     for s in &shapes {
         validate_short_id(&s.id, "whiteboard shape id")?;
+        if !seen_ids.insert(s.id.as_str()) {
+            return Err(format!("duplicate whiteboard shape id '{}'", s.id));
+        }
+        if let Some(c) = s.color.as_deref() {
+            validate_hex_color(c)?;
+        }
         if matches!(
             s.kind,
             WhiteboardShapeKind::PageEmbed | WhiteboardShapeKind::BlockEmbed
@@ -572,6 +578,21 @@ fn apply_shape_field(shape: &mut WhiteboardShape, key: &str, val: &str) -> Resul
             reject_svg_or_script_payload(&s)?;
             shape.target = s;
         }
+        "from_id" => {
+            let s = unquote_yaml(val)?;
+            validate_short_id(&s, "whiteboard connector from_id")?;
+            shape.from_id = Some(s);
+        }
+        "to_id" => {
+            let s = unquote_yaml(val)?;
+            validate_short_id(&s, "whiteboard connector to_id")?;
+            shape.to_id = Some(s);
+        }
+        "color" => {
+            let s = unquote_yaml(val)?;
+            validate_hex_color(&s)?;
+            shape.color = Some(s);
+        }
         other => return Err(format!("unknown whiteboard shape key '{other}'")),
     }
     Ok(())
@@ -587,95 +608,212 @@ fn parse_bp(val: &str, field: &str) -> Result<u16, String> {
     Ok(parsed)
 }
 
+fn edn_num_to_bp(val: &crate::logseq::EdnValue) -> Option<u16> {
+    match val {
+        crate::logseq::EdnValue::Int(n) => Some((*n).clamp(0, 10_000) as u16),
+        crate::logseq::EdnValue::Float(f) if f.is_finite() => {
+            let scaled = if f.abs() <= 1.0 { f * 10_000.0 } else { *f };
+            Some(scaled.round().clamp(0.0, 10_000.0) as u16)
+        }
+        _ => None,
+    }
+}
+
+fn collect_edn_whiteboard_shapes(
+    val: &crate::logseq::EdnValue,
+    shapes: &mut Vec<WhiteboardShape>,
+    warnings: &mut Vec<String>,
+    seq: &mut usize,
+) {
+    use crate::logseq::EdnValue;
+    if shapes.len() >= MAX_WHITEBOARD_SHAPES {
+        return;
+    }
+    match val {
+        EdnValue::Map(entries) => {
+            let mut has_unsafe = false;
+            let mut text_val: Option<String> = None;
+            let mut page_val: Option<String> = None;
+            let mut block_val: Option<String> = None;
+            let mut id_val: Option<String> = None;
+            let mut from_val: Option<String> = None;
+            let mut to_val: Option<String> = None;
+            let mut color_val: Option<String> = None;
+            let mut shape_kind_kw: Option<String> = None;
+            let mut x_bp: Option<u16> = None;
+            let mut y_bp: Option<u16> = None;
+            let mut w_bp: Option<u16> = None;
+            let mut h_bp: Option<u16> = None;
+            let mut nested = Vec::new();
+
+            for (k, v) in entries {
+                let key = match k {
+                    EdnValue::Keyword(s) | EdnValue::Str(s) => s.as_str(),
+                    _ => {
+                        nested.push(v);
+                        continue;
+                    }
+                };
+                match key {
+                    "script" | "custom-js" | "custom.js" | "html" => {
+                        has_unsafe = true;
+                        warnings.push(format!("stripped unsafe EDN whiteboard key :{key}"));
+                    }
+                    "text" | "label" => {
+                        if let EdnValue::Str(s) = v {
+                            if reject_svg_or_script_payload(s).is_err() {
+                                has_unsafe = true;
+                                warnings
+                                    .push("stripped unsafe EDN whiteboard text node".to_owned());
+                            } else {
+                                text_val = Some(s.clone());
+                            }
+                        }
+                    }
+                    "page-name" => {
+                        if let EdnValue::Str(s) = v {
+                            if validate_embed_target(s).is_err() {
+                                has_unsafe = true;
+                                warnings.push(format!(
+                                    "stripped unsafe EDN page-name target: {}",
+                                    s.chars().take(64).collect::<String>()
+                                ));
+                            } else {
+                                page_val = Some(s.clone());
+                            }
+                        }
+                    }
+                    "block-uuid" => {
+                        if let EdnValue::Str(s) = v
+                            && validate_short_id(s, "block uuid").is_ok()
+                        {
+                            block_val = Some(s.clone());
+                        }
+                    }
+                    "id" => {
+                        if let EdnValue::Str(s) = v
+                            && validate_short_id(s, "shape id").is_ok()
+                        {
+                            id_val = Some(s.clone());
+                        }
+                    }
+                    "from" | "from-id" => {
+                        if let EdnValue::Str(s) = v
+                            && validate_short_id(s, "from id").is_ok()
+                        {
+                            from_val = Some(s.clone());
+                        }
+                    }
+                    "to" | "to-id" => {
+                        if let EdnValue::Str(s) = v
+                            && validate_short_id(s, "to id").is_ok()
+                        {
+                            to_val = Some(s.clone());
+                        }
+                    }
+                    "color" => {
+                        if let EdnValue::Str(s) = v
+                            && validate_hex_color(s).is_ok()
+                        {
+                            color_val = Some(s.clone());
+                        }
+                    }
+                    "type" | "shape" => {
+                        if let EdnValue::Keyword(s) | EdnValue::Str(s) = v {
+                            shape_kind_kw = Some(s.to_ascii_lowercase());
+                        }
+                    }
+                    "x" => x_bp = edn_num_to_bp(v),
+                    "y" => y_bp = edn_num_to_bp(v),
+                    "w" | "width" => w_bp = edn_num_to_bp(v),
+                    "h" | "height" => h_bp = edn_num_to_bp(v),
+                    _ => nested.push(v),
+                }
+            }
+
+            if !has_unsafe {
+                let kind_opt = if let Some(p) = page_val.clone() {
+                    Some((WhiteboardShapeKind::PageEmbed, p.clone(), p))
+                } else if let Some(b) = block_val.clone() {
+                    Some((WhiteboardShapeKind::BlockEmbed, b.clone(), b))
+                } else if from_val.is_some() && to_val.is_some() {
+                    Some((
+                        WhiteboardShapeKind::Connector,
+                        text_val.unwrap_or_default(),
+                        String::new(),
+                    ))
+                } else if let Some(t) = text_val {
+                    Some((WhiteboardShapeKind::Text, t, String::new()))
+                } else if matches!(shape_kind_kw.as_deref(), Some("rectangle" | "rect")) {
+                    Some((WhiteboardShapeKind::Rect, String::new(), String::new()))
+                } else {
+                    None
+                };
+
+                if let Some((kind, label, target)) = kind_opt {
+                    if shapes.len() >= MAX_WHITEBOARD_SHAPES {
+                        warnings.push("truncated EDN whiteboard at shape cap".to_owned());
+                        return;
+                    }
+                    *seq = seq.saturating_add(1);
+                    let default_y =
+                        u16::try_from(((*seq).saturating_mul(600)) % 9_000).unwrap_or(0);
+                    let default_x = if matches!(kind, WhiteboardShapeKind::PageEmbed) {
+                        3_500
+                    } else {
+                        500
+                    };
+                    let id = id_val.unwrap_or_else(|| format!("edn-{}", *seq));
+                    shapes.push(WhiteboardShape {
+                        id,
+                        kind,
+                        x_bp: x_bp.unwrap_or(default_x),
+                        y_bp: y_bp.unwrap_or(default_y),
+                        w_bp: w_bp.unwrap_or(if matches!(kind, WhiteboardShapeKind::PageEmbed) {
+                            3_000
+                        } else {
+                            2_500
+                        }),
+                        h_bp: h_bp.unwrap_or(600),
+                        label,
+                        target,
+                        from_id: from_val,
+                        to_id: to_val,
+                        color: color_val,
+                    });
+                }
+            }
+
+            for child in nested {
+                collect_edn_whiteboard_shapes(child, shapes, warnings, seq);
+            }
+        }
+        EdnValue::Vec(items) | EdnValue::Set(items) => {
+            for item in items {
+                collect_edn_whiteboard_shapes(item, shapes, warnings, seq);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Passively imports a Logseq `.edn` whiteboard file into a [`WhiteboardDocument`].
 ///
-/// Strips executable `:script`, `:custom-js`, `:html`, and SVG nodes and reports warnings.
+/// Uses the real EDN AST parser (`crate::logseq::parse_edn_stream`), preserves real coordinates
+/// on minified single-line boards, and strips `:script`, `:custom-js`, `:html`, and SVG per node.
 pub fn import_logseq_edn_whiteboard(
     title: &str,
     edn_raw: &str,
 ) -> Result<(WhiteboardDocument, Vec<String>), String> {
     reject_svg_or_script_payload(title)?;
-    if edn_raw.len() > MAX_WHITEBOARD_BYTES {
-        return Err(format!(
-            "EDN whiteboard {} bytes exceeds cap {MAX_WHITEBOARD_BYTES}",
-            edn_raw.len()
-        ));
-    }
+    let values = crate::logseq::parse_edn_stream(edn_raw, MAX_WHITEBOARD_BYTES)
+        .map_err(|e| format!("EDN whiteboard parse failed: {e}"))?;
     let mut warnings = Vec::new();
     let mut shapes = Vec::new();
-    let mut shape_seq = 0usize;
-
-    for raw_line in edn_raw.lines() {
-        let trimmed = raw_line.trim();
-        let norm = normalized_for_xss_scan(trimmed);
-        if norm.contains(":script")
-            || norm.contains(":custom-js")
-            || norm.contains(":custom.js")
-            || norm.contains(":html")
-            || norm.contains("<script")
-            || norm.contains("<svg")
-            || norm.contains("<iframe")
-            || norm.contains("javascript:")
-            || norm.contains("vbscript:")
-            || norm.contains("data:text/html")
-            || norm.contains("data:image/svg+xml")
-            || norm.contains("onload=")
-            || norm.contains("onerror=")
-        {
-            warnings.push(format!(
-                "stripped unsafe EDN whiteboard entry: {}",
-                trimmed.chars().take(64).collect::<String>()
-            ));
-            continue;
-        }
-        if let Some(idx) = trimmed.find(":text \"") {
-            if shapes.len() >= MAX_WHITEBOARD_SHAPES {
-                warnings.push("truncated EDN whiteboard at shape cap".to_owned());
-                break;
-            }
-            let after = &trimmed[idx + 7..];
-            let label = extract_edn_quoted(after);
-            shape_seq = shape_seq.saturating_add(1);
-            let y = u16::try_from((shape_seq.saturating_mul(600)) % 9_000).unwrap_or(0);
-            shapes.push(WhiteboardShape {
-                id: format!("edn-{shape_seq}"),
-                kind: WhiteboardShapeKind::Text,
-                x_bp: 500,
-                y_bp: y,
-                w_bp: 2_500,
-                h_bp: 600,
-                label,
-                target: String::new(),
-            });
-        } else if let Some(idx) = trimmed.find(":page-name \"") {
-            if shapes.len() >= MAX_WHITEBOARD_SHAPES {
-                warnings.push("truncated EDN whiteboard at shape cap".to_owned());
-                break;
-            }
-            let after = &trimmed[idx + 12..];
-            let target = extract_edn_quoted(after);
-            if validate_embed_target(&target).is_err() {
-                warnings.push(format!(
-                    "stripped unsafe EDN page-name target: {}",
-                    target.chars().take(64).collect::<String>()
-                ));
-                continue;
-            }
-            shape_seq = shape_seq.saturating_add(1);
-            let y = u16::try_from((shape_seq.saturating_mul(600)) % 9_000).unwrap_or(0);
-            shapes.push(WhiteboardShape {
-                id: format!("edn-{shape_seq}"),
-                kind: WhiteboardShapeKind::PageEmbed,
-                x_bp: 3_500,
-                y_bp: y,
-                w_bp: 3_000,
-                h_bp: 800,
-                label: target.clone(),
-                target,
-            });
-        }
+    let mut seq = 0usize;
+    for value in &values {
+        collect_edn_whiteboard_shapes(value, &mut shapes, &mut warnings, &mut seq);
     }
-
     Ok((
         WhiteboardDocument {
             version: 1,
@@ -725,6 +863,14 @@ pub fn render_pdf_annot_yaml(sidecar: &PdfAnnotationSidecar) -> Result<String, S
             let _ = writeln!(out, "    h_bp: {}", a.h_bp.min(10_000));
             let _ = writeln!(out, "    color: {}", quote_yaml(&a.color));
             let _ = writeln!(out, "    note_redacted: {}", quote_yaml(&a.note_redacted));
+            if let Some(q) = &a.quote_redacted {
+                reject_svg_or_script_payload(q)?;
+                let _ = writeln!(out, "    quote_redacted: {}", quote_yaml(q));
+            }
+            if let Some(u) = &a.block_uuid {
+                validate_short_id(u, "pdf annotation block_uuid")?;
+                let _ = writeln!(out, "    block_uuid: {}", quote_yaml(u));
+            }
         }
     }
     if out.len() > MAX_PDF_ANNOT_BYTES {
@@ -806,6 +952,8 @@ pub fn parse_pdf_annot_yaml(raw: &str) -> Result<PdfAnnotationSidecar, String> {
                     h_bp: 0,
                     color: "#fde047".to_owned(),
                     note_redacted: String::new(),
+                    quote_redacted: None,
+                    block_uuid: None,
                 };
                 let (k, v) = parse_kv(rest)?;
                 apply_annot_field(&mut a, k, v)?;
@@ -828,15 +976,19 @@ pub fn parse_pdf_annot_yaml(raw: &str) -> Result<PdfAnnotationSidecar, String> {
     if annotations.len() > MAX_PDF_ANNOTATIONS {
         return Err(format!("pdf annotations exceed cap {MAX_PDF_ANNOTATIONS}"));
     }
-    let resolved_version = version.unwrap_or(1);
+    let resolved_version = version.ok_or_else(|| "missing pdf sidecar version".to_owned())?;
     if resolved_version != 1 {
         return Err(format!(
             "unsupported pdf sidecar version {resolved_version}"
         ));
     }
     validate_safe_slug(&pdf_stem, "pdf stem")?;
+    let mut seen_ids = std::collections::BTreeSet::new();
     for a in &annotations {
         validate_short_id(&a.id, "pdf annotation id")?;
+        if !seen_ids.insert(a.id.as_str()) {
+            return Err(format!("duplicate pdf annotation id '{}'", a.id));
+        }
         if a.page == 0 {
             return Err("pdf annotation page must be >= 1".to_owned());
         }
@@ -868,6 +1020,16 @@ fn apply_annot_field(annot: &mut PdfAnnotation, key: &str, val: &str) -> Result<
             reject_svg_or_script_payload(&s)?;
             annot.note_redacted = s;
         }
+        "quote_redacted" => {
+            let s = unquote_yaml(val)?;
+            reject_svg_or_script_payload(&s)?;
+            annot.quote_redacted = Some(s);
+        }
+        "block_uuid" => {
+            let s = unquote_yaml(val)?;
+            validate_short_id(&s, "pdf annotation block_uuid")?;
+            annot.block_uuid = Some(s);
+        }
         other => return Err(format!("unknown pdf annotation key '{other}'")),
     }
     Ok(())
@@ -891,6 +1053,9 @@ mod tests {
                 h_bp: 1_500,
                 label: "Core\nLine".to_owned(),
                 target: "pages/core.md".to_owned(),
+                from_id: None,
+                to_id: None,
+                color: None,
             }],
         };
         let yaml = render_whiteboard_yaml(&doc).unwrap_or_else(|e| panic!("render: {e}"));
@@ -911,6 +1076,9 @@ mod tests {
                 h_bp: 100,
                 label: String::new(),
                 target: String::new(),
+                from_id: None,
+                to_id: None,
+                color: None,
             })
             .collect();
         assert!(render_whiteboard_yaml(&too_many).is_err());
@@ -950,6 +1118,8 @@ mod tests {
                 h_bp: 300,
                 color: "#fde047".to_owned(),
                 note_redacted: "Key bound".to_owned(),
+                quote_redacted: None,
+                block_uuid: None,
             }],
         };
         let yaml = render_pdf_annot_yaml(&sidecar).unwrap_or_else(|e| panic!("render: {e}"));

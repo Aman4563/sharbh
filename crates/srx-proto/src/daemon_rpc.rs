@@ -1052,6 +1052,8 @@ pub struct SrsCardEntry {
     pub rel_path: String,
     pub ord: u32,
     pub prompt_redacted: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub answer_redacted: String,
     pub ease_bp: u16,
     pub interval_days: u32,
     pub repetitions: u32,
@@ -5493,6 +5495,7 @@ mod collab_live_v1_tests {
             rel_path: String::from("pages/rust.md"),
             ord: 1,
             prompt_redacted: String::from("What is ownership? #card"),
+            answer_redacted: String::new(),
             ease_bp: 2500,
             interval_days: 1,
             repetitions: 1,
