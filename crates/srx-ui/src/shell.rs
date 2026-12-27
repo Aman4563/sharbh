@@ -290,12 +290,17 @@ impl DesktopShell {
         }
     }
 
-    /// Updates Sharbh Identity status while enforcing `AirgapLocal` fail-closed override.
+    /// Updates Sharbh Identity status while enforcing `AirgapLocal` and `TvKiosk` guards.
     pub fn set_identity_view(&mut self, view: srx_kit::IdentityStatusView) {
-        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
-            self.identity_view = view.with_airgap_override();
+        let effective = if self.kiosk_tv {
+            view.for_kiosk()
         } else {
-            self.identity_view = view;
+            view
+        };
+        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
+            self.identity_view = effective.with_airgap_override();
+        } else {
+            self.identity_view = effective;
         }
     }
 
@@ -2345,6 +2350,16 @@ mod mesh_tests {
             ThemeId::ShunyaDark,
         );
         tv.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
+        tv.set_identity_view(detail.status.clone());
+        assert_eq!(tv.identity_view.federation_count, 0);
+        assert_eq!(tv.identity_view.profile_count, 0);
+        assert_eq!(tv.identity_view.active_profile, None);
+        let tv_summary = tv.identity_view.detail_summary().unwrap_or_default();
+        assert_eq!(tv_summary, "ID:2D+PQ");
+        assert!(!tv_summary.contains("work-eu"));
+        assert!(!tv_summary.contains("fed"));
+        assert!(!tv_summary.contains("prof"));
+
         tv.set_identity_detail(detail);
         let tv_lines = tv.identity_detail_lines().join("\n");
         assert!(tv_lines.contains("V0 Appearance & Wallboard"));

@@ -338,6 +338,16 @@ impl IdentityStatusView {
         }
     }
 
+    /// Filters sensitive federation and profile metadata for read-only `TV/Kiosk` surfaces.
+    pub fn for_kiosk(&self) -> Self {
+        Self {
+            federation_count: 0,
+            profile_count: 0,
+            active_profile: None,
+            ..self.clone()
+        }
+    }
+
     /// Returns a compact status badge label (`ID:LOCAL-ONLY`, `ID:<N>D+PQ`, or `ID:<N>D`).
     pub fn badge_label(&self) -> Option<String> {
         if !self.active {
@@ -456,10 +466,6 @@ impl IdentityDetailView {
 
     /// Filters sensitive identity details for read-only `TV/Kiosk` surfaces (Vault `0` only).
     pub fn for_kiosk(&self) -> Self {
-        let mut status = self.status.clone();
-        status.federation_count = 0;
-        status.profile_count = 0;
-        status.active_profile = None;
         let vault_epochs = self
             .vault_epochs
             .iter()
@@ -467,7 +473,7 @@ impl IdentityDetailView {
             .cloned()
             .collect();
         Self {
-            status,
+            status: self.status.for_kiosk(),
             vault_epochs,
             devices: Vec::new(),
             federation: Vec::new(),
@@ -697,6 +703,17 @@ mod tests {
             airgap.detail_summary().as_deref(),
             Some("ID:LOCAL-ONLY | 1 fed | 2 prof (work-eu)")
         );
+
+        let kiosk = enriched.for_kiosk();
+        assert!(kiosk.active);
+        assert_eq!(kiosk.srx_id_short.as_deref(), Some("srx:id:01234567"));
+        assert_eq!(kiosk.device_count, 2);
+        assert!(kiosk.pqc_xwing_active);
+        assert_eq!(kiosk.federation_count, 0);
+        assert_eq!(kiosk.profile_count, 0);
+        assert_eq!(kiosk.active_profile, None);
+        assert_eq!(kiosk.badge_label().as_deref(), Some("ID:2D+PQ"));
+        assert_eq!(kiosk.detail_summary().as_deref(), Some("ID:2D+PQ"));
 
         let item0 = IdentityFederationItemView::from_record(&fed.bindings[0]);
         assert_eq!(item0.attestation_id_short, "0123456789ab");

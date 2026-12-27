@@ -4737,6 +4737,8 @@ done\n",
             )
             .unwrap_or_else(|e| panic!("CMD_ID_DEVICE_ADD failed: {e}"));
         drop(rpc);
+        fs::create_dir_all(state_dir.join("profiles").join("work-e2e"))
+            .unwrap_or_else(|e| panic!("create work-e2e profile dir: {e}"));
 
         let server = Arc::new(
             WebServer::bind(WebSecurityConfig {
@@ -4782,6 +4784,8 @@ done\n",
         let st_json: Value = serde_json::from_str(&st_resp.body).unwrap_or_default();
         assert_eq!(st_json["active"], true);
         assert_eq!(st_json["device_count"], 2);
+        assert_eq!(st_json["profile_count"], 2);
+        assert_eq!(st_json["active_profile"], "default");
 
         let h = spawn_one_shot(Arc::clone(&server));
         let dev_resp = send_http(
@@ -5078,6 +5082,15 @@ done\n",
         let kiosk_page = send_http(addr, "POST", &handoff, &[], "");
         let _ = h.join();
         assert_eq!(kiosk_page.status, 200);
+        assert!(!kiosk_page.body.contains("work-e2e"));
+        assert!(!kiosk_page.body.contains("2 prof"));
+        assert!(!kiosk_page.body.contains("carol-web-e2e"));
+        assert!(!kiosk_page.body.contains("workstation-e2e"));
+        assert!(!kiosk_page.body.contains("tablet-e2e"));
+        assert!(!kiosk_page.body.contains("srx-identity-controls"));
+        assert!(!kiosk_page.body.to_ascii_lowercase().contains("<script"));
+        assert!(!kiosk_page.body.to_ascii_lowercase().contains("style=\""));
+        assert!(!kiosk_page.body.contains("SRX-RK1-"));
         let kiosk_bearer = format!("Bearer {}", extract_form_token(&kiosk_page.body));
 
         let h = spawn_one_shot(Arc::clone(&server));
@@ -5090,6 +5103,11 @@ done\n",
         );
         let _ = h.join();
         assert_eq!(k_status.status, 200);
+        let k_json: Value = serde_json::from_str(&k_status.body).unwrap_or_default();
+        assert_eq!(k_json["active"], true);
+        assert_eq!(k_json["federation_count"], 0);
+        assert_eq!(k_json["profile_count"], 0);
+        assert!(k_json["active_profile"].is_null());
         for route in [
             "/api/v1/daemon/identity/devices",
             "/api/v1/daemon/identity/federation",

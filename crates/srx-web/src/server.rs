@@ -7885,21 +7885,27 @@ fn dispatch(
                     "Missing Bearer session token.".to_owned(),
                 ));
             };
-            let active = auth
+            let Some(session) = auth
                 .lock()
                 .ok()
                 .and_then(|mut a| a.get_session(token, now_ns))
-                .is_some();
-            if !active {
+            else {
                 return HttpResponse::err_json(&WebError::Unauthorized(
                     "Invalid or revoked session token.".to_owned(),
                 ));
-            }
+            };
             let Some(sd) = cfg.state_dir.as_deref() else {
                 return HttpResponse::json(200, json!(srx_kit::IdentityStatusView::inactive()));
             };
             match query_daemon_identity_status(sd, cfg.egress) {
-                Ok(view) => HttpResponse::json(200, json!(view)),
+                Ok(view) => {
+                    let effective = if session.role == "KioskViewer" || session.role == "Kiosk" {
+                        view.for_kiosk()
+                    } else {
+                        view
+                    };
+                    HttpResponse::json(200, json!(effective))
+                }
                 Err(err) => HttpResponse::err_json(&err),
             }
         }

@@ -146,8 +146,12 @@ fn identity_endpoints_enforce_auth_defaults_and_kiosk_denial()
 
     // KioskViewer can read Vault-0 identity status badge, but cannot list devices/federation/profiles (403).
     let kiosk_tok = mint_role_token(&srv, &op_tok, "KioskViewer")?;
-    let (s, _) = call_once(&srv, "GET", "/api/v1/daemon/identity", "", Some(&kiosk_tok))?;
-    assert_eq!(s, 200);
+    let (s, kbody) = call_once(&srv, "GET", "/api/v1/daemon/identity", "", Some(&kiosk_tok))?;
+    assert_eq!(s, 200, "{kbody}");
+    let kval: serde_json::Value = serde_json::from_str(&kbody)?;
+    assert_eq!(kval["federation_count"], 0);
+    assert_eq!(kval["profile_count"], 0);
+    assert!(kval["active_profile"].is_null());
     let (s, _) = call_once(
         &srv,
         "GET",

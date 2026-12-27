@@ -4349,7 +4349,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
         mesh_status_html = render_mesh_status_card_html(view.egress, &view.daemon.mesh_banner),
         identity_detail_html = render_identity_detail_card_html(
             view.egress,
-            view.session.role == "KioskViewer",
+            view.session.role == "KioskViewer" || view.session.role == "Kiosk",
             &view.daemon.identity_detail,
         ),
         identity_controls_html = render_identity_operator_controls_html(
@@ -4360,6 +4360,12 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
             &view.daemon.identity_detail,
         ),
     );
+    let is_kiosk = view.session.role == "KioskViewer" || view.session.role == "Kiosk";
+    let header_identity = if is_kiosk {
+        view.daemon.identity_view.for_kiosk()
+    } else {
+        view.daemon.identity_view.clone()
+    };
     let appearance = ShellAppearance {
         theme_family: &view.session.theme_family,
         theme_slug: &view.session.theme_slug,
@@ -4377,7 +4383,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
         &view.daemon.airgap_view,
         &view.daemon.proximity_view,
         &view.daemon.mesh_banner,
-        &view.daemon.identity_view,
+        &header_identity,
         &appearance,
         &body,
     )
@@ -4590,10 +4596,7 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
         view.egress,
         &view.daemon.mesh_banner,
     ));
-    let mut tv_identity_view = view.daemon.identity_view.clone();
-    tv_identity_view.federation_count = 0;
-    tv_identity_view.profile_count = 0;
-    tv_identity_view.active_profile = None;
+    let tv_identity_view = view.daemon.identity_view.for_kiosk();
     posture_badges.push_str(&render_identity_status_badge_html(
         view.egress,
         &tv_identity_view,
@@ -7975,6 +7978,45 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(!tv_html.contains("work-eu"));
         assert!(!tv_html.contains("srx-identity-detail"));
         assert!(!tv_html.contains("srx-identity-controls"));
+
+        let mut kiosk_sess = sample_session();
+        kiosk_sess.role = "KioskViewer".to_owned();
+        let probe = PolicyProbeInput::default();
+        let kiosk_ws_html = render_workspace_page_for_view(
+            &WorkspaceView {
+                egress: EgressTier::LanVpnMesh,
+                session: &kiosk_sess,
+                active_sessions: 1,
+                workspace_label: "tv-demo",
+                current_dir: "",
+                entries: &[],
+                open_file: None,
+                highlight_line: None,
+                diff_view: None,
+                search_query: "",
+                search_scope_dir: false,
+                search_hits: &[],
+                plan_board: &board,
+                daemon: &daemon,
+                active_session_output: None,
+                worktree_diff: None,
+                audit_events: &[],
+                probe_form: &probe,
+                decision: None,
+                minted_invite: None,
+                notice: None,
+                browser_snapshot: None,
+            },
+            "threads",
+        );
+        assert!(kiosk_ws_html.contains("ID:2D+PQ"));
+        assert!(!kiosk_ws_html.contains("work-eu"));
+        assert!(!kiosk_ws_html.contains("1 fed"));
+        assert!(!kiosk_ws_html.contains("1 prof"));
+        assert!(!kiosk_ws_html.contains("srx-identity-controls"));
+        assert!(!kiosk_ws_html.to_ascii_lowercase().contains("<script"));
+        assert!(!kiosk_ws_html.to_ascii_lowercase().contains("style=\""));
+        assert!(!kiosk_ws_html.contains("SRX-RK1-"));
     }
 
     #[test]
