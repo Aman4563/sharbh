@@ -1,11 +1,11 @@
 # Sharbh Community Merchandise Store (`sharbh.shop`)
 
 * **Author:** Sarvex Jatasra (`sarvex.jatasra@gmail.com`)
-* **Date:** 2026-12-24
+* **Date:** 2026-12-27
 * **Version:** `0.0.1`
 * **Status:** Proposed (Staged — Zero Live Infrastructure)
 * **Standard:** ASD-STE100 Issue 9
-* **References:** [Business Model](./business.md) | [Dedicated Platforms](./platforms.md) | [Verbal Identity Kit](./voice.md) | [Narrative Playbook](./narrative.md) | [Release Roadmap](./roadmap.md) | [Sovereignty](./sovereignty.md) | [Web Platform](./portal.md) | [Catalog Manifest](../brand/shop/catalog.yaml) | [Iconography](../brand/ICONOGRAPHY.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Trademark Policy](../TRADEMARKS.md) | [Print Vector Pack](../brand/print/README.md)
+* **References:** [Business Model](./business.md) | [Dedicated Platforms](./platforms.md) | [Verbal Identity Kit](./voice.md) | [Narrative Playbook](./narrative.md) | [Release Roadmap](./roadmap.md) | [Sovereignty](./sovereignty.md) | [Web Platform](./portal.md) | [Catalog Manifest](../brand/shop/catalog.yaml) | [Iconography](../brand/ICONOGRAPHY.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [ADR-0033](../adr/0033-mandrh.md) | [Trademark Policy](../TRADEMARKS.md) | [Print Vector Pack](../brand/print/README.md)
 
 ---
 
@@ -14,11 +14,11 @@
 > [!NOTE]
 > **0.0.1 Parked Status:** `sharbh.shop` stays parked with zero live DNS, TLS, or checkout infrastructure at `VERSION 0.0.1`. All settled architecture and legal decisions remain intact below for post-Checkpoint `0C` activation.
 
-The **Sharbh Trinity** contains three repositories: **Sharbh** (Act-1 core agent runtime), **Shulni** (Act-2 systems language), and **Prangri** (Act-2 user-interface toolkit). Act-1 receives `90%` of maintainer focus, and Act-2 forms gated research under the `90/10` rule ([Business Model](./business.md) §8).
+The **Sharbh Vyuha** contains four repositories: **Sharbh** (Act-1 core agent runtime), **Shulni** (Act-2 systems language), **Prangri** (Act-2 user-interface toolkit), and **Mandrh** (Act-2 Agentic OS substrate per [ADR-0033](../adr/0033-mandrh.md)). Act-1 receives `90%` of maintainer focus, and Act-2 forms gated research under the `90/10` rule ([Business Model](./business.md) §8).
 
-This document defines the architecture, legal boundaries, launch gates, and catalog rules for **Sharbh** community merchandise on **`sharbh.shop`**. It places third-party checkout scripts and cookies on a separate registrable domain (`eTLD+1`), away from static documentation, marketing, and redirector routes on `sharbh.dev`, `shulni.dev`, and `prangri.dev`.
+This document defines the architecture, legal boundaries, launch gates, and catalog rules for **Sharbh** community merchandise on **`sharbh.shop`**. It places third-party checkout scripts and cookies on a separate registrable domain (`eTLD+1`), away from static documentation, marketing, and redirector routes on `sharbh.dev`, `shulni.dev`, `prangri.dev`, and `mandrh.dev`.
 
-During `VERSION 0.0.1`, Sharbh reserves and parks `sharbh.shop` with registrar lock and DNSSEC, with zero `A`, `CNAME`, or `MX` records. Live DNS, TLS certificates, and checkout pages stay unprovisioned until launch. Developers already download free personal-use Register A (clean geometric) vector masters from `brand/print/` across all three repositories.
+During `VERSION 0.0.1`, Sharbh reserves and parks `sharbh.shop` with registrar lock and DNSSEC, with zero `A`, `CNAME`, or `MX` records. Live DNS, TLS certificates, and checkout pages stay unprovisioned until launch. Developers already download free personal-use Register A (clean geometric) vector masters from `brand/print/` across all four repositories.
 
 Paid public sales open only after **Checkpoint `0C`** (or `v0.1.0` per [Web Platform](./portal.md) Phase 2B) ships signed binaries, legal reviews close, and samples pass checks. Merchandise piggybacks on the legal entity incorporated for Enterprise Pilot `#1` ([Business Model](./business.md) §7). It does not trigger incorporation or multi-class trademark filings on its own. Phase 1 offers `3–4` **Sharbh** items to stay aligned with [ADR-0020](../adr/0020-commercial.md) Decision 5.
 
@@ -40,7 +40,7 @@ Six constraints shape a community merchandise store for Sharbh:
 ## Goals
 
 * **Isolate third-party scripts:** Bind checkout only to **`sharbh.shop`** (separate `eTLD+1`). Keep static documentation, marketing, and redirector routes at `0 B JS`, zero cookies, and zero third-party CNAMEs.
-* **Respect `ADR-0020` Decision 5:** Limit Phase 1 to `3–4` non-seasonal **Sharbh** Register A items: one tee, one mug, one sticker pack, and one conditional journal. Keep `Shulni` and `Prangri` on free `brand/print/` packs until `M4` passes.
+* **Respect `ADR-0020` Decision 5:** Limit Phase 1 to `3–4` non-seasonal **Sharbh** Register A items: one tee, one mug, one sticker pack, and one conditional journal. Keep `Shulni`, `Prangri`, and `Mandrh` on free `brand/print/` packs until their Act-2 gates pass.
 * **Ship software first:** Gate the `Shop` link on the first published signed `srx` binary release ([Release Roadmap](./roadmap.md)), legal closure, Pilot `#1` entity readiness, and sample checks.
 * **Protect margins and time:** Use one `Interop` (optional external service) MoR: Fourthwall first, or Cotton Bureau as fallback. Target `25%–35%` gross margin over landed unit and payment cost after entity launch, with `100%` MoR buyer support.
 * **Keep shop binaries out of Git:** Reference `brand/print/*.svg` from `brand/shop/catalog.yaml`. Do not commit prices, stock counts, rasters, PDF proofs, or font binaries to Git.
@@ -52,7 +52,7 @@ Six constraints shape a community merchandise store for Sharbh:
 
 * Sharbh does not build shopping carts, checkout forms, accounts, or inventory tools inside `srx-site`, `sn-site`, or `pn-site`.
 * Sharbh does not host static SKU, price, or mockup catalog fronts on `shop.shulni.dev` or `shop.prangri.dev`.
-* Sharbh does not sell paid `Shulni` or `Prangri` merchandise before `M4` (`G0`, `G2`, `G14`) records a `Measured` pass.
+* Sharbh does not sell paid `Shulni` or `Prangri` merchandise before `M4` (`G0`, `G2`, `G14`) records a `Measured` pass. Sharbh does not sell paid `Mandrh` merchandise before `M4` and `MN-2` record `Measured` passes ([ADR-0033](../adr/0033-mandrh.md)).
 * Sharbh does not add domestic India Print-on-Demand (`POD`), cash-on-delivery (`COD`), or Geo-IP routing in Phase 1.
 * Sharbh does not use Printful, Printify, or Shopify in Phase 1 because Sharbh would become the legal Seller of Record.
 * Sharbh does not print Register B mythic artwork, prohibited technical prefixes listed in [Trademark Policy](../TRADEMARKS.md) §2 ([Workspace Rules](../AGENTS.md) §3), `topology-*.svg`, `typography-*.svg`, or unmeasured `budgets-*.svg` diagrams.
@@ -148,7 +148,7 @@ Every outbound link to `sharbh.shop` uses `rel="noopener noreferrer"` (which sup
 | `launch_state` | Enum | `staged` or `live`. |
 | `checkout_origin` | HTTPS URL | Locked to `https://sharbh.shop`. |
 | `release_gate` | Map | Names `milestone`, `manifest_sig`, and `allowed_signers`. |
-| `pillars` | Map | Maps `sharbh` (`active_after_0c`), `shulni` (`gated_m4`), and `prangri` (`gated_m4`), each with `status`, `free_print_pack`, and `paid_gate`. |
+| `pillars` | Map | Maps `sharbh` (`active_after_0c`), `shulni` (`gated_m4`), `prangri` (`gated_m4`), and `mandrh` (`gated_m4`), each with `status`, `free_print_pack`, and `paid_gate`. |
 | `skus` | List | Defines `id`, `pillar`, `title`, `register`, `master_svg`, `substrate`, optional `optional` and `condition`, `upload_receipt_sha256`, and `interop_bindings`. |
 
 Rules:
@@ -260,10 +260,10 @@ Keeping `brand/shop/catalog.yaml` vendor-neutral reduces lock-in, though switchi
 
 | Stage | Trigger | Merchandise Surface | Channel |
 | :--- | :--- | :--- | :--- |
-| **Stage 0 (`0.0.1`, Active)** | Immediate | Free Register A `brand/print/` packs across `3` repos. | `/brand/#print-pack` and `TRADEMARKS.md`. |
+| **Stage 0 (`0.0.1`, Active)** | Immediate | Free Register A `brand/print/` packs across `4` repos. | `/brand/#print-pack` and `TRADEMARKS.md`. |
 | **Stage 1 (Pre-Launch Check)** | Signed release + Pilot `#1` entity + `OQ-SH1`–`OQ-SH3` | `1` sample set + `3–5` domestic delivery checks (unlisted). | Direct setup check; updates upload receipts. |
 | **Stage 2 (Phase 1 Public)** | Sample checks + DevTools audit done | `3–4` Sharbh SKUs on `sharbh.shop` (`100%` MoR support). | Static `Shop` link on `sharbh.dev`. |
-| **Stage 3 (Post-`M4`)** | `M4` (`G0`, `G2`, `G14`) `Measured` pass | Add `Shulni` and `Prangri` collections on `sharbh.shop`. | Pillar `/brand/` pages; zero cookie changes on `.dev`. |
+| **Stage 3 (Post-`M4` / `MN-2`)** | `M4` (`G0`, `G2`, `G14`) and `MN-2` `Measured` passes | Add `Shulni`, `Prangri`, and `Mandrh` collections on `sharbh.shop`. | Pillar `/brand/` pages; zero cookie changes on `.dev`. |
 | **Stage 4 (Optional India POD)** | Demand + GST entity or Seller-of-Record contract | Prepaid-only India regional adapter (zero COD). | Regional `interop_bindings` inside `catalog.yaml`. |
 
 ---
@@ -324,7 +324,7 @@ Keeping `brand/shop/catalog.yaml` vendor-neutral reduces lock-in, though switchi
 
 ## Non-Functional Requirements
 
-* **Security and Privacy:** Static docs, marketing, and redirector routes on `sharbh.dev`, `shulni.dev`, and `prangri.dev` stay at `0 B JS`, `0 B WASM`, `script-src 'none'`, `form-action 'none'`, and zero cookies. Checkout stays on `sharbh.shop` (`rel="noopener noreferrer"`).
+* **Security and Privacy:** Static docs, marketing, and redirector routes on `sharbh.dev`, `shulni.dev`, `prangri.dev`, and `mandrh.dev` stay at `0 B JS`, `0 B WASM`, `script-src 'none'`, `form-action 'none'`, and zero cookies. Checkout stays on `sharbh.shop` (`rel="noopener noreferrer"`).
 * **Print Quality:** `brand/print/*.svg` masters use solid `<path>` and `<rect>` fills. Strip `<g id="cut-contour">` before sticker PNG export. Record one physical sample check per SKU before launch.
 * **Operations Cap:** Limit Phase 1 to `3–4` SKUs and under `1` hour/month of steady-state work, with `100%` MoR support.
 * **Rollback:** Setting `launch_state: staged` removes the `Shop` link from `sharbh.dev` on the next static rebuild (once wired in `srx-site`) with zero effect on `srx`, `srxd`, or `brand/print/`.
@@ -335,7 +335,7 @@ Keeping `brand/shop/catalog.yaml` vendor-neutral reduces lock-in, though switchi
 
 * **Post-`0C` `srx-site` gating:** Add `ssh-keygen -Y verify` release checks in CI and wire `brand/shop/catalog.yaml` `launch_state` to `Shop` navigation rendering.
 * **Optional batch rasterizer:** If SKU count grows, add an excluded pure-Rust `resvg >= 0.43` (`MIT OR Apache-2.0`) exporter writing to gitignored `dist/shop/` with `sRGB` chunk support, un-premultiplication, and `#cut-contour` stripping.
-* **Post-`M4` Act-2 collections:** Unlock `Shulni` and `Prangri` sections on `sharbh.shop` after `M4` (`G0`, `G2`, `G14`) records a `Measured` pass.
+* **Post-`M4` / `MN-2` Act-2 collections:** Unlock `Shulni` and `Prangri` sections on `sharbh.shop` after `M4` (`G0`, `G2`, `G14`) passes. Unlock `Mandrh` after `M4` and `MN-2` pass.
 * **Phase 2 India adapter:** Add regional `interop_bindings` after a GST-registered entity or Seller-of-Record B2C contract exists.
 
 ---

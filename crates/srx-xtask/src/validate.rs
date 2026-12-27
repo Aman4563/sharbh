@@ -2918,6 +2918,7 @@ fn check_trinity_og_card_parity(repo_root: &Path, errors: &mut Vec<String>) {
             "prangri/crates/pn-site/src/core/og_card.rs",
         ),
         ("shulni/Cargo.toml", "shulni/crates/sn-site/src/og_card.rs"),
+        ("mandrh/Cargo.toml", "mandrh/crates/mn-site/src/og_card.rs"),
     ];
     for &(sentinel, rel) in targets {
         if !repo_root.join(sentinel).is_file() {
@@ -3052,20 +3053,26 @@ mod trinity_og_card_parity_tests {
         check_trinity_og_card_parity(&dir, &mut errs);
         assert!(errs.is_empty(), "unexpected errors: {errs:?}");
 
-        // Byte-identical mirror passes.
+        // Byte-identical mirrors pass (shulni + mandrh).
         let mirror = dir.join("shulni/crates/sn-site/src/og_card.rs");
         fs::create_dir_all(mirror.parent().ok_or("mirror og_card parent missing")?)?;
         fs::write(&mirror, b"// og_card\n")?;
+        fs::create_dir_all(dir.join("mandrh/crates/mn-site/src"))?;
+        fs::write(dir.join("mandrh/Cargo.toml"), "[workspace]\n")?;
+        let mn_mirror = dir.join("mandrh/crates/mn-site/src/og_card.rs");
+        fs::write(&mn_mirror, b"// og_card\n")?;
         let mut errs = Vec::new();
         check_trinity_og_card_parity(&dir, &mut errs);
         assert!(errs.is_empty(), "unexpected errors: {errs:?}");
 
-        // Drifted mirror fails.
+        // Drifted mirrors fail (shulni + mandrh).
         fs::write(&mirror, b"// drift\n")?;
+        fs::write(&mn_mirror, b"// mn drift\n")?;
         let mut errs = Vec::new();
         check_trinity_og_card_parity(&dir, &mut errs);
-        assert_eq!(errs.len(), 1, "expected 1 error, got: {errs:?}");
-        assert!(errs[0].contains("og_card.rs drift"));
+        assert_eq!(errs.len(), 2, "expected 2 errors, got: {errs:?}");
+        assert!(errs[0].contains("shulni/crates/sn-site/src/og_card.rs"));
+        assert!(errs[1].contains("mandrh/crates/mn-site/src/og_card.rs"));
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
