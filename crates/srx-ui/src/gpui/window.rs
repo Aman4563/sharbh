@@ -75,6 +75,7 @@ impl SharbhDesktopView {
         cx: &mut Context<'_, Self>,
     ) {
         let now_ms = self.morph_now_ms();
+        self.shell.refresh_host_probes(now_ms);
         if let Some(interval) = window.refresh_interval(cx) {
             self.shell.update_display_refresh_mhz(
                 DesktopShell::refresh_mhz_from_interval(interval),
@@ -83,12 +84,6 @@ impl SharbhDesktopView {
         }
         self.shell
             .update_platform_thermal_state(map_gpui_thermal(cx.thermal_state()), now_ms);
-        let probes = srx_sys::detect_host_probes();
-        self.shell.update_platform_accessibility(
-            probes.os_reduced_motion,
-            probes.os_reduced_transparency,
-            now_ms,
-        );
         if cx.power_mode() == PowerMode::LowPower {
             self.shell.update_platform_low_power(true, now_ms);
         }
@@ -285,20 +280,18 @@ pub fn run_native_window_with_morph_level(
                             &font_dirs,
                         );
                         view.restore_surface_preferences(srx_kit::read_user_global_surface_config());
+                        view.attach_native_platform_probes(window, cx);
                         if !kiosk_tv {
                             view.set_surface_config_path(
                                 srx_kit::user_global_surface_config_path(),
                             );
                             let _ = view.shell.set_backdrop_mode(backdrop_mode, 0);
                             if let Some(profile) = requested_profile {
-                                let pct =
-                                    requested_level_pct.unwrap_or_else(|| profile.default_level_pct());
-                                let _ = view
-                                    .shell
-                                    .set_morph_slider(false, pct, Some(profile), 0);
+                                let pct = requested_level_pct
+                                    .unwrap_or_else(|| profile.default_level_pct());
+                                let _ = view.shell.set_morph_slider(false, pct, Some(profile), 0);
                             }
                         }
-                        view.attach_native_platform_probes(window, cx);
                         view.set_focus_handle(handle.clone());
                         view.bootstrap_interactive_window();
                         let open_ms = boot_started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
@@ -509,15 +502,23 @@ fn schedule_native_bench_frame(
         let p95_us = percentile_us(&samples_us, 95);
         let p99_us = percentile_us(&samples_us, 99);
         let max_us = samples_us.last().copied().unwrap_or(0);
-        let (fidelity, backdrop, refresh_mhz) = view
+        let (fidelity, backdrop, refresh_mhz, clamp_reason, blur_enabled) = view
             .read_with(cx, |v, _| {
+                let intent = v.shell.active_effect_intent();
+                let clamp = v
+                    .shell
+                    .morph_slider
+                    .clamp_reason
+                    .map(srx_kit::ClampReason::as_str);
                 (
                     v.shell.morph_engine.active_profile().as_str(),
                     v.shell.host_snapshot.backdrop_mode.as_str(),
                     v.shell.host_snapshot.display_refresh_mhz,
+                    clamp,
+                    intent.blur_enabled,
                 )
             })
-            .unwrap_or(("unknown", "unknown", 0));
+            .unwrap_or(("unknown", "unknown", 0, None, false));
         let backend = native_backend_label();
         if as_json {
             let payload = serde_json::json!({
@@ -525,6 +526,8 @@ fn schedule_native_bench_frame(
                 "theme": theme_slug,
                 "fidelity": fidelity,
                 "backdrop": backdrop,
+                "blur_enabled": blur_enabled,
+                "clamp_reason": clamp_reason,
                 "window_background": window_background,
                 "frames": frames_done,
                 "frames_target": frames_target,
@@ -546,7 +549,8 @@ fn schedule_native_bench_frame(
             println!("{payload}");
         } else {
             println!(
-                "srx-ui native-bench: backend={backend} theme={theme_slug} fidelity={fidelity} backdrop={backdrop} bg={window_background} backing={backing_w}x{backing_h} scale={scale_factor:.2} refresh_mhz={refresh_mhz} frames={frames_done}/{frames_target} timed_out={timed_out} elapsed_ms={elapsed_ms} p50_us={p50_us} p95_us={p95_us} p99_us={p99_us} max_us={max_us} rss_before={} rss_after={}",
+                "srx-ui native-bench: backend={backend} theme={theme_slug} fidelity={fidelity} backdrop={backdrop} blur_enabled={blur_enabled} clamp_reason={} bg={window_background} backing={backing_w}x{backing_h} scale={scale_factor:.2} refresh_mhz={refresh_mhz} frames={frames_done}/{frames_target} timed_out={timed_out} elapsed_ms={elapsed_ms} p50_us={p50_us} p95_us={p95_us} p99_us={p99_us} max_us={max_us} rss_before={} rss_after={}",
+                clamp_reason.unwrap_or("none"),
                 rss_before_bytes.unwrap_or(0),
                 rss_after_bytes.unwrap_or(0),
             );
@@ -629,15 +633,23 @@ pub fn run_native_bench(
                             None,
                             &[],
                         );
+                        view.attach_native_platform_probes(window, cx);
                         if !kiosk_tv {
                             let _ = view.shell.set_backdrop_mode(backdrop_mode, 0);
                             if let Some(profile) = requested_profile {
                                 let pct = requested_level_pct
                                     .unwrap_or_else(|| profile.default_level_pct());
                                 let _ = view.shell.set_morph_slider(false, pct, Some(profile), 0);
+                                if (profile as u8) > (srx_proto::FidelityProfile::Flat as u8) {
+                                    for t_ms in [
+                                        5_500u64, 6_000, 11_500, 12_000, 17_500, 18_000, 23_500,
+                                        24_000,
+                                    ] {
+                                        let _ = view.shell.evaluate_morph(t_ms);
+                                    }
+                                }
                             }
                         }
-                        view.attach_native_platform_probes(window, cx);
                         view.set_focus_handle(handle.clone());
                         view.bootstrap_interactive_window();
                         window.focus(&handle, cx);

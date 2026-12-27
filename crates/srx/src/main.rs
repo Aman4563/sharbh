@@ -4144,7 +4144,35 @@ fn cmd_doctor(
                 "plugins".to_owned(),
                 serde_json::to_value(plugin_summary).map_err(|e| e.to_string())?,
             );
+            let gpu_kind = match hw_probes.gpu_kind {
+                srx_sys::RawGpuKind::Hardware => srx_kit::GpuAdapterKind::Integrated,
+                srx_sys::RawGpuKind::Software => srx_kit::GpuAdapterKind::Software,
+                srx_sys::RawGpuKind::Virtual => srx_kit::GpuAdapterKind::Virtual,
+                srx_sys::RawGpuKind::Unknown => srx_kit::GpuAdapterKind::Unknown,
+            };
+            let remote_session = match hw_probes.remote_state {
+                srx_sys::RawRemoteState::Local => srx_kit::RemoteKind::Local,
+                srx_sys::RawRemoteState::Ssh => srx_kit::RemoteKind::Ssh,
+                srx_sys::RawRemoteState::Rdp => srx_kit::RemoteKind::Rdp,
+                srx_sys::RawRemoteState::VirtualDisplay => srx_kit::RemoteKind::VirtualDisplay,
+                srx_sys::RawRemoteState::Unknown => srx_kit::RemoteKind::Unknown,
+            };
+            let map_probe_health = |st: srx_sys::RawProbeStatus| match st {
+                srx_sys::RawProbeStatus::Live => srx_kit::ProbeHealth::Live,
+                srx_sys::RawProbeStatus::Degraded => srx_kit::ProbeHealth::Degraded,
+                srx_sys::RawProbeStatus::Unsupported => srx_kit::ProbeHealth::Unsupported,
+            };
+            let supports_verified_backdrop_blur =
+                matches!(
+                    gpu_kind,
+                    srx_kit::GpuAdapterKind::Discrete
+                        | srx_kit::GpuAdapterKind::Integrated
+                        | srx_kit::GpuAdapterKind::Unified
+                ) && matches!(remote_session, srx_kit::RemoteKind::Local)
+                    && !hw_probes.os_reduced_transparency;
             let morph_snap = srx_kit::HostCapabilitySnapshot {
+                gpu_kind,
+                supports_verified_backdrop_blur,
                 total_ram_bytes: hw_probes.total_ram_bytes,
                 available_ram_bytes: hw_probes.available_ram_bytes,
                 power_source: match hw_probes.power_state {
@@ -4160,13 +4188,9 @@ fn cmd_doctor(
                     srx_sys::RawThermalState::Critical => srx_kit::ThermalLevel::Critical,
                     srx_sys::RawThermalState::Unknown => srx_kit::ThermalLevel::Unknown,
                 },
-                remote_session: match hw_probes.remote_state {
-                    srx_sys::RawRemoteState::Local => srx_kit::RemoteKind::Local,
-                    srx_sys::RawRemoteState::Ssh => srx_kit::RemoteKind::Ssh,
-                    srx_sys::RawRemoteState::Rdp => srx_kit::RemoteKind::Rdp,
-                    srx_sys::RawRemoteState::VirtualDisplay => srx_kit::RemoteKind::VirtualDisplay,
-                    srx_sys::RawRemoteState::Unknown => srx_kit::RemoteKind::Unknown,
-                },
+                remote_session,
+                os_reduced_motion: hw_probes.os_reduced_motion,
+                os_reduced_transparency: hw_probes.os_reduced_transparency,
                 backdrop_mode,
                 health: srx_kit::ProbeHealthMap {
                     display: if hw_probes.has_display {
@@ -4174,12 +4198,12 @@ fn cmd_doctor(
                     } else {
                         srx_kit::ProbeHealth::Unsupported
                     },
-                    gpu: srx_kit::ProbeHealth::Unsupported,
-                    memory: srx_kit::ProbeHealth::Live,
-                    power: srx_kit::ProbeHealth::Live,
-                    thermal: srx_kit::ProbeHealth::Unsupported,
-                    remote: srx_kit::ProbeHealth::Live,
-                    accessibility: srx_kit::ProbeHealth::Unsupported,
+                    gpu: map_probe_health(hw_probes.gpu_status),
+                    memory: map_probe_health(hw_probes.memory_status),
+                    power: map_probe_health(hw_probes.power_status),
+                    thermal: map_probe_health(hw_probes.thermal_status),
+                    remote: map_probe_health(hw_probes.remote_status),
+                    accessibility: map_probe_health(hw_probes.accessibility_status),
                 },
                 ..srx_kit::HostCapabilitySnapshot::default()
             };
@@ -4224,12 +4248,12 @@ fn cmd_doctor(
                     "remote_session": raw_remote_state_str(hw_probes.remote_state),
                     "probe_health": {
                         "display": if hw_probes.has_display { "live" } else { "unsupported" },
-                        "gpu": "unsupported",
+                        "gpu": raw_probe_status_str(hw_probes.gpu_status),
                         "memory": raw_probe_status_str(hw_probes.memory_status),
                         "power": raw_probe_status_str(hw_probes.power_status),
                         "thermal": raw_probe_status_str(hw_probes.thermal_status),
                         "remote": raw_probe_status_str(hw_probes.remote_status),
-                        "accessibility": "unsupported",
+                        "accessibility": raw_probe_status_str(hw_probes.accessibility_status),
                     }
                 }),
             );

@@ -49,14 +49,14 @@ Pure-Rust Phase-B `F5 Optical` pipeline code and local macOS verification baseli
 * **`wasm32-unknown-unknown` target checks:** `cargo check --target wasm32-unknown-unknown` passes on `pn-core`, `pn-render`, `pn-web`, `pn-widgets`, `srx-kit`, and `srx-web`.
 * **macOS `aarch64` headless benchmark (`120` frames per tier):** `cargo xtask morph bench --frames 120 --json` reports `p50 = 6 us`, `p95 = 6–10 us`, `p99 = 6–19 us`, RSS `4.0–4.1 MiB`, and `0` WebViews.
 * **Four-site Vyuha web parity (`sharbh.dev` `2cce570b`, `prangri.dev` `3c0f0936`, `shulni.dev` `6186f1b5`, `mandrh.dev` `4eab257e` pinned at `39e9cbc0`):** All four portals ship unified `FX` and `Density` popovers, SRI-pinned `assets/prefs.js`, and full-width `/showcase/` graphs with opaque `.zone-0-demo`. Live browser tests verified `44 px` mobile targets at `390×844`.
-* **macOS Apple M2 Max Metal benchmark (`120` frames per tier, `vendor/gpui_platform_apple` `22/22` passed):** `cargo xtask morph bench --native` measured `gpui-metal` at `120 Hz` ProMotion (`scale_factor = 2.0`, `32 GiB` unified RAM). `layered` and `optical` latched `blurred` backgrounds and clamped effective `fidelity` to `balanced` (`unverified_compositor`). The `1920×1080` request clamped to the display width (`3456×2160` and `3020×2160` backing pixels).
+* **macOS Apple M2 Max Metal benchmark (`120` frames per tier, `vendor/gpui_platform_apple` `22/22` passed):** `cargo xtask morph bench --native` measured `gpui-metal` at `120 Hz` ProMotion (`scale_factor = 2.0`, `32 GiB` unified RAM). Live `srx-sys` probes cleared `unverified_compositor`: `layered` (`F4`) and `optical` (`F5`) engaged with `blur_enabled = true` (`clamp_reason = null` for `optical`). The `1920×1080` request clamped to the display width (`3456×2160` and `3020×2160` backing pixels).
 
 | Tier | Backing Pixels | Background | `p50` (`us`) | `p95` (`us`) | `p99` (`us`) | RSS (`MiB`) | Delta vs `balanced` |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `flat` | `2560×1440` | `opaque` | `8334` | `12152` | `21857` | `79.6` | `+0.9 MiB` |
-| `balanced` | `2560×1440` | `opaque` | `8333` | `8637` | `19991` | `78.7` | `0.0 MiB` |
-| `layered` | `2560×1440` | `blurred` | `8332` | `9195` | `25880` | `79.6` | `+0.9 MiB` |
-| `optical` | `2560×1440` | `blurred` | `8333` | `12020` | `21328` | `79.0` | `+0.3 MiB` |
+| `flat` | `2560×1440` | `opaque` | `8333` | `8394` | `19451` | `81.0` | `+3.1 MiB` |
+| `balanced` | `2560×1440` | `opaque` | `8333` | `14487` | `18982` | `77.9` | `0.0 MiB` |
+| `layered` (`F4`) | `2560×1440` | `blurred` | `8334` | `32085` | `34841` | `79.7` | `+1.9 MiB` |
+| `optical` (`F5`) | `2560×1440` | `blurred` | `8333` | `16094` | `16945` | `77.7` | `-0.2 MiB` |
 | `flat` | `3456×2160` | `opaque` | `8333` | `9561` | `32978` | `83.8` | `+4.8 MiB` |
 | `balanced` | `3020×2160` | `opaque` | `8333` | `12127` | `33342` | `79.0` | `0.0 MiB` |
 | `layered` | `3020×2160` | `blurred` | `8332` | `9219` | `28859` | `79.8` | `+0.8 MiB` |

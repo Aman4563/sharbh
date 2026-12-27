@@ -55,6 +55,13 @@ fn doctor_json_reports_adaptive_fidelity_flags_and_env_override() -> Result<(), 
         );
     }
 
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        assert_eq!(af["probe_health"]["gpu"], "live");
+        assert_eq!(af["probe_health"]["memory"], "live");
+        assert_eq!(af["probe_health"]["accessibility"], "live");
+    }
+
     let env_out = Command::new(SRX_BIN)
         .args(["doctor", "--json"])
         .env("SRX_RENDER_PROFILE", "balanced")
