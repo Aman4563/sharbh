@@ -7,6 +7,7 @@ pub mod code;
 pub mod daemon_bridge;
 pub mod input;
 pub mod inspector;
+pub mod keybindings;
 pub mod kiosk;
 pub mod neighbors;
 pub mod outliner;

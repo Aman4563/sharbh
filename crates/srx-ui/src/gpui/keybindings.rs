@@ -1,0 +1,870 @@
+//! Modal and CUA keyboard dispatch for [`SharbhDesktopView`]
+//! (`design/reliability.md` Phase 3).
+
+use crate::gpui_app::{InputTarget, MAX_INPUT_BUF_BYTES, SharbhDesktopView};
+use crate::terminal::encode_keystroke_with_alt;
+use crate::zed_delta::UiDeltaAuthor;
+use gpui::ScrollStrategy;
+use srx_editor::{KeymapMode, ModalEngine, ModalKey};
+use srx_kit::DpadDir;
+
+impl SharbhDesktopView {
+    /// Processes a single normalized keystroke for interactive tabs and shortcuts.
+    ///
+    /// Returns `true` when state changed or the keystroke was consumed.
+    pub fn handle_key_input(
+        &mut self,
+        key: &str,
+        key_char: Option<&str>,
+        ctrl: bool,
+        platform: bool,
+    ) -> bool {
+        self.handle_key_input_with_modifiers(key, key_char, ctrl, platform, false)
+    }
+
+    /// Processes a normalized keystroke including `Shift` for workspace and editor shortcuts.
+    ///
+    /// Returns `true` when state changed or the keystroke was consumed.
+    pub fn handle_key_input_with_modifiers(
+        &mut self,
+        key: &str,
+        key_char: Option<&str>,
+        ctrl: bool,
+        platform: bool,
+        shift: bool,
+    ) -> bool {
+        self.handle_key_input_full(key, key_char, ctrl, platform, shift, false)
+    }
+
+    fn pending_capsule_items(&self) -> Vec<(bool, String)> {
+        let live = self.shell.live_state();
+        let mut items = Vec::new();
+        for ap in &live.approvals {
+            if ap.status == "pending" {
+                items.push((true, ap.id.clone()));
+            }
+        }
+        for gate in &live.gates {
+            if gate.status == srx_proto::GateStatus::Open {
+                items.push((false, gate.id.clone()));
+            }
+        }
+        items
+    }
+
+    /// Processes a normalized keystroke including `Shift` and `Alt` (`Alt+A` approval capsule).
+    pub fn handle_key_input_full(
+        &mut self,
+        key: &str,
+        key_char: Option<&str>,
+        ctrl: bool,
+        platform: bool,
+        shift: bool,
+        alt: bool,
+    ) -> bool {
+        let lower_key = key.to_ascii_lowercase();
+
+        // Read-only TV kiosk permits directional D-pad navigation and read-only search focus (`INV-SURF-10`).
+        if self.shell.is_kiosk_tv() {
+            if !ctrl && !platform && !alt {
+                let dir = match lower_key.as_str() {
+                    "up" => Some(DpadDir::Up),
+                    "down" => Some(DpadDir::Down),
+                    "left" => Some(DpadDir::Left),
+                    "right" => Some(DpadDir::Right),
+                    _ => None,
+                };
+                if let Some(d) = dir {
+                    let _ = self.navigate_tv_dpad(d);
+                    return true;
+                }
+            }
+            let is_read_only_search = (ctrl || platform) && !alt && lower_key == "f";
+            if !is_read_only_search {
+                return false;
+            }
+        }
+
+        // Cmd+Shift+J / Ctrl+Shift+J toggles the peer MainStage Outliner view (`PaneKind::DocsOutline`).
+        if (ctrl || platform) && shift && !alt && lower_key == "j" {
+            self.toggle_outliner_view();
+            return true;
+        }
+
+        // Alt+A opens or minimizes the non-stealing Cedar approval capsule without deciding.
+        if alt && !ctrl && !platform && lower_key == "a" {
+            self.toggle_approval_capsule();
+            return true;
+        }
+
+        // Sealed ApprovalCard strictly blocks Esc (`VER-SURF-27`) and traps non-Alt+A focus.
+        if self.approval_capsule_open {
+            let pending = self.pending_capsule_items();
+            let count = pending.len();
+            if self.approval_selected >= count {
+                self.approval_selected = count.saturating_sub(1);
+            }
+            match lower_key.as_str() {
+                "escape" => {
+                    let _ = self.shell.overlays.handle_escape();
+                    self.approval_esc_hint_visible = true;
+                    self.status_message = crate::gpui::capsule::APPROVAL_ESC_MICRO_HINT.to_owned();
+                }
+                "up" | "backtab" => {
+                    let prev = self.approval_selected;
+                    self.approval_selected = self.approval_selected.saturating_sub(1);
+                    if self.approval_selected != prev {
+                        self.approval_dwell_started_at = Some(std::time::Instant::now());
+                    }
+                }
+                "down" | "tab" => {
+                    if self.approval_selected + 1 < count {
+                        self.approval_selected += 1;
+                        self.approval_dwell_started_at = Some(std::time::Instant::now());
+                    }
+                }
+                "enter" | "a" if !ctrl && !platform && !alt && !self.shell.is_kiosk_tv() => {
+                    if let Some((is_approval, id)) = pending.get(self.approval_selected).cloned() {
+                        let res = if is_approval {
+                            self.decide_approval(id, true)
+                        } else {
+                            self.resolve_gate(id, "approve".to_owned())
+                        };
+                        self.apply_action_status(res);
+                        let remaining = self.pending_capsule_items().len();
+                        if self.approval_selected >= remaining {
+                            self.approval_selected = remaining.saturating_sub(1);
+                        }
+                    }
+                }
+                "d" if !ctrl && !platform && !alt && !self.shell.is_kiosk_tv() => {
+                    if let Some((true, id)) = pending.get(self.approval_selected).cloned() {
+                        let res = self.decide_approval(id, false);
+                        self.apply_action_status(res);
+                        let remaining = self.pending_capsule_items().len();
+                        if self.approval_selected >= remaining {
+                            self.approval_selected = remaining.saturating_sub(1);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return true;
+        }
+
+        // Zone-0 thread deep-link confirmation modal traps keyboard input until confirmed or cancelled.
+        if let Some(pending) = self.pending_thread_join.clone() {
+            match lower_key.as_str() {
+                "escape" => self.cancel_pending_thread_join(),
+                "enter" if !ctrl && !platform && !alt && !self.shell.is_kiosk_tv() => {
+                    let elapsed_ms =
+                        u64::try_from(pending.opened_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    let res = self.confirm_pending_thread_join(elapsed_ms);
+                    self.apply_action_status(res);
+                }
+                _ => {}
+            }
+            return true;
+        }
+
+        // Modal overlays own keyboard input until dismissed with Escape.
+        if self.palette_open {
+            match lower_key.as_str() {
+                "escape" => self.close_overlays(),
+                "up" => self.palette_selected = self.palette_selected.saturating_sub(1),
+                "down" => {
+                    let count = self.filtered_palette_entries().len();
+                    if self.palette_selected + 1 < count {
+                        self.palette_selected += 1;
+                    }
+                }
+                "enter" => self.execute_palette_index(self.palette_selected),
+                "backspace" => {
+                    self.palette_query.pop();
+                    self.palette_selected = 0;
+                }
+                _ if !ctrl && !platform => {
+                    let ch = match key_char {
+                        Some(c) if !c.is_empty() && !c.chars().any(char::is_control) => Some(c),
+                        _ if lower_key == "space" => Some(" "),
+                        _ if key.chars().count() == 1 && !key.chars().any(char::is_control) => {
+                            Some(key)
+                        }
+                        _ => None,
+                    };
+                    if let Some(chunk) = ch
+                        && self.palette_query.len().saturating_add(chunk.len())
+                            <= MAX_INPUT_BUF_BYTES
+                    {
+                        self.palette_query.push_str(chunk);
+                        self.palette_selected = 0;
+                    }
+                }
+                _ => return false,
+            }
+            return true;
+        }
+        if self.morph_popover_open {
+            let steps: [(bool, u8, Option<srx_proto::FidelityProfile>); 7] = [
+                (true, 100, None),
+                (false, 0, Some(srx_proto::FidelityProfile::Plain)),
+                (false, 20, Some(srx_proto::FidelityProfile::Solid)),
+                (false, 40, Some(srx_proto::FidelityProfile::Flat)),
+                (false, 60, Some(srx_proto::FidelityProfile::Balanced)),
+                (false, 80, Some(srx_proto::FidelityProfile::Layered)),
+                (false, 100, Some(srx_proto::FidelityProfile::Optical)),
+            ];
+            let current_idx: usize = if self.shell.morph_slider.auto {
+                0
+            } else {
+                match self.shell.morph_slider.preferred_profile {
+                    Some(srx_proto::FidelityProfile::Plain) => 1,
+                    Some(srx_proto::FidelityProfile::Solid) => 2,
+                    Some(srx_proto::FidelityProfile::Flat) => 3,
+                    Some(srx_proto::FidelityProfile::Balanced) => 4,
+                    Some(srx_proto::FidelityProfile::Layered) => 5,
+                    Some(srx_proto::FidelityProfile::Optical) => 6,
+                    None => 0,
+                }
+            };
+            let apply_step = |this: &mut Self, idx: usize| {
+                let (auto, pct, pref) = steps[idx];
+                this.apply_morph_slider_change(auto, pct, pref);
+            };
+            match lower_key.as_str() {
+                "escape" => self.close_overlays(),
+                "a" => apply_step(self, 0),
+                "0" => apply_step(self, 1),
+                "1" => apply_step(self, 2),
+                "2" => apply_step(self, 3),
+                "3" => apply_step(self, 4),
+                "4" => apply_step(self, 5),
+                "5" => apply_step(self, 6),
+                "left" => apply_step(self, current_idx.saturating_sub(1)),
+                "right" => apply_step(self, (current_idx + 1).min(steps.len() - 1)),
+                "home" => apply_step(self, 0),
+                "end" => apply_step(self, steps.len() - 1),
+                "b" => {
+                    let next = match self.shell.host_snapshot.backdrop_mode {
+                        srx_kit::BackdropMode::Auto => srx_kit::BackdropMode::Vibrancy,
+                        srx_kit::BackdropMode::Vibrancy => srx_kit::BackdropMode::Opaque,
+                        srx_kit::BackdropMode::Opaque => srx_kit::BackdropMode::Auto,
+                    };
+                    self.apply_backdrop_mode_change(next);
+                }
+                _ => return false,
+            }
+            return true;
+        }
+        if self.quota_panel.popover_open {
+            if lower_key == "escape" {
+                self.close_overlays();
+                return true;
+            }
+            return false;
+        }
+        if self.identity_popover_open {
+            if lower_key == "escape" {
+                self.close_overlays();
+                return true;
+            }
+            return false;
+        }
+        if self.settings_open {
+            match lower_key.as_str() {
+                "escape" => {
+                    self.close_overlays();
+                    return true;
+                }
+                "backspace" => {
+                    self.settings_desk.search.pop();
+                    return true;
+                }
+                _ if !ctrl && !platform => {
+                    let ch = match key_char {
+                        Some(c) if !c.is_empty() && !c.chars().any(char::is_control) => Some(c),
+                        _ if lower_key == "space" => Some(" "),
+                        _ if key.chars().count() == 1 && !key.chars().any(char::is_control) => {
+                            Some(key)
+                        }
+                        _ => None,
+                    };
+                    if let Some(chunk) = ch
+                        && self.settings_desk.search.len().saturating_add(chunk.len())
+                            <= MAX_INPUT_BUF_BYTES
+                    {
+                        self.settings_desk.search.push_str(chunk);
+                        return true;
+                    }
+                    return false;
+                }
+                _ => return false,
+            }
+        }
+
+        // On macOS Cmd (`platform`) drives workbench chrome; on Windows/Linux Ctrl drives it
+        // outside TerminalLive (while preserving Ctrl+K clear inside active inline text inputs).
+        let workbench_mod = (platform && !ctrl)
+            || (ctrl && !platform && self.active_input != InputTarget::TerminalLive);
+        if workbench_mod {
+            match lower_key.as_str() {
+                "k" if (platform && !ctrl) || self.active_input == InputTarget::None => {
+                    self.open_palette();
+                    return true;
+                }
+                "," | "comma" => {
+                    self.open_settings();
+                    return true;
+                }
+                "\\" | "backslash" => {
+                    self.cycle_center_split();
+                    return true;
+                }
+                "i" if shift => {
+                    self.toggle_inspector(None);
+                    return true;
+                }
+                "p" if shift => {
+                    self.open_palette();
+                    return true;
+                }
+                "m" if shift || alt => {
+                    self.toggle_workspace_mode();
+                    return true;
+                }
+                "b" if !shift => {
+                    self.sidebar_collapsed = !self.sidebar_collapsed;
+                    self.persist_workbench_layout();
+                    return true;
+                }
+                "j" if !shift => {
+                    self.toggle_terminal_drawer();
+                    return true;
+                }
+                "t" if !shift => {
+                    self.new_terminal_and_focus();
+                    return true;
+                }
+                "w" if !shift && self.active_input != InputTarget::TerminalLive => {
+                    if let Some(rel) = self
+                        .workspace
+                        .active_doc
+                        .as_ref()
+                        .map(|d| d.rel_path.clone())
+                    {
+                        self.close_editor_tab(&rel);
+                    }
+                    return true;
+                }
+                _ => {}
+            }
+        }
+
+        // Inside TerminalLive, unshifted Ctrl+* MUST reach the shell untouched (POSIX/tmux/vim).
+        if self.active_input == InputTarget::TerminalLive {
+            if self.shell.is_kiosk_tv() {
+                self.active_input = InputTarget::None;
+                self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+                return true;
+            }
+            if platform && !ctrl {
+                match lower_key.as_str() {
+                    "`" | "backquote" | "j" if !shift => {
+                        self.toggle_terminal_drawer();
+                        return true;
+                    }
+                    "b" if !shift => {
+                        self.sidebar_collapsed = !self.sidebar_collapsed;
+                        self.persist_workbench_layout();
+                        return true;
+                    }
+                    "p" if !shift => {
+                        self.active_stage_overlay = None;
+                        self.active_input = InputTarget::QuickOpen;
+                        return true;
+                    }
+                    _ => return false,
+                }
+            }
+            if ctrl && shift && (lower_key == "`" || lower_key == "backquote" || lower_key == "j") {
+                self.toggle_terminal_drawer();
+                return true;
+            }
+            if shift && lower_key == "pageup" {
+                if let Some(sid) = &self.selected_session
+                    && let Some(term) = self.terminal_emulators.get_mut(sid)
+                {
+                    term.scroll_up(10);
+                }
+                return true;
+            }
+            if shift && lower_key == "pagedown" {
+                if let Some(sid) = &self.selected_session
+                    && let Some(term) = self.terminal_emulators.get_mut(sid)
+                {
+                    term.scroll_down(10);
+                }
+                return true;
+            }
+            if let Some(bytes) = encode_keystroke_with_alt(key, key_char, ctrl, false, shift) {
+                if self.selected_session.is_none() && self.shell.live_state().connected {
+                    let _ = self.spawn_shell_session();
+                }
+                self.term_selection = None;
+                self.snap_active_terminal_bottom();
+                let res = self.send_session_input(bytes);
+                self.apply_action_status(res);
+                return true;
+            }
+            return false;
+        }
+
+        let mod_primary = ctrl || platform;
+
+        if shift && !mod_primary && lower_key == "f11" {
+            let res = self.toggle_distraction_free().map(|_| ());
+            self.apply_action_status(res);
+            return true;
+        }
+        if mod_primary
+            && (lower_key == "`" || lower_key == "backquote" || (!shift && lower_key == "j"))
+        {
+            self.toggle_terminal_drawer();
+            return true;
+        }
+        if mod_primary && !shift && lower_key == "b" {
+            self.sidebar_collapsed = !self.sidebar_collapsed;
+            self.persist_workbench_layout();
+            self.status_message = if self.sidebar_collapsed {
+                "Sidebar hidden.".to_owned()
+            } else {
+                "Sidebar visible.".to_owned()
+            };
+            return true;
+        }
+        if mod_primary && shift && lower_key == "f" {
+            self.active_stage_overlay = None;
+            self.active_input = InputTarget::WorkspaceSearch;
+            self.status_message = "Workspace search active. Type query and press Enter.".to_owned();
+            return true;
+        }
+        if mod_primary && !shift && lower_key == "f" {
+            self.active_stage_overlay = None;
+            self.active_input = InputTarget::EditorFind;
+            self.status_message = "Find in file active. Type query and press Enter.".to_owned();
+            return true;
+        }
+        if mod_primary && lower_key == "p" {
+            self.active_stage_overlay = None;
+            self.active_input = InputTarget::QuickOpen;
+            self.status_message = "Jump Anywhere active. Type to filter, Enter to open.".to_owned();
+            return true;
+        }
+        if mod_primary && lower_key == "s" && self.active_stage_overlay.is_none() {
+            let res = self.save_active_document().map(|_| ());
+            self.apply_action_status(res);
+            return true;
+        }
+        if mod_primary
+            && !shift
+            && lower_key == "i"
+            && self.active_stage_overlay.is_none()
+            && self.active_input != InputTarget::TerminalLive
+        {
+            self.open_inline_command_prompt();
+            return true;
+        }
+        if self.active_stage_overlay.is_none()
+            && self.active_input != InputTarget::TerminalLive
+            && self.ide_assist.ide_completion.is_active()
+        {
+            if !mod_primary && !shift && lower_key == "tab" {
+                self.ide_accept_tab_full();
+                return true;
+            }
+            if mod_primary && !shift && lower_key == "right" {
+                self.ide_accept_tab_word();
+                return true;
+            }
+            if !mod_primary && lower_key == "escape" {
+                self.ide_assist.ide_completion.dismiss();
+                self.status_message = "Tab suggestion dismissed.".to_owned();
+                return true;
+            }
+        }
+        if ctrl && lower_key == "c" && self.active_input == InputTarget::SessionCommand {
+            let res = self.send_session_input("\x03".to_owned());
+            self.apply_action_status(res);
+            return true;
+        }
+        if mod_primary && lower_key == "k" && self.active_input != InputTarget::None {
+            if let Some(buf) = self.active_input_buf_mut() {
+                buf.clear();
+            }
+            return true;
+        }
+
+        // Interactive EditorCanvas handles Undo/Redo, Vim/Helix modal keys, and direct typing.
+        if self.active_input == InputTarget::EditorCanvas {
+            let kiosk = self.shell.is_kiosk_tv();
+            if kiosk {
+                self.active_input = InputTarget::None;
+                self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+                return true;
+            }
+            let mod_primary = ctrl || platform;
+            if mod_primary && !shift && lower_key == "z" {
+                let res = self.execute_palette_action("editor: undo");
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && shift && lower_key == "z" {
+                let res = self.execute_palette_action("editor: redo");
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && lower_key == "s" {
+                let res = self.save_active_document().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && !shift && lower_key == "u" {
+                let res = self.soft_undo().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && shift && lower_key == "u" {
+                let res = self.soft_redo().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && !shift && lower_key == "f2" {
+                let res = self.toggle_bookmark().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && !shift && lower_key == "f2" {
+                let res = self.next_bookmark().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && shift && lower_key == "f2" {
+                let res = self.prev_bookmark().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && shift && lower_key == "f2" {
+                let res = self.clear_bookmarks();
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && !platform && !shift && lower_key == "q" {
+                let res = self.toggle_macro_recording().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && !platform && shift && lower_key == "q" {
+                let res = self.play_last_macro().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            let Some(doc) = self.workspace.active_doc.as_mut() else {
+                self.active_input = InputTarget::None;
+                return false;
+            };
+            let keymap = doc.modal.mode();
+            if matches!(keymap, KeymapMode::Vim | KeymapMode::Helix) {
+                let key_text = match key_char {
+                    Some(c) if !c.is_empty() && !c.chars().any(char::is_control) => c.to_owned(),
+                    _ if lower_key == "space" => " ".to_owned(),
+                    _ => key.to_owned(),
+                };
+                let mk = ModalKey {
+                    key: key_text,
+                    ctrl,
+                    alt: false,
+                    shift,
+                };
+                let mut ex_write = false;
+                let res = match doc.apply_modal_key(&mk, kiosk) {
+                    Ok(out) => {
+                        if let Some(hint) = out.status_hint {
+                            self.status_message = hint;
+                        }
+                        ex_write = out.ex_command.as_deref() == Some("w");
+                        Ok(())
+                    }
+                    Err(err) => Err(err),
+                };
+                let did_edit = res.is_ok();
+                if ex_write {
+                    let save_res = self.save_active_document().map(|_| ());
+                    self.apply_action_status(save_res);
+                } else {
+                    self.apply_action_status(res);
+                }
+                if did_edit {
+                    let _ = self.zed_collab.on_local_edit();
+                }
+                self.workspace.sync_active_doc_into_map();
+                self.refresh_active_code_lenses();
+                return true;
+            }
+            match lower_key.as_str() {
+                "escape" => {
+                    self.active_input = InputTarget::None;
+                    return true;
+                }
+                "left" if !mod_primary => {
+                    doc.move_cursor_col(-1);
+                    return true;
+                }
+                "right" if !mod_primary => {
+                    doc.move_cursor_col(1);
+                    return true;
+                }
+                "up" if !mod_primary => {
+                    doc.move_cursor_line(-1);
+                    if let Some(vis) = doc.folds.buffer_to_visible_line(doc.cursor_line as u64) {
+                        self.code_scroll
+                            .scroll_to_item(vis as usize, ScrollStrategy::Nearest);
+                    }
+                    return true;
+                }
+                "down" if !mod_primary => {
+                    doc.move_cursor_line(1);
+                    if let Some(vis) = doc.folds.buffer_to_visible_line(doc.cursor_line as u64) {
+                        self.code_scroll
+                            .scroll_to_item(vis as usize, ScrollStrategy::Nearest);
+                    }
+                    return true;
+                }
+                "home" if !mod_primary => {
+                    doc.cursor_col = 0;
+                    return true;
+                }
+                "end" if !mod_primary => {
+                    let eol = doc
+                        .visible_lines(doc.cursor_line, 1)
+                        .into_iter()
+                        .next()
+                        .map_or(0, |(_, t)| t.trim_end_matches(['\r', '\n']).chars().count());
+                    doc.cursor_col = eol;
+                    return true;
+                }
+                "a" if mod_primary && !shift => {
+                    doc.cursor_line = 0;
+                    doc.cursor_col = 0;
+                    self.code_scroll.scroll_to_item(0, ScrollStrategy::Nearest);
+                    return true;
+                }
+                "delete" => {
+                    let res = doc.delete_at_cursor(kiosk);
+                    if res.is_ok() {
+                        let _ = self.zed_collab.on_local_edit();
+                    }
+                    self.workspace.sync_active_doc_into_map();
+                    self.refresh_active_code_lenses();
+                    self.apply_action_status(res);
+                    return true;
+                }
+                "backspace" => {
+                    let res = doc.backspace_at_cursor(kiosk).map(|_| ());
+                    if res.is_ok() {
+                        let _ = self.zed_collab.on_local_edit();
+                    }
+                    self.workspace.sync_active_doc_into_map();
+                    self.refresh_active_code_lenses();
+                    self.apply_action_status(res);
+                    return true;
+                }
+                "enter" => {
+                    let ln = doc.cursor_line + 1;
+                    let rel = doc.rel_path.clone();
+                    let res = doc.newline_with_auto_indent(kiosk);
+                    if res.is_ok() {
+                        let _ = self.zed_collab.on_local_edit();
+                        let author = UiDeltaAuthor::Human("local-user".to_owned());
+                        let _ = self.zed_delta.record_edit_op(
+                            author.clone(),
+                            &rel,
+                            ln,
+                            ln + 1,
+                            1,
+                            "Inserted newline",
+                            kiosk,
+                        );
+                        self.sync_delta_record_op(&author, &rel, ln, ln + 1, 1, "Inserted newline");
+                    }
+                    self.workspace.sync_active_doc_into_map();
+                    self.refresh_active_code_lenses();
+                    self.apply_action_status(res);
+                    return true;
+                }
+                "tab" if !mod_primary => {
+                    let res = doc.insert_text_at_cursor("    ", kiosk);
+                    if res.is_ok() {
+                        let _ = self.zed_collab.on_local_edit();
+                    }
+                    self.workspace.sync_active_doc_into_map();
+                    self.refresh_active_code_lenses();
+                    self.apply_action_status(res);
+                    return true;
+                }
+                _ if !mod_primary => {
+                    let ch = match key_char {
+                        Some(c) if !c.is_empty() && !c.chars().any(char::is_control) => Some(c),
+                        _ if lower_key == "space" => Some(" "),
+                        _ if key.chars().count() == 1 && !key.chars().any(char::is_control) => {
+                            Some(key)
+                        }
+                        _ => None,
+                    };
+                    if let Some(chunk) = ch {
+                        let res = doc.insert_text_at_cursor(chunk, kiosk);
+                        if res.is_ok() {
+                            let _ = self.zed_collab.on_local_edit();
+                        }
+                        self.workspace.sync_active_doc_into_map();
+                        self.refresh_active_code_lenses();
+                        self.apply_action_status(res);
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+            return false;
+        }
+
+        if self.active_input == InputTarget::None {
+            return false;
+        }
+        if self.shell.is_kiosk_tv()
+            && matches!(
+                self.active_input,
+                InputTarget::EditorLine
+                    | InputTarget::EditorCanvas
+                    | InputTarget::SessionCommand
+                    | InputTarget::TerminalLive
+                    | InputTarget::ChatComposer
+                    | InputTarget::InlineCommand
+                    | InputTarget::SchedulePrompt
+                    | InputTarget::ScheduleCron
+            )
+        {
+            self.active_input = InputTarget::None;
+            self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+            return true;
+        }
+
+        match lower_key.as_str() {
+            "escape" => {
+                self.active_input = InputTarget::None;
+                if self.active_stage_overlay.is_some() {
+                    self.close_stage_overlay();
+                }
+                return true;
+            }
+            "tab" => {
+                if self.active_input == InputTarget::ChatComposer {
+                    let files: Vec<String> = self
+                        .workspace
+                        .files
+                        .iter()
+                        .take(128)
+                        .map(|f| f.rel_path.clone())
+                        .collect();
+                    if self
+                        .oc
+                        .apply_chat_typeahead_top(&files, &self.tasks_tool.customizations)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            "backspace" => {
+                if let Some(buf) = self.active_input_buf_mut() {
+                    buf.pop();
+                }
+                return true;
+            }
+            "enter" => {
+                let res = match self.active_input {
+                    InputTarget::QuickOpen => self.submit_quick_open(),
+                    InputTarget::WorkspaceSearch => self.run_workspace_search().map(|_| ()),
+                    InputTarget::EditorFind => self.submit_editor_find().map(|_| ()),
+                    InputTarget::EditorLine => self.commit_editor_line(),
+                    InputTarget::SessionCommand => self.submit_session_command(),
+                    InputTarget::ChatComposer => {
+                        self.submit_chat_composer_live();
+                        return true;
+                    }
+                    InputTarget::InlineCommand => {
+                        self.submit_inline_command();
+                        return true;
+                    }
+                    InputTarget::BrowserUrl => {
+                        self.browser_navigate_active();
+                        self.active_input = InputTarget::None;
+                        return true;
+                    }
+                    InputTarget::SettingsSearch => {
+                        self.active_input = InputTarget::None;
+                        return true;
+                    }
+                    InputTarget::SchedulePrompt => {
+                        self.create_schedule_from_input();
+                        self.active_input = InputTarget::None;
+                        return true;
+                    }
+                    InputTarget::ScheduleCron => {
+                        self.active_input = InputTarget::None;
+                        return true;
+                    }
+                    InputTarget::OcSessionSearch | InputTarget::OcTimelineFind => {
+                        self.active_input = InputTarget::None;
+                        return true;
+                    }
+                    InputTarget::None | InputTarget::TerminalLive | InputTarget::EditorCanvas => {
+                        Ok(())
+                    }
+                };
+                self.apply_action_status(res);
+                return true;
+            }
+            "up" if self.active_input == InputTarget::EditorLine => {
+                if let Some(line) = self.workspace.active_doc.as_ref().map(|d| d.cursor_line) {
+                    let _ = self.select_editor_line(line.saturating_sub(1));
+                }
+                return true;
+            }
+            "down" if self.active_input == InputTarget::EditorLine => {
+                if let Some(line) = self.workspace.active_doc.as_ref().map(|d| d.cursor_line) {
+                    let _ = self.select_editor_line(line.saturating_add(1));
+                }
+                return true;
+            }
+            _ => {}
+        }
+
+        if mod_primary {
+            return false;
+        }
+
+        let insert_opt = match key_char {
+            Some(ch) if !ch.is_empty() && !ch.chars().any(char::is_control) => Some(ch),
+            _ if lower_key == "space" => Some(" "),
+            _ if key.chars().count() == 1 && !key.chars().any(char::is_control) => Some(key),
+            _ => None,
+        };
+        if let Some(chunk) = insert_opt
+            && let Some(buf) = self.active_input_buf_mut()
+            && buf.len().saturating_add(chunk.len()) <= MAX_INPUT_BUF_BYTES
+        {
+            buf.push_str(chunk);
+            return true;
+        }
+        false
+    }
+}
