@@ -582,6 +582,81 @@ mod unix_tui_opencode_tests {
             "{w6_log}"
         );
 
+        // Wave 9: /diff-comments add|list with path guard, secret scrubbing, and resolve/reopen.
+        let mut w9_app = TuiApp::default();
+        for cmd in [
+            "/diff-comments add",
+            "/diff-comments add ../.env 1 secret",
+            "/diff-comments add src/tui_wave9.rs 42 check ghp_123456789012345678901234567890123456 bounds",
+        ] {
+            let _ = dispatch_submitted_line(&mut w9_app, cmd, &ctx, Some(&work_dir), Some(&bridge));
+        }
+        let w9_add_log = w9_app.chat_lines.join("\n");
+        assert!(
+            w9_add_log.contains("[diff-comments] Usage: /diff-comments add <path> <line> <body>"),
+            "{w9_add_log}"
+        );
+        assert!(
+            w9_add_log.contains("[diff-comments] Refused: invalid relative path."),
+            "{w9_add_log}"
+        );
+        assert!(
+            w9_add_log.contains("[diff-comments] added "),
+            "{w9_add_log}"
+        );
+        assert!(
+            !w9_add_log.contains("ghp_123456789012345678901234567890123456"),
+            "{w9_add_log}"
+        );
+        let w9_rows = bridge
+            .list_diff_comments(Some("src/tui_wave9.rs".to_owned()))
+            .unwrap_or_else(|e| panic!("list_diff_comments wave9: {e}"));
+        assert_eq!(w9_rows.len(), 1);
+        let w9_aid = w9_rows[0].annotation_id.clone();
+        assert!(!w9_aid.is_empty());
+        assert_eq!(w9_rows[0].line_start, 42);
+        assert!(!w9_rows[0].author.is_empty());
+        assert!(
+            !w9_rows[0]
+                .body
+                .contains("ghp_123456789012345678901234567890123456")
+        );
+        let _ = dispatch_submitted_line(
+            &mut w9_app,
+            "/diff-comments list src/tui_wave9.rs",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let _ = dispatch_submitted_line(
+            &mut w9_app,
+            &format!("/diff-comments resolve {w9_aid}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let _ = dispatch_submitted_line(
+            &mut w9_app,
+            &format!("/diff-comments reopen {w9_aid}"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let w9_log = w9_app.chat_lines.join("\n");
+        assert!(
+            w9_log.contains("[diff-comments] 1 diff comment(s):"),
+            "{w9_log}"
+        );
+        assert!(w9_log.contains(&w9_aid), "{w9_log}");
+        assert!(
+            w9_log.contains(&format!("[diff-comments] resolved {w9_aid} (updated=true)")),
+            "{w9_log}"
+        );
+        assert!(
+            w9_log.contains(&format!("[diff-comments] reopened {w9_aid} (updated=true)")),
+            "{w9_log}"
+        );
+
         // Offline fallback check when bridge is None.
         let mut offline_app = TuiApp::default();
         for cmd in [

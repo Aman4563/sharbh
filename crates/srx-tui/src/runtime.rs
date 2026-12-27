@@ -22,7 +22,7 @@ use srx_policy::LinearSecretMatcher;
 use srx_proto::{ReportKind, ReportSymptomKind, SwarmEventSubscribeRequest};
 use std::env;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// Maximum UTF-8 bytes accepted in the interactive composer buffer (`4 KiB`).
@@ -992,6 +992,25 @@ fn render_blob_status_into_app(app: &mut TuiApp, bridge: &DaemonBridge, filter: 
     }
 }
 
+pub fn sanitize_tui_diff_comment_path(raw: &str) -> Option<String> {
+    let mut trimmed = raw.trim();
+    while let Some(rest) = trimmed.strip_prefix("./") {
+        trimmed = rest;
+    }
+    if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.contains('\0') {
+        return None;
+    }
+    let path = Path::new(trimmed);
+    if path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::RootDir))
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
 pub fn dispatch_submitted_line(
     app: &mut TuiApp,
     text: &str,
@@ -1371,6 +1390,62 @@ pub fn dispatch_submitted_line(
             };
             let mut parts = rest.split_whitespace();
             match parts.next() {
+                Some("add") => {
+                    let (Some(raw_path), Some(raw_line)) = (parts.next(), parts.next()) else {
+                        app.push_chat_line(
+                            "[diff-comments] Usage: /diff-comments add <path> <line> <body>",
+                        );
+                        return TuiLoopAction::Continue;
+                    };
+                    let Some(line) = raw_line.parse::<u32>().ok().filter(|&n| n >= 1) else {
+                        app.push_chat_line(
+                            "[diff-comments] Usage: /diff-comments add <path> <line> <body>",
+                        );
+                        return TuiLoopAction::Continue;
+                    };
+                    let raw_body = parts.collect::<Vec<_>>().join(" ");
+                    let raw_body = raw_body.trim();
+                    if raw_body.is_empty() {
+                        app.push_chat_line(
+                            "[diff-comments] Usage: /diff-comments add <path> <line> <body>",
+                        );
+                        return TuiLoopAction::Continue;
+                    }
+                    let Some(file_path) = sanitize_tui_diff_comment_path(raw_path) else {
+                        app.push_chat_line("[diff-comments] Refused: invalid relative path.");
+                        return TuiLoopAction::Continue;
+                    };
+                    let body = app.scrub_text(raw_body).trim().to_owned();
+                    if body.is_empty() {
+                        app.push_chat_line(
+                            "[diff-comments] Usage: /diff-comments add <path> <line> <body>",
+                        );
+                        return TuiLoopAction::Continue;
+                    }
+                    let content_hash = srx_policy::hub::sha256_hex_lower(
+                        format!("{file_path}:{line}:{body}").as_bytes(),
+                    );
+                    let req = srx_proto::DiffCommentAddReq {
+                        worktree_id: None,
+                        file_path,
+                        content_hash,
+                        line_start: line,
+                        line_end: line,
+                        author: "tui".to_owned(),
+                        body,
+                        session_id: app.active_chat_session_id.clone(),
+                    };
+                    match b.add_diff_comment(&req) {
+                        Ok(saved) => app.push_chat_line(&format!(
+                            "[diff-comments] added {} {}:L{} ({})",
+                            app.scrub_text(&saved.annotation_id),
+                            app.scrub_text(&saved.file_path),
+                            saved.line_start,
+                            app.scrub_text(&saved.body)
+                        )),
+                        Err(e) => app.push_chat_line(&format!("[diff-comments] {e}")),
+                    }
+                }
                 Some("resolve") => {
                     let Some(aid) = parts.next() else {
                         app.push_chat_line("[diff-comments] Usage: /diff-comments resolve <id>");
@@ -1399,30 +1474,49 @@ pub fn dispatch_submitted_line(
                         Err(e) => app.push_chat_line(&format!("[diff-comments] {e}")),
                     }
                 }
-                _ => match b.list_diff_comments(None) {
-                    Ok(rows) if rows.is_empty() => {
-                        app.push_chat_line("[diff-comments] No inline diff comments.");
-                    }
-                    Ok(rows) => {
-                        app.push_chat_line(&format!(
-                            "[diff-comments] {} diff comment(s):",
-                            rows.len()
-                        ));
-                        for c in rows.iter().take(16) {
-                            let res_tag = if c.resolved { " [resolved]" } else { "" };
-                            app.push_chat_line(&format!(
-                                "  {}:{}-{} [{}]{} {}",
-                                app.scrub_text(&c.file_path),
-                                c.line_start,
-                                c.line_end,
-                                app.scrub_text(&c.author),
-                                res_tag,
-                                app.scrub_text(&c.body)
-                            ));
+                sub => {
+                    let filter = if sub == Some("list") {
+                        match parts.next() {
+                            Some(raw_path) => match sanitize_tui_diff_comment_path(raw_path) {
+                                Some(p) => Some(p),
+                                None => {
+                                    app.push_chat_line(
+                                        "[diff-comments] Refused: invalid relative path.",
+                                    );
+                                    return TuiLoopAction::Continue;
+                                }
+                            },
+                            None => None,
                         }
+                    } else {
+                        None
+                    };
+                    match b.list_diff_comments(filter) {
+                        Ok(rows) if rows.is_empty() => {
+                            app.push_chat_line("[diff-comments] No inline diff comments.");
+                        }
+                        Ok(rows) => {
+                            app.push_chat_line(&format!(
+                                "[diff-comments] {} diff comment(s):",
+                                rows.len()
+                            ));
+                            for c in rows.iter().take(16) {
+                                let res_tag = if c.resolved { " [resolved]" } else { "" };
+                                app.push_chat_line(&format!(
+                                    "  [{}] {}:{}-{} [{}]{} {}",
+                                    app.scrub_text(&c.annotation_id),
+                                    app.scrub_text(&c.file_path),
+                                    c.line_start,
+                                    c.line_end,
+                                    app.scrub_text(&c.author),
+                                    res_tag,
+                                    app.scrub_text(&c.body)
+                                ));
+                            }
+                        }
+                        Err(e) => app.push_chat_line(&format!("[diff-comments] {e}")),
                     }
-                    Err(e) => app.push_chat_line(&format!("[diff-comments] {e}")),
-                },
+                }
             }
             return TuiLoopAction::Continue;
         }
