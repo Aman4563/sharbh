@@ -394,13 +394,13 @@ fn release_manifest_activates_downloads_page() {
         .unwrap_or_else(|e| panic!("read home failed: {e}"));
     assert!(
         home_html.contains(
-            "<meta name=\"theme-color\" media=\"(prefers-color-scheme: dark)\" content=\"#0D1117\">"
+            "<meta name=\"theme-color\" media=\"(prefers-color-scheme: dark)\" content=\"#180C10\">"
         ),
         "index.html missing dark theme-color meta tag"
     );
     assert!(
         home_html.contains(
-            "<meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"#FFFFFF\">"
+            "<meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"#FFF3F7\">"
         ),
         "index.html missing light theme-color meta tag"
     );
@@ -670,8 +670,8 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         ".mode-switch",
         ".tools-stage",
         ".tools-stage:has(.filter-input[name=\"v\"]:not(#v-all):checked) .az-strip",
-        "--srx-header-bg: #0D1117;",
-        "--srx-header-bg: #FFFFFF;",
+        "--srx-header-bg: #180C10;",
+        "--srx-header-bg: #FFF3F7;",
         ".hero-mark",
         ".hero-badge",
         ".audit-rows",
@@ -871,8 +871,8 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         "website output missing assets/brand/demo.gif"
     );
 
-    assert!(css.contains("#0D1117"));
-    assert!(css.contains("#EA580C"));
+    assert!(css.contains("#180C10"));
+    assert!(css.contains("#DC820A"));
     assert!(css.contains("#F8FAFC"));
     assert!(css.contains("--srx-font-sans: \"SF Pro Display\""));
     assert!(css.contains("font-variant-ligatures: none"));

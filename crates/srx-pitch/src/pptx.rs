@@ -218,7 +218,7 @@ fn render_slide_xml(loaded: &LoadedPitch, slide: &PitchSlide, num: usize, total:
     let tier_hex = match slide.epistemic_tier.as_str() {
         "shipped_001" => "4ADE80",
         "target_budget" => "F59E0B",
-        "target_model_pre_revenue" => "EA580C",
+        "target_model_pre_revenue" => "DC820A",
         "product_concept" => "38BDF8",
         _ => "CBD5E1",
     };
@@ -253,7 +253,7 @@ fn render_slide_xml(loaded: &LoadedPitch, slide: &PitchSlide, num: usize, total:
   <p:cSld>
     <p:bg>
       <p:bgPr>
-        <a:solidFill><a:srgbClr val="0D1117"/></a:solidFill>
+        <a:solidFill><a:srgbClr val="180C10"/></a:solidFill>
         <a:effectLst/>
       </p:bgPr>
     </p:bg>
@@ -265,7 +265,7 @@ fn render_slide_xml(loaded: &LoadedPitch, slide: &PitchSlide, num: usize, total:
         <p:spPr>
           <a:xfrm><a:off x="240000" y="220000"/><a:ext cx="9720000" cy="6060000"/></a:xfrm>
           <a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom>
-          <a:solidFill><a:srgbClr val="161D29"/></a:solidFill>
+          <a:solidFill><a:srgbClr val="211018"/></a:solidFill>
           <a:ln w="12700"><a:solidFill><a:srgbClr val="334155"/></a:solidFill></a:ln>
         </p:spPr>
       </p:sp>
@@ -274,7 +274,7 @@ fn render_slide_xml(loaded: &LoadedPitch, slide: &PitchSlide, num: usize, total:
         <p:spPr>
           <a:xfrm><a:off x="10120000" y="220000"/><a:ext cx="1832000" cy="6060000"/></a:xfrm>
           <a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom>
-          <a:solidFill><a:srgbClr val="070A0F"/></a:solidFill>
+          <a:solidFill><a:srgbClr val="100408"/></a:solidFill>
           <a:ln w="12700"><a:solidFill><a:srgbClr val="64748B"/></a:solidFill></a:ln>
         </p:spPr>
       </p:sp>
@@ -284,7 +284,7 @@ fn render_slide_xml(loaded: &LoadedPitch, slide: &PitchSlide, num: usize, total:
         <p:txBody>
           <a:bodyPr wrap="square"/>
           <a:lstStyle/>
-          <a:p><a:r><a:rPr lang="en-US" sz="1000" b="1"><a:solidFill><a:srgbClr val="EA580C"/></a:solidFill></a:rPr><a:t>{meta}</a:t></a:r></a:p>
+          <a:p><a:r><a:rPr lang="en-US" sz="1000" b="1"><a:solidFill><a:srgbClr val="DC820A"/></a:solidFill></a:rPr><a:t>{meta}</a:t></a:r></a:p>
           <a:p><a:r><a:rPr lang="en-US" sz="2400" b="1"><a:solidFill><a:srgbClr val="F8FAFC"/></a:solidFill></a:rPr><a:t>{title}</a:t></a:r></a:p>
           <a:p><a:r><a:rPr lang="en-US" sz="1300"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:rPr><a:t>{lead}</a:t></a:r></a:p>
         </p:txBody>
@@ -486,11 +486,11 @@ const THEME_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"
 <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Sharbh Sovereign Forge">
   <a:themeElements>
     <a:clrScheme name="Sharbh">
-      <a:dk1><a:srgbClr val="0D1117"/></a:dk1>
+      <a:dk1><a:srgbClr val="180C10"/></a:dk1>
       <a:lt1><a:srgbClr val="F8FAFC"/></a:lt1>
-      <a:dk2><a:srgbClr val="161D29"/></a:dk2>
+      <a:dk2><a:srgbClr val="211018"/></a:dk2>
       <a:lt2><a:srgbClr val="CBD5E1"/></a:lt2>
-      <a:accent1><a:srgbClr val="EA580C"/></a:accent1>
+      <a:accent1><a:srgbClr val="DC820A"/></a:accent1>
       <a:accent2><a:srgbClr val="38BDF8"/></a:accent2>
       <a:accent3><a:srgbClr val="4ADE80"/></a:accent3>
       <a:accent4><a:srgbClr val="F59E0B"/></a:accent4>

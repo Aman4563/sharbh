@@ -2,7 +2,7 @@
 # GENERATED FROM brand/tokens.toml + brand/themes/*.toml
 schema_version: 2
 version: "0.0.1"
-tokens_schema_sha256: "3b2b19b83b87acb528201e038331a6aab573f7eb605160531f0ee9494f150246"
+tokens_schema_sha256: "ba3cb83e8b1195a1c7b756b073630eb4b44e340153bc5a7d4ddedace2f6db803"
 default_family: "sharbh"
 default_theme: "sharbh-dark"
 family_count: 11
@@ -17,7 +17,7 @@ families:
   - "shunya"
   - "sutra"
   - "aranya"
-  - "nalanda"
+  - "loha"
   - "yantra"
   - "shulni"
   - "prangri"
@@ -31,6 +31,9 @@ deprecated_aliases:
   "bhairav-light": "shulni-light"
   "high-contrast-dark": "hc-dark"
   "high-contrast-light": "hc-light"
+  "nalanda": "patra"
+  "nalanda-dark": "patra-dark"
+  "nalanda-light": "patra-light"
 min_delta_e_ok: 0.12
 font_profiles:
   - "sharbh-go"
@@ -93,13 +96,13 @@ Sharbh ships **10 symmetric light/dark Indic-Scholarly families (`20` themes)** 
 <!-- srx:sync:start:brand_families_table -->
 | Family | Dark Theme | Light Theme | Syntax Strategy | Role |
 | :--- | :--- | :--- | :--- | :--- |
-| `sharbh` | `sharbh-dark` | `sharbh-light` | `balanced-hexadic` | Sharbh (sr) — Sovereign Forge, daily systems code, builds |
+| `sharbh` | `sharbh-dark` | `sharbh-light` | `balanced-hexadic` | Sharbh (sr) — Manikya (ruby) obsidian & molten gold |
 | `patra` | `patra-dark` | `patra-light` | `rubrication` | Archival Folio — specs, ADRs, prose review |
 | `sandhya` | `sandhya-dark` | `sandhya-light` | `nocturnal` | Astral Twilight — night synthesis, DAG plans |
 | `shunya` | `shunya-dark` | `shunya-light` | `hairline-minimal` | Zero Emission — OLED darkroom, matte e-ink |
 | `sutra` | `sutra-dark` | `sutra-light` | `three-channel-proof` | Monastic Olive-Stone — formal proofs, unsafe audit |
 | `aranya` | `aranya-dark` | `aranya-light` | `soft-botanical` | Botanical Canopy — long refactors, SRE calm |
-| `nalanda` | `nalanda-dark` | `nalanda-light` | `mineral-fresco` | Fired Terracotta — design craft, warm clay |
+| `loha` | `loha-dark` | `loha-light` | `balanced-hexadic` | Loha — Obsidian Slate & Forged Rust fallback |
 | `yantra` | `yantra-dark` | `yantra-light` | `triadic-cyanotype` | Verdigris Blueprint — clusters, CodeGraph, diffs |
 | `shulni` | `shulni-dark` | `shulni-light` | `algebraic-editorial` | Shulni (sn) — emerald obsidian & mint-emerald |
 | `prangri` | `prangri-dark` | `prangri-light` | `component-chiaroscuro` | Prangri (pn) — Indranila sapphire & flame-gold |
@@ -109,8 +112,8 @@ Sharbh ships **10 symmetric light/dark Indic-Scholarly families (`20` themes)** 
 <!-- srx:sync:start:brand_themes_table -->
 | Theme Slug | Polarity | Family | Text Floor | `bg_canvas` | `fg_primary` | `accent_primary` | Capsule |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `sharbh-dark` | `dark` | `sharbh` | `>= 4.5:1` | `#0D1117` | `#F8FAFC` | `#EA580C` | `dark` |
-| `sharbh-light` | `light` | `sharbh` | `>= 4.5:1` | `#FFFFFF` | `#0F172A` | `#C2410C` | `light` |
+| `sharbh-dark` | `dark` | `sharbh` | `>= 4.5:1` | `#180C10` | `#F8FAFC` | `#DC820A` | `dark` |
+| `sharbh-light` | `light` | `sharbh` | `>= 4.5:1` | `#FFF3F7` | `#140B0E` | `#8C4B00` | `light` |
 | `patra-dark` | `dark` | `patra` | `>= 4.5:1` | `#1E1810` | `#F7F1E9` | `#D97706` | `dark` |
 | `patra-light` | `light` | `patra` | `>= 4.5:1` | `#F7F1E3` | `#1A160C` | `#9A3412` | `light` |
 | `sandhya-dark` | `dark` | `sandhya` | `>= 4.5:1` | `#1A1B2E` | `#F0F1FA` | `#FB923C` | `dark` |
@@ -121,16 +124,16 @@ Sharbh ships **10 symmetric light/dark Indic-Scholarly families (`20` themes)** 
 | `sutra-light` | `light` | `sutra` | `>= 4.5:1` | `#E5EDDB` | `#14180E` | `#713F12` | `light` |
 | `aranya-dark` | `dark` | `aranya` | `>= 4.5:1` | `#06170F` | `#EBF4EF` | `#D97706` | `dark` |
 | `aranya-light` | `light` | `aranya` | `>= 4.5:1` | `#E4F7EC` | `#0E1913` | `#9A3412` | `light` |
-| `nalanda-dark` | `dark` | `nalanda` | `>= 4.5:1` | `#240F0D` | `#FAEFED` | `#F59E0B` | `dark` |
-| `nalanda-light` | `light` | `nalanda` | `>= 4.5:1` | `#FBE4E1` | `#1E1311` | `#9A3412` | `light` |
+| `loha-dark` | `dark` | `loha` | `>= 4.5:1` | `#0D1117` | `#F8FAFC` | `#EA580C` | `dark` |
+| `loha-light` | `light` | `loha` | `>= 4.5:1` | `#FFFFFF` | `#0F172A` | `#C2410C` | `light` |
 | `yantra-dark` | `dark` | `yantra` | `>= 4.5:1` | `#061D1E` | `#E9F4F5` | `#EAB308` | `dark` |
 | `yantra-light` | `light` | `yantra` | `>= 4.5:1` | `#D7F0F0` | `#0A1919` | `#78350F` | `light` |
 | `shulni-dark` | `dark` | `shulni` | `>= 4.5:1` | `#08241A` | `#ECFDF5` | `#10B981` | `dark` |
 | `shulni-light` | `light` | `shulni` | `>= 4.5:1` | `#ECFDF5` | `#062016` | `#065F46` | `light` |
 | `prangri-dark` | `dark` | `prangri` | `>= 4.5:1` | `#051925` | `#EBF3F9` | `#ED9C0A` | `dark` |
 | `prangri-light` | `light` | `prangri` | `>= 4.5:1` | `#E4F4FF` | `#0D171E` | `#7F5600` | `light` |
-| `mandrh-dark` | `dark` | `mandrh` | `>= 4.5:1` | `#18101E` | `#F8FAFC` | `#F472B6` | `dark` |
-| `mandrh-light` | `light` | `mandrh` | `>= 4.5:1` | `#FAF0F5` | `#1E1320` | `#AE195B` | `light` |
+| `mandrh-dark` | `dark` | `mandrh` | `>= 4.5:1` | `#181021` | `#F8FAFC` | `#F472B6` | `dark` |
+| `mandrh-light` | `light` | `mandrh` | `>= 4.5:1` | `#F6E5F0` | `#1E1320` | `#AE195B` | `light` |
 | `hc-dark` | `dark` | `baseline-hc` | `>= 7.0:1` | `#000000` | `#FFFFFF` | `#FB923C` | `hc-dark` |
 | `hc-light` | `light` | `baseline-hc` | `>= 7.0:1` | `#FFFFFF` | `#000000` | `#7C2D12` | `hc-light` |
 <!-- srx:sync:end:brand_themes_table -->

@@ -793,10 +793,10 @@ fn manikya_commit_1a_validators_and_frontmatter_work() -> Result<(), Box<dyn std
         audit_accent_warn_collision(&manikya, &["sharbh-dark", "sharbh-light"])
     );
 
-    let legacy_washout = audit_diff_washout(&base, &["sharbh-light"]);
+    let legacy_washout = audit_diff_washout(&base, &["loha-light"]);
     assert!(
         legacy_washout.iter().any(|d| d.code == "TOKEN_DIFF_WASHOUT"),
-        "expected TOKEN_DIFF_WASHOUT on legacy sharbh-light"
+        "expected TOKEN_DIFF_WASHOUT on legacy loha-light"
     );
 
     let mut collapsed_word = manikya.clone();

@@ -8,7 +8,7 @@ default_theme = "sharbh-dark"
 system_resolver = "system"
 cvd_preset_alias = "cvd-safe"
 brand_register_mode = "dual-register"
-families = ["sharbh", "patra", "sandhya", "shunya", "sutra", "aranya", "nalanda", "yantra", "shulni", "prangri", "mandrh"]
+families = ["sharbh", "patra", "sandhya", "shunya", "sutra", "aranya", "loha", "yantra", "shulni", "prangri", "mandrh"]
 hc_baselines = ["hc-dark", "hc-light"]
 
 [meta.aliases]
@@ -36,6 +36,12 @@ pn-light = "prangri-light"
 mn = "mandrh"
 mn-dark = "mandrh-dark"
 mn-light = "mandrh-light"
+forge = "loha"
+forge-dark = "loha-dark"
+forge-light = "loha-light"
+slate = "loha"
+slate-dark = "loha-dark"
+slate-light = "loha-light"
 
 [meta.deprecated_aliases]
 high-contrast-dark = "hc-dark"
@@ -43,11 +49,14 @@ high-contrast-light = "hc-light"
 bhairav = "shulni"
 bhairav-dark = "shulni-dark"
 bhairav-light = "shulni-light"
+nalanda = "patra"
+nalanda-dark = "patra-dark"
+nalanda-light = "patra-light"
 
 [families.sharbh]
 dark = "sharbh-dark"
 light = "sharbh-light"
-subtitle = "Sharbh (sr) — Sovereign Forge, daily systems code, builds"
+subtitle = "Sharbh (sr) — Manikya (ruby) obsidian & molten gold"
 syntax_strategy = "balanced-hexadic"
 
 [families.patra]
@@ -80,11 +89,11 @@ light = "aranya-light"
 subtitle = "Botanical Canopy — long refactors, SRE calm"
 syntax_strategy = "soft-botanical"
 
-[families.nalanda]
-dark = "nalanda-dark"
-light = "nalanda-light"
-subtitle = "Fired Terracotta — design craft, warm clay"
-syntax_strategy = "mineral-fresco"
+[families.loha]
+dark = "loha-dark"
+light = "loha-light"
+subtitle = "Loha — Obsidian Slate & Forged Rust fallback"
+syntax_strategy = "balanced-hexadic"
 
 [families.yantra]
 dark = "yantra-dark"
@@ -121,6 +130,12 @@ storm-cobalt = [0.754, 0.139, 232.7]
 emerald-seal = [0.627, 0.170, 149.2]
 silver-crescent = [0.984, 0.003, 247.9]
 muted-ash = [0.711, 0.035, 256.8]
+manikya-recessed = [0.132, 0.0271, 355.9]
+manikya-obsidian = [0.173, 0.0220, 358.1]
+manikya-elevated = [0.201, 0.0316, 350.6]
+manikya-overlay = [0.239, 0.0505, 353.4]
+manikya-gold = [0.689, 0.1546, 63.3]
+manikya-rose = [0.586, 0.2220, 17.6]
 
 [anchors.hex]
 obsidian-slate-dark = "#0D1117"
@@ -152,6 +167,18 @@ slate-panel = "#1E293B"
 muted-steel = "#64748B"
 light-rule = "#E2E8F0"
 light-steel = "#CBD5E1"
+manikya-recessed-dark = "#100408"
+manikya-recessed-light = "#F7E7ED"
+manikya-obsidian-dark = "#180C10"
+manikya-obsidian-light = "#FFF3F7"
+manikya-elevated-dark = "#211018"
+manikya-elevated-light = "#EFE0E6"
+manikya-overlay-dark = "#311421"
+manikya-overlay-light = "#E5D2DA"
+manikya-gold-dark = "#DC820A"
+manikya-gold-light = "#8C4B00"
+manikya-rose-dark = "#E11D48"
+manikya-rose-light = "#7F1D1D"
 
 [ramps.rust]
 "300" = [0.750, 0.160, 41.1]

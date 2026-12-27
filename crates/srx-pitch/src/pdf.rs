@@ -145,13 +145,13 @@ fn render_page_stream(
     total: usize,
 ) -> String {
     let mut s = String::new();
-    // Canvas background #0D1117
-    let _ = writeln!(s, "0.051 0.067 0.090 rg 0 0 960 540 re f");
-    // Hero zone #161D29
-    let _ = writeln!(s, "0.086 0.114 0.161 rg 20 38 764 482 re f");
+    // Canvas background #180C10
+    let _ = writeln!(s, "0.094 0.047 0.063 rg 0 0 960 540 re f");
+    // Hero zone #211018
+    let _ = writeln!(s, "0.129 0.063 0.094 rg 20 38 764 482 re f");
     let _ = writeln!(s, "0.200 0.255 0.333 RG 0.8 w 20 38 764 482 re S");
-    // Provenance Rail #070A0F
-    let _ = writeln!(s, "0.027 0.039 0.059 rg 796 38 144 482 re f");
+    // Provenance Rail #100408
+    let _ = writeln!(s, "0.063 0.016 0.031 rg 796 38 144 482 re f");
     let _ = writeln!(s, "0.392 0.455 0.545 RG 0.8 w 796 38 144 482 re S");
 
     // Eyebrow
@@ -161,7 +161,7 @@ fn render_page_stream(
         8.5,
         36.0,
         498.0,
-        "0.918 0.345 0.047",
+        "0.863 0.510 0.039",
         &format!(
             "SLIDE {num:02} / {total:02} - SHARBH TRINITY - VERSION {}",
             loaded.facts.version

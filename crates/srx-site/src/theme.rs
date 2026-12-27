@@ -309,12 +309,12 @@ pub const THEME_FAMILIES: &[(&str, &str, &str, &str, &str, &str)] = &[
         "aranya-light",
     ),
     (
-        "fam-nalanda",
-        "nalanda",
-        "Nalanda",
-        "Fired Terracotta",
-        "nalanda-dark",
-        "nalanda-light",
+        "fam-loha",
+        "loha",
+        "Loha",
+        "Obsidian Slate & Forged Rust",
+        "loha-dark",
+        "loha-light",
     ),
     (
         "fam-yantra",
@@ -711,11 +711,11 @@ fn emit_sharbh_extras(out: &mut String, selector: &str, theme: &ThemeResolved, i
     }
     if is_light {
         body.push_str(
-            "  --srx-aura-1: transparent;\n  --srx-aura-2: transparent;\n  --srx-accent-hi: #9A3412;\n  --srx-accent-gold: #92400E;\n  --srx-accent-deep: #7C2D12;\n  --srx-specular: rgba(255, 255, 255, 0.9);\n  --srx-grid: rgba(15, 23, 42, 0.04);\n  --srx-grid-major: rgba(194, 65, 12, 0.055);\n",
+            "  --srx-aura-1: transparent;\n  --srx-aura-2: transparent;\n  --srx-accent-hi: #6E3B00;\n  --srx-accent-gold: #3B2F00;\n  --srx-accent-deep: #5C3100;\n  --srx-specular: rgba(255, 255, 255, 0.9);\n  --srx-grid: rgba(15, 23, 42, 0.04);\n  --srx-grid-major: rgba(140, 75, 0, 0.055);\n",
         );
     } else {
         body.push_str(
-            "  --srx-accent-hi: #F59E0B;\n  --srx-accent-gold: #FDE68A;\n  --srx-accent-deep: #C2410C;\n  --srx-specular: rgba(248, 250, 252, 0.08);\n  --srx-grid: rgba(148, 163, 184, 0.045);\n  --srx-grid-major: rgba(253, 230, 138, 0.06);\n",
+            "  --srx-accent-hi: #F59E0B;\n  --srx-accent-gold: #FDE68A;\n  --srx-accent-deep: #9A3412;\n  --srx-specular: rgba(248, 250, 252, 0.08);\n  --srx-grid: rgba(148, 163, 184, 0.045);\n  --srx-grid-major: rgba(253, 230, 138, 0.06);\n",
         );
     }
     out.push_str(&format!("{selector} {{\n{body}}}\n"));

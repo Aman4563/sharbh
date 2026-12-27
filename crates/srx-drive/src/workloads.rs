@@ -3534,8 +3534,14 @@ impl DriveRunner {
             Self::quantize_rgb565(&render_swatch_sheet(spec_for(ThemeId::SharbhDark, false)));
         let light =
             Self::quantize_rgb565(&render_swatch_sheet(spec_for(ThemeId::SharbhLight, false)));
+        let loha_dark =
+            Self::quantize_rgb565(&render_swatch_sheet(spec_for(ThemeId::LohaDark, false)));
+        let loha_light =
+            Self::quantize_rgb565(&render_swatch_sheet(spec_for(ThemeId::LohaLight, false)));
         let swatch_dark_light_distinct =
-            diff_images(&dark, &light, PixelDiffConfig::default())?.changed_pixels > 0;
+            diff_images(&dark, &light, PixelDiffConfig::default())?.changed_pixels > 0
+                && diff_images(&dark, &loha_dark, PixelDiffConfig::default())?.changed_pixels > 0
+                && diff_images(&light, &loha_light, PixelDiffConfig::default())?.changed_pixels > 0;
 
         let passed = terminal_fallback_matrix_ok
             && ansi_sgr_format_ok

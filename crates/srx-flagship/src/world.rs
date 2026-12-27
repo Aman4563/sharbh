@@ -67,7 +67,7 @@ impl WorldPack for SharbhWorld {
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
-        [0.04, 0.07, 0.13]
+        [0.09, 0.05, 0.06]
     }
 
     fn runner_light(self) -> [f32; 3] {
@@ -91,7 +91,7 @@ impl WorldPack for SharbhWorld {
     }
 
     fn runner_scarf_color(self) -> [f32; 3] {
-        [0.98, 0.42, 0.18]
+        [0.86, 0.51, 0.04]
     }
 
     fn runner_puddle_strength(self) -> f32 {
@@ -126,15 +126,15 @@ impl WorldPack for SharbhWorld {
     }
 
     fn match3_board_color(self) -> [f32; 3] {
-        [0.07, 0.09, 0.14]
+        [0.13, 0.06, 0.09]
     }
 
     fn match3_seal_color(self) -> [f32; 3] {
-        [0.96, 0.80, 0.24]
+        [0.92, 0.70, 0.03]
     }
 
     fn match3_taint_color(self) -> [f32; 3] {
-        [0.58, 0.14, 0.36]
+        [0.88, 0.11, 0.28]
     }
 
     fn runner_caption_start(self) -> &'static str {

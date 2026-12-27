@@ -56,10 +56,10 @@ pub const TRINITY_FAMILIES: &[(&str, &str, ThemeId, ThemeId)] = &[
         ThemeId::AranyaLight,
     ),
     (
-        "nalanda",
-        "Nalanda",
-        ThemeId::NalandaDark,
-        ThemeId::NalandaLight,
+        "loha",
+        "Loha",
+        ThemeId::LohaDark,
+        ThemeId::LohaLight,
     ),
     (
         "yantra",
@@ -154,11 +154,11 @@ pub struct TvWallboardView<'a> {
 const BASE_APP_CSS: &str = r#"/* Sharbh Web Workspace (app.sharbh.dev) — 0 B JS · COOP/COEP · Strict CSP */
 :root {
   color-scheme: light dark;
-  --bg: #0D1117; --panel: #161D29; --elev: #1E293B; --term-bg: #070A0F; --border: rgba(100,116,139,0.30);
-  --border-hi: rgba(234,88,12,0.45); --ink: #F8FAFC; --prose: #CBD5E1; --muted: #94A3B8;
-  --accent: #EA580C; --accent-hi: #EA580C; --cta-bg: #F8FAFC; --cta-ink: #0D1117;
+  --bg: #180C10; --panel: #211018; --elev: #311421; --term-bg: #100408; --border: rgba(100,116,139,0.30);
+  --border-hi: rgba(220,130,10,0.45); --ink: #F8FAFC; --prose: #CBD5E1; --muted: #94A3B8;
+  --accent: #DC820A; --accent-hi: #F59E0B; --cta-bg: #F8FAFC; --cta-ink: #180C10;
   --ok: #4ADE80; --ok-soft: rgba(74,222,128,0.12);
-  --warn: #F59E0B; --warn-soft: rgba(245,158,11,0.12);
+  --warn: #EAB308; --warn-soft: rgba(234,179,8,0.12);
   --bad: #F87171; --bad-soft: rgba(248,113,113,0.12);
   --info: #38BDF8; --info-soft: rgba(56,189,248,0.12);
   --shadow-card: 0 1px 0 rgba(255,255,255,0.04) inset, 0 12px 32px rgba(0,0,0,0.32);
@@ -172,26 +172,26 @@ const BASE_APP_CSS: &str = r#"/* Sharbh Web Workspace (app.sharbh.dev) — 0 B J
 @media (prefers-color-scheme: light) {
   :root:has(#fam-sharbh:checked):has(#mode-auto:checked) {
     color-scheme: light;
-    --bg: #F4F5F7; --panel: #FFFFFF; --elev: #F8F9FB; --term-bg: #111319; --border: rgba(0,0,0,0.09);
-    --border-hi: rgba(138,102,66,0.45); --ink: #14151A; --prose: #42454E; --muted: #6C707B;
-    --accent: #8A6642; --accent-hi: #6E4F30; --cta-bg: #14151A; --cta-ink: #FFFFFF;
-    --ok: #1D8348; --ok-soft: rgba(29,131,72,0.10);
-    --warn: #8A6642; --warn-soft: rgba(138,102,66,0.10);
-    --bad: #D70015; --bad-soft: rgba(215,0,21,0.09);
-    --info: #0066CC; --info-soft: rgba(0,102,204,0.10);
+    --bg: #FFF3F7; --panel: #F7E7ED; --elev: #EFE0E6; --term-bg: #180C10; --border: rgba(0,0,0,0.09);
+    --border-hi: rgba(140,75,0,0.45); --ink: #140B0E; --prose: #334155; --muted: #475569;
+    --accent: #8C4B00; --accent-hi: #6E3B00; --cta-bg: #140B0E; --cta-ink: #FFF3F7;
+    --ok: #166534; --ok-soft: rgba(22,101,52,0.10);
+    --warn: #3B2F00; --warn-soft: rgba(59,47,0,0.10);
+    --bad: #B91C1C; --bad-soft: rgba(185,28,28,0.09);
+    --info: #0369A1; --info-soft: rgba(3,105,161,0.10);
     --shadow-card: 0 1px 0 rgba(255,255,255,0.9) inset, 0 8px 24px rgba(15,23,42,0.06);
   }
 }
 :root:has(#mode-night:checked) { color-scheme: dark; }
 :root:has(#fam-sharbh:checked):has(#mode-day:checked) {
   color-scheme: light;
-  --bg: #F4F5F7; --panel: #FFFFFF; --elev: #F8F9FB; --term-bg: #111319; --border: rgba(0,0,0,0.09);
-  --border-hi: rgba(138,102,66,0.45); --ink: #14151A; --prose: #42454E; --muted: #6C707B;
-  --accent: #8A6642; --accent-hi: #6E4F30; --cta-bg: #14151A; --cta-ink: #FFFFFF;
-  --ok: #1D8348; --ok-soft: rgba(29,131,72,0.10);
-  --warn: #8A6642; --warn-soft: rgba(138,102,66,0.10);
-  --bad: #D70015; --bad-soft: rgba(215,0,21,0.09);
-  --info: #0066CC; --info-soft: rgba(0,102,204,0.10);
+  --bg: #FFF3F7; --panel: #F7E7ED; --elev: #EFE0E6; --term-bg: #180C10; --border: rgba(0,0,0,0.09);
+  --border-hi: rgba(140,75,0,0.45); --ink: #140B0E; --prose: #334155; --muted: #475569;
+  --accent: #8C4B00; --accent-hi: #6E3B00; --cta-bg: #140B0E; --cta-ink: #FFF3F7;
+  --ok: #166534; --ok-soft: rgba(22,101,52,0.10);
+  --warn: #3B2F00; --warn-soft: rgba(59,47,0,0.10);
+  --bad: #B91C1C; --bad-soft: rgba(185,28,28,0.09);
+  --info: #0369A1; --info-soft: rgba(3,105,161,0.10);
   --shadow-card: 0 1px 0 rgba(255,255,255,0.9) inset, 0 8px 24px rgba(15,23,42,0.06);
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -2255,8 +2255,8 @@ fn render_shell(
 <meta charset=\"utf-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
 <meta name=\"color-scheme\" content=\"dark light\">\n\
-<meta name=\"theme-color\" media=\"(prefers-color-scheme: dark)\" content=\"#0D1117\">\n\
-<meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"#FFFFFF\">\n\
+<meta name=\"theme-color\" media=\"(prefers-color-scheme: dark)\" content=\"#180C10\">\n\
+<meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"#FFF3F7\">\n\
 <title>{} — Sharbh Web</title>\n\
 <link rel=\"stylesheet\" href=\"/assets/app.css\">\n\
 {theme_link}</head>\n\

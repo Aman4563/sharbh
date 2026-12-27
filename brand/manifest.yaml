@@ -2,65 +2,65 @@
 schema_version: 1
 pillar: sharbh
 master_file: brand/assets/foundry-hero.jpg
-master_sha256: 088ebda41601cbd8f31bc8b4617495660218c0e7d165bf03877afc05e25842f3
+master_sha256: 1381eb586b322ff23232c4721b33c6303b998335e29e80af16f68e0dcb9aa630
 assets:
   - path: brand/assets/foundry-hero.jpg
     width: 1344
     height: 756
-    bytes: 115764
-    sha256: 088ebda41601cbd8f31bc8b4617495660218c0e7d165bf03877afc05e25842f3
+    bytes: 119319
+    sha256: 1381eb586b322ff23232c4721b33c6303b998335e29e80af16f68e0dcb9aa630
   - path: brand/assets/icon.jpg
     width: 512
     height: 512
-    bytes: 50410
-    sha256: c7034f7fd63f5a08ae4413056f84b410ce9a333dcd7c71e1895a40494eda62e5
+    bytes: 53114
+    sha256: ad6ee94e137f8e0e0d7dc3989fd74ba2099486c51f5f923a7c3a3bb54998ba40
   - path: brand/assets/social-preview.png
     width: 1280
     height: 640
-    bytes: 498416
-    sha256: 4db5f5946f17e0a7f36c32c45074c866ac50e611a2d3cb6c05a982041cb0318f
+    bytes: 769188
+    sha256: a034036107d905a1844db44cf8aa9f5617e168955e3ed13d5a7fcea8b7f4a663
   - path: brand/social/avatar-mark-512.png
     width: 512
     height: 512
-    bytes: 219495
-    sha256: 7b8dd0c6e4ceb6743eb9ce7ccb16dada6130b0a43a656aa587c3f7ac2060e44a
+    bytes: 233937
+    sha256: 46f43a094f9a3dc439b580691cbabef4887315cfd4d63f20a2c7ab4076b225ba
   - path: brand/social/x-header-foundry.jpg
     width: 1500
     height: 500
-    bytes: 83753
-    sha256: c024358c509207d7faa21a6cbb5ba4e30030c3682c3792f1b850c40901281253
+    bytes: 109782
+    sha256: e98e4d6e5a609a8180a26396198efb187a1830a09051d7c835a0d6cc57ce2e76
   - path: brand/social/linkedin-banner-foundry.jpg
     width: 1584
     height: 396
-    bytes: 67346
-    sha256: d4ec69caccc1a85f696f10711ea191acda6d8182f5f294c5cb986c5a2f841190
+    bytes: 92612
+    sha256: 35269c668a56123e1c5ab458ff374b2c1ab9ca6d319b5711ef3fa7f7bfcd058f
   - path: brand/social/youtube-banner-foundry.jpg
     width: 2560
     height: 1440
-    bytes: 277417
-    sha256: 3eba2d2b13356aca1346b052e39533d06c1188d47629f636804982864921237f
+    bytes: 355598
+    sha256: 659246018a6543b5eac57b1cedc39b272ea0fa3b58525829bcc1fed209b58e1b
   - path: brand/social/og-foundry-1200x630.jpg
     width: 1200
     height: 630
-    bytes: 86413
-    sha256: 170e7146fa6502f06e2c9f64586d2ef1f55cd91d7c3e9be4821299d8dc3c737e
+    bytes: 128964
+    sha256: cbb854e038dbac95e78c65ea1549ec71e226dddb948a7c392b98685e5f8bb596
   - path: brand/social/x-header-trinity-lockup.jpg
     width: 1500
     height: 500
-    bytes: 76934
-    sha256: 090506b8393ae121c1547589392bf0d56093ab1e8679b19aa59568f4ce735d86
+    bytes: 107796
+    sha256: 81332844a9104242505e3049adaeb5e1cc810c3f284e1d1bf9d9ff841886d17d
   - path: brand/wallpapers/desktop-sharbh-foundry-2560x1440.jpg
     width: 2560
     height: 1440
-    bytes: 303849
-    sha256: 5df5d5ab07c9f78add3a8c76e2d0c3c9712354964c04f98ce228c7b0e8777fc3
+    bytes: 314065
+    sha256: 408758c0a4f5a9ff97d3db4c33097044086a7186d013c7902ccbfc5a2c7cd729
   - path: brand/wallpapers/ultrawide-sharbh-foundry-3440x1440.jpg
     width: 3440
     height: 1440
-    bytes: 334754
-    sha256: 3f67e30a260fe16d1b1edaa5fce03ea1693f34da31b900e581dae2611402a307
+    bytes: 344867
+    sha256: 244cca9606c7933204074e6aebacb65ac467650068bd9f1d6a0193044a1b3d66
   - path: brand/wallpapers/mobile-sharbh-foundry-1290x2796.jpg
     width: 1290
     height: 2796
-    bytes: 173591
-    sha256: 9280c73318f3b8fc697f00bf78afeff47f59d23661eb53f5107685137238fe03
+    bytes: 177859
+    sha256: eab623ca459012947a8505c4b3ba120df79bf5aa230180138cf0790fc662f1b1

@@ -2,7 +2,7 @@
   <defs>
     <style>
       /* srx:sync:start:svg_palette_light */
-      :root { --srx-bg: #FFFFFF; --srx-recessed: #F6F8FA; --srx-elevated: #EEF2F6; --srx-border: #475569; --srx-border-subtle: #64748B; --srx-fg: #0F172A; --srx-muted: #475569; --srx-accent: #C2410C; --srx-pass: #166534; --srx-warn: #92400E; --srx-fail: #B91C1C; --srx-info: #0369A1; --srx-focus: #0369A1; }
+      :root { --srx-bg: #FFF3F7; --srx-recessed: #F7E7ED; --srx-elevated: #EFE0E6; --srx-border: #475569; --srx-border-subtle: #64748B; --srx-fg: #140B0E; --srx-muted: #475569; --srx-accent: #8C4B00; --srx-pass: #166534; --srx-warn: #3B2F00; --srx-fail: #B91C1C; --srx-info: #0369A1; --srx-focus: #0369A1; }
       /* srx:sync:end:svg_palette_light */
       .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
       .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
@@ -10,55 +10,55 @@
   </defs>
 
   <!-- Outer card -->
-  <rect x="1" y="1" width="878" height="354" rx="12" fill="#FFFFFF" stroke="#D0D7DE" stroke-width="1.5" />
+  <rect x="1" y="1" width="878" height="354" rx="12" fill="var(--srx-bg, #FFF3F7)" stroke="var(--srx-border-subtle, #64748B)" stroke-width="1.5" />
 
   <!-- Header -->
-  <text x="28" y="39" class="sans" font-size="16" font-weight="700" fill="#0F172A">Resource &amp; Prompt Budgets</text>
-  <rect x="652" y="20" width="200" height="26" rx="13" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1" />
-  <text x="752" y="36.5" text-anchor="middle" class="sans" font-size="10" font-weight="600" letter-spacing="0.6" fill="#92400E">PRE-CODE CI EXIT BUDGETS</text>
-  <line x1="28" y1="60" x2="852" y2="60" stroke="#D0D7DE" stroke-width="1" />
+  <text x="28" y="39" class="sans" font-size="16" font-weight="700" fill="var(--srx-fg, #140B0E)">Resource &amp; Prompt Budgets</text>
+  <rect x="652" y="20" width="200" height="26" rx="13" fill="var(--srx-recessed, #F7E7ED)" stroke="var(--srx-border-subtle, #64748B)" stroke-width="1" />
+  <text x="752" y="36.5" text-anchor="middle" class="sans" font-size="10" font-weight="600" letter-spacing="0.6" fill="var(--srx-warn, #3B2F00)">PRE-CODE CI EXIT BUDGETS</text>
+  <line x1="28" y1="60" x2="852" y2="60" stroke="var(--srx-border-subtle, #64748B)" stroke-width="1" />
 
   <!-- Section 1: Idle Memory Footprint -->
-  <text x="28" y="88" class="sans" font-size="12.5" font-weight="600" fill="#475569">Idle Memory Footprint — Lower is better</text>
+  <text x="28" y="88" class="sans" font-size="12.5" font-weight="600" fill="var(--srx-muted, #475569)">Idle Memory Footprint — Lower is better</text>
 
   <!-- Row 1 -->
-  <text x="28" y="119" class="sans" font-size="12.5" fill="#0F172A">Electron ADE shells (measured)</text>
-  <rect x="252" y="106" width="440" height="17" rx="4" fill="#D0D7DE" />
-  <text x="708" y="119" class="mono" font-size="12" fill="#475569">741–2,397 MiB</text>
+  <text x="28" y="119" class="sans" font-size="12.5" fill="var(--srx-fg, #140B0E)">Electron ADE shells (measured)</text>
+  <rect x="252" y="106" width="440" height="17" rx="4" fill="var(--srx-border-subtle, #64748B)" />
+  <text x="708" y="119" class="mono" font-size="12" fill="var(--srx-muted, #475569)">741–2,397 MiB</text>
 
   <!-- Row 2 -->
-  <text x="28" y="149" class="sans" font-size="12.5" fill="#0F172A">srx-ui Desktop (gpui, 1440p)</text>
-  <rect x="252" y="136" width="440" height="17" rx="4" fill="#EEF2F6" />
-  <rect x="252" y="136" width="46" height="17" rx="4" fill="#C2410C" />
-  <text x="708" y="149" class="mono" font-size="12" font-weight="600" fill="#0F172A">&lt;= 180 MiB PSS</text>
+  <text x="28" y="149" class="sans" font-size="12.5" fill="var(--srx-fg, #140B0E)">srx-ui Desktop (gpui, 1440p)</text>
+  <rect x="252" y="136" width="440" height="17" rx="4" fill="var(--srx-elevated, #EFE0E6)" />
+  <rect x="252" y="136" width="46" height="17" rx="4" fill="var(--srx-accent, #8C4B00)" />
+  <text x="708" y="149" class="mono" font-size="12" font-weight="600" fill="var(--srx-fg, #140B0E)">&lt;= 180 MiB PSS</text>
 
   <!-- Row 3 -->
-  <text x="28" y="179" class="sans" font-size="12.5" fill="#0F172A">srxd Kernel Daemon</text>
-  <rect x="252" y="166" width="440" height="17" rx="4" fill="#EEF2F6" />
-  <rect x="252" y="166" width="18" height="17" rx="4" fill="#B45309" />
-  <text x="708" y="179" class="mono" font-size="12" font-weight="600" fill="#0F172A">&lt; 50 MB</text>
+  <text x="28" y="179" class="sans" font-size="12.5" fill="var(--srx-fg, #140B0E)">srxd Kernel Daemon</text>
+  <rect x="252" y="166" width="440" height="17" rx="4" fill="var(--srx-elevated, #EFE0E6)" />
+  <rect x="252" y="166" width="18" height="17" rx="4" fill="var(--srx-warn, #3B2F00)" />
+  <text x="708" y="179" class="mono" font-size="12" font-weight="600" fill="var(--srx-fg, #140B0E)">&lt; 50 MB</text>
 
   <!-- Row 4 -->
-  <text x="28" y="209" class="sans" font-size="12.5" fill="#0F172A">srx-tui / srx-pty</text>
-  <rect x="252" y="196" width="440" height="17" rx="4" fill="#EEF2F6" />
-  <rect x="252" y="196" width="11" height="17" rx="4" fill="#15803D" />
-  <text x="708" y="209" class="mono" font-size="12" font-weight="600" fill="#0F172A">&lt; 30 MB / &lt; 15 MB</text>
+  <text x="28" y="209" class="sans" font-size="12.5" fill="var(--srx-fg, #140B0E)">srx-tui / srx-pty</text>
+  <rect x="252" y="196" width="440" height="17" rx="4" fill="var(--srx-elevated, #EFE0E6)" />
+  <rect x="252" y="196" width="11" height="17" rx="4" fill="var(--srx-pass, #166534)" />
+  <text x="708" y="209" class="mono" font-size="12" font-weight="600" fill="var(--srx-fg, #140B0E)">&lt; 30 MB / &lt; 15 MB</text>
 
   <!-- Section 2: Idle Prompt Overhead -->
-  <text x="28" y="246" class="sans" font-size="12.5" font-weight="600" fill="#475569">Idle Prompt Overhead per Turn — Lower is better</text>
+  <text x="28" y="246" class="sans" font-size="12.5" font-weight="600" fill="var(--srx-muted, #475569)">Idle Prompt Overhead per Turn — Lower is better</text>
 
   <!-- Row 5 -->
-  <text x="28" y="277" class="sans" font-size="12.5" fill="#0F172A">Common CLI &amp; IDE agents</text>
-  <rect x="252" y="264" width="440" height="17" rx="4" fill="#D0D7DE" />
-  <text x="708" y="277" class="mono" font-size="12" fill="#475569">19.5K–120K+ tokens</text>
+  <text x="28" y="277" class="sans" font-size="12.5" fill="var(--srx-fg, #140B0E)">Common CLI &amp; IDE agents</text>
+  <rect x="252" y="264" width="440" height="17" rx="4" fill="var(--srx-border-subtle, #64748B)" />
+  <text x="708" y="277" class="mono" font-size="12" fill="var(--srx-muted, #475569)">19.5K–120K+ tokens</text>
 
   <!-- Row 6 -->
-  <text x="28" y="307" class="sans" font-size="12.5" fill="#0F172A">Sharbh base prompt + CAS spans</text>
-  <rect x="252" y="294" width="440" height="17" rx="4" fill="#EEF2F6" />
-  <rect x="252" y="294" width="12" height="17" rx="4" fill="#0369A1" />
-  <text x="708" y="307" class="mono" font-size="12" font-weight="600" fill="#0369A1">&lt; 1,000 tokens</text>
+  <text x="28" y="307" class="sans" font-size="12.5" fill="var(--srx-fg, #140B0E)">Sharbh base prompt + CAS spans</text>
+  <rect x="252" y="294" width="440" height="17" rx="4" fill="var(--srx-elevated, #EFE0E6)" />
+  <rect x="252" y="294" width="12" height="17" rx="4" fill="var(--srx-info, #0369A1)" />
+  <text x="708" y="307" class="mono" font-size="12" font-weight="600" fill="var(--srx-info, #0369A1)">&lt; 1,000 tokens</text>
 
   <!-- Footer -->
-  <line x1="28" y1="326" x2="852" y2="326" stroke="#D0D7DE" stroke-width="1" />
-  <text x="28" y="344" class="sans" font-size="11" fill="#475569">All Sharbh figures are mandatory v0.1.0 CI exit budgets, not released measurements. Details: design/architecture.md.</text>
+  <line x1="28" y1="326" x2="852" y2="326" stroke="var(--srx-border-subtle, #64748B)" stroke-width="1" />
+  <text x="28" y="344" class="sans" font-size="11" fill="var(--srx-muted, #475569)">All Sharbh figures are mandatory v0.1.0 CI exit budgets, not released measurements. Details: design/architecture.md.</text>
 </svg>

@@ -6,9 +6,9 @@
   border: 1px solid var(--srx-border, #7E8C9E);
   border-radius: 16px;
   background:
-    radial-gradient(circle at 12% 18%, color-mix(in srgb, var(--srx-accent, #EA580C) 16%, transparent), transparent 46%),
+    radial-gradient(circle at 12% 18%, color-mix(in srgb, var(--srx-accent, #DC820A) 16%, transparent), transparent 46%),
     radial-gradient(circle at 88% 82%, color-mix(in srgb, var(--srx-info, #38BDF8) 12%, transparent), transparent 50%),
-    var(--srx-panel, #161D29);
+    var(--srx-panel, #211018);
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.9fr);
   align-items: center;
@@ -34,7 +34,7 @@
   padding: 1rem 1.1rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: var(--srx-r-lg, 14px);
-  background: var(--srx-band, #070A0F);
+  background: var(--srx-band, #100408);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -67,24 +67,24 @@
 
 @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
   :root:has(#morph-auto:checked) .pitch-hero-band {
-    box-shadow: 0 24px 64px -28px color-mix(in srgb, var(--srx-accent, #EA580C) 32%, transparent);
+    box-shadow: 0 24px 64px -28px color-mix(in srgb, var(--srx-accent, #DC820A) 32%, transparent);
   }
   :root:has(#morph-auto:checked) .pitch-slide:hover {
-    box-shadow: 0 18px 46px -22px color-mix(in srgb, var(--srx-accent, #EA580C) 28%, transparent);
+    box-shadow: 0 18px 46px -22px color-mix(in srgb, var(--srx-accent, #DC820A) 28%, transparent);
   }
   :root:has(#morph-auto:checked) .pitch-surface-card:hover {
-    box-shadow: 0 14px 36px -22px color-mix(in srgb, var(--srx-accent, #EA580C) 28%, transparent);
+    box-shadow: 0 14px 36px -22px color-mix(in srgb, var(--srx-accent, #DC820A) 28%, transparent);
   }
 }
 
 :root:has(#morph-f4:checked) .pitch-hero-band,
 :root:has(#morph-f5:checked) .pitch-hero-band {
-  box-shadow: 0 24px 64px -28px color-mix(in srgb, var(--srx-accent, #EA580C) 38%, transparent);
+  box-shadow: 0 24px 64px -28px color-mix(in srgb, var(--srx-accent, #DC820A) 38%, transparent);
 }
 
 :root:has(#morph-f4:checked) .pitch-slide:hover,
 :root:has(#morph-f5:checked) .pitch-slide:hover {
-  box-shadow: 0 18px 46px -22px color-mix(in srgb, var(--srx-accent, #EA580C) 32%, transparent);
+  box-shadow: 0 18px 46px -22px color-mix(in srgb, var(--srx-accent, #DC820A) 32%, transparent);
 }
 
 @media (max-width: 960px) {
@@ -135,7 +135,7 @@
   border: 1px solid var(--srx-border, #7E8C9E);
   border-left: 4px solid var(--srx-warn, #F59E0B);
   border-radius: 10px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -172,13 +172,13 @@
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--srx-prose, #CBD5E1);
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   cursor: pointer;
   user-select: none;
 }
 
 .pitch-filter-pill:hover {
-  border-color: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #DC820A);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -187,9 +187,9 @@
 #tier-arch:checked ~ .pitch-controls label[for="tier-arch"],
 #tier-model:checked ~ .pitch-controls label[for="tier-model"],
 #tier-labs:checked ~ .pitch-controls label[for="tier-labs"] {
-  background: var(--srx-accent, #EA580C);
-  border-color: var(--srx-accent, #EA580C);
-  color: var(--srx-accent-ink, #0D1117);
+  background: var(--srx-accent, #DC820A);
+  border-color: var(--srx-accent, #DC820A);
+  color: var(--srx-accent-ink, #180C10);
 }
 
 #tier-shipped:checked ~ .pitch-deck .pitch-slide:not(.pitch-slide--shipped_001),
@@ -212,14 +212,14 @@
   padding: 0.65rem 0.85rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--srx-panel, #161D29) 88%, transparent);
+  background: color-mix(in srgb, var(--srx-panel, #211018) 88%, transparent);
   backdrop-filter: blur(12px);
 }
 
 :root:has(#morph-f0:checked) .pitch-controls,
 :root:has(#morph-f1:checked) .pitch-controls,
 :root:has(#morph-f2:checked) .pitch-controls {
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   backdrop-filter: none;
 }
 
@@ -237,7 +237,7 @@
   padding: 0.5rem 0.9rem;
   border: 1px solid var(--srx-border, #7E8C9E);
   border-radius: 8px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
   font-size: 0.9rem;
   font-weight: 600;
@@ -245,7 +245,7 @@
 }
 
 .pitch-jump-link:hover {
-  border-color: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #DC820A);
 }
 
 .pitch-toggle-label {
@@ -253,9 +253,9 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 0.9rem;
-  border: 1px solid var(--srx-accent, #EA580C);
+  border: 1px solid var(--srx-accent, #DC820A);
   border-radius: 8px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
   font-size: 0.9rem;
   font-weight: 600;
@@ -268,8 +268,8 @@
 }
 
 .pitch-memo-toggle:checked + .pitch-controls .pitch-toggle-label {
-  background: var(--srx-accent, #EA580C);
-  color: var(--srx-accent-ink, #0D1117);
+  background: var(--srx-accent, #DC820A);
+  color: var(--srx-accent-ink, #180C10);
 }
 
 .pitch-nav-links {
@@ -289,7 +289,7 @@
 }
 
 .pitch-nav-links a:hover {
-  border-color: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #DC820A);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -311,14 +311,14 @@
   border: 1px solid var(--srx-border, #7E8C9E);
   border-radius: 14px;
   overflow: hidden;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   scroll-snap-align: start;
   scroll-margin-top: 132px;
   transition: border-color 180ms ease;
 }
 
 .pitch-slide:hover {
-  border-color: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #DC820A);
 }
 
 .pitch-slide:has(details[open]) {
@@ -358,7 +358,7 @@
 }
 
 .pitch-slide-anchor:hover {
-  border-color: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #DC820A);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -382,7 +382,7 @@
   height: auto;
   border-radius: 10px;
   border: 1px solid var(--srx-border, #64748B);
-  background: var(--srx-band, #070A0F);
+  background: var(--srx-band, #100408);
 }
 
 img.pitch-visual.svg-light {
@@ -433,7 +433,7 @@ img.pitch-visual.svg-light {
   padding: 0.6rem 0.85rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 8px;
-  background: var(--srx-band, #070A0F);
+  background: var(--srx-band, #100408);
 }
 
 .pitch-diligence summary {
@@ -452,7 +452,7 @@ img.pitch-visual.svg-light {
 .pitch-rail {
   padding: 1.25rem 1rem;
   border-left: 1px solid var(--srx-border, #64748B);
-  background: var(--srx-band, #070A0F);
+  background: var(--srx-band, #100408);
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
@@ -486,7 +486,7 @@ img.pitch-visual.svg-light {
 }
 
 .pitch-tier--target_model_pre_revenue {
-  color: var(--srx-accent, #EA580C);
+  color: var(--srx-accent, #DC820A);
 }
 
 .pitch-tier--product_concept {
@@ -531,7 +531,7 @@ img.pitch-visual.svg-light {
   padding: 1.25rem 1.5rem;
   border: 1px solid var(--srx-border, #7E8C9E);
   border-radius: 12px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -567,7 +567,7 @@ img.pitch-visual.svg-light {
   height: auto;
   border-radius: 10px;
   border: 1px solid var(--srx-border, #64748B);
-  background: #070A0F;
+  background: #100408;
 }
 
 .pitch-audio {
@@ -591,18 +591,18 @@ img.pitch-visual.svg-light {
   padding: 1.05rem 1.15rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 12px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
   transition: border-color 180ms ease;
 }
 
 .pitch-surface-card:hover {
-  border-color: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #DC820A);
 }
 
 :root:has(#morph-f4:checked) .pitch-surface-card:hover,
 :root:has(#morph-f5:checked) .pitch-surface-card:hover {
-  box-shadow: 0 14px 36px -22px color-mix(in srgb, var(--srx-accent, #EA580C) 34%, transparent);
+  box-shadow: 0 14px 36px -22px color-mix(in srgb, var(--srx-accent, #DC820A) 34%, transparent);
 }
 
 :root:has(#morph-f0:checked) .pitch-surface-card,
@@ -626,8 +626,8 @@ img.pitch-visual.svg-light {
   height: 2rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 8px;
-  background: var(--srx-band, #070A0F);
-  color: var(--srx-accent, #EA580C);
+  background: var(--srx-band, #100408);
+  color: var(--srx-accent, #DC820A);
 }
 
 .pitch-surface-icon .icon {
@@ -689,7 +689,7 @@ img.pitch-visual.svg-light {
   padding: 0.18rem 0.5rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 6px;
-  background: var(--srx-band, #070A0F);
+  background: var(--srx-band, #100408);
   color: var(--srx-ink, #F8FAFC);
   font-family: var(--srx-font-mono);
   font-size: 0.76rem;
@@ -720,7 +720,7 @@ img.pitch-visual.svg-light {
   padding: 0.48rem 0.9rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 999px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-prose, #CBD5E1);
   font-size: 0.85rem;
   font-weight: 600;
@@ -729,7 +729,7 @@ img.pitch-visual.svg-light {
 }
 
 .inv-tier-tab:hover {
-  border-color: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #DC820A);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -737,9 +737,9 @@ img.pitch-visual.svg-light {
 #inv-tier-pilot:checked ~ .inv-tier-tabs label[for="inv-tier-pilot"],
 #inv-tier-vpc:checked ~ .inv-tier-tabs label[for="inv-tier-vpc"],
 #inv-tier-airgap:checked ~ .inv-tier-tabs label[for="inv-tier-airgap"] {
-  background: var(--srx-accent, #EA580C);
-  border-color: var(--srx-accent, #EA580C);
-  color: var(--srx-accent-ink, #0D1117);
+  background: var(--srx-accent, #DC820A);
+  border-color: var(--srx-accent, #DC820A);
+  color: var(--srx-accent-ink, #180C10);
 }
 
 #inv-tier-oss:focus-visible ~ .inv-tier-tabs label[for="inv-tier-oss"],
@@ -755,7 +755,7 @@ img.pitch-visual.svg-light {
   padding: 1.25rem 1.35rem;
   border: 1px solid var(--srx-border, #7E8C9E);
   border-radius: 14px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -791,7 +791,7 @@ img.pitch-visual.svg-light {
   font-family: var(--srx-font-mono);
   font-size: 1.15rem;
   font-weight: 700;
-  color: var(--srx-accent, #EA580C);
+  color: var(--srx-accent, #DC820A);
 }
 
 .inv-tier-main p.muted {
@@ -810,7 +810,7 @@ img.pitch-visual.svg-light {
   padding: 1rem 1.05rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 10px;
-  background: var(--srx-band, #070A0F);
+  background: var(--srx-band, #100408);
 }
 
 .inv-tier-dl {
@@ -844,7 +844,7 @@ img.pitch-visual.svg-light {
   padding: 0.6rem 0.75rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 8px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
   font-family: var(--srx-font-mono);
   font-size: 0.78rem;
@@ -863,7 +863,7 @@ img.pitch-visual.svg-light {
   padding: 0.85rem 1rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 12px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -892,7 +892,7 @@ img.pitch-visual.svg-light {
   font-family: var(--srx-font-mono);
   font-size: 0.78rem;
   font-weight: 700;
-  color: var(--srx-accent, #EA580C);
+  color: var(--srx-accent, #DC820A);
 }
 
 .pitch-chapter-link {
@@ -930,7 +930,7 @@ img.pitch-visual.svg-light {
   padding: 0.48rem 0.9rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 999px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-prose, #CBD5E1);
   font-size: 0.85rem;
   font-weight: 600;
@@ -939,16 +939,16 @@ img.pitch-visual.svg-light {
 }
 
 .inv-wedge-tab:hover {
-  border-color: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #DC820A);
   color: var(--srx-ink, #F8FAFC);
 }
 
 #inv-wedge-scan:checked ~ .inv-wedge-tabs label[for="inv-wedge-scan"],
 #inv-wedge-wrap:checked ~ .inv-wedge-tabs label[for="inv-wedge-wrap"],
 #inv-wedge-demo:checked ~ .inv-wedge-tabs label[for="inv-wedge-demo"] {
-  background: var(--srx-accent, #EA580C);
-  border-color: var(--srx-accent, #EA580C);
-  color: var(--srx-accent-ink, #0D1117);
+  background: var(--srx-accent, #DC820A);
+  border-color: var(--srx-accent, #DC820A);
+  color: var(--srx-accent-ink, #180C10);
 }
 
 #inv-wedge-scan:focus-visible ~ .inv-wedge-tabs label[for="inv-wedge-scan"],
@@ -963,7 +963,7 @@ img.pitch-visual.svg-light {
   padding: 1.2rem 1.3rem;
   border: 1px solid var(--srx-border, #7E8C9E);
   border-radius: 14px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -985,7 +985,7 @@ img.pitch-visual.svg-light {
   padding: 0.85rem 1rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 10px;
-  background: var(--srx-band, #070A0F);
+  background: var(--srx-band, #100408);
   color: var(--srx-ink, #F8FAFC);
   font-family: var(--srx-font-mono);
   font-size: 0.8rem;
@@ -1017,7 +1017,7 @@ img.pitch-visual.svg-light {
   padding: 0.48rem 0.9rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 999px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-prose, #CBD5E1);
   font-size: 0.84rem;
   font-weight: 600;
@@ -1026,7 +1026,7 @@ img.pitch-visual.svg-light {
 }
 
 .inv-sc-tab:hover {
-  border-color: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #DC820A);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -1034,9 +1034,9 @@ img.pitch-visual.svg-light {
 #inv-sc-1:checked ~ .inv-sc-tabs label[for="inv-sc-1"],
 #inv-sc-2:checked ~ .inv-sc-tabs label[for="inv-sc-2"],
 #inv-sc-3:checked ~ .inv-sc-tabs label[for="inv-sc-3"] {
-  background: var(--srx-accent, #EA580C);
-  border-color: var(--srx-accent, #EA580C);
-  color: var(--srx-accent-ink, #0D1117);
+  background: var(--srx-accent, #DC820A);
+  border-color: var(--srx-accent, #DC820A);
+  color: var(--srx-accent-ink, #180C10);
 }
 
 #inv-sc-0:focus-visible ~ .inv-sc-tabs label[for="inv-sc-0"],
@@ -1052,7 +1052,7 @@ img.pitch-visual.svg-light {
   padding: 1.2rem 1.3rem;
   border: 1px solid var(--srx-border, #7E8C9E);
   border-radius: 14px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -1078,7 +1078,7 @@ img.pitch-visual.svg-light {
   padding: 1rem 1.05rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 10px;
-  background: var(--srx-band, #070A0F);
+  background: var(--srx-band, #100408);
 }
 
 .inv-sc-col--risk {
@@ -1136,7 +1136,7 @@ img.pitch-visual.svg-light {
   padding: 0.48rem 0.9rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 999px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-prose, #CBD5E1);
   font-size: 0.85rem;
   font-weight: 600;
@@ -1145,16 +1145,16 @@ img.pitch-visual.svg-light {
 }
 
 .inv-roi-tab:hover {
-  border-color: var(--srx-accent, #EA580C);
+  border-color: var(--srx-accent, #DC820A);
   color: var(--srx-ink, #F8FAFC);
 }
 
 #inv-roi-api:checked ~ .inv-roi-tabs label[for="inv-roi-api"],
 #inv-roi-ctx:checked ~ .inv-roi-tabs label[for="inv-roi-ctx"],
 #inv-roi-halt:checked ~ .inv-roi-tabs label[for="inv-roi-halt"] {
-  background: var(--srx-accent, #EA580C);
-  border-color: var(--srx-accent, #EA580C);
-  color: var(--srx-accent-ink, #0D1117);
+  background: var(--srx-accent, #DC820A);
+  border-color: var(--srx-accent, #DC820A);
+  color: var(--srx-accent-ink, #180C10);
 }
 
 #inv-roi-api:focus-visible ~ .inv-roi-tabs label[for="inv-roi-api"],
@@ -1169,7 +1169,7 @@ img.pitch-visual.svg-light {
   padding: 1.2rem 1.3rem;
   border: 1px solid var(--srx-border, #7E8C9E);
   border-radius: 14px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -1199,7 +1199,7 @@ img.pitch-visual.svg-light {
   padding: 1.1rem 1.2rem;
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 14px;
-  background: var(--srx-panel, #161D29);
+  background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
 }
 

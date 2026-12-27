@@ -14,7 +14,7 @@ pub const SAFETY_CAPSULE_COUNT: usize = 4;
 pub const C8_LUT_MAX_ENTRIES: usize = 256;
 
 pub const FAMILY_SLUGS: &[&str] = &[
-    "sharbh", "patra", "sandhya", "shunya", "sutra", "aranya", "nalanda", "yantra", "shulni",
+    "sharbh", "patra", "sandhya", "shunya", "sutra", "aranya", "loha", "yantra", "shulni",
     "prangri", "mandrh",
 ];
 
@@ -35,8 +35,8 @@ pub const POLARITY_THEMES: &[&str] = &[
     "sutra-light",
     "aranya-dark",
     "aranya-light",
-    "nalanda-dark",
-    "nalanda-light",
+    "loha-dark",
+    "loha-light",
     "yantra-dark",
     "yantra-light",
     "shulni-dark",
@@ -426,6 +426,7 @@ pub fn audit_diff_washout(tokens: &BrandTokens, slugs: &[&str]) -> Vec<TokenDiag
             }
         }
     }
+
     diags
 }
 
@@ -467,6 +468,7 @@ pub fn audit_accent_warn_collision(tokens: &BrandTokens, slugs: &[&str]) -> Vec<
             }
         }
     }
+
     diags
 }
 
@@ -3898,6 +3900,12 @@ fn run_audits(tokens: &BrandTokens) -> Vec<TokenDiagnostic> {
         }
     }
 
+    diags.extend(audit_diff_washout(tokens, &["sharbh-dark", "sharbh-light"]));
+    diags.extend(audit_accent_warn_collision(
+        tokens,
+        &["sharbh-dark", "sharbh-light"],
+    ));
+
     diags
 }
 
@@ -3949,8 +3957,8 @@ fn slug_to_theme_variant(slug: &str) -> &'static str {
         "sutra-light" => "ThemeId::SutraLight",
         "aranya-dark" => "ThemeId::AranyaDark",
         "aranya-light" => "ThemeId::AranyaLight",
-        "nalanda-dark" => "ThemeId::NalandaDark",
-        "nalanda-light" => "ThemeId::NalandaLight",
+        "loha-dark" => "ThemeId::LohaDark",
+        "loha-light" => "ThemeId::LohaLight",
         "yantra-dark" => "ThemeId::YantraDark",
         "yantra-light" => "ThemeId::YantraLight",
         "shulni-dark" => "ThemeId::ShulniDark",
@@ -3960,7 +3968,8 @@ fn slug_to_theme_variant(slug: &str) -> &'static str {
         "mandrh-dark" => "ThemeId::MandrhDark",
         "mandrh-light" => "ThemeId::MandrhLight",
         "hc-dark" => "ThemeId::HcDark",
-        _ => "ThemeId::HcLight",
+        "hc-light" => "ThemeId::HcLight",
+        other => unreachable!("unexpected token slug: {other}"),
     }
 }
 
@@ -3969,7 +3978,8 @@ fn slug_to_capsule_variant(variant: &str) -> &'static str {
         "dark" => "SafetyCapsuleVariant::Dark",
         "light" => "SafetyCapsuleVariant::Light",
         "hc-dark" => "SafetyCapsuleVariant::HcDark",
-        _ => "SafetyCapsuleVariant::HcLight",
+        "hc-light" => "SafetyCapsuleVariant::HcLight",
+        other => unreachable!("unexpected capsule variant: {other}"),
     }
 }
 
@@ -3981,11 +3991,12 @@ fn family_to_variant(fam: &str) -> &'static str {
         "shunya" => "ThemeFamily::Shunya",
         "sutra" => "ThemeFamily::Sutra",
         "aranya" => "ThemeFamily::Aranya",
-        "nalanda" => "ThemeFamily::Nalanda",
+        "loha" => "ThemeFamily::Loha",
         "yantra" => "ThemeFamily::Yantra",
         "shulni" => "ThemeFamily::Shulni",
         "prangri" => "ThemeFamily::Prangri",
-        _ => "ThemeFamily::Mandrh",
+        "mandrh" => "ThemeFamily::Mandrh",
+        other => unreachable!("unexpected family slug: {other}"),
     }
 }
 
@@ -4325,7 +4336,7 @@ pub enum ThemeFamily {
     Shunya = 3,
     Sutra = 4,
     Aranya = 5,
-    Nalanda = 6,
+    Loha = 6,
     Yantra = 7,
     Shulni = 8,
     Prangri = 9,
@@ -4340,7 +4351,7 @@ impl ThemeFamily {
         Self::Shunya,
         Self::Sutra,
         Self::Aranya,
-        Self::Nalanda,
+        Self::Loha,
         Self::Yantra,
         Self::Shulni,
         Self::Prangri,
@@ -4355,7 +4366,7 @@ impl ThemeFamily {
             Self::Shunya => "shunya",
             Self::Sutra => "sutra",
             Self::Aranya => "aranya",
-            Self::Nalanda => "nalanda",
+            Self::Loha => "loha",
             Self::Yantra => "yantra",
             Self::Shulni => "shulni",
             Self::Prangri => "prangri",
@@ -4371,7 +4382,7 @@ impl ThemeFamily {
             "shunya" => Some(Self::Shunya),
             "sutra" => Some(Self::Sutra),
             "aranya" => Some(Self::Aranya),
-            "nalanda" => Some(Self::Nalanda),
+            "loha" => Some(Self::Loha),
             "yantra" => Some(Self::Yantra),
             "shulni" => Some(Self::Shulni),
             "prangri" => Some(Self::Prangri),
@@ -4388,7 +4399,7 @@ impl ThemeFamily {
             Self::Shunya => ThemeId::ShunyaDark,
             Self::Sutra => ThemeId::SutraDark,
             Self::Aranya => ThemeId::AranyaDark,
-            Self::Nalanda => ThemeId::NalandaDark,
+            Self::Loha => ThemeId::LohaDark,
             Self::Yantra => ThemeId::YantraDark,
             Self::Shulni => ThemeId::ShulniDark,
             Self::Prangri => ThemeId::PrangriDark,
@@ -4404,7 +4415,7 @@ impl ThemeFamily {
             Self::Shunya => ThemeId::ShunyaLight,
             Self::Sutra => ThemeId::SutraLight,
             Self::Aranya => ThemeId::AranyaLight,
-            Self::Nalanda => ThemeId::NalandaLight,
+            Self::Loha => ThemeId::LohaLight,
             Self::Yantra => ThemeId::YantraLight,
             Self::Shulni => ThemeId::ShulniLight,
             Self::Prangri => ThemeId::PrangriLight,
@@ -4478,8 +4489,8 @@ pub enum ThemeId {
     SutraLight = 9,
     AranyaDark = 10,
     AranyaLight = 11,
-    NalandaDark = 12,
-    NalandaLight = 13,
+    LohaDark = 12,
+    LohaLight = 13,
     YantraDark = 14,
     YantraLight = 15,
     ShulniDark = 16,
@@ -4506,8 +4517,8 @@ impl ThemeId {
         Self::SutraLight,
         Self::AranyaDark,
         Self::AranyaLight,
-        Self::NalandaDark,
-        Self::NalandaLight,
+        Self::LohaDark,
+        Self::LohaLight,
         Self::YantraDark,
         Self::YantraLight,
         Self::ShulniDark,
@@ -4538,8 +4549,8 @@ impl ThemeId {
             Self::SutraLight => "sutra-light",
             Self::AranyaDark => "aranya-dark",
             Self::AranyaLight => "aranya-light",
-            Self::NalandaDark => "nalanda-dark",
-            Self::NalandaLight => "nalanda-light",
+            Self::LohaDark => "loha-dark",
+            Self::LohaLight => "loha-light",
             Self::YantraDark => "yantra-dark",
             Self::YantraLight => "yantra-light",
             Self::ShulniDark => "shulni-dark",
@@ -4567,8 +4578,8 @@ impl ThemeId {
             "sutra-light" => Some(Self::SutraLight),
             "aranya-dark" => Some(Self::AranyaDark),
             "aranya-light" => Some(Self::AranyaLight),
-            "nalanda-dark" => Some(Self::NalandaDark),
-            "nalanda-light" => Some(Self::NalandaLight),
+            "loha-dark" => Some(Self::LohaDark),
+            "loha-light" => Some(Self::LohaLight),
             "yantra-dark" => Some(Self::YantraDark),
             "yantra-light" => Some(Self::YantraLight),
             "shulni-dark" => Some(Self::ShulniDark),
@@ -4591,13 +4602,24 @@ impl ThemeId {
             | Self::ShunyaDark
             | Self::SutraDark
             | Self::AranyaDark
-            | Self::NalandaDark
+            | Self::LohaDark
             | Self::YantraDark
             | Self::ShulniDark
             | Self::PrangriDark
             | Self::MandrhDark
             | Self::HcDark => ThemePolarity::Dark,
-            _ => ThemePolarity::Light,
+            Self::SharbhLight
+            | Self::PatraLight
+            | Self::SandhyaLight
+            | Self::ShunyaLight
+            | Self::SutraLight
+            | Self::AranyaLight
+            | Self::LohaLight
+            | Self::YantraLight
+            | Self::ShulniLight
+            | Self::PrangriLight
+            | Self::MandrhLight
+            | Self::HcLight => ThemePolarity::Light,
         }
     }
 
@@ -4617,7 +4639,7 @@ impl ThemeId {
             Self::ShunyaDark | Self::ShunyaLight => Some(ThemeFamily::Shunya),
             Self::SutraDark | Self::SutraLight => Some(ThemeFamily::Sutra),
             Self::AranyaDark | Self::AranyaLight => Some(ThemeFamily::Aranya),
-            Self::NalandaDark | Self::NalandaLight => Some(ThemeFamily::Nalanda),
+            Self::LohaDark | Self::LohaLight => Some(ThemeFamily::Loha),
             Self::YantraDark | Self::YantraLight => Some(ThemeFamily::Yantra),
             Self::ShulniDark | Self::ShulniLight => Some(ThemeFamily::Shulni),
             Self::PrangriDark | Self::PrangriLight => Some(ThemeFamily::Prangri),
@@ -4640,8 +4662,8 @@ impl ThemeId {
             Self::SutraLight => Self::SutraDark,
             Self::AranyaDark => Self::AranyaLight,
             Self::AranyaLight => Self::AranyaDark,
-            Self::NalandaDark => Self::NalandaLight,
-            Self::NalandaLight => Self::NalandaDark,
+            Self::LohaDark => Self::LohaLight,
+            Self::LohaLight => Self::LohaDark,
             Self::YantraDark => Self::YantraLight,
             Self::YantraLight => Self::YantraDark,
             Self::ShulniDark => Self::ShulniLight,

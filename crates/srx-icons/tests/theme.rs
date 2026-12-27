@@ -260,6 +260,9 @@ fn ver_surf_65_three_axis_precedence_and_aliases() {
         ("high-contrast-light", ThemeId::HcLight),
         ("bhairav", ThemeId::ShulniDark),
         ("bhairav-light", ThemeId::ShulniLight),
+        ("nalanda", ThemeId::PatraDark),
+        ("nalanda-dark", ThemeId::PatraDark),
+        ("nalanda-light", ThemeId::PatraLight),
     ] {
         let r = ThemeResolver::resolve(ResolveInput {
             user_global: Some(dep),
@@ -268,6 +271,28 @@ fn ver_surf_65_three_axis_precedence_and_aliases() {
         });
         assert_eq!(r.selection.id, expected, "deprecated alias {dep}");
         assert!(r.deprecated_alias, "missing deprecated_alias flag on {dep}");
+    }
+
+    // Loha fallback family and aliases (`forge*`, `slate*`).
+    for (alias, expected) in [
+        ("loha", ThemeId::LohaDark),
+        ("loha-dark", ThemeId::LohaDark),
+        ("loha-light", ThemeId::LohaLight),
+        ("forge", ThemeId::LohaDark),
+        ("forge-dark", ThemeId::LohaDark),
+        ("forge-light", ThemeId::LohaLight),
+        ("slate", ThemeId::LohaDark),
+        ("slate-dark", ThemeId::LohaDark),
+        ("slate-light", ThemeId::LohaLight),
+    ] {
+        let r = ThemeResolver::resolve(ResolveInput {
+            user_global: Some(alias),
+            os_prefers_dark: Some(true),
+            ..base
+        });
+        assert_eq!(r.selection.id, expected, "loha alias {alias}");
+        assert_eq!(r.family, Some(ThemeFamily::Loha));
+        assert!(!r.deprecated_alias, "unexpected deprecated flag on {alias}");
     }
 
     // Unknown slug falls back safely with reason.
@@ -477,7 +502,7 @@ fn ver_surf_66_apca_lc_perceptual_contrast_across_all_44_theme_states() {
             }
         }
     }
-    assert_eq!(checked_states, 44);
+    assert_eq!(checked_states, 48);
 
     // Enforce APCA code threshold (|Lc| >= 75.0) across all 4 sealed Safety Capsule sets.
     for (idx, set) in SAFETY_CAPSULES.iter().enumerate() {

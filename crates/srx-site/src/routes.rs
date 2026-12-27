@@ -354,12 +354,12 @@ fn theme_color_meta(data: &SiteData) -> String {
         .and_then(|bt| bt.themes.get("sharbh-dark"))
         .and_then(|t| t.chrome.get("bg_canvas"))
         .map(|c| c.rgb.to_hex())
-        .unwrap_or_else(|| "#0D1117".to_owned());
+        .unwrap_or_else(|| "#180C10".to_owned());
     let light = tokens
         .and_then(|bt| bt.themes.get("sharbh-light"))
         .and_then(|t| t.chrome.get("bg_canvas"))
         .map(|c| c.rgb.to_hex())
-        .unwrap_or_else(|| "#FFFFFF".to_owned());
+        .unwrap_or_else(|| "#FFF3F7".to_owned());
     format!(
         "<meta name=\"color-scheme\" content=\"dark light\">\n\
 <meta name=\"theme-color\" media=\"(prefers-color-scheme: dark)\" content=\"{}\">\n\
@@ -2544,11 +2544,11 @@ fn build_gh_pages(
 <a class=\"card-link\" href=\"{}\"><div><div class=\"icon-chip icon-chip--danger\">{}</div><h3>Interactive Games (6)</h3><p>Cedar Gatekeeper, CAS /undo, Token Golf, Trishula Lattice, Swarm, and Voice.</p></div><span class=\"card-foot\">Launch Arcade {}</span></a>\
 </div>\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA ARTWORK</div><h2>Shulni, Sharbh, and Prangri</h2></div><a class=\"btn\" href=\"{}\">Iconography {}</a></div>\n\
-<div class=\"cinema-frame\"><img class=\"cinema-img\" src=\"{}\" alt=\"Sharbh Trika banner showing Shulni, Sharbh, and Prangri\" width=\"1280\" height=\"720\" loading=\"lazy\"></div>\n\
+<div class=\"cinema-frame register-b-frame\"><img class=\"cinema-img\" src=\"{}\" alt=\"Sharbh Trika banner showing Shulni, Sharbh, and Prangri\" width=\"1280\" height=\"720\" loading=\"lazy\"></div>\n\
 <div class=\"grid grid-4\">\
 <div class=\"gallery-card\"><img class=\"gallery-img--wide\" src=\"{}\" alt=\"Sharbh Hybrid Wave 5 cobra obsidian foundry sculpture\" width=\"1344\" height=\"756\" loading=\"lazy\"><div class=\"gallery-label\"><span>Hybrid Wave 5 + Cobra Foundry</span><a href=\"{}\">foundry-hero.jpg</a></div></div>\
-<div class=\"gallery-card\"><img class=\"gallery-img--wide\" src=\"{}\" alt=\"Sharbh flagship hero artwork\" width=\"1344\" height=\"756\" loading=\"lazy\"><div class=\"gallery-label\"><span>Sharbh (sr / srx)</span><a href=\"{}\">hero.jpg</a></div></div>\
-<div class=\"gallery-card\"><img class=\"gallery-img--portrait\" src=\"{}\" alt=\"Sharbh dark-oil face card portrait\" width=\"864\" height=\"1152\" loading=\"lazy\"><div class=\"gallery-label\"><span>Face Card</span><a href=\"{}\">face.jpg</a></div></div>\
+<div class=\"gallery-card\"><div class=\"register-b-frame\"><img class=\"gallery-img--wide\" src=\"{}\" alt=\"Sharbh flagship hero artwork\" width=\"1344\" height=\"756\" loading=\"lazy\"></div><div class=\"gallery-label\"><span>Sharbh (sr / srx)</span><a href=\"{}\">hero.jpg</a></div></div>\
+<div class=\"gallery-card\"><div class=\"register-b-frame\"><img class=\"gallery-img--portrait\" src=\"{}\" alt=\"Sharbh dark-oil face card portrait\" width=\"864\" height=\"1152\" loading=\"lazy\"></div><div class=\"gallery-label\"><span>Face Card</span><a href=\"{}\">face.jpg</a></div></div>\
 <div class=\"gallery-card\"><img class=\"gallery-img--square\" src=\"{}\" alt=\"Sharbh emblem crest\" width=\"1024\" height=\"1024\" loading=\"lazy\"><div class=\"gallery-label\"><span>Crest Emblem</span><a href=\"{}\">emblem.jpg</a></div></div>\
 </div>\n\
 {nx_sections}",
@@ -7019,39 +7019,39 @@ fn render_brand_page(
     let wallpapers = &data.wallpapers;
     let tokens = [
         (
-            "obsidian-canvas",
+            "manikya-obsidian",
             "--srx-bg",
             "swatch--bg-d",
-            "#0D1117",
+            "#180C10",
             "swatch--bg-l",
-            "#FFFFFF",
+            "#FFF3F7",
             "Canvas surface",
         ),
         (
-            "slate-panel",
+            "manikya-elevated",
             "--srx-panel",
             "swatch--panel-d",
-            "#161D29",
+            "#211018",
             "swatch--panel-l",
-            "#EEF2F6",
+            "#EFE0E6",
             "Panel and reader surface",
         ),
         (
-            "forged-rust",
+            "manikya-gold",
             "--srx-accent",
             "swatch--accent-d",
-            "#EA580C",
+            "#DC820A",
             "swatch--accent-l",
-            "#C2410C",
+            "#8C4B00",
             "Primary brand accent",
         ),
         (
-            "molten-amber",
+            "warning-gold",
             "--srx-warn",
             "swatch--warn-d",
-            "#F59E0B",
+            "#EAB308",
             "swatch--warn-l",
-            "#92400E",
+            "#3B2F00",
             "Warning and caution signal",
         ),
         (
@@ -7314,10 +7314,10 @@ fn render_brand_page(
         let next = (idx + 1) % wide_len;
         let url = resolver.asset(&format!("brand/{file}"));
         let (w, h) = brand_asset_dimensions(file);
-        let media_cls = if *contain {
-            "carousel-media carousel-media--contain"
-        } else {
-            "carousel-media"
+        let media_cls = match (*contain, *file) {
+            (true, _) => "carousel-media carousel-media--contain",
+            (false, "trinity-banner.jpg" | "hero.jpg") => "carousel-media register-b-frame",
+            _ => "carousel-media",
         };
         let badge = format!("{w}&times;{h}");
         let card_cls = if *full_width {
@@ -7370,11 +7370,16 @@ fn render_brand_page(
         let url = resolver.asset(&format!("brand/{file}"));
         let (w, h) = brand_asset_dimensions(file);
         let badge = format!("{w}&times;{h}");
+        let reg_b = if *file == "face.jpg" {
+            " register-b-frame"
+        } else {
+            ""
+        };
         mark_primary.push_str(&format!(
-            "<figure id=\"brand-mark-{idx}\" class=\"carousel-slide carousel-slide--compact gallery-card\"><div class=\"carousel-media carousel-media--square{extra_media}\"><span class=\"carousel-badge\">{badge}</span><img class=\"{img_cls}\" src=\"{url}\" alt=\"{label}\" width=\"{w}\" height=\"{h}\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>{label}</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{url}\">{file}</a><a class=\"carousel-btn\" href=\"#brand-mark-{prev}\" aria-label=\"Previous slide\">&larr;</a><a class=\"carousel-btn\" href=\"#brand-mark-{next}\" aria-label=\"Next slide\">&rarr;</a></span></figcaption></figure>\n"
+            "<figure id=\"brand-mark-{idx}\" class=\"carousel-slide carousel-slide--compact gallery-card\"><div class=\"carousel-media carousel-media--square{extra_media}{reg_b}\"><span class=\"carousel-badge\">{badge}</span><img class=\"{img_cls}\" src=\"{url}\" alt=\"{label}\" width=\"{w}\" height=\"{h}\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>{label}</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{url}\">{file}</a><a class=\"carousel-btn\" href=\"#brand-mark-{prev}\" aria-label=\"Previous slide\">&larr;</a><a class=\"carousel-btn\" href=\"#brand-mark-{next}\" aria-label=\"Next slide\">&rarr;</a></span></figcaption></figure>\n"
         ));
         mark_clone.push_str(&format!(
-            "<figure class=\"carousel-slide carousel-slide--compact gallery-card\"><div class=\"carousel-media carousel-media--square{extra_media}\"><span class=\"carousel-badge\">{badge}</span><img class=\"{img_cls}\" src=\"{url}\" alt=\"\" width=\"{w}\" height=\"{h}\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>{label}</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" tabindex=\"-1\" href=\"{url}\">{file}</a></span></figcaption></figure>\n"
+            "<figure class=\"carousel-slide carousel-slide--compact gallery-card\"><div class=\"carousel-media carousel-media--square{extra_media}{reg_b}\"><span class=\"carousel-badge\">{badge}</span><img class=\"{img_cls}\" src=\"{url}\" alt=\"\" width=\"{w}\" height=\"{h}\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>{label}</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" tabindex=\"-1\" href=\"{url}\">{file}</a></span></figcaption></figure>\n"
         ));
         mark_dots.push_str(&format!(
             "<a class=\"carousel-dot\" href=\"#brand-mark-{idx}\">{label}</a>"

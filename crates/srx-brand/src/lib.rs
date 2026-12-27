@@ -37,7 +37,7 @@ impl PillarKind {
         match self {
             Self::Sharbh => PillarSpec {
                 slug: "sharbh",
-                canvas: (7, 10, 15),
+                canvas: (16, 4, 8),
                 rim: (56, 189, 248),
                 has_trinity_header: true,
             },

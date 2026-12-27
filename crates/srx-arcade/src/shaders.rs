@@ -52,7 +52,7 @@ float att=1./(1.+.16*gd*gd);
 vec3 Hg=normalize(V+Lg);
 float ndl=max(dot(N,L),0.),ndl2=max(dot(N,L2),0.),ndlg=max(dot(N,Lg),0.),ndv=max(dot(N,V),0.),ndh=max(dot(N,H),0.),ndhg=max(dot(N,Hg),0.);
 float metal=uMat.x,rough=uMat.y,em=uMat.z,fl=uMat.w;
-vec3 base=uColor.rgb,rimTint=vec3(0.22,0.74,0.97),gateTint=vec3(0.98,0.62,0.24);
+vec3 base=uColor.rgb,rimTint=vec3(0.22,0.74,0.97),gateTint=vec3(0.86,0.51,0.04);
 if(vPos.y<.08){
 float gx=abs(fract(vPos.x*.869)-.5);
 float gz=abs(fract(vPos.z*.25-uTime*.7)-.5);
@@ -76,7 +76,7 @@ vec3 F0=mix(vec3(.04),base,metal);
 vec3 F=F0+(1.-F0)*pow(1.-ndv,5.);
 float ao=mix(.68,1.,smoothstep(0.0, 0.45, vPos.y));
 if(vPos.y<.08)ao*=mix(.78,1.,smoothstep(0.,.35,abs(abs(vPos.x)-1.15)));
-vec3 hemi=mix(vec3(.05,.07,.11),vec3(.16,.22,.32),N.y*.5+.5)*ao;
+vec3 hemi=mix(vec3(.09,.05,.06),vec3(.19,.08,.13),N.y*.5+.5)*ao;
 vec3 spec=(ggx(ndh,rough)*F*ndl*.72)+(ggx(ndhg,max(rough,.12))*F*ndlg*att*.85*gateTint);
 spec+=rimTint*pow(1.-ndv,4.)*smoothstep(.12,0.,vPos.y)*.35;
 spec+=mix(rimTint,gateTint,.35)*pow(max(dot(reflect(-V,N),L2),0.),14.)*smoothstep(.12,0.,vPos.y)*smoothstep(3.4,0.,abs(vPos.x))*.32;

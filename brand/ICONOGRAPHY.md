@@ -85,6 +85,8 @@ Color tokens work in both dark-mode and light-mode shells. Contrast ratios meet 
 | `muted-ash` | `#94A3B8` | `#475569` | Secondary labels, `Skipped`, `Idle`, and inactive glyphs. |
 <!-- srx:sync:end:brand_palette_table -->
 
+> **Dual-register mode (`brand_register_mode: "dual-register"`):** Register A Foundry marks, `sharbh.dev` chrome, and `sharbh-dark` / `sharbh-light` use the paired `manikya-*` anchors in `brand/tokens.toml` (`#180C10` / `#FFF3F7` canvas, `#100408` / `#F7E7ED` recessed, `#DC820A` / `#8C4B00` accent, `#E11D48` / `#7F1D1D` rose). Register B mythological artwork (`hero.jpg`, `face.jpg`, `trinity-banner.jpg`) stays unchanged inside fixed dark `.register-b-frame` containers. The ten legacy rows above remain canonical for the `loha` fallback family and icon glyph bindings.
+
 ---
 
 ## 3. Brand Asset Suite and Sizing Contract

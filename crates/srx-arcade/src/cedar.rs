@@ -78,9 +78,9 @@ pub const SPEC_CEDAR: TitleSpec = TitleSpec {
         "Breach! Payload bypassed the Cedar gate.",
     ],
     palette: (
-        [0.05, 0.07, 0.11],
-        [0.10, 0.13, 0.19, 1.0],
-        [0.96, 0.62, 0.04, 1.0],
+        [0.094, 0.047, 0.063],
+        [0.129, 0.063, 0.094, 1.0],
+        [0.863, 0.510, 0.039, 1.0],
     ),
     phys: (1.00, 0.00, 1, false, 2.0),
 };
