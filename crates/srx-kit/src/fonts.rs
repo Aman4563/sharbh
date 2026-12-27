@@ -98,17 +98,7 @@ pub(crate) const fn unix_o_nonblock() -> i32 {
     0
 }
 
-fn is_invisible_or_bidi(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
+use srx_proto::is_invisible_format as is_invisible_or_bidi;
 
 fn is_safe_font_profile_slug(s: &str) -> bool {
     !s.is_empty() && !s.chars().any(|c| c.is_control() || is_invisible_or_bidi(c))

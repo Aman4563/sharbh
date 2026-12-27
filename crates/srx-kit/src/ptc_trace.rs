@@ -141,18 +141,7 @@ pub struct PtcTraceViewModel {
     pub rollback_action: Option<PtcRollbackAction>,
 }
 
-const fn is_bidi_or_invisible(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_or_invisible;
 
 fn truncate_utf8(input: &str, max_bytes: usize) -> String {
     if input.len() <= max_bytes {

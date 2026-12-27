@@ -170,24 +170,7 @@ impl SecretMatcher for LinearSecretMatcher {
     }
 }
 
-pub(crate) fn is_bidi_or_invisible_control(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+pub(crate) use srx_proto::is_invisible_format as is_bidi_or_invisible_control;
 
 /// Strips 7-bit/8-bit ANSI/C1 escape sequences, `\0`, bidi controls, invisible format chars,
 /// and non-whitespace control characters before secret redaction runs.

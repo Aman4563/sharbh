@@ -29,13 +29,7 @@ const MAX_VSCODE_TOKEN_BYTES: usize = 128;
 const MAX_VSCODE_COMMAND_BYTES: usize = 256;
 const MAX_VSCODE_WHEN_BYTES: usize = 512;
 
-fn is_bidi_or_control(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        )
-}
+use srx_proto::is_invisible_or_control as is_bidi_or_control;
 
 fn sanitize_vscode_token(raw: &str, max_bytes: usize) -> String {
     let mut out = String::new();

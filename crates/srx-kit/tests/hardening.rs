@@ -522,3 +522,38 @@ fn sidecar_fonts_hardening() {
         let _ = fs::remove_dir_all(&base);
     }
 }
+
+#[test]
+fn adr0034_invisible_format_chars_sanitized_and_rejected_across_kit() {
+    use srx_kit::{
+        import_vscode_keybindings_jsonc, resolve_desktop_font_profile, sanitize_lane_b_display,
+        sanitize_ptc_display, whiteboard_rel_path,
+    };
+
+    for ch in ['\u{3164}', '\u{FFF9}', '\u{206A}', '\u{E0001}'] {
+        let sample = format!("ok{ch}end");
+
+        let cleaned_airgap = sanitize_lane_b_display(&sample);
+        assert!(!cleaned_airgap.contains(ch), "airgap leaked {ch:?}");
+        assert_eq!(cleaned_airgap, "okend");
+
+        let (cleaned_ptc, _) = sanitize_ptc_display(&sample, 64);
+        assert!(!cleaned_ptc.contains(ch), "ptc leaked {ch:?}");
+        assert_eq!(cleaned_ptc, "okend");
+
+        let font_res = resolve_desktop_font_profile(&format!("sharbh{ch}go"), &[]);
+        assert_eq!(font_res.effective, DesktopFontProfile::SystemNative);
+
+        assert!(whiteboard_rel_path(&format!("board{ch}1")).is_err());
+
+        let kb = format!("[{{\"key\":\"ctrl+k\",\"command\":\"cmd{ch}ok\"}}]");
+        let imported = match import_vscode_keybindings_jsonc(&kb) {
+            Ok(v) => v,
+            Err(e) => panic!("import keybindings failed: {e}"),
+        };
+        assert!(
+            imported.iter().all(|r| !r.command.contains(ch)),
+            "vscode_import leaked {ch:?}"
+        );
+    }
+}
