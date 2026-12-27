@@ -2383,3 +2383,650 @@ fn gqa_phi3_partial_rope_and_sliding_window_match_single_and_chunked() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[allow(clippy::too_many_arguments)]
+fn write_synthetic_gemma3_gguf(
+    path: &Path,
+    block_count: usize,
+    head_dim: usize,
+    sliding_window: u32,
+    sliding_window_pattern: u32,
+    query_pre_attn_scalar: Option<f32>,
+    tied_output: bool,
+) {
+    const VOCAB: usize = 64;
+    const HEADS: usize = 2;
+    const KV_HEADS: usize = 1;
+    let hidden = HEADS * head_dim;
+    let q_dim = HEADS * head_dim;
+    let kv_dim = KV_HEADS * head_dim;
+    let inter = 128usize;
+
+    let (vocab_vals, token_types) = tiny_vocab_values(VOCAB);
+    let mut metadata: Vec<(String, gguf_file::Value)> = vec![
+        (
+            "general.architecture".to_owned(),
+            gguf_file::Value::String("gemma3".to_owned()),
+        ),
+        (
+            "gemma3.attention.head_count".to_owned(),
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "gemma3.attention.head_count_kv".to_owned(),
+            gguf_file::Value::U32(KV_HEADS as u32),
+        ),
+        (
+            "gemma3.block_count".to_owned(),
+            gguf_file::Value::U32(block_count as u32),
+        ),
+        (
+            "gemma3.embedding_length".to_owned(),
+            gguf_file::Value::U32(hidden as u32),
+        ),
+        (
+            "gemma3.attention.key_length".to_owned(),
+            gguf_file::Value::U32(head_dim as u32),
+        ),
+        (
+            "gemma3.feed_forward_length".to_owned(),
+            gguf_file::Value::U32(inter as u32),
+        ),
+        (
+            "gemma3.context_length".to_owned(),
+            gguf_file::Value::U32(256),
+        ),
+        (
+            "gemma3.attention.layer_norm_rms_epsilon".to_owned(),
+            gguf_file::Value::F32(1e-6),
+        ),
+        (
+            "gemma3.rope.freq_base".to_owned(),
+            gguf_file::Value::F32(1_000_000.0),
+        ),
+        (
+            "gemma3.rope.local_freq_base".to_owned(),
+            gguf_file::Value::F32(10_000.0),
+        ),
+        (
+            "gemma3.attention.sliding_window".to_owned(),
+            gguf_file::Value::U32(sliding_window),
+        ),
+        (
+            "gemma3.attention.sliding_window_pattern".to_owned(),
+            gguf_file::Value::U32(sliding_window_pattern),
+        ),
+        (
+            "tokenizer.ggml.model".to_owned(),
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.pre".to_owned(),
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.tokens".to_owned(),
+            gguf_file::Value::Array(vocab_vals),
+        ),
+        (
+            "tokenizer.ggml.merges".to_owned(),
+            gguf_file::Value::Array(Vec::new()),
+        ),
+        (
+            "tokenizer.ggml.token_type".to_owned(),
+            gguf_file::Value::Array(token_types),
+        ),
+        (
+            "tokenizer.ggml.bos_token_id".to_owned(),
+            gguf_file::Value::U32(0),
+        ),
+        (
+            "tokenizer.ggml.eos_token_id".to_owned(),
+            gguf_file::Value::U32(1),
+        ),
+    ];
+    if let Some(scalar) = query_pre_attn_scalar {
+        metadata.push((
+            "gemma3.attention.query_pre_attn_scalar".to_owned(),
+            gguf_file::Value::F32(scalar),
+        ));
+    }
+    let metadata_refs: Vec<(&str, &gguf_file::Value)> =
+        metadata.iter().map(|(k, v)| (k.as_str(), v)).collect();
+
+    let mut owned_named: Vec<(String, QTensor)> = vec![
+        ("token_embd.weight".to_owned(), det_q8(VOCAB, hidden, 0.11)),
+        ("output_norm.weight".to_owned(), norm_f32(hidden, 0.21)),
+    ];
+    if !tied_output {
+        owned_named.push(("output.weight".to_owned(), det_q8(VOCAB, hidden, 0.19)));
+    }
+    for l in 0..block_count {
+        let s = (l as f32) * 0.73;
+        owned_named.push((
+            format!("blk.{l}.attn_norm.weight"),
+            norm_f32(hidden, 0.31 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.post_attention_norm.weight"),
+            norm_f32(hidden, 0.35 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.ffn_norm.weight"),
+            norm_f32(hidden, 0.41 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.post_ffw_norm.weight"),
+            norm_f32(hidden, 0.45 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.attn_q.weight"),
+            det_q8(q_dim, hidden, 0.51 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.attn_k.weight"),
+            det_q8(kv_dim, hidden, 0.55 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.attn_v.weight"),
+            det_q8(kv_dim, hidden, 0.59 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.attn_output.weight"),
+            det_q8(hidden, q_dim, 0.63 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.attn_q_norm.weight"),
+            norm_f32(head_dim, 0.67 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.attn_k_norm.weight"),
+            norm_f32(head_dim, 0.71 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.ffn_gate.weight"),
+            det_q8(inter, hidden, 0.75 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.ffn_up.weight"),
+            det_q8(inter, hidden, 0.79 + s),
+        ));
+        owned_named.push((
+            format!("blk.{l}.ffn_down.weight"),
+            det_q8(hidden, inter, 0.83 + s),
+        ));
+    }
+
+    let tensor_refs: Vec<(&str, &QTensor)> =
+        owned_named.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    let mut file =
+        std::fs::File::create(path).unwrap_or_else(|e| panic!("create {}: {e}", path.display()));
+    gguf_file::write(&mut file, &metadata_refs, &tensor_refs)
+        .unwrap_or_else(|e| panic!("write gemma3 gguf {}: {e}", path.display()));
+}
+
+#[test]
+fn gqa_gemma3_hybrid_sliding_global_geglu_post_norms_and_stage_parity() {
+    use srx_llm::gqa::{GqaModel, GqaStage};
+    use srx_proto::PipelineStagePlan;
+
+    let dir = temp_dir("gemma3-hybrid");
+    let gguf_path = dir.join("gemma3-6l.gguf");
+    write_synthetic_gemma3_gguf(&gguf_path, 6, 64, 3, 3, Some(80.0), true);
+
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+
+    let mut f = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open: {e}"));
+    let ct = gguf_file::Content::read(&mut f).unwrap_or_else(|e| panic!("read: {e}"));
+    let nat = GqaModel::from_gguf("gemma3", &ct, &mut f, &device)
+        .unwrap_or_else(|e| panic!("load gemma3: {e}"));
+
+    assert_eq!(nat.spec().arch, "gemma3");
+    assert_eq!(nat.spec().block_count, 6);
+    assert_eq!(nat.spec().head_dim, 64);
+    assert_eq!(nat.spec().rope_freq_base, 1_000_000.0);
+    assert_eq!(nat.spec().rope_freq_base_local, Some(10_000.0));
+    assert_eq!(nat.spec().sliding_window, Some(3));
+    assert_eq!(nat.spec().sliding_window_pattern, Some(3));
+    assert!((nat.spec().embed_scale - (128.0f32).sqrt()).abs() < 1e-5);
+    assert!((nat.spec().attn_scale_div - 80.0).abs() < 1e-5);
+    assert!(nat.spec().rope_is_neox);
+
+    let tokens = [2u32, 3, 4, 5, 6, 7, 8, 9];
+    let mut chunk_uncompressed = Vec::new();
+    for (label, quant, tol) in [
+        (
+            "uncompressed",
+            KvQuant::Uncompressed,
+            if device.is_metal() { 5e-3 } else { 1e-3 },
+        ),
+        (
+            "q8_0",
+            KvQuant::Q8_0,
+            if device.is_metal() { 3e-2 } else { 2e-2 },
+        ),
+    ] {
+        let mut arena_single = nat.create_kv_arena_with_quant(64, 64, quant);
+        let slot_single = arena_single.slot_mut(1);
+        let mut last_single = Vec::new();
+        for (pos, &tok) in tokens.iter().enumerate() {
+            last_single = nat
+                .forward_last_logits(slot_single, &[tok], pos)
+                .and_then(|t| t.to_dtype(DType::F32))
+                .and_then(|t| t.to_vec1::<f32>())
+                .unwrap_or_else(|e| panic!("{label} single {pos}: {e}"));
+        }
+
+        let mut arena_chunk = nat.create_kv_arena_with_quant(64, 64, quant);
+        let slot_chunk = arena_chunk.slot_mut(1);
+        nat.forward_prefill_chunk(slot_chunk, &tokens[..5], 0)
+            .unwrap_or_else(|e| panic!("{label} chunk prefill: {e}"));
+        let last_chunk = nat
+            .forward_last_logits(slot_chunk, &tokens[5..], 5)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("{label} chunk tail: {e}"));
+
+        let diff = max_abs_diff(&last_chunk, &last_single);
+        assert!(diff < tol, "{label} gemma3 diff {diff} >= tol {tol}");
+        if quant == KvQuant::Uncompressed {
+            assert_eq!(argmax_slice(&last_chunk), argmax_slice(&last_single));
+            chunk_uncompressed = last_chunk;
+        }
+    }
+
+    // Two-stage GqaStage pipeline split [0..3) + [3..6) matches monolithic GqaModel.
+    let mut f0 = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open s0: {e}"));
+    let ct0 = gguf_file::Content::read(&mut f0).unwrap_or_else(|e| panic!("read s0: {e}"));
+    let stage0 = GqaStage::from_gguf_stage(
+        "gemma3",
+        &ct0,
+        &mut f0,
+        PipelineStagePlan {
+            stage_index: 0,
+            stage_count: 2,
+            start_layer: 0,
+            end_layer: 3,
+            owns_embedding: true,
+            owns_lm_head: false,
+        },
+        &device,
+    )
+    .unwrap_or_else(|e| panic!("load stage0: {e}"));
+
+    let mut f1 = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open s1: {e}"));
+    let ct1 = gguf_file::Content::read(&mut f1).unwrap_or_else(|e| panic!("read s1: {e}"));
+    let stage1 = GqaStage::from_gguf_stage(
+        "gemma3",
+        &ct1,
+        &mut f1,
+        PipelineStagePlan {
+            stage_index: 1,
+            stage_count: 2,
+            start_layer: 3,
+            end_layer: 6,
+            owns_embedding: false,
+            owns_lm_head: true,
+        },
+        &device,
+    )
+    .unwrap_or_else(|e| panic!("load stage1: {e}"));
+
+    let mut a0 = stage0.create_kv_arena_with_quant(64, 64, KvQuant::Uncompressed);
+    let mut a1 = stage1.create_kv_arena_with_quant(64, 64, KvQuant::Uncompressed);
+    let h_pre = stage0
+        .forward_tokens_to_hidden(a0.slot_mut(1), &tokens[..5], 0)
+        .unwrap_or_else(|e| panic!("s0 prefill: {e}"));
+    let _ = stage1
+        .forward_hidden_to_hidden(a1.slot_mut(1), &h_pre, 0)
+        .unwrap_or_else(|e| panic!("s1 prefill: {e}"));
+    let h_tail = stage0
+        .forward_tokens_to_hidden(a0.slot_mut(1), &tokens[5..], 5)
+        .unwrap_or_else(|e| panic!("s0 tail: {e}"));
+    let h_s1_tail = stage1
+        .forward_hidden_to_hidden(a1.slot_mut(1), &h_tail, 5)
+        .unwrap_or_else(|e| panic!("s1 tail hidden: {e}"));
+    let stage_logits = stage1
+        .project_last_logits(&h_s1_tail)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("s1 tail logits: {e}"));
+    let stage_tol = if device.is_metal() { 5e-3 } else { 1e-3 };
+    let stage_diff = max_abs_diff(&stage_logits, &chunk_uncompressed);
+    assert!(
+        stage_diff < stage_tol,
+        "gemma3 2-stage diff {stage_diff} >= tol {stage_tol}"
+    );
+    assert_eq!(
+        argmax_slice(&stage_logits),
+        argmax_slice(&chunk_uncompressed)
+    );
+
+    // LoadedGgufModel routes gemma3 to native even if Legacy is requested.
+    let loaded_nat = LoadedGgufModel::load_with_backend(&gguf_path, KvBackend::Native)
+        .unwrap_or_else(|e| panic!("LoadedGgufModel gemma3 native: {e}"));
+    assert_eq!(loaded_nat.arch, "gemma3");
+    let loaded_leg = LoadedGgufModel::load_with_backend(&gguf_path, KvBackend::Legacy)
+        .unwrap_or_else(|e| panic!("LoadedGgufModel gemma3 legacy fallback: {e}"));
+    assert_eq!(loaded_leg.arch, "gemma3");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn ref_rms_norm(x: &Tensor, w: &Tensor, eps: f64) -> Tensor {
+    let mean_sq = x
+        .sqr()
+        .and_then(|t| t.mean_keepdim(candle_core::D::Minus1))
+        .unwrap_or_else(|e| panic!("ref rms mean_sq: {e}"));
+    let inv = (mean_sq + eps)
+        .and_then(|t| t.sqrt())
+        .unwrap_or_else(|e| panic!("ref rms sqrt: {e}"));
+    x.broadcast_div(&inv)
+        .and_then(|t| t.broadcast_mul(w))
+        .unwrap_or_else(|e| panic!("ref rms norm: {e}"))
+}
+
+fn ref_qlinear(ct: &gguf_file::Content, f: &mut std::fs::File, name: &str, x: &Tensor) -> Tensor {
+    use candle_core::Module as _;
+    let q = ct
+        .tensor(f, name, &Device::Cpu)
+        .unwrap_or_else(|e| panic!("load q {name}: {e}"));
+    let qmm = candle_core::quantized::QMatMul::from_qtensor(q)
+        .unwrap_or_else(|e| panic!("qmm {name}: {e}"));
+    qmm.forward(x)
+        .unwrap_or_else(|e| panic!("qmm fwd {name}: {e}"))
+}
+
+fn ref_gelu_tanh(x: &Tensor) -> Tensor {
+    let k = (2.0f64 / std::f64::consts::PI).sqrt();
+    let x3 = x
+        .sqr()
+        .and_then(|t| t.mul(x))
+        .unwrap_or_else(|e| panic!("ref x3: {e}"));
+    let inner = (x + (x3 * 0.044715).unwrap_or_else(|e| panic!("ref c3: {e}")))
+        .and_then(|t| t * k)
+        .and_then(|t| t.tanh())
+        .unwrap_or_else(|e| panic!("ref tanh: {e}"));
+    let one_plus = (inner + 1.0).unwrap_or_else(|e| panic!("ref 1+tanh: {e}"));
+    (x * 0.5)
+        .and_then(|t| t.mul(&one_plus))
+        .unwrap_or_else(|e| panic!("ref gelu: {e}"))
+}
+
+fn ref_rope_neox(x: &Tensor, pos_start: usize, freq_base: f64) -> Tensor {
+    let (b, h, s, d) = x.dims4().unwrap_or_else(|e| panic!("ref rope dims4: {e}"));
+    let half = d / 2;
+    let data = x
+        .flatten_all()
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("ref rope vec: {e}"));
+    let mut out = vec![0.0f32; data.len()];
+    for bi in 0..b {
+        for hi in 0..h {
+            for si in 0..s {
+                let pos = (pos_start + si) as f64;
+                let base = ((bi * h + hi) * s + si) * d;
+                for i in 0..half {
+                    let freq = 1.0 / freq_base.powf((2 * i) as f64 / d as f64);
+                    let ang = pos * freq;
+                    let c = ang.cos() as f32;
+                    let sn = ang.sin() as f32;
+                    let x0 = data[base + i];
+                    let x1 = data[base + half + i];
+                    out[base + i] = x0 * c - x1 * sn;
+                    out[base + half + i] = x0 * sn + x1 * c;
+                }
+            }
+        }
+    }
+    Tensor::from_vec(out, (b, h, s, d), &Device::Cpu)
+        .unwrap_or_else(|e| panic!("ref rope tensor: {e}"))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ref_gemma3_forward_last(
+    ct: &gguf_file::Content,
+    file: &mut std::fs::File,
+    tokens: &[u32],
+    block_count: usize,
+    head_count: usize,
+    head_count_kv: usize,
+    head_dim: usize,
+    sliding_window: usize,
+    sliding_window_pattern: usize,
+    eps: f64,
+) -> Vec<f32> {
+    let cpu = Device::Cpu;
+    let load_f32 = |f: &mut std::fs::File, name: &str| -> Tensor {
+        ct.tensor(f, name, &cpu)
+            .and_then(|q| q.dequantize(&cpu))
+            .and_then(|t| t.to_dtype(DType::F32))
+            .unwrap_or_else(|e| panic!("load {name}: {e}"))
+    };
+    let emb = load_f32(file, "token_embd.weight");
+    let (_, hidden) = emb.dims2().unwrap_or_else(|e| panic!("emb dims2: {e}"));
+    let ids = Tensor::new(tokens, &cpu).unwrap_or_else(|e| panic!("ids: {e}"));
+    let mut h = emb
+        .index_select(&ids, 0)
+        .and_then(|t| t.unsqueeze(0))
+        .and_then(|t| t * (hidden as f64).sqrt())
+        .unwrap_or_else(|e| panic!("embed scale: {e}"));
+    let seq_len = tokens.len();
+    let scale = 1.0 / (head_dim as f64).sqrt();
+    let n_rep = head_count / head_count_kv;
+
+    for l in 0..block_count {
+        let p = format!("blk.{l}");
+        let is_sliding = !(l + 1).is_multiple_of(sliding_window_pattern);
+        let freq_base = if is_sliding { 10_000.0 } else { 1_000_000.0 };
+
+        let x = ref_rms_norm(&h, &load_f32(file, &format!("{p}.attn_norm.weight")), eps);
+        let q = ref_qlinear(ct, file, &format!("{p}.attn_q.weight"), &x)
+            .reshape((1, seq_len, head_count, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("ref q: {e}"));
+        let k = ref_qlinear(ct, file, &format!("{p}.attn_k.weight"), &x)
+            .reshape((1, seq_len, head_count_kv, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("ref k: {e}"));
+        let v = ref_qlinear(ct, file, &format!("{p}.attn_v.weight"), &x)
+            .reshape((1, seq_len, head_count_kv, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("ref v: {e}"));
+
+        let q = ref_rms_norm(&q, &load_f32(file, &format!("{p}.attn_q_norm.weight")), eps);
+        let k = ref_rms_norm(&k, &load_f32(file, &format!("{p}.attn_k_norm.weight")), eps);
+        let q = ref_rope_neox(&q, 0, freq_base);
+        let k = ref_rope_neox(&k, 0, freq_base);
+
+        let k_rep = k
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, head_count_kv, n_rep, seq_len, head_dim)))
+            .and_then(|t| t.reshape((1, head_count, seq_len, head_dim)))
+            .unwrap_or_else(|e| panic!("ref k_rep: {e}"));
+        let v_rep = v
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, head_count_kv, n_rep, seq_len, head_dim)))
+            .and_then(|t| t.reshape((1, head_count, seq_len, head_dim)))
+            .unwrap_or_else(|e| panic!("ref v_rep: {e}"));
+
+        let mut mask_vec = vec![0.0f32; seq_len * seq_len];
+        for r in 0..seq_len {
+            let min_k = if is_sliding {
+                r.saturating_sub(sliding_window.saturating_sub(1))
+            } else {
+                0
+            };
+            for c in 0..seq_len {
+                if c > r || c < min_k {
+                    mask_vec[r * seq_len + c] = f32::NEG_INFINITY;
+                }
+            }
+        }
+        let mask = Tensor::from_vec(mask_vec, (1, 1, seq_len, seq_len), &cpu)
+            .unwrap_or_else(|e| panic!("ref mask: {e}"));
+        let attn = k_rep
+            .t()
+            .and_then(|kt| q.matmul(&kt))
+            .and_then(|t| t * scale)
+            .and_then(|t| t.broadcast_add(&mask))
+            .and_then(|t| candle_nn::ops::softmax_last_dim(&t))
+            .and_then(|p_mat| p_mat.matmul(&v_rep.contiguous().unwrap_or_else(|e| panic!("{e}"))))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .and_then(|t| t.reshape((1, seq_len, head_count * head_dim)))
+            .unwrap_or_else(|e| panic!("ref attn: {e}"));
+        let proj = ref_qlinear(ct, file, &format!("{p}.attn_output.weight"), &attn);
+        let proj = ref_rms_norm(
+            &proj,
+            &load_f32(file, &format!("{p}.post_attention_norm.weight")),
+            eps,
+        );
+        h = (&h + &proj).unwrap_or_else(|e| panic!("ref attn res: {e}"));
+
+        let m_in = ref_rms_norm(&h, &load_f32(file, &format!("{p}.ffn_norm.weight")), eps);
+        let gate = ref_qlinear(ct, file, &format!("{p}.ffn_gate.weight"), &m_in);
+        let up = ref_qlinear(ct, file, &format!("{p}.ffn_up.weight"), &m_in);
+        let act = (&ref_gelu_tanh(&gate) * &up).unwrap_or_else(|e| panic!("ref geglu: {e}"));
+        let mlp = ref_qlinear(ct, file, &format!("{p}.ffn_down.weight"), &act);
+        let mlp = ref_rms_norm(
+            &mlp,
+            &load_f32(file, &format!("{p}.post_ffw_norm.weight")),
+            eps,
+        );
+        h = (&h + &mlp).unwrap_or_else(|e| panic!("ref mlp res: {e}"));
+    }
+
+    let last = h
+        .narrow(1, seq_len - 1, 1)
+        .unwrap_or_else(|e| panic!("ref last: {e}"));
+    let normed = ref_rms_norm(&last, &load_f32(file, "output_norm.weight"), eps);
+    let out = ref_qlinear(ct, file, "output.weight", &normed);
+    out.squeeze(0)
+        .and_then(|t| t.squeeze(0))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("ref out vec: {e}"))
+}
+
+#[test]
+fn gqa_gemma3_matches_clean_room_f32_reference_and_rejects_invalid_metadata() {
+    use srx_llm::gqa::{ArchSpec, GqaModel};
+
+    let dir = temp_dir("gemma3-f32-ref");
+    let gguf_path = dir.join("gemma3-2l.gguf");
+    write_synthetic_gemma3_gguf(&gguf_path, 2, 32, 2, 2, None, false);
+
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+
+    let mut f_nat = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open nat: {e}"));
+    let ct_nat = gguf_file::Content::read(&mut f_nat).unwrap_or_else(|e| panic!("read nat: {e}"));
+    let nat = GqaModel::from_gguf("gemma3", &ct_nat, &mut f_nat, &device)
+        .unwrap_or_else(|e| panic!("load gemma3: {e}"));
+    let mut arena = nat.create_kv_arena_with_quant(64, 64, KvQuant::Uncompressed);
+    let slot = arena.slot_mut(1);
+
+    let mut f_ref = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open ref: {e}"));
+    let ct_ref = gguf_file::Content::read(&mut f_ref).unwrap_or_else(|e| panic!("read ref: {e}"));
+
+    let tol = if device.is_metal() { 5e-3 } else { 1e-3 };
+    let seq = [2u32, 3, 4, 5, 6, 7, 8];
+    let prefill = &seq[..4];
+
+    let ref_p = ref_gemma3_forward_last(&ct_ref, &mut f_ref, prefill, 2, 2, 1, 32, 2, 2, 1e-6);
+    let nat_p = nat
+        .forward_last_logits(slot, prefill, 0)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("nat prefill: {e}"));
+    let p_diff = max_abs_diff(&nat_p, &ref_p);
+    assert!(
+        p_diff < tol,
+        "gemma3 ref prefill diff {p_diff} >= tol {tol}"
+    );
+    assert_eq!(argmax_slice(&nat_p), argmax_slice(&ref_p));
+
+    for step in 0..3usize {
+        let end = prefill.len() + step + 1;
+        let tok = seq[end - 1];
+        let pos = end - 1;
+        let ref_d =
+            ref_gemma3_forward_last(&ct_ref, &mut f_ref, &seq[..end], 2, 2, 1, 32, 2, 2, 1e-6);
+        let nat_d = nat
+            .forward_last_logits(slot, &[tok], pos)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("nat decode {step}: {e}"));
+        let d_diff = max_abs_diff(&nat_d, &ref_d);
+        assert!(
+            d_diff < tol,
+            "gemma3 ref decode {step} diff {d_diff} >= tol {tol}"
+        );
+        assert_eq!(argmax_slice(&nat_d), argmax_slice(&ref_d));
+    }
+
+    // Fail-closed metadata validation for gemma3.
+    let bad_cases = [
+        (
+            "bad-pattern.gguf",
+            (
+                "gemma3.attention.sliding_window_pattern",
+                gguf_file::Value::U32(0),
+            ),
+            "invalid sliding_window_pattern=0",
+        ),
+        (
+            "bad-local-rope.gguf",
+            ("gemma3.rope.local_freq_base", gguf_file::Value::F32(0.0)),
+            "invalid rope_freq_base_local=",
+        ),
+        (
+            "bad-scalar.gguf",
+            (
+                "gemma3.attention.query_pre_attn_scalar",
+                gguf_file::Value::F32(0.0),
+            ),
+            "invalid query_pre_attn_scalar=",
+        ),
+    ];
+    for (name, extra, substr) in bad_cases {
+        let path = dir.join(name);
+        let meta = [
+            (
+                "general.architecture",
+                gguf_file::Value::String("gemma3".to_owned()),
+            ),
+            ("gemma3.block_count", gguf_file::Value::U32(2)),
+            ("gemma3.attention.head_count", gguf_file::Value::U32(2)),
+            ("gemma3.embedding_length", gguf_file::Value::U32(64)),
+            extra,
+        ];
+        let meta_refs: Vec<(&str, &gguf_file::Value)> = meta.iter().map(|(k, v)| (*k, v)).collect();
+        let mut out = std::fs::File::create(&path)
+            .unwrap_or_else(|e| panic!("create {}: {e}", path.display()));
+        gguf_file::write(&mut out, &meta_refs, &[])
+            .unwrap_or_else(|e| panic!("write {}: {e}", path.display()));
+        let mut r =
+            std::fs::File::open(&path).unwrap_or_else(|e| panic!("open {}: {e}", path.display()));
+        let bad_ct = gguf_file::Content::read(&mut r)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        let err = match ArchSpec::from_gguf("gemma3", &bad_ct) {
+            Ok(s) => panic!("{name}: expected error containing '{substr}', got {s:?}"),
+            Err(e) => e,
+        };
+        assert!(
+            err.to_string().contains(substr),
+            "{name}: expected '{substr}' in '{err}'"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

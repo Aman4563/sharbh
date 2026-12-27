@@ -47,8 +47,12 @@ pub struct ArchSpec {
     pub context_length: usize,
     pub rms_norm_eps: f64,
     pub rope_freq_base: f64,
+    pub rope_freq_base_local: Option<f64>,
     pub rope_is_neox: bool,
     pub sliding_window: Option<usize>,
+    pub sliding_window_pattern: Option<usize>,
+    pub embed_scale: f32,
+    pub attn_scale_div: f32,
     pub expert_count: usize,
     pub expert_used_count: usize,
     pub norm_topk_prob: bool,
@@ -62,12 +66,13 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "qwen2moe" => Some("qwen2moe"),
         "qwen3moe" => Some("qwen3moe"),
         "phi3" => Some("phi3"),
+        "gemma3" => Some("gemma3"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -160,15 +165,66 @@ impl ArchSpec {
         if !rms_norm_eps.is_finite() || rms_norm_eps <= 0.0 {
             candle_core::bail!("invalid rms_norm_eps={rms_norm_eps}");
         }
+        let default_rope_base = if arch == "gemma3" {
+            1_000_000.0
+        } else {
+            10_000.0
+        };
         let rope_freq_base = meta_f32(ct, &format!("{prefix}.rope.freq_base"))
             .map(f64::from)
-            .unwrap_or(10_000.0);
+            .unwrap_or(default_rope_base);
         if !rope_freq_base.is_finite() || rope_freq_base <= 0.0 {
             candle_core::bail!("invalid rope_freq_base={rope_freq_base}");
         }
-        let rope_is_neox = matches!(arch, "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe" | "phi3");
+        let rope_freq_base_local = if arch == "gemma3" {
+            let local = meta_f32(ct, "gemma3.rope.local_freq_base")
+                .map(f64::from)
+                .unwrap_or(10_000.0);
+            if !local.is_finite() || local <= 0.0 {
+                candle_core::bail!("invalid rope_freq_base_local={local}");
+            }
+            Some(local)
+        } else {
+            None
+        };
+        let rope_is_neox = matches!(
+            arch,
+            "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe" | "phi3" | "gemma3"
+        );
         let sliding_window = meta_u32(ct, &format!("{prefix}.attention.sliding_window"))
             .and_then(|v| (v > 0).then_some(v as usize));
+        let sliding_window_pattern = if arch == "gemma3" {
+            let raw_pat = meta_u32(ct, "gemma3.attention.sliding_window_pattern")
+                .or_else(|| meta_u32(ct, "gemma3.attention.sliding_window_type"));
+            if raw_pat == Some(0) {
+                candle_core::bail!("invalid sliding_window_pattern=0");
+            }
+            match raw_pat {
+                Some(p) => Some(p as usize),
+                None if sliding_window.is_some() => Some(6),
+                None => None,
+            }
+        } else {
+            None
+        };
+        let embed_scale = if arch == "gemma3" {
+            (embedding_length as f32).sqrt()
+        } else {
+            1.0
+        };
+        let attn_scale_div = if arch == "gemma3" {
+            let div = meta_f32(ct, "gemma3.attention.query_pre_attn_scalar")
+                .or_else(|| {
+                    meta_u32(ct, "gemma3.attention.query_pre_attn_scalar").map(|v| v as f32)
+                })
+                .unwrap_or(head_dim as f32);
+            if !div.is_finite() || div <= 0.0 {
+                candle_core::bail!("invalid query_pre_attn_scalar={div}");
+            }
+            div
+        } else {
+            head_dim as f32
+        };
 
         Ok(Self {
             arch: arch.to_owned(),
@@ -181,8 +237,12 @@ impl ArchSpec {
             context_length,
             rms_norm_eps,
             rope_freq_base,
+            rope_freq_base_local,
             rope_is_neox,
             sliding_window,
+            sliding_window_pattern,
+            embed_scale,
+            attn_scale_div,
             expert_count,
             expert_used_count,
             norm_topk_prob,
@@ -243,10 +303,26 @@ enum GateUpProj {
     Split { gate: QMatMul, up: QMatMul },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FfnActivation {
+    Silu,
+    GeluTanh,
+}
+
+impl FfnActivation {
+    fn apply(self, gate: &Tensor) -> candle_core::Result<Tensor> {
+        match self {
+            Self::Silu => candle_nn::ops::silu(gate),
+            Self::GeluTanh => gate.gelu(),
+        }
+    }
+}
+
 #[derive(Debug)]
 struct DenseFfn {
     gate_up: GateUpProj,
     down: QMatMul,
+    activation: FfnActivation,
 }
 
 impl DenseFfn {
@@ -262,10 +338,10 @@ impl DenseFfn {
                 } else {
                     (gate_raw.contiguous()?, up_raw.contiguous()?)
                 };
-                (candle_nn::ops::silu(&gate)? * up)?
+                (self.activation.apply(&gate)? * up)?
             }
             GateUpProj::Split { gate, up } => {
-                let g = candle_nn::ops::silu(&gate.forward(x)?)?;
+                let g = self.activation.apply(&gate.forward(x)?)?;
                 let u = up.forward(x)?;
                 (g * u)?
             }
@@ -445,17 +521,148 @@ enum QkvProj {
 }
 
 #[derive(Debug)]
+struct RopeTables {
+    cos: Tensor,
+    sin: Tensor,
+    cos_f16: Option<Tensor>,
+    sin_f16: Option<Tensor>,
+}
+
+struct RopeSlice {
+    cos: Tensor,
+    sin: Tensor,
+    cos_f16: Option<Tensor>,
+    sin_f16: Option<Tensor>,
+}
+
+impl RopeTables {
+    fn new(
+        rope_dim: usize,
+        freq_base: f64,
+        max_rope_len: usize,
+        device: &Device,
+    ) -> candle_core::Result<Self> {
+        let (cos, sin) = precompute_rope_tables(rope_dim, freq_base, max_rope_len, device)?;
+        let (cos_f16, sin_f16) = if device.is_metal() {
+            (
+                Some(cos.to_dtype(DType::F16)?.contiguous()?),
+                Some(sin.to_dtype(DType::F16)?.contiguous()?),
+            )
+        } else {
+            (None, None)
+        };
+        Ok(Self {
+            cos,
+            sin,
+            cos_f16,
+            sin_f16,
+        })
+    }
+
+    fn narrow(&self, index_pos: usize, seq_len: usize) -> candle_core::Result<RopeSlice> {
+        let cos = self.cos.narrow(0, index_pos, seq_len)?;
+        let sin = self.sin.narrow(0, index_pos, seq_len)?;
+        let cos_f16 = match self.cos_f16.as_ref() {
+            Some(t) => Some(t.narrow(0, index_pos, seq_len)?),
+            None => None,
+        };
+        let sin_f16 = match self.sin_f16.as_ref() {
+            Some(t) => Some(t.narrow(0, index_pos, seq_len)?),
+            None => None,
+        };
+        Ok(RopeSlice {
+            cos,
+            sin,
+            cos_f16,
+            sin_f16,
+        })
+    }
+}
+
+fn build_local_rope_tables(
+    spec: &ArchSpec,
+    max_rope_len: usize,
+    device: &Device,
+) -> candle_core::Result<Option<RopeTables>> {
+    match spec.rope_freq_base_local {
+        Some(local_f) if (local_f - spec.rope_freq_base).abs() > f64::EPSILON => Ok(Some(
+            RopeTables::new(spec.rope_dim, local_f, max_rope_len, device)?,
+        )),
+        _ => Ok(None),
+    }
+}
+
+struct AttnMaskPlan {
+    k_start: usize,
+    cpu_mask: Option<Tensor>,
+    metal_attn_mask: Option<Tensor>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_attn_mask_plan(
+    seq_len: usize,
+    index_pos: usize,
+    kv_len: usize,
+    head_dim: usize,
+    n_head: usize,
+    sliding_window: Option<usize>,
+    use_metal_sdpa: bool,
+    kv_dtype: DType,
+    device: &Device,
+) -> candle_core::Result<AttnMaskPlan> {
+    let k_start = sliding_window.map_or(0, |w| index_pos.saturating_sub(w.saturating_sub(1)));
+    let eff_kv_len = kv_len - k_start;
+    let swa_active = sliding_window.is_some_and(|w| kv_len > w);
+
+    let cpu_mask = if seq_len > 1 && !use_metal_sdpa {
+        Some(build_additive_causal_mask_f32(
+            seq_len,
+            index_pos,
+            k_start,
+            sliding_window,
+            device,
+        )?)
+    } else {
+        None
+    };
+    let metal_attn_mask = if seq_len > 1
+        && use_metal_sdpa
+        && (swa_active || metal_sdpa_causal_overruns(head_dim, seq_len, eff_kv_len))
+    {
+        let m_f32 =
+            build_additive_causal_mask_f32(seq_len, index_pos, k_start, sliding_window, device)?;
+        let m_typed = if m_f32.dtype() != kv_dtype {
+            m_f32.to_dtype(kv_dtype)?
+        } else {
+            m_f32
+        };
+        Some(m_typed.broadcast_as((1, n_head, seq_len, eff_kv_len))?)
+    } else {
+        None
+    };
+    Ok(AttnMaskPlan {
+        k_start,
+        cpu_mask,
+        metal_attn_mask,
+    })
+}
+
+#[derive(Debug)]
 struct GqaLayer {
     qkv: QkvProj,
     wo: QMatMul,
     q_norm: Option<RmsNorm>,
     k_norm: Option<RmsNorm>,
     attn_norm: RmsNorm,
+    post_attn_norm: Option<RmsNorm>,
     ffn_norm: RmsNorm,
+    post_ffn_norm: Option<RmsNorm>,
+    sliding_window: Option<usize>,
+    use_local_rope: bool,
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, and Qwen3.
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, and Gemma3.
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -464,10 +671,8 @@ pub struct GqaModel {
     layers: Vec<GqaLayer>,
     output_norm: RmsNorm,
     lm_head: QMatMul,
-    cos: Tensor,
-    sin: Tensor,
-    cos_f16: Option<Tensor>,
-    sin_f16: Option<Tensor>,
+    rope: RopeTables,
+    rope_local: Option<RopeTables>,
     max_rope_len: usize,
 }
 
@@ -508,16 +713,8 @@ impl GqaModel {
             MIN_ROPE_LEN.min(spec.context_length),
             SLOT_FG_MAX_CAP_TOKENS + ROPE_HEADROOM_TOKENS,
         );
-        let (cos, sin) =
-            precompute_rope_tables(spec.rope_dim, spec.rope_freq_base, max_rope_len, device)?;
-        let (cos_f16, sin_f16) = if device.is_metal() {
-            (
-                Some(cos.to_dtype(DType::F16)?.contiguous()?),
-                Some(sin.to_dtype(DType::F16)?.contiguous()?),
-            )
-        } else {
-            (None, None)
-        };
+        let rope = RopeTables::new(spec.rope_dim, spec.rope_freq_base, max_rope_len, device)?;
+        let rope_local = build_local_rope_tables(&spec, max_rope_len, device)?;
 
         let layers = load_gqa_layers(ct, reader, &spec, 0, spec.block_count, device)?;
 
@@ -528,10 +725,8 @@ impl GqaModel {
             layers,
             output_norm,
             lm_head,
-            cos,
-            sin,
-            cos_f16,
-            sin_f16,
+            rope,
+            rope_local,
             max_rope_len,
         })
     }
@@ -963,13 +1158,14 @@ impl GqaModel {
         if h.dtype() != DType::F32 {
             h = h.to_dtype(DType::F32)?;
         }
+        if self.spec.embed_scale != 1.0 {
+            h = (h * f64::from(self.spec.embed_scale))?;
+        }
         run_gqa_layers(
             &self.spec,
             &self.device,
-            &self.cos,
-            &self.sin,
-            self.cos_f16.as_ref(),
-            self.sin_f16.as_ref(),
+            &self.rope,
+            self.rope_local.as_ref(),
             self.max_rope_len,
             &self.layers,
             kv,
@@ -1008,10 +1204,8 @@ pub struct GqaStage {
     layers: Vec<GqaLayer>,
     output_norm: Option<RmsNorm>,
     lm_head: Option<QMatMul>,
-    cos: Tensor,
-    sin: Tensor,
-    cos_f16: Option<Tensor>,
-    sin_f16: Option<Tensor>,
+    rope: RopeTables,
+    rope_local: Option<RopeTables>,
     max_rope_len: usize,
 }
 
@@ -1076,16 +1270,8 @@ impl GqaStage {
             MIN_ROPE_LEN.min(spec.context_length),
             SLOT_FG_MAX_CAP_TOKENS + ROPE_HEADROOM_TOKENS,
         );
-        let (cos, sin) =
-            precompute_rope_tables(spec.rope_dim, spec.rope_freq_base, max_rope_len, device)?;
-        let (cos_f16, sin_f16) = if device.is_metal() {
-            (
-                Some(cos.to_dtype(DType::F16)?.contiguous()?),
-                Some(sin.to_dtype(DType::F16)?.contiguous()?),
-            )
-        } else {
-            (None, None)
-        };
+        let rope = RopeTables::new(spec.rope_dim, spec.rope_freq_base, max_rope_len, device)?;
+        let rope_local = build_local_rope_tables(&spec, max_rope_len, device)?;
         let layers = load_gqa_layers(ct, reader, &spec, start_layer, end_layer, device)?;
 
         Ok(Self {
@@ -1096,10 +1282,8 @@ impl GqaStage {
             layers,
             output_norm,
             lm_head,
-            cos,
-            sin,
-            cos_f16,
-            sin_f16,
+            rope,
+            rope_local,
             max_rope_len,
         })
     }
@@ -1190,13 +1374,14 @@ impl GqaStage {
         if h.dtype() != DType::F32 {
             h = h.to_dtype(DType::F32)?;
         }
+        if self.spec.embed_scale != 1.0 {
+            h = (h * f64::from(self.spec.embed_scale))?;
+        }
         run_gqa_layers(
             &self.spec,
             &self.device,
-            &self.cos,
-            &self.sin,
-            self.cos_f16.as_ref(),
-            self.sin_f16.as_ref(),
+            &self.rope,
+            self.rope_local.as_ref(),
             self.max_rope_len,
             &self.layers,
             kv,
@@ -1221,10 +1406,8 @@ impl GqaStage {
         run_gqa_layers(
             &self.spec,
             &self.device,
-            &self.cos,
-            &self.sin,
-            self.cos_f16.as_ref(),
-            self.sin_f16.as_ref(),
+            &self.rope,
+            self.rope_local.as_ref(),
             self.max_rope_len,
             &self.layers,
             kv,
@@ -2080,6 +2263,7 @@ fn load_gqa_layers<R: Read + Seek>(
                     ffn: DenseFfn {
                         gate_up: sh_gate_up,
                         down: sh_down,
+                        activation: FfnActivation::Silu,
                     },
                     gate_inp,
                 })
@@ -2130,8 +2314,41 @@ fn load_gqa_layers<R: Read + Seek>(
                 &format!("{pfx}.ffn_down.weight"),
                 device,
             )?)?;
-            LayerFfn::Dense(DenseFfn { gate_up, down })
+            let activation = if spec.arch == "gemma3" {
+                FfnActivation::GeluTanh
+            } else {
+                FfnActivation::Silu
+            };
+            LayerFfn::Dense(DenseFfn {
+                gate_up,
+                down,
+                activation,
+            })
         };
+
+        let post_attn_norm = load_opt_rms_norm(
+            ct,
+            reader,
+            &format!("{pfx}.post_attention_norm.weight"),
+            spec.rms_norm_eps,
+            device,
+        )?;
+        let post_ffn_norm = load_opt_rms_norm(
+            ct,
+            reader,
+            &format!("{pfx}.post_ffw_norm.weight"),
+            spec.rms_norm_eps,
+            device,
+        )?;
+        let is_sliding = spec
+            .sliding_window_pattern
+            .is_none_or(|p| !(layer_idx + 1).is_multiple_of(p));
+        let sliding_window = if is_sliding {
+            spec.sliding_window
+        } else {
+            None
+        };
+        let use_local_rope = spec.rope_freq_base_local.is_some() && is_sliding;
 
         layers.push(GqaLayer {
             qkv,
@@ -2139,7 +2356,11 @@ fn load_gqa_layers<R: Read + Seek>(
             q_norm,
             k_norm,
             attn_norm,
+            post_attn_norm,
             ffn_norm,
+            post_ffn_norm,
+            sliding_window,
+            use_local_rope,
             ffn,
         });
     }
@@ -2150,10 +2371,8 @@ fn load_gqa_layers<R: Read + Seek>(
 fn run_gqa_layers(
     spec: &ArchSpec,
     device: &Device,
-    cos_table: &Tensor,
-    sin_table: &Tensor,
-    cos_f16_table: Option<&Tensor>,
-    sin_f16_table: Option<&Tensor>,
+    rope_global: &RopeTables,
+    rope_local: Option<&RopeTables>,
     max_rope_len: usize,
     layers: &[GqaLayer],
     kv: &mut KvSlot,
@@ -2198,14 +2417,9 @@ fn run_gqa_layers(
     }
     kv.ensure_capacity(kv_len)?;
 
-    let cos = cos_table.narrow(0, index_pos, seq_len)?;
-    let sin = sin_table.narrow(0, index_pos, seq_len)?;
-    let cos_f16 = match cos_f16_table {
-        Some(t) => Some(t.narrow(0, index_pos, seq_len)?),
-        None => None,
-    };
-    let sin_f16 = match sin_f16_table {
-        Some(t) => Some(t.narrow(0, index_pos, seq_len)?),
+    let global_rope = rope_global.narrow(index_pos, seq_len)?;
+    let local_rope = match rope_local {
+        Some(t) => Some(t.narrow(index_pos, seq_len)?),
         None => None,
     };
 
@@ -2214,44 +2428,39 @@ fn run_gqa_layers(
     let head_dim = spec.head_dim;
     let n_rep = n_head / n_kv_head;
     let attn_out_dim = n_head * head_dim;
-    let scale = 1.0 / (head_dim as f32).sqrt();
+    let scale = 1.0 / spec.attn_scale_div.sqrt();
     let kv_dtype = kv.dtype();
 
-    let k_start = spec
-        .sliding_window
-        .map_or(0, |w| index_pos.saturating_sub(w.saturating_sub(1)));
-    let eff_kv_len = kv_len - k_start;
-    let swa_active = spec.sliding_window.is_some_and(|w| kv_len > w);
-
     let use_metal_sdpa = device.is_metal() && is_sdpa_supported_head_dim(spec.head_dim);
-    let cpu_mask = if seq_len > 1 && !use_metal_sdpa {
-        Some(build_additive_causal_mask_f32(
+    let need_global_plan = layers.iter().any(|l| l.sliding_window.is_none());
+    let need_swa_plan = layers.iter().any(|l| l.sliding_window.is_some());
+    let global_plan = if need_global_plan {
+        Some(build_attn_mask_plan(
             seq_len,
             index_pos,
-            k_start,
-            spec.sliding_window,
+            kv_len,
+            spec.head_dim,
+            n_head,
+            None,
+            use_metal_sdpa,
+            kv_dtype,
             device,
         )?)
     } else {
         None
     };
-    let metal_attn_mask = if seq_len > 1
-        && use_metal_sdpa
-        && (swa_active || metal_sdpa_causal_overruns(spec.head_dim, seq_len, eff_kv_len))
-    {
-        let m_f32 = build_additive_causal_mask_f32(
+    let swa_plan = if need_swa_plan {
+        Some(build_attn_mask_plan(
             seq_len,
             index_pos,
-            k_start,
+            kv_len,
+            spec.head_dim,
+            n_head,
             spec.sliding_window,
+            use_metal_sdpa,
+            kv_dtype,
             device,
-        )?;
-        let m_typed = if m_f32.dtype() != kv_dtype {
-            m_f32.to_dtype(kv_dtype)?
-        } else {
-            m_f32
-        };
-        Some(m_typed.broadcast_as((1, n_head, seq_len, eff_kv_len))?)
+        )?)
     } else {
         None
     };
@@ -2260,20 +2469,35 @@ fn run_gqa_layers(
         let residual = &h;
         let x = layer.attn_norm.forward(&h)?;
 
+        let layer_rope = if layer.use_local_rope {
+            local_rope.as_ref().unwrap_or(&global_rope)
+        } else {
+            &global_rope
+        };
+        let mask_plan = if layer.sliding_window.is_some() {
+            swa_plan.as_ref().or(global_plan.as_ref())
+        } else {
+            global_plan.as_ref().or(swa_plan.as_ref())
+        };
+        let Some(mask_plan) = mask_plan else {
+            candle_core::bail!("missing attention mask plan for layer {layer_idx}");
+        };
+
         let fast_f16_qk = seq_len == 1
             && use_metal_sdpa
             && kv_dtype == DType::F16
             && layer.q_norm.is_none()
             && layer.k_norm.is_none()
-            && cos_f16.is_some()
-            && sin_f16.is_some()
+            && layer_rope.cos_f16.is_some()
+            && layer_rope.sin_f16.is_some()
             && matches!(
                 layer.qkv,
                 QkvProj::FusedQkv { .. } | QkvProj::FusedQk { .. }
             );
 
         let (q_ready, k_kv, v_kv) = if fast_f16_qk
-            && let (Some(c16), Some(s16)) = (cos_f16.as_ref(), sin_f16.as_ref())
+            && let (Some(c16), Some(s16)) =
+                (layer_rope.cos_f16.as_ref(), layer_rope.sin_f16.as_ref())
         {
             match &layer.qkv {
                 QkvProj::FusedQkv {
@@ -2415,8 +2639,20 @@ fn run_gqa_layers(
                     .reshape((1, n_kv_head, seq_len, head_dim))?;
             }
 
-            let q = apply_rope(&q, &cos, &sin, spec.rope_dim, spec.rope_is_neox)?;
-            let k = apply_rope(&k, &cos, &sin, spec.rope_dim, spec.rope_is_neox)?;
+            let q = apply_rope(
+                &q,
+                &layer_rope.cos,
+                &layer_rope.sin,
+                spec.rope_dim,
+                spec.rope_is_neox,
+            )?;
+            let k = apply_rope(
+                &k,
+                &layer_rope.cos,
+                &layer_rope.sin,
+                spec.rope_dim,
+                spec.rope_is_neox,
+            )?;
 
             let k_kv = if k.dtype() != kv_dtype {
                 k.to_dtype(kv_dtype)?
@@ -2432,7 +2668,7 @@ fn run_gqa_layers(
         };
 
         let (k_view, v_view) =
-            kv.append_layer_window(layer_idx, &k_kv, &v_kv, index_pos, k_start)?;
+            kv.append_layer_window(layer_idx, &k_kv, &v_kv, index_pos, mask_plan.k_start)?;
 
         let attn_out = if use_metal_sdpa {
             let q_sdpa = if q_ready.dtype() != kv_dtype {
@@ -2440,7 +2676,7 @@ fn run_gqa_layers(
             } else {
                 q_ready
             };
-            let (sdpa_mask, do_causal) = if let Some(ref m) = metal_attn_mask {
+            let (sdpa_mask, do_causal) = if let Some(ref m) = mask_plan.metal_attn_mask {
                 (Some(m), false)
             } else {
                 (None, seq_len > 1)
@@ -2466,7 +2702,7 @@ fn run_gqa_layers(
             let k_rep = repeat_kv(&k_f32, n_rep)?;
             let v_rep = repeat_kv(&v_f32, n_rep)?;
             let mut att = (q_ready.matmul(&k_rep.t()?)? * f64::from(scale))?;
-            if let Some(ref mask) = cpu_mask {
+            if let Some(ref mask) = mask_plan.cpu_mask {
                 att = att.broadcast_add(mask)?;
             }
             let probs = candle_nn::ops::softmax_last_dim(&att)?;
@@ -2481,12 +2717,18 @@ fn run_gqa_layers(
                 .contiguous()?
                 .reshape((1, seq_len, attn_out_dim))?
         };
-        let proj = layer.wo.forward(&y)?;
+        let mut proj = layer.wo.forward(&y)?;
+        if let Some(ref pan) = layer.post_attn_norm {
+            proj = pan.forward(&proj)?;
+        }
         h = (proj + residual)?;
 
         let mlp_residual = &h;
         let norm2 = layer.ffn_norm.forward(&h)?;
-        let mlp_out = layer.ffn.forward(&norm2)?;
+        let mut mlp_out = layer.ffn.forward(&norm2)?;
+        if let Some(ref pfn) = layer.post_ffn_norm {
+            mlp_out = pfn.forward(&mlp_out)?;
+        }
         h = (mlp_out + mlp_residual)?;
     }
 
