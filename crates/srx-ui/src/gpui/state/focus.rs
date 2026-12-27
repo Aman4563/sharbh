@@ -259,7 +259,7 @@ impl SharbhDesktopView {
     }
 
     /// Toggles a Design Mode overlay (`A`, `G`, or `D`) immediately and syncs with `srxd` off-thread.
-    pub fn toggle_design_overlay_async(&mut self, key: char) -> Option<srx_design::OverlayMode> {
+    pub fn toggle_design_overlay_async(&mut self, key: char) -> Option<srx_kernel::design::OverlayMode> {
         let mode = self.browser_tool.toggle_design_overlay_key(key)?;
         self.status_message = format!(
             "Design Mode overlays: {}",

@@ -1347,7 +1347,7 @@ mod gpui_views {
                                     if self
                                         .browser_tool
                                         .design_overlay
-                                        .is_mode_active(srx_design::OverlayMode::Alignment)
+                                        .is_mode_active(srx_kernel::design::OverlayMode::Alignment)
                                     {
                                         chrome.accent_primary
                                     } else {
@@ -1361,7 +1361,7 @@ mod gpui_views {
                                     if self
                                         .browser_tool
                                         .design_overlay
-                                        .is_mode_active(srx_design::OverlayMode::Alignment)
+                                        .is_mode_active(srx_kernel::design::OverlayMode::Alignment)
                                     {
                                         chrome.accent_on_primary
                                     } else {
@@ -1385,7 +1385,7 @@ mod gpui_views {
                                     if self
                                         .browser_tool
                                         .design_overlay
-                                        .is_mode_active(srx_design::OverlayMode::Grid)
+                                        .is_mode_active(srx_kernel::design::OverlayMode::Grid)
                                     {
                                         chrome.accent_primary
                                     } else {
@@ -1399,7 +1399,7 @@ mod gpui_views {
                                     if self
                                         .browser_tool
                                         .design_overlay
-                                        .is_mode_active(srx_design::OverlayMode::Grid)
+                                        .is_mode_active(srx_kernel::design::OverlayMode::Grid)
                                     {
                                         chrome.accent_on_primary
                                     } else {
@@ -1423,7 +1423,7 @@ mod gpui_views {
                                     if self
                                         .browser_tool
                                         .design_overlay
-                                        .is_mode_active(srx_design::OverlayMode::Dimensions)
+                                        .is_mode_active(srx_kernel::design::OverlayMode::Dimensions)
                                     {
                                         chrome.accent_primary
                                     } else {
@@ -1437,7 +1437,7 @@ mod gpui_views {
                                     if self
                                         .browser_tool
                                         .design_overlay
-                                        .is_mode_active(srx_design::OverlayMode::Dimensions)
+                                        .is_mode_active(srx_kernel::design::OverlayMode::Dimensions)
                                     {
                                         chrome.accent_on_primary
                                     } else {

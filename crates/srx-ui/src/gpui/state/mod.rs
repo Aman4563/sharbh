@@ -391,7 +391,7 @@ pub struct DesktopBrowserToolState {
     pub refs: Vec<srx_proto::BrowserElementRefDto>,
     pub logs: Vec<String>,
     pub status: String,
-    pub design_overlay: srx_design::DesignOverlayState,
+    pub design_overlay: srx_kernel::design::DesignOverlayState,
     pub last_sourcemap_target: Option<srx_proto::DesignSourcemapResolveResp>,
 }
 
@@ -403,7 +403,7 @@ impl Default for DesktopBrowserToolState {
             logs: Vec::new(),
             status: "No active URL; loopback <branch>-<hash>.localhost or OS browser handoff"
                 .to_owned(),
-            design_overlay: srx_design::DesignOverlayState::new(),
+            design_overlay: srx_kernel::design::DesignOverlayState::new(),
             last_sourcemap_target: None,
         }
     }
@@ -420,7 +420,7 @@ impl DesktopBrowserToolState {
     }
 
     /// Toggles a Design Mode overlay shortcut (`A`, `G`, or `D`).
-    pub fn toggle_design_overlay_key(&mut self, key: char) -> Option<srx_design::OverlayMode> {
+    pub fn toggle_design_overlay_key(&mut self, key: char) -> Option<srx_kernel::design::OverlayMode> {
         self.design_overlay.handle_shortcut_key(key)
     }
 
@@ -429,9 +429,9 @@ impl DesktopBrowserToolState {
     pub fn active_design_shortcuts(&self) -> String {
         let mut parts = Vec::new();
         for (mode, label) in [
-            (srx_design::OverlayMode::Alignment, "A"),
-            (srx_design::OverlayMode::Grid, "G"),
-            (srx_design::OverlayMode::Dimensions, "D"),
+            (srx_kernel::design::OverlayMode::Alignment, "A"),
+            (srx_kernel::design::OverlayMode::Grid, "G"),
+            (srx_kernel::design::OverlayMode::Dimensions, "D"),
         ] {
             if self.design_overlay.is_mode_active(mode) {
                 parts.push(label);

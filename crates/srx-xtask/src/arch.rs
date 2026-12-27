@@ -41,7 +41,7 @@ pub const LAYER_MAP: &[(&str, u8)] = &[
     ("srx-kit", 1),
     ("srx-tui", 1),
     ("srx", 1),
-    // L2 — Rooms, Workbench, Extensions (9 crates)
+    // L2 — Rooms, Workbench, Extensions (8 crates)
     ("srx-oracle", 2),
     ("srx-dream", 2),
     ("srx-mcp", 2),
@@ -49,16 +49,14 @@ pub const LAYER_MAP: &[(&str, u8)] = &[
     ("srx-index-sys", 2),
     ("srx-index", 2),
     ("srx-ui", 2),
-    ("srx-design", 2),
     ("srx-debug", 2),
-    // L3 — Thin Surfaces and Sync (6 crates)
+    // L3 — Thin Surfaces and Sync (5 crates)
     ("srx-relay", 3),
     ("srx-web", 3),
     ("srx-mobile", 3),
-    ("srx-drive", 3),
     ("srx-remote", 3),
     ("srx-telemetry", 3),
-    // L4 — Capability Packs (8 crates)
+    // L4 — Capability Packs and Harness (10 crates)
     ("srx-voice", 4),
     ("srx-webview", 4),
     ("srx-bots", 4),
@@ -67,6 +65,8 @@ pub const LAYER_MAP: &[(&str, u8)] = &[
     ("srx-wit", 4),
     ("srx-wasm", 4),
     ("srx-cluster", 4),
+    ("srx-design", 4),
+    ("srx-drive", 4),
 ];
 
 /// External crates excluded from `L0` and `L1` normal dependencies.
@@ -83,13 +83,7 @@ pub const L0_L1_FORBIDDEN_CRATES: &[&str] = &[
 ///
 /// Remove entries in the same commit that severs the corresponding `Cargo.toml`
 /// edge. `cargo xtask arch check --strict` rejects all entries below.
-pub const LEGACY_UPWARD_RATCHET: &[(&str, &str)] = &[
-    ("srx-design", "srx-webview"),
-    ("srx-drive", "srx-wasm"),
-    ("srx-drive", "srx-webview"),
-    ("srx-drive", "srx-wit"),
-    ("srx-webview", "srx-font"),
-];
+pub const LEGACY_UPWARD_RATCHET: &[(&str, &str)] = &[("srx-webview", "srx-font")];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchReport {
@@ -530,7 +524,7 @@ mod tests {
             assert!((layer as usize) < 5, "invalid layer for {name}: {layer}");
             counts[layer as usize] += 1;
         }
-        assert_eq!(counts, [11, 10, 9, 6, 8]);
+        assert_eq!(counts, [11, 10, 8, 5, 10]);
     }
 
     #[test]

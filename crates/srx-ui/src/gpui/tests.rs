@@ -5188,15 +5188,15 @@ fn desktop_browser_design_overlay_toggles_a_g_d() {
     assert_eq!(desk.browser_tool.active_design_shortcuts(), "off");
     assert_eq!(
         desk.toggle_design_overlay_async('a'),
-        Some(srx_design::OverlayMode::Alignment)
+        Some(srx_kernel::design::OverlayMode::Alignment)
     );
     assert_eq!(
         desk.toggle_design_overlay_async('G'),
-        Some(srx_design::OverlayMode::Grid)
+        Some(srx_kernel::design::OverlayMode::Grid)
     );
     assert_eq!(
         desk.toggle_design_overlay_async('d'),
-        Some(srx_design::OverlayMode::Dimensions)
+        Some(srx_kernel::design::OverlayMode::Dimensions)
     );
     assert_eq!(desk.browser_tool.active_design_shortcuts(), "A G D");
     assert_eq!(desk.toggle_design_overlay_async('x'), None);
