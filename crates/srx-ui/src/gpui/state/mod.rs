@@ -2,6 +2,7 @@
 //! for [`SharbhDesktopView`] (`design/reliability.md` Phase 3).
 
 mod focus;
+mod preferences;
 
 use crate::gpui_app::SharbhDesktopView;
 use crate::state::{

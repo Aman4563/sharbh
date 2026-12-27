@@ -1,0 +1,655 @@
+//! Density, surface preferences, morph/backdrop/theme/CVD state, starter chips,
+//! `srx-ref://` routing, TV kiosk D-pad/pacing, and daemon refresh methods for
+//! [`SharbhDesktopView`] (`design/reliability.md` Phase 3 Slice 3).
+
+use crate::daemon::DesktopDaemonClient;
+use crate::fonts::DesktopFontProfile;
+use crate::gpui_app::{InputTarget, InspectorTab, MainStageOverlay, SharbhDesktopView};
+use srx_icons::theme::ThemeId;
+use srx_kit::{
+    DpadDir, PacingTier, PartFlushReport, PartRegion, RenderBudget, SurfaceError, UiIntent,
+    WorkspaceMode,
+};
+use srx_proto::ChangeId;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+impl SharbhDesktopView {
+    /// Returns the effective [`srx_kit::density::DensityResolution`] (TV kiosk locked to `Comfortable`).
+    #[must_use]
+    pub fn effective_density(&self) -> srx_kit::density::DensityResolution {
+        srx_kit::density::resolve_effective_density(
+            self.ui_density,
+            srx_kit::density::DensitySource::UserGlobal,
+            self.shell.is_kiosk_tv(),
+            None,
+        )
+    }
+
+    /// Returns the effective [`srx_kit::density::DensityMetrics`] for layout spacing.
+    #[must_use]
+    pub fn effective_density_metrics(&self) -> srx_kit::density::DensityMetrics {
+        self.effective_density().metrics
+    }
+
+    /// Updates [`srx_kit::density::UiDensity`], persists `[surface].density`, and marks layout dirty.
+    pub fn set_ui_density(
+        &mut self,
+        density: srx_kit::density::UiDensity,
+    ) -> Result<srx_kit::density::DensityResolution, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.ui_density = density;
+        let resolved = srx_kit::density::resolve_effective_density(
+            density,
+            srx_kit::density::DensitySource::Interactive,
+            false,
+            None,
+        );
+        self.persist_surface_preferences();
+        self.status_message = format!("Density: {}", resolved.effective.as_str());
+        self.mark_region_dirty(PartRegion::TopBar);
+        self.mark_region_dirty(PartRegion::MainStage);
+        self.mark_region_dirty(PartRegion::StatusBar);
+        Ok(resolved)
+    }
+
+    /// Restores user-global `[surface]` density, backdrop mode, and morph profile on boot, locking TV kiosk to `Comfortable`.
+    pub fn restore_surface_preferences(&mut self, cfg: srx_kit::UserSurfaceConfig) {
+        let requested = cfg.density.unwrap_or(srx_kit::density::UiDensity::Normal);
+        let resolved = srx_kit::density::resolve_effective_density(
+            requested,
+            if cfg.density.is_some() {
+                srx_kit::density::DensitySource::UserGlobal
+            } else {
+                srx_kit::density::DensitySource::Default
+            },
+            self.shell.is_kiosk_tv(),
+            None,
+        );
+        self.ui_density = resolved.effective;
+        if !self.shell.is_kiosk_tv() {
+            if let Some(backdrop) = cfg.backdrop_mode {
+                let _ = self.shell.set_backdrop_mode(backdrop, 0);
+            }
+            match cfg.profile {
+                Some(srx_kit::SurfaceProfilePref::Fixed(p)) => {
+                    let pct = cfg.level_pct.unwrap_or_else(|| p.default_level_pct());
+                    let _ = self.shell.set_morph_slider(false, pct, Some(p), 0);
+                }
+                Some(srx_kit::SurfaceProfilePref::Auto) => {
+                    let _ = self.shell.set_morph_slider(true, 100, None, 0);
+                }
+                None => {}
+            }
+        }
+    }
+
+    /// Returns `(added_lines, removed_lines)` across all loaded review diff hunks.
+    #[must_use]
+    pub fn diff_line_counts(&self) -> (usize, usize) {
+        let mut added = 0usize;
+        let mut removed = 0usize;
+        for hunk in &self.shell.diff_review.hunks {
+            for line in hunk.text.lines() {
+                if line.starts_with("+++") || line.starts_with("---") {
+                    continue;
+                }
+                if line.starts_with('+') {
+                    added = added.saturating_add(1);
+                } else if line.starts_with('-') {
+                    removed = removed.saturating_add(1);
+                }
+            }
+        }
+        (added, removed)
+    }
+
+    /// Returns `true` when the turn-0 self-disappearing starter chips should display.
+    #[must_use]
+    pub fn turn_zero_starter_chips_visible(&self) -> bool {
+        self.oc.thread_cards.len() <= 1 && self.oc.chat_messages.len() <= 1
+    }
+
+    /// Handles clicks on the turn-0 starter chips near the centered composer.
+    pub fn run_starter_chip_action(&mut self, action: &str) {
+        match action {
+            "files" => {
+                self.sidebar_collapsed = false;
+                self.persist_workbench_layout();
+                self.status_message = "Opened file explorer.".to_owned();
+            }
+            "terminal" => {
+                self.toggle_terminal_drawer_pill();
+            }
+            "diff" => {
+                self.inspector_open = true;
+                self.inspector_tab = InspectorTab::Diff;
+                self.persist_workbench_layout();
+                self.status_message = "Opened diff review.".to_owned();
+            }
+            "ide" => {
+                self.set_workspace_mode(WorkspaceMode::IdeFull);
+                self.active_stage_overlay = None;
+                self.status_message = "Switched to IDE mode.".to_owned();
+            }
+            _ => {}
+        }
+    }
+
+    /// Toggles the terminal drawer from the self-labeled `Term (N)` pill.
+    pub fn toggle_terminal_drawer_pill(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Read-only TV kiosk blocks terminal spawn.".to_owned();
+            return;
+        }
+        if self.terminal_drawer_open && self.active_stage_overlay.is_none() {
+            self.terminal_drawer_open = false;
+            self.terminal_maximized = false;
+            self.workspace.splits.bottom_dock.open = false;
+            self.persist_workbench_layout();
+            self.status_message = "Closed terminal drawer.".to_owned();
+            return;
+        }
+        if self.shell.live_state().connected && self.shell.live_state().sessions.is_empty() {
+            let _ = self.spawn_shell_session();
+        }
+        self.terminal_drawer_open = true;
+        self.terminal_maximized = false;
+        self.terminal_split_axis = srx_kit::PaneSplitAxis::Horizontal;
+        self.workspace.splits.bottom_dock.open = true;
+        if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
+            self.set_workspace_mode(WorkspaceMode::IdeFull);
+        }
+        self.active_stage_overlay = None;
+        if self.selected_session.is_some() {
+            self.active_input = InputTarget::TerminalLive;
+        }
+        self.persist_workbench_layout();
+    }
+
+    /// Cycles through built-in desktop font profiles using only privacy-safe enum slugs.
+    pub fn cycle_font_profile(&mut self, search_dirs: &[PathBuf]) -> DesktopFontProfile {
+        let fp = self.shell.cycle_font_profile(search_dirs);
+        self.status_message = match fp.fallback_reason {
+            Some(reason) => format!(
+                "Font: {} (fallback: {})",
+                fp.effective.as_str(),
+                reason.as_str()
+            ),
+            None => format!(
+                "Font: {} ({} sidecars)",
+                fp.effective.as_str(),
+                fp.sidecar_fonts.len()
+            ),
+        };
+        fp.effective
+    }
+
+    /// Opens a `MainStage` overlay (`> Board`, `> Roadmap`, `> Proposals`, `> Report`, `> Eval`).
+    pub fn open_stage_overlay(&mut self, overlay: MainStageOverlay) {
+        self.active_stage_overlay = Some(overlay);
+        self.mark_region_dirty(PartRegion::MainStage);
+        self.mark_region_dirty(PartRegion::TopBar);
+    }
+
+    /// Closes any active `MainStage` overlay and returns to the primary workbench.
+    pub fn close_stage_overlay(&mut self) {
+        self.active_stage_overlay = None;
+        self.mark_region_dirty(PartRegion::MainStage);
+        self.mark_region_dirty(PartRegion::TopBar);
+    }
+
+    /// Parses and locally dispatches an internal `srx-ref://` jump URI.
+    pub fn open_ref_uri(&mut self, raw: &str) -> Result<srx_kit::SrxRefUri, SurfaceError> {
+        let uri =
+            srx_kit::SrxRefUri::parse(raw).map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        match &uri {
+            srx_kit::SrxRefUri::Note { .. } => {
+                self.close_stage_overlay();
+                self.outliner
+                    .open_note_ref(&uri)
+                    .map_err(SurfaceError::Platform)?;
+                self.status_message = format!("Opened note {}.", self.outliner.active_rel_path);
+                self.mark_region_dirty(PartRegion::MainStage);
+            }
+            srx_kit::SrxRefUri::Tool { tool } => {
+                self.open_tool(*tool)?;
+            }
+            srx_kit::SrxRefUri::File { rel_path, line, .. } => {
+                self.close_stage_overlay();
+                self.outliner.active = false;
+                self.open_workspace_file(rel_path)?;
+                if let Some(ln) = line
+                    && let Some(doc) = self.workspace.active_doc.as_mut()
+                {
+                    let target = ln.saturating_sub(1) as usize;
+                    doc.cursor_line = target.min(doc.line_count().saturating_sub(1));
+                }
+            }
+            srx_kit::SrxRefUri::DiffHunk { .. } | srx_kit::SrxRefUri::DeltaOp { .. } => {
+                self.open_tool(srx_kit::ToolId::Review)?;
+            }
+            srx_kit::SrxRefUri::Pty { session_id } => {
+                self.select_session_and_focus(session_id.clone());
+                self.open_tool(srx_kit::ToolId::Terminal)?;
+            }
+            srx_kit::SrxRefUri::ThreadTurn { turn, .. } => {
+                self.close_stage_overlay();
+                self.outliner.active = false;
+                self.set_workspace_mode(WorkspaceMode::ThreadFirst);
+                if let Some(t) = turn {
+                    self.oc.selected_turn_id = Some(u64::from(*t));
+                }
+            }
+        }
+        Ok(uri)
+    }
+
+    /// Marks one workbench [`PartRegion`] dirty for the next `RenderGuard`-checked flush.
+    pub fn mark_region_dirty(&mut self, region: PartRegion) {
+        self.shell.mark_part_dirty(region);
+    }
+
+    /// Flushes visible dirty workbench regions through [`srx_kit::PartViewHost`] and `RenderGuard`.
+    pub fn flush_render_parts(&mut self) -> Result<PartFlushReport, SurfaceError> {
+        self.shell.begin_render_cycle();
+        let report = self.shell.flush_dirty_parts(&RenderBudget::default())?;
+        self.last_part_flush = report;
+        Ok(report)
+    }
+
+    /// Marks the desktop window dormant (`0 Hz` pacing halt) or active.
+    pub fn set_window_dormant(&mut self, dormant: bool) {
+        self.window_dormant = dormant;
+        self.mark_region_dirty(PartRegion::StatusBar);
+    }
+
+    /// Focuses a tile on the read-only TV kiosk wallboard grid (`INV-SURF-10`).
+    pub fn focus_tv_tile(&mut self, tile_id: u64) -> bool {
+        if self.shell.tv_grid.tiles.iter().any(|t| t.id == tile_id) {
+            self.shell.tv_focus = Some(tile_id);
+            self.mark_region_dirty(PartRegion::StatusBar);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Navigates the read-only TV kiosk wallboard focus one cardinal D-pad step.
+    pub fn navigate_tv_dpad(&mut self, dir: DpadDir) -> Option<u64> {
+        let _ = self.shell.dispatch_intent(UiIntent::TvNavigate(dir));
+        self.mark_region_dirty(PartRegion::StatusBar);
+        self.shell.tv_focus
+    }
+
+    /// Resolves the active 4-tier [`PacingTier`] (`Dormant0Hz`, `TvWallboard2Hz`, `BackgroundStream15Hz`, `InteractiveNative`).
+    pub fn active_pacing_tier(&self) -> PacingTier {
+        let dormant =
+            self.window_dormant || !self.streaming_enabled || !self.shell.live_state().connected;
+        let terminal_visible = self.terminal_drawer_open;
+        let interactive =
+            !self.shell.is_kiosk_tv() && terminal_visible && self.selected_session.is_some();
+        let background_stream = self.streaming_enabled
+            && self.shell.live_state().connected
+            && (self.shell.is_kiosk_tv()
+                || (terminal_visible && !self.shell.live_state().sessions.is_empty()));
+        self.shell.pacing_tier_native(
+            dormant,
+            interactive,
+            background_stream,
+            self.shell.host_snapshot.display_refresh_mhz,
+        )
+    }
+
+    pub(crate) fn morph_now_ms(&self) -> u64 {
+        self.morph_clock_start
+            .elapsed()
+            .as_millis()
+            .min(u128::from(u64::MAX)) as u64
+    }
+
+    /// Applies live `UiPressurePush` events and computes any cooperative Phase-B yield ack.
+    pub fn apply_live_pressure_events(
+        &mut self,
+        events: &[srx_proto::UiPressurePush],
+    ) -> (usize, Option<srx_proto::UiEffectsYieldAck>) {
+        let now_ms = self.morph_now_ms();
+        let mut applied = 0usize;
+        let mut yield_ack = None;
+        for ev in events {
+            if self
+                .shell
+                .apply_ui_pressure_push(ev.clone(), now_ms)
+                .is_some()
+            {
+                applied = applied.saturating_add(1);
+                let critical = ev.pressure == srx_proto::PressureLevel::Critical;
+                let elevated_llm =
+                    ev.llm_active && ev.pressure == srx_proto::PressureLevel::Elevated;
+                if critical || elevated_llm {
+                    let req = srx_proto::UiEffectsYieldRequest {
+                        seq: ev.seq,
+                        reclaim_offscreen_targets: critical,
+                        reason: if ev.llm_active {
+                            "llm_pressure".to_owned()
+                        } else {
+                            "memory_pressure".to_owned()
+                        },
+                    };
+                    yield_ack = Some(self.shell.handle_ui_effects_yield(&req, now_ms));
+                }
+            }
+        }
+        if applied > 0 {
+            self.mark_region_dirty(PartRegion::StatusBar);
+        }
+        (applied, yield_ack)
+    }
+
+    /// Sets the user-global `config.toml` path used to persist manual morph preferences.
+    pub fn set_surface_config_path(&mut self, path: Option<PathBuf>) {
+        self.surface_config_path = path;
+    }
+
+    fn persist_surface_preferences(&self) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        let Some(path) = self.surface_config_path.as_deref() else {
+            return;
+        };
+        let profile = if self.shell.morph_slider.auto {
+            srx_kit::SurfaceProfilePref::Auto
+        } else {
+            self.shell.morph_slider.preferred_profile.map_or(
+                srx_kit::SurfaceProfilePref::Auto,
+                srx_kit::SurfaceProfilePref::Fixed,
+            )
+        };
+        let cfg = srx_kit::UserSurfaceConfig {
+            profile: Some(profile),
+            level_pct: Some(self.shell.morph_slider.level_pct),
+            backdrop_mode: Some(self.shell.host_snapshot.backdrop_mode),
+            density: Some(self.ui_density),
+        };
+        let _ = srx_kit::write_user_surface_config(path, cfg);
+    }
+
+    /// Applies a Morph Level Slider update, updates status text, and persists `[surface]`.
+    pub fn apply_morph_slider_change(
+        &mut self,
+        auto: bool,
+        level_pct: u8,
+        preferred_profile: Option<srx_proto::FidelityProfile>,
+    ) {
+        let now_ms = self.morph_now_ms();
+        let res = self
+            .shell
+            .set_morph_slider(auto, level_pct, preferred_profile, now_ms)
+            .map(|_| ());
+        let ok = res.is_ok();
+        self.apply_action_status(res);
+        self.status_message = self.shell.morph_status_chip(false);
+        if ok {
+            self.persist_surface_preferences();
+        }
+    }
+
+    /// Applies a `BackdropMode` update, updates status text, and persists `[surface]`.
+    pub fn apply_backdrop_mode_change(&mut self, mode: srx_kit::BackdropMode) {
+        let now_ms = self.morph_now_ms();
+        let res = self.shell.set_backdrop_mode(mode, now_ms).map(|_| ());
+        let ok = res.is_ok();
+        self.apply_action_status(res);
+        self.status_message = self.shell.morph_status_chip(false);
+        if ok {
+            self.persist_surface_preferences();
+        }
+    }
+
+    /// Toggles Phase-B `F5 Optical` quarter-res modal blur and updates the status chip.
+    pub fn toggle_phase_b_optical(&mut self) {
+        let now_ms = self.morph_now_ms();
+        let next = !self.shell.phase_b_optical_enabled;
+        let _ = self.shell.set_phase_b_optical_enabled(next, now_ms);
+        self.status_message = self.shell.morph_status_chip(false);
+    }
+
+    /// Purges transient optical blur scratch targets when the window enters `Dormant0Hz`.
+    pub fn enter_dormant_0hz(&mut self) -> u64 {
+        let now_ms = self.morph_now_ms();
+        self.shell.enter_dormant_0hz(now_ms)
+    }
+
+    /// Returns a pure-data snapshot of morph fidelity, clamping, probes, and dropped frames.
+    pub fn morph_diagnostics_snapshot(&self) -> srx_kit::MorphDiagnosticsSnapshot {
+        self.shell.morph_diagnostics_snapshot()
+    }
+
+    /// Cycles to the next compiled `srx-icons` schema v2 theme while preserving CVD-safe mode.
+    pub fn cycle_theme(&mut self) -> ThemeId {
+        let next_idx = (self.shell.theme_id().index() + 1) % ThemeId::ALL.len();
+        let next = ThemeId::ALL[next_idx];
+        let cvd = self.shell.is_cvd_safe();
+        self.shell.set_theme(next, cvd);
+        self.status_message = if cvd {
+            format!("Theme: {} (CVD)", next.slug())
+        } else {
+            format!("Theme: {}", next.slug())
+        };
+        next
+    }
+
+    /// Toggles the CVD-safe semantic palette variant for the active theme.
+    pub fn toggle_cvd_safe(&mut self) -> bool {
+        let next_cvd = !self.shell.is_cvd_safe();
+        self.shell.set_theme(self.shell.theme_id(), next_cvd);
+        self.status_message = if next_cvd {
+            "Palette: CVD-safe enabled.".to_owned()
+        } else {
+            "Palette: Standard.".to_owned()
+        };
+        next_cvd
+    }
+
+    /// Toggles the workspace layout between `ThreadFirst` and `IdeFull`.
+    pub fn toggle_workspace_mode(&mut self) -> WorkspaceMode {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Read-only TV kiosk blocks layout changes.".to_owned();
+            return self.shell.layout.mode;
+        }
+        let next = self.shell.morph_workspace();
+        self.status_message = match next {
+            WorkspaceMode::ThreadFirst => "Layout: Thread".to_owned(),
+            WorkspaceMode::IdeFull => "Layout: IDE".to_owned(),
+        };
+        next
+    }
+
+    /// Sets the target [`WorkspaceMode`] without destroying open tabs, PTYs, or selections.
+    pub fn set_workspace_mode(&mut self, mode: WorkspaceMode) -> WorkspaceMode {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Read-only TV kiosk blocks layout changes.".to_owned();
+            return self.shell.layout.mode;
+        }
+        self.active_stage_overlay = None;
+        if self.shell.layout.mode != mode {
+            let _ = self.shell.morph_workspace();
+        }
+        self.status_message = match self.shell.layout.mode {
+            WorkspaceMode::ThreadFirst => "Layout: Thread".to_owned(),
+            WorkspaceMode::IdeFull => "Layout: IDE".to_owned(),
+        };
+        self.mark_region_dirty(PartRegion::MainStage);
+        self.mark_region_dirty(PartRegion::TopBar);
+        self.shell.layout.mode
+    }
+
+    /// Forks the active thread at `turn_id`, optionally creating a new linked worktree.
+    pub fn fork_thread_at_card(
+        &mut self,
+        turn_id: u64,
+        create_worktree: bool,
+    ) -> Result<crate::antigravity::ThreadForkRecord, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let (target_wt_id, target_label) = if create_worktree && self.shell.live_state().connected {
+            let created = self.create_quick_worktree().is_ok();
+            let id = self.selected_worktree.clone();
+            let label = if created {
+                id.as_deref()
+                    .and_then(|wid| {
+                        self.shell
+                            .live_state()
+                            .worktrees
+                            .iter()
+                            .find(|w| w.id == wid)
+                            .map(|w| w.slug.clone())
+                    })
+                    .unwrap_or_else(|| "new worktree".to_owned())
+            } else {
+                id.as_deref().unwrap_or("active worktree").to_owned()
+            };
+            (id, label)
+        } else {
+            let id = self.selected_worktree.clone();
+            let label = id.as_deref().unwrap_or("local branch").to_owned();
+            (id, label)
+        };
+        let record = self
+            .oc
+            .fork_thread_at(turn_id, target_wt_id, target_label.clone())
+            .ok_or_else(|| SurfaceError::Platform(format!("turn {turn_id} not found")))?;
+        self.status_message = format!("Forked thread at Turn {turn_id} -> {target_label}.");
+        Ok(record)
+    }
+
+    /// Navigates from a diff hunk's [`ChangeId`] back to its originating `ThreadCard` turn.
+    pub fn jump_to_change_provenance(&mut self, change_id: ChangeId) -> Option<u64> {
+        let (turn_id, prompt_title) = {
+            let prov = self.oc.provenance_for(&change_id)?;
+            (prov.turn_id, prov.prompt_title.clone())
+        };
+        self.oc.selected_turn_id = Some(turn_id);
+        self.active_stage_overlay = None;
+        if !self.shell.is_kiosk_tv() {
+            self.set_workspace_mode(WorkspaceMode::ThreadFirst);
+        }
+        self.status_message = format!("Provenance: Turn {turn_id} · {prompt_title}");
+        Some(turn_id)
+    }
+
+    /// Pulls fresh state from `srxd` and updates the status footer.
+    pub fn refresh_daemon(&mut self) {
+        match self.shell.sync_daemon() {
+            Ok(state) => {
+                if let Some(id) = &self.selected_worktree
+                    && !state.worktrees.iter().any(|w| &w.id == id)
+                {
+                    self.selected_worktree = None;
+                }
+                if self.selected_worktree.is_none() {
+                    self.selected_worktree = state.worktrees.first().map(|w| w.id.clone());
+                }
+                if let Some(id) = &self.selected_run
+                    && !state.runs.iter().any(|r| &r.id == id)
+                {
+                    self.selected_run = None;
+                }
+                if self.selected_run.is_none() {
+                    self.selected_run = state.runs.first().map(|r| r.id.clone());
+                }
+                if state.connected {
+                    let live_ids: BTreeSet<String> = state
+                        .sessions
+                        .iter()
+                        .map(|s| s.session_id.clone())
+                        .collect();
+                    if self
+                        .selected_session
+                        .as_ref()
+                        .is_some_and(|id| !live_ids.contains(id))
+                    {
+                        self.selected_session = None;
+                        self.term_selection = None;
+                    }
+                    self.terminal_emulators
+                        .retain(|id, _| live_ids.contains(id));
+                    self.session_cursors.retain(|id, _| live_ids.contains(id));
+                    self.last_term_dims.retain(|id, _| live_ids.contains(id));
+                }
+                if self.selected_session.is_none() {
+                    self.selected_session = state.sessions.first().map(|s| s.session_id.clone());
+                }
+                self.oc.threads = state.threads.clone();
+                self.oc.thread_checkpoints = state.thread_checkpoints.clone();
+                self.oc.thread_queue = state.thread_queue.clone();
+                if let Some(id) = &self.oc.active_thread_id
+                    && !self.oc.threads.iter().any(|t| &t.id == id)
+                {
+                    self.oc.active_thread_id = None;
+                }
+                if self.oc.active_thread_id.is_none() {
+                    self.oc.active_thread_id = self.oc.threads.first().map(|t| t.id.clone());
+                }
+                self.status_message = format!(
+                    "Synced: {} worktrees, {} threads, {} sessions, {} approvals, {} open gates.",
+                    state.worktrees.len(),
+                    state.threads.len(),
+                    state.sessions.len(),
+                    state.pending_approval_count,
+                    state.open_gate_count
+                );
+                self.observe_quota_rotation();
+                #[cfg(unix)]
+                if let Some(sd) = self.shell.daemon_state_dir() {
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let client = DesktopDaemonClient::new(sd);
+                        let sessions = client.list_chat_sessions().ok();
+                        let pins = client
+                            .sync_pins(&srx_proto::PinSyncReq::default())
+                            .ok()
+                            .map(|p| p.pinned_ids);
+                        let comments = client.list_diff_comments(None).ok();
+                        let machines = client.list_machines().ok();
+                        Box::new(move |view| {
+                            if let Some(s) = sessions {
+                                view.oc.sessions = s;
+                                view.persist_session_headers_best_effort();
+                            }
+                            if let Some(p) = pins {
+                                view.oc.pinned_ids = p;
+                            }
+                            if let Some(c) = comments {
+                                view.oc.diff_comments = c;
+                                view.sync_resolved_comments_from_records();
+                            }
+                            if let Some(m) = machines {
+                                view.oc.machines = m;
+                            }
+                        })
+                    });
+                }
+                if self.inspector_tab == InspectorTab::Plugins {
+                    self.sync_marketplace_async();
+                }
+            }
+            Err(err) => {
+                self.status_message = format!("Sync failed: {err}");
+            }
+        }
+    }
+
+    pub(crate) fn sync_resolved_comments_from_records(&mut self) {
+        self.oc.resolved_comment_ids = self
+            .oc
+            .diff_comments
+            .iter()
+            .filter(|c| c.resolved)
+            .map(|c| c.annotation_id.clone())
+            .collect();
+    }
+}
