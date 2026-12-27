@@ -70,6 +70,9 @@ pub struct GatewayProbeArgs {
     /// Allow RFC 1918 LAN IPs (valid only with --egress-tier lan_vpn_mesh).
     #[arg(long)]
     pub allow_lan_rfc1918: bool,
+    /// Require TLS 1.3 X25519MLKEM768 via srx-proxy (fails closed unless pqc-tls archive is linked).
+    #[arg(long)]
+    pub pqc_strict_tls: bool,
     /// Optional explicit path to the isolated srx-proxy binary.
     #[arg(long)]
     pub proxy_bin: Option<PathBuf>,
@@ -284,6 +287,7 @@ struct GatewayProbeParams<'a> {
     endpoint: &'a str,
     egress_tier: &'a str,
     allow_lan_rfc1918: bool,
+    pqc_strict_tls: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -687,7 +691,7 @@ where
         mode: "artifact",
         egress_tier: tier,
         allow_lan_rfc1918: params.allow_lan_rfc1918,
-        pqc_strict_tls: false,
+        pqc_strict_tls: params.pqc_strict_tls,
         allowlist: vec![allow_rule],
         redirect_host_allowlist: Vec::new(),
         max_redirects: 0,
@@ -1017,6 +1021,7 @@ fn run_gateway_probe_all_with<F>(
     base_url: &str,
     egress_tier: &str,
     allow_lan_rfc1918: bool,
+    pqc_strict_tls: bool,
     mut fetcher: F,
 ) -> Result<GatewayProbeAllSummary, String>
 where
@@ -1031,6 +1036,7 @@ where
             endpoint: "healthz",
             egress_tier,
             allow_lan_rfc1918,
+            pqc_strict_tls,
         },
         &mut fetcher,
     )?;
@@ -1040,6 +1046,7 @@ where
             endpoint: "readyz",
             egress_tier,
             allow_lan_rfc1918,
+            pqc_strict_tls,
         },
         &mut fetcher,
     )?;
@@ -1049,6 +1056,7 @@ where
             endpoint: "metrics",
             egress_tier,
             allow_lan_rfc1918,
+            pqc_strict_tls,
         },
         &mut fetcher,
     )?;
@@ -1511,6 +1519,7 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
                 endpoint,
                 egress_tier,
                 allow_lan_rfc1918,
+                pqc_strict_tls,
                 proxy_bin,
                 json,
             } = *args;
@@ -1519,6 +1528,7 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
                     &base_url,
                     &egress_tier,
                     allow_lan_rfc1918,
+                    pqc_strict_tls,
                     |spec_dir, spec| {
                         crate::hub::invoke_srx_proxy_hub_fetch(proxy_bin.as_deref(), spec_dir, spec)
                     },
@@ -1578,6 +1588,7 @@ pub fn cmd_gateway(action: GatewayAction) -> ExitCode {
                 endpoint: &endpoint,
                 egress_tier: &egress_tier,
                 allow_lan_rfc1918,
+                pqc_strict_tls,
             };
             match run_gateway_probe_with(&params, |spec_dir, spec| {
                 crate::hub::invoke_srx_proxy_hub_fetch(proxy_bin.as_deref(), spec_dir, spec)
@@ -1816,6 +1827,7 @@ mod tests {
                 endpoint: "healthz",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             fake_fetch(br#"{"status":"ok","quarantined":false}"#),
         )
@@ -1830,6 +1842,7 @@ mod tests {
                 endpoint: "healthz",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             fake_fetch(br#"{"status":"ok","quarantined":true}"#),
         )
@@ -1844,6 +1857,7 @@ mod tests {
                 endpoint: "readyz",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             fake_fetch(br#"{"ready":true,"upstream_provider":"together"}"#),
         )
@@ -1858,6 +1872,7 @@ mod tests {
                 endpoint: "readyz",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             fake_fetch(br#"{"ready":false,"upstream_provider":"together"}"#),
         )
@@ -1871,6 +1886,7 @@ mod tests {
                 endpoint: "metrics",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             fake_fetch(
                 b"# TYPE srx_gateway_requests_total counter\n\
@@ -1895,6 +1911,7 @@ mod tests {
                 endpoint: "metrics",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             fake_fetch(b"srx_gateway_upstream_quarantined{provider=\"together\"} 1\n"),
         )
@@ -1910,6 +1927,7 @@ mod tests {
                 endpoint: "metrics",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             fake_fetch(
                 b"srx_gateway_upstream_quarantined{provider=\"a\"} 1\n\
@@ -1935,6 +1953,7 @@ mod tests {
                 endpoint: "metrics",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             fake_fetch(
                 b"srx_gateway_requests_total 42 1700000000000\n\
@@ -1957,6 +1976,7 @@ mod tests {
                     endpoint: "metrics",
                     egress_tier: "internet_relay",
                     allow_lan_rfc1918: false,
+                    pqc_strict_tls: false,
                 },
                 fake_fetch(bad_q),
             )
@@ -1972,6 +1992,7 @@ mod tests {
             endpoint: "readyz",
             egress_tier: "internet_relay",
             allow_lan_rfc1918: false,
+            pqc_strict_tls: false,
         };
         let valid_sha = srx_policy::sha256_hex_lower(body);
         assert!(
@@ -2046,24 +2067,28 @@ mod tests {
                 endpoint: "readyz",
                 egress_tier: "airgap_local",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             GatewayProbeParams {
                 base_url: "https://api.sharbh.dev",
                 endpoint: "admin",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             GatewayProbeParams {
                 base_url: "http://api.sharbh.dev",
                 endpoint: "readyz",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             GatewayProbeParams {
                 base_url: "https://api.sharbh.dev?foo=bar",
                 endpoint: "readyz",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
         ] {
             assert!(
@@ -2107,6 +2132,7 @@ mod tests {
             "https://api.sharbh.dev",
             "internet_relay",
             false,
+            false,
             mock_fetch(false, 0),
         )
         .unwrap_or_else(|e| panic!("healthy probe all: {e}"));
@@ -2117,6 +2143,7 @@ mod tests {
         let deg = run_gateway_probe_all_with(
             "https://api.sharbh.dev",
             "internet_relay",
+            false,
             false,
             mock_fetch(true, 2),
         )
@@ -2138,9 +2165,13 @@ mod tests {
         assert_eq!(deg.metrics.upstream_pool_misses_total, Some(1));
 
         assert!(
-            run_gateway_probe_all_with("https://api.sharbh.dev", "airgap_local", false, |_, _| {
-                Err("must not fetch".to_owned())
-            })
+            run_gateway_probe_all_with(
+                "https://api.sharbh.dev",
+                "airgap_local",
+                false,
+                false,
+                |_, _| Err("must not fetch".to_owned()),
+            )
             .is_err()
         );
     }
@@ -2303,6 +2334,7 @@ gw-1 = "{GOLDEN_PUBKEY}"
                 endpoint: "metrics",
                 egress_tier: "internet_relay",
                 allow_lan_rfc1918: false,
+                pqc_strict_tls: false,
             },
             metrics_fetch(ok_metrics),
         )
@@ -2318,6 +2350,7 @@ gw-1 = "{GOLDEN_PUBKEY}"
                     endpoint: "metrics",
                     egress_tier: "internet_relay",
                     allow_lan_rfc1918: false,
+                    pqc_strict_tls: false,
                 },
                 metrics_fetch(non_mono),
             )
@@ -2332,6 +2365,7 @@ gw-1 = "{GOLDEN_PUBKEY}"
                     endpoint: "metrics",
                     egress_tier: "internet_relay",
                     allow_lan_rfc1918: false,
+                    pqc_strict_tls: false,
                 },
                 metrics_fetch(inf_mismatch),
             )
@@ -2409,6 +2443,7 @@ gw-1 = "{GOLDEN_PUBKEY}"
                     endpoint: "metrics",
                     egress_tier: "internet_relay",
                     allow_lan_rfc1918: false,
+                    pqc_strict_tls: false,
                 },
                 metrics_fetch(payload),
             ) {
@@ -2419,6 +2454,76 @@ gw-1 = "{GOLDEN_PUBKEY}"
                 err.contains(expected),
                 "{label}: expected '{expected}' in '{err}'"
             );
+        }
+    }
+
+    #[test]
+    fn gateway_probe_and_probe_all_forward_pqc_strict_tls_to_proxy_spec() {
+        fn make_mock(
+            expected_pqc: bool,
+            seen: &std::cell::RefCell<Vec<bool>>,
+        ) -> impl FnMut(
+            &Path,
+            &crate::hub::ProxyHubFetchSpec,
+        ) -> Result<crate::hub::ProxyFetchSummary, String> {
+            move |_dir: &Path, spec: &crate::hub::ProxyHubFetchSpec| {
+                assert_eq!(spec.pqc_strict_tls, expected_pqc);
+                let json = serde_json::to_value(spec)
+                    .unwrap_or_else(|e| panic!("serialize proxy spec: {e}"));
+                if expected_pqc {
+                    assert_eq!(json.get("pqc_strict_tls"), Some(&serde_json::json!(true)));
+                } else {
+                    assert!(json.get("pqc_strict_tls").is_none());
+                }
+                seen.borrow_mut().push(spec.pqc_strict_tls);
+                let body = if spec.url.ends_with("/healthz") {
+                    r#"{"status":"ok","quarantined":false}"#
+                } else if spec.url.ends_with("/readyz") {
+                    r#"{"ready":true,"upstream_provider":"primary"}"#
+                } else {
+                    "srx_gateway_requests_total 1\nsrx_gateway_upstream_quarantined{provider=\"primary\"} 0\n"
+                };
+                std::fs::write(&spec.dest_path, body.as_bytes()).map_err(|e| e.to_string())?;
+                Ok(crate::hub::ProxyFetchSummary {
+                    mode: "artifact".to_owned(),
+                    dest_path: spec.dest_path.clone(),
+                    sha256: srx_policy::sha256_hex_lower(body.as_bytes()),
+                    bytes_written: body.len() as u64,
+                    chunks_verified: 0,
+                    chunks_resumed: 0,
+                    redirects_followed: 0,
+                    final_origin: "https://api.sharbh.dev".to_owned(),
+                })
+            }
+        }
+
+        for expected in [false, true] {
+            let single_seen = std::cell::RefCell::new(Vec::new());
+            let single = run_gateway_probe_with(
+                &GatewayProbeParams {
+                    base_url: "https://api.sharbh.dev",
+                    endpoint: "readyz",
+                    egress_tier: "internet_relay",
+                    allow_lan_rfc1918: false,
+                    pqc_strict_tls: expected,
+                },
+                make_mock(expected, &single_seen),
+            )
+            .unwrap_or_else(|e| panic!("single probe pqc={expected}: {e}"));
+            assert!(single.ok);
+            assert_eq!(*single_seen.borrow(), vec![expected]);
+
+            let all_seen = std::cell::RefCell::new(Vec::new());
+            let all = run_gateway_probe_all_with(
+                "https://api.sharbh.dev",
+                "internet_relay",
+                false,
+                expected,
+                make_mock(expected, &all_seen),
+            )
+            .unwrap_or_else(|e| panic!("probe all pqc={expected}: {e}"));
+            assert!(all.ok);
+            assert_eq!(*all_seen.borrow(), vec![expected, expected, expected]);
         }
     }
 }

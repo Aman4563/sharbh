@@ -987,6 +987,104 @@ fn srx_hub_live_cross_binary_wire_parity_with_real_srx_proxy() -> TestResult {
         "expected ipv4_loopback SSRF block on gateway probe: {probe_err}"
     );
 
+    // Case 7: --pqc-strict-tls cross-binary wire parity across hub sync, gateway probe, and plugin
+    // pull-oci against unlinked srx-proxy (fails closed in build_pqc_required_rustls_client_config
+    // before any DNS/I/O).
+    let expected_pqc_err = "pqc_strict_tls requires srx-sandbox built with --features pqc-tls";
+    let pqc_sync_dest = dir.join("pqc-synced.json");
+    let pqc_sync_out = srx_bin()
+        .args([
+            "hub",
+            "sync",
+            "--url",
+            "https://127.0.0.1:443/snapshots/latest.json",
+            "--root",
+        ])
+        .arg(&root_path)
+        .arg("--dest")
+        .arg(&pqc_sync_dest)
+        .args([
+            "--egress-tier",
+            "internet_relay",
+            "--pqc-strict-tls",
+            "--proxy-bin",
+        ])
+        .arg(&proxy_bin)
+        .output()?;
+    assert!(!pqc_sync_out.status.success());
+    let pqc_sync_err = String::from_utf8_lossy(&pqc_sync_out.stderr);
+    assert!(
+        !pqc_sync_err.contains("invalid --hub-fetch-json payload")
+            && !pqc_sync_err.contains("does not accept"),
+        "wire schema mismatch on pqc hub sync: {pqc_sync_err}"
+    );
+    assert!(
+        pqc_sync_err.contains("PQC TLS initialization failed")
+            && pqc_sync_err.contains(expected_pqc_err),
+        "expected fail-closed PQC TLS rejection on hub sync: {pqc_sync_err}"
+    );
+    assert!(!pqc_sync_dest.exists());
+    assert_no_hub_temp_files(&dir)?;
+
+    let pqc_probe_out = srx_bin()
+        .args([
+            "gateway",
+            "probe",
+            "--base-url",
+            "https://127.0.0.1:8787",
+            "--endpoint",
+            "readyz",
+            "--egress-tier",
+            "internet_relay",
+            "--pqc-strict-tls",
+            "--proxy-bin",
+        ])
+        .arg(&proxy_bin)
+        .output()?;
+    assert!(!pqc_probe_out.status.success());
+    let pqc_probe_err = String::from_utf8_lossy(&pqc_probe_out.stderr);
+    assert!(
+        !pqc_probe_err.contains("invalid --hub-fetch-json payload")
+            && !pqc_probe_err.contains("does not accept"),
+        "wire schema mismatch on pqc gateway probe: {pqc_probe_err}"
+    );
+    assert!(
+        pqc_probe_err.contains("PQC TLS initialization failed")
+            && pqc_probe_err.contains(expected_pqc_err),
+        "expected fail-closed PQC TLS rejection on gateway probe: {pqc_probe_err}"
+    );
+    assert_no_hub_temp_files(&dir)?;
+
+    let pqc_oci_dest = dir.join("pqc-plugin.wasm");
+    let pqc_oci_uri = format!("oci://127.0.0.1/sharbhdev/echo@sha256:{}", "a".repeat(64));
+    let pqc_oci_out = srx_bin()
+        .args(["plugin", "pull-oci", &pqc_oci_uri, "--out"])
+        .arg(&pqc_oci_dest)
+        .args([
+            "--egress",
+            "internet",
+            "--allow-registry",
+            "127.0.0.1",
+            "--pqc-strict-tls",
+            "--proxy-bin",
+        ])
+        .arg(&proxy_bin)
+        .output()?;
+    assert!(!pqc_oci_out.status.success());
+    let pqc_oci_err = String::from_utf8_lossy(&pqc_oci_out.stderr);
+    assert!(
+        !pqc_oci_err.contains("invalid --oci-pull-json payload")
+            && !pqc_oci_err.contains("does not accept"),
+        "wire schema mismatch on pqc plugin pull-oci: {pqc_oci_err}"
+    );
+    assert!(
+        pqc_oci_err.contains("PQC TLS initialization failed")
+            && pqc_oci_err.contains(expected_pqc_err),
+        "expected fail-closed PQC TLS rejection on plugin pull-oci: {pqc_oci_err}"
+    );
+    assert!(!pqc_oci_dest.exists());
+    assert_no_hub_temp_files(&dir)?;
+
     // Case 5: symlinked --proxy-bin rejected before exec on Unix.
     #[cfg(unix)]
     {
@@ -1025,6 +1123,21 @@ fn srx_gateway_probe_cli_enforces_airgap_and_input_guards() -> TestResult {
         help.status.success(),
         "srx gateway probe --help failed: {}",
         String::from_utf8_lossy(&help.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&help.stdout).contains("--pqc-strict-tls"),
+        "expected --pqc-strict-tls in srx gateway probe --help"
+    );
+
+    let install_help = srx_bin().args(["plugin", "install", "--help"]).output()?;
+    assert!(
+        install_help.status.success(),
+        "srx plugin install --help failed: {}",
+        String::from_utf8_lossy(&install_help.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&install_help.stdout).contains("--pqc-strict-tls"),
+        "expected --pqc-strict-tls in srx plugin install --help"
     );
 
     // 1. Default airgap_local fails closed with airgap_local_denied.

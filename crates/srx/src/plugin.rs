@@ -436,6 +436,9 @@ pub enum PluginAction {
         /// Optional path to `srx-proxy` binary (defaults to sibling `srx-proxy` or PATH).
         #[arg(long)]
         proxy_bin: Option<PathBuf>,
+        /// Require TLS 1.3 X25519MLKEM768 via srx-proxy (fails closed unless pqc-tls archive is linked).
+        #[arg(long)]
+        pqc_strict_tls: bool,
         /// Optional Unix epoch seconds override for deterministic Hub verification.
         #[arg(long)]
         now_utc: Option<i64>,
@@ -1780,6 +1783,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             egress_tier,
             mirror_index,
             proxy_bin,
+            pqc_strict_tls,
             now_utc,
             allow_wasi_plugins,
             state_dir,
@@ -1811,6 +1815,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                             egress_tier: &egress_tier,
                             mirror_index,
                             proxy_bin: proxy_bin.as_deref(),
+                            pqc_strict_tls,
                             now_utc,
                             allow_wasi_plugins,
                         },
@@ -3699,6 +3704,7 @@ struct HubInstallOptions<'a> {
     egress_tier: &'a str,
     mirror_index: usize,
     proxy_bin: Option<&'a Path>,
+    pqc_strict_tls: bool,
     now_utc: Option<i64>,
     allow_wasi_plugins: bool,
 }
@@ -3858,7 +3864,7 @@ fn stage_hub_coordinate_bundle(
                 mode: "artifact",
                 egress_tier: tier,
                 allow_lan_rfc1918: false,
-                pqc_strict_tls: false,
+                pqc_strict_tls: opts.pqc_strict_tls,
                 allowlist: vec![allow_rule],
                 redirect_host_allowlist: Vec::new(),
                 max_redirects: 0,
@@ -3962,7 +3968,7 @@ fn stage_hub_coordinate_bundle(
         mode: "artifact",
         egress_tier: tier,
         allow_lan_rfc1918: false,
-        pqc_strict_tls: false,
+        pqc_strict_tls: opts.pqc_strict_tls,
         allowlist: vec![mirror_allow],
         redirect_host_allowlist: Vec::new(),
         max_redirects: 0,
