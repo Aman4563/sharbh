@@ -7073,6 +7073,7 @@ fn render_fonts_specimen_page(resolver: &UrlResolver, target: SiteTarget, p: &Do
 <input class=\"font-opt\" type=\"radio\" name=\"fl-fam\" id=\"fl-fam-strict\">\n\
 <input class=\"font-opt\" type=\"radio\" name=\"fl-fam\" id=\"fl-fam-sans\">\n\
 <input class=\"font-opt\" type=\"radio\" name=\"fl-st\" id=\"fl-st-reg\" checked>\n\
+<input class=\"font-opt\" type=\"radio\" name=\"fl-st\" id=\"fl-st-med\">\n\
 <input class=\"font-opt\" type=\"radio\" name=\"fl-st\" id=\"fl-st-bold\">\n\
 <input class=\"font-opt\" type=\"radio\" name=\"fl-st\" id=\"fl-st-it\">\n\
 <input class=\"font-opt\" type=\"radio\" name=\"fl-st\" id=\"fl-st-bi\">\n\
@@ -7082,7 +7083,7 @@ fn render_fonts_specimen_page(resolver: &UrlResolver, target: SiteTarget, p: &Do
 <input class=\"font-opt\" type=\"radio\" name=\"fl-sz\" id=\"fl-sz-24\">\n\
 <div class=\"font-lab-controls\">\n\
 <div class=\"font-lab-group\"><span class=\"font-lab-k\">Family</span><label class=\"filter-pill\" for=\"fl-fam-mono\">Mono</label><label class=\"filter-pill\" for=\"fl-fam-strict\">Strict Mono</label><label class=\"filter-pill\" for=\"fl-fam-sans\">UI Sans</label></div>\n\
-<div class=\"font-lab-group\"><span class=\"font-lab-k\">Style</span><label class=\"filter-pill\" for=\"fl-st-reg\">Regular</label><label class=\"filter-pill\" for=\"fl-st-bold\">Bold</label><label class=\"filter-pill\" for=\"fl-st-it\">Italic</label><label class=\"filter-pill\" for=\"fl-st-bi\">Bold Italic</label></div>\n\
+<div class=\"font-lab-group\"><span class=\"font-lab-k\">Style</span><label class=\"filter-pill\" for=\"fl-st-reg\">Regular</label><label class=\"filter-pill\" for=\"fl-st-med\">Medium</label><label class=\"filter-pill\" for=\"fl-st-bold\">Bold</label><label class=\"filter-pill\" for=\"fl-st-it\">Italic</label><label class=\"filter-pill\" for=\"fl-st-bi\">Bold Italic</label></div>\n\
 <div class=\"font-lab-group\"><span class=\"font-lab-k\">Size</span><label class=\"filter-pill\" for=\"fl-sz-15\">15 px</label><label class=\"filter-pill\" for=\"fl-sz-19\">19 px</label><label class=\"filter-pill\" for=\"fl-sz-24\">24 px</label></div>\n\
 <div class=\"font-lab-group\"><label class=\"filter-pill\" for=\"fl-lig\">Ligatures (calt/liga)</label></div>\n\
 </div>\n\
@@ -7103,7 +7104,7 @@ AVATAR WAVE  MWmw HNhn  0123456789  a e f g k l r y  &lt;-&gt;  ::</pre></div>\n
 <tr><td><code>scripts</code></td><td>Extended Latin, Sanskrit IAST, Greek, Math, Devanagari</td><td>Loaded on demand via <code>unicode-range</code></td></tr>\
 <tr><td><code>symbols</code></td><td>Trika icons (<code>U+E900..=U+E936</code>), Powerline, Nerd Font icons</td><td>Loaded on demand via <code>unicode-range</code></td></tr>\
 </tbody></table></div>\n\
-<p class=\"muted\">Zero font binaries are committed to Git. Run <code>cargo xtask font web-subset --out-dir target/web-fonts</code> locally to rebuild all 19 deterministic slices.</p>\n",
+<p class=\"muted\">Zero font binaries are committed to Git. Run <code>cargo xtask font web-subset --out-dir target/web-fonts</code> locally to rebuild all 21 deterministic slices (including interpolated Medium 500 Mono and UI-Sans Latin).</p>\n",
     )
 }
 
@@ -7291,7 +7292,7 @@ fn render_brand_page(
 <tr><td><code>sharbh-go</code></td><td><code>desktop-sidecar</code></td><td><code>BSD-3-Clause</code></td><td><code>Go</code></td><td><code>Go Mono</code></td></tr>\n\
 <tr><td><code>system-native</code></td><td><code>os</code></td><td><code>Host OS</code></td><td><code>system-ui</code></td><td><code>ui-monospace</code></td></tr>\n\
 </tbody></table></div>\n\
-<div class=\"brand-preview-box font-specimen-sans\"><strong>Sharbh Nerd Font — Normal UI Sans</strong><p>Regular, <strong>Bold</strong>, and <em>Italic</em> proportional text with OpenType <code>GDEF</code> + <code>GPOS</code> (<code>kern</code> + <code>mark</code> + <code>mkmk</code>), per-glyph bytecode hinting, <code>1,215</code> / <code>1,234</code> glyphs, and <code>516</code> PUA icons.</p><p><code class=\"font-specimen-mono\">fn main() -&gt; Result&lt;(), Error&gt; {{ a != b &amp;&amp; c &gt;= d }}</code></p><p class=\"muted\">Devanagari <code>GSUB</code> <code>dev2</code>/<code>deva</code> (<code>akhn</code>, <code>rphf</code>, <code>blwf</code>, <code>half</code>, <code>vatu</code>, <code>cjct</code>, <code>pres</code>): शर्भ · धर्म · धर्में · स्वि · अग्नि · प्रत्यङ्गिरा</p></div>\n\
+<div class=\"brand-preview-box font-specimen-sans\"><strong>Sharbh Nerd Font — Normal UI Sans</strong><p>Regular, <span class=\"font-w500\">Medium</span>, <strong>Bold</strong>, and <em>Italic</em> proportional text with OpenType <code>GDEF</code> + <code>GPOS</code> (<code>kern</code> + <code>mark</code> + <code>mkmk</code>), unhinted cardinal-extrema quadratic splines (<code>gasp = 0x000A</code>), <code>1,215</code> / <code>1,234</code> glyphs, and <code>516</code> PUA icons.</p><p><code class=\"font-specimen-mono\">fn main() -&gt; Result&lt;(), Error&gt; {{ a != b &amp;&amp; c &gt;= d }}</code></p><p class=\"muted\">Devanagari <code>GSUB</code> <code>dev2</code>/<code>deva</code> (<code>akhn</code>, <code>rphf</code>, <code>blwf</code>, <code>half</code>, <code>vatu</code>, <code>cjct</code>, <code>pres</code>): शर्भ · धर्म · धर्में · स्वि · अग्नि · प्रत्यङ्गिरा</p></div>\n\
 <h2>Sharbh Clean-Room Apache-2.0 Icon System</h2>\n\
 <p class=\"muted\">First-party clean-room <code>Apache-2.0</code> icon system (<code>734</code> total icons: <code>55</code> Trika <code>U+E900..=U+E936</code>, <code>158</code> ADE UI, <code>100</code> File/Folder, and <code>421</code> Nerd v3 in <code>14.8 KiB</code> zero-dependency <code>0.25 px</code> packed vector IR; zero third-party Lucide assets). Preview locally with <code>cargo xtask icons preview</code>.</p>\n\\
 <div class=\"grid-5\">\n",

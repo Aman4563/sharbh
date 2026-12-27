@@ -4838,11 +4838,15 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
             .is_ok()
         );
         assert!(fonts_html.contains("fl-fam-mono"));
+        assert!(fonts_html.contains("fl-st-med"));
         assert!(fonts_html.contains("fl-lig"));
+        assert!(fonts_html.contains("21 deterministic slices"));
 
         let site_css = fs::read_to_string(out.join("assets/site.css"))
             .unwrap_or_else(|e| panic!("read site.css: {e}"));
         assert!(site_css.contains("@font-face"));
+        assert!(site_css.contains("#fl-st-med:checked ~ .font-lab-stage"));
+        assert!(site_css.contains(".font-w500"));
         assert!(site_css.contains("--srx-font-mono: \"Sharbh Mono Nerd Font\""));
         assert!(site_css.contains("format('woff')"));
         assert!(site_css.contains("url('./fonts/SharbhMonoNerdFont-Regular-latin-"));

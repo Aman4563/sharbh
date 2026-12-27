@@ -297,7 +297,7 @@ pub fn build_ttf_with_gsub(
 
 /// Assembles a deterministic TrueType `.ttf` binary with optional OpenType `GDEF` v1.0,
 /// multi-script `GSUB` (coding plus Devanagari `akhn`, `rphf`, `blwf`, `half`, `vatu`, `cjct`, `pres`),
-/// OpenType `GPOS` (`kern`, `mark`, `mkmk`), legacy `kern` Format 0, and per-glyph Y-axis bytecode hinting.
+/// OpenType `GPOS` (`kern`, `mark`, `mkmk`), legacy `kern` Format 0, and unhinted cardinal-extrema quadratic outlines (`gasp = 0x000A`).
 ///
 /// # Errors
 /// Returns an error if glyph counts exceed TrueType limits or OpenType tables overflow `u16`.

@@ -11,7 +11,7 @@ This directory stores deterministic font manifests, never binary `.ttf`, `.otf`,
 
 ## 1. Generated `Apache-2.0` Nerd Font Suite (`dist/fonts/`)
 
-Run `cargo xtask font build` to emit fourteen deterministic `Apache-2.0` TrueType binaries into gitignored `dist/fonts/` with per-glyph `SVTCA[0]`/`MIAP[1]`/`IUP[0]` bytecode hinting (`gasp`/`cvt `/`fpgm`/`prep`), OpenType `GDEF` v1.0 (`ClassDefFormat2`), `GPOS` (`kern` + `mark` + `mkmk`), Extended Latin/IAST, full Greek, Mathematical Operators, `93` Devanagari glyphs plus `15` `GSUB` conjuncts/rakar forms, `16` `half` forms, `pres` wide `ि`, and `rphf`/`blwf`/`vatu` shaping (`dev2`/`deva`), and `516` PUA icons:
+Run `cargo xtask font build` to emit fourteen deterministic `Apache-2.0` TrueType binaries into gitignored `dist/fonts/` with unhinted cardinal-extrema quadratic outlines (`gasp = 0x000A`, `OVERLAP_SIMPLE = 0x40`, `head.flags = 0x000B`, `MONO_ADVANCE = 1228`), OpenType `GDEF` v1.0 (`ClassDefFormat2`), `GPOS` (`kern` + `mark` + `mkmk`), Extended Latin/IAST, full Greek, Mathematical Operators, `93` Devanagari glyphs plus `15` `GSUB` conjuncts/rakar forms, `16` `half` forms, `pres` wide `ि`, and `rphf`/`blwf`/`vatu` shaping (`dev2`/`deva`), and `516` PUA icons:
 
 * **Normal (proportional UI sans + `Normal`-width icons + `kern`):**
   * `SharbhNerdFont-Regular.ttf`, `SharbhNerdFont-Bold.ttf`, `SharbhNerdFont-Italic.ttf`, `SharbhNerdFont-BoldItalic.ttf`
@@ -40,7 +40,7 @@ cargo xtask font install
 # Generate offline HTML specimen page (dist/fonts/specimen.html)
 cargo xtask font specimen
 
-# Build all 13 deterministic SFNT webfont slices and web-manifest.toml into target/web-fonts/
+# Build all 21 deterministic SFNT webfont slices and web-manifest.toml into target/web-fonts/
 cargo xtask font web-subset --out-dir target/web-fonts
 
 # Verify both gh-pages and sharbh.dev with content-hashed WOFF 1.0 webfonts and /fonts/ live specimen
@@ -83,8 +83,9 @@ mode = "nerd-font"              # enables U+E900..=U+E936 Sharbh PUA glyphs
 
 ## 5. Website Webfont Delivery (WOFF 1.0)
 
-`srx-site` encodes the `13` SFNT slices from `target/web-fonts/` into content-hashed WOFF 1.0 files (`font/woff`) through existing `flate2`. Total webfont weight stays near `316 KiB`, well below the `1.5 MiB` budget enforced by `verify.rs`.
+`srx-site` encodes the `21` SFNT slices from `target/web-fonts/` into content-hashed WOFF 1.0 files (`font/woff`) through existing `flate2`. This set adds interpolated `Medium` `500` Mono and UI-Sans Latin slices and keeps total webfont weight near `544 KiB`, below the `1.5 MiB` budget enforced by `verify.rs`.
 
-* Route `/fonts/` serves a zero-JS live specimen with family, weight, italic, size, and ligature controls.
+* Route `/fonts/` serves a zero-JS live specimen with family, weight (`Regular`, `Medium`, `Bold`), italic, size, and ligature controls.
 * Both `sharbh.dev` and `gh-pages` enforce `font-src 'self'` and immutable `/assets/fonts/*` cache headers.
 * `.github/workflows/pages.yml` and `.github/workflows/website.yml` rebuild webfonts automatically when `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/**` change.
+* `.github/workflows/fonts-sync.yml` rebuilds all `21` slices and deploys `shulni.dev` and `prangri.dev` automatically on font changes.

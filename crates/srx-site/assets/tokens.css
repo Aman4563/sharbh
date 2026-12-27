@@ -1616,6 +1616,7 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 #brand-preview-light:checked ~ .brand-preview-box .preview-cta { background: #0F172A; color: #FFFFFF; }
 .font-specimen-sans { font-family: var(--srx-font-specimen-sans); }
 .font-specimen-mono { font-family: var(--srx-font-specimen-mono); font-variant-ligatures: contextual common-ligatures; font-feature-settings: "calt" 1, "liga" 1; }
+.font-w500 { font-weight: 500; }
 .font-opt { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 .font-lab { display: grid; gap: 1rem; margin-block: var(--srx-sp-5); padding: var(--srx-pad-card); border: 1px solid var(--srx-border-strong); border-radius: var(--srx-r-md); background: var(--srx-panel); }
 .font-lab-controls { display: flex; flex-wrap: wrap; gap: 0.75rem 1.2rem; align-items: center; }
@@ -1631,6 +1632,7 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 #fl-fam-strict:checked ~ .font-lab-stage { font-family: "Sharbh Mono Nerd Font Mono", "Sharbh Symbols Nerd Font Mono", var(--srx-font-mono); }
 #fl-fam-sans:checked ~ .font-lab-stage { font-family: "Sharbh Nerd Font", "Sharbh Symbols Nerd Font", var(--srx-font-sans); }
 #fl-fam-sans:checked ~ .font-lab-stage .font-lab-box { font-family: "Sharbh Mono Nerd Font", "Sharbh Symbols Nerd Font", var(--srx-font-mono); }
+#fl-st-med:checked ~ .font-lab-stage { font-weight: 500; }
 #fl-st-bold:checked ~ .font-lab-stage { font-weight: 700; }
 #fl-st-it:checked ~ .font-lab-stage { font-style: italic; }
 #fl-st-bi:checked ~ .font-lab-stage { font-weight: 700; font-style: italic; }
@@ -1641,6 +1643,7 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 #fl-fam-strict:checked ~ .font-lab-controls label[for="fl-fam-strict"],
 #fl-fam-sans:checked ~ .font-lab-controls label[for="fl-fam-sans"],
 #fl-st-reg:checked ~ .font-lab-controls label[for="fl-st-reg"],
+#fl-st-med:checked ~ .font-lab-controls label[for="fl-st-med"],
 #fl-st-bold:checked ~ .font-lab-controls label[for="fl-st-bold"],
 #fl-st-it:checked ~ .font-lab-controls label[for="fl-st-it"],
 #fl-st-bi:checked ~ .font-lab-controls label[for="fl-st-bi"],
