@@ -5,7 +5,7 @@
 //! and pauses auto-save when `LinearSecretMatcher` flags a secret or `expected_blake3` conflicts.
 
 use crate::gpui::tokens::{chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, rgba8};
-use crate::gpui_app::{InspectorTab, SharbhDesktopView};
+use crate::gpui_app::SharbhDesktopView;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
@@ -781,7 +781,7 @@ pub fn render_outliner_stage(
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.inspector_open = true;
-                            this.inspector_tab = InspectorTab::BlockStack;
+                            this.active_drawer_tool = srx_kit::ToolId::BlockStack;
                             cx.notify();
                         }))
                         .child(format!("BlockStack ({})", state.block_stack.refs.len())),

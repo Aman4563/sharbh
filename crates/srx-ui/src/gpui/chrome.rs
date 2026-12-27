@@ -6,7 +6,7 @@ use crate::gpui::tokens::{
     morph_chip_radius_px, morph_chrome_bg_palette, morph_control_radius_px, morph_inner_radius_px,
     rgba8, tv_capsule_palette, zone1_accent_border_ref,
 };
-use crate::gpui_app::{InspectorTab, SettingsSection, SharbhDesktopView, native_backend_label};
+use crate::gpui_app::{ReviewSubTab, SettingsSection, SharbhDesktopView, native_backend_label};
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, WindowControlArea, div, prelude::FluentBuilder, px,
@@ -328,7 +328,9 @@ pub fn render_titlebar(
                                 .child(canvas_tool_btn(
                                     "btn-tool-review",
                                     "Review",
-                                    view.inspector_open && view.inspector_tab == InspectorTab::Diff,
+                                    view.inspector_open
+                                        && view.active_drawer_tool == srx_kit::ToolId::Review
+                                        && view.review_sub_tab == ReviewSubTab::Diff,
                                     inner_r,
                                     chrome,
                                     cx.listener(|this, _, _, cx| {
@@ -427,7 +429,7 @@ pub fn render_titlebar(
                                 .text_color(rgba8(accent))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toggle_inspector(Some(InspectorTab::Agents));
+                                    this.toggle_inspector(Some(srx_kit::ToolId::BackgroundTasks));
                                     cx.notify();
                                 }))
                                 .child(label)
@@ -535,14 +537,16 @@ pub fn render_titlebar(
                         "btn-inspector-toggle",
                         "diff",
                         &format!("Diff +{diff_add}/-{diff_del}"),
-                        view.inspector_open && view.inspector_tab == InspectorTab::Diff,
+                        view.inspector_open
+                            && view.active_drawer_tool == srx_kit::ToolId::Review
+                            && view.review_sub_tab == ReviewSubTab::Diff,
                         pill_r,
                         dm.row_px as f32,
                         dm.row_py as f32,
                         chrome,
                         border,
                         cx.listener(|this, _, _, cx| {
-                            this.toggle_inspector(Some(InspectorTab::Diff));
+                            this.toggle_inspector(Some(srx_kit::ToolId::Review));
                             cx.notify();
                         }),
                     ))
@@ -955,7 +959,7 @@ pub fn render_status_bar(
                             .text_color(rgba8(chrome.status_warn))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_inspector(Some(InspectorTab::Plugins));
+                                this.toggle_inspector(Some(srx_kit::ToolId::Plugins));
                                 cx.notify();
                             }))
                             .child(icon("package", 11.0, chrome.status_warn))
@@ -976,7 +980,7 @@ pub fn render_status_bar(
                             .text_color(rgba8(chrome.fg_secondary))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_inspector(Some(InspectorTab::Plugins));
+                                this.toggle_inspector(Some(srx_kit::ToolId::Plugins));
                                 cx.notify();
                             }))
                             .child(icon("package", 11.0, chrome.accent_primary))

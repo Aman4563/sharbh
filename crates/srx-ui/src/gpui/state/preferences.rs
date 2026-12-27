@@ -4,7 +4,7 @@
 
 use crate::daemon::DesktopDaemonClient;
 use crate::fonts::DesktopFontProfile;
-use crate::gpui_app::{InputTarget, InspectorTab, MainStageOverlay, SharbhDesktopView};
+use crate::gpui_app::{InputTarget, MainStageOverlay, ReviewSubTab, SharbhDesktopView};
 use srx_icons::theme::ThemeId;
 use srx_kit::{
     DpadDir, PacingTier, PartFlushReport, PartRegion, RenderBudget, SurfaceError, UiIntent,
@@ -127,7 +127,7 @@ impl SharbhDesktopView {
             }
             "diff" => {
                 self.inspector_open = true;
-                self.inspector_tab = InspectorTab::Diff;
+                self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Diff));
                 self.persist_workbench_layout();
                 self.status_message = "Opened diff review.".to_owned();
             }
@@ -635,7 +635,7 @@ impl SharbhDesktopView {
                         })
                     });
                 }
-                if self.inspector_tab == InspectorTab::Plugins {
+                if self.active_drawer_tool == srx_kit::ToolId::Plugins {
                     self.sync_marketplace_async();
                 }
             }

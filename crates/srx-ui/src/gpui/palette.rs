@@ -2027,7 +2027,7 @@ pub fn render_settings(
                             .text_color(rgba8(chrome.accent_on_primary))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_inspector(Some(crate::gpui_app::InspectorTab::Plugins));
+                                this.toggle_inspector(Some(srx_kit::ToolId::Plugins));
                                 this.close_overlays();
                                 cx.notify();
                             }))

@@ -2,7 +2,7 @@
 //! import, delta sync, and passive VSCode import methods for
 //! [`SharbhDesktopView`] (`design/reliability.md` Phase 3 Slice 3).
 
-use crate::gpui_app::{InputTarget, InspectorTab, SharbhDesktopView, VsCodeImportUiSummary};
+use crate::gpui_app::{InputTarget, SharbhDesktopView, VsCodeImportUiSummary};
 use crate::state::{
     MAX_SESSION_HEADERS_COUNT, SESSION_HEADERS_FILENAME, SESSION_HEADERS_SCHEMA_VER,
     SessionHeaderEntryV1, SessionHeadersV1, load_or_default_session_headers_file,
@@ -1865,7 +1865,6 @@ impl SharbhDesktopView {
                 self.active_stage_overlay = None;
                 self.active_drawer_tool = srx_kit::ToolId::Media;
                 self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
-                self.inspector_tab = InspectorTab::Media;
                 self.inspector_open = true;
             }
             FilePreviewKind::Code | FilePreviewKind::Markdown => {
@@ -1910,7 +1909,6 @@ impl SharbhDesktopView {
         self.active_stage_overlay = None;
         self.active_drawer_tool = srx_kit::ToolId::Media;
         self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
-        self.inspector_tab = InspectorTab::Media;
         self.inspector_open = true;
         self.status_message = format!("Previewing {rel_path}.");
         Ok(())

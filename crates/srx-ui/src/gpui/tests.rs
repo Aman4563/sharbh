@@ -54,9 +54,10 @@ fn desktop_view_cycles_themes_tabs_and_blocks_kiosk_mutations() {
     view.discard_active_proposal();
     assert!(view.shell.proposal_review.is_none());
 
-    view.toggle_inspector(Some(InspectorTab::Approvals));
+    view.toggle_review_sub_tab(ReviewSubTab::Approvals);
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::Approvals);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Review);
+    assert_eq!(view.review_sub_tab, ReviewSubTab::Approvals);
 
     assert_eq!(
         view.create_quick_worktree(),
@@ -287,13 +288,13 @@ fn desktop_view_workspace_explorer_editor_preview_and_kiosk() {
         .unwrap_or_else(|e| panic!("preview README.md: {e}"));
     assert_eq!(view.active_stage_overlay, None);
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::Media);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Media);
 
     view.open_workspace_file("doc.pdf")
         .unwrap_or_else(|e| panic!("open doc.pdf: {e}"));
     assert_eq!(view.active_stage_overlay, None);
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::Media);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Media);
 
     let mut kiosk = SharbhDesktopView::with_workspace(
         None,
@@ -808,7 +809,7 @@ fn workbench_layout_persists_resizes_and_hides_legacy_aux_by_default() {
     assert!(view.finish_resize());
 
     view.cycle_center_split();
-    view.toggle_inspector(Some(InspectorTab::Diff));
+    view.toggle_review_sub_tab(ReviewSubTab::Diff);
 
     assert!(dir.join(WORKBENCH_LAYOUT_V2_FILENAME).exists());
     assert!(!dir.join(WORKBENCH_LAYOUT_FILENAME).exists());
@@ -824,7 +825,8 @@ fn workbench_layout_persists_resizes_and_hides_legacy_aux_by_default() {
     // Wave 3 cold-start rule: drawers always start closed while active tool persists.
     assert!(!reloaded.inspector_open);
     assert!(!reloaded.terminal_drawer_open);
-    assert_eq!(reloaded.inspector_tab, InspectorTab::Diff);
+    assert_eq!(reloaded.active_drawer_tool, srx_kit::ToolId::Review);
+    assert_eq!(reloaded.review_sub_tab, ReviewSubTab::Diff);
 
     // Reset restores defaults and persists them.
     let mut reset_view = reloaded;
@@ -840,7 +842,7 @@ fn workbench_layout_persists_resizes_and_hides_legacy_aux_by_default() {
     let _ = std::fs::remove_dir_all(&kdir);
     assert!(std::fs::create_dir_all(&kdir).is_ok());
     let mut kiosk = SharbhDesktopView::new(Some(kdir.clone()), true, ThemeId::SharbhDark, false);
-    kiosk.toggle_inspector(Some(InspectorTab::Plan));
+    kiosk.toggle_review_sub_tab(ReviewSubTab::Plan);
     kiosk.persist_workbench_layout();
     assert!(!kdir.join(WORKBENCH_LAYOUT_FILENAME).exists());
     assert!(!kdir.join(WORKBENCH_LAYOUT_V2_FILENAME).exists());
@@ -873,7 +875,7 @@ fn workbench_layout_v2_migrates_from_v1_readonly_in_desktop_view() {
     assert_eq!(view.rail_width_px, 312.0);
     assert!(!view.sidebar_collapsed);
     assert_eq!(view.inspector_width_px, 360.0);
-    assert_eq!(view.inspector_tab, InspectorTab::Plugins);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Plugins);
     assert!((view.split_ratio - 0.62).abs() < 0.001);
     // Cold start keeps drawers forced closed even when migrating from open v1.
     assert!(!view.inspector_open);
@@ -1287,10 +1289,10 @@ fn zed_live_palette_actions_mutate_agent_dap_repl_remote_and_collab_controllers(
     assert!(view.execute_palette_action("collab: toggle mute").is_ok());
     assert!(view.zed_collab.local_muted);
 
-    // Remote list opens Agents inspector tab and reports session counts.
+    // Remote list opens BackgroundTasks inspector tab and reports session counts.
     assert!(view.execute_palette_action("remote: list").is_ok());
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::Agents);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::BackgroundTasks);
     assert!(view.status_message.contains("Remote sessions:"));
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -1399,13 +1401,17 @@ fn diff_risk_ordering_and_boilerplate_fold_toggle() {
 #[test]
 fn rscode_gpui_inspector_tabs_layout_roundtrip_and_quick_access() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
-    for (tab, expected) in [
-        (InspectorTab::Debug, "debug"),
-        (InspectorTab::Tests, "tests"),
-        (InspectorTab::Notebooks, "notebooks"),
-        (InspectorTab::Plugins, "plugins"),
+    for (tool, sub, expected) in [
+        (srx_kit::ToolId::Review, Some(ReviewSubTab::Debug), "debug"),
+        (srx_kit::ToolId::Review, Some(ReviewSubTab::Tests), "tests"),
+        (
+            srx_kit::ToolId::Review,
+            Some(ReviewSubTab::Notebooks),
+            "notebooks",
+        ),
+        (srx_kit::ToolId::Plugins, None, "plugins"),
     ] {
-        view.toggle_inspector(Some(tab));
+        view.set_drawer_view(tool, sub);
         let snap = view.workbench_layout_snapshot();
         assert_eq!(snap.inspector_tab, expected);
     }
@@ -1582,10 +1588,11 @@ fn open_ref_uri_routes_all_targets_and_rejects_hostile_input() {
 
     assert!(view.open_ref_uri("srx-ref://tool/review").is_ok());
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::Diff);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Review);
+    assert_eq!(view.review_sub_tab, ReviewSubTab::Diff);
 
     assert!(view.open_ref_uri("srx-ref://tool/browser").is_ok());
-    assert_eq!(view.inspector_tab, InspectorTab::Browser);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Browser);
 
     assert!(
         view.open_ref_uri("srx-ref://file/wt-1/../secret.env")
@@ -1617,7 +1624,8 @@ fn palette_executes_valid_srx_ref_and_rejects_hostile_ref() {
     assert_eq!(entries[0].1, "Jump Ref");
     view.execute_palette_index(0);
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::Diff);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Review);
+    assert_eq!(view.review_sub_tab, ReviewSubTab::Diff);
 
     for hostile in [
         "srx-ref://file/wt-1/../.env",
@@ -1646,10 +1654,10 @@ fn palette_marketplace_entry_opens_plugins_inspector_offline() {
     assert_eq!(entries[0].0, "Marketplace: Browse Verified Hub Catalog");
 
     view.inspector_open = false;
-    view.inspector_tab = InspectorTab::Approvals;
+    view.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Approvals));
     view.execute_palette_index(0);
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::Plugins);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Plugins);
     assert!(view.status_message.starts_with("Marketplace:"));
 }
 
@@ -2843,7 +2851,8 @@ fn turn_zero_starter_chips_disappear_after_first_turn_and_diff_counts_match() {
     assert!(!view.sidebar_collapsed);
     view.run_starter_chip_action("diff");
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::Diff);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Review);
+    assert_eq!(view.review_sub_tab, ReviewSubTab::Diff);
 
     let sample = "\
 diff --git a/src/lib.rs b/src/lib.rs
@@ -3580,8 +3589,8 @@ fn non_reversible_approval_enforces_500ms_dwell_and_allows_immediate_deny() {
 #[test]
 fn desktop_view_records_boot_and_drawer_perf_telemetry_in_srxcap() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
-    view.toggle_inspector(Some(InspectorTab::Diff));
-    view.toggle_inspector(Some(InspectorTab::Plan));
+    view.toggle_review_sub_tab(ReviewSubTab::Diff);
+    view.toggle_review_sub_tab(ReviewSubTab::Plan);
     view.toggle_inspector(None);
     view.toggle_terminal_drawer();
     view.toggle_terminal_drawer();
@@ -3621,9 +3630,9 @@ fn outliner_peer_view_block_stack_and_kiosk_dormant() {
     assert!(view.outliner.active);
     assert_eq!(view.shell.layout.mode, WorkspaceMode::ThreadFirst);
 
-    // BlockStack mounts inside InspectorTab (ToolDrawer).
+    // BlockStack mounts inside ToolDrawer.
     view.inspector_open = true;
-    view.inspector_tab = InspectorTab::BlockStack;
+    view.active_drawer_tool = srx_kit::ToolId::BlockStack;
     view.outliner.push_block_stack(srx_kit::BlockStackRef {
         slug: "alpha".to_owned(),
         rel_path: "pages/Alpha.md".to_owned(),
@@ -3994,7 +4003,8 @@ fn gpui_wave3_unified_tool_router_orthogonality_and_badges() {
     // Orthogonal docks: Review (right ToolDrawer) and Terminal (bottom TerminalDock) stay open together.
     assert!(view.open_tool(srx_kit::ToolId::Review).is_ok());
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::Diff);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Review);
+    assert_eq!(view.review_sub_tab, ReviewSubTab::Diff);
     assert!(view.open_tool(srx_kit::ToolId::Terminal).is_ok());
     assert!(view.inspector_open);
     assert!(view.terminal_drawer_open);
@@ -4006,7 +4016,7 @@ fn gpui_wave3_unified_tool_router_orthogonality_and_badges() {
 
     assert!(view.open_tool(srx_kit::ToolId::Browser).is_ok());
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::Browser);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Browser);
     assert_eq!(view.current_drawer_tool(), Some(srx_kit::ToolId::Browser));
     assert_eq!(view.active_stage_overlay, None);
     assert_eq!(
@@ -4020,7 +4030,7 @@ fn gpui_wave3_unified_tool_router_orthogonality_and_badges() {
 
     assert!(view.open_tool(srx_kit::ToolId::Media).is_ok());
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::Media);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Media);
     assert_eq!(view.current_drawer_tool(), Some(srx_kit::ToolId::Media));
     assert_eq!(view.active_stage_overlay, None);
     assert_eq!(
@@ -4034,7 +4044,7 @@ fn gpui_wave3_unified_tool_router_orthogonality_and_badges() {
 
     assert!(view.open_tool(srx_kit::ToolId::BlockStack).is_ok());
     assert!(view.inspector_open);
-    assert_eq!(view.inspector_tab, InspectorTab::BlockStack);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::BlockStack);
     assert_eq!(
         view.current_drawer_tool(),
         Some(srx_kit::ToolId::BlockStack)
@@ -4042,10 +4052,10 @@ fn gpui_wave3_unified_tool_router_orthogonality_and_badges() {
     assert_eq!(view.active_stage_overlay, None);
 
     assert!(view.open_tool(srx_kit::ToolId::Plugins).is_ok());
-    assert_eq!(view.inspector_tab, InspectorTab::Plugins);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::Plugins);
 
     assert!(view.open_tool(srx_kit::ToolId::BackgroundTasks).is_ok());
-    assert_eq!(view.inspector_tab, InspectorTab::Agents);
+    assert_eq!(view.active_drawer_tool, srx_kit::ToolId::BackgroundTasks);
 
     // Passive ToolBadgeCounts reflect bg_tasks rollup and diff hunks.
     view.last_bg_tasks = Some(srx_proto::BgTasksSummaryResp {

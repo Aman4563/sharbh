@@ -7,7 +7,7 @@ use crate::gpui::tokens::{
     chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg_palette,
     pane_border_ref, rgba8, zone1_accent_border_ref,
 };
-use crate::gpui_app::{InputTarget, InspectorTab, SharbhDesktopView};
+use crate::gpui_app::{InputTarget, SharbhDesktopView};
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
@@ -300,7 +300,7 @@ pub fn render_thread_stage(
                 .text_color(rgba8(chrome.fg_secondary))
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle_inspector(Some(InspectorTab::Diff));
+                    this.toggle_inspector(Some(srx_kit::ToolId::Review));
                     cx.notify();
                 }))
                 .child(icon("diff", 12.0, chrome.fg_muted))
@@ -1009,7 +1009,7 @@ fn render_thread_card(
                 .text_color(rgba8(chrome.accent_primary))
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle_inspector(Some(InspectorTab::Diff));
+                    this.toggle_inspector(Some(srx_kit::ToolId::Review));
                     cx.notify();
                 }))
                 .child(icon("sharbh-change-id", 11.0, chrome.accent_primary))

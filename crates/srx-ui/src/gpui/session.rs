@@ -3,7 +3,7 @@
 //! (`design/reliability.md` Phase 3 Slice 3).
 
 use crate::daemon::{DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult};
-use crate::gpui_app::{InputTarget, InspectorTab, SharbhDesktopView};
+use crate::gpui_app::{InputTarget, ReviewSubTab, SharbhDesktopView};
 use crate::terminal::{
     DEFAULT_TERM_COLS, DEFAULT_TERM_ROWS, MAX_TERM_COLS, MAX_TERM_ROWS, MIN_TERM_COLS,
     MIN_TERM_ROWS, TerminalScreen, format_pty_paste,
@@ -30,7 +30,8 @@ impl SharbhDesktopView {
         self.selected_hunk_index = 0;
         self.status_message = format!("Selected worktree {worktree_id}.");
         if self.inspector_open
-            && self.inspector_tab == InspectorTab::Diff
+            && self.active_drawer_tool == srx_kit::ToolId::Review
+            && self.review_sub_tab == ReviewSubTab::Diff
             && self.shell.daemon_state_dir().is_some()
         {
             let _ = self.load_selected_worktree_diff();

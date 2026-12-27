@@ -237,21 +237,16 @@ pub fn rgba8_to_gpui(c: Rgba8) -> Rgba {
     }
 }
 
-/// Active tab inside the collapsible right inspector.
+/// Sub-view displayed inside the right drawer when `active_drawer_tool == ToolId::Review`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum InspectorTab {
+pub enum ReviewSubTab {
     #[default]
-    Approvals,
     Diff,
+    Approvals,
     Plan,
-    Agents,
     Debug,
     Tests,
     Notebooks,
-    Plugins,
-    BlockStack,
-    Browser,
-    Media,
 }
 
 /// Active section inside the `Settings` modal overlay.
@@ -630,18 +625,20 @@ impl SharbhDesktopView {
     /// Captures the current workbench geometry into [`WorkbenchLayoutV1`].
     #[must_use]
     pub fn workbench_layout_snapshot(&self) -> WorkbenchLayoutV1 {
-        let inspector_tab = match self.inspector_tab {
-            InspectorTab::Approvals => "approvals",
-            InspectorTab::Diff => "diff",
-            InspectorTab::Plan => "plan",
-            InspectorTab::Agents => "agents",
-            InspectorTab::Debug => "debug",
-            InspectorTab::Tests => "tests",
-            InspectorTab::Notebooks => "notebooks",
-            InspectorTab::Plugins => "plugins",
-            InspectorTab::BlockStack => "block_stack",
-            InspectorTab::Browser => "browser",
-            InspectorTab::Media => "media",
+        let inspector_tab = match self.active_drawer_tool {
+            srx_kit::ToolId::Plugins => "plugins",
+            srx_kit::ToolId::BackgroundTasks => "agents",
+            srx_kit::ToolId::BlockStack => "block_stack",
+            srx_kit::ToolId::Browser => "browser",
+            srx_kit::ToolId::Media => "media",
+            _ => match self.review_sub_tab {
+                ReviewSubTab::Approvals => "approvals",
+                ReviewSubTab::Diff => "diff",
+                ReviewSubTab::Plan => "plan",
+                ReviewSubTab::Debug => "debug",
+                ReviewSubTab::Tests => "tests",
+                ReviewSubTab::Notebooks => "notebooks",
+            },
         };
         let center_split = if !self.terminal_drawer_open {
             "code_only"
@@ -680,14 +677,7 @@ impl SharbhDesktopView {
             WorkspaceMode::IdeFull => "ide_full",
             WorkspaceMode::ThreadFirst => "thread_first",
         };
-        let active_drawer_tool = match self.inspector_tab {
-            InspectorTab::Plugins => "plugins",
-            InspectorTab::Agents => "background_tasks",
-            InspectorTab::BlockStack => "block_stack",
-            InspectorTab::Browser => "browser",
-            InspectorTab::Media => "media",
-            _ => "review",
-        };
+        let active_drawer_tool = self.active_drawer_tool.slug();
         WorkbenchLayoutV2 {
             schema_ver: crate::state::WORKBENCH_LAYOUT_V2_SCHEMA_VER,
             repo_root_hash: self.repo_root_hash,
@@ -885,16 +875,14 @@ impl SharbhDesktopView {
     /// Maps the currently open right drawer tab to a canonical [`srx_kit::ToolId`].
     #[must_use]
     pub fn current_drawer_tool(&self) -> Option<srx_kit::ToolId> {
-        if !self.inspector_open {
-            return None;
+        self.inspector_open.then_some(self.active_drawer_tool)
+    }
+
+    /// Updates the active right-drawer [`srx_kit::ToolId`] and optional [`ReviewSubTab`].
+    pub fn set_drawer_view(&mut self, tool: srx_kit::ToolId, sub: Option<ReviewSubTab>) {
+        self.active_drawer_tool = tool;
+        if let Some(s) = sub {
+            self.review_sub_tab = s;
         }
-        Some(match self.inspector_tab {
-            InspectorTab::Plugins => srx_kit::ToolId::Plugins,
-            InspectorTab::Agents => srx_kit::ToolId::BackgroundTasks,
-            InspectorTab::BlockStack => srx_kit::ToolId::BlockStack,
-            InspectorTab::Browser => srx_kit::ToolId::Browser,
-            InspectorTab::Media => srx_kit::ToolId::Media,
-            _ => srx_kit::ToolId::Review,
-        })
     }
 }

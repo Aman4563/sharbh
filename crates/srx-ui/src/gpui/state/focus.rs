@@ -3,7 +3,7 @@
 
 use crate::daemon::{DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult};
 use crate::gpui_app::{
-    InputTarget, InspectorTab, PendingThreadJoin, QuotaOverrideScope, RotationNotice,
+    InputTarget, PendingThreadJoin, QuotaOverrideScope, ReviewSubTab, RotationNotice,
     SettingsSection, SharbhDesktopView,
 };
 use srx_kit::{OverlayKind, PartRegion, SurfaceError};
@@ -279,7 +279,7 @@ impl SharbhDesktopView {
             }
             srx_kit::ToolId::Review => {
                 self.active_drawer_tool = srx_kit::ToolId::Review;
-                self.inspector_tab = InspectorTab::Diff;
+                self.review_sub_tab = ReviewSubTab::Diff;
                 if !self.inspector_open {
                     self.push_focus_frame(PartRegion::MainStage, None);
                     self.inspector_open = true;
@@ -298,7 +298,6 @@ impl SharbhDesktopView {
             srx_kit::ToolId::Browser => {
                 self.active_stage_overlay = None;
                 self.active_drawer_tool = srx_kit::ToolId::Browser;
-                self.inspector_tab = InspectorTab::Browser;
                 self.preview_mode = crate::subsystems::PreviewSurfaceMode::Browser;
                 if !self.inspector_open {
                     self.push_focus_frame(PartRegion::MainStage, None);
@@ -316,7 +315,6 @@ impl SharbhDesktopView {
             srx_kit::ToolId::Media => {
                 self.active_stage_overlay = None;
                 self.active_drawer_tool = srx_kit::ToolId::Media;
-                self.inspector_tab = InspectorTab::Media;
                 self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
                 if !self.inspector_open {
                     self.push_focus_frame(PartRegion::MainStage, None);
@@ -330,7 +328,6 @@ impl SharbhDesktopView {
             }
             srx_kit::ToolId::Plugins => {
                 self.active_drawer_tool = srx_kit::ToolId::Plugins;
-                self.inspector_tab = InspectorTab::Plugins;
                 if !self.inspector_open {
                     self.push_focus_frame(PartRegion::MainStage, None);
                     self.inspector_open = true;
@@ -340,7 +337,6 @@ impl SharbhDesktopView {
             }
             srx_kit::ToolId::BackgroundTasks => {
                 self.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
-                self.inspector_tab = InspectorTab::Agents;
                 if !self.inspector_open {
                     self.push_focus_frame(PartRegion::MainStage, None);
                     self.inspector_open = true;
@@ -353,7 +349,6 @@ impl SharbhDesktopView {
             }
             srx_kit::ToolId::BlockStack => {
                 self.active_drawer_tool = srx_kit::ToolId::BlockStack;
-                self.inspector_tab = InspectorTab::BlockStack;
                 if !self.inspector_open {
                     self.push_focus_frame(PartRegion::MainStage, None);
                     self.inspector_open = true;
@@ -424,15 +419,41 @@ impl SharbhDesktopView {
     }
 
     /// Toggles the collapsible right inspector and optionally switches its active tab.
-    pub fn toggle_inspector(&mut self, tab: Option<InspectorTab>) {
+    /// Toggles the right inspector drawer, optionally selecting a [`srx_kit::ToolId`].
+    pub fn toggle_inspector(&mut self, tool: Option<srx_kit::ToolId>) {
+        match tool {
+            Some(srx_kit::ToolId::Review) => {
+                self.toggle_drawer_target(Some((
+                    srx_kit::ToolId::Review,
+                    Some(ReviewSubTab::Diff),
+                )));
+            }
+            Some(other) => self.toggle_drawer_target(Some((other, None))),
+            None => self.toggle_drawer_target(None),
+        }
+    }
+
+    /// Toggles the right inspector drawer on a specific [`ReviewSubTab`].
+    pub fn toggle_review_sub_tab(&mut self, sub: ReviewSubTab) {
+        self.toggle_drawer_target(Some((srx_kit::ToolId::Review, Some(sub))));
+    }
+
+    fn toggle_drawer_target(&mut self, target: Option<(srx_kit::ToolId, Option<ReviewSubTab>)>) {
         let t0 = std::time::Instant::now();
         let was_open = self.inspector_open;
-        let prev_tab = self.inspector_tab;
-        if let Some(t) = tab {
-            if self.inspector_open && self.inspector_tab == t {
+        let prev_tool = self.active_drawer_tool;
+        let prev_sub = self.review_sub_tab;
+        if let Some((t, sub)) = target {
+            if self.inspector_open
+                && self.active_drawer_tool == t
+                && sub.is_none_or(|s| self.review_sub_tab == s)
+            {
                 self.inspector_open = false;
             } else {
-                self.inspector_tab = t;
+                self.active_drawer_tool = t;
+                if let Some(s) = sub {
+                    self.review_sub_tab = s;
+                }
                 self.inspector_open = true;
             }
         } else {
@@ -447,17 +468,18 @@ impl SharbhDesktopView {
         self.persist_workbench_layout();
         let elapsed_us = u64::try_from(t0.elapsed().as_micros()).unwrap_or(u64::MAX);
         let ts_ms = u64::try_from(self.morph_clock_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let switched = (prev_tool, prev_sub) != (self.active_drawer_tool, self.review_sub_tab);
         if !was_open && self.inspector_open {
             self.shell
                 .record_shell_perf(srx_kit::ShellPerfMetric::DrawerOpenUs, elapsed_us, ts_ms);
-        } else if was_open && self.inspector_open && prev_tab != self.inspector_tab {
+        } else if was_open && self.inspector_open && switched {
             self.shell.record_shell_perf(
                 srx_kit::ShellPerfMetric::DrawerSwitchUs,
                 elapsed_us,
                 ts_ms,
             );
         }
-        if !self.inspector_open || prev_tab != self.inspector_tab {
+        if !self.inspector_open || switched {
             let _ = self.shell.sample_and_enforce_pss_budget(
                 self.inspector_open || self.terminal_drawer_open,
                 ts_ms,

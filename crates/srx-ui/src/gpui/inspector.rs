@@ -6,7 +6,7 @@ use crate::gpui::tokens::{
     cedar_capsule_palette, chrome_border_ref, morph_card_radius_px, morph_chip_radius_px,
     morph_chrome_bg_palette, morph_control_radius_px, rgba8, zone1_accent_border_ref,
 };
-use crate::gpui_app::{InspectorTab, SharbhDesktopView};
+use crate::gpui_app::{ReviewSubTab, SharbhDesktopView};
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px, uniform_list,
@@ -36,18 +36,48 @@ pub fn render_inspector(
     let item_gap = dm.item_gap_px as f32;
     let card_pad = dm.card_pad_px as f32;
 
-    let tabs: [(InspectorTab, &str, &str); 11] = [
-        (InspectorTab::Approvals, "shield", "Approvals"),
-        (InspectorTab::Diff, "diff", "Diff"),
-        (InspectorTab::Plan, "layers", "Plan"),
-        (InspectorTab::Agents, "play", "Agents"),
-        (InspectorTab::Debug, "alert", "Debug"),
-        (InspectorTab::Tests, "check", "Tests"),
-        (InspectorTab::Notebooks, "code", "Notebooks"),
-        (InspectorTab::Plugins, "layers", "Plugins"),
-        (InspectorTab::BlockStack, "layers", "BlockStack"),
-        (InspectorTab::Browser, "globe", "Browser"),
-        (InspectorTab::Media, "image", "Media"),
+    let tabs: [(srx_kit::ToolId, Option<ReviewSubTab>, &str, &str); 11] = [
+        (
+            srx_kit::ToolId::Review,
+            Some(ReviewSubTab::Approvals),
+            "shield",
+            "Approvals",
+        ),
+        (
+            srx_kit::ToolId::Review,
+            Some(ReviewSubTab::Diff),
+            "diff",
+            "Diff",
+        ),
+        (
+            srx_kit::ToolId::Review,
+            Some(ReviewSubTab::Plan),
+            "layers",
+            "Plan",
+        ),
+        (srx_kit::ToolId::BackgroundTasks, None, "play", "Agents"),
+        (
+            srx_kit::ToolId::Review,
+            Some(ReviewSubTab::Debug),
+            "alert",
+            "Debug",
+        ),
+        (
+            srx_kit::ToolId::Review,
+            Some(ReviewSubTab::Tests),
+            "check",
+            "Tests",
+        ),
+        (
+            srx_kit::ToolId::Review,
+            Some(ReviewSubTab::Notebooks),
+            "code",
+            "Notebooks",
+        ),
+        (srx_kit::ToolId::Plugins, None, "layers", "Plugins"),
+        (srx_kit::ToolId::BlockStack, None, "layers", "BlockStack"),
+        (srx_kit::ToolId::Browser, None, "globe", "Browser"),
+        (srx_kit::ToolId::Media, None, "image", "Media"),
     ];
 
     let mut seg = div()
@@ -64,8 +94,9 @@ pub fn render_inspector(
         .py(px(4.0))
         .border_b_1()
         .border_color(rgba8(zone1_accent_border_ref(theme_id, chrome, intent)));
-    for (tab, glyph, label) in tabs {
-        let active = view.inspector_tab == tab;
+    for (tool, sub, glyph, label) in tabs {
+        let active =
+            view.active_drawer_tool == tool && sub.is_none_or(|s| view.review_sub_tab == s);
         seg = seg.child(
             div()
                 .id(SharedString::from(format!("insp-tab-{label}")))
@@ -92,7 +123,7 @@ pub fn render_inspector(
                 }))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.inspector_tab = tab;
+                    this.set_drawer_view(tool, sub);
                     cx.notify();
                 }))
                 .child(icon_id_styled(
@@ -113,17 +144,11 @@ pub fn render_inspector(
         );
     }
 
-    let body = match view.inspector_tab {
-        InspectorTab::Approvals => render_approvals_body(view, cx).into_any_element(),
-        InspectorTab::Diff => render_diff_body(view, cx).into_any_element(),
-        InspectorTab::Plan => render_plan_body(view, cx).into_any_element(),
-        InspectorTab::Agents => render_agents_body(view, cx).into_any_element(),
-        InspectorTab::Debug => render_debug_body(view, cx).into_any_element(),
-        InspectorTab::Tests => render_tests_body(view, cx).into_any_element(),
-        InspectorTab::Notebooks => render_notebooks_body(view, cx).into_any_element(),
-        InspectorTab::Plugins => render_plugins_body(view, cx).into_any_element(),
-        InspectorTab::BlockStack => render_block_stack_body(view, cx).into_any_element(),
-        InspectorTab::Browser => div()
+    let body = match view.active_drawer_tool {
+        srx_kit::ToolId::BackgroundTasks => render_agents_body(view, cx).into_any_element(),
+        srx_kit::ToolId::Plugins => render_plugins_body(view, cx).into_any_element(),
+        srx_kit::ToolId::BlockStack => render_block_stack_body(view, cx).into_any_element(),
+        srx_kit::ToolId::Browser => div()
             .flex()
             .flex_col()
             .flex_1()
@@ -131,7 +156,7 @@ pub fn render_inspector(
             .debug_selector(|| "insp-browser-body".to_owned())
             .child(view.render_browser_panel(cx))
             .into_any_element(),
-        InspectorTab::Media => div()
+        srx_kit::ToolId::Media => div()
             .flex()
             .flex_col()
             .flex_1()
@@ -139,9 +164,18 @@ pub fn render_inspector(
             .debug_selector(|| "insp-media-body".to_owned())
             .child(view.render_preview_panel(cx))
             .into_any_element(),
+        _ => match view.review_sub_tab {
+            ReviewSubTab::Approvals => render_approvals_body(view, cx).into_any_element(),
+            ReviewSubTab::Diff => render_diff_body(view, cx).into_any_element(),
+            ReviewSubTab::Plan => render_plan_body(view, cx).into_any_element(),
+            ReviewSubTab::Debug => render_debug_body(view, cx).into_any_element(),
+            ReviewSubTab::Tests => render_tests_body(view, cx).into_any_element(),
+            ReviewSubTab::Notebooks => render_notebooks_body(view, cx).into_any_element(),
+        },
     };
 
-    let is_diff_tab = view.inspector_tab == InspectorTab::Diff;
+    let is_diff_tab = view.active_drawer_tool == srx_kit::ToolId::Review
+        && view.review_sub_tab == ReviewSubTab::Diff;
     let body_wrap = if is_diff_tab {
         div()
             .id("inspector-diff-host")

@@ -13,7 +13,7 @@ use srx_kit::WorkspaceMode;
 use srx_ui::gpui::input::{
     TextInputImeState, byte_to_utf16_offset, utf16_len, utf16_to_byte_offset,
 };
-use srx_ui::gpui_app::{InputTarget, InspectorTab, SharbhDesktopView};
+use srx_ui::gpui_app::{InputTarget, ReviewSubTab, SharbhDesktopView};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -467,17 +467,43 @@ fn morph_popover_renders_persists_surface_config_and_restores_focus_in_headless_
     assert!(is_open, "morph popover must be open");
     assert_eq!(active_input, InputTarget::None);
 
-    for (profile, pct, insp_tab) in [
-        (srx_proto::FidelityProfile::Plain, 0, InspectorTab::Diff),
-        (srx_proto::FidelityProfile::Solid, 20, InspectorTab::Plan),
-        (srx_proto::FidelityProfile::Flat, 40, InspectorTab::Agents),
+    for (profile, pct, tool, sub) in [
+        (
+            srx_proto::FidelityProfile::Plain,
+            0,
+            srx_kit::ToolId::Review,
+            Some(ReviewSubTab::Diff),
+        ),
+        (
+            srx_proto::FidelityProfile::Solid,
+            20,
+            srx_kit::ToolId::Review,
+            Some(ReviewSubTab::Plan),
+        ),
+        (
+            srx_proto::FidelityProfile::Flat,
+            40,
+            srx_kit::ToolId::BackgroundTasks,
+            None,
+        ),
         (
             srx_proto::FidelityProfile::Balanced,
             60,
-            InspectorTab::Plugins,
+            srx_kit::ToolId::Plugins,
+            None,
         ),
-        (srx_proto::FidelityProfile::Layered, 80, InspectorTab::Diff),
-        (srx_proto::FidelityProfile::Optical, 100, InspectorTab::Plan),
+        (
+            srx_proto::FidelityProfile::Layered,
+            80,
+            srx_kit::ToolId::Review,
+            Some(ReviewSubTab::Diff),
+        ),
+        (
+            srx_proto::FidelityProfile::Optical,
+            100,
+            srx_kit::ToolId::Review,
+            Some(ReviewSubTab::Plan),
+        ),
     ] {
         for mode in [
             srx_kit::WorkspaceMode::ThreadFirst,
@@ -485,7 +511,7 @@ fn morph_popover_renders_persists_surface_config_and_restores_focus_in_headless_
         ] {
             view.update(vcx, |v, cx| {
                 v.inspector_open = true;
-                v.inspector_tab = insp_tab;
+                v.set_drawer_view(tool, sub);
                 v.set_workspace_mode(mode);
                 v.apply_morph_slider_change(false, pct, Some(profile));
                 cx.notify();
@@ -493,7 +519,7 @@ fn morph_popover_renders_persists_surface_config_and_restores_focus_in_headless_
             vcx.run_until_parked();
             assert!(
                 vcx.refresh().is_ok(),
-                "morph sweep render must succeed for {profile:?} in {mode:?} ({insp_tab:?})"
+                "morph sweep render must succeed for {profile:?} in {mode:?} ({tool:?}/{sub:?})"
             );
         }
     }
@@ -1433,7 +1459,7 @@ fn phase2b_scroll_and_overflow_guards() {
     vcx.simulate_resize(size(px(880.0), px(560.0)));
     view.update(vcx, |v, cx| {
         v.inspector_open = true;
-        v.inspector_tab = srx_ui::gpui_app::InspectorTab::Diff;
+        v.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Diff));
         v.set_workspace_mode(WorkspaceMode::IdeFull);
         assert!(v.open_workspace_file("a.rs").is_ok());
         assert!(v.open_workspace_file("b.rs").is_ok());

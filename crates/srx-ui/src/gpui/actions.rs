@@ -2,7 +2,7 @@
 //! (`design/reliability.md` Phase 3 Slice 2).
 
 use crate::daemon::DesktopDaemonClient;
-use crate::gpui_app::{InspectorTab, MainStageOverlay, SettingsSection, SharbhDesktopView};
+use crate::gpui_app::{MainStageOverlay, ReviewSubTab, SettingsSection, SharbhDesktopView};
 use crate::zed_delta::UiDeltaAuthor;
 use crate::zed_runtime::DapStepAction;
 use srx_editor::KeymapMode;
@@ -371,41 +371,41 @@ impl SharbhDesktopView {
             }
             "Toggle Right Inspector" => self.toggle_inspector(None),
             "Open Approvals & Gates" => {
-                self.inspector_tab = InspectorTab::Approvals;
+                self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Approvals));
                 self.inspector_open = true;
             }
             "Open Diff Review" => {
-                self.inspector_tab = InspectorTab::Diff;
+                self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Diff));
                 self.inspector_open = true;
                 let _ = self.load_selected_worktree_diff_via_daemon(false);
             }
             "Open Plan & Board" => {
-                self.inspector_tab = InspectorTab::Plan;
+                self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Plan));
                 self.inspector_open = true;
                 let _ = self.load_plan_graph();
             }
             "Open Agent Runs" => {
-                self.inspector_tab = InspectorTab::Agents;
+                self.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
                 self.inspector_open = true;
             }
             "Open Debug Panel" => {
-                self.inspector_tab = InspectorTab::Debug;
+                self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Debug));
                 self.inspector_open = true;
             }
             "Open Test Explorer" => {
-                self.inspector_tab = InspectorTab::Tests;
+                self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Tests));
                 self.inspector_open = true;
             }
             "Open Notebooks Panel" => {
-                self.inspector_tab = InspectorTab::Notebooks;
+                self.set_drawer_view(srx_kit::ToolId::Review, Some(ReviewSubTab::Notebooks));
                 self.inspector_open = true;
             }
             "Open WASI Plugins Panel" => {
-                self.inspector_tab = InspectorTab::Plugins;
+                self.active_drawer_tool = srx_kit::ToolId::Plugins;
                 self.inspector_open = true;
             }
             "Marketplace: Browse Verified Hub Catalog" => {
-                self.inspector_tab = InspectorTab::Plugins;
+                self.active_drawer_tool = srx_kit::ToolId::Plugins;
                 self.inspector_open = true;
                 self.refresh_marketplace();
             }
@@ -1496,7 +1496,7 @@ impl SharbhDesktopView {
                     .filter(|s| s.connected)
                     .count();
                 self.inspector_open = true;
-                self.inspector_tab = InspectorTab::Agents;
+                self.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
                 self.status_message = format!(
                     "Remote sessions: {connected}/{total} connected (SSH, WSL 2 vsock, DevContainer)."
                 );

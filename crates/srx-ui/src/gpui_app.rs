@@ -60,9 +60,9 @@ use std::rc::Rc;
 use crate::gpui::state::HunkHeaderMap;
 pub use crate::gpui::state::{
     DesktopBrowserToolState, DesktopIdeAssistState, DesktopSettingsDeskState,
-    DesktopTasksToolState, InputTarget, InspectorTab, MAX_INPUT_BUF_BYTES, MAX_PARSED_HUNKS,
+    DesktopTasksToolState, InputTarget, MAX_INPUT_BUF_BYTES, MAX_PARSED_HUNKS,
     MAX_TERMINAL_SCROLLBACK_BYTES, MAX_WORKTREE_DIFF_BYTES, MainStageOverlay, PendingThreadJoin,
-    QuotaOverrideScope, RotationNotice, SettingsSection, VsCodeImportUiSummary,
+    QuotaOverrideScope, ReviewSubTab, RotationNotice, SettingsSection, VsCodeImportUiSummary,
     append_bounded_utf8, compute_repo_root_hash, parse_unified_diff_hunks, rgba8_to_gpui,
 };
 #[cfg(feature = "gpui-native")]
@@ -94,7 +94,7 @@ pub struct SharbhDesktopView {
     pub(crate) resize_start_val: f32,
     pub(crate) center_stage_size_px: (f32, f32),
     pub inspector_open: bool,
-    pub inspector_tab: InspectorTab,
+    pub review_sub_tab: ReviewSubTab,
     pub bottom_drawer_tab: srx_kit::BottomPanelTab,
     pub quota_panel: QuotaPanelStateV1,
     pub quota_override_scope: QuotaOverrideScope,
@@ -375,13 +375,13 @@ impl SharbhDesktopView {
             WorkspaceMode::ThreadFirst
         };
         shell.sync_layout_mode(target_mode);
-        let inspector_tab = match layout_v2.active_drawer_tool.as_str() {
-            "plugins" => InspectorTab::Plugins,
-            "background_tasks" => InspectorTab::Agents,
-            "block_stack" => InspectorTab::BlockStack,
-            "browser" => InspectorTab::Browser,
-            "media" => InspectorTab::Media,
-            _ => InspectorTab::Diff,
+        let active_drawer_tool = match layout_v2.active_drawer_tool.as_str() {
+            "plugins" => srx_kit::ToolId::Plugins,
+            "background_tasks" => srx_kit::ToolId::BackgroundTasks,
+            "block_stack" => srx_kit::ToolId::BlockStack,
+            "browser" => srx_kit::ToolId::Browser,
+            "media" => srx_kit::ToolId::Media,
+            _ => srx_kit::ToolId::Review,
         };
         let bottom_drawer_tab = srx_kit::BottomPanelTab::Terminal;
         shell.ide_mut().settings_search = srx_kit::SettingsSearchModel::new(vec![
@@ -494,7 +494,7 @@ impl SharbhDesktopView {
             resize_start_val: 0.0,
             center_stage_size_px: (900.0, 600.0),
             inspector_open: layout_v2.drawer_open,
-            inspector_tab,
+            review_sub_tab: ReviewSubTab::Diff,
             quota_panel,
             quota_override_scope: QuotaOverrideScope::default(),
             rotation_notice: None,
@@ -638,7 +638,7 @@ impl SharbhDesktopView {
             zen_saved_sidebar_collapsed: None,
             df_saved_chrome: None,
             focus_restore_stack: srx_kit::FocusRestoreStack::new(),
-            active_drawer_tool: srx_kit::ToolId::Review,
+            active_drawer_tool,
             last_bg_tasks: None,
             last_media_stat: None,
             last_media_preview: None,
@@ -1059,7 +1059,10 @@ impl Render for SharbhDesktopView {
                                                 MainStageOverlay::Proposals
                                                 | MainStageOverlay::Roadmap => {
                                                     this.inspector_open = true;
-                                                    this.inspector_tab = InspectorTab::Plan;
+                                                    this.set_drawer_view(
+                                                        srx_kit::ToolId::Review,
+                                                        Some(ReviewSubTab::Plan),
+                                                    );
                                                 }
                                                 MainStageOverlay::Report => {
                                                     this.open_settings_section(
