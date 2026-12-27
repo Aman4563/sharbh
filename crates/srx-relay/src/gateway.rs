@@ -1671,45 +1671,92 @@ fn is_clean_git_ref_param(raw: &str) -> bool {
         && !raw.contains("..")
 }
 
-fn is_allowed_roam_host(host_header: &str, config: &GatewayConfig) -> bool {
-    let candidate = host_header.trim().to_ascii_lowercase();
-    if candidate.is_empty() {
-        return false;
+fn parse_host_authority(raw: &str) -> Option<(String, Option<u16>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 256
+        || trimmed.chars().any(|c| {
+            c.is_whitespace()
+                || has_unsafe_gateway_char(c)
+                || matches!(c, '/' | '\\' | '@' | '?' | '#')
+        })
+    {
+        return None;
     }
-    let bare = match candidate.rsplit_once(':') {
-        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.is_empty() => h,
-        _ => candidate.as_str(),
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix('[') {
+        let (inner, after) = rest.split_once(']')?;
+        if inner.is_empty()
+            || !inner
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+        {
+            return None;
+        }
+        let port = if after.is_empty() {
+            None
+        } else {
+            let p = after.strip_prefix(':')?;
+            if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            Some(p.parse::<u16>().ok().filter(|&v| v > 0)?)
+        };
+        return Some((format!("[{inner}]"), port));
+    }
+    if lower.contains('[') || lower.contains(']') {
+        return None;
+    }
+    let (host, port) = match lower.split_once(':') {
+        Some((h, p)) => {
+            if p.contains(':') || p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let port = p.parse::<u16>().ok().filter(|&v| v > 0)?;
+            (h, Some(port))
+        }
+        None => (lower.as_str(), None),
     };
-    if bare == "localhost" || bare == "127.0.0.1" || bare == "[::1]" || bare == "::1" {
+    if host.is_empty()
+        || host.bytes().all(|b| b == b'.')
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+    {
+        return None;
+    }
+    Some((host.to_owned(), port))
+}
+
+fn is_allowed_roam_host(host_header: &str, config: &GatewayConfig) -> bool {
+    let Some((bare, port)) = parse_host_authority(host_header) else {
+        return false;
+    };
+    if bare == "localhost" || bare == "127.0.0.1" || bare == "[::1]" {
         return true;
     }
-    let listen_bare = match config
-        .listen_addr
-        .trim()
-        .to_ascii_lowercase()
-        .rsplit_once(':')
+    if let Some((listen_bare, listen_port)) = parse_host_authority(&config.listen_addr)
+        && !matches!(listen_bare.as_str(), "0.0.0.0" | "[::]")
+        && bare == listen_bare
+        && (listen_port.is_none() || port.is_none() || port == listen_port)
     {
-        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.is_empty() => h.to_owned(),
-        _ => config.listen_addr.trim().to_ascii_lowercase(),
-    };
-    if !listen_bare.is_empty() && bare == listen_bare {
         return true;
     }
     if let Some(origin) = &config.allowed_origin {
         let origin_lower = origin.trim().to_ascii_lowercase();
-        let stripped = origin_lower
+        let after_scheme = origin_lower
             .strip_prefix("https://")
             .or_else(|| origin_lower.strip_prefix("http://"))
-            .unwrap_or("")
-            .split('/')
-            .next()
-            .unwrap_or("")
-            .to_owned();
-        let origin_bare = match stripped.rsplit_once(':') {
-            Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.is_empty() => h,
-            _ => stripped.as_str(),
-        };
-        if !origin_bare.is_empty() && (candidate == stripped || bare == origin_bare) {
+            .unwrap_or("");
+        let authority = after_scheme.split('/').next().unwrap_or("");
+        if !authority.is_empty()
+            && !authority.contains('@')
+            && !authority.contains('?')
+            && !authority.contains('#')
+            && let Some((origin_bare, origin_port)) = parse_host_authority(authority)
+            && bare == origin_bare
+            && (origin_port.is_none() || port == origin_port)
+        {
             return true;
         }
     }
@@ -4220,6 +4267,46 @@ mod opencode_tests {
         assert!(!is_allowed_roam_host("evil.example:7840", &cfg));
         cfg.allowed_origin = Some("https://roam.sharbh.example".to_owned());
         assert!(is_allowed_roam_host("roam.sharbh.example", &cfg));
+    }
+
+    #[test]
+    fn is_allowed_roam_host_rejects_malformed_ports_wildcard_and_spoofed_origin() {
+        let mut cfg = GatewayConfig::loopback(PathBuf::from("/tmp/unused"));
+        for ok in [
+            "localhost",
+            "localhost:7840",
+            "127.0.0.1:7840",
+            "[::1]",
+            "[::1]:7840",
+        ] {
+            assert!(is_allowed_roam_host(ok, &cfg), "expected allow for {ok:?}");
+        }
+        for bad in [
+            "localhost:",
+            "localhost:0",
+            "localhost:99999",
+            "::1",
+            "::1:7840",
+            "localhost\u{202E}:7840",
+            "evil.com@localhost",
+            "localhost/path",
+            "attacker.example.com",
+        ] {
+            assert!(
+                !is_allowed_roam_host(bad, &cfg),
+                "expected reject for {bad:?}"
+            );
+        }
+        cfg.listen_addr = "0.0.0.0:7840".to_owned();
+        assert!(!is_allowed_roam_host("0.0.0.0:7840", &cfg));
+        cfg.listen_addr = "[::]:7840".to_owned();
+        assert!(!is_allowed_roam_host("[::]:7840", &cfg));
+        cfg.allowed_origin = Some("https://app.example.com:8443".to_owned());
+        assert!(is_allowed_roam_host("app.example.com:8443", &cfg));
+        assert!(!is_allowed_roam_host("app.example.com:9999", &cfg));
+        assert!(!is_allowed_roam_host("app.example.com", &cfg));
+        cfg.allowed_origin = Some("https://evil.com@app.example.com:8443".to_owned());
+        assert!(!is_allowed_roam_host("app.example.com:8443", &cfg));
     }
 
     #[test]
