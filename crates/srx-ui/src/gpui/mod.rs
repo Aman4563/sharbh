@@ -6,6 +6,7 @@ pub mod capsule;
 pub mod chrome;
 pub mod code;
 pub mod daemon_bridge;
+pub mod editor;
 pub mod input;
 pub mod inspector;
 pub mod keybindings;

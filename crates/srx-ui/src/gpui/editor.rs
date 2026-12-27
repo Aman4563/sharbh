@@ -1,0 +1,1747 @@
+//! Editor, workspace file, search, inline assist, bookmark/macro, Sublime
+//! import, delta sync, and passive VSCode import methods for
+//! [`SharbhDesktopView`] (`design/reliability.md` Phase 3 Slice 3).
+
+use crate::gpui_app::{InputTarget, InspectorTab, SharbhDesktopView, VsCodeImportUiSummary};
+use crate::state::{
+    MAX_SESSION_HEADERS_COUNT, SESSION_HEADERS_FILENAME, SESSION_HEADERS_SCHEMA_VER,
+    SessionHeaderEntryV1, SessionHeadersV1, load_or_default_session_headers_file,
+    save_session_headers_file,
+};
+use crate::workspace::{DEFAULT_EDITOR_PAGE_LINES, FilePreviewKind};
+use crate::zed_delta::UiDeltaAuthor;
+use crate::zed_runtime::DapBreakpointKind;
+use gpui::ScrollStrategy;
+use srx_editor::{KeymapMode, TextBuffer};
+use srx_kit::{PartRegion, SurfaceError};
+use std::path::Path;
+
+impl SharbhDesktopView {
+    /// Toggles a bookmark on the active cursor line.
+    pub fn toggle_bookmark(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let added = doc.toggle_bookmark_at_cursor();
+        let line_no = doc.cursor_line + 1;
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if added {
+            format!("Bookmark added on line {line_no}.")
+        } else {
+            format!("Bookmark removed from line {line_no}.")
+        };
+        Ok(added)
+    }
+
+    /// Jumps to the next bookmarked line in the active document, wrapping around.
+    pub fn next_bookmark(&mut self) -> Result<Option<usize>, SurfaceError> {
+        let target = {
+            let Some(doc) = self.workspace.active_doc.as_ref() else {
+                return Err(SurfaceError::Platform(
+                    "no active editor document".to_owned(),
+                ));
+            };
+            doc.next_bookmark()
+        };
+        if let Some(line_idx) = target {
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.push_soft_undo();
+            }
+            self.select_editor_line(line_idx)?;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.sync_cursor_state_from_line_col();
+            }
+            self.workspace.editor_scroll_line =
+                line_idx.saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2);
+            self.workspace.sync_active_doc_into_map();
+            self.status_message = format!("Jumped to bookmark on line {}.", line_idx + 1);
+        } else {
+            self.status_message = "No bookmarks in active document.".to_owned();
+        }
+        Ok(target)
+    }
+
+    /// Jumps to the previous bookmarked line in the active document, wrapping around.
+    pub fn prev_bookmark(&mut self) -> Result<Option<usize>, SurfaceError> {
+        let target = {
+            let Some(doc) = self.workspace.active_doc.as_ref() else {
+                return Err(SurfaceError::Platform(
+                    "no active editor document".to_owned(),
+                ));
+            };
+            doc.prev_bookmark()
+        };
+        if let Some(line_idx) = target {
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.push_soft_undo();
+            }
+            self.select_editor_line(line_idx)?;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.sync_cursor_state_from_line_col();
+            }
+            self.workspace.editor_scroll_line =
+                line_idx.saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2);
+            self.workspace.sync_active_doc_into_map();
+            self.status_message = format!("Jumped to bookmark on line {}.", line_idx + 1);
+        } else {
+            self.status_message = "No bookmarks in active document.".to_owned();
+        }
+        Ok(target)
+    }
+
+    /// Clears all bookmarks in the active document.
+    pub fn clear_bookmarks(&mut self) -> Result<(), SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        doc.clear_bookmarks();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = "Cleared all bookmarks.".to_owned();
+        Ok(())
+    }
+
+    /// Steps backward one cursor selection snapshot without modifying buffer text.
+    pub fn soft_undo(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let changed = doc.soft_undo();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if changed {
+            "Soft undo restored prior cursor.".to_owned()
+        } else {
+            "Nothing to soft undo.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Steps forward one cursor selection snapshot without modifying buffer text.
+    pub fn soft_redo(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let changed = doc.soft_redo();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if changed {
+            "Soft redo restored cursor.".to_owned()
+        } else {
+            "Nothing to soft redo.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Starts or stops declarative macro recording on the active document.
+    pub fn toggle_macro_recording(&mut self) -> Result<bool, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let recording = doc.toggle_macro_recording();
+        let step_count = doc.last_macro.as_ref().map(|m| m.steps.len()).unwrap_or(0);
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if recording {
+            "Macro recording started.".to_owned()
+        } else {
+            format!("Macro recording stopped ({step_count} step(s)).")
+        };
+        Ok(recording)
+    }
+
+    /// Replays the most recently recorded declarative macro on the active document.
+    pub fn play_last_macro(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let executed = doc.play_last_macro(kiosk)?;
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Replayed macro ({executed} step(s)).");
+        Ok(executed)
+    }
+
+    /// Evaluates a compound Sublime Goto Anything query (`file@sym:line:col`, `#word`, `##word`).
+    pub fn run_compound_goto(&mut self, raw: &str) -> Result<(), SurfaceError> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Ok(());
+        }
+        let parsed = srx_editor::CompoundGotoQuery::parse(trimmed, |candidate| {
+            self.workspace.files.iter().any(|f| f.rel_path == candidate)
+        });
+        if !parsed.file_query.is_empty() {
+            let exact = self
+                .workspace
+                .files
+                .iter()
+                .find(|f| f.rel_path == parsed.file_query)
+                .map(|f| f.rel_path.clone());
+            let target_rel = exact.or_else(|| {
+                self.workspace
+                    .files
+                    .iter()
+                    .filter_map(|f| {
+                        srx_editor::score_fuzzy(&parsed.file_query, &f.rel_path)
+                            .map(|m| (m.score, f.rel_path.clone()))
+                    })
+                    .max_by_key(|(score, _)| *score)
+                    .map(|(_, rel)| rel)
+            });
+            if let Some(rel) = target_rel {
+                self.open_workspace_file(&rel)?;
+            } else {
+                self.status_message = format!("No file matching '{}'.", parsed.file_query);
+                return Ok(());
+            }
+        }
+        self.active_stage_overlay = None;
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.push_soft_undo();
+        }
+        if let Some(line_1based) = parsed.line {
+            let target_line = usize::try_from(line_1based.saturating_sub(1)).unwrap_or(0);
+            self.select_editor_line(target_line)?;
+            if let Some(col_1based) = parsed.col
+                && let Some(doc) = self.workspace.active_doc.as_mut()
+            {
+                doc.cursor_col = usize::try_from(col_1based.saturating_sub(1)).unwrap_or(0);
+                doc.sync_cursor_state_from_line_col();
+            }
+            let max_start = self
+                .workspace
+                .active_doc
+                .as_ref()
+                .map(|d| d.line_count().saturating_sub(1))
+                .unwrap_or(0);
+            self.workspace.editor_scroll_line = target_line
+                .saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2)
+                .min(max_start);
+            self.workspace.sync_active_doc_into_map();
+            self.status_message = if let Some(col) = parsed.col {
+                format!("Goto line {line_1based}, col {col}.")
+            } else {
+                format!("Goto line {line_1based}.")
+            };
+        } else if let Some(sym) = parsed.symbol {
+            let sym_lower = sym.to_ascii_lowercase();
+            let decl_prefixes = [
+                "fn ",
+                "struct ",
+                "enum ",
+                "trait ",
+                "impl ",
+                "mod ",
+                "const ",
+                "type ",
+                "class ",
+                "def ",
+                "function ",
+            ];
+            let matched = self.workspace.active_doc.as_ref().and_then(|doc| {
+                let mut fallback = None;
+                for (ln_1, text) in doc.visible_lines(0, doc.line_count()) {
+                    let lower = text.trim_start().to_ascii_lowercase();
+                    if lower.contains(&sym_lower) {
+                        if decl_prefixes.iter().any(|p| lower.contains(p)) {
+                            return Some(ln_1.saturating_sub(1));
+                        }
+                        if fallback.is_none() {
+                            fallback = Some(ln_1.saturating_sub(1));
+                        }
+                    }
+                }
+                fallback
+            });
+            if let Some(target_line) = matched {
+                self.select_editor_line(target_line)?;
+                if let Some(doc) = self.workspace.active_doc.as_mut() {
+                    doc.sync_cursor_state_from_line_col();
+                }
+                self.workspace.editor_scroll_line =
+                    target_line.saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2);
+                self.workspace.sync_active_doc_into_map();
+                self.status_message = format!("Goto symbol '@{sym}' at line {}.", target_line + 1);
+            } else {
+                self.status_message = format!("Symbol '@{sym}' not found.");
+            }
+        } else if let Some(word) = parsed.word {
+            if parsed.workspace_word {
+                self.workspace.workspace_search_query = word;
+                let _ = self.run_workspace_search()?;
+            } else {
+                let hits = self.search_active_document(&word);
+                if hits > 0
+                    && let Some(first) = self
+                        .workspace
+                        .active_doc
+                        .as_ref()
+                        .and_then(|d| d.search_matches.first().cloned())
+                    && let Some(line_idx) = self
+                        .workspace
+                        .active_doc
+                        .as_ref()
+                        .and_then(|d| d.buffer.byte_to_line(first.range.start).ok())
+                        .and_then(|ln| usize::try_from(ln).ok())
+                {
+                    self.select_editor_line(line_idx)?;
+                    if let Some(doc) = self.workspace.active_doc.as_mut() {
+                        doc.sync_cursor_state_from_line_col();
+                    }
+                    self.workspace.editor_scroll_line =
+                        line_idx.saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2);
+                    self.workspace.sync_active_doc_into_map();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Passively imports a `.sublime-keymap` JSONC document into `imported_sublime_rules`.
+    pub fn import_sublime_keymap_text(
+        &mut self,
+        raw_jsonc: &str,
+    ) -> Result<srx_kit::ImportReport, SurfaceError> {
+        let (rules, report) = srx_kit::import_sublime_keymap_jsonc(raw_jsonc)
+            .map_err(|e| SurfaceError::Platform(format!("sublime keymap import failed: {e}")))?;
+        self.imported_sublime_rules = rules;
+        self.last_sublime_import_report = Some(report.clone());
+        self.status_message = format!(
+            "Sublime keymap: {} imported, {} skipped, {} blocked.",
+            report.imported_count,
+            report.skipped_commands.len(),
+            report.blocked_safety_chords.len()
+        );
+        Ok(report)
+    }
+
+    /// Passively imports a `.sublime-snippet` XML document into `imported_sublime_snippets`.
+    pub fn import_sublime_snippet_text(
+        &mut self,
+        raw_xml: &str,
+    ) -> Result<srx_kit::ImportReport, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let (snippet, report) = srx_kit::import_sublime_snippet_xml(raw_xml)
+            .map_err(|e| SurfaceError::Platform(format!("sublime snippet import failed: {e}")))?;
+        self.imported_sublime_snippets
+            .retain(|s| s.tab_trigger != snippet.tab_trigger);
+        if self.imported_sublime_snippets.len() >= 128 {
+            self.imported_sublime_snippets.remove(0);
+        }
+        let trigger = snippet.tab_trigger.clone();
+        self.imported_sublime_snippets.push(snippet);
+        self.last_sublime_import_report = Some(report.clone());
+        self.status_message = format!("Sublime snippet '{trigger}' imported.");
+        Ok(report)
+    }
+
+    /// Expands an imported `.sublime-snippet` by `tab_trigger` and inserts it at the cursor.
+    pub fn expand_sublime_snippet_trigger(
+        &mut self,
+        trigger: &str,
+    ) -> Result<String, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(snippet) = self
+            .imported_sublime_snippets
+            .iter()
+            .find(|s| s.tab_trigger == trigger)
+            .cloned()
+        else {
+            return Err(SurfaceError::Platform(format!(
+                "unknown sublime snippet trigger `{trigger}`"
+            )));
+        };
+        let filename = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone());
+        let ctx = srx_editor::SnippetContext {
+            filename,
+            clipboard: None,
+            selected_text: None,
+        };
+        let expanded =
+            srx_editor::expand_snippet(&snippet.content, srx_editor::ByteOffset(0), &ctx);
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.insert_text_at_cursor(&expanded.text, kiosk)?;
+        }
+        self.status_message = format!("Expanded snippet '{trigger}'.");
+        Ok(expanded.text)
+    }
+
+    /// Passively imports a `.sublime-color-scheme` JSONC document with WCAG AA verification.
+    pub fn import_sublime_color_scheme_text(
+        &mut self,
+        raw_jsonc: &str,
+    ) -> Result<srx_kit::ImportReport, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let (scheme, report) =
+            srx_kit::import_sublime_color_scheme_jsonc(raw_jsonc).map_err(|e| {
+                SurfaceError::Platform(format!("sublime color scheme import failed: {e}"))
+            })?;
+        let wcag = match scheme.wcag_aa_globals_ok {
+            Some(true) => "WCAG AA pass",
+            Some(false) => "WCAG AA fail",
+            None => "WCAG AA n/a",
+        };
+        let name = scheme.name.clone();
+        let rules_len = scheme.rules.len();
+        self.imported_sublime_color_scheme = Some(scheme);
+        self.last_sublime_import_report = Some(report.clone());
+        self.status_message = format!("Sublime color scheme '{name}': {rules_len} rules ({wcag}).");
+        Ok(report)
+    }
+
+    /// Loads a persisted `sublime.toml` bundle with re-validated safety and WCAG AA guards.
+    pub fn load_sublime_bundle_toml(&mut self, raw_toml: &str) -> Result<usize, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let bundle = srx_kit::parse_imported_sublime_bundle_toml(raw_toml)
+            .map_err(|e| SurfaceError::Platform(format!("sublime bundle load failed: {e}")))?;
+        self.imported_sublime_rules = bundle.keybindings;
+        for snippet in bundle.snippets {
+            self.imported_sublime_snippets
+                .retain(|s| s.tab_trigger != snippet.tab_trigger);
+            if self.imported_sublime_snippets.len() >= 128 {
+                self.imported_sublime_snippets.remove(0);
+            }
+            self.imported_sublime_snippets.push(snippet);
+        }
+        self.imported_sublime_color_scheme = bundle.color_schemes.into_iter().last();
+        let total = self.imported_sublime_rules.len()
+            + self.imported_sublime_snippets.len()
+            + usize::from(self.imported_sublime_color_scheme.is_some());
+        self.status_message = format!("Loaded Sublime bundle ({total} entries).");
+        Ok(total)
+    }
+
+    /// Returns WCAG AA-verified `(foreground, background)` overrides for the code canvas.
+    #[must_use]
+    pub fn active_sublime_code_colors(
+        &self,
+    ) -> Option<(srx_icons::theme::Rgba8, srx_icons::theme::Rgba8)> {
+        let (fg, bg) = self
+            .imported_sublime_color_scheme
+            .as_ref()
+            .and_then(srx_kit::SublimeColorScheme::verified_canvas_rgb)?;
+        Some((
+            srx_icons::theme::Rgba8 {
+                r: fg[0],
+                g: fg[1],
+                b: fg[2],
+                a: 255,
+            },
+            srx_icons::theme::Rgba8 {
+                r: bg[0],
+                g: bg[1],
+                b: bg[2],
+                a: 255,
+            },
+        ))
+    }
+
+    /// Selects the active non-modal keymap preset (`Cua` or `Sublime`).
+    pub fn set_keymap_preset(&mut self, preset: srx_kit::KeymapPreset) {
+        self.keymap_preset = preset;
+        if preset == srx_kit::KeymapPreset::Sublime
+            && let Some(doc) = self.workspace.active_doc.as_mut()
+        {
+            doc.set_keymap_mode(KeymapMode::Cua);
+        }
+        self.status_message = match preset {
+            srx_kit::KeymapPreset::Cua => "Keymap set to Standard (CUA).".to_owned(),
+            srx_kit::KeymapPreset::Sublime => "Keymap set to Sublime.".to_owned(),
+        };
+    }
+
+    /// Hydrates `self.zed_delta` from a live `srxd` daemon snapshot when connected (`CMD_DELTA_SNAPSHOT`).
+    pub fn sync_delta_from_daemon(&mut self) -> Result<usize, SurfaceError> {
+        #[cfg(unix)]
+        {
+            let Some(sd) = self.shell.daemon_state_dir() else {
+                return Ok(self.zed_delta.ops().len());
+            };
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = crate::daemon::DesktopDaemonClient::new(sd);
+                let result = client.delta_snapshot();
+                Box::new(move |view| match result {
+                    Ok(snap) => view.zed_delta.apply_daemon_snapshot(&snap),
+                    Err(e) => view.status_message = format!("Delta sync failed: {e}"),
+                })
+            });
+            Ok(self.zed_delta.ops().len())
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(self.zed_delta.ops().len())
+        }
+    }
+
+    pub(crate) fn sync_delta_record_op(
+        &self,
+        author: &UiDeltaAuthor,
+        file_path: &str,
+        line_start: usize,
+        line_end: usize,
+        line_delta: isize,
+        summary: &str,
+    ) {
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let (author_kind, author_label, acp_source) = match author {
+                UiDeltaAuthor::Human(name) => ("human".to_owned(), name.clone(), None),
+                UiDeltaAuthor::Agent {
+                    model,
+                    profile,
+                    acp_source,
+                } => (
+                    "agent".to_owned(),
+                    format!("{model}/{profile}"),
+                    acp_source.clone(),
+                ),
+            };
+            let timestamp_ns = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
+            let start = line_start.max(1);
+            let req = srx_proto::DeltaRecordOpReq {
+                parent_op_ids: Vec::new(),
+                thread_id: self.zed_delta.active_thread_id.clone(),
+                turn_id: 0,
+                worktree_id: self.zed_delta.active_worktree_id.clone(),
+                author_kind,
+                author_label,
+                acp_source,
+                change_id_hex: "gpui-edit".to_owned(),
+                diff_bytes_b64: String::new(),
+                prompt_text: String::new(),
+                file_path: file_path.to_owned(),
+                line_start: start,
+                line_end: line_end.max(start),
+                line_delta,
+                summary: summary.to_owned(),
+                timestamp_ns,
+            };
+            let _ = self.dispatch_bg_ipc(move || {
+                let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_record_op(&req);
+                Box::new(|_| {})
+            });
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (author, file_path, line_start, line_end, line_delta, summary);
+        }
+    }
+
+    pub(crate) fn resolve_delta_comment(
+        &mut self,
+        cid: u64,
+        resolved: bool,
+    ) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        self.zed_delta.resolve_comment(cid, resolved, kiosk)?;
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let thread_id = self.zed_delta.active_thread_id.clone();
+            let _ = self.dispatch_bg_ipc(move || {
+                let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_comment(
+                    &srx_proto::DeltaCommentReq {
+                        action: "resolve".to_owned(),
+                        comment_id: Some(cid),
+                        thread_id,
+                        file_path: String::new(),
+                        line_1based: 1,
+                        op_id: 0,
+                        author: "local-peer".to_owned(),
+                        body: String::new(),
+                        resolved,
+                    },
+                );
+                Box::new(|_| {})
+            });
+        }
+        self.status_message = if resolved {
+            format!("Resolved review comment #{cid}.")
+        } else {
+            format!("Reopened review comment #{cid}.")
+        };
+        Ok(())
+    }
+
+    /// Sets the active configuration scope (`UserGlobal` or `Workspace`).
+    pub fn set_settings_scope(&mut self, scope: srx_kit::SettingScope) {
+        self.settings_scope = scope;
+        self.status_message = format!("Settings scope: {scope:?}.");
+    }
+
+    /// Resolves a specific conflict ID in the active buffer's 3-way merge document.
+    pub fn resolve_active_merge_conflict(
+        &mut self,
+        conflict_id: u32,
+        resolution: srx_editor::MergeResolution,
+    ) -> Result<bool, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(rel) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return Err(SurfaceError::Platform(
+                "no active document for merge resolution".to_owned(),
+            ));
+        };
+        let Some(buf) = self.shell.ide_mut().buffers.get_mut(&rel) else {
+            return Ok(false);
+        };
+        Ok(buf.resolve_merge_conflict(conflict_id, resolution))
+    }
+
+    pub(crate) fn resolve_first_active_conflict(
+        &mut self,
+        resolution: srx_editor::MergeResolution,
+    ) -> Result<bool, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(rel) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return Err(SurfaceError::Platform(
+                "no active document for merge resolution".to_owned(),
+            ));
+        };
+        let first_id = self
+            .shell
+            .ide()
+            .buffers
+            .get(&rel)
+            .and_then(|b| b.merge_doc.as_ref())
+            .and_then(|m| {
+                m.regions.iter().find_map(|r| match r {
+                    srx_editor::MergeRegion::Conflict {
+                        id,
+                        resolution: srx_editor::MergeResolution::Unresolved,
+                        ..
+                    } => Some(*id),
+                    _ => None,
+                })
+            });
+        let Some(cid) = first_id else {
+            return Ok(false);
+        };
+        self.resolve_active_merge_conflict(cid, resolution)
+    }
+
+    /// Validates whether a declared task can run under current Workspace Trust and auto-run rules.
+    pub fn check_or_run_ui_task(&mut self, label: &str) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.shell.subsystems().tasks.can_run(label)?;
+        self.status_message = format!("Task '{label}' authorized for execution.");
+        Ok(())
+    }
+
+    /// Terminates a non-protected process entry inside the Process Explorer panel.
+    pub fn terminate_ui_process(&mut self, pid: u32) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.shell.subsystems_mut().processes.terminate(pid)?;
+        self.status_message = format!("Stopped worker process PID {pid}.");
+        Ok(())
+    }
+
+    /// Toggles modified-only filtering inside the Editor Settings view.
+    pub fn toggle_settings_modified_only(&mut self) -> bool {
+        self.settings_modified_only = !self.settings_modified_only;
+        self.settings_modified_only
+    }
+
+    /// Toggles raw key/value display inside the Editor Settings view.
+    pub fn toggle_settings_raw_view(&mut self) -> bool {
+        self.settings_raw_view = !self.settings_raw_view;
+        self.settings_raw_view
+    }
+
+    /// Applies a typed boolean setting override under the active scope and syncs UI toggles.
+    pub fn set_ide_setting_bool(&mut self, key: &str, value: bool) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.shell.ide_mut().settings_search.apply_override(
+            self.settings_scope,
+            key.to_owned(),
+            srx_kit::SettingValue::Bool(value),
+        )?;
+        match key {
+            "editor.minimap.enabled" => self.minimap_visible = value,
+            "breadcrumbs.enabled" => self.breadcrumbs_visible = value,
+            "editor.stickyScroll.enabled" => self.sticky_scroll_visible = value,
+            _ => {}
+        }
+        self.status_message = format!("{key} = {value} ({:?}).", self.settings_scope);
+        Ok(())
+    }
+
+    /// Switches the active UI locale tag via `srx_kit::I18nCatalog`.
+    pub fn set_ui_locale(&mut self, tag: &str) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let parsed = srx_kit::LocaleTag::parse(tag)?;
+        let normalized = parsed.as_str().to_owned();
+        self.shell.ide_mut().i18n.set_active_locale(parsed);
+        self.status_message = format!("UI locale: {normalized}.");
+        Ok(())
+    }
+
+    /// Passively scans `.vscode/*` and `*.code-workspace` without executing scripts or tasks.
+    pub fn run_passive_vscode_import(&mut self) -> Result<VsCodeImportUiSummary, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(root) = self.workspace.root.clone() else {
+            return Err(SurfaceError::Platform(
+                "no workspace root open for VS Code import".to_owned(),
+            ));
+        };
+        let mut summary = VsCodeImportUiSummary::default();
+        let settings_path = root.join(".vscode").join("settings.json");
+        if settings_path.is_file()
+            && let Ok(raw) = std::fs::read_to_string(&settings_path)
+        {
+            let imported = srx_kit::import_vscode_settings_jsonc(&raw)?;
+            summary.settings_imported = imported.imported_keys.len();
+            summary.settings_ignored = imported.skipped_keys.len();
+            summary.blocked_security_keys = imported.blocked_security_keys;
+            if let Some(enabled) = imported.minimap_enabled {
+                self.minimap_visible = enabled;
+                let _ = self.shell.ide_mut().settings_search.apply_override(
+                    srx_kit::SettingScope::Workspace,
+                    "editor.minimap.enabled",
+                    srx_kit::SettingValue::Bool(enabled),
+                );
+            }
+            if let Some(enabled) = imported.sticky_scroll_enabled {
+                self.sticky_scroll_visible = enabled;
+                let _ = self.shell.ide_mut().settings_search.apply_override(
+                    srx_kit::SettingScope::Workspace,
+                    "editor.stickyScroll.enabled",
+                    srx_kit::SettingValue::Bool(enabled),
+                );
+            }
+            summary
+                .notes
+                .push("Parsed .vscode/settings.json passively (zero script execution).".to_owned());
+        }
+        let kb_path = root.join(".vscode").join("keybindings.json");
+        if kb_path.is_file()
+            && let Ok(raw) = std::fs::read_to_string(&kb_path)
+        {
+            let imported = srx_kit::import_vscode_keybindings_jsonc(&raw)?;
+            summary.keybindings_imported = imported.len();
+            for item in imported {
+                if !item.is_removal {
+                    self.shell.ide_mut().keybindings_editor.set_override(
+                        item.command,
+                        item.key,
+                        item.when,
+                    );
+                }
+            }
+            summary
+                .notes
+                .push("Parsed .vscode/keybindings.json passively.".to_owned());
+        }
+        if root.join(".vscode").join("tasks.json").is_file() {
+            summary.tasks_detected = 1;
+            summary.notes.push(
+                "Detected .vscode/tasks.json (auto-run denied; use srx ide import-vscode)."
+                    .to_owned(),
+            );
+        }
+        if let Ok(entries) = std::fs::read_dir(&root) {
+            for ent in entries.flatten() {
+                if ent.path().extension().and_then(|e| e.to_str()) == Some("code-workspace") {
+                    summary.workspace_files_detected += 1;
+                }
+            }
+        }
+        self.vscode_import_summary = Some(summary.clone());
+        self.status_message = format!(
+            "Imported {} settings and {} keybindings ({} blocked).",
+            summary.settings_imported,
+            summary.keybindings_imported,
+            summary.blocked_security_keys.len()
+        );
+        Ok(summary)
+    }
+
+    /// Rescans the bound workspace directory and updates the status footer.
+    pub fn rescan_workspace(&mut self) -> Result<usize, SurfaceError> {
+        let count = self.workspace.rescan()?;
+        self.status_message = format!("Scanned {count} workspace files.");
+        Ok(count)
+    }
+
+    /// Updates the fuzzy quick-open query used in the sidebar and Editor tab.
+    pub fn set_quick_open_query(&mut self, query: String) {
+        self.workspace.quick_open_query = query;
+    }
+
+    /// Activates an interactive keyboard input target (mutations blocked on TV kiosks).
+    pub fn focus_input(&mut self, target: InputTarget) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv()
+            && matches!(
+                target,
+                InputTarget::EditorLine
+                    | InputTarget::EditorCanvas
+                    | InputTarget::SessionCommand
+                    | InputTarget::TerminalLive
+                    | InputTarget::ChatComposer
+                    | InputTarget::InlineCommand
+                    | InputTarget::SchedulePrompt
+                    | InputTarget::ScheduleCron
+            )
+        {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.active_input = target;
+        if target == InputTarget::EditorLine
+            && let Some(doc) = &self.workspace.active_doc
+        {
+            let line_idx = doc.cursor_line;
+            self.editor_line_buf = doc
+                .visible_lines(line_idx, 1)
+                .into_iter()
+                .next()
+                .map(|(_, text)| text)
+                .unwrap_or_default();
+        }
+        Ok(())
+    }
+
+    /// Selects a 0-based line in the active editor document and loads it into `editor_line_buf`.
+    pub fn select_editor_line(&mut self, line_idx: usize) -> Result<(), SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let clamped = line_idx.min(doc.line_count().saturating_sub(1));
+        doc.cursor_line = clamped;
+        if let Some(vis) = doc.folds.buffer_to_visible_line(clamped as u64) {
+            self.code_scroll
+                .scroll_to_item(vis as usize, ScrollStrategy::Nearest);
+        }
+        let line_text = doc
+            .visible_lines(clamped, 1)
+            .into_iter()
+            .next()
+            .map(|(_, text)| text)
+            .unwrap_or_default();
+        self.editor_line_buf = line_text;
+        if !self.shell.is_kiosk_tv() {
+            self.active_input = InputTarget::EditorLine;
+        }
+        self.status_message = format!("Line {} selected in {}.", clamped + 1, doc.rel_path);
+        Ok(())
+    }
+
+    /// Applies `editor_line_buf` onto the active cursor line and keeps buffer dirty state current.
+    pub fn commit_editor_line(&mut self) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let line_text = self.editor_line_buf.clone();
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let line_idx = doc.cursor_line;
+        if line_idx < doc.line_count() {
+            doc.replace_line(line_idx, &line_text, kiosk)?;
+        } else {
+            doc.append_line(&line_text, kiosk)?;
+        }
+        self.status_message = format!(
+            "Updated {}:{} (rev {}).",
+            doc.rel_path,
+            line_idx + 1,
+            doc.rev()
+        );
+        let rel_for_delta = doc.rel_path.clone();
+        self.refresh_active_code_lenses();
+        let _ = self.zed_collab.on_local_edit();
+        let author = UiDeltaAuthor::Human("local-user".to_owned());
+        let _ = self.zed_delta.record_edit_op(
+            author.clone(),
+            &rel_for_delta,
+            line_idx + 1,
+            line_idx + 1,
+            0,
+            "Edited line",
+            kiosk,
+        );
+        self.sync_delta_record_op(
+            &author,
+            &rel_for_delta,
+            line_idx + 1,
+            line_idx + 1,
+            0,
+            "Edited line",
+        );
+        Ok(())
+    }
+
+    /// Toggles a DAP line breakpoint at `rel_path:line_1based` (creates one if absent).
+    pub fn toggle_breakpoint_at_line(
+        &mut self,
+        rel_path: &str,
+        line_1based: usize,
+    ) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let existing_id = self
+            .zed_dap
+            .breakpoints()
+            .iter()
+            .find(|bp| bp.rel_path == rel_path && bp.line_1based == line_1based)
+            .map(|bp| bp.id);
+        if let Some(id) = existing_id {
+            let enabled = self.zed_dap.toggle_breakpoint(id, false)?;
+            self.status_message = if enabled {
+                format!("Enabled breakpoint at {rel_path}:{line_1based}.")
+            } else {
+                format!("Disabled breakpoint at {rel_path}:{line_1based}.")
+            };
+            Ok(enabled)
+        } else {
+            let _ = self.zed_dap.add_breakpoint(
+                rel_path,
+                line_1based,
+                DapBreakpointKind::Line,
+                false,
+            )?;
+            self.status_message = format!("Added breakpoint at {rel_path}:{line_1based}.");
+            Ok(true)
+        }
+    }
+
+    /// Opens the top fuzzy-matched file for the current Jump Anywhere query.
+    pub fn submit_quick_open(&mut self) -> Result<(), SurfaceError> {
+        let query = self.workspace.quick_open_query.clone();
+        if query.contains(':') || query.contains('@') || query.contains('#') {
+            self.run_compound_goto(&query)?;
+            self.active_input = InputTarget::None;
+            return Ok(());
+        }
+        let Some((entry, _)) = self.workspace.quick_open_results(1).into_iter().next() else {
+            self.status_message = "No matching file for quick-open query.".to_owned();
+            return Ok(());
+        };
+        let rel = entry.rel_path;
+        self.open_workspace_file(&rel)?;
+        self.active_input = InputTarget::None;
+        Ok(())
+    }
+
+    /// Sends `session_input_buf` followed by newline to the selected PTY session and clears the buffer.
+    pub fn submit_session_command(&mut self) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let cmd = std::mem::take(&mut self.session_input_buf);
+        self.send_session_input(format!("{cmd}\n"))
+    }
+
+    /// Runs bounded two-pass search across the bound workspace root.
+    pub fn run_workspace_search(&mut self) -> Result<usize, SurfaceError> {
+        let count = self.workspace.search_workspace()?;
+        let files = self.workspace.workspace_search_stats.files_scanned;
+        let trunc = if self.workspace.workspace_search_truncated {
+            " (truncated)"
+        } else {
+            ""
+        };
+        self.status_message = format!("Found {count} matches in {files} files{trunc}.");
+        Ok(count)
+    }
+
+    /// Toggles case sensitivity for workspace search and reruns non-empty queries.
+    pub fn toggle_workspace_search_case(&mut self) -> bool {
+        let next = !self.workspace.workspace_search_case_sensitive;
+        self.workspace.workspace_search_case_sensitive = next;
+        if !self.workspace.workspace_search_query.is_empty() {
+            let res = self.run_workspace_search().map(|_| ());
+            self.apply_action_status(res);
+        } else {
+            self.status_message = if next {
+                "Workspace search: case sensitive.".to_owned()
+            } else {
+                "Workspace search: case insensitive.".to_owned()
+            };
+        }
+        next
+    }
+
+    /// Opens a workspace search hit in the `Editor` tab and selects its line.
+    pub fn open_workspace_search_hit(&mut self, index: usize) -> Result<(), SurfaceError> {
+        let Some(hit) = self.workspace.workspace_search_matches.get(index) else {
+            return Err(SurfaceError::Platform(
+                "workspace search hit index out of range".to_owned(),
+            ));
+        };
+        let rel_path = hit.rel_path.clone();
+        let line_1based = usize::try_from(hit.line).unwrap_or(1);
+        self.open_workspace_file(&rel_path)?;
+        self.active_stage_overlay = None;
+        let target_line = line_1based.saturating_sub(1);
+        self.select_editor_line(target_line)?;
+        let max_start = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.line_count().saturating_sub(1))
+            .unwrap_or(0);
+        self.workspace.editor_scroll_line = target_line
+            .saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2)
+            .min(max_start);
+        if self.shell.is_kiosk_tv() {
+            self.active_input = InputTarget::None;
+        }
+        self.status_message = format!("Opened {rel_path}:{line_1based}.");
+        Ok(())
+    }
+
+    /// Searches the active editor document and jumps to the next match.
+    pub fn submit_editor_find(&mut self) -> Result<usize, SurfaceError> {
+        let query = self.editor_find_buf.clone();
+        let needs_search = match &self.workspace.active_doc {
+            Some(doc) => {
+                doc.search_query != query || (doc.search_matches.is_empty() && !query.is_empty())
+            }
+            None => {
+                return Err(SurfaceError::Platform(
+                    "no active editor document".to_owned(),
+                ));
+            }
+        };
+        if needs_search {
+            self.search_active_document(&query);
+            self.workspace.active_find_index = 0;
+        }
+        let total = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.search_matches.len())
+            .unwrap_or(0);
+        if total == 0 {
+            self.status_message = format!("No matches for '{query}'.");
+            return Ok(0);
+        }
+        if let Some(line_idx) = self.workspace.jump_to_next_doc_match()
+            && let Some(doc) = &self.workspace.active_doc
+        {
+            self.editor_line_buf = doc
+                .visible_lines(line_idx, 1)
+                .into_iter()
+                .next()
+                .map(|(_, text)| text)
+                .unwrap_or_default();
+            let shown_idx = if self.workspace.active_find_index == 0 {
+                total
+            } else {
+                self.workspace.active_find_index
+            };
+            self.status_message = format!(
+                "Match {shown_idx}/{total} at line {} in {}.",
+                line_idx + 1,
+                doc.rel_path
+            );
+        }
+        Ok(total)
+    }
+
+    pub(crate) fn active_input_buf_mut(&mut self) -> Option<&mut String> {
+        match self.active_input {
+            InputTarget::None | InputTarget::TerminalLive | InputTarget::EditorCanvas => None,
+            InputTarget::QuickOpen => Some(&mut self.workspace.quick_open_query),
+            InputTarget::WorkspaceSearch => Some(&mut self.workspace.workspace_search_query),
+            InputTarget::EditorFind => Some(&mut self.editor_find_buf),
+            InputTarget::EditorLine => Some(&mut self.editor_line_buf),
+            InputTarget::SessionCommand => Some(&mut self.session_input_buf),
+            InputTarget::ChatComposer => Some(&mut self.oc.chat_composer.input),
+            InputTarget::InlineCommand => Some(&mut self.ide_assist.inline_cmd_prompt),
+            InputTarget::BrowserUrl => Some(&mut self.browser_tool.url),
+            InputTarget::SettingsSearch => Some(&mut self.settings_desk.search),
+            InputTarget::SchedulePrompt => Some(&mut self.tasks_tool.schedule_prompt),
+            InputTarget::ScheduleCron => Some(&mut self.tasks_tool.schedule_cron),
+            InputTarget::OcSessionSearch => Some(&mut self.oc.session_query),
+            InputTarget::OcTimelineFind => Some(&mut self.oc.timeline_find),
+        }
+    }
+
+    pub(crate) fn refresh_active_code_lenses(&mut self) {
+        let Some(doc) = &self.workspace.active_doc else {
+            self.ide_assist.code_lenses.clear();
+            return;
+        };
+        let ext = doc
+            .rel_path
+            .rsplit('.')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        let text = doc
+            .buffer
+            .slice_utf8(srx_proto::ByteOffset(0)..doc.buffer.len_bytes())
+            .unwrap_or_default();
+        self.ide_assist.refresh_code_lenses(&text, &ext);
+    }
+
+    pub(crate) fn open_inline_command_prompt(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+            return;
+        }
+        let Some(doc) = &self.workspace.active_doc else {
+            self.status_message = "Open a file before using Cmd+I.".to_owned();
+            return;
+        };
+        let offset = doc
+            .buffer
+            .line_byte_range(doc.cursor_line as u64)
+            .map_or(srx_proto::ByteOffset(0), |r| r.start);
+        let rev = doc.buffer.rev();
+        let mut session = srx_editor::InlineCommandSession::open_at_cursor(offset, rev, "");
+        session.capture_span_anchor(&doc.buffer, &doc.rel_path);
+        self.ide_assist.inline_command = Some(session);
+        self.ide_assist.inline_cmd_prompt.clear();
+        self.active_input = InputTarget::InlineCommand;
+        self.status_message = "Cmd+I active. Type edit prompt and press Enter.".to_owned();
+    }
+
+    pub(crate) fn submit_inline_command(&mut self) {
+        let prompt = self.ide_assist.inline_cmd_prompt.trim().to_owned();
+        self.active_input = InputTarget::None;
+        if self.shell.is_kiosk_tv() {
+            self.ide_assist.inline_command = None;
+            self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+            return;
+        }
+        if prompt.is_empty() {
+            self.ide_assist.inline_command = None;
+            self.status_message = "Cmd+I canceled (empty prompt).".to_owned();
+            return;
+        }
+        let Some(doc) = &self.workspace.active_doc else {
+            self.ide_assist.inline_command = None;
+            self.status_message = "No active document for Cmd+I.".to_owned();
+            return;
+        };
+        let Some(session) = self.ide_assist.inline_command.as_mut() else {
+            self.status_message = "No active Cmd+I session.".to_owned();
+            return;
+        };
+        session.prompt = prompt.clone();
+        let file_path = doc.rel_path.clone();
+        let base_rev = doc.buffer.rev().0;
+        let line_start = u32::try_from(doc.cursor_line.saturating_add(1)).unwrap_or(u32::MAX);
+        let line_end = line_start;
+        let full_text = doc
+            .buffer
+            .slice_utf8(srx_proto::ByteOffset(0)..doc.buffer.len_bytes())
+            .unwrap_or_default();
+        let mut context_window = String::new();
+        for ch in full_text.chars() {
+            if context_window.len().saturating_add(ch.len_utf8())
+                > srx_proto::MAX_INLINE_EDIT_CONTEXT_BYTES
+            {
+                break;
+            }
+            context_window.push(ch);
+        }
+        let matcher = srx_policy::LinearSecretMatcher::default();
+        let (redacted_prompt, p_cnt) = srx_policy::SecretMatcher::redact(&matcher, &prompt);
+        let (redacted_ctx, c_cnt) = srx_policy::SecretMatcher::redact(&matcher, &context_window);
+        let redacted_total = p_cnt.saturating_add(c_cnt);
+        let context_blake3_hex = blake3::hash(redacted_ctx.as_bytes()).to_hex().to_string();
+
+        let Some(sd) = self.shell.daemon_state_dir() else {
+            session.fail("Inline edits require a running Sharbh daemon.");
+            self.status_message =
+                "Cmd+I unavailable offline: start the Sharbh daemon to run inline edits."
+                    .to_owned();
+            return;
+        };
+
+        let req = srx_proto::InlineEditStartReq {
+            file_path,
+            base_rev,
+            line_start,
+            line_end,
+            context_window: redacted_ctx,
+            context_blake3_hex,
+            prompt: redacted_prompt,
+            provenance: srx_proto::InlineEditProvenanceKind::HumanApproved,
+        };
+        self.status_message = "Cmd+I submitting...".to_owned();
+        let _ = self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::DesktopDaemonClient::new(sd).start_inline_edit(&req);
+            Box::new(move |view| match result {
+                Ok(resp) if resp.accepted => {
+                    let change_id = resp.change_id;
+                    let total_redacted = redacted_total.saturating_add(resp.redacted_count);
+                    if let Some(session) = view.ide_assist.inline_command.as_mut() {
+                        session.begin_streaming(
+                            change_id.clone(),
+                            srx_editor::InlineEditSource::HumanInline,
+                        );
+                    }
+                    if total_redacted > 0 {
+                        view.status_message = format!(
+                            "Cmd+I streaming ({change_id}, {total_redacted} secret(s) redacted)."
+                        );
+                    } else {
+                        view.status_message = format!(
+                            "Cmd+I streaming ({change_id}, audit {}).",
+                            resp.audit_event_id
+                        );
+                    }
+                }
+                Ok(resp) => {
+                    let reason = resp
+                        .deny_reason
+                        .unwrap_or_else(|| "Inline edit requires approval.".to_owned());
+                    if let Some(session) = view.ide_assist.inline_command.as_mut() {
+                        session.mark_awaiting_approval(reason.clone());
+                    }
+                    view.status_message = format!("Cmd+I awaiting approval: {reason}");
+                }
+                Err(err) => {
+                    let msg = err.to_string();
+                    if let Some(session) = view.ide_assist.inline_command.as_mut() {
+                        session.fail(msg.clone());
+                    }
+                    view.status_message = format!("Cmd+I failed: {msg}");
+                }
+            })
+        });
+    }
+
+    /// Stages a deterministic LSP quick-fix proposal using BLAKE3 span re-anchoring.
+    pub fn stage_deterministic_inline_quickfix(
+        &mut self,
+        prompt: impl Into<String>,
+        replacement: String,
+    ) -> Result<usize, String> {
+        if self.shell.is_kiosk_tv() {
+            return Err("TV kiosk is read-only.".to_owned());
+        }
+        let Some(doc) = &self.workspace.active_doc else {
+            return Err("No active document.".to_owned());
+        };
+        let prompt_str = prompt.into();
+        let session = self.ide_assist.inline_command.get_or_insert_with(|| {
+            let offset = doc
+                .buffer
+                .line_byte_range(doc.cursor_line as u64)
+                .map_or(srx_proto::ByteOffset(0), |r| r.start);
+            let mut s = srx_editor::InlineCommandSession::open_at_cursor(
+                offset,
+                doc.buffer.rev(),
+                prompt_str.clone(),
+            );
+            s.capture_span_anchor(&doc.buffer, &doc.rel_path);
+            s
+        });
+        session.prompt = prompt_str;
+        session.source = srx_editor::InlineEditSource::DeterministicLsp;
+        let hunks = session
+            .stage_proposal_reanchored(&doc.buffer, replacement)
+            .map_err(|e| e.to_string())?;
+        let count = hunks.len();
+        self.status_message = format!("Quick-fix preview ready ({count} hunk(s)).");
+        Ok(count)
+    }
+
+    pub(crate) fn ide_accept_tab_full(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+            return;
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            self.ide_assist.ide_completion.dismiss();
+            return;
+        };
+        match self.ide_assist.ide_completion.accept_full(&mut doc.buffer) {
+            Ok(srx_editor::TabAcceptOutcome::Edited { applied, .. }) => {
+                doc.dirty = true;
+                let applied_len = applied.len();
+                self.refresh_active_code_lenses();
+                self.status_message = format!("Tab accepted ({applied_len} B).");
+            }
+            Ok(srx_editor::TabAcceptOutcome::Jumped(target)) => {
+                doc.cursor_line = target.line.min(doc.line_count().saturating_sub(1));
+                self.status_message = format!("Tab jumped to line {}.", doc.cursor_line + 1);
+            }
+            Ok(srx_editor::TabAcceptOutcome::AlreadyImported { symbol }) => {
+                self.status_message = format!("`{symbol}` is already imported.");
+            }
+            Err(err) => {
+                self.status_message = format!("Tab accept failed: {err}");
+            }
+        }
+    }
+
+    pub(crate) fn ide_accept_tab_word(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+            return;
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            self.ide_assist.ide_completion.dismiss();
+            return;
+        };
+        match self.ide_assist.ide_completion.accept_word(&mut doc.buffer) {
+            Ok(word) => {
+                doc.dirty = true;
+                self.refresh_active_code_lenses();
+                self.status_message = format!("Accepted word: {word}");
+            }
+            Err(err) => {
+                self.status_message = format!("Word accept failed: {err}");
+            }
+        }
+    }
+
+    pub(crate) fn ide_accept_inline_command(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+            return;
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            self.ide_assist.inline_command = None;
+            return;
+        };
+        let Some(mut session) = self.ide_assist.inline_command.take() else {
+            return;
+        };
+        match session.accept(&mut doc.buffer) {
+            Ok(rev) => {
+                self.ide_assist.last_inline_checkpoint = session.undo_checkpoint.take();
+                doc.dirty = true;
+                self.refresh_active_code_lenses();
+                self.status_message = format!("Cmd+I applied (rev {}).", rev.0);
+            }
+            Err(err) => {
+                self.ide_assist.inline_command = Some(session);
+                self.status_message = format!("Cmd+I accept failed: {err}");
+            }
+        }
+    }
+
+    pub(crate) fn ide_undo_inline_command(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+            return;
+        }
+        let Some(cp) = self.ide_assist.last_inline_checkpoint.take() else {
+            return;
+        };
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            self.ide_assist.last_inline_checkpoint = Some(cp);
+            return;
+        };
+        match doc.buffer.restore_checkpoint(&cp) {
+            Ok(rev) => {
+                doc.dirty = true;
+                self.refresh_active_code_lenses();
+                self.status_message = format!("Cmd+I undone (rev {}).", rev.0);
+            }
+            Err(err) => {
+                self.ide_assist.last_inline_checkpoint = Some(cp);
+                self.status_message = format!("Cmd+I undo failed: {err}");
+            }
+        }
+    }
+
+    pub(crate) fn ide_apply_inline_diff(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+            return;
+        }
+        let Some(overlay) = self.ide_assist.inline_diff.take() else {
+            return;
+        };
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            self.ide_assist.inline_diff = Some(overlay);
+            return;
+        };
+        let replacement = overlay.materialize_text();
+        let rev = doc.buffer.rev();
+        let edit = srx_editor::TextEdit {
+            range: srx_proto::ByteOffset(0)..doc.buffer.len_bytes(),
+            replacement,
+        };
+        match doc.buffer.apply_batch(rev, &[edit]) {
+            Ok(new_rev) => {
+                doc.dirty = true;
+                self.refresh_active_code_lenses();
+                self.status_message = format!("Applied inline diff hunks (rev {}).", new_rev.0);
+            }
+            Err(err) => {
+                self.ide_assist.inline_diff = Some(overlay);
+                self.status_message = format!("Apply inline diff failed: {err}");
+            }
+        }
+    }
+
+    pub(crate) fn ide_reject_inline_command(&mut self) {
+        if let Some(mut session) = self.ide_assist.inline_command.take() {
+            if let Some(change_id) = session.change_id.clone()
+                && let Some(sd) = self.shell.daemon_state_dir()
+            {
+                let _ = self.dispatch_bg_ipc(move || {
+                    let _ = crate::daemon::DesktopDaemonClient::new(sd).cancel_inline_edit(
+                        &srx_proto::InlineEditCancelReq {
+                            change_id,
+                            reason: Some("user rejected".to_owned()),
+                        },
+                    );
+                    Box::new(|_| {})
+                });
+            }
+            session.reject();
+        }
+        self.ide_assist.inline_cmd_prompt.clear();
+        self.active_input = InputTarget::None;
+        self.status_message = "Cmd+I edit rejected.".to_owned();
+    }
+
+    /// Builds a confined external editor launch vector (`--` before path) via `srx_sys::desktop::ExternalLauncher`.
+    pub fn build_external_editor_command(
+        &self,
+        editor_bin: &str,
+        rel_path: &str,
+    ) -> Result<(String, Vec<String>), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let root = self
+            .workspace
+            .root
+            .as_deref()
+            .ok_or_else(|| SurfaceError::Platform("no workspace root bound".to_owned()))?;
+        srx_sys::desktop::ExternalLauncher::editor_command(editor_bin, root, rel_path)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))
+    }
+
+    /// Builds a confined `"Open in..."` launch vector checked against a user-global allowlist (`INV-SURF-02`).
+    pub fn build_external_open_command(
+        &self,
+        launcher_bin: &str,
+        user_global_allowlist: &[String],
+        rel_path: &str,
+    ) -> Result<(String, Vec<String>), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let root = self
+            .workspace
+            .root
+            .as_deref()
+            .ok_or_else(|| SurfaceError::Platform("no workspace root bound".to_owned()))?;
+        srx_sys::desktop::ExternalLauncher::launcher_command(
+            launcher_bin,
+            user_global_allowlist,
+            root,
+            rel_path,
+        )
+        .map_err(|e| SurfaceError::Platform(e.to_string()))
+    }
+
+    /// Builds a confined system-browser launch vector enforcing `AirgapLocal` zero-DNS loopback rules.
+    pub fn build_system_browser_command(
+        &self,
+        url: &str,
+    ) -> Result<(String, Vec<String>), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let airgap = matches!(
+            self.shell.live_state().egress_tier,
+            None | Some(srx_proto::EgressTier::AirgapLocal)
+        );
+        srx_sys::desktop::ExternalLauncher::system_browser_command(url, airgap)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))
+    }
+
+    /// Builds a confined OS reveal command (`open -R`, `xdg-open`, `explorer /select,`).
+    pub fn build_reveal_external_command(
+        &self,
+        rel_path: &str,
+    ) -> Result<(String, Vec<String>), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let root = self
+            .workspace
+            .root
+            .as_deref()
+            .ok_or_else(|| SurfaceError::Platform("no workspace root bound".to_owned()))?;
+        srx_sys::desktop::ExternalLauncher::reveal_command(root, rel_path)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))
+    }
+
+    /// Hydrates Frame-0 session headers from `session-headers.v1.json` when `oc.sessions` is empty.
+    pub fn hydrate_session_headers_from_path(&mut self, path: &Path) -> usize {
+        if !self.oc.sessions.is_empty() {
+            return 0;
+        }
+        let Ok(doc) = load_or_default_session_headers_file(path) else {
+            return 0;
+        };
+        if doc.headers.is_empty() {
+            return 0;
+        }
+        let records: Vec<srx_proto::ChatSessionRecord> = doc
+            .headers
+            .into_iter()
+            .map(|entry| srx_proto::ChatSessionRecord {
+                session_id: entry.session_id,
+                parent_session_id: None,
+                repo_id: entry.repo_id.unwrap_or_default(),
+                title: entry.title,
+                agent_mode: entry.agent_mode,
+                autonomy_mode: "Supervised".to_owned(),
+                sandbox_tier: "OsSandbox".to_owned(),
+                egress_tier: "AirgapLocal".to_owned(),
+                tainted: false,
+                archived: entry.archived,
+                created_ns: entry.updated_ns,
+                updated_ns: entry.updated_ns,
+                worktree_id: entry.worktree_id,
+                terminal_session_id: None,
+                browser_profile_id: None,
+            })
+            .collect();
+        let count = records.len();
+        self.oc.sessions = records;
+        count
+    }
+
+    /// Persists scrubbed Frame-0 session headers to `path` (`0o600`, `<= 64 KiB`).
+    pub fn persist_session_headers_to_path(&self, path: &Path) -> Result<(), SurfaceError> {
+        let headers = self
+            .oc
+            .sessions
+            .iter()
+            .take(MAX_SESSION_HEADERS_COUNT)
+            .map(|s| SessionHeaderEntryV1 {
+                session_id: s.session_id.clone(),
+                title: s.title.clone(),
+                repo_id: (!s.repo_id.is_empty()).then(|| s.repo_id.clone()),
+                agent_mode: s.agent_mode.clone(),
+                archived: s.archived,
+                updated_ns: s.updated_ns,
+                worktree_id: s.worktree_id.clone(),
+            })
+            .collect();
+        let doc = SessionHeadersV1 {
+            schema_ver: SESSION_HEADERS_SCHEMA_VER,
+            headers,
+        };
+        save_session_headers_file(path, &doc)
+    }
+
+    pub(crate) fn persist_session_headers_best_effort(&self) {
+        if self.oc.sessions.is_empty() {
+            return;
+        }
+        if let Some(dir) = self.shell.daemon_state_dir() {
+            let _ = self.persist_session_headers_to_path(&dir.join(SESSION_HEADERS_FILENAME));
+        }
+    }
+
+    /// Opens a confined workspace file and switches to `Editor` or `Preview`.
+    pub fn open_workspace_file(&mut self, rel_path: &str) -> Result<(), SurfaceError> {
+        let kind = self.workspace.open_file(rel_path)?;
+        if !self.open_tabs.iter().any(|p| p == rel_path) {
+            if self.open_tabs.len() >= 12 {
+                self.open_tabs.remove(0);
+            }
+            self.open_tabs.push(rel_path.to_owned());
+        }
+        if let Some(doc) = &self.workspace.active_doc {
+            self.editor_line_buf = doc
+                .visible_lines(doc.cursor_line, 1)
+                .into_iter()
+                .next()
+                .map(|(_, text)| text)
+                .unwrap_or_default();
+            if !self.shell.is_kiosk_tv() {
+                let title = rel_path.rsplit('/').next().unwrap_or(rel_path).to_owned();
+                let content = doc
+                    .buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+                    .unwrap_or_default();
+                let _ = self
+                    .shell
+                    .dispatch_ide_action(crate::ide::IdeAction::OpenFile {
+                        group_id: srx_kit::EditorGroupId(1),
+                        path: rel_path.to_owned(),
+                        title,
+                        content,
+                        preview: false,
+                    });
+            }
+        }
+        match kind {
+            FilePreviewKind::Image | FilePreviewKind::Pdf | FilePreviewKind::Binary => {
+                self.active_stage_overlay = None;
+                self.active_drawer_tool = srx_kit::ToolId::Media;
+                self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
+                self.inspector_tab = InspectorTab::Media;
+                self.inspector_open = true;
+            }
+            FilePreviewKind::Code | FilePreviewKind::Markdown => {
+                self.active_stage_overlay = None;
+            }
+        }
+        let lower_rel = rel_path.to_ascii_lowercase();
+        let needs_external_handoff = kind == FilePreviewKind::Pdf
+            || lower_rel.ends_with(".svg")
+            || lower_rel.ends_with(".svgz")
+            || lower_rel.ends_with(".mp3")
+            || lower_rel.ends_with(".wav")
+            || lower_rel.ends_with(".mp4")
+            || lower_rel.ends_with(".webm");
+        self.status_message = if needs_external_handoff {
+            format!(
+                "Opened {rel_path} ({}; external handoff via Open in...).",
+                kind.label()
+            )
+        } else {
+            format!("Opened {rel_path} ({}).", kind.label())
+        };
+        self.mark_region_dirty(PartRegion::MainStage);
+        self.mark_region_dirty(PartRegion::TopBar);
+        self.refresh_active_code_lenses();
+        Ok(())
+    }
+
+    /// Opens the currently loaded editor document inside the safe `Preview` tab.
+    pub fn open_active_in_preview(&mut self) -> Result<(), SurfaceError> {
+        let Some(rel_path) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        self.workspace.open_preview(&rel_path)?;
+        self.active_stage_overlay = None;
+        self.active_drawer_tool = srx_kit::ToolId::Media;
+        self.preview_mode = crate::subsystems::PreviewSurfaceMode::Media;
+        self.inspector_tab = InspectorTab::Media;
+        self.inspector_open = true;
+        self.status_message = format!("Previewing {rel_path}.");
+        Ok(())
+    }
+
+    /// Appends a line to the active editor document (blocked in TV kiosk mode).
+    pub fn append_editor_note(&mut self, line: &str) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        doc.append_line(line, kiosk)?;
+        self.status_message = format!("Edited {} (rev {}).", doc.rel_path, doc.rev());
+        self.refresh_active_code_lenses();
+        Ok(())
+    }
+
+    /// Saves the active editor document atomically (blocked on kiosk, protected paths, and secrets).
+    pub fn save_active_document(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let Some(root) = self.workspace.root.clone() else {
+            return Err(SurfaceError::Platform(
+                "no workspace directory configured".to_owned(),
+            ));
+        };
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let written = doc.save_confined(&root, kiosk)?;
+        self.status_message = format!("Saved {} ({written} B).", doc.rel_path);
+        Ok(written)
+    }
+
+    /// Discards unsaved changes in the active editor document (blocked in TV kiosk mode).
+    pub fn revert_active_document(&mut self) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        doc.revert(kiosk)?;
+        self.workspace.editor_scroll_line = 0;
+        self.status_message = format!("Reverted {}.", doc.rel_path);
+        self.refresh_active_code_lenses();
+        Ok(())
+    }
+
+    /// Searches the active editor document and returns the match count.
+    pub fn search_active_document(&mut self, query: &str) -> usize {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return 0;
+        };
+        let hits = doc.search(query);
+        self.status_message = format!("Search '{query}': {hits} match(es) in {}.", doc.rel_path);
+        hits
+    }
+}
