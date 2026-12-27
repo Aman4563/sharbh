@@ -8,6 +8,7 @@ pub mod error;
 #[path = "../../srx-icons/src/file_icons.rs"]
 pub(crate) mod file_icons;
 pub mod highlight;
+pub mod http;
 pub mod ingest;
 #[allow(dead_code)]
 #[path = "../../srx-icons/src/ir.rs"]
@@ -50,12 +51,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub(crate) const MAX_CMD_STDOUT_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const MAX_CMD_STDERR_BYTES: usize = 64 * 1024;
 pub(crate) const GIT_CMD_TIMEOUT: Duration = Duration::from_secs(15);
-pub(crate) const CURL_CMD_TIMEOUT: Duration = Duration::from_secs(135);
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 pub(crate) struct BoundedCommandOutput {
     pub(crate) status: ExitStatus,
     pub(crate) stdout: Vec<u8>,
+    #[allow(dead_code)]
     pub(crate) stderr: Vec<u8>,
 }
 
