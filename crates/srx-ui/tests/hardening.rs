@@ -477,37 +477,55 @@ fn gpui_plugins_pane_has_zero_synchronous_ui_bridge_calls() {
 
 #[test]
 fn gpui_app_inline_collab_and_bgtasks_handlers_use_bg_ipc() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gpui_app.rs");
-    let text =
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let focus_path = src_dir.join("gpui/state/focus.rs");
+    let focus_text = std::fs::read_to_string(&focus_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", focus_path.display()));
     assert!(
-        text.contains("fn refresh_bg_tasks_summary_async"),
-        "gpui_app.rs must define refresh_bg_tasks_summary_async"
+        focus_text.contains("fn refresh_bg_tasks_summary_async"),
+        "gpui/state/focus.rs must define refresh_bg_tasks_summary_async"
     );
     assert!(
-        text.contains("self.refresh_bg_tasks_summary_async(false);"),
+        focus_text.contains("self.refresh_bg_tasks_summary_async(false);"),
         "open_tool(BackgroundTasks) must call refresh_bg_tasks_summary_async"
     );
-    let lines: Vec<&str> = text.lines().collect();
+
+    let checks: [(&str, &[&str]); 2] = [
+        (
+            "gpui/editor.rs",
+            &["start_inline_edit(", "cancel_inline_edit("],
+        ),
+        (
+            "gpui/actions.rs",
+            &[
+                "collab_join(",
+                "collab_leave(",
+                "collab_follow(",
+                "collab_voice_state(",
+            ],
+        ),
+    ];
     let mut violations = Vec::new();
-    for (idx, line) in lines.iter().enumerate() {
-        for call in [
-            "start_inline_edit(",
-            "cancel_inline_edit(",
-            "collab_voice_state(",
-        ] {
-            if line.contains(call) {
-                let start = idx.saturating_sub(6);
-                let window = lines[start..=idx].join("\n");
-                if !window.contains("dispatch_bg_ipc") {
-                    violations.push((idx + 1, call, (*line).trim().to_owned()));
+    for (rel, calls) in checks {
+        let path = src_dir.join(rel);
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        let lines: Vec<&str> = text.lines().collect();
+        for (idx, line) in lines.iter().enumerate() {
+            for &call in calls {
+                if line.contains(call) {
+                    let start = idx.saturating_sub(6);
+                    let window = lines[start..=idx].join("\n");
+                    if !window.contains("dispatch_bg_ipc") {
+                        violations.push((rel, idx + 1, call, (*line).trim().to_owned()));
+                    }
                 }
             }
         }
     }
     assert!(
         violations.is_empty(),
-        "synchronous IPC call found outside dispatch_bg_ipc in gpui_app.rs: {violations:?}"
+        "synchronous IPC call found outside dispatch_bg_ipc: {violations:?}"
     );
 }
 

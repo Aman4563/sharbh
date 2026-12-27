@@ -158,9 +158,7 @@ pub struct CollabDaemonState {
 
 impl Drop for CollabDaemonState {
     fn drop(&mut self) {
-        if let Some(ref mut handle) = self.worker.take() {
-            let _ = terminate_process_group(handle, Duration::from_millis(250));
-        }
+        self.stop_worker();
     }
 }
 

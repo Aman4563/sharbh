@@ -409,19 +409,16 @@ pub fn render_thread_stage(
         .border_1()
         .border_color(rgba8(zone1_accent_border_ref(theme_id, chrome, intent)))
         .text_xs()
-        .child(div().text_color(rgba8(chrome.fg_secondary)).child({
-            let thread_kind = if view.zed_collab.peers().is_empty() {
-                "Thread"
-            } else {
-                "Multiplayer Thread"
-            };
-            format!(
-                "{thread_kind} · {} · {} ops · {} open comments",
-                view.zed_delta.active_worktree_id,
+        .child(div().text_color(rgba8(chrome.fg_secondary)).child(
+            thread_header_badge(
+                view.zed_collab.peers().len(),
+                view.zed_collab.in_call,
+                view.zed_collab.active_room_id.as_deref(),
+                &view.zed_delta.active_worktree_id,
                 view.zed_delta.ops().len(),
-                open_comments.len()
-            )
-        }))
+                open_comments.len(),
+            ),
+        ))
         .child(
             div()
                 .flex()
@@ -1095,4 +1092,48 @@ fn render_thread_card(
                 .child(card.body.clone()),
         )
         .when(!card.change_ids.is_empty(), |el| el.child(chips))
+}
+
+/// Formats the thread header label, promoting to `Multiplayer Thread` when joined or peered.
+pub(crate) fn thread_header_badge(
+    peer_count: usize,
+    in_call: bool,
+    active_room_id: Option<&str>,
+    active_worktree_id: &str,
+    op_count: usize,
+    open_comment_count: usize,
+) -> String {
+    let multiplayer = in_call || peer_count > 0;
+    let thread_kind = if multiplayer {
+        "Multiplayer Thread"
+    } else {
+        "Thread"
+    };
+    let scope_id = if multiplayer {
+        active_room_id.unwrap_or(active_worktree_id)
+    } else {
+        active_worktree_id
+    };
+    format!("{thread_kind} · {scope_id} · {op_count} ops · {open_comment_count} open comments")
+}
+
+#[cfg(test)]
+mod thread_header_tests {
+    use super::thread_header_badge;
+
+    #[test]
+    fn thread_header_promotes_to_multiplayer_and_shows_active_room_id() {
+        assert_eq!(
+            thread_header_badge(0, false, None, "vwt-main", 2, 1),
+            "Thread · vwt-main · 2 ops · 1 open comments"
+        );
+        assert_eq!(
+            thread_header_badge(0, true, Some("room-7"), "vwt-main", 2, 1),
+            "Multiplayer Thread · room-7 · 2 ops · 1 open comments"
+        );
+        assert_eq!(
+            thread_header_badge(2, true, Some("room-7"), "vwt-main", 2, 1),
+            "Multiplayer Thread · room-7 · 2 ops · 1 open comments"
+        );
+    }
 }

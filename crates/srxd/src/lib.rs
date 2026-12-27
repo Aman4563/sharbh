@@ -1275,6 +1275,9 @@ impl Drop for DaemonRuntime {
         if let Ok(mut msup) = self.mesh_sup.lock() {
             msup.stop_worker();
         }
+        if let Ok(mut csup) = self.collab_state.lock() {
+            csup.stop_worker();
+        }
         let _ = self
             .blob
             .soft_unload_all_seeders(Some(500), &[], SystemClock.now_ns());
@@ -2332,6 +2335,9 @@ impl DaemonRuntime {
                 }
                 if let Ok(mut worker) = self.index_worker.lock() {
                     worker.shutdown();
+                }
+                if let Ok(mut csup) = self.collab_state.lock() {
+                    csup.stop_worker();
                 }
                 let _ = self.flush_org_elapsed_wall();
                 let _ = self.drain_outbox()?;
