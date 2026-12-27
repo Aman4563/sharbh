@@ -45,6 +45,9 @@ pub const DEFAULT_REPLAY_CAP_BYTES: usize = 64 * 1024;
 const SOCKET_IO_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Request payload for `CMD_ATTACH` (`0x0003`).
+///
+/// `v1.0` positional `postcard` `body_bytes` wire layout is frozen (`session_id`, `cols`, `rows`).
+/// Do not reorder fields or add `#[serde(skip_serializing_if = ...)]` on `Option` fields.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AttachSessionRequest {
@@ -54,6 +57,9 @@ pub struct AttachSessionRequest {
 }
 
 /// Request payload for `CMD_RESIZE` (`0x0008`).
+///
+/// `v1.0` positional `postcard` `body_bytes` wire layout is frozen (`session_id`, `size`).
+/// Do not reorder fields or add `#[serde(skip_serializing_if = ...)]` on `Option` fields.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResizeSessionRequest {
@@ -62,6 +68,9 @@ pub struct ResizeSessionRequest {
 }
 
 /// Response payload for `CMD_KILL_GROUP` (`0x0009`).
+///
+/// `v1.0` positional `postcard` `body_bytes` wire layout is frozen (`terminated_sessions`).
+/// Do not reorder fields or add `#[serde(skip_serializing_if = ...)]` on `Option` fields.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KillGroupResponse {

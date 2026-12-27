@@ -7,7 +7,8 @@ use srx_store::{
     AuditStore, KERNEL_V1_USER_VERSION, KERNEL_V2_USER_VERSION, KERNEL_V3_USER_VERSION,
     KERNEL_V4_USER_VERSION, KERNEL_V5_USER_VERSION, KERNEL_V6_USER_VERSION, KERNEL_V7_USER_VERSION,
     KERNEL_V8_USER_VERSION, KERNEL_V9_USER_VERSION, KERNEL_V10_USER_VERSION,
-    KERNEL_V11_USER_VERSION, KERNEL_V12_TABLE_COUNT, KERNEL_V12_USER_VERSION, KernelStore,
+    KERNEL_V11_USER_VERSION, KERNEL_V12_USER_VERSION, KERNEL_V13_TABLE_COUNT,
+    KERNEL_V13_USER_VERSION, KernelStore,
 };
 use std::collections::BTreeSet;
 use std::fs;
@@ -39,14 +40,15 @@ fn srx_kernel_db_v6_schema_frozen_and_rejects_future_version() {
     assert_eq!(KERNEL_V10_USER_VERSION, 10);
     assert_eq!(KERNEL_V11_USER_VERSION, 11);
     assert_eq!(KERNEL_V12_USER_VERSION, 12);
+    assert_eq!(KERNEL_V13_USER_VERSION, 13);
 
     let dir = std::env::temp_dir().join(format!("srx-kernel-freeze-{}", Uuid::now_v7()));
     let _ = fs::create_dir_all(&dir);
     let db_path = dir.join("srx-kernel.db");
 
     let kernel = KernelStore::open(&db_path).unwrap_or_else(|e| panic!("open kernel: {e}"));
-    assert_eq!(kernel.user_version(), Ok(KERNEL_V12_USER_VERSION));
-    assert_eq!(kernel.table_count(), Ok(KERNEL_V12_TABLE_COUNT));
+    assert_eq!(kernel.user_version(), Ok(KERNEL_V13_USER_VERSION));
+    assert_eq!(kernel.table_count(), Ok(KERNEL_V13_TABLE_COUNT));
     drop(kernel);
 
     let conn = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -54,11 +56,11 @@ fn srx_kernel_db_v6_schema_frozen_and_rejects_future_version() {
     let disk_ver: u32 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap_or_else(|e| panic!("user_version: {e}"));
-    assert_eq!(disk_ver, KERNEL_V12_USER_VERSION);
+    assert_eq!(disk_ver, KERNEL_V13_USER_VERSION);
     drop(conn);
 
     let tables = list_user_tables(&db_path);
-    assert_eq!(tables.len(), KERNEL_V12_TABLE_COUNT);
+    assert_eq!(tables.len(), KERNEL_V13_TABLE_COUNT);
     for required in [
         "sessions",
         "task_leases",
@@ -82,6 +84,16 @@ fn srx_kernel_db_v6_schema_frozen_and_rejects_future_version() {
         "org_policy_state",
         "llm_account_quota_state",
         "ptc_checkpoints",
+        "roam_places",
+        "roam_things",
+        "roam_place_roles",
+        "roam_invites",
+        "roam_read_marks",
+        "roam_inbox_requests",
+        "roam_canvas_ops",
+        "roam_message_search",
+        "roam_onboarding_state",
+        "worktree_leases",
     ] {
         assert!(
             tables.contains(required),

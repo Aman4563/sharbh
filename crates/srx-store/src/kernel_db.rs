@@ -7,7 +7,8 @@ use crate::ddl::{
     KERNEL_V5_USER_VERSION, KERNEL_V6_DDL, KERNEL_V6_USER_VERSION, KERNEL_V7_DDL,
     KERNEL_V7_USER_VERSION, KERNEL_V8_DDL, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL,
     KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_USER_VERSION, KERNEL_V11_DDL,
-    KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, apply_pragmas,
+    KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
+    KERNEL_V13_USER_VERSION, apply_pragmas,
     chmod_sidecars_0600_nofollow, is_invisible_format, open_db_nofollow,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -40,8 +41,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 const AGED_BATCH_PROMOTE_NS: i64 = 30_000_000_000;
-/// Minimum hold duration (`10 s`) before a migration `VACUUM INTO` backup may be deleted.
-pub const MIGRATION_BACKUP_HOLD_NS: i64 = 10_000_000_000;
+/// Minimum hold duration (`24 h`) before a migration backup may be deleted.
+pub const MIGRATION_BACKUP_HOLD_NS: i64 = 24 * 60 * 60 * 1_000_000_000;
 /// TTL (`24 h`) before unlocked `.staging/` subdirectories are swept by `run_orphan_gc`.
 pub const STAGING_ORPHAN_TTL_NS: i64 = 24 * 60 * 60 * 1_000_000_000;
 const MIGRATION_BACKUP_PATH_KEY: &str = "migration_backup_path";
@@ -194,7 +195,91 @@ pub struct LocalUsageTotals {
     pub estimated_usd_micros: u64,
 }
 
-/// Computes the canonical `VACUUM INTO` backup path for `db_path` before migrating to `target_version`.
+/// Active or released CoW worktree lease row (`worktree_leases`, `user_version = 13`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeLeaseRow {
+    pub lease_id: [u8; 16],
+    pub pid: u32,
+    pub start_time_ns: u64,
+    pub worktree_path: String,
+    pub created_ns: i64,
+    pub released_ns: Option<i64>,
+}
+
+/// Summary returned by [`KernelStore::reap_dead_worktree_leases`].
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct WorktreeReapReport {
+    pub inspected: usize,
+    pub reaped_lease_ids: Vec<[u8; 16]>,
+    pub reaped_paths: Vec<String>,
+}
+
+fn validate_worktree_lease_path(path: &str) -> Result<(), KernelError> {
+    if path.trim().is_empty()
+        || path.len() > 4_096
+        || path
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
+    {
+        return Err(KernelError::Storage(
+            "worktree_path must be 1..=4096 bytes and free of control or BiDi chars".to_owned(),
+        ));
+    }
+    let parsed = Path::new(path);
+    if !parsed.is_absolute()
+        || parsed
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(KernelError::Storage(
+            "worktree_path must be absolute and free of '..' segments".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Attempts an OS Copy-on-Write file clone of `db_path` to `backup_path` after WAL truncation.
+/// Returns `false` when CoW cloning is unavailable so the caller falls back to `VACUUM INTO`.
+fn try_cow_clone_pre_ddl_backup(conn: &Connection, db_path: &Path, backup_path: &Path) -> bool {
+    let checkpoint_ok = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE);", [], |r| {
+        Ok(r.get::<_, i64>(0)?)
+    });
+    if !matches!(checkpoint_ok, Ok(0)) {
+        return false;
+    }
+    let Ok(meta) = std::fs::symlink_metadata(db_path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("/bin/cp")
+        .args(["-c", "-P", "--"])
+        .arg(db_path)
+        .arg(backup_path)
+        .status();
+    #[cfg(target_os = "linux")]
+    let status = std::process::Command::new("cp")
+        .args(["--reflink=always", "-P", "--"])
+        .arg(db_path)
+        .arg(backup_path)
+        .status();
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let status: std::io::Result<std::process::ExitStatus> = Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "CoW clone unsupported on this OS",
+    ));
+    match status {
+        Ok(s) if s.success() => true,
+        _ => {
+            let _ = std::fs::remove_file(backup_path);
+            false
+        }
+    }
+}
+
+/// Computes the canonical pre-DDL backup path for `db_path` before migrating to `target_version`.
 pub fn migration_backup_path_for(db_path: &Path, target_version: u32) -> PathBuf {
     let mut os: OsString = db_path.as_os_str().to_owned();
     os.push(format!(".pre-v{target_version}.bak"));
@@ -431,16 +516,20 @@ impl KernelStore {
                         ))
                     })?;
                 }
-                let backup_str = backup_path.to_str().ok_or_else(|| {
-                    KernelError::Storage("migration backup path must be valid UTF-8".to_owned())
-                })?;
-                conn.execute("VACUUM INTO ?1", params![backup_str])
-                    .map_err(|e| {
-                        KernelError::Storage(format!(
-                            "VACUUM INTO backup {} failed: {e}",
-                            backup_path.display()
-                        ))
+                if !try_cow_clone_pre_ddl_backup(&conn, path, &backup_path) {
+                    let backup_str = backup_path.to_str().ok_or_else(|| {
+                        KernelError::Storage(
+                            "migration backup path must be valid UTF-8".to_owned(),
+                        )
                     })?;
+                    conn.execute("VACUUM INTO ?1", params![backup_str])
+                        .map_err(|e| {
+                            KernelError::Storage(format!(
+                                "VACUUM INTO backup {} failed: {e}",
+                                backup_path.display()
+                            ))
+                        })?;
+                }
                 #[cfg(unix)]
                 {
                     use std::fs::OpenOptions;
@@ -521,10 +610,10 @@ impl KernelStore {
                     }
                     if live_ver == 0 {
                         conn.execute_batch(&format!(
-                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n{KERNEL_V11_DDL}\n{KERNEL_V12_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
+                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n{KERNEL_V11_DDL}\n{KERNEL_V12_DDL}\n{KERNEL_V13_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
                         ))
                         .map_err(|e| {
-                            KernelError::Storage(format!("kernel v11 init failed: {e}"))
+                            KernelError::Storage(format!("kernel v13 init failed: {e}"))
                         })?;
                     }
                     Ok(())
@@ -1296,7 +1385,6 @@ impl KernelStore {
                     Err(e) => return restore_backup(conn, backup_path_created, e),
                 }
             }
-
             let ver_after_v11: u32 = conn
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .map_err(|e| {
@@ -1355,6 +1443,70 @@ impl KernelStore {
                                 conn,
                                 backup_path_created,
                                 KernelError::Storage(format!("kernel v11->v12 commit failed: {e}")),
+                            );
+                        }
+                    }
+                    Err(e) => return restore_backup(conn, backup_path_created, e),
+                }
+            }
+            let ver_after_v12: u32 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .map_err(|e| {
+                    KernelError::Storage(format!("read user_version after v12 failed: {e}"))
+                })?;
+            if ver_after_v12 == KERNEL_V12_USER_VERSION {
+                if let Err(e) = conn.execute_batch("BEGIN IMMEDIATE;") {
+                    return restore_backup(
+                        conn,
+                        backup_path_created,
+                        KernelError::Storage(format!("kernel v12->v13 begin failed: {e}")),
+                    );
+                }
+                let result = (|| -> Result<(), KernelError> {
+                    let live_ver: u32 = conn
+                        .pragma_query_value(None, "user_version", |row| row.get(0))
+                        .map_err(|e| {
+                            KernelError::Storage(format!("read user_version failed: {e}"))
+                        })?;
+                    if live_ver > KERNEL_SCHEMA_VERSION {
+                        return Err(KernelError::Storage(format!(
+                            "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+                        )));
+                    }
+                    if live_ver == KERNEL_V12_USER_VERSION {
+                        conn.execute_batch(&format!(
+                            "{KERNEL_V13_DDL}\nPRAGMA user_version = {KERNEL_V13_USER_VERSION};"
+                        ))
+                        .map_err(|e| {
+                            KernelError::Storage(format!("kernel v12->v13 ddl failed: {e}"))
+                        })?;
+                        if let Some(ref bpath) = backup_path_created {
+                            let bstr = bpath.to_string_lossy().into_owned();
+                            conn.execute(
+                                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                            )
+                            .map_err(|e| {
+                                KernelError::Storage(format!("store migration backup path: {e}"))
+                            })?;
+                            conn.execute(
+                                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                            )
+                            .map_err(|e| {
+                                KernelError::Storage(format!("store migration completed_ns: {e}"))
+                            })?;
+                        }
+                    }
+                    Ok(())
+                })();
+                match result {
+                    Ok(()) => {
+                        if let Err(e) = conn.execute_batch("COMMIT;") {
+                            return restore_backup(
+                                conn,
+                                backup_path_created,
+                                KernelError::Storage(format!("kernel v12->v13 commit failed: {e}")),
                             );
                         }
                     }
@@ -4458,7 +4610,7 @@ impl KernelStore {
         Ok(changed)
     }
 
-    /// Returns `(backup_path, completed_ns)` if a `VACUUM INTO` backup awaits the `10 s` boot gate.
+    /// Returns `(backup_path, completed_ns)` if a pre-DDL backup awaits the `24 h` hold gate.
     pub fn pending_migration_backup(&self) -> Result<Option<(String, i64)>, KernelError> {
         let conn = self.lock()?;
         let path: Option<String> = conn
@@ -4488,7 +4640,7 @@ impl KernelStore {
         }
     }
 
-    /// Removes the migration `VACUUM INTO` backup once `10 s` have elapsed after migration.
+    /// Removes the migration backup once `24 h` have elapsed after migration.
     pub fn finalize_migration_backup(&self, now_ns: i64) -> Result<bool, KernelError> {
         let Some((backup_str, completed_ns)) = self.pending_migration_backup()? else {
             return Ok(false);
@@ -9367,6 +9519,156 @@ impl KernelStore {
             freeze_epoch: freeze_epoch.max(0) as u64,
             updated_ns,
         }))
+    }
+
+    /// Inserts an active CoW worktree lease (`worktree_leases`, `user_version = 13`).
+    pub fn acquire_worktree_lease(
+        &self,
+        lease_id: [u8; 16],
+        pid: u32,
+        start_time_ns: u64,
+        worktree_path: &str,
+        now_ns: i64,
+    ) -> Result<(), KernelError> {
+        if lease_id == [0u8; 16] {
+            return Err(KernelError::Storage(
+                "worktree lease_id must be non-zero".to_owned(),
+            ));
+        }
+        if pid == 0 {
+            return Err(KernelError::Storage(
+                "worktree lease pid must be greater than zero".to_owned(),
+            ));
+        }
+        if now_ns < 0 {
+            return Err(KernelError::Storage(
+                "worktree lease created_ns must be non-negative".to_owned(),
+            ));
+        }
+        let start_i64 = i64::try_from(start_time_ns)
+            .map_err(|_| KernelError::Storage("start_time_ns exceeds i64".to_owned()))?;
+        validate_worktree_lease_path(worktree_path)?;
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO worktree_leases (lease_id, pid, start_time_ns, worktree_path, created_ns, released_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+            params![
+                lease_id.as_slice(),
+                i64::from(pid),
+                start_i64,
+                worktree_path,
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("acquire_worktree_lease: {e}")))?;
+        Ok(())
+    }
+
+    /// Marks an active worktree lease as released. Returns `true` if a row changed.
+    pub fn release_worktree_lease(
+        &self,
+        lease_id: [u8; 16],
+        now_ns: i64,
+    ) -> Result<bool, KernelError> {
+        let conn = self.lock()?;
+        let changed = conn
+            .execute(
+                "UPDATE worktree_leases
+                 SET released_ns = ?2
+                 WHERE lease_id = ?1 AND released_ns IS NULL",
+                params![lease_id.as_slice(), now_ns],
+            )
+            .map_err(|e| KernelError::Storage(format!("release_worktree_lease: {e}")))?;
+        Ok(changed > 0)
+    }
+
+    /// Lists all active (`released_ns IS NULL`) worktree leases ordered by creation time.
+    pub fn list_active_worktree_leases(&self) -> Result<Vec<WorktreeLeaseRow>, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT lease_id, pid, start_time_ns, worktree_path, created_ns, released_ns
+                 FROM worktree_leases
+                 WHERE released_ns IS NULL
+                 ORDER BY created_ns ASC, lease_id ASC",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_active_worktree_leases: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                let id_vec: Vec<u8> = r.get(0)?;
+                let mut lease_id = [0u8; 16];
+                if id_vec.len() == 16 {
+                    lease_id.copy_from_slice(&id_vec);
+                }
+                let pid_i64: i64 = r.get(1)?;
+                let start_i64: i64 = r.get(2)?;
+                Ok(WorktreeLeaseRow {
+                    lease_id,
+                    pid: u32::try_from(pid_i64.max(0)).unwrap_or(0),
+                    start_time_ns: start_i64.max(0) as u64,
+                    worktree_path: r.get(3)?,
+                    created_ns: r.get(4)?,
+                    released_ns: r.get(5)?,
+                })
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_active_worktree_leases: {e}")))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(
+                row.map_err(|e| KernelError::Storage(format!("decode worktree_lease: {e}")))?,
+            );
+        }
+        Ok(out)
+    }
+
+    /// Reaps active worktree leases whose `(pid, start_time_ns)` no longer matches a live process.
+    ///
+    /// Evaluates `live_start_time_ns(pid)` outside the SQLite lock, then marks dead or PID-reused
+    /// leases released inside one `IMMEDIATE` transaction.
+    pub fn reap_dead_worktree_leases<F>(
+        &self,
+        now_ns: i64,
+        mut live_start_time_ns: F,
+    ) -> Result<WorktreeReapReport, KernelError>
+    where
+        F: FnMut(u32) -> Option<u64>,
+    {
+        let active = self.list_active_worktree_leases()?;
+        let mut report = WorktreeReapReport {
+            inspected: active.len(),
+            reaped_lease_ids: Vec::new(),
+            reaped_paths: Vec::new(),
+        };
+        let mut to_reap = Vec::new();
+        for lease in active {
+            if live_start_time_ns(lease.pid) != Some(lease.start_time_ns) {
+                to_reap.push((lease.lease_id, lease.worktree_path));
+            }
+        }
+        if to_reap.is_empty() {
+            return Ok(report);
+        }
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin reap_dead_worktree_leases: {e}")))?;
+        for (lease_id, worktree_path) in to_reap {
+            let updated = tx
+                .execute(
+                    "UPDATE worktree_leases
+                     SET released_ns = ?2
+                     WHERE lease_id = ?1 AND released_ns IS NULL",
+                    params![lease_id.as_slice(), now_ns],
+                )
+                .map_err(|e| KernelError::Storage(format!("reap worktree_lease: {e}")))?;
+            if updated > 0 {
+                report.reaped_lease_ids.push(lease_id);
+                report.reaped_paths.push(worktree_path);
+            }
+        }
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit reap_dead_worktree_leases: {e}")))?;
+        Ok(report)
     }
 }
 

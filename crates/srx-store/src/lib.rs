@@ -25,7 +25,8 @@ pub use ddl::{
     KERNEL_V8_TABLE_COUNT, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL, KERNEL_V9_TABLE_COUNT,
     KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_TABLE_COUNT, KERNEL_V10_USER_VERSION,
     KERNEL_V11_DDL, KERNEL_V11_TABLE_COUNT, KERNEL_V11_USER_VERSION, KERNEL_V12_DDL,
-    KERNEL_V12_TABLE_COUNT, KERNEL_V12_USER_VERSION,
+    KERNEL_V12_TABLE_COUNT, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL, KERNEL_V13_TABLE_COUNT,
+    KERNEL_V13_USER_VERSION,
 };
 pub use identity_db::{
     FederatedBindingRow, IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IDENTITY_V2_DDL,
@@ -44,7 +45,8 @@ pub use kernel_db::{
     PluginInstalledRecord, PluginReconcileReport, PluginRepoApprovalRecord, PluginRevocationRecord,
     PluginTapRecord, PtcCheckpointRow, QuarantineImportRecord, ResourceGrantRow,
     STAGING_ORPHAN_TTL_NS, SessionInboxRow, SessionNodeRow, SessionRow, ThreadPinRow,
-    UnifiedLoopRunRecord, migration_backup_path, migration_backup_path_for,
+    UnifiedLoopRunRecord, WorktreeLeaseRow, WorktreeReapReport, migration_backup_path,
+    migration_backup_path_for,
 };
 pub use outbox::{MAX_OUTBOX_DRAIN_BATCH, SqliteOutboxRelay};
 pub use srx_kernel::{SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore};

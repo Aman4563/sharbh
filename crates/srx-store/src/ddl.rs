@@ -287,8 +287,11 @@ pub const KERNEL_V11_USER_VERSION: u32 = 11;
 /// `srx-kernel.db` schema version for Pi Roam parity tables (`CapFlags::ROAM_PARITY_V1`).
 pub const KERNEL_V12_USER_VERSION: u32 = 12;
 
-/// Active `srx-kernel.db` schema version (`user_version = 12`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V12_USER_VERSION;
+/// `srx-kernel.db` schema version for `worktree_leases` crash-recovery reaper (`Phase 1A`).
+pub const KERNEL_V13_USER_VERSION: u32 = 13;
+
+/// Active `srx-kernel.db` schema version (`user_version = 13`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V13_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -322,6 +325,9 @@ pub const KERNEL_V11_TABLE_COUNT: usize = 68;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 12` (`68 + 9`).
 pub const KERNEL_V12_TABLE_COUNT: usize = 77;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 13` (`77 + 1`).
+pub const KERNEL_V13_TABLE_COUNT: usize = 78;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -798,6 +804,25 @@ CREATE TABLE roam_onboarding_state (
     dismissed INTEGER NOT NULL DEFAULT 0 CHECK (dismissed IN (0, 1)),
     updated_ns INTEGER NOT NULL
 ) STRICT;
+"#;
+
+/// `v12 -> v13` active CoW worktree lease table for startup orphan reaping after `SIGKILL`.
+pub const KERNEL_V13_DDL: &str = r#"
+CREATE TABLE worktree_leases (
+    lease_id BLOB PRIMARY KEY CHECK (length(lease_id) = 16),
+    pid INTEGER NOT NULL CHECK (pid > 0),
+    start_time_ns INTEGER NOT NULL CHECK (start_time_ns >= 0),
+    worktree_path TEXT NOT NULL,
+    created_ns INTEGER NOT NULL,
+    released_ns INTEGER NULL
+) STRICT;
+
+CREATE INDEX idx_worktree_leases_active
+    ON worktree_leases (released_ns, pid);
+
+CREATE UNIQUE INDEX idx_worktree_leases_active_path
+    ON worktree_leases (worktree_path)
+    WHERE released_ns IS NULL;
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

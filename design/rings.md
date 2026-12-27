@@ -348,7 +348,7 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
 
 7. `crates/srxd/Cargo.toml`, `crates/srxd/src/lib.rs`, `crates/srxd/src/opencode.rs` (**Modify/Rename**): Sever `srx-mcp`, `srx-collab`, and `srx-remote`; forward `CMD_*` opcodes to worker binaries over IPC.
 8. `crates/srx-tui/Cargo.toml`, `crates/srx/Cargo.toml` (**Modify**): Sever upward edges (`srx-kit`, `srx-mcp`, `srx-editor`, `srx-icons`, `srx-wit`, `srx-web`, `srx-collab`, `srx-bots`); route `L2`–`L4` subcommands over IPC or default-off features.
-9. `crates/srx-store/src/{ddl.rs,kernel_db.rs}` (**Modify**): Add `worktree_leases` (`STRICT` table, `pid`/`start_time`/`worktree_path`), OS CoW pre-DDL backup clone (`>=24 h` hold), and startup orphan reaper.
+9. `crates/srx-store/src/{ddl.rs,kernel_db.rs}` (**Modify**): Add `KERNEL_V13_DDL` `worktree_leases` (`STRICT` table, `pid`/`start_time_ns`/`worktree_path`; `ADR-0032` shipped `v11` `ptc_checkpoints` and Pi Roam shipped `v12`), OS CoW pre-DDL backup clone (`>=24 h` hold), and startup orphan reaper.
 10. `crates/srx-pty/src/server.rs` (**Modify**): Freeze `v1.0` positional `postcard` `body_bytes`; reject `skip_serializing_if` on `Option` fields.
 
 ### Phase 2 — Streaming, Steering, Deterministic `DecisionModel`, and Onboarding
@@ -390,6 +390,6 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
 
 * **Phase 0A:** Revert the atomic commit via `git revert <sha>`; zero user data changes exist.
 * **Track H (`tools/` move):** Revert the single relocation commit via `git revert <sha>` before merging other PRs.
-* **Phase 1 (`srx-kernel.db`):** Stop `srxd`, remove `-wal` and `-shm` sidecars, and atomically rename `.pre-v11.bak` over `srx-kernel.db`.
+* **Phase 1 (`srx-kernel.db`):** Stop `srxd`, remove `-wal` and `-shm` sidecars, and atomically rename `.pre-v13.bak` over `srx-kernel.db`.
 * **Phase 2 (`stream_events()`):** Toggle the `srx_agent::LlmTransport` fallback feature to route through legacy batch `stream()` while diagnosing regressions.
 * **Phase 3 (`srx-verify` / `srx-proxy`):** Restore the previous `srx` binary; restore user files from the last `srx-vcs` Restore Point.
