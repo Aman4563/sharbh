@@ -868,6 +868,7 @@ pub fn render_code_pane(
                                         .when(!row_kiosk, |el| {
                                             el.cursor_pointer().on_click(cx.listener(
                                                 move |this, _, _, cx| {
+                                                    cx.stop_propagation();
                                                     let res = this
                                                         .toggle_breakpoint_at_line(&rel_bp, line_no)
                                                         .map(|_| ());
@@ -886,6 +887,7 @@ pub fn render_code_pane(
                                         .cursor_pointer()
                                         .when(is_fold_start, |el| {
                                             el.on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
                                                 if let Some(d) = this.workspace.active_doc.as_mut()
                                                 {
                                                     d.cursor_line = line_idx;
@@ -975,9 +977,12 @@ pub fn render_code_pane(
                 .py_2()
                 .font_family(mono)
                 .text_size(px(TERM_FONT_PX))
-                .when(canvas_focused, |el| {
-                    el.border_1().border_color(rgba8(chrome.accent_primary))
-                })
+                .border_1()
+                .border_color(rgba8(if canvas_focused {
+                    chrome.accent_primary
+                } else {
+                    chrome.bg_canvas
+                }))
                 .on_click(cx.listener(|this, _, _, cx| {
                     let res = this.focus_input(InputTarget::EditorCanvas);
                     this.apply_action_status(res);

@@ -8224,7 +8224,12 @@ impl SharbhDesktopView {
     /// Scrolls the active terminal viewport by pixel delta (preserving fractional trackpad steps).
     pub fn scroll_active_terminal_px(&mut self, dy_px: f32) {
         self.term_scroll_accum_px += dy_px;
-        let step = crate::gpui::tokens::TERM_LINE_H;
+        let (_, line_h) = self.last_term_metrics_cell.get();
+        let step = if line_h > 4.0 {
+            line_h
+        } else {
+            crate::gpui::tokens::TERM_LINE_H
+        };
         let lines = (self.term_scroll_accum_px / step).trunc() as isize;
         if lines == 0 {
             return;
@@ -11580,6 +11585,59 @@ impl SharbhDesktopView {
                     self.active_input = InputTarget::None;
                     return true;
                 }
+                "left" if !mod_primary => {
+                    doc.move_cursor_col(-1);
+                    return true;
+                }
+                "right" if !mod_primary => {
+                    doc.move_cursor_col(1);
+                    return true;
+                }
+                "up" if !mod_primary => {
+                    doc.move_cursor_line(-1);
+                    if let Some(vis) = doc.folds.buffer_to_visible_line(doc.cursor_line as u64) {
+                        self.code_scroll
+                            .scroll_to_item(vis as usize, ScrollStrategy::Nearest);
+                    }
+                    return true;
+                }
+                "down" if !mod_primary => {
+                    doc.move_cursor_line(1);
+                    if let Some(vis) = doc.folds.buffer_to_visible_line(doc.cursor_line as u64) {
+                        self.code_scroll
+                            .scroll_to_item(vis as usize, ScrollStrategy::Nearest);
+                    }
+                    return true;
+                }
+                "home" if !mod_primary => {
+                    doc.cursor_col = 0;
+                    return true;
+                }
+                "end" if !mod_primary => {
+                    let eol = doc
+                        .visible_lines(doc.cursor_line, 1)
+                        .into_iter()
+                        .next()
+                        .map_or(0, |(_, t)| t.trim_end_matches(['\r', '\n']).chars().count());
+                    doc.cursor_col = eol;
+                    return true;
+                }
+                "a" if mod_primary && !shift => {
+                    doc.cursor_line = 0;
+                    doc.cursor_col = 0;
+                    self.code_scroll.scroll_to_item(0, ScrollStrategy::Nearest);
+                    return true;
+                }
+                "delete" => {
+                    let res = doc.delete_at_cursor(kiosk);
+                    if res.is_ok() {
+                        let _ = self.zed_collab.on_local_edit();
+                    }
+                    self.workspace.sync_active_doc_into_map();
+                    self.refresh_active_code_lenses();
+                    self.apply_action_status(res);
+                    return true;
+                }
                 "backspace" => {
                     let res = doc.backspace_at_cursor(kiosk).map(|_| ());
                     if res.is_ok() {
@@ -14627,7 +14685,12 @@ impl Render for SharbhDesktopView {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _ev: &MouseUpEvent, _, cx| {
-                    if this.finish_resize() {
+                    let mut dirty = this.finish_resize();
+                    if this.term_dragging {
+                        this.term_dragging = false;
+                        dirty = true;
+                    }
+                    if dirty {
                         cx.notify();
                     }
                 }),
@@ -14748,13 +14811,24 @@ impl Render for SharbhDesktopView {
         if let Some(handle) = self.focus_handle.clone() {
             let entity = cx.entity();
             let bounds_cell = self.ime_state.bounds_cell();
+            let term_bounds = if self.active_input == InputTarget::TerminalLive {
+                self.last_term_bounds_cell.get()
+            } else {
+                None
+            };
             root = root.child(div().absolute().top_0().left_0().w_0().h_0().child(canvas(
                 |_, _, _| {},
                 move |bounds, (), window, cx| {
-                    bounds_cell.set(Some(bounds));
+                    let effective_bounds = term_bounds.unwrap_or_else(|| {
+                        bounds_cell
+                            .get()
+                            .filter(|b| b.size.width > gpui::px(1.0) && b.size.height > gpui::px(1.0))
+                            .unwrap_or(bounds)
+                    });
+                    bounds_cell.set(Some(effective_bounds));
                     window.handle_input(
                         &handle,
-                        gpui::ElementInputHandler::new(bounds, entity.clone()),
+                        gpui::ElementInputHandler::new(effective_bounds, entity.clone()),
                         cx,
                     );
                 },

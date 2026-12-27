@@ -1462,3 +1462,86 @@ fn phase2b_scroll_and_overflow_guards() {
 
     let _ = std::fs::remove_dir_all(&ws);
 }
+
+#[test]
+fn phase2b_input_kiosk_stability_and_pty_guards() {
+    // 1. Kiosk tv-tile-0 bounds stay identical across focus transitions (#1286).
+    let mut kcx = TestAppContext::single();
+    let (kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v =
+            SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+        v.set_focus_handle(handle.clone());
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    let _ = kvcx.refresh();
+    let b0_before = kvcx.debug_bounds("tv-tile-0");
+    if let Some(before) = b0_before {
+        kview.update(kvcx, |v, cx| {
+            let _ = v.focus_tv_tile(1);
+            cx.notify();
+        });
+        kvcx.run_until_parked();
+        let _ = kvcx.refresh();
+        let after = must_some(kvcx.debug_bounds("tv-tile-0"), "tv-tile-0 after focus");
+        assert_bounds_stable(before, after, px(0.5), "tv-tile-0 focus border stability");
+    }
+
+    // 2. EditorCanvas CUA navigation and delete keys (#1287).
+    let ws = make_temp_workspace("phase2b-cua");
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, Some(ws.clone()));
+    view.update(vcx, |v, cx| {
+        v.set_workspace_mode(WorkspaceMode::IdeFull);
+        assert!(v.open_workspace_file("a.rs").is_ok());
+        assert!(v.focus_input(srx_ui::gpui_app::InputTarget::EditorCanvas).is_ok());
+        if let Some(d) = v.workspace.active_doc.as_mut() {
+            d.cursor_line = 0;
+            d.cursor_col = 0;
+        }
+        assert!(v.handle_key_input_full("right", None, false, false, false, false));
+        let col1 = v
+            .workspace
+            .active_doc
+            .as_ref()
+            .map_or(0, |d| d.cursor_col);
+        assert_eq!(col1, 1, "right key must advance cursor_col");
+        assert!(v.handle_key_input_full("home", None, false, false, false, false));
+        assert_eq!(
+            v.workspace.active_doc.as_ref().map(|d| d.cursor_col),
+            Some(0),
+            "home key must move cursor_col to 0"
+        );
+        assert!(v.handle_key_input_full("end", None, false, false, false, false));
+        assert_eq!(
+            v.workspace.active_doc.as_ref().map(|d| d.cursor_col),
+            Some("fn alpha() {}".len()),
+            "end key must move cursor_col to EOL"
+        );
+        assert!(v.handle_key_input_full("home", None, false, false, false, false));
+        assert!(v.handle_key_input_full("delete", None, false, false, false, false));
+        assert!(v.handle_key_input_full("down", None, false, false, false, false));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    // 3. Root mouse-up clears term_dragging even outside the terminal viewport (#1288).
+    view.update(vcx, |v, cx| {
+        v.term_dragging = true;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    vcx.simulate_mouse_up(point(px(10.0), px(10.0)), gpui::MouseButton::Left, Modifiers::none());
+    vcx.run_until_parked();
+    assert!(
+        !view.read_with(vcx, |v, _| v.term_dragging),
+        "root mouse-up must clear term_dragging"
+    );
+
+    let _ = std::fs::remove_dir_all(&ws);
+}

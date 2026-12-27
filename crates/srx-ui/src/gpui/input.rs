@@ -126,31 +126,19 @@ impl TextInputImeState {
 /// Returns the UTF-16 code unit length of `text`.
 #[must_use]
 pub fn utf16_len(text: &str) -> usize {
-    text.encode_utf16().count()
+    srx_kit::text::utf16_len(text)
 }
 
 /// Converts a UTF-16 code unit offset into a safe UTF-8 byte boundary in `text`.
 #[must_use]
 pub fn utf16_to_byte_offset(text: &str, utf16_offset: usize) -> usize {
-    let mut u16_acc = 0usize;
-    for (byte_idx, ch) in text.char_indices() {
-        if u16_acc >= utf16_offset {
-            return byte_idx;
-        }
-        u16_acc = u16_acc.saturating_add(ch.len_utf16());
-    }
-    text.len()
+    srx_kit::text::utf16_to_byte_offset(text, utf16_offset)
 }
 
 /// Converts a UTF-8 byte offset in `text` into its UTF-16 code unit offset.
 #[must_use]
 pub fn byte_to_utf16_offset(text: &str, byte_offset: usize) -> usize {
-    let clamped = byte_offset.min(text.len());
-    let mut end = clamped;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    utf16_len(&text[..end])
+    srx_kit::text::byte_to_utf16_offset(text, byte_offset)
 }
 
 /// Sanitizes pasted or dropped text through [`DropPasteGuard`] (`INV-GUI-02`).

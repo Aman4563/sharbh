@@ -16,11 +16,11 @@ use crate::terminal::{
     TerminalSpan,
 };
 use gpui::{
-    App, Bounds, ClipboardItem, Context, Element, ElementId, Entity, Font, FontStyle, FontWeight,
-    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, ScrollDelta, ScrollEvent, ShapedLine,
-    SharedString, StatefulInteractiveElement, Style, Styled, TextAlign, TextRun, UnderlineStyle,
-    Window, div, fill, font, point, prelude::FluentBuilder, px, relative, size,
+    App, Bounds, ClipboardItem, ContentMask, Context, Element, ElementId, Entity, Font, FontStyle,
+    FontWeight, GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId,
+    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, ScrollDelta, ScrollEvent,
+    ShapedLine, SharedString, StatefulInteractiveElement, Style, Styled, TextAlign, TextRun,
+    UnderlineStyle, Window, div, fill, font, point, prelude::FluentBuilder, px, relative, size,
 };
 use srx_icons::theme::{AnsiTokens, Rgba8, ThemeId};
 use srx_kit::BottomPanelTab;
@@ -296,7 +296,11 @@ fn build_row_runs_and_bg(
             continue;
         }
         if !boundary_row {
-            let span_cols = span.text.chars().count();
+            let span_cols: usize = span
+                .text
+                .chars()
+                .map(|ch| srx_kit::text::char_display_width(ch).max(1))
+                .sum();
             let in_sel = is_col_selected(row_idx, col_cursor, sel_norm);
             line_text.push_str(&span.text);
             builder.push_segment(span, span.text.len(), col_cursor, span_cols, in_sel);
@@ -319,11 +323,12 @@ fn build_row_runs_and_bg(
                 seg_bytes = 0;
                 seg_cols = 0;
             }
+            let ch_w = srx_kit::text::char_display_width(ch).max(1);
             seg_sel = Some(in_sel);
             line_text.push(ch);
             seg_bytes = seg_bytes.saturating_add(ch.len_utf8());
-            seg_cols = seg_cols.saturating_add(1);
-            col_cursor = col_cursor.saturating_add(1);
+            seg_cols = seg_cols.saturating_add(ch_w);
+            col_cursor = col_cursor.saturating_add(ch_w);
         }
         if let Some(final_sel) = seg_sel {
             builder.push_segment(span, seg_bytes, seg_start_col, seg_cols, final_sel);
@@ -521,29 +526,31 @@ impl Element for TerminalGridElement {
         let line_h = prepaint.line_h;
         let cell_w = prepaint.cell_w;
 
-        for (row_idx, row) in cache.rows.iter().enumerate() {
-            let y = origin_y + px((row_idx as f32) * line_h);
-            for &(col_start, col_len, color) in &row.bg_quads {
-                let q_bounds = Bounds {
-                    origin: point(origin_x + px((col_start as f32) * cell_w), y),
-                    size: size(px((col_len as f32) * cell_w), px(line_h)),
-                };
-                window.paint_quad(fill(q_bounds, hsla8(color)));
-            }
-        }
-        for (row_idx, row) in cache.rows.iter().enumerate() {
-            if let Some(shaped) = &row.shaped {
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for (row_idx, row) in cache.rows.iter().enumerate() {
                 let y = origin_y + px((row_idx as f32) * line_h);
-                let _ = shaped.paint(
-                    point(origin_x, y),
-                    px(line_h),
-                    TextAlign::Left,
-                    None,
-                    window,
-                    cx,
-                );
+                for &(col_start, col_len, color) in &row.bg_quads {
+                    let q_bounds = Bounds {
+                        origin: point(origin_x + px((col_start as f32) * cell_w), y),
+                        size: size(px((col_len as f32) * cell_w), px(line_h)),
+                    };
+                    window.paint_quad(fill(q_bounds, hsla8(color)));
+                }
             }
-        }
+            for (row_idx, row) in cache.rows.iter().enumerate() {
+                if let Some(shaped) = &row.shaped {
+                    let y = origin_y + px((row_idx as f32) * line_h);
+                    let _ = shaped.paint(
+                        point(origin_x, y),
+                        px(line_h),
+                        TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+            }
+        });
     }
 }
 
@@ -838,6 +845,7 @@ pub fn render_terminal_pane(
                         .text_color(rgba8(chrome.accent_on_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
                             this.new_terminal_and_focus();
                             cx.notify();
                         }))
@@ -879,7 +887,12 @@ pub fn render_terminal_pane(
                 }
                 if let Some((r, c)) = this.pixel_to_term_cell(ev.position) {
                     if ev.click_count >= 3 {
-                        this.term_selection = Some(((r, 0), (r, 399)));
+                        let end_col = this
+                            .selected_session
+                            .as_deref()
+                            .and_then(|sid| this.terminal_emulators.get(sid))
+                            .map_or(0, |t| t.cols().saturating_sub(1));
+                        this.term_selection = Some(((r, 0), (r, end_col)));
                         this.term_dragging = false;
                     } else if ev.click_count == 2 {
                         if let Some(sid) = &this.selected_session
@@ -920,6 +933,29 @@ pub fn render_terminal_pane(
             }),
         )
         .child(grid_body)
+        .when_some(
+            is_focused
+                .then(|| view.ime_state.display_with_preedit(""))
+                .filter(|s| !s.is_empty()),
+            |el, preedit| {
+                el.child(
+                    div()
+                        .id("pty-ime-preedit")
+                        .absolute()
+                        .bottom_2()
+                        .left_2()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_overlay))
+                        .border_1()
+                        .border_color(rgba8(chrome.accent_primary))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(preedit),
+                )
+            },
+        )
         .when(scroll_offset > 0, |el| {
             el.child(
                 div()
@@ -939,6 +975,7 @@ pub fn render_terminal_pane(
                     .text_color(rgba8(chrome.accent_on_primary))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
                         this.snap_active_terminal_bottom();
                         cx.notify();
                     }))
