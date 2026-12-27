@@ -3,26 +3,27 @@
 use crate::app::TuiApp;
 use srx_kit::{SlashDispatchEnvelope, SwarmSlashCommand};
 use srx_proto::{
-    ActionRisk, ApprovalDecideReq, DispatchRecord, GateRecord, GateResolveReq, GateResolveResp,
-    GateStatus, GraphBacklinksReq, GraphBacklinksResp, GraphDatalogQueryReq, GraphDatalogQueryResp,
-    GraphForceLayoutReq, GraphForceLayoutResp, GraphNeighborsReq, GraphNeighborsResp,
-    GraphPageListReq, GraphPageListResp, GraphQueryReq, GraphQueryResp, GraphReindexPathReq,
-    GraphReindexPathResp, GraphResolveRefReq, GraphResolveRefResp, GraphStatusReq, GraphStatusResp,
-    IndexStatusResp, LiveSessionInfo, LoopConfigDto, LoopStartRequest, LoopStartResponse,
-    MailboxCheckReq, MailboxMessage, MailboxSendReq, MapRpcRequest, MapRpcResponse, McpCallReq,
-    McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeResp,
-    McpRevokeReq, McpRevokeResp, McpStatusResp, OrchTaskStatus, OutlinerPatchFileReq,
-    OutlinerPatchFileResp, PdfAnnotationListReq, PdfAnnotationListResp, PdfAnnotationUpsertReq,
-    PdfAnnotationUpsertResp, PendingApprovalRecord, PlanListResponse, PlanMutationOp,
-    PlanMutationResponse, PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposalBatch,
-    PlanProposeRequest, PlanProposeResponse, RelayProbeResp, RelayStatusResp, RunCreateReq,
-    RunRecord, RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq,
-    SessionWriteReq, SrsDueListReq, SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp,
-    SwarmEventSubscribeRequest, SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord,
-    VerifySelfTestResp, VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp,
-    WhiteboardPatchReq, WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse,
-    WorkerDoneReq, WorkerStartReq, WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq,
-    WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord, WorktreeRemoveReq,
+    ActionRisk, ApprovalDecideReq, DispatchRecord, GateCreateReq, GateRecord, GateResolveReq,
+    GateResolveResp, GateStatus, GraphBacklinksReq, GraphBacklinksResp, GraphDatalogQueryReq,
+    GraphDatalogQueryResp, GraphForceLayoutReq, GraphForceLayoutResp, GraphNeighborsReq,
+    GraphNeighborsResp, GraphPageListReq, GraphPageListResp, GraphQueryReq, GraphQueryResp,
+    GraphReindexPathReq, GraphReindexPathResp, GraphResolveRefReq, GraphResolveRefResp,
+    GraphStatusReq, GraphStatusResp, IndexStatusResp, LiveSessionInfo, LoopConfigDto,
+    LoopStartRequest, LoopStartResponse, MailboxCheckReq, MailboxMessage, MailboxSendReq,
+    MapRpcRequest, MapRpcResponse, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq,
+    McpGrantsListReq, McpGrantsListResp, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
+    OrchTaskStatus, OutlinerPatchFileReq, OutlinerPatchFileResp, PdfAnnotationListReq,
+    PdfAnnotationListResp, PdfAnnotationUpsertReq, PdfAnnotationUpsertResp, PendingApprovalRecord,
+    PlanListResponse, PlanMutationOp, PlanMutationResponse, PlanProposalApplyRequest,
+    PlanProposalApplyResponse, PlanProposalBatch, PlanProposeRequest, PlanProposeResponse,
+    RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq,
+    SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SrsDueListReq,
+    SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp, SwarmEventSubscribeRequest,
+    SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord, VerifySelfTestResp, VerifyStatusResp,
+    WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq, WhiteboardPatchResp,
+    WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq, WorktreeCardState,
+    WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord,
+    WorktreeRemoveReq,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -39,8 +40,8 @@ use srx_proto::{
     CMD_SESSION_WRITE, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_TASK_CREATE, CMD_TASK_LIST,
     CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH,
     CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
-    CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateCreateReq, GateListReq, LocalRpcClient,
-    McpProbeReq, SocketPlane, rpc_kind,
+    CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateListReq, LocalRpcClient, McpProbeReq,
+    SocketPlane, rpc_kind,
 };
 use std::path::{Path, PathBuf};
 
@@ -175,8 +176,7 @@ pub struct DaemonBridge {
     #[cfg(unix)]
     conn: std::sync::Arc<std::sync::Mutex<Option<LocalRpcClient>>>,
     #[cfg(unix)]
-    quota_pool_cache:
-        std::sync::Arc<std::sync::Mutex<Option<(u64, srx_proto::PoolStatusResp)>>>,
+    quota_pool_cache: std::sync::Arc<std::sync::Mutex<Option<(u64, srx_proto::PoolStatusResp)>>>,
 }
 
 impl std::fmt::Debug for DaemonBridge {
@@ -1852,8 +1852,9 @@ impl DaemonBridge {
         while events.len() < MAX_QUOTA_EVENT_DRAIN {
             match client.try_recv_push() {
                 Ok(Some((_hdr, env))) if env.kind == srx_proto::CMD_EVENTS_SUBSCRIBE => {
-                    let ev: srx_proto::DaemonEventFrame = serde_json::from_slice(&env.body_bytes)
-                        .map_err(|e| format!("invalid quota event JSON: {e}"))?;
+                    let ev: srx_proto::DaemonEventFrame =
+                        serde_json::from_slice(&env.body_bytes)
+                            .map_err(|e| format!("invalid quota event JSON: {e}"))?;
                     events.push(ev);
                 }
                 Ok(Some(_)) => continue,
