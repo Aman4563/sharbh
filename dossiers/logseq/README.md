@@ -194,7 +194,7 @@ Logseq keeps notes in local plain-text files with fast keyboard outlining, daily
 
 ### How Sharbh Outperforms or Uses It
 
-Sharbh marks Logseq **`Disqualified`** because of its **`AGPL-3.0-or-later`** license and enforces a strict clean-room `Apache-2.0` boundary with zero copied code, templates, prompts, or Datalog schemas. Sharbh studies only observable user workflows and implements clean-room pure-Rust equivalents inside [outliner.md](../../design/outliner.md) (`FF-227`–`FF-230`, `CMD_GRAPH_*` `0x0810..=0x0817`, `crates/srx-kit/src/outliner.rs`, `crates/srx-kit/src/logseq.rs`, `crates/srx-index/src/{graph,query,store}.rs`, and `crates/srx/src/notes.rs`) plus lean tab retirement and jump routing in [view.md](../../design/view.md).
+Sharbh marks Logseq **`Disqualified`** because of its **`AGPL-3.0-or-later`** license and keeps a strict clean-room `Apache-2.0` boundary with zero copied code, templates, prompts, or Datalog schemas. Sharbh studies only observable user workflows and builds pure-Rust equivalents inside [outliner.md](../../design/outliner.md). The `v0.1.0` core covers `FF-229`–`FF-232` (`CMD_GRAPH_*` `0x0810..=0x0817`, `VER-SURF-85`–`92`). The `v0.4.0` extension covers `FF-237`–`FF-240` (`0x0818..=0x081F`, `VER-SURF-94`–`97`). Core modules live in `crates/srx-kit/src/{outliner,logseq,whiteboard}.rs`, `crates/srx-index/src/{graph,query,srs,layout,store}.rs`, and `crates/srx/src/notes.rs`. Lean tab retirement and jump routing live in [view.md](../../design/view.md).
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 

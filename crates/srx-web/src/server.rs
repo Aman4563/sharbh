@@ -1589,16 +1589,51 @@ fn dispatch(
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
-        ("GET", "/srs") => HttpResponse::html(200, crate::outliner::render_srs_page(&[], 0)),
+        ("GET", "/srs") => {
+            if let Some((state_dir, vault_root)) =
+                authenticated_outliner_ctx(req, cfg, auth, now_ns)
+                && let Ok(resp) = crate::daemon::list_daemon_srs_due(
+                    state_dir,
+                    &srx_proto::SrsDueListReq {
+                        vault_root,
+                        now_epoch_s: (now_ns / 1_000_000_000).max(0),
+                        limit: 50,
+                        cursor: None,
+                    },
+                )
+            {
+                HttpResponse::html(
+                    200,
+                    crate::outliner::render_srs_page(&resp.cards, resp.due_total),
+                )
+            } else {
+                HttpResponse::html(200, crate::outliner::render_srs_page(&[], 0))
+            }
+        }
         ("GET", "/graph") => {
-            let empty_layout = srx_proto::GraphForceLayoutResp {
-                graph_rev: 0,
-                iterations_run: 0,
-                truncated: false,
-                nodes: Vec::new(),
-                edges: Vec::new(),
-            };
-            HttpResponse::html(200, crate::outliner::render_graph_page(&empty_layout))
+            if let Some((state_dir, vault_root)) =
+                authenticated_outliner_ctx(req, cfg, auth, now_ns)
+                && let Ok(resp) = crate::daemon::compute_daemon_graph_layout(
+                    state_dir,
+                    &srx_proto::GraphForceLayoutReq {
+                        vault_root,
+                        max_nodes: 128,
+                        max_edges: 256,
+                        iterations: 40,
+                    },
+                )
+            {
+                HttpResponse::html(200, crate::outliner::render_graph_page(&resp))
+            } else {
+                let empty_layout = srx_proto::GraphForceLayoutResp {
+                    graph_rev: 0,
+                    iterations_run: 0,
+                    truncated: false,
+                    nodes: Vec::new(),
+                    edges: Vec::new(),
+                };
+                HttpResponse::html(200, crate::outliner::render_graph_page(&empty_layout))
+            }
         }
         ("GET", "/datalog") => {
             let q = req.query.get("q").map(String::as_str).unwrap_or("");

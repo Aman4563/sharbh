@@ -484,7 +484,31 @@ mod unix_web_outliner_live_e2e {
             dl_ssr_auth.body
         );
 
-        // 4. SRS due/review (Operator 200, Observer 403) and Graph force layout.
+        // 4. SRS SSR unauth/auth checks, then API due/review (Operator 200, Observer 403), and Graph force layout.
+        let srs_ssr_unauth = call_one_shot(&server, addr, "GET", "/srs", &[], "");
+        assert_strict_zero_js_csp(&srs_ssr_unauth, "GET /srs unauth");
+        assert!(srs_ssr_unauth.body.contains("No cards due."));
+        assert!(!srs_ssr_unauth.body.contains("Ship Wave 9"));
+
+        let srs_ssr_auth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/srs",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&srs_ssr_auth, "GET /srs auth");
+        assert!(
+            srs_ssr_auth.body.contains("Ship Wave 9"),
+            "{}",
+            srs_ssr_auth.body
+        );
+
+        let now_epoch_s = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_secs()).unwrap_or(0))
+            .unwrap_or(0);
         let srs_due = call_one_shot(
             &server,
             addr,
@@ -496,7 +520,7 @@ mod unix_web_outliner_live_e2e {
             ],
             &json!({
                 "vault_root": vault_root,
-                "now_epoch_s": 2_000_000_000,
+                "now_epoch_s": now_epoch_s,
                 "limit": 20,
             })
             .to_string(),
@@ -510,7 +534,7 @@ mod unix_web_outliner_live_e2e {
             "vault_root": vault_root,
             "block_id": block_id,
             "rating": "good",
-            "now_epoch_s": 2_000_000_000,
+            "now_epoch_s": now_epoch_s,
         })
         .to_string();
         let obs_review = call_one_shot(
@@ -562,6 +586,28 @@ mod unix_web_outliner_live_e2e {
             graph_json["nodes"].as_array().is_some_and(|n| n.len() >= 2),
             "{}",
             graph_api.body
+        );
+
+        // Verify GET /graph enforces zero-leak unauthenticated fallback and live authenticated SVG.
+        let graph_ssr_unauth = call_one_shot(&server, addr, "GET", "/graph", &[], "");
+        assert_strict_zero_js_csp(&graph_ssr_unauth, "GET /graph unauth");
+        assert!(graph_ssr_unauth.body.contains("0 node(s)"));
+        assert!(!graph_ssr_unauth.body.contains("arch"));
+
+        let graph_ssr_auth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/graph",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&graph_ssr_auth, "GET /graph auth");
+        assert!(graph_ssr_auth.body.contains("<svg "));
+        assert!(
+            graph_ssr_auth.body.contains("arch"),
+            "{}",
+            graph_ssr_auth.body
         );
     }
 }
