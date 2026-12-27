@@ -1,6 +1,6 @@
 //! Pure-Rust 3D Space Rail-Shooter / Asteroid Sweeper (`gid = 7`) across the Trinity.
 
-use crate::core::math::{Mat4, SplitMix64, Vec3, format_utc_day};
+use crate::core::math::{SplitMix64, Vec3, format_utc_day};
 use crate::core::protocol::{
     AudioCue, IN_BOARD, IN_JUMP, IN_LEFT, IN_RIGHT, IN_ROLL, IN_STAGE_NEXT, IN_SWAP, InputState,
     MeshId, OPT_CVD_SAFE, OPT_REDUCED_MOTION, OPT_RESTART,
@@ -653,11 +653,7 @@ impl<W: WorldPack> FlagshipGame for StarGame<W> {
             }
         }
 
-        self.particles.retain_mut(|p| {
-            p.0 = p.0.add(p.1.scale(dt));
-            p.2 -= dt;
-            p.2 > 0.0
-        });
+        crate::core::scene::step_v3(&mut self.particles, dt, 0.0);
     }
 
     fn build_scene(&self, frame: &mut SceneFrame) {
@@ -665,33 +661,30 @@ impl<W: WorldPack> FlagshipGame for StarGame<W> {
         let rail_rgb = self.world.runner_rail_color();
         let pal = self.world.match3_gem_palette(self.cvd_safe);
 
-        frame.clear();
-        frame.time_s = self.time_s;
-        frame.camera.eye = Vec3::new(self.ship_x * 0.45, 3.6 + self.ship_y * 0.35, 9.6);
-        frame.camera.target = Vec3::new(self.ship_x * 0.72, self.ship_y * 0.60, -18.0);
-        frame.camera.fov_y_rad = 0.78;
-        frame.fog_color = self.world.runner_bg_fog();
-        frame.fog_density = 0.012;
-        frame.light_dir = Vec3::new(-0.35, 0.78, 0.48).normalize();
-        frame.light_color = self.world.runner_light();
-        frame.puddle_strength = 0.14;
-        frame.light_vp = Mat4::ortho(-14.0, 14.0, -12.0, 12.0, 0.5, 48.0).mul(Mat4::look_at(
-            Vec3::new(-6.0, 12.0, 10.0),
-            Vec3::new(0.0, 0.0, -16.0),
-            Vec3::new(0.0, 1.0, 0.0),
-        ));
-        frame.sky_mode = 1.0;
-        frame.post_fx.is_match3 = true;
-        frame.post_fx.reduced_motion = self.reduced_motion;
+        frame.setup_top(
+            self.time_s,
+            1.0,
+            [self.ship_x * 0.45, 3.6 + self.ship_y * 0.35, 9.6],
+            [self.ship_x * 0.72, self.ship_y * 0.60, -18.0],
+            0.78,
+        );
+        frame.set_env(
+            self.world.runner_bg_fog(),
+            0.012,
+            self.world.runner_light(),
+            [-0.35, 0.78, 0.48],
+            0.14,
+        );
+        frame.ortho_light(
+            [-14.0, 14.0, -12.0, 12.0, 0.5, 48.0],
+            [-6.0, 12.0, 10.0],
+            [0.0, 0.0, -16.0],
+        );
+        frame.set_fx(self.reduced_motion, self.flash_t * 0.28, true);
         frame.post_fx.chroma_aberration = if self.overdrive_t > 0.0 {
             0.25
         } else {
             self.flash_t
-        };
-        frame.post_fx.flash_intensity = if self.reduced_motion {
-            0.0
-        } else {
-            self.flash_t * 0.28
         };
         frame.push_light(
             [self.ship_x, self.ship_y, SHIP_Z + 1.2],
@@ -907,15 +900,7 @@ impl<W: WorldPack> FlagshipGame for StarGame<W> {
             }
         }
 
-        for p in &self.particles {
-            frame.particles.push(ParticleDraw::streak(
-                p.0,
-                p.1,
-                0.11 * (p.2 / 0.36).clamp(0.25, 1.0),
-                p.3,
-                1.65,
-            ));
-        }
+        frame.emit_v3(&self.particles, 0.11, 0.36, 1.65);
     }
 
     fn hud(&self) -> HudSnapshot {
@@ -946,13 +931,8 @@ impl<W: WorldPack> FlagshipGame for StarGame<W> {
     }
 
     fn header_flags(&self) -> u32 {
-        pack_header_flags(
-            true,
-            self.game_over,
-            self.victory,
-            self.reduced_motion,
-            self.overdrive_t > 0.0 || self.roll_t > 0.0,
-            self.combo > 1,
-        )
+        let (go, vi, rm) = (self.game_over, self.victory, self.reduced_motion);
+        let a = self.overdrive_t > 0.0 || self.roll_t > 0.0;
+        pack_header_flags(true, go, vi, rm, a, self.combo > 1)
     }
 }

@@ -1224,7 +1224,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
         "bowling" => ("10-airgap-route", "Enforce AirgapLocal Egress Block"),
         "hockey" => ("11-wasi-arg-guard", "Guard WASI Plugin Arguments"),
         "stack" => ("12-sri-pin-check", "Verify SHA-256 SRI Integrity Pin"),
-        "maze" => ("12-sri-pin-check", "Verify SHA-256 SRI Integrity Pin"),
+        "maze" => ("13-maze-path-guard", "Guard Maze Grid Step Bounds"),
         _ => ("01-policy-tighten", "Enforce Tighten-Only Policy Merge"),
     };
     let uth_links = format!(

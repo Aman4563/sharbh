@@ -24,3 +24,5 @@ kata: 11-wasi-arg-guard|developer|beginner|rustc_test|main.rs|rejects_empty_or_c
 hint: 11-wasi-arg-guard|Return false when arg is empty, contains control chars, or contains "..".
 kata: 12-sri-pin-check|architect|intermediate|rustc_test|main.rs|accepts_only_valid_sha256_sri_digest|Verify SHA-256 SRI Integrity Pin|Accept only exact sha256-<44 base64 chars> Subresource Integrity strings fail-closed.
 hint: 12-sri-pin-check|Strip "sha256-", check length == 44, and check all bytes are ASCII alphanumeric or '+', '/', '='.
+kata: 13-maze-path-guard|developer|beginner|rustc_test|main.rs|rejects_out_of_bounds_and_wall_maze_step|Guard Maze Grid Step Bounds|Reject negative, out-of-bounds, overflow, and wall cells fail-closed.
+hint: 13-maze-path-guard|Check x >= 0 and y >= 0, bounds against width/height, checked_mul/checked_add, and matches!(walls.get(idx), Some(false)).

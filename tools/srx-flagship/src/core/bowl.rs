@@ -1,12 +1,12 @@
 //! Pure-Rust 3D Ten-Pin Bowling (`gid = 10`) across the Sharbh Trinity.
 
-use crate::core::math::{Mat4, Vec3, format_utc_day};
+use crate::core::math::{Mat4, format_utc_day};
 use crate::core::protocol::{
     AudioCue, IN_BOARD, IN_JUMP, IN_LEFT, IN_RIGHT, IN_ROLL, IN_STAGE_NEXT, IN_SWAP, InputState,
     MeshId, OPT_CVD_SAFE, OPT_REDUCED_MOTION, OPT_RESTART,
 };
 use crate::core::scene::{
-    HudSnapshot, MAT_BRUSHED_STEEL, MAT_ENERGY, MAT_LACQUER, MAT_WOOD, ParticleDraw, SceneFrame,
+    HudSnapshot, MAT_BRUSHED_STEEL, MAT_ENERGY, MAT_LACQUER, MAT_WOOD, SceneFrame,
     pack_header_flags, step_sparks,
 };
 use crate::core::sim::{BowlMutator, FlagshipGame, WorldPack};
@@ -463,34 +463,31 @@ impl<W: WorldPack> FlagshipGame for BowlGame<W> {
             BowlMutator::HeavyStrike => [0.96, 0.42, 0.14],
             BowlMutator::RefractSplit => [0.76, 0.36, 0.98],
         };
-        frame.clear();
-        frame.time_s = self.time_s;
-        frame.sky_mode = 1.0;
         let cam_z = if self.rolling {
             (self.bz + 9.2).clamp(-1.0, 14.5)
         } else {
             14.5
         };
-        frame.camera.eye = Vec3::new(self.bx * 0.22, 4.9, cam_z);
-        frame.camera.target = Vec3::new(0.0, 0.2, HEADPIN_Z + 1.4);
-        frame.camera.fov_y_rad = 0.62;
-        frame.fog_color = self.world.runner_bg_fog();
-        frame.fog_density = 0.012;
-        frame.light_dir = Vec3::new(-0.26, 0.88, 0.42).normalize();
-        frame.light_color = self.world.runner_light();
-        frame.puddle_strength = 0.42;
-        frame.light_vp = Mat4::ortho(-5.0, 5.0, -14.0, 14.0, 0.5, 34.0).mul(Mat4::look_at(
-            Vec3::new(-4.0, 14.0, 4.0),
-            Vec3::new(0.0, 0.0, -2.0),
-            Vec3::new(0.0, 1.0, 0.0),
-        ));
-        frame.post_fx.is_match3 = true;
-        frame.post_fx.reduced_motion = self.reduced_motion;
-        frame.post_fx.flash_intensity = if self.reduced_motion {
-            0.0
-        } else {
-            self.flash_t * 0.25
-        };
+        frame.setup_top(
+            self.time_s,
+            1.0,
+            [self.bx * 0.22, 4.9, cam_z],
+            [0.0, 0.2, HEADPIN_Z + 1.4],
+            0.62,
+        );
+        frame.set_env(
+            self.world.runner_bg_fog(),
+            0.012,
+            self.world.runner_light(),
+            [-0.26, 0.88, 0.42],
+            0.42,
+        );
+        frame.ortho_light(
+            [-5.0, 5.0, -14.0, 14.0, 0.5, 34.0],
+            [-4.0, 14.0, 4.0],
+            [0.0, 0.0, -2.0],
+        );
+        frame.set_fx(self.reduced_motion, self.flash_t * 0.25, true);
         frame.push_light([self.bx, 0.72, self.bz], 5.5, ball_rgb, 1.3);
         frame.push_light([0.0, 1.6, HEADPIN_Z], 6.5, accent, 1.1);
 
@@ -591,15 +588,7 @@ impl<W: WorldPack> FlagshipGame for BowlGame<W> {
             0.96,
         );
 
-        for s in &self.particles {
-            frame.particles.push(ParticleDraw::streak(
-                Vec3::new(s.0[0], s.0[1], s.0[2]),
-                Vec3::new(s.1[0], s.1[1], s.1[2]),
-                0.09 * (s.2 / 0.38).clamp(0.25, 1.0),
-                s.3,
-                0.96,
-            ));
-        }
+        frame.emit_streaks(&self.particles, 0.09, 0.38, 0.96);
     }
 
     fn hud(&self) -> HudSnapshot {
@@ -628,14 +617,8 @@ impl<W: WorldPack> FlagshipGame for BowlGame<W> {
     }
 
     fn header_flags(&self) -> u32 {
-        pack_header_flags(
-            true,
-            self.game_over,
-            self.victory,
-            self.reduced_motion,
-            self.mutator_on,
-            self.rolling,
-        )
+        let (go, vi, rm) = (self.game_over, self.victory, self.reduced_motion);
+        pack_header_flags(true, go, vi, rm, self.mutator_on, self.rolling)
     }
 }
 
