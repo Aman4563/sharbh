@@ -4073,3 +4073,116 @@ fn gqa_hybrid_swa_ring_wraparound_matches_linear_and_reduces_kv_bytes() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gqa_stage_and_model_create_kv_slot_wire_swa_ring_windows() {
+    use srx_llm::gqa::{GqaModel, GqaStage};
+    use srx_proto::PipelineStagePlan;
+
+    let dir = temp_dir("swa-stage-slot");
+    let gguf_path = dir.join("gemma3-swa-stage.gguf");
+    write_custom_gemma3_scaled_gguf(&gguf_path, 1.0);
+
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+    let tol = if device.is_metal() { 5e-3f32 } else { 1e-4f32 };
+
+    let mut f_full = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open full: {e}"));
+    let ct_full =
+        gguf_file::Content::read(&mut f_full).unwrap_or_else(|e| panic!("read full: {e}"));
+    let model = GqaModel::from_gguf("gemma3", &ct_full, &mut f_full, &device)
+        .unwrap_or_else(|e| panic!("load full: {e}"));
+    let mut full_kv = model.create_kv_slot_with_quant(256, KvQuant::Uncompressed);
+
+    let mut f0 = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open s0: {e}"));
+    let ct0 = gguf_file::Content::read(&mut f0).unwrap_or_else(|e| panic!("read s0: {e}"));
+    let s0 = GqaStage::from_gguf_stage(
+        "gemma3",
+        &ct0,
+        &mut f0,
+        PipelineStagePlan {
+            stage_index: 0,
+            stage_count: 2,
+            start_layer: 0,
+            end_layer: 2,
+            owns_embedding: true,
+            owns_lm_head: false,
+        },
+        &device,
+    )
+    .unwrap_or_else(|e| panic!("load s0: {e}"));
+    let mut s0_kv = s0.create_kv_slot_with_quant(256, KvQuant::Uncompressed);
+
+    let mut f1 = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open s1: {e}"));
+    let ct1 = gguf_file::Content::read(&mut f1).unwrap_or_else(|e| panic!("read s1: {e}"));
+    let s1 = GqaStage::from_gguf_stage(
+        "gemma3",
+        &ct1,
+        &mut f1,
+        PipelineStagePlan {
+            stage_index: 1,
+            stage_count: 2,
+            start_layer: 2,
+            end_layer: 4,
+            owns_embedding: false,
+            owns_lm_head: true,
+        },
+        &device,
+    )
+    .unwrap_or_else(|e| panic!("load s1: {e}"));
+    let mut s1_kv = s1.create_kv_slot_with_quant(256, KvQuant::Uncompressed);
+
+    let seq: Vec<u32> = (0..145usize).map(|i| 2 + (i % 60) as u32).collect();
+
+    // Prefill 128 + 12 (crossing ring wrap at 3 + 128 = 131).
+    for (start, end) in [(0usize, 128usize), (128, 140)] {
+        model
+            .forward_prefill_chunk(&mut full_kv, &seq[start..end], start)
+            .unwrap_or_else(|e| panic!("full prefill {start}..{end}: {e}"));
+        let h0 = s0
+            .forward_tokens_to_hidden(&mut s0_kv, &seq[start..end], start)
+            .unwrap_or_else(|e| panic!("s0 prefill {start}..{end}: {e}"));
+        let _ = s1
+            .forward_hidden_to_hidden(&mut s1_kv, &h0, start)
+            .unwrap_or_else(|e| panic!("s1 prefill {start}..{end}: {e}"));
+    }
+
+    assert!(
+        s0_kv.layer_capacity(0) < s0_kv.layer_capacity(1),
+        "expected s0 l0 {} < l1 {}",
+        s0_kv.layer_capacity(0),
+        s0_kv.layer_capacity(1)
+    );
+    assert!(
+        s1_kv.layer_capacity(0) < s1_kv.layer_capacity(1),
+        "expected s1 l0 {} < l1 {}",
+        s1_kv.layer_capacity(0),
+        s1_kv.layer_capacity(1)
+    );
+
+    for (pos, &tok) in seq.iter().enumerate().take(145).skip(140) {
+        let full_logits = model
+            .forward_last_logits(&mut full_kv, &[tok], pos)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("full dec {pos}: {e}"));
+        let h0 = s0
+            .forward_tokens_to_hidden(&mut s0_kv, &[tok], pos)
+            .unwrap_or_else(|e| panic!("s0 dec {pos}: {e}"));
+        let h1 = s1
+            .forward_hidden_to_hidden(&mut s1_kv, &h0, pos)
+            .unwrap_or_else(|e| panic!("s1 dec {pos}: {e}"));
+        let stage_logits = s1
+            .project_last_logits(&h1)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("s1 logits {pos}: {e}"));
+        let d = max_abs_diff(&stage_logits, &full_logits);
+        assert!(d < tol, "stage ring pos={pos}: diff {d} >= tol {tol}");
+        assert_eq!(argmax_slice(&stage_logits), argmax_slice(&full_logits));
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

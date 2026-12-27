@@ -845,6 +845,31 @@ impl GqaModel {
         )
     }
 
+    /// Allocates a single lazy [`KvSlot`] wired with this model's per-layer SWA ring windows.
+    pub fn create_kv_slot_with_quant(&self, max_tokens: usize, quant: KvQuant) -> KvSlot {
+        let kv_dtype = if self.device.is_metal() {
+            DType::F16
+        } else {
+            DType::F32
+        };
+        let layer_windows: Vec<Option<usize>> =
+            self.layers.iter().map(|l| l.sliding_window).collect();
+        let eff_max = max_tokens
+            .min(self.spec.context_length)
+            .min(self.max_rope_len)
+            .max(1);
+        KvSlot::new_with_quant_and_windows(
+            self.spec.block_count,
+            self.spec.head_count_kv,
+            self.spec.head_dim,
+            eff_max,
+            kv_dtype,
+            quant,
+            layer_windows,
+            self.device.clone(),
+        )
+    }
+
     /// Runs a non-final prefill chunk into `kv`, skipping `output_norm` and `lm_head`.
     pub fn forward_prefill_chunk(
         &self,
@@ -1413,6 +1438,31 @@ impl GqaStage {
             self.spec.head_dim,
             slot0_max,
             slot1_max,
+            kv_dtype,
+            quant,
+            layer_windows,
+            self.device.clone(),
+        )
+    }
+
+    /// Allocates a stage-local lazy [`KvSlot`] wired with this stage's per-layer SWA ring windows.
+    pub fn create_kv_slot_with_quant(&self, max_tokens: usize, quant: KvQuant) -> KvSlot {
+        let kv_dtype = if self.device.is_metal() {
+            DType::F16
+        } else {
+            DType::F32
+        };
+        let layer_windows: Vec<Option<usize>> =
+            self.layers.iter().map(|l| l.sliding_window).collect();
+        let eff_max = max_tokens
+            .min(self.spec.context_length)
+            .min(self.max_rope_len)
+            .max(1);
+        KvSlot::new_with_quant_and_windows(
+            self.layers.len(),
+            self.spec.head_count_kv,
+            self.spec.head_dim,
+            eff_max,
             kv_dtype,
             quant,
             layer_windows,

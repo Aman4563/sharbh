@@ -810,10 +810,16 @@ pub fn build_fleet_pipeline_plan(
         let est_weights_mib = u32::try_from(weight_num.div_ceil(u128::from(total_layers.max(1))))
             .unwrap_or(u32::MAX)
             .max(1);
+        let eff_layer_tokens = crate::fit::effective_kv_layer_tokens_for_range(
+            header,
+            u32::from(stage.start_layer),
+            u32::from(stage.end_layer),
+            opts.context_tokens,
+        );
         let kv_bytes = opts
             .kv_quant
-            .kv_bytes_per_token(u32::from(layer_count), kv_heads, head_dim)
-            .saturating_mul(u128::from(opts.context_tokens));
+            .kv_bytes_per_token(1, kv_heads, head_dim)
+            .saturating_mul(eff_layer_tokens);
         let est_kv_mib = u32::try_from(kv_bytes.div_ceil(1_048_576)).unwrap_or(u32::MAX);
         est_total_kv_mib = est_total_kv_mib.saturating_add(est_kv_mib);
         let est_total_mib = est_weights_mib.saturating_add(est_kv_mib);

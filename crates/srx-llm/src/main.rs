@@ -4362,9 +4362,8 @@ fn resolve_stage_kv_quant(args: &[String]) -> Result<srx_llm::kv::KvQuant, Strin
 
 #[cfg(all(feature = "local-infer", unix))]
 fn run_serve_stage(args: &[String]) -> Result<(), String> {
+    use candle_core::Device;
     use candle_core::quantized::gguf_file;
-    use candle_core::{DType, Device};
-    use srx_llm::kv::KvSlot;
     use srx_llm::{
         GqaStage, GqaStageSession, bind_stage_session_uds, serve_stage_session_listener,
     };
@@ -4514,20 +4513,7 @@ fn run_serve_stage(args: &[String]) -> Result<(), String> {
         .min(stage.spec().context_length)
         .min(stage.max_rope_len())
         .max(1);
-    let kv_dtype = if device.is_metal() {
-        DType::F16
-    } else {
-        DType::F32
-    };
-    let kv = KvSlot::new_with_quant(
-        stage.local_layer_count(),
-        stage.spec().head_count_kv,
-        stage.spec().head_dim,
-        eff_ctx,
-        kv_dtype,
-        kv_quant,
-        device.clone(),
-    );
+    let kv = stage.create_kv_slot_with_quant(eff_ctx, kv_quant);
     let mut session = GqaStageSession::new(stage, kv, group_size)?;
     let listener = bind_stage_session_uds(&tensor_sock)?;
     println!(
@@ -4558,9 +4544,8 @@ fn run_serve_stage(_args: &[String]) -> Result<(), String> {
 
 #[cfg(all(feature = "local-infer", unix))]
 fn run_pipe_run(args: &[String]) -> Result<(), String> {
+    use candle_core::Device;
     use candle_core::quantized::gguf_file;
-    use candle_core::{DType, Device};
-    use srx_llm::kv::KvSlot;
     use srx_llm::{
         ArchSpec, GqaModel, GqaStage, GqaStageSession, SrxtFrame, SrxtFrameKind,
         decode_final_logits_wire, read_srxt_frame, write_srxt_frame,
@@ -4909,20 +4894,7 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
         .min(spec.context_length)
         .min(stage0.max_rope_len())
         .max(1);
-    let kv_dtype = if device.is_metal() {
-        DType::F16
-    } else {
-        DType::F32
-    };
-    let kv0 = KvSlot::new_with_quant(
-        stage0.local_layer_count(),
-        spec.head_count_kv,
-        spec.head_dim,
-        eff_ctx,
-        kv_dtype,
-        kv_quant,
-        device.clone(),
-    );
+    let kv0 = stage0.create_kv_slot_with_quant(eff_ctx, kv_quant);
     let mut s0 = GqaStageSession::new(stage0, kv0, group_size)?;
 
     let io_timeout = Duration::from_secs(30);
@@ -5233,15 +5205,7 @@ fn run_pipe_run(args: &[String]) -> Result<(), String> {
         let full = GqaModel::from_gguf(&arch, &full_ct, &mut full_reader, &device)
             .map_err(|e| format!("load full model for verify: {e}"))?;
         let full_ctx = eff_ctx.min(full.max_rope_len()).max(1);
-        let mut kv_full = KvSlot::new_with_quant(
-            spec.block_count,
-            spec.head_count_kv,
-            spec.head_dim,
-            full_ctx,
-            kv_dtype,
-            kv_quant,
-            device,
-        );
+        let mut kv_full = full.create_kv_slot_with_quant(full_ctx, kv_quant);
         if let (Some(factory), Some(gc)) = (&parser_factory_opt, &grammar_opt) {
             let mut c = make_constraint(factory, gc)?;
             let max_gen = steps.saturating_add(1);
@@ -5431,9 +5395,7 @@ fn hex_encode_32(bytes: &[u8; 32]) -> String {
 
 #[cfg(all(feature = "local-infer", unix))]
 fn run_serve_verify(args: &[String]) -> Result<(), String> {
-    use candle_core::DType;
     use candle_core::quantized::gguf_file;
-    use srx_llm::kv::KvSlot;
     use srx_llm::{
         GqaModel, GqaSpecVerifierSession, bind_spec_verifier_uds, gguf_tokenizer_sha256,
         serve_spec_verifier_listener,
@@ -5511,20 +5473,7 @@ fn run_serve_verify(args: &[String]) -> Result<(), String> {
         .min(model.spec().context_length)
         .min(model.max_rope_len())
         .max(1);
-    let kv_dtype = if device.is_metal() {
-        DType::F16
-    } else {
-        DType::F32
-    };
-    let kv = KvSlot::new_with_quant(
-        model.spec().block_count,
-        model.spec().head_count_kv,
-        model.spec().head_dim,
-        eff_ctx,
-        kv_dtype,
-        kv_quant,
-        device,
-    );
+    let kv = model.create_kv_slot_with_quant(eff_ctx, kv_quant);
     let mut session = GqaSpecVerifierSession::new(model, kv, tok_sha);
     let listener = bind_spec_verifier_uds(&spec_sock)?;
     println!(
@@ -5555,9 +5504,7 @@ fn run_serve_verify(_args: &[String]) -> Result<(), String> {
 
 #[cfg(all(feature = "local-infer", unix))]
 fn run_spec_run(args: &[String]) -> Result<(), String> {
-    use candle_core::DType;
     use candle_core::quantized::gguf_file;
-    use srx_llm::kv::KvSlot;
     use srx_llm::{
         GqaModel, MAX_FLEET_VERIFIERS, SPEC_FLAG_FRONTIER_SYNC, SPEC_FLAG_OK,
         SPEC_FLAG_VERIFY_BATCH, SPEC_FLAG_VERIFY_GREEDY, SrxmSpecFrame, gguf_tokenizer_sha256,
@@ -5769,20 +5716,7 @@ fn run_spec_run(args: &[String]) -> Result<(), String> {
     if prompt_tokens.len() >= eff_ctx {
         return Err("prompt length must be less than --max-ctx".to_owned());
     }
-    let kv_dtype = if device.is_metal() {
-        DType::F16
-    } else {
-        DType::F32
-    };
-    let mut draft_kv = KvSlot::new_with_quant(
-        draft_model.spec().block_count,
-        draft_model.spec().head_count_kv,
-        draft_model.spec().head_dim,
-        eff_ctx,
-        kv_dtype,
-        kv_quant,
-        device.clone(),
-    );
+    let mut draft_kv = draft_model.create_kv_slot_with_quant(eff_ctx, kv_quant);
 
     enum SpecCallError {
         Transient(String),
@@ -6058,15 +5992,7 @@ fn run_spec_run(args: &[String]) -> Result<(), String> {
         };
         let target = GqaModel::from_gguf(&varch, &vct, &mut vr, &device)
             .map_err(|e| format!("load verify gguf: {e}"))?;
-        let mut vkv = KvSlot::new_with_quant(
-            target.spec().block_count,
-            target.spec().head_count_kv,
-            target.spec().head_dim,
-            eff_ctx,
-            kv_dtype,
-            kv_quant,
-            device,
-        );
+        let mut vkv = target.create_kv_slot_with_quant(eff_ctx, kv_quant);
         let mut expected_tokens = Vec::with_capacity(emitted_tokens.len());
         if !emitted_tokens.is_empty() {
             let pre_logits = target

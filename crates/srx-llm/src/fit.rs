@@ -2492,6 +2492,19 @@ pub fn effective_kv_layer_tokens(
     blocks: u32,
     ctx_tokens: u32,
 ) -> u128 {
+    effective_kv_layer_tokens_for_range(summary, 0, blocks, ctx_tokens)
+}
+
+/// Computes aggregate `(layer * tokens)` over `[start_layer..end_layer)` using global layer indices.
+pub fn effective_kv_layer_tokens_for_range(
+    summary: &GgufHeaderSummary,
+    start_layer: u32,
+    end_layer: u32,
+    ctx_tokens: u32,
+) -> u128 {
+    if start_layer >= end_layer {
+        return 0;
+    }
     if let Some(w) = summary.sliding_window.filter(|&v| v > 0) {
         let pattern = summary
             .sliding_window_pattern
@@ -2501,13 +2514,13 @@ pub fn effective_kv_layer_tokens(
             .saturating_add(SWA_RING_SLACK_TOKENS as u32)
             .min(ctx_tokens);
         let mut total = 0u128;
-        for layer_idx in 0..blocks {
+        for layer_idx in start_layer..end_layer {
             let is_sliding = pattern.is_none_or(|p| !(layer_idx + 1).is_multiple_of(p));
             total = total.saturating_add(u128::from(if is_sliding { swa_cap } else { ctx_tokens }));
         }
         total
     } else {
-        u128::from(blocks).saturating_mul(u128::from(ctx_tokens))
+        u128::from(end_layer - start_layer).saturating_mul(u128::from(ctx_tokens))
     }
 }
 

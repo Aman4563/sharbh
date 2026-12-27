@@ -3627,3 +3627,82 @@ fn spec_run_live_automatic_midstream_failover_across_two_verifiers()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn fleet_pipeline_planner_sizes_hybrid_swa_stages_by_layer_range() -> Result<(), String> {
+    use srx_llm::{
+        FleetPipelineOptions, GgufHeaderSummary, KvQuantMode, build_fleet_pipeline_plan,
+        parse_fleet_node_spec,
+    };
+    use srx_proto::{DonorProfile, EgressTier, MeshTrustTier, WiredLinkMetrics};
+
+    let hybrid = GgufHeaderSummary {
+        version: 3,
+        tensor_count: 100,
+        file_size_bytes: 2 * 1024 * 1024 * 1024,
+        architecture: "gemma3".to_owned(),
+        name: Some("gemma3-12l".to_owned()),
+        file_type: Some(15),
+        quant_label: "Q4_K_M".to_owned(),
+        block_count: Some(12),
+        embedding_length: Some(2560),
+        head_count: Some(8),
+        head_count_kv: Some(4),
+        key_length: Some(256),
+        context_length: Some(32_768),
+        sliding_window: Some(1024),
+        sliding_window_pattern: Some(6),
+        expert_count: None,
+        expert_used_count: None,
+    };
+    let mut dense = hybrid.clone();
+    dense.sliding_window = None;
+    dense.sliding_window_pattern = None;
+
+    let nodes = vec![
+        parse_fleet_node_spec("n0:8192:metal")?,
+        parse_fleet_node_spec("n1:8192:metal")?,
+        parse_fleet_node_spec("n2:8192:metal")?,
+    ];
+    let opts = FleetPipelineOptions {
+        model_path: "/models/gemma3.gguf".to_owned(),
+        context_tokens: 16_384,
+        kv_quant: KvQuantMode::F16,
+        group_size: 32,
+        ring: true,
+        egress: EgressTier::LanVpnMesh,
+        trust_tier: MeshTrustTier::PersonalFleet,
+        donor_profile: DonorProfile::Dedicated,
+        link: WiredLinkMetrics {
+            wired: true,
+            rtt_us: 500,
+            bandwidth_mbps: 10_000,
+        },
+        sock_dir: "/tmp/srx-swa-plan".to_owned(),
+        state_dir: ".srx/mesh".to_owned(),
+    };
+
+    let plan = build_fleet_pipeline_plan(&hybrid, &nodes, &opts)?;
+    let dense_plan = build_fleet_pipeline_plan(&dense, &nodes, &opts)?;
+    assert_eq!(plan.stages.len(), 3);
+    assert_eq!(plan.stages[0].stage.start_layer, 0);
+    assert_eq!(plan.stages[0].stage.end_layer, 4);
+    assert_eq!(plan.stages[1].stage.start_layer, 4);
+    assert_eq!(plan.stages[1].stage.end_layer, 8);
+    assert_eq!(plan.stages[2].stage.start_layer, 8);
+    assert_eq!(plan.stages[2].stage.end_layer, 12);
+    assert!(
+        plan.stages[0].est_kv_mib < plan.stages[1].est_kv_mib,
+        "expected stage0 {} < stage1 {}",
+        plan.stages[0].est_kv_mib,
+        plan.stages[1].est_kv_mib
+    );
+    assert_eq!(plan.stages[1].est_kv_mib, plan.stages[2].est_kv_mib);
+    assert!(
+        plan.est_total_kv_mib * 3 < dense_plan.est_total_kv_mib,
+        "expected hybrid total kv {} < 1/3 of dense {}",
+        plan.est_total_kv_mib,
+        dense_plan.est_total_kv_mib
+    );
+    Ok(())
+}
