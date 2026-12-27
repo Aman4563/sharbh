@@ -3660,6 +3660,200 @@ fn outliner_peer_view_block_stack_and_kiosk_dormant() {
 }
 
 #[test]
+fn outliner_v040_live_results_update_srs_graph_whiteboard_and_pdf_cas() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::GraphDatalogQuery(
+            srx_proto::GraphDatalogQueryResp {
+                graph_rev: 4,
+                preset: srx_proto::DatalogResultPreset::Compact,
+                strata_used: 1,
+                joins_used: 2,
+                recursive_depth: 0,
+                rows: Vec::new(),
+                total_count: 3,
+                next_cursor: None,
+                has_more: false,
+                cas_overflow_digest: None,
+                diagnostic: None,
+            },
+        ))
+    );
+    assert!(
+        view.outliner
+            .datalog_last_summary
+            .as_deref()
+            .is_some_and(|s| s.contains("3 rows"))
+    );
+
+    let card = srx_proto::SrsCardEntry {
+        block_id: 9,
+        slug: "sm2".to_owned(),
+        rel_path: "pages/sm2.md".to_owned(),
+        ord: 0,
+        prompt_redacted: "Recall ease floor".to_owned(),
+        ease_bp: 2500,
+        interval_days: 1,
+        repetitions: 0,
+        lapses: 0,
+        due_epoch_s: 1_700_000_000,
+        last_rating: None,
+    };
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::SrsDueList(srx_proto::SrsDueListResp {
+            graph_rev: 4,
+            due_total: 1,
+            cards: vec![card.clone()],
+            next_cursor: None,
+            has_more: false,
+            cas_overflow_digest: None,
+        },))
+    );
+    assert_eq!(view.outliner.srs_due_total, 1);
+
+    let mut reviewed = card;
+    reviewed.repetitions = 1;
+    reviewed.interval_days = 6;
+    reviewed.last_rating = Some(srx_proto::SrsRating::Good);
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::SrsRecordReview(
+            srx_proto::SrsRecordReviewResp {
+                graph_rev: 5,
+                card: reviewed,
+            },
+        ))
+    );
+    assert_eq!(view.outliner.srs_due_cards[0].interval_days, 6);
+    assert!(
+        view.outliner
+            .srs_last_rating_note
+            .as_deref()
+            .is_some_and(|s| s.contains("Synced 'sm2'"))
+    );
+
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::GraphForceLayout(
+            srx_proto::GraphForceLayoutResp {
+                graph_rev: 5,
+                iterations_run: 10,
+                truncated: false,
+                nodes: Vec::new(),
+                edges: Vec::new(),
+            },
+        ))
+    );
+    assert_eq!(
+        view.outliner.force_layout.as_ref().map(|l| l.graph_rev),
+        Some(5)
+    );
+
+    let wb_doc = srx_kit::WhiteboardDocument {
+        version: 1,
+        title: "Arch".to_owned(),
+        shapes: Vec::new(),
+    };
+    let wb_yaml =
+        srx_kit::render_whiteboard_yaml(&wb_doc).unwrap_or_else(|e| panic!("wb yaml: {e}"));
+    let wb_hash = [0x11u8; 32];
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::WhiteboardLoad(
+            srx_proto::WhiteboardLoadResp {
+                rel_path: "whiteboards/arch.srx-board.yaml".to_owned(),
+                blake3: wb_hash,
+                yaml_body: wb_yaml,
+                exists: true,
+            },
+        ))
+    );
+    assert_eq!(
+        view.outliner.active_whiteboard_slug.as_deref(),
+        Some("arch")
+    );
+    assert_eq!(view.outliner.active_whiteboard_blake3, wb_hash);
+
+    // CAS conflict sets banner without overwriting hash.
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::WhiteboardPatch(
+            srx_proto::WhiteboardPatchResp {
+                rel_path: "whiteboards/arch.srx-board.yaml".to_owned(),
+                new_blake3: [0x22u8; 32],
+                conflict: true,
+                secret_blocked: false,
+                shape_count: 0,
+            },
+        ))
+    );
+    assert!(view.outliner.conflict_banner.is_some());
+    assert_eq!(view.outliner.active_whiteboard_blake3, wb_hash);
+
+    // Secret block pauses auto-save.
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::WhiteboardPatch(
+            srx_proto::WhiteboardPatchResp {
+                rel_path: "whiteboards/arch.srx-board.yaml".to_owned(),
+                new_blake3: [0x33u8; 32],
+                conflict: false,
+                secret_blocked: true,
+                shape_count: 0,
+            },
+        ))
+    );
+    assert!(view.outliner.auto_save_paused_reason.is_some());
+    assert_eq!(view.outliner.active_whiteboard_blake3, wb_hash);
+
+    // Successful patch advances BLAKE3 and clears banners.
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::WhiteboardPatch(
+            srx_proto::WhiteboardPatchResp {
+                rel_path: "whiteboards/arch.srx-board.yaml".to_owned(),
+                new_blake3: [0x44u8; 32],
+                conflict: false,
+                secret_blocked: false,
+                shape_count: 0,
+            },
+        ))
+    );
+    assert_eq!(view.outliner.active_whiteboard_blake3, [0x44u8; 32]);
+    assert!(view.outliner.conflict_banner.is_none());
+    assert!(view.outliner.auto_save_paused_reason.is_none());
+
+    let pdf_sidecar = srx_kit::PdfAnnotationSidecar {
+        version: 1,
+        pdf_stem: "paper".to_owned(),
+        annotations: Vec::new(),
+    };
+    let pdf_yaml =
+        srx_kit::render_pdf_annot_yaml(&pdf_sidecar).unwrap_or_else(|e| panic!("pdf yaml: {e}"));
+    let pdf_hash = [0x55u8; 32];
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::PdfAnnotationList(
+            srx_proto::PdfAnnotationListResp {
+                rel_path: "assets/paper.srx-annot.yaml".to_owned(),
+                blake3: pdf_hash,
+                yaml_body: pdf_yaml,
+                exists: true,
+            },
+        ))
+    );
+    assert_eq!(view.outliner.active_pdf_stem.as_deref(), Some("paper"));
+    assert_eq!(view.outliner.active_pdf_blake3, pdf_hash);
+
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::PdfAnnotationUpsert(
+            srx_proto::PdfAnnotationUpsertResp {
+                rel_path: "assets/paper.srx-annot.yaml".to_owned(),
+                new_blake3: [0x66u8; 32],
+                conflict: false,
+                secret_blocked: false,
+                annotation_count: 0,
+            },
+        ))
+    );
+    assert_eq!(view.outliner.active_pdf_blake3, [0x66u8; 32]);
+}
+
+#[test]
 fn collab_join_and_leave_room_enforce_kiosk_and_relay_guards() {
     use crate::gpui::chrome::multiplayer_pill_label;
 

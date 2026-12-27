@@ -2916,7 +2916,12 @@ impl SharbhDesktopView {
                     self.tv_disconnected_secs = self.tv_disconnected_secs.saturating_add(1);
                     self.mark_region_dirty(PartRegion::StatusBar);
                 }
-                _ => {}
+                Ok(res) => {
+                    if self.apply_outliner_live_result(res) {
+                        self.mark_region_dirty(PartRegion::MainStage);
+                    }
+                }
+                Err(_) => {}
             }
         }
         count
@@ -9038,8 +9043,272 @@ impl SharbhDesktopView {
             DesktopLiveResult::GraphReindexPath(_)
             | DesktopLiveResult::GraphPageList(_)
             | DesktopLiveResult::GraphResolveRef(_) => true,
+            DesktopLiveResult::GraphDatalogQuery(resp) => {
+                self.outliner.datalog_last_summary = Some(format!(
+                    "{} rows (rev {}, strata {}, joins {}, depth {})",
+                    resp.total_count,
+                    resp.graph_rev,
+                    resp.strata_used,
+                    resp.joins_used,
+                    resp.recursive_depth
+                ));
+                true
+            }
+            DesktopLiveResult::SrsDueList(resp) => {
+                self.outliner.set_srs_due(resp.cards, resp.due_total);
+                true
+            }
+            DesktopLiveResult::SrsRecordReview(resp) => {
+                let updated = resp.card;
+                if let Some(slot) = self
+                    .outliner
+                    .srs_due_cards
+                    .iter_mut()
+                    .find(|c| c.block_id == updated.block_id)
+                {
+                    *slot = updated.clone();
+                }
+                self.outliner.srs_last_rating_note = Some(format!(
+                    "Synced '{}' ({:?}) — next interval {} d",
+                    updated.slug, updated.last_rating, updated.interval_days
+                ));
+                true
+            }
+            DesktopLiveResult::GraphForceLayout(resp) => {
+                self.outliner.set_force_layout(resp);
+                true
+            }
+            DesktopLiveResult::WhiteboardLoad(resp) => {
+                self.outliner.active_whiteboard_blake3 = resp.blake3;
+                let slug = resp
+                    .rel_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&resp.rel_path)
+                    .strip_suffix(".srx-board.yaml")
+                    .unwrap_or(&resp.rel_path)
+                    .to_owned();
+                self.outliner.active_whiteboard_slug = Some(slug.clone());
+                if resp.exists {
+                    match srx_kit::parse_whiteboard_yaml(&resp.yaml_body) {
+                        Ok(doc) => {
+                            self.outliner.load_whiteboard(slug, doc);
+                            self.outliner.conflict_banner = None;
+                        }
+                        Err(err) => {
+                            self.outliner.conflict_banner = Some(err);
+                        }
+                    }
+                } else {
+                    self.outliner.active_whiteboard = None;
+                }
+                true
+            }
+            DesktopLiveResult::WhiteboardPatch(resp) => {
+                if resp.conflict {
+                    self.outliner.conflict_banner = Some(format!(
+                        "Whiteboard CAS conflict on {} (reload before saving).",
+                        resp.rel_path
+                    ));
+                } else if resp.secret_blocked {
+                    self.outliner.auto_save_paused_reason = Some(format!(
+                        "Secret detected in whiteboard {}; save blocked.",
+                        resp.rel_path
+                    ));
+                } else {
+                    self.outliner.active_whiteboard_blake3 = resp.new_blake3;
+                    self.outliner.conflict_banner = None;
+                    self.outliner.auto_save_paused_reason = None;
+                }
+                true
+            }
+            DesktopLiveResult::PdfAnnotationList(resp) => {
+                self.outliner.active_pdf_blake3 = resp.blake3;
+                let stem = resp
+                    .rel_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&resp.rel_path)
+                    .strip_suffix(".srx-annot.yaml")
+                    .unwrap_or(&resp.rel_path)
+                    .to_owned();
+                self.outliner.active_pdf_stem = Some(stem.clone());
+                if resp.exists {
+                    match srx_kit::parse_pdf_annot_yaml(&resp.yaml_body) {
+                        Ok(sidecar) => {
+                            self.outliner.load_pdf_annotations(stem, sidecar);
+                            self.outliner.conflict_banner = None;
+                        }
+                        Err(err) => {
+                            self.outliner.conflict_banner = Some(err);
+                        }
+                    }
+                } else {
+                    self.outliner.active_pdf_annots = None;
+                }
+                true
+            }
+            DesktopLiveResult::PdfAnnotationUpsert(resp) => {
+                if resp.conflict {
+                    self.outliner.conflict_banner = Some(format!(
+                        "PDF sidecar CAS conflict on {} (reload before saving).",
+                        resp.rel_path
+                    ));
+                } else if resp.secret_blocked {
+                    self.outliner.auto_save_paused_reason = Some(format!(
+                        "Secret detected in PDF sidecar {}; save blocked.",
+                        resp.rel_path
+                    ));
+                } else {
+                    self.outliner.active_pdf_blake3 = resp.new_blake3;
+                    self.outliner.conflict_banner = None;
+                    self.outliner.auto_save_paused_reason = None;
+                }
+                true
+            }
             _ => false,
         }
+    }
+
+    fn outliner_vault_root_string(&self) -> Option<String> {
+        self.outliner
+            .vault_root
+            .as_deref()
+            .or(self.workspace.root.as_deref())
+            .map(|p| p.display().to_string())
+    }
+
+    fn outliner_now_epoch_s() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    }
+
+    /// Requests due `#card` SRS entries from `srxd` without blocking the UI thread.
+    pub fn request_outliner_srs_due(&mut self) {
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let action = DesktopLiveAction::SrsDueList(srx_proto::SrsDueListReq {
+            vault_root,
+            now_epoch_s: Self::outliner_now_epoch_s(),
+            limit: 50,
+            cursor: None,
+        });
+        let _ = self.submit_daemon_action(action, None, false);
+    }
+
+    /// Submits one SRS rating mutation to `srxd` without blocking the UI thread.
+    pub fn request_outliner_srs_review(&mut self, block_id: i64, rating: srx_proto::SrsRating) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let action = DesktopLiveAction::SrsRecordReview(srx_proto::SrsRecordReviewReq {
+            vault_root,
+            block_id,
+            rating,
+            now_epoch_s: Self::outliner_now_epoch_s(),
+        });
+        let _ = self.submit_daemon_action(action, None, false);
+    }
+
+    /// Requests deterministic force-directed Graph View coordinates from `srxd`.
+    pub fn request_outliner_graph_layout(&mut self) {
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let action = DesktopLiveAction::GraphForceLayout(srx_proto::GraphForceLayoutReq {
+            vault_root,
+            max_nodes: 128,
+            max_edges: 256,
+            iterations: 40,
+        });
+        let _ = self.submit_daemon_action(action, None, false);
+    }
+
+    /// Requests a YAML whiteboard load from `srxd` without blocking the UI thread.
+    pub fn request_outliner_whiteboard_load(&mut self, slug: String) {
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let action =
+            DesktopLiveAction::WhiteboardLoad(srx_proto::WhiteboardLoadReq { vault_root, slug });
+        let _ = self.submit_daemon_action(action, None, false);
+    }
+
+    /// Persists the active YAML whiteboard using CAS `expected_blake3`.
+    pub fn request_outliner_whiteboard_save(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let (Some(slug), Some(doc)) = (
+            self.outliner.active_whiteboard_slug.clone(),
+            self.outliner.active_whiteboard.as_ref(),
+        ) else {
+            return;
+        };
+        let yaml_body = match srx_kit::render_whiteboard_yaml(doc) {
+            Ok(body) => body,
+            Err(err) => {
+                self.outliner.conflict_banner = Some(err);
+                return;
+            }
+        };
+        let action = DesktopLiveAction::WhiteboardPatch(srx_proto::WhiteboardPatchReq {
+            vault_root,
+            slug,
+            expected_blake3: self.outliner.active_whiteboard_blake3,
+            yaml_body,
+        });
+        let _ = self.submit_daemon_action(action, None, false);
+    }
+
+    /// Requests a read-only PDF annotation sidecar load from `srxd`.
+    pub fn request_outliner_pdf_load(&mut self, pdf_stem: String) {
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let action = DesktopLiveAction::PdfAnnotationList(srx_proto::PdfAnnotationListReq {
+            vault_root,
+            pdf_stem,
+        });
+        let _ = self.submit_daemon_action(action, None, false);
+    }
+
+    /// Persists the active PDF annotation sidecar using CAS `expected_blake3`.
+    pub fn request_outliner_pdf_save(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let (Some(pdf_stem), Some(sidecar)) = (
+            self.outliner.active_pdf_stem.clone(),
+            self.outliner.active_pdf_annots.as_ref(),
+        ) else {
+            return;
+        };
+        let yaml_body = match srx_kit::render_pdf_annot_yaml(sidecar) {
+            Ok(body) => body,
+            Err(err) => {
+                self.outliner.conflict_banner = Some(err);
+                return;
+            }
+        };
+        let action = DesktopLiveAction::PdfAnnotationUpsert(srx_proto::PdfAnnotationUpsertReq {
+            vault_root,
+            pdf_stem,
+            expected_blake3: self.outliner.active_pdf_blake3,
+            yaml_body,
+        });
+        let _ = self.submit_daemon_action(action, None, false);
     }
 
     pub fn refresh_worker_diagnostics(&mut self) -> Result<(), SurfaceError> {

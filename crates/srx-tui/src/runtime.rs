@@ -410,6 +410,68 @@ pub fn handle_key_event(
         && !key.modifiers.contains(KeyModifiers::CONTROL)
         && !key.modifiers.contains(KeyModifiers::ALT)
     {
+        if app.outliner.view_mode == crate::outliner::TuiOutlinerViewMode::Srs {
+            let rating = match key.code {
+                KeyCode::Down | KeyCode::Char('j') => {
+                    app.outliner.select_next_srs_card();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    app.outliner.select_prev_srs_card();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('1') => Some(srx_proto::SrsRating::Again),
+                KeyCode::Char('2') => Some(srx_proto::SrsRating::Hard),
+                KeyCode::Char('3') => Some(srx_proto::SrsRating::Good),
+                KeyCode::Char('4') => Some(srx_proto::SrsRating::Easy),
+                KeyCode::Esc => {
+                    app.outliner.view_mode = crate::outliner::TuiOutlinerViewMode::Outliner;
+                    return TuiLoopAction::Continue;
+                }
+                _ => None,
+            };
+            if let Some(rating) = rating {
+                if let Some(card) = app.outliner.srs_cards.get(app.outliner.selected_srs_idx) {
+                    let block_id = card.block_id;
+                    let slug = card.slug.clone();
+                    if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                        let now_epoch_s = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+                        match b.srs_record_review(&srx_proto::SrsRecordReviewReq {
+                            vault_root: root.display().to_string(),
+                            block_id,
+                            rating,
+                            now_epoch_s,
+                        }) {
+                            Ok(resp) => {
+                                app.outliner.apply_srs_review_resp(resp);
+                            }
+                            Err(err) => {
+                                app.push_chat_line(&format!("[srs] {err}"));
+                            }
+                        }
+                    } else {
+                        if let Some(c) = app
+                            .outliner
+                            .srs_cards
+                            .get_mut(app.outliner.selected_srs_idx)
+                        {
+                            c.last_rating = Some(rating);
+                            c.repetitions = match rating {
+                                srx_proto::SrsRating::Again => 0,
+                                _ => c.repetitions.saturating_add(1),
+                            };
+                        }
+                        app.outliner.status_banner = Some(format!(
+                            "Rated '{slug}' ({rating:?}) locally (daemon offline)"
+                        ));
+                        app.outliner.select_next_srs_card();
+                    }
+                }
+                return TuiLoopAction::Continue;
+            }
+        }
         match key.code {
             KeyCode::Down | KeyCode::Char('j') => {
                 app.outliner.move_focus_down();
@@ -985,6 +1047,20 @@ pub fn dispatch_submitted_line(
         "/srs" => {
             app.outliner.active = true;
             app.outliner.view_mode = crate::outliner::TuiOutlinerViewMode::Srs;
+            if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                let now_epoch_s = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+                match b.srs_due_list(&srx_proto::SrsDueListReq {
+                    vault_root: root.display().to_string(),
+                    now_epoch_s,
+                    limit: 50,
+                    cursor: None,
+                }) {
+                    Ok(resp) => app.outliner.apply_srs_due_resp(resp),
+                    Err(err) => app.push_chat_line(&format!("[srs] {err}")),
+                }
+            }
             app.push_chat_line(&format!(
                 "[srs] due_total={} shown={}",
                 app.outliner.srs_due_total,
@@ -995,12 +1071,106 @@ pub fn dispatch_submitted_line(
         "/graph" => {
             app.outliner.active = true;
             app.outliner.view_mode = crate::outliner::TuiOutlinerViewMode::Graph;
+            if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                match b.graph_force_layout(&srx_proto::GraphForceLayoutReq {
+                    vault_root: root.display().to_string(),
+                    max_nodes: 128,
+                    max_edges: 256,
+                    iterations: 40,
+                }) {
+                    Ok(resp) => app.outliner.apply_graph_layout_resp(resp),
+                    Err(err) => app.push_chat_line(&format!("[graph] {err}")),
+                }
+            }
             let (nodes, edges) = app
                 .outliner
                 .graph_layout
                 .as_ref()
                 .map_or((0, 0), |l| (l.nodes.len(), l.edges.len()));
             app.push_chat_line(&format!("[graph] nodes={nodes} edges={edges}"));
+            return TuiLoopAction::Continue;
+        }
+        "/datalog" => {
+            if rest.is_empty() {
+                app.push_chat_line("[datalog] usage: /datalog <query-expr>");
+            } else if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                match b.graph_datalog_query(&srx_proto::GraphDatalogQueryReq {
+                    vault_root: root.display().to_string(),
+                    query_expr: rest.to_owned(),
+                    preset: Some(srx_proto::DatalogResultPreset::Compact),
+                    limit: 25,
+                    cursor: None,
+                }) {
+                    Ok(resp) => app.push_chat_line(&format!(
+                        "[datalog] rows={} total={} rev={} strata={} joins={} depth={}",
+                        resp.rows.len(),
+                        resp.total_count,
+                        resp.graph_rev,
+                        resp.strata_used,
+                        resp.joins_used,
+                        resp.recursive_depth
+                    )),
+                    Err(err) => app.push_chat_line(&format!("[datalog] {err}")),
+                }
+            } else {
+                app.push_chat_line("[datalog] daemon offline");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/whiteboard" => {
+            if rest.is_empty() {
+                app.push_chat_line("[whiteboard] usage: /whiteboard <slug>");
+            } else if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                match b.whiteboard_load(&srx_proto::WhiteboardLoadReq {
+                    vault_root: root.display().to_string(),
+                    slug: rest.to_owned(),
+                }) {
+                    Ok(resp) => {
+                        let summary = if resp.exists {
+                            srx_kit::parse_whiteboard_yaml(&resp.yaml_body)
+                                .map(|d| format!("shapes={}", d.shapes.len()))
+                                .unwrap_or_else(|e| format!("parse_err={e}"))
+                        } else {
+                            "missing".to_owned()
+                        };
+                        app.push_chat_line(&format!(
+                            "[whiteboard] {} exists={} {}",
+                            resp.rel_path, resp.exists, summary
+                        ));
+                    }
+                    Err(err) => app.push_chat_line(&format!("[whiteboard] {err}")),
+                }
+            } else {
+                app.push_chat_line("[whiteboard] daemon offline");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/pdf-notes" => {
+            if rest.is_empty() {
+                app.push_chat_line("[pdf-notes] usage: /pdf-notes <stem>");
+            } else if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                match b.pdf_annotation_list(&srx_proto::PdfAnnotationListReq {
+                    vault_root: root.display().to_string(),
+                    pdf_stem: rest.to_owned(),
+                }) {
+                    Ok(resp) => {
+                        let summary = if resp.exists {
+                            srx_kit::parse_pdf_annot_yaml(&resp.yaml_body)
+                                .map(|s| format!("annotations={}", s.annotations.len()))
+                                .unwrap_or_else(|e| format!("parse_err={e}"))
+                        } else {
+                            "missing".to_owned()
+                        };
+                        app.push_chat_line(&format!(
+                            "[pdf-notes] {} exists={} {}",
+                            resp.rel_path, resp.exists, summary
+                        ));
+                    }
+                    Err(err) => app.push_chat_line(&format!("[pdf-notes] {err}")),
+                }
+            } else {
+                app.push_chat_line("[pdf-notes] daemon offline");
+            }
             return TuiLoopAction::Continue;
         }
         "/import-sublime" => {

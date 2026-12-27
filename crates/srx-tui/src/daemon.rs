@@ -4,36 +4,43 @@ use crate::app::TuiApp;
 use srx_kit::{SlashDispatchEnvelope, SwarmSlashCommand};
 use srx_proto::{
     ActionRisk, ApprovalDecideReq, DispatchRecord, GateRecord, GateResolveReq, GateResolveResp,
-    GateStatus, GraphBacklinksReq, GraphBacklinksResp, GraphNeighborsReq, GraphNeighborsResp,
+    GateStatus, GraphBacklinksReq, GraphBacklinksResp, GraphDatalogQueryReq, GraphDatalogQueryResp,
+    GraphForceLayoutReq, GraphForceLayoutResp, GraphNeighborsReq, GraphNeighborsResp,
     GraphPageListReq, GraphPageListResp, GraphQueryReq, GraphQueryResp, GraphReindexPathReq,
     GraphReindexPathResp, GraphResolveRefReq, GraphResolveRefResp, GraphStatusReq, GraphStatusResp,
     IndexStatusResp, LiveSessionInfo, LoopConfigDto, LoopStartRequest, LoopStartResponse,
     MailboxCheckReq, MailboxMessage, MailboxSendReq, MapRpcRequest, MapRpcResponse, McpCallReq,
     McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeResp,
     McpRevokeReq, McpRevokeResp, McpStatusResp, OutlinerPatchFileReq, OutlinerPatchFileResp,
+    PdfAnnotationListReq, PdfAnnotationListResp, PdfAnnotationUpsertReq, PdfAnnotationUpsertResp,
     PendingApprovalRecord, PlanListResponse, PlanMutationOp, PlanMutationResponse,
     PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposalBatch, PlanProposeRequest,
     PlanProposeResponse, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq,
     SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq,
+    SrsDueListReq, SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp,
     SwarmEventSubscribeRequest, SwarmPushEvent, TaskListReq, TaskRecord, VerifySelfTestResp,
-    VerifyStatusResp, WorkDispatchRequest, WorkDispatchResponse, WorkerStartReq, WorktreeCardState,
-    WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord,
-    WorktreeRemoveReq,
+    VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq,
+    WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse, WorkerStartReq,
+    WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp,
+    WorktreeRecord, WorktreeRemoveReq,
 };
 #[cfg(unix)]
 use srx_proto::{
     CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_GRAPH_BACKLINKS,
-    CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH,
-    CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST,
-    CMD_ID_DEVICE_REVOKE, CMD_ID_FEDERATION_BIND, CMD_ID_FEDERATION_LIST, CMD_ID_FEDERATION_REVOKE,
-    CMD_ID_LINK_TV, CMD_ID_PROFILE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_MAILBOX_CHECK,
-    CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE,
-    CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_PING, CMD_PLAN_GRAPH,
-    CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
-    CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
-    CMD_TASK_LIST, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_WORKER_START, CMD_WORKTREE_CREATE,
-    CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD,
-    GateListReq, LocalRpcClient, McpProbeReq, SocketPlane, rpc_kind,
+    CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_FORCE_LAYOUT, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST,
+    CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS,
+    CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_FEDERATION_BIND,
+    CMD_ID_FEDERATION_LIST, CMD_ID_FEDERATION_REVOKE, CMD_ID_LINK_TV, CMD_ID_PROFILE_LIST,
+    CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL,
+    CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
+    CMD_OUTLINER_PATCH_FILE, CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT, CMD_PING,
+    CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
+    CMD_RUN_UPDATE, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN,
+    CMD_SESSION_WRITE, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_TASK_LIST,
+    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH,
+    CMD_WORKER_START, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
+    CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateListReq, LocalRpcClient, McpProbeReq,
+    SocketPlane, rpc_kind,
 };
 use std::path::{Path, PathBuf};
 
@@ -2549,6 +2556,130 @@ impl DaemonBridge {
         &self,
         _req: &OutlinerPatchFileReq,
     ) -> Result<OutlinerPatchFileResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_GRAPH_DATALOG_QUERY` (`0x0818`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn graph_datalog_query(
+        &self,
+        req: &GraphDatalogQueryReq,
+    ) -> Result<GraphDatalogQueryResp, String> {
+        self.call_json(CMD_GRAPH_DATALOG_QUERY, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn graph_datalog_query(
+        &self,
+        _req: &GraphDatalogQueryReq,
+    ) -> Result<GraphDatalogQueryResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_SRS_DUE_LIST` (`0x0819`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn srs_due_list(&self, req: &SrsDueListReq) -> Result<SrsDueListResp, String> {
+        self.call_json(CMD_SRS_DUE_LIST, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn srs_due_list(&self, _req: &SrsDueListReq) -> Result<SrsDueListResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Sends `CMD_SRS_RECORD_REVIEW` (`0x081A`) to `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn srs_record_review(
+        &self,
+        req: &SrsRecordReviewReq,
+    ) -> Result<SrsRecordReviewResp, String> {
+        self.call_json(CMD_SRS_RECORD_REVIEW, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn srs_record_review(
+        &self,
+        _req: &SrsRecordReviewReq,
+    ) -> Result<SrsRecordReviewResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_GRAPH_FORCE_LAYOUT` (`0x081B`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn graph_force_layout(
+        &self,
+        req: &GraphForceLayoutReq,
+    ) -> Result<GraphForceLayoutResp, String> {
+        self.call_json(CMD_GRAPH_FORCE_LAYOUT, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn graph_force_layout(
+        &self,
+        _req: &GraphForceLayoutReq,
+    ) -> Result<GraphForceLayoutResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_WHITEBOARD_LOAD` (`0x081C`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn whiteboard_load(&self, req: &WhiteboardLoadReq) -> Result<WhiteboardLoadResp, String> {
+        self.call_json(CMD_WHITEBOARD_LOAD, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn whiteboard_load(&self, _req: &WhiteboardLoadReq) -> Result<WhiteboardLoadResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Sends `CMD_WHITEBOARD_PATCH` (`0x081D`) to `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn whiteboard_patch(
+        &self,
+        req: &WhiteboardPatchReq,
+    ) -> Result<WhiteboardPatchResp, String> {
+        self.call_json(CMD_WHITEBOARD_PATCH, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn whiteboard_patch(
+        &self,
+        _req: &WhiteboardPatchReq,
+    ) -> Result<WhiteboardPatchResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_PDF_ANNOTATION_LIST` (`0x081E`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn pdf_annotation_list(
+        &self,
+        req: &PdfAnnotationListReq,
+    ) -> Result<PdfAnnotationListResp, String> {
+        self.call_json(CMD_PDF_ANNOTATION_LIST, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn pdf_annotation_list(
+        &self,
+        _req: &PdfAnnotationListReq,
+    ) -> Result<PdfAnnotationListResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Sends `CMD_PDF_ANNOTATION_UPSERT` (`0x081F`) to `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn pdf_annotation_upsert(
+        &self,
+        req: &PdfAnnotationUpsertReq,
+    ) -> Result<PdfAnnotationUpsertResp, String> {
+        self.call_json(CMD_PDF_ANNOTATION_UPSERT, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn pdf_annotation_upsert(
+        &self,
+        _req: &PdfAnnotationUpsertReq,
+    ) -> Result<PdfAnnotationUpsertResp, String> {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 

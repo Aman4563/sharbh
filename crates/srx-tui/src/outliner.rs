@@ -51,6 +51,7 @@ pub struct TuiOutlinerState {
     pub backlinks: Vec<GraphBacklinkHit>,
     pub srs_due_total: u64,
     pub srs_cards: Vec<srx_proto::SrsCardEntry>,
+    pub selected_srs_idx: usize,
     pub graph_layout: Option<srx_proto::GraphForceLayoutResp>,
     pub status_banner: Option<String>,
 }
@@ -73,6 +74,7 @@ impl Default for TuiOutlinerState {
             backlinks: Vec::new(),
             srs_due_total: 0,
             srs_cards: Vec::new(),
+            selected_srs_idx: 0,
             graph_layout: None,
             status_banner: None,
         }
@@ -188,6 +190,51 @@ impl TuiOutlinerState {
             return false;
         };
         self.apply_text_edit(edit).is_ok()
+    }
+
+    /// Applies a `CMD_SRS_DUE_LIST` response onto TUI SRS state.
+    pub fn apply_srs_due_resp(&mut self, resp: srx_proto::SrsDueListResp) {
+        self.srs_due_total = resp.due_total;
+        self.srs_cards = resp.cards;
+        self.selected_srs_idx = self
+            .selected_srs_idx
+            .min(self.srs_cards.len().saturating_sub(1));
+    }
+
+    /// Applies a `CMD_SRS_RECORD_REVIEW` response and advances the selected card cursor.
+    pub fn apply_srs_review_resp(&mut self, resp: srx_proto::SrsRecordReviewResp) {
+        let updated = resp.card;
+        if let Some(slot) = self
+            .srs_cards
+            .iter_mut()
+            .find(|c| c.block_id == updated.block_id)
+        {
+            *slot = updated.clone();
+        }
+        self.status_banner = Some(format!(
+            "Reviewed '{}' ({:?}) — next interval {}d",
+            updated.slug, updated.last_rating, updated.interval_days
+        ));
+        if self.selected_srs_idx + 1 < self.srs_cards.len() {
+            self.selected_srs_idx += 1;
+        }
+    }
+
+    /// Applies a `CMD_GRAPH_FORCE_LAYOUT` response onto TUI Graph View state.
+    pub fn apply_graph_layout_resp(&mut self, resp: srx_proto::GraphForceLayoutResp) {
+        self.graph_layout = Some(resp);
+    }
+
+    /// Moves SRS card selection one entry up.
+    pub fn select_prev_srs_card(&mut self) {
+        self.selected_srs_idx = self.selected_srs_idx.saturating_sub(1);
+    }
+
+    /// Moves SRS card selection one entry down.
+    pub fn select_next_srs_card(&mut self) {
+        if self.selected_srs_idx + 1 < self.srs_cards.len() {
+            self.selected_srs_idx += 1;
+        }
     }
 
     /// Activates the TUI outliner from a validated `SrxRefUri::Note` jump target.
@@ -314,10 +361,20 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             if state.srs_cards.is_empty() {
                 lines.push(Line::from("No #card items due."));
             } else {
-                for card in state.srs_cards.iter().take(20) {
-                    lines.push(Line::from(format!(
-                        "• [{}] ease={}bp int={}d — {}",
-                        card.slug, card.ease_bp, card.interval_days, card.prompt_redacted
+                for (idx, card) in state.srs_cards.iter().take(20).enumerate() {
+                    let selected = idx == state.selected_srs_idx;
+                    let prefix = if selected { "> " } else { "  " };
+                    let style = if selected {
+                        Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED)
+                    } else {
+                        Style::default()
+                    };
+                    lines.push(Line::from(Span::styled(
+                        format!(
+                            "{prefix}[{}] ease={}bp int={}d — {}",
+                            card.slug, card.ease_bp, card.interval_days, card.prompt_redacted
+                        ),
+                        style,
                     )));
                 }
             }
@@ -740,5 +797,76 @@ mod tests {
         assert!(graph_120.contains("Knowledge Graph (2 nodes, 1 edges)"));
         assert!(graph_120.contains("Alpha (alpha)"));
         assert!(graph_120.contains("alpha -> beta"));
+    }
+
+    #[test]
+    fn apply_v040_srs_and_graph_responses_updates_tui_state_and_selection() {
+        let mut st = TuiOutlinerState::default();
+        st.apply_srs_due_resp(srx_proto::SrsDueListResp {
+            graph_rev: 2,
+            due_total: 2,
+            cards: vec![
+                srx_proto::SrsCardEntry {
+                    block_id: 1,
+                    slug: "one".to_owned(),
+                    rel_path: "pages/one.md".to_owned(),
+                    ord: 0,
+                    prompt_redacted: "Q1".to_owned(),
+                    ease_bp: 2500,
+                    interval_days: 1,
+                    repetitions: 0,
+                    lapses: 0,
+                    due_epoch_s: 1_700_000_000,
+                    last_rating: None,
+                },
+                srx_proto::SrsCardEntry {
+                    block_id: 2,
+                    slug: "two".to_owned(),
+                    rel_path: "pages/two.md".to_owned(),
+                    ord: 0,
+                    prompt_redacted: "Q2".to_owned(),
+                    ease_bp: 2500,
+                    interval_days: 1,
+                    repetitions: 0,
+                    lapses: 0,
+                    due_epoch_s: 1_700_000_000,
+                    last_rating: None,
+                },
+            ],
+            next_cursor: None,
+            has_more: false,
+            cas_overflow_digest: None,
+        });
+        assert_eq!(st.srs_due_total, 2);
+        assert_eq!(st.selected_srs_idx, 0);
+        st.select_next_srs_card();
+        assert_eq!(st.selected_srs_idx, 1);
+        st.select_prev_srs_card();
+        assert_eq!(st.selected_srs_idx, 0);
+
+        let mut reviewed = st.srs_cards[0].clone();
+        reviewed.interval_days = 6;
+        reviewed.repetitions = 1;
+        reviewed.last_rating = Some(srx_proto::SrsRating::Good);
+        st.apply_srs_review_resp(srx_proto::SrsRecordReviewResp {
+            graph_rev: 3,
+            card: reviewed,
+        });
+        assert_eq!(st.srs_cards[0].interval_days, 6);
+        assert_eq!(st.selected_srs_idx, 1);
+        assert!(
+            st.status_banner
+                .as_deref()
+                .is_some_and(|s| s.contains("Reviewed 'one'"))
+        );
+
+        st.apply_graph_layout_resp(srx_proto::GraphForceLayoutResp {
+            graph_rev: 3,
+            iterations_run: 12,
+            truncated: false,
+            nodes: Vec::new(),
+            edges: Vec::new(),
+        });
+        assert_eq!(st.graph_layout.as_ref().map(|l| l.graph_rev), Some(3));
     }
 }

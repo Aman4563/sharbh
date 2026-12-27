@@ -5,20 +5,24 @@ use serde::{Deserialize, Serialize};
 use srx_kit::SurfaceError;
 use srx_proto::{
     ApprovalDecideReq, DispatchRecord, GateCreateReq, GateListReq, GateRecord, GateResolveReq,
-    GateResolveResp, GraphBacklinksReq, GraphBacklinksResp, GraphNeighborsReq, GraphNeighborsResp,
-    GraphPageListReq, GraphPageListResp, GraphQueryReq, GraphQueryResp, GraphReindexPathReq,
-    GraphReindexPathResp, GraphResolveRefReq, GraphResolveRefResp, GraphStatusReq, GraphStatusResp,
-    IndexStatusResp, LiveSessionInfo, LoopStartRequest, LoopStartResponse, MailboxCheckReq,
-    MailboxMessage, MailboxSendReq, MapRpcRequest, MapRpcResponse, McpCallReq, McpCallResp,
-    McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp,
-    McpRevokeReq, McpRevokeResp, McpStatusResp, OutlinerPatchFileReq, OutlinerPatchFileResp,
-    PairCreateReq, PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord, PlanGetRequest,
-    PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse,
-    PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposeRequest, PlanProposeResponse,
-    ProtoVersion, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq,
-    SessionKillReq, SessionReadReq, SessionReadResp, SessionResizeReq, SessionSpawnReq,
-    SessionWriteReq, SwarmEventSubscribeRequest, SwarmPushEvent, TaskCreateReq, TaskListReq,
-    TaskRecord, VerifySelfTestResp, VerifyStatusResp, WorkDispatchRequest, WorkDispatchResponse,
+    GateResolveResp, GraphBacklinksReq, GraphBacklinksResp, GraphDatalogQueryReq,
+    GraphDatalogQueryResp, GraphForceLayoutReq, GraphForceLayoutResp, GraphNeighborsReq,
+    GraphNeighborsResp, GraphPageListReq, GraphPageListResp, GraphQueryReq, GraphQueryResp,
+    GraphReindexPathReq, GraphReindexPathResp, GraphResolveRefReq, GraphResolveRefResp,
+    GraphStatusReq, GraphStatusResp, IndexStatusResp, LiveSessionInfo, LoopStartRequest,
+    LoopStartResponse, MailboxCheckReq, MailboxMessage, MailboxSendReq, MapRpcRequest,
+    MapRpcResponse, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq,
+    McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
+    OutlinerPatchFileReq, OutlinerPatchFileResp, PairCreateReq, PairRevokeReq, PairedDeviceRecord,
+    PdfAnnotationListReq, PdfAnnotationListResp, PdfAnnotationUpsertReq, PdfAnnotationUpsertResp,
+    PendingApprovalRecord, PlanGetRequest, PlanGetResponse, PlanListResponse, PlanMutationOp,
+    PlanMutationResponse, PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposeRequest,
+    PlanProposeResponse, ProtoVersion, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord,
+    RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp, SessionResizeReq,
+    SessionSpawnReq, SessionWriteReq, SrsDueListReq, SrsDueListResp, SrsRecordReviewReq,
+    SrsRecordReviewResp, SwarmEventSubscribeRequest, SwarmPushEvent, TaskCreateReq, TaskListReq,
+    TaskRecord, VerifySelfTestResp, VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp,
+    WhiteboardPatchReq, WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse,
     WorkerDoneReq, WorkerStartReq, WorktreeApplyPatchReq, WorktreeApplyPatchResp,
     WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord,
     WorktreeRemoveReq,
@@ -28,27 +32,30 @@ use srx_proto::{
     CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_BROWSER_ACT, CMD_BROWSER_ADD_TO_CHAT,
     CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN, CMD_BROWSER_SNAPSHOT,
     CMD_CUSTOMIZATION_LIST, CMD_EDITOR_AUDIT_SAVE, CMD_EDITOR_OPEN, CMD_EDITOR_WAIT_EVENT,
-    CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_GRAPH_BACKLINKS, CMD_GRAPH_NEIGHBORS,
-    CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF,
-    CMD_GRAPH_STATUS, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE,
-    CMD_ID_FEDERATION_BIND, CMD_ID_FEDERATION_LIST, CMD_ID_FEDERATION_REVOKE, CMD_ID_LINK_TV,
-    CMD_ID_PROFILE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_INLINE_EDIT_CANCEL,
-    CMD_INLINE_EDIT_START, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
-    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
-    CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_LIST,
-    CMD_PAIR_REVOKE, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE,
-    CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST,
-    CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL,
-    CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
-    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
-    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_THREAD_ARCHIVE,
+    CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_GRAPH_BACKLINKS, CMD_GRAPH_DATALOG_QUERY,
+    CMD_GRAPH_FORCE_LAYOUT, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY,
+    CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS, CMD_ID_DEVICE_ADD,
+    CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_FEDERATION_BIND, CMD_ID_FEDERATION_LIST,
+    CMD_ID_FEDERATION_REVOKE, CMD_ID_LINK_TV, CMD_ID_PROFILE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS,
+    CMD_INLINE_EDIT_CANCEL, CMD_INLINE_EDIT_START, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
+    CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
+    CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_PAIR_APPROVE,
+    CMD_PAIR_CREATE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PDF_ANNOTATION_LIST,
+    CMD_PDF_ANNOTATION_UPSERT, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
+    CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
+    CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
+    CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN,
+    CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SRS_DUE_LIST,
+    CMD_SRS_RECORD_REVIEW, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
+    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_THREAD_ARCHIVE,
     CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
     CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
     CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
-    CMD_VERIFY_STATUS, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKTREE_APPLY_PATCH,
-    CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
-    CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD,
-    GateStatus, LocalRpcClient, SocketPlane, rpc_kind,
+    CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE,
+    CMD_WORKER_START, CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
+    CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
+    CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateStatus, LocalRpcClient, SocketPlane,
+    rpc_kind,
 };
 use std::path::{Path, PathBuf};
 
@@ -1206,6 +1213,14 @@ pub enum DesktopLiveAction {
     GraphQuery(GraphQueryReq),
     GraphNeighbors(GraphNeighborsReq),
     OutlinerPatchFile(OutlinerPatchFileReq),
+    GraphDatalogQuery(GraphDatalogQueryReq),
+    SrsDueList(SrsDueListReq),
+    SrsRecordReview(SrsRecordReviewReq),
+    GraphForceLayout(GraphForceLayoutReq),
+    WhiteboardLoad(WhiteboardLoadReq),
+    WhiteboardPatch(WhiteboardPatchReq),
+    PdfAnnotationList(PdfAnnotationListReq),
+    PdfAnnotationUpsert(PdfAnnotationUpsertReq),
     VerifyStatus,
     VerifySelfTest,
     RelayStatus,
@@ -1355,13 +1370,21 @@ impl DesktopLiveAction {
             | Self::IdFederationBind(_)
             | Self::IdFederationRevoke(_)
             | Self::OutlinerPatchFile(_)
+            | Self::SrsRecordReview(_)
+            | Self::WhiteboardPatch(_)
+            | Self::PdfAnnotationUpsert(_)
             | Self::GraphReindexPath(_) => true,
             Self::GraphStatus(_)
             | Self::GraphPageList(_)
             | Self::GraphBacklinks(_)
             | Self::GraphResolveRef(_)
             | Self::GraphQuery(_)
-            | Self::GraphNeighbors(_) => false,
+            | Self::GraphNeighbors(_)
+            | Self::GraphDatalogQuery(_)
+            | Self::SrsDueList(_)
+            | Self::GraphForceLayout(_)
+            | Self::WhiteboardLoad(_)
+            | Self::PdfAnnotationList(_) => false,
         }
     }
 
@@ -1400,7 +1423,12 @@ impl DesktopLiveAction {
             | Self::PlanGet(_)
             | Self::ListTasks(_)
             | Self::ListGates(_)
-            | Self::DraftWorktreePr(_) => IpcLane::InteractiveCoalesced,
+            | Self::DraftWorktreePr(_)
+            | Self::GraphDatalogQuery(_)
+            | Self::SrsDueList(_)
+            | Self::GraphForceLayout(_)
+            | Self::WhiteboardLoad(_)
+            | Self::PdfAnnotationList(_) => IpcLane::InteractiveCoalesced,
             _ => IpcLane::SafetyInput,
         }
     }
@@ -1419,6 +1447,7 @@ impl DesktopLiveAction {
             Self::CustomizationList => Some("customizations".to_owned()),
             Self::IndexStatus => Some("index_status".to_owned()),
             Self::GraphStatus(_) => Some("graph_status".to_owned()),
+            Self::GraphForceLayout(_) => Some("graph_force_layout".to_owned()),
             Self::VerifyStatus => Some("verify_status".to_owned()),
             Self::RelayStatus => Some("relay_status".to_owned()),
             Self::McpStatus => Some("mcp_status".to_owned()),
@@ -1681,6 +1710,14 @@ pub enum DesktopLiveResult {
     GraphQuery(GraphQueryResp),
     GraphNeighbors(GraphNeighborsResp),
     OutlinerPatchFile(OutlinerPatchFileResp),
+    GraphDatalogQuery(GraphDatalogQueryResp),
+    SrsDueList(SrsDueListResp),
+    SrsRecordReview(SrsRecordReviewResp),
+    GraphForceLayout(GraphForceLayoutResp),
+    WhiteboardLoad(WhiteboardLoadResp),
+    WhiteboardPatch(WhiteboardPatchResp),
+    PdfAnnotationList(PdfAnnotationListResp),
+    PdfAnnotationUpsert(PdfAnnotationUpsertResp),
     VerifyStatus(VerifyStatusResp),
     VerifySelfTest(VerifySelfTestResp),
     RelayStatus(RelayStatusResp),
@@ -2520,6 +2557,34 @@ fn execute_on_client(
         )?)),
         DesktopLiveAction::OutlinerPatchFile(req) => Ok(DesktopLiveResult::OutlinerPatchFile(
             call_json(client, CMD_OUTLINER_PATCH_FILE, &req)?,
+        )),
+        DesktopLiveAction::GraphDatalogQuery(req) => Ok(DesktopLiveResult::GraphDatalogQuery(
+            call_json(client, CMD_GRAPH_DATALOG_QUERY, &req)?,
+        )),
+        DesktopLiveAction::SrsDueList(req) => Ok(DesktopLiveResult::SrsDueList(call_json(
+            client,
+            CMD_SRS_DUE_LIST,
+            &req,
+        )?)),
+        DesktopLiveAction::SrsRecordReview(req) => Ok(DesktopLiveResult::SrsRecordReview(
+            call_json(client, CMD_SRS_RECORD_REVIEW, &req)?,
+        )),
+        DesktopLiveAction::GraphForceLayout(req) => Ok(DesktopLiveResult::GraphForceLayout(
+            call_json(client, CMD_GRAPH_FORCE_LAYOUT, &req)?,
+        )),
+        DesktopLiveAction::WhiteboardLoad(req) => Ok(DesktopLiveResult::WhiteboardLoad(call_json(
+            client,
+            CMD_WHITEBOARD_LOAD,
+            &req,
+        )?)),
+        DesktopLiveAction::WhiteboardPatch(req) => Ok(DesktopLiveResult::WhiteboardPatch(
+            call_json(client, CMD_WHITEBOARD_PATCH, &req)?,
+        )),
+        DesktopLiveAction::PdfAnnotationList(req) => Ok(DesktopLiveResult::PdfAnnotationList(
+            call_json(client, CMD_PDF_ANNOTATION_LIST, &req)?,
+        )),
+        DesktopLiveAction::PdfAnnotationUpsert(req) => Ok(DesktopLiveResult::PdfAnnotationUpsert(
+            call_json(client, CMD_PDF_ANNOTATION_UPSERT, &req)?,
         )),
         DesktopLiveAction::VerifyStatus => Ok(DesktopLiveResult::VerifyStatus(call_empty(
             client,

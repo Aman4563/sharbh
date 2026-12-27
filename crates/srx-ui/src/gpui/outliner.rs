@@ -64,9 +64,12 @@ pub struct DesktopOutlinerState {
     pub srs_last_rating_note: Option<String>,
     pub force_layout: Option<srx_proto::GraphForceLayoutResp>,
     pub active_whiteboard_slug: Option<String>,
+    pub active_whiteboard_blake3: [u8; 32],
     pub active_whiteboard: Option<srx_kit::WhiteboardDocument>,
     pub active_pdf_stem: Option<String>,
+    pub active_pdf_blake3: [u8; 32],
     pub active_pdf_annots: Option<srx_kit::PdfAnnotationSidecar>,
+    pub datalog_last_summary: Option<String>,
     pub live_embed_opt_in: bool,
     pub active_live_embeds: usize,
 }
@@ -102,9 +105,12 @@ impl Default for DesktopOutlinerState {
             srs_last_rating_note: None,
             force_layout: None,
             active_whiteboard_slug: None,
+            active_whiteboard_blake3: *blake3::hash(b"").as_bytes(),
             active_whiteboard: None,
             active_pdf_stem: None,
+            active_pdf_blake3: *blake3::hash(b"").as_bytes(),
             active_pdf_annots: None,
+            datalog_last_summary: None,
             live_embed_opt_in: false,
             active_live_embeds: 0,
         }
@@ -512,6 +518,7 @@ pub fn render_outliner_stage(
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.outliner.select_tab(DesktopOutlinerTab::Srs);
+                            this.request_outliner_srs_due();
                             cx.notify();
                         }))
                         .child(format!("SRS ({})", state.srs_due_total)),
@@ -534,6 +541,7 @@ pub fn render_outliner_stage(
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.outliner.select_tab(DesktopOutlinerTab::Graph);
+                            this.request_outliner_graph_layout();
                             cx.notify();
                         }))
                         .child("Graph"),
@@ -634,14 +642,39 @@ pub fn render_outliner_stage(
             .border_color(rgba8(border))
             .child(
                 div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgba8(chrome.fg_primary))
-                    .child(format!(
-                        "SRS Review Queue — {} due ({} loaded)",
-                        state.srs_due_total,
-                        state.srs_due_cards.len()
-                    )),
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(format!(
+                                "SRS Review Queue — {} due ({} loaded)",
+                                state.srs_due_total,
+                                state.srs_due_cards.len()
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("srs-refresh-btn")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.request_outliner_srs_due();
+                                cx.notify();
+                            }))
+                            .child("Refresh"),
+                    ),
             );
         if let Some(note) = &state.srs_last_rating_note {
             panel = panel.child(
@@ -652,6 +685,7 @@ pub fn render_outliner_stage(
             );
         }
         if let Some(card) = state.srs_due_cards.get(state.selected_srs_idx) {
+            let block_id = card.block_id;
             panel = panel
                 .child(
                     div()
@@ -688,9 +722,13 @@ pub fn render_outliner_stage(
                                 .border_color(rgba8(border))
                                 .text_xs()
                                 .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                     this.outliner
                                         .record_local_srs_rating(srx_proto::SrsRating::Again);
+                                    this.request_outliner_srs_review(
+                                        block_id,
+                                        srx_proto::SrsRating::Again,
+                                    );
                                     cx.notify();
                                 }))
                                 .child("Again"),
@@ -706,9 +744,13 @@ pub fn render_outliner_stage(
                                 .border_color(rgba8(border))
                                 .text_xs()
                                 .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                     this.outliner
                                         .record_local_srs_rating(srx_proto::SrsRating::Hard);
+                                    this.request_outliner_srs_review(
+                                        block_id,
+                                        srx_proto::SrsRating::Hard,
+                                    );
                                     cx.notify();
                                 }))
                                 .child("Hard"),
@@ -724,9 +766,13 @@ pub fn render_outliner_stage(
                                 .border_color(rgba8(border))
                                 .text_xs()
                                 .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                     this.outliner
                                         .record_local_srs_rating(srx_proto::SrsRating::Good);
+                                    this.request_outliner_srs_review(
+                                        block_id,
+                                        srx_proto::SrsRating::Good,
+                                    );
                                     cx.notify();
                                 }))
                                 .child("Good"),
@@ -742,9 +788,13 @@ pub fn render_outliner_stage(
                                 .border_color(rgba8(border))
                                 .text_xs()
                                 .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                     this.outliner
                                         .record_local_srs_rating(srx_proto::SrsRating::Easy);
+                                    this.request_outliner_srs_review(
+                                        block_id,
+                                        srx_proto::SrsRating::Easy,
+                                    );
                                     cx.notify();
                                 }))
                                 .child("Easy"),
@@ -770,21 +820,58 @@ pub fn render_outliner_stage(
             .rounded(px(card_r))
             .bg(rgba8(chrome.bg_recessed))
             .border_1()
-            .border_color(rgba8(border));
-        if let Some(layout) = &state.force_layout {
+            .border_color(rgba8(border))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(if let Some(layout) = &state.force_layout {
+                                format!(
+                                    "Force Graph — {} nodes, {} edges, {} iters (rev {})",
+                                    layout.nodes.len(),
+                                    layout.edges.len(),
+                                    layout.iterations_run,
+                                    layout.graph_rev
+                                )
+                            } else {
+                                "Force Graph — dormant".to_owned()
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id("graph-refresh-btn")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.request_outliner_graph_layout();
+                                cx.notify();
+                            }))
+                            .child("Refresh"),
+                    ),
+            );
+        if let Some(summary) = &state.datalog_last_summary {
             panel = panel.child(
                 div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgba8(chrome.fg_primary))
-                    .child(format!(
-                        "Force Graph — {} nodes, {} edges, {} iters (rev {})",
-                        layout.nodes.len(),
-                        layout.edges.len(),
-                        layout.iterations_run,
-                        layout.graph_rev
-                    )),
+                    .text_xs()
+                    .text_color(rgba8(chrome.accent_primary))
+                    .child(format!("Datalog: {summary}")),
             );
+        }
+        if let Some(layout) = &state.force_layout {
             for node in layout.nodes.iter().take(24) {
                 panel = panel.child(div().text_xs().text_color(rgba8(chrome.fg_primary)).child(
                     format!(
@@ -818,6 +905,14 @@ pub fn render_outliner_stage(
     }
 
     if state.active_tab == DesktopOutlinerTab::Whiteboard {
+        let board_slug = state
+            .active_whiteboard_slug
+            .clone()
+            .unwrap_or_else(|| "default".to_owned());
+        let pdf_stem = state
+            .active_pdf_stem
+            .clone()
+            .unwrap_or_else(|| "notes".to_owned());
         let mut panel = div()
             .flex()
             .flex_col()
@@ -826,7 +921,102 @@ pub fn render_outliner_stage(
             .rounded(px(card_r))
             .bg(rgba8(chrome.bg_recessed))
             .border_1()
-            .border_color(rgba8(border));
+            .border_color(rgba8(border))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("whiteboard-load-btn")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.request_outliner_whiteboard_load(board_slug.clone());
+                                cx.notify();
+                            }))
+                            .child("Load Board"),
+                    )
+                    .child(
+                        div()
+                            .id("whiteboard-save-btn")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.request_outliner_whiteboard_save();
+                                cx.notify();
+                            }))
+                            .child("Save Board"),
+                    )
+                    .child(
+                        div()
+                            .id("pdf-load-btn")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.request_outliner_pdf_load(pdf_stem.clone());
+                                cx.notify();
+                            }))
+                            .child("Load PDF Notes"),
+                    )
+                    .child(
+                        div()
+                            .id("pdf-save-btn")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.request_outliner_pdf_save();
+                                cx.notify();
+                            }))
+                            .child("Save PDF Notes"),
+                    ),
+            );
+        if let Some(reason) = &state.auto_save_paused_reason {
+            panel = panel.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.accent_primary))
+                    .child(format!("AUTO-SAVE PAUSED: {reason}")),
+            );
+        }
+        if let Some(conflict) = &state.conflict_banner {
+            panel = panel.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.accent_primary))
+                    .child(format!("CONFLICT: {conflict}")),
+            );
+        }
         if let Some(doc) = &state.active_whiteboard {
             panel = panel.child(
                 div()
