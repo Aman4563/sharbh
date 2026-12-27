@@ -10,6 +10,7 @@ mod config;
 mod dag;
 mod jcs;
 mod lease;
+pub mod mcp_wire;
 mod mdm;
 mod plan;
 mod plugin;
@@ -68,6 +69,12 @@ pub use config::*;
 pub use dag::*;
 pub use jcs::{MAX_JCS_DEPTH, canonicalize_json_str, to_jcs};
 pub use lease::*;
+pub use mcp_wire::{
+    JsonRpcError, JsonRpcRequest, JsonRpcResponse, MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES,
+    MCP_PROTOCOL_VERSION, McpControlMethod, McpMethod, McpServerSpec, McpToolEntry,
+    McpWorkerCallReq, McpWorkerCallResp, McpWorkerProbeReq, McpWorkerProbeResp,
+    REDACTED_ENCODED_SECRET, ToolStub,
+};
 pub use mdm::*;
 pub use plan::*;
 pub use plugin::*;

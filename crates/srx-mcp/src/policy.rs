@@ -2,16 +2,15 @@
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use srx_policy::{
-    CedarPolicyEngine, LinearSecretMatcher, PolicyContext, PolicyEngine, PolicyRequest,
-    PolicyVerdict, ScrubStatus, SecretMatcher,
+pub use srx_kernel::mcp_wire::{
+    McpServerSpec, McpToolEntry, REDACTED_ENCODED_SECRET, ToolStub, compute_schema_digest,
+    compute_tool_fingerprint, format_tool_dts, scrub_mcp_json_value, scrub_mcp_text,
 };
+use srx_policy::{CedarPolicyEngine, PolicyContext, PolicyEngine, PolicyRequest, PolicyVerdict};
 use srx_proto::{
     ActionRisk, AgentMode, AutonomyMode, ContentDigest, DeclassificationReceipt, EgressTier,
     SandboxTier, SessionId, SurfaceKind, TrustRank,
 };
-use srx_sandbox::StreamingSecretScrubber;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::Mutex;
@@ -23,9 +22,6 @@ pub const MAX_TOOL_STUB_TOKENS: usize = 100;
 
 /// Maximum count of used nonces that the router keeps for replay checks.
 const MAX_CONSUMED_NONCES: usize = 4_096;
-
-/// Placeholder text when span redaction cannot safely redact an encoded secret.
-pub const REDACTED_ENCODED_SECRET: &str = "[REDACTED:ENCODED_SECRET]";
 
 static NEXT_ROUTER_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -122,29 +118,11 @@ pub enum McpError {
     ServerQuarantined { server_id: String },
 }
 
-/// Launch specification for a pinned stdio MCP server.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct McpServerSpec {
-    pub server_id: String,
-    pub binary_path: String,
-    pub expected_sha256: Option<ContentDigest>,
-    pub args: Vec<String>,
-    pub env_allowlist: Vec<String>,
-}
-
 /// Approximate token estimate for stub budget checks.
 pub fn estimate_tokens(text: &str) -> usize {
     let words = text.split_whitespace().count();
     let chars = text.chars().count().div_ceil(4);
     words.max(chars)
-}
-
-/// Computes the canonical SHA-256 `ContentDigest` of a tool schema payload.
-pub fn compute_schema_digest(schema_json: &str) -> ContentDigest {
-    let hash = Sha256::digest(schema_json.as_bytes());
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&hash);
-    ContentDigest(out)
 }
 
 pub(crate) const fn is_bidi_or_invisible_control(c: char) -> bool {
@@ -167,209 +145,6 @@ pub(crate) const fn is_bidi_or_invisible_control(c: char) -> bool {
             | '\u{FFA0}'
             | '\u{E0000}'..='\u{E007F}'
     )
-}
-
-/// Computes a canonical tool fingerprint with domain separation over metadata and sorted schema keys.
-pub fn compute_tool_fingerprint(
-    server_id: &str,
-    name: &str,
-    summary_stub: &str,
-    schema_json: &str,
-    action_risk: ActionRisk,
-) -> ContentDigest {
-    let canonical_schema = if crate::wire::precheck_json_depth(
-        schema_json.as_bytes(),
-        crate::wire::MAX_JSON_NESTING_DEPTH,
-    )
-    .is_ok()
-    {
-        match serde_json::from_str::<serde_json::Value>(schema_json) {
-            Ok(val) => canonicalize_json(&val),
-            Err(_) => schema_json.to_owned(),
-        }
-    } else {
-        schema_json.to_owned()
-    };
-    let mut hasher = Sha256::new();
-    hasher.update(b"srx.mcp.tool.v1\0");
-    for field in [server_id, name, summary_stub, canonical_schema.as_str()] {
-        hasher.update((field.len() as u64).to_be_bytes());
-        hasher.update(field.as_bytes());
-    }
-    hasher.update([action_risk as u8]);
-    let digest = hasher.finalize();
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&digest);
-    ContentDigest(out)
-}
-
-fn canonicalize_json(val: &serde_json::Value) -> String {
-    canonicalize_json_bounded(val, 0)
-}
-
-fn canonicalize_json_bounded(val: &serde_json::Value, depth: usize) -> String {
-    if depth > crate::wire::MAX_JSON_NESTING_DEPTH {
-        return "\"[DEPTH_EXCEEDED]\"".to_owned();
-    }
-    match val {
-        serde_json::Value::Object(map) => {
-            let mut sorted: BTreeMap<&str, &serde_json::Value> = BTreeMap::new();
-            for (k, v) in map {
-                sorted.insert(k.as_str(), v);
-            }
-            let mut out = String::from("{");
-            for (idx, (k, v)) in sorted.iter().enumerate() {
-                if idx > 0 {
-                    out.push(',');
-                }
-                let encoded_k = serde_json::to_string(k).unwrap_or_default();
-                out.push_str(&encoded_k);
-                out.push(':');
-                out.push_str(&canonicalize_json_bounded(v, depth + 1));
-            }
-            out.push('}');
-            out
-        }
-        serde_json::Value::Array(items) => {
-            let mut out = String::from("[");
-            for (idx, item) in items.iter().enumerate() {
-                if idx > 0 {
-                    out.push(',');
-                }
-                out.push_str(&canonicalize_json_bounded(item, depth + 1));
-            }
-            out.push(']');
-            out
-        }
-        other => serde_json::to_string(other).unwrap_or_default(),
-    }
-}
-
-/// Redacts plaintext and encoded secrets from MCP payloads and diagnostic strings.
-pub fn scrub_mcp_text(text: &str) -> (String, u32) {
-    let matcher = LinearSecretMatcher::new();
-    let (redacted, plain_count) = matcher.redact(text);
-    // Scan the partially redacted text via iterative decoders to detect encoded secret forms
-    // without false-positiving on plaintext secrets alongside benign `%` or `\u00` text.
-    let mut candidates = vec![redacted.clone()];
-    for _ in 0..2 {
-        let mut next = Vec::new();
-        for cand in &candidates {
-            if cand.contains('%') {
-                let d = decode_percent_lossy(cand);
-                if d != *cand {
-                    next.push(d);
-                }
-            }
-            if cand.contains("\\x") || cand.contains("\\u00") {
-                let d = decode_c_and_unicode_escapes(cand);
-                if d != *cand {
-                    next.push(d);
-                }
-            }
-        }
-        if next.is_empty() {
-            break;
-        }
-        for decoded in &next {
-            if let ScrubStatus::SecretFound { match_count } = matcher.scan(decoded.as_bytes()) {
-                return (
-                    REDACTED_ENCODED_SECRET.to_owned(),
-                    plain_count.saturating_add(match_count.max(1)),
-                );
-            }
-        }
-        candidates = next;
-    }
-    // Also detect base64/hex encoded secrets directly via StreamingSecretScrubber on `redacted`
-    // only when no plaintext secret remains inside `redacted`.
-    if let ScrubStatus::SecretFound { match_count } = matcher.scan(redacted.as_bytes()) {
-        return (
-            REDACTED_ENCODED_SECRET.to_owned(),
-            plain_count.saturating_add(match_count.max(1)),
-        );
-    }
-    let mut stream = StreamingSecretScrubber::new();
-    if let ScrubStatus::SecretFound { match_count } = stream.push_chunk(redacted.as_bytes()) {
-        return (
-            REDACTED_ENCODED_SECRET.to_owned(),
-            plain_count.saturating_add(match_count.max(1)),
-        );
-    }
-    // Catch hybrid secrets where a plaintext prefix was replaced by `[REDACTED:SRX]` followed by URL-encoded tail.
-    if plain_count > 0 && text.contains('%') {
-        let decoded_orig = decode_percent_lossy(text);
-        if decoded_orig != text {
-            let (after_dec, dec_count) = matcher.redact(&decoded_orig);
-            if dec_count > plain_count
-                || (after_dec != redacted
-                    && !decoded_orig.contains("[REDACTED")
-                    && after_dec.contains("[REDACTED:SRX]")
-                    && text.contains("%3"))
-            {
-                return (
-                    REDACTED_ENCODED_SECRET.to_owned(),
-                    dec_count.max(plain_count),
-                );
-            }
-        }
-    }
-    (redacted, plain_count)
-}
-
-fn decode_percent_lossy(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2]))
-        {
-            out.push((hi << 4) | lo);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn decode_c_and_unicode_escapes(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if i + 3 < bytes.len()
-            && &bytes[i..i + 2] == b"\\x"
-            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 2]), hex_nibble(bytes[i + 3]))
-        {
-            out.push((hi << 4) | lo);
-            i += 4;
-            continue;
-        }
-        if i + 5 < bytes.len()
-            && &bytes[i..i + 4] == b"\\u00"
-            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 4]), hex_nibble(bytes[i + 5]))
-        {
-            out.push((hi << 4) | lo);
-            i += 6;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(10 + b - b'a'),
-        b'A'..=b'F' => Some(10 + b - b'A'),
-        _ => None,
-    }
 }
 
 /// Returns `true` when an environment variable key can hijack execution or expose credentials.
@@ -774,93 +549,9 @@ fn is_versioned_interpreter(base: &str) -> bool {
 pub const DEFAULT_STDIO_MAX_CONCURRENCY: usize = 1;
 /// Hard ceiling on per-server concurrent in-flight invocations.
 pub const MAX_SERVER_CONCURRENCY: usize = 64;
-const MAX_TS_IDENT_CHARS: usize = 64;
 
 /// Canonical per-mode and per-session MCP server allowlist re-exported from `srx-proto` (`U-05`).
 pub use srx_proto::McpScopePolicy;
-
-/// Redacts plaintext and encoded secrets across both object keys and string leaves of a JSON value.
-pub fn scrub_mcp_json_value(val: &serde_json::Value) -> (serde_json::Value, u32) {
-    srx_policy::redact_json_with(val, &mut scrub_mcp_text)
-}
-
-/// Formats one registered MCP tool into a compact TypeScript `.d.ts` stub for `search_tools`.
-///
-/// Always scrubs names and parameter labels via [`scrub_mcp_text`] and marks `[read-only]`
-/// strictly from `pinned_readonly` (ignoring untrusted external `readOnlyHint`).
-pub fn format_tool_dts(server_id: &str, entry: &McpToolEntry, pinned_readonly: bool) -> String {
-    let clean_srv = sanitize_ts_ident(server_id);
-    let clean_tool = sanitize_ts_ident(&entry.stub.name);
-    let mut fields = Vec::new();
-    if let Ok(schema) = serde_json::from_str::<serde_json::Value>(&entry.schema_json)
-        && let Some(props) = schema
-            .get("properties")
-            .and_then(serde_json::Value::as_object)
-    {
-        let required: HashSet<&str> = schema
-            .get("required")
-            .and_then(serde_json::Value::as_array)
-            .map(|arr| arr.iter().filter_map(serde_json::Value::as_str).collect())
-            .unwrap_or_default();
-        let mut keys: Vec<&String> = props.keys().collect();
-        keys.sort();
-        for key in keys.into_iter().take(16) {
-            let opt = if required.contains(key.as_str()) {
-                ""
-            } else {
-                "?"
-            };
-            let ty = props
-                .get(key)
-                .and_then(|v| v.get("type"))
-                .and_then(serde_json::Value::as_str)
-                .map(json_type_to_ts)
-                .unwrap_or("unknown");
-            let (scrubbed_key, _) = scrub_mcp_text(key);
-            let clean_key = sanitize_ts_ident(&scrubbed_key);
-            fields.push(format!("{clean_key}{opt}: {ty}"));
-        }
-    }
-    let params = if fields.is_empty() {
-        String::new()
-    } else {
-        format!("args: {{ {} }}", fields.join(", "))
-    };
-    let tag = if pinned_readonly {
-        "read-only"
-    } else {
-        "mutating"
-    };
-    let raw = format!("declare function {clean_srv}__{clean_tool}({params}): unknown; // [{tag}]");
-    scrub_mcp_text(&raw).0
-}
-
-fn sanitize_ts_ident(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len().min(MAX_TS_IDENT_CHARS));
-    for ch in raw.chars() {
-        if out.len() >= MAX_TS_IDENT_CHARS {
-            break;
-        }
-        if ch.is_ascii_alphanumeric() || ch == '_' {
-            out.push(ch);
-        } else {
-            out.push('_');
-        }
-    }
-    if out.is_empty() { "_".to_owned() } else { out }
-}
-
-fn json_type_to_ts(ty: &str) -> &'static str {
-    match ty {
-        "string" => "string",
-        "integer" | "number" => "number",
-        "boolean" => "boolean",
-        "array" => "unknown[]",
-        "object" => "Record<string, unknown>",
-        "null" => "null",
-        _ => "unknown",
-    }
-}
 
 /// RAII lease returned by [`McpRouter::try_acquire_server_slot`].
 pub struct ServerConcurrencyGuard<'a> {
@@ -879,22 +570,6 @@ impl Drop for ServerConcurrencyGuard<'_> {
             }
         }
     }
-}
-
-/// Compact tool stub returned during lazy discovery (`50-100` tokens).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ToolStub {
-    pub name: String,
-    pub summary_stub: String,
-    pub schema_digest: ContentDigest,
-}
-
-/// Full tool registration stored inside `McpRouter`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct McpToolEntry {
-    pub stub: ToolStub,
-    pub schema_json: String,
-    pub action_risk: ActionRisk,
 }
 
 /// Prompt entry exposed through `prompts/list`.

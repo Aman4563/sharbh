@@ -7,11 +7,10 @@ use srx_policy::PolicyVerdict;
 use srx_sandbox::strip_anti_spoof_headers;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Maximum byte size of a JSON-RPC NDJSON frame (`4 MiB`).
-pub const MAX_JSONRPC_FRAME_BYTES: usize = 4 * 1024 * 1024;
-
-/// Maximum depth of nested JSON values allowed inside MCP envelopes.
-pub const MAX_JSON_NESTING_DEPTH: usize = 64;
+pub use srx_kernel::mcp_wire::{
+    JsonRpcError, JsonRpcRequest, JsonRpcResponse, MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES,
+    McpControlMethod, McpMethod,
+};
 
 /// Maximum header count accepted by [`build_remote_mcp_headers`].
 pub const MAX_REMOTE_MCP_HEADERS: usize = 64;
@@ -25,206 +24,16 @@ pub const HEADER_POLICY_APPLIED: &str = "srx.policy_applied";
 /// Internal header for telemetry role, stripped from untrusted callers.
 pub const HEADER_TELEMETRY_ROLE: &str = "srx.telemetry_role";
 
-/// Method names supported for MCP JSON-RPC 2.0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum McpMethod {
-    #[serde(rename = "tools/list")]
-    ToolsList,
-    #[serde(rename = "tools/call")]
-    ToolsCall,
-    #[serde(rename = "prompts/list")]
-    PromptsList,
-    #[serde(rename = "resources/read")]
-    ResourcesRead,
-    #[serde(rename = "ui/manifest")]
-    UiManifest,
-}
-
-impl McpMethod {
-    /// Returns the method name for the wire protocol.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ToolsList => "tools/list",
-            Self::ToolsCall => "tools/call",
-            Self::PromptsList => "prompts/list",
-            Self::ResourcesRead => "resources/read",
-            Self::UiManifest => "ui/manifest",
-        }
-    }
-}
-
-/// Additive MCP lifecycle and discovery method names kept separate from `McpMethod`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[non_exhaustive]
-pub enum McpControlMethod {
-    #[serde(rename = "initialize")]
-    Initialize,
-    #[serde(rename = "notifications/initialized")]
-    NotificationsInitialized,
-    #[serde(rename = "ping")]
-    Ping,
-    #[serde(rename = "resources/list")]
-    ResourcesList,
-    #[serde(rename = "prompts/get")]
-    PromptsGet,
-    #[serde(rename = "tools/search")]
-    ToolsSearch,
-    #[serde(rename = "skills/search")]
-    SkillsSearch,
-}
-
-impl McpControlMethod {
-    /// Returns the control method name for the wire protocol.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Initialize => "initialize",
-            Self::NotificationsInitialized => "notifications/initialized",
-            Self::Ping => "ping",
-            Self::ResourcesList => "resources/list",
-            Self::PromptsGet => "prompts/get",
-            Self::ToolsSearch => "tools/search",
-            Self::SkillsSearch => "skills/search",
-        }
-    }
-}
-
-/// Request envelope for JSON-RPC 2.0.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct JsonRpcRequest {
-    pub jsonrpc: String,
-    pub id: u64,
-    pub method: McpMethod,
-    #[serde(default)]
-    pub params: Value,
-}
-
-impl JsonRpcRequest {
-    /// Builds a JSON-RPC 2.0 request for `method`.
-    pub fn new(id: u64, method: McpMethod, params: Value) -> Self {
-        Self {
-            jsonrpc: "2.0".to_owned(),
-            id,
-            method,
-            params,
-        }
-    }
-
-    /// Checks that the request envelope carries version `"2.0"`.
-    pub fn validate(&self) -> bool {
-        self.jsonrpc == "2.0"
-    }
-}
-
-/// Error object for JSON-RPC 2.0.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct JsonRpcError {
-    pub code: i32,
-    pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub data: Option<Value>,
-}
-
-/// Response envelope for JSON-RPC 2.0.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct JsonRpcResponse {
-    pub jsonrpc: String,
-    pub id: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub result: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<JsonRpcError>,
-}
-
-impl JsonRpcResponse {
-    /// Builds a success JSON-RPC 2.0 response.
-    pub fn ok(id: u64, result: Value) -> Self {
-        Self {
-            jsonrpc: "2.0".to_owned(),
-            id,
-            result: Some(result),
-            error: None,
-        }
-    }
-
-    /// Builds an error JSON-RPC 2.0 response.
-    pub fn err(id: u64, code: i32, message: impl Into<String>) -> Self {
-        Self {
-            jsonrpc: "2.0".to_owned(),
-            id,
-            result: None,
-            error: Some(JsonRpcError {
-                code,
-                message: message.into(),
-                data: None,
-            }),
-        }
-    }
-
-    /// Checks version `"2.0"` and the XOR rule between `result` and `error`.
-    pub fn validate(&self) -> bool {
-        self.jsonrpc == "2.0" && (self.result.is_some() ^ self.error.is_some())
-    }
-}
-
 /// Checks raw bracket depth before `serde_json` parses untrusted bytes.
 pub fn precheck_json_depth(bytes: &[u8], max_depth: usize) -> Result<(), McpError> {
-    let mut depth = 0usize;
-    let mut in_str = false;
-    let mut escaped = false;
-    for &b in bytes {
-        if in_str {
-            if escaped {
-                escaped = false;
-            } else if b == b'\\' {
-                escaped = true;
-            } else if b == b'"' {
-                in_str = false;
-            }
-            continue;
-        }
-        match b {
-            b'"' => in_str = true,
-            b'{' | b'[' => {
-                depth = depth.saturating_add(1);
-                if depth > max_depth {
-                    return Err(McpError::FrameInvalid {
-                        reason: format!("JSON depth exceeds {max_depth}"),
-                    });
-                }
-            }
-            b'}' | b']' => {
-                depth = depth.saturating_sub(1);
-            }
-            _ => {}
-        }
-    }
-    Ok(())
+    srx_kernel::mcp_wire::precheck_json_depth(bytes, max_depth)
+        .map_err(|reason| McpError::FrameInvalid { reason })
 }
 
 /// Checks that `value` does not exceed `max_depth` nested objects or arrays.
 pub fn check_json_depth(value: &Value, max_depth: usize) -> Result<(), McpError> {
-    let mut stack: Vec<(&Value, usize)> = vec![(value, 0)];
-    while let Some((node, depth)) = stack.pop() {
-        if depth > max_depth {
-            return Err(McpError::FrameInvalid {
-                reason: format!("JSON depth exceeds {max_depth}"),
-            });
-        }
-        match node {
-            Value::Array(items) => {
-                for item in items {
-                    stack.push((item, depth + 1));
-                }
-            }
-            Value::Object(map) => {
-                for val in map.values() {
-                    stack.push((val, depth + 1));
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(())
+    srx_kernel::mcp_wire::check_json_depth(value, max_depth)
+        .map_err(|reason| McpError::FrameInvalid { reason })
 }
 
 /// Control or notification JSON-RPC 2.0 envelope (supports `initialize`, `notifications/initialized`, `ping`, etc.).

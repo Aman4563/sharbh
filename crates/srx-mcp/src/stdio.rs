@@ -22,7 +22,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 /// Supported MCP wire protocol revision.
-pub const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
+pub use srx_kernel::mcp_wire::MCP_PROTOCOL_VERSION;
 
 /// Default per-request read timeout enforced by [`StdioMcpClient`].
 pub const DEFAULT_MCP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -231,42 +231,13 @@ pub fn read_bounded_ndjson_line<R: BufRead>(
 
 /// Blocks outbound JSON payloads that carry secret tokens in keys or values.
 pub fn check_outbound_json_secrets(value: &Value) -> Result<(), McpError> {
-    let mut stack: Vec<(&Value, usize)> = vec![(value, 0)];
-    while let Some((node, depth)) = stack.pop() {
-        if depth > MAX_JSON_NESTING_DEPTH {
-            return Err(McpError::FrameInvalid {
-                reason: format!("JSON depth exceeds {MAX_JSON_NESTING_DEPTH}"),
-            });
+    srx_kernel::mcp_wire::check_outbound_json_secrets(value).map_err(|reason| {
+        if reason.contains("depth") {
+            McpError::FrameInvalid { reason }
+        } else {
+            McpError::SecretEgressBlocked { reason }
         }
-        match node {
-            Value::String(s) => {
-                let (_, count) = scrub_mcp_text(s);
-                if count > 0 {
-                    return Err(McpError::SecretEgressBlocked {
-                        reason: "outbound MCP payload contains secret material".to_owned(),
-                    });
-                }
-            }
-            Value::Array(items) => {
-                for item in items {
-                    stack.push((item, depth + 1));
-                }
-            }
-            Value::Object(map) => {
-                for (key, val) in map {
-                    let (_, count) = scrub_mcp_text(key);
-                    if count > 0 {
-                        return Err(McpError::SecretEgressBlocked {
-                            reason: "outbound MCP payload key contains secret material".to_owned(),
-                        });
-                    }
-                    stack.push((val, depth + 1));
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(())
+    })
 }
 
 /// Redacts secret patterns inside every object key and string value of `value` in place.

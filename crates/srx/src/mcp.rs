@@ -1071,7 +1071,7 @@ fn resolve_layered_ptc_config(
 
 fn write_jsonrpc_line<W: Write>(
     writer: &mut W,
-    resp: &srx_mcp::JsonRpcResponse,
+    resp: &srx_kernel::mcp_wire::JsonRpcResponse,
 ) -> Result<(), String> {
     let line = serde_json::to_string(resp).map_err(|e| e.to_string())?;
     writer
@@ -1103,10 +1103,16 @@ where
         return Err("invalid serve-ptc caller_id".to_owned());
     }
     let mut exec_counter = 1u64;
-    while let Some(frame) = read_bounded_line(&mut reader, srx_mcp::MAX_JSONRPC_FRAME_BYTES)? {
+    while let Some(frame) =
+        read_bounded_line(&mut reader, srx_kernel::mcp_wire::MAX_JSONRPC_FRAME_BYTES)?
+    {
         let raw = match frame {
             BoundedLine::Oversized => {
-                let err = srx_mcp::JsonRpcResponse::err(0, -32600, "JSON-RPC frame exceeds cap");
+                let err = srx_kernel::mcp_wire::JsonRpcResponse::err(
+                    0,
+                    -32600,
+                    "JSON-RPC frame exceeds cap",
+                );
                 write_jsonrpc_line(&mut writer, &err)?;
                 continue;
             }
@@ -1115,7 +1121,11 @@ where
         let line = match std::str::from_utf8(&raw) {
             Ok(s) => s,
             Err(_) => {
-                let err = srx_mcp::JsonRpcResponse::err(0, -32700, "invalid JSON-RPC payload");
+                let err = srx_kernel::mcp_wire::JsonRpcResponse::err(
+                    0,
+                    -32700,
+                    "invalid JSON-RPC payload",
+                );
                 write_jsonrpc_line(&mut writer, &err)?;
                 continue;
             }
@@ -1127,18 +1137,32 @@ where
         let val: serde_json::Value = match serde_json::from_str(trimmed) {
             Ok(v) => v,
             Err(_) => {
-                let err = srx_mcp::JsonRpcResponse::err(0, -32700, "invalid JSON-RPC payload");
+                let err = srx_kernel::mcp_wire::JsonRpcResponse::err(
+                    0,
+                    -32700,
+                    "invalid JSON-RPC payload",
+                );
                 write_jsonrpc_line(&mut writer, &err)?;
                 continue;
             }
         };
-        if srx_mcp::check_json_depth(&val, srx_mcp::MAX_JSON_NESTING_DEPTH).is_err() {
-            let err = srx_mcp::JsonRpcResponse::err(0, -32600, "JSON-RPC nesting too deep");
+        if srx_kernel::mcp_wire::check_json_depth(
+            &val,
+            srx_kernel::mcp_wire::MAX_JSON_NESTING_DEPTH,
+        )
+        .is_err()
+        {
+            let err =
+                srx_kernel::mcp_wire::JsonRpcResponse::err(0, -32600, "JSON-RPC nesting too deep");
             write_jsonrpc_line(&mut writer, &err)?;
             continue;
         }
         if !val.is_object() {
-            let err = srx_mcp::JsonRpcResponse::err(0, -32600, "JSON-RPC payload must be object");
+            let err = srx_kernel::mcp_wire::JsonRpcResponse::err(
+                0,
+                -32600,
+                "JSON-RPC payload must be object",
+            );
             write_jsonrpc_line(&mut writer, &err)?;
             continue;
         }
@@ -1151,13 +1175,13 @@ where
             .and_then(serde_json::Value::as_str)
             .unwrap_or("");
         if val.get("jsonrpc").and_then(serde_json::Value::as_str) != Some("2.0") {
-            let err = srx_mcp::JsonRpcResponse::err(id, -32600, "jsonrpc must be 2.0");
+            let err = srx_kernel::mcp_wire::JsonRpcResponse::err(id, -32600, "jsonrpc must be 2.0");
             write_jsonrpc_line(&mut writer, &err)?;
             continue;
         }
         let resp = match method {
             "notifications/initialized" => continue,
-            "initialize" => srx_mcp::JsonRpcResponse::ok(
+            "initialize" => srx_kernel::mcp_wire::JsonRpcResponse::ok(
                 id,
                 serde_json::json!({
                     "protocolVersion": "2025-11-25",
@@ -1170,16 +1194,16 @@ where
                     }
                 }),
             ),
-            "ping" => srx_mcp::JsonRpcResponse::ok(id, serde_json::json!({})),
+            "ping" => srx_kernel::mcp_wire::JsonRpcResponse::ok(id, serde_json::json!({})),
             "tools/list" => {
                 if !cfg.inbound_mcp_enabled {
-                    srx_mcp::JsonRpcResponse::err(
+                    srx_kernel::mcp_wire::JsonRpcResponse::err(
                         id,
                         JSONRPC_ERR_INBOUND_PTC_DISABLED,
                         "ptc.inbound_mcp_enabled is false",
                     )
                 } else {
-                    srx_mcp::JsonRpcResponse::ok(
+                    srx_kernel::mcp_wire::JsonRpcResponse::ok(
                         id,
                         serde_json::json!({
                             "tools": [
@@ -1216,7 +1240,7 @@ where
             }
             "tools/call" => {
                 if !cfg.inbound_mcp_enabled {
-                    srx_mcp::JsonRpcResponse::err(
+                    srx_kernel::mcp_wire::JsonRpcResponse::err(
                         id,
                         JSONRPC_ERR_INBOUND_PTC_DISABLED,
                         "ptc.inbound_mcp_enabled is false",
@@ -1226,7 +1250,7 @@ where
                     else {
                         write_jsonrpc_line(
                             &mut writer,
-                            &srx_mcp::JsonRpcResponse::err(
+                            &srx_kernel::mcp_wire::JsonRpcResponse::err(
                                 id,
                                 -32602,
                                 "tools/call requires object params",
@@ -1246,7 +1270,7 @@ where
                             None => {
                                 write_jsonrpc_line(
                                     &mut writer,
-                                    &srx_mcp::JsonRpcResponse::err(
+                                    &srx_kernel::mcp_wire::JsonRpcResponse::err(
                                         id,
                                         -32602,
                                         "tools/call arguments must be an object",
@@ -1261,7 +1285,7 @@ where
                             if args.keys().any(|k| k != "query") {
                                 write_jsonrpc_line(
                                     &mut writer,
-                                    &srx_mcp::JsonRpcResponse::err(
+                                    &srx_kernel::mcp_wire::JsonRpcResponse::err(
                                         id,
                                         -32602,
                                         "search_tools accepts only arguments.query",
@@ -1276,7 +1300,7 @@ where
                                     None => {
                                         write_jsonrpc_line(
                                             &mut writer,
-                                            &srx_mcp::JsonRpcResponse::err(
+                                            &srx_kernel::mcp_wire::JsonRpcResponse::err(
                                                 id,
                                                 -32602,
                                                 "search_tools arguments.query must be a string",
@@ -1294,13 +1318,13 @@ where
                             if let Err(reason) = search_req.validate() {
                                 write_jsonrpc_line(
                                     &mut writer,
-                                    &srx_mcp::JsonRpcResponse::err(id, -32602, reason),
+                                    &srx_kernel::mcp_wire::JsonRpcResponse::err(id, -32602, reason),
                                 )?;
                                 continue;
                             }
                             match search_fn(query) {
-                                Ok(v) => srx_mcp::JsonRpcResponse::ok(id, v),
-                                Err(e) => srx_mcp::JsonRpcResponse::err(id, -32002, e),
+                                Ok(v) => srx_kernel::mcp_wire::JsonRpcResponse::ok(id, v),
+                                Err(e) => srx_kernel::mcp_wire::JsonRpcResponse::err(id, -32002, e),
                             }
                         }
                         "execute_code" => {
@@ -1312,7 +1336,7 @@ where
                             }) {
                                 write_jsonrpc_line(
                                     &mut writer,
-                                    &srx_mcp::JsonRpcResponse::err(
+                                    &srx_kernel::mcp_wire::JsonRpcResponse::err(
                                         id,
                                         -32602,
                                         "execute_code received unknown argument key",
@@ -1325,7 +1349,7 @@ where
                             else {
                                 write_jsonrpc_line(
                                     &mut writer,
-                                    &srx_mcp::JsonRpcResponse::err(
+                                    &srx_kernel::mcp_wire::JsonRpcResponse::err(
                                         id,
                                         -32602,
                                         "execute_code requires string arguments.script",
@@ -1344,7 +1368,7 @@ where
                                     _ => {
                                         write_jsonrpc_line(
                                             &mut writer,
-                                            &srx_mcp::JsonRpcResponse::err(
+                                            &srx_kernel::mcp_wire::JsonRpcResponse::err(
                                                 id,
                                                 -32602,
                                                 "execute_code arguments.exec_id must be integer >= 1",
@@ -1375,7 +1399,7 @@ where
                                         if bad_item {
                                             write_jsonrpc_line(
                                                 &mut writer,
-                                                &srx_mcp::JsonRpcResponse::err(
+                                                &srx_kernel::mcp_wire::JsonRpcResponse::err(
                                                     id,
                                                     -32602,
                                                     "declared_capabilities items must be strings",
@@ -1388,7 +1412,7 @@ where
                                     _ => {
                                         write_jsonrpc_line(
                                             &mut writer,
-                                            &srx_mcp::JsonRpcResponse::err(
+                                            &srx_kernel::mcp_wire::JsonRpcResponse::err(
                                                 id,
                                                 -32602,
                                                 "declared_capabilities must be a bounded string array",
@@ -1407,15 +1431,17 @@ where
                                 declared_capabilities,
                             };
                             if let Err(reason) = ptc_req.validate() {
-                                srx_mcp::JsonRpcResponse::err(id, -32602, reason)
+                                srx_kernel::mcp_wire::JsonRpcResponse::err(id, -32602, reason)
                             } else {
                                 match run_fn(ptc_req) {
-                                    Ok(v) => srx_mcp::JsonRpcResponse::ok(id, v),
-                                    Err(e) => srx_mcp::JsonRpcResponse::err(id, -32002, e),
+                                    Ok(v) => srx_kernel::mcp_wire::JsonRpcResponse::ok(id, v),
+                                    Err(e) => {
+                                        srx_kernel::mcp_wire::JsonRpcResponse::err(id, -32002, e)
+                                    }
                                 }
                             }
                         }
-                        _ => srx_mcp::JsonRpcResponse::err(
+                        _ => srx_kernel::mcp_wire::JsonRpcResponse::err(
                             id,
                             -32601,
                             "unknown inbound PTC MCP tool",
@@ -1423,7 +1449,7 @@ where
                     }
                 }
             }
-            _ => srx_mcp::JsonRpcResponse::err(id, -32601, "unsupported MCP method"),
+            _ => srx_kernel::mcp_wire::JsonRpcResponse::err(id, -32601, "unsupported MCP method"),
         };
         write_jsonrpc_line(&mut writer, &resp)?;
     }
@@ -1532,7 +1558,7 @@ mod serve_ptc_tests {
         let mut oversized_input = Vec::new();
         oversized_input.extend(std::iter::repeat_n(
             b'a',
-            srx_mcp::MAX_JSONRPC_FRAME_BYTES + 16,
+            srx_kernel::mcp_wire::MAX_JSONRPC_FRAME_BYTES + 16,
         ));
         oversized_input
             .extend_from_slice(b"\n{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"}\n");
@@ -1623,8 +1649,8 @@ mod serve_ptc_tests {
     fn serve_ptc_streams_rejects_oversized_deep_malformed_and_non_v2_frames() {
         let sid = srx_proto::SessionId([0x22; 16]);
         let cfg = srx_kernel::PtcConfig::default();
-        let oversized = "x".repeat(srx_mcp::MAX_JSONRPC_FRAME_BYTES + 128);
-        let depth = srx_mcp::MAX_JSON_NESTING_DEPTH + 6;
+        let oversized = "x".repeat(srx_kernel::mcp_wire::MAX_JSONRPC_FRAME_BYTES + 128);
+        let depth = srx_kernel::mcp_wire::MAX_JSON_NESTING_DEPTH + 6;
         let deep = format!(
             "{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\",\"params\":{}{}{}}}",
             "[".repeat(depth),

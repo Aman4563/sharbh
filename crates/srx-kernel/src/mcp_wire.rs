@@ -1,0 +1,755 @@
+//! Pure `L0` MCP JSON-RPC 2.0 wire types, secret-scrubbing helpers, digest helpers,
+//! and sibling `srx-mcp` worker RPC DTOs (`ADR-0034`).
+//!
+//! Keeps `srxd` (`L0`) and `srx` (`L1`) decoupled from `srx-mcp` (`L2`).
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
+use srx_proto::{ActionRisk, ContentDigest, is_invisible_format};
+use std::collections::{BTreeMap, HashSet};
+use zeroize::Zeroizing;
+
+/// MCP protocol version advertised during stdio `initialize` handshakes.
+pub const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
+
+/// Maximum byte size of a JSON-RPC NDJSON frame (`4 MiB`).
+pub const MAX_JSONRPC_FRAME_BYTES: usize = 4 * 1024 * 1024;
+
+/// Maximum depth of nested JSON values allowed inside MCP envelopes.
+pub const MAX_JSON_NESTING_DEPTH: usize = 64;
+
+/// Placeholder text when span redaction cannot safely redact an encoded secret.
+pub const REDACTED_ENCODED_SECRET: &str = "[REDACTED:ENCODED_SECRET]";
+
+const MAX_TS_IDENT_CHARS: usize = 64;
+
+/// Method names supported for MCP JSON-RPC 2.0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum McpMethod {
+    #[serde(rename = "tools/list")]
+    ToolsList,
+    #[serde(rename = "tools/call")]
+    ToolsCall,
+    #[serde(rename = "prompts/list")]
+    PromptsList,
+    #[serde(rename = "resources/read")]
+    ResourcesRead,
+    #[serde(rename = "ui/manifest")]
+    UiManifest,
+}
+
+impl McpMethod {
+    /// Returns the method name for the wire protocol.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ToolsList => "tools/list",
+            Self::ToolsCall => "tools/call",
+            Self::PromptsList => "prompts/list",
+            Self::ResourcesRead => "resources/read",
+            Self::UiManifest => "ui/manifest",
+        }
+    }
+}
+
+/// Additive MCP lifecycle and discovery method names kept separate from `McpMethod`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum McpControlMethod {
+    #[serde(rename = "initialize")]
+    Initialize,
+    #[serde(rename = "notifications/initialized")]
+    NotificationsInitialized,
+    #[serde(rename = "ping")]
+    Ping,
+    #[serde(rename = "resources/list")]
+    ResourcesList,
+    #[serde(rename = "prompts/get")]
+    PromptsGet,
+    #[serde(rename = "tools/search")]
+    ToolsSearch,
+    #[serde(rename = "skills/search")]
+    SkillsSearch,
+}
+
+impl McpControlMethod {
+    /// Returns the control method name for the wire protocol.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Initialize => "initialize",
+            Self::NotificationsInitialized => "notifications/initialized",
+            Self::Ping => "ping",
+            Self::ResourcesList => "resources/list",
+            Self::PromptsGet => "prompts/get",
+            Self::ToolsSearch => "tools/search",
+            Self::SkillsSearch => "skills/search",
+        }
+    }
+}
+
+/// Request envelope for JSON-RPC 2.0.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JsonRpcRequest {
+    pub jsonrpc: String,
+    pub id: u64,
+    pub method: McpMethod,
+    #[serde(default)]
+    pub params: Value,
+}
+
+impl JsonRpcRequest {
+    /// Builds a JSON-RPC 2.0 request for `method`.
+    pub fn new(id: u64, method: McpMethod, params: Value) -> Self {
+        Self {
+            jsonrpc: "2.0".to_owned(),
+            id,
+            method,
+            params,
+        }
+    }
+
+    /// Checks that the request envelope carries version `"2.0"`.
+    pub fn validate(&self) -> bool {
+        self.jsonrpc == "2.0"
+    }
+}
+
+/// Error object for JSON-RPC 2.0.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JsonRpcError {
+    pub code: i32,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+}
+
+/// Response envelope for JSON-RPC 2.0.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JsonRpcResponse {
+    pub jsonrpc: String,
+    pub id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<JsonRpcError>,
+}
+
+impl JsonRpcResponse {
+    /// Builds a success JSON-RPC 2.0 response.
+    pub fn ok(id: u64, result: Value) -> Self {
+        Self {
+            jsonrpc: "2.0".to_owned(),
+            id,
+            result: Some(result),
+            error: None,
+        }
+    }
+
+    /// Builds an error JSON-RPC 2.0 response.
+    pub fn err(id: u64, code: i32, message: impl Into<String>) -> Self {
+        Self {
+            jsonrpc: "2.0".to_owned(),
+            id,
+            result: None,
+            error: Some(JsonRpcError {
+                code,
+                message: message.into(),
+                data: None,
+            }),
+        }
+    }
+
+    /// Checks version `"2.0"` and the XOR rule between `result` and `error`.
+    pub fn validate(&self) -> bool {
+        self.jsonrpc == "2.0" && (self.result.is_some() ^ self.error.is_some())
+    }
+}
+
+/// Launch specification for a pinned stdio MCP server.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerSpec {
+    pub server_id: String,
+    pub binary_path: String,
+    pub expected_sha256: Option<ContentDigest>,
+    pub args: Vec<String>,
+    pub env_allowlist: Vec<String>,
+}
+
+/// Compact tool stub returned during lazy discovery (`50-100` tokens).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolStub {
+    pub name: String,
+    pub summary_stub: String,
+    pub schema_digest: ContentDigest,
+}
+
+/// Full tool registration stored inside `McpRouter`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpToolEntry {
+    pub stub: ToolStub,
+    pub schema_json: String,
+    pub action_risk: ActionRisk,
+}
+
+/// Request sent to sibling `srx-mcp probe` over stdin JSON.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpWorkerProbeReq {
+    pub spec: McpServerSpec,
+    pub host_env: BTreeMap<String, String>,
+    pub timeout_ms: u64,
+    pub client_name: String,
+    pub client_version: String,
+}
+
+/// Response returned by sibling `srx-mcp probe` over stdout JSON.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McpWorkerProbeResp {
+    pub ok: bool,
+    pub error: Option<String>,
+    pub stderr_tail: String,
+    pub list_tools: Option<Value>,
+}
+
+/// Request sent to sibling `srx-mcp call` over stdin JSON.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McpWorkerCallReq {
+    pub spec: McpServerSpec,
+    pub host_env: BTreeMap<String, String>,
+    pub timeout_ms: u64,
+    pub client_name: String,
+    pub client_version: String,
+    pub tool_name: String,
+    pub arguments: Value,
+    pub expected_schema_digest: ContentDigest,
+    pub expected_tool_fingerprint: ContentDigest,
+    pub expected_action_risk: ActionRisk,
+}
+
+/// Response returned by sibling `srx-mcp call` over stdout JSON.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McpWorkerCallResp {
+    pub ok: bool,
+    pub rug_pull_blocked: bool,
+    pub error: Option<String>,
+    pub stderr_tail: String,
+    pub rpc_response: Option<JsonRpcResponse>,
+}
+
+/// Checks raw bracket depth before `serde_json` parses untrusted bytes.
+pub fn precheck_json_depth(bytes: &[u8], max_depth: usize) -> Result<(), String> {
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut escaped = false;
+    for &b in bytes {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'{' | b'[' => {
+                depth = depth.saturating_add(1);
+                if depth > max_depth {
+                    return Err(format!("JSON depth exceeds {max_depth}"));
+                }
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Checks that `value` does not exceed `max_depth` nested objects or arrays.
+pub fn check_json_depth(value: &Value, max_depth: usize) -> Result<(), String> {
+    let mut stack: Vec<(&Value, usize)> = vec![(value, 0)];
+    while let Some((node, depth)) = stack.pop() {
+        if depth > max_depth {
+            return Err(format!("JSON depth exceeds {max_depth}"));
+        }
+        match node {
+            Value::Array(items) => {
+                for item in items {
+                    stack.push((item, depth + 1));
+                }
+            }
+            Value::Object(map) => {
+                for val in map.values() {
+                    stack.push((val, depth + 1));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Computes the canonical SHA-256 `ContentDigest` of a tool schema payload.
+pub fn compute_schema_digest(schema_json: &str) -> ContentDigest {
+    let hash = Sha256::digest(schema_json.as_bytes());
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&hash);
+    ContentDigest(out)
+}
+
+/// Computes a canonical tool fingerprint with domain separation over metadata and sorted schema keys.
+pub fn compute_tool_fingerprint(
+    server_id: &str,
+    name: &str,
+    summary_stub: &str,
+    schema_json: &str,
+    action_risk: ActionRisk,
+) -> ContentDigest {
+    let canonical_schema =
+        if precheck_json_depth(schema_json.as_bytes(), MAX_JSON_NESTING_DEPTH).is_ok() {
+            match serde_json::from_str::<Value>(schema_json) {
+                Ok(val) => canonicalize_json(&val),
+                Err(_) => schema_json.to_owned(),
+            }
+        } else {
+            schema_json.to_owned()
+        };
+    let mut hasher = Sha256::new();
+    hasher.update(b"srx.mcp.tool.v1\0");
+    for field in [server_id, name, summary_stub, canonical_schema.as_str()] {
+        hasher.update((field.len() as u64).to_be_bytes());
+        hasher.update(field.as_bytes());
+    }
+    hasher.update([action_risk as u8]);
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    ContentDigest(out)
+}
+
+fn canonicalize_json(val: &Value) -> String {
+    canonicalize_json_bounded(val, 0)
+}
+
+fn canonicalize_json_bounded(val: &Value, depth: usize) -> String {
+    if depth > MAX_JSON_NESTING_DEPTH {
+        return "\"[DEPTH_EXCEEDED]\"".to_owned();
+    }
+    match val {
+        Value::Object(map) => {
+            let mut sorted: BTreeMap<&str, &Value> = BTreeMap::new();
+            for (k, v) in map {
+                sorted.insert(k.as_str(), v);
+            }
+            let mut out = String::from("{");
+            for (idx, (k, v)) in sorted.iter().enumerate() {
+                if idx > 0 {
+                    out.push(',');
+                }
+                let encoded_k = serde_json::to_string(k).unwrap_or_default();
+                out.push_str(&encoded_k);
+                out.push(':');
+                out.push_str(&canonicalize_json_bounded(v, depth + 1));
+            }
+            out.push('}');
+            out
+        }
+        Value::Array(items) => {
+            let mut out = String::from("[");
+            for (idx, item) in items.iter().enumerate() {
+                if idx > 0 {
+                    out.push(',');
+                }
+                out.push_str(&canonicalize_json_bounded(item, depth + 1));
+            }
+            out.push(']');
+            out
+        }
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
+/// Redacts plaintext and encoded secrets from MCP payloads and diagnostic strings.
+pub fn scrub_mcp_text(text: &str) -> (String, u32) {
+    let matcher = LinearSecretMatcher::new();
+    let (redacted, plain_count) = matcher.redact(text);
+    let mut candidates = vec![redacted.clone()];
+    for _ in 0..2 {
+        let mut next = Vec::new();
+        for cand in &candidates {
+            if cand.contains('%') {
+                let d = decode_percent_lossy(cand);
+                if d != *cand {
+                    next.push(d);
+                }
+            }
+            if cand.contains("\\x") || cand.contains("\\u00") {
+                let d = decode_c_and_unicode_escapes(cand);
+                if d != *cand {
+                    next.push(d);
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        for decoded in &next {
+            if let ScrubStatus::SecretFound { match_count } = matcher.scan(decoded.as_bytes()) {
+                return (
+                    REDACTED_ENCODED_SECRET.to_owned(),
+                    plain_count.saturating_add(match_count.max(1)),
+                );
+            }
+        }
+        candidates = next;
+    }
+    if let ScrubStatus::SecretFound { match_count } = matcher.scan(redacted.as_bytes()) {
+        return (
+            REDACTED_ENCODED_SECRET.to_owned(),
+            plain_count.saturating_add(match_count.max(1)),
+        );
+    }
+    if let ScrubStatus::SecretFound { match_count } = scan_encoded_secrets(&matcher, &redacted) {
+        return (
+            REDACTED_ENCODED_SECRET.to_owned(),
+            plain_count.saturating_add(match_count.max(1)),
+        );
+    }
+    if plain_count > 0 && text.contains('%') {
+        let decoded_orig = decode_percent_lossy(text);
+        if decoded_orig != text {
+            let (after_dec, dec_count) = matcher.redact(&decoded_orig);
+            if dec_count > plain_count
+                || (after_dec != redacted
+                    && !decoded_orig.contains("[REDACTED")
+                    && after_dec.contains("[REDACTED:SRX]")
+                    && text.contains("%3"))
+            {
+                return (
+                    REDACTED_ENCODED_SECRET.to_owned(),
+                    dec_count.max(plain_count),
+                );
+            }
+        }
+    }
+    (redacted, plain_count)
+}
+
+/// Redacts plaintext and encoded secrets across both object keys and string leaves of a JSON value.
+pub fn scrub_mcp_json_value(val: &Value) -> (Value, u32) {
+    srx_policy::redact_json_with(val, &mut scrub_mcp_text)
+}
+
+/// Blocks outbound JSON payloads that carry secret tokens in keys or values.
+pub fn check_outbound_json_secrets(value: &Value) -> Result<(), String> {
+    let mut stack: Vec<(&Value, usize)> = vec![(value, 0)];
+    while let Some((node, depth)) = stack.pop() {
+        if depth > MAX_JSON_NESTING_DEPTH {
+            return Err(format!("JSON depth exceeds {MAX_JSON_NESTING_DEPTH}"));
+        }
+        match node {
+            Value::String(s) => {
+                let (_, count) = scrub_mcp_text(s);
+                if count > 0 {
+                    return Err("outbound MCP payload contains secret material".to_owned());
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    stack.push((item, depth + 1));
+                }
+            }
+            Value::Object(map) => {
+                for (key, val) in map {
+                    let (_, count) = scrub_mcp_text(key);
+                    if count > 0 {
+                        return Err("outbound MCP payload key contains secret material".to_owned());
+                    }
+                    stack.push((val, depth + 1));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Formats one registered MCP tool into a compact TypeScript `.d.ts` stub for `search_tools`.
+pub fn format_tool_dts(server_id: &str, entry: &McpToolEntry, pinned_readonly: bool) -> String {
+    let clean_srv = sanitize_ts_ident(server_id);
+    let clean_tool = sanitize_ts_ident(&entry.stub.name);
+    let mut fields = Vec::new();
+    if let Ok(schema) = serde_json::from_str::<Value>(&entry.schema_json)
+        && let Some(props) = schema.get("properties").and_then(Value::as_object)
+    {
+        let required: HashSet<&str> = schema
+            .get("required")
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let mut keys: Vec<&String> = props.keys().collect();
+        keys.sort();
+        for key in keys.into_iter().take(16) {
+            let opt = if required.contains(key.as_str()) {
+                ""
+            } else {
+                "?"
+            };
+            let ty = props
+                .get(key)
+                .and_then(|v| v.get("type"))
+                .and_then(Value::as_str)
+                .map(json_type_to_ts)
+                .unwrap_or("unknown");
+            let (scrubbed_key, _) = scrub_mcp_text(key);
+            let clean_key = sanitize_ts_ident(&scrubbed_key);
+            fields.push(format!("{clean_key}{opt}: {ty}"));
+        }
+    }
+    let params = if fields.is_empty() {
+        String::new()
+    } else {
+        format!("args: {{ {} }}", fields.join(", "))
+    };
+    let tag = if pinned_readonly {
+        "read-only"
+    } else {
+        "mutating"
+    };
+    let raw = format!("declare function {clean_srv}__{clean_tool}({params}): unknown; // [{tag}]");
+    scrub_mcp_text(&raw).0
+}
+
+fn sanitize_ts_ident(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(MAX_TS_IDENT_CHARS));
+    for ch in raw.chars() {
+        if out.len() >= MAX_TS_IDENT_CHARS {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() { "_".to_owned() } else { out }
+}
+
+fn json_type_to_ts(ty: &str) -> &'static str {
+    match ty {
+        "string" => "string",
+        "integer" | "number" => "number",
+        "boolean" => "boolean",
+        "array" => "unknown[]",
+        "object" => "Record<string, unknown>",
+        "null" => "null",
+        _ => "unknown",
+    }
+}
+
+fn scan_encoded_secrets(matcher: &LinearSecretMatcher, input: &str) -> ScrubStatus {
+    let mut total_matches = 0u32;
+    if let ScrubStatus::SecretFound { match_count } = matcher.scan(input.as_bytes()) {
+        total_matches = total_matches.saturating_add(match_count);
+    }
+    for decoded in decode_encoded_variants(input) {
+        if let ScrubStatus::SecretFound { match_count } = matcher.scan(decoded.as_bytes()) {
+            total_matches = total_matches.saturating_add(match_count);
+        }
+    }
+    if total_matches > 0 {
+        ScrubStatus::SecretFound {
+            match_count: total_matches,
+        }
+    } else {
+        ScrubStatus::Clean
+    }
+}
+
+fn decode_encoded_variants(input: &str) -> Vec<Zeroizing<String>> {
+    let mut out = Vec::new();
+    if input
+        .chars()
+        .any(|c| c == '\x1b' || c.is_control() || is_invisible_format(c))
+    {
+        out.push(strip_ansi_and_invisible(input));
+    }
+    if input.contains('%') {
+        let first = Zeroizing::new(decode_percent_lossy(input));
+        if first.contains('%') && first.as_str() != input {
+            let second = Zeroizing::new(decode_percent_lossy(&first));
+            out.push(second);
+        }
+        out.push(first);
+    }
+    if input.contains("\\u00") {
+        out.push(Zeroizing::new(decode_c_and_unicode_escapes(input)));
+    }
+    if let Some(hex_decoded) = try_decode_hex_runs(input) {
+        out.push(Zeroizing::new(hex_decoded));
+    }
+    for b64 in try_decode_base64_tokens(input) {
+        out.push(Zeroizing::new(b64));
+    }
+    out
+}
+
+fn strip_ansi_and_invisible(input: &str) -> Zeroizing<String> {
+    let mut out = Zeroizing::new(String::with_capacity(input.len()));
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for nc in chars.by_ref() {
+                        if ('@'..='~').contains(&nc) {
+                            break;
+                        }
+                    }
+                }
+                Some(']' | 'P' | '_' | '^' | 'X') => {
+                    let _ = chars.next();
+                    let mut prev_esc = false;
+                    for nc in chars.by_ref() {
+                        if nc == '\x07' || (prev_esc && nc == '\\') {
+                            break;
+                        }
+                        prev_esc = nc == '\x1b';
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if is_invisible_format(c) {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn decode_percent_lossy(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn decode_c_and_unicode_escapes(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + 3 < bytes.len()
+            && &bytes[i..i + 2] == b"\\x"
+            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 2]), hex_nibble(bytes[i + 3]))
+        {
+            out.push((hi << 4) | lo);
+            i += 4;
+            continue;
+        }
+        if i + 5 < bytes.len()
+            && &bytes[i..i + 4] == b"\\u00"
+            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 4]), hex_nibble(bytes[i + 5]))
+        {
+            out.push((hi << 4) | lo);
+            i += 6;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn try_decode_hex_runs(input: &str) -> Option<String> {
+    let mut found = false;
+    let mut out = Vec::new();
+    for token in input.split(|c: char| !c.is_ascii_hexdigit()) {
+        if token.len() >= 16 && token.len() % 2 == 0 {
+            let mut buf = Vec::with_capacity(token.len() / 2);
+            let b = token.as_bytes();
+            let mut i = 0;
+            while i + 1 < b.len() {
+                if let (Some(hi), Some(lo)) = (hex_nibble(b[i]), hex_nibble(b[i + 1])) {
+                    buf.push((hi << 4) | lo);
+                }
+                i += 2;
+            }
+            if let Ok(s) = std::str::from_utf8(&buf) {
+                found = true;
+                out.push(s.to_owned());
+            }
+        }
+    }
+    if found { Some(out.join(" ")) } else { None }
+}
+
+fn try_decode_base64_tokens(input: &str) -> Vec<String> {
+    let mut results = Vec::new();
+    for token in input
+        .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '-' | '_' | '=')))
+    {
+        if token.len() >= 16
+            && let Some(decoded) = decode_base64(token)
+            && let Ok(text) = String::from_utf8(decoded)
+        {
+            results.push(text);
+        }
+    }
+    results
+}
+
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    let clean = input.trim_end_matches('=');
+    if clean.len() % 4 == 1 {
+        return None;
+    }
+    let mut buf = 0u32;
+    let mut bits = 0u8;
+    let mut out = Vec::with_capacity(clean.len() * 3 / 4);
+    for byte in clean.bytes() {
+        let val = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        buf = (buf << 6) | u32::from(val);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buf >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
+const fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(10 + b - b'a'),
+        b'A'..=b'F' => Some(10 + b - b'A'),
+        _ => None,
+    }
+}
