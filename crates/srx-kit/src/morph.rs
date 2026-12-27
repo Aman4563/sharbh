@@ -963,8 +963,11 @@ impl MorphPolicyEngine {
         if self.ewma_p95_us == 0 {
             self.ewma_p95_us = p95;
         } else {
-            self.ewma_p95_us =
-                (EWMA_WEIGHT_BPS * p95 + (10_000 - EWMA_WEIGHT_BPS) * self.ewma_p95_us) / 10_000;
+            let w = u128::from(EWMA_WEIGHT_BPS);
+            let num = w
+                .saturating_mul(u128::from(p95))
+                .saturating_add((10_000u128 - w).saturating_mul(u128::from(self.ewma_p95_us)));
+            self.ewma_p95_us = (num / 10_000u128).min(u128::from(u64::MAX)) as u64;
         }
     }
 
@@ -1059,7 +1062,7 @@ impl MorphPolicyEngine {
         pressure: &[ExternalPressureEvent],
         now_ms: u64,
     ) -> EffectIntent {
-        let latest_pressure = pressure.last().copied();
+        let latest_pressure = pressure.iter().max_by_key(|p| p.seq).copied();
         let avail_bytes = latest_pressure
             .map(|p| p.available_bytes)
             .or(snapshot.available_ram_bytes);
@@ -1653,6 +1656,8 @@ fn has_control_or_bidi(s: &str) -> bool {
                     | '\u{061C}'
                     | '\u{200B}'..='\u{200F}'
                     | '\u{202A}'..='\u{202E}'
+                    | '\u{2028}'..='\u{2029}'
+                    | '\u{2060}'..='\u{2064}'
                     | '\u{2066}'..='\u{2069}'
                     | '\u{FEFF}'
                     | '\u{E0000}'..='\u{E007F}'
@@ -3729,5 +3734,42 @@ mod fidelity_kernel_tests {
         assert_eq!(theme_scrim_min_bps(23), Bps::OPAQUE);
         assert_eq!(theme_scrim_min_bps(24), Bps::OPAQUE);
         assert_eq!(theme_scrim_min_bps(99), Bps::OPAQUE);
+    }
+
+    #[test]
+    fn ewma_u128_max_seq_pressure_and_extended_bidi_410() {
+        let full = TierRange::new(FidelityProfile::Plain, FidelityProfile::Optical);
+        let mut engine = MorphPolicyEngine::new(full);
+        let big = u64::MAX / 2;
+        engine.record_frame_time_with_budget_us(big, big, 1);
+        engine.record_frame_time_with_budget_us(big, big, 2);
+        assert!(engine.ewma_p95_us() > 0);
+
+        let base = HostCapabilitySnapshot::default();
+        let slider = MorphSliderState::default();
+        let events = [
+            ExternalPressureEvent {
+                seq: 10,
+                psi_some_avg10_bps: 9_000,
+                available_bytes: 1_000,
+                llm_active: true,
+            },
+            ExternalPressureEvent {
+                seq: 2,
+                psi_some_avg10_bps: 0,
+                available_bytes: 64 * 1024 * 1024 * 1024,
+                llm_active: false,
+            },
+        ];
+        let mut eval_engine = MorphPolicyEngine::new(full);
+        let intent = eval_engine.evaluate(&base, &slider, &events, 100);
+        assert_ne!(intent.profile, FidelityProfile::Optical);
+
+        for bad in ["a\u{2028}b", "a\u{2029}b", "a\u{2060}b"] {
+            assert!(
+                has_control_or_bidi(bad),
+                "expected has_control_or_bidi to reject {bad:?}"
+            );
+        }
     }
 }

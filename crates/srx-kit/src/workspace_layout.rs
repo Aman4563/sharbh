@@ -387,6 +387,7 @@ impl PaneGroup {
         let pos = self.tabs.iter().position(|t| t.id == tab_id)?;
         let removed = self.tabs.remove(pos);
         self.mru_history.retain(|&id| id != tab_id);
+        self.prune_stale_mru();
         if self.tabs.is_empty() {
             self.active_tab = 0;
         } else if let Some(&mru_id) = self.mru_history.first()
@@ -429,8 +430,22 @@ impl PaneGroup {
         }
     }
 
+    /// Removes stale or duplicate tab IDs from `mru_history` while preserving MRU order (`#618`).
+    pub fn prune_stale_mru(&mut self) {
+        let mut seen = Vec::with_capacity(self.mru_history.len());
+        self.mru_history.retain(|&id| {
+            if self.tabs.iter().any(|t| t.id == id) && !seen.contains(&id) {
+                seen.push(id);
+                true
+            } else {
+                false
+            }
+        });
+    }
+
     /// Switches to the previous MRU tab when at least two tabs are open.
     pub fn switch_mru(&mut self) -> Option<u64> {
+        self.prune_stale_mru();
         if self.mru_history.len() < 2 {
             return None;
         }
@@ -443,7 +458,10 @@ impl PaneGroup {
 
     fn touch_mru(&mut self, tab_id: u64) {
         self.mru_history.retain(|&id| id != tab_id);
-        self.mru_history.insert(0, tab_id);
+        if self.tabs.iter().any(|t| t.id == tab_id) {
+            self.mru_history.insert(0, tab_id);
+        }
+        self.prune_stale_mru();
     }
 }
 
@@ -795,4 +813,20 @@ pub fn toggle_multi_select_tab(selected: &mut Vec<u64>, tab_id: u64, max_tabs: u
     }
     selected.push(tab_id);
     true
+}
+
+#[cfg(test)]
+mod mru_pruning_tests {
+    use super::*;
+
+    #[test]
+    fn switch_mru_prunes_stale_and_duplicate_ids_618() {
+        let mut group = PaneGroup::new(1);
+        let mut next = 1u64;
+        let t1 = group.open_tab(&mut next, "a.rs", "a.rs", false, false);
+        let t2 = group.open_tab(&mut next, "b.rs", "b.rs", false, false);
+        group.mru_history = vec![999, t2, t2, 888, t1];
+        assert_eq!(group.switch_mru(), Some(t1));
+        assert_eq!(group.mru_history, vec![t1, t2]);
+    }
 }
