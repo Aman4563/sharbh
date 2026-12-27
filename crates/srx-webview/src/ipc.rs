@@ -961,6 +961,75 @@ mod unix_uds {
             WebviewIpcRequest::DecodeRasterPreview { image_bytes } => {
                 Some(decode_raster_preview(&image_bytes))
             }
+            WebviewIpcRequest::RenderPdfPreview {
+                pdf_bytes,
+                page_index,
+                width,
+                height,
+            } => match render_pdf_visual_preview(&pdf_bytes, page_index, width, height) {
+                Ok(out)
+                    if !out.external_handoff_required
+                        && !out.rendered_page.rgba_pixels.is_empty() =>
+                {
+                    match encode_rgba_to_png(
+                        out.rendered_page.width,
+                        out.rendered_page.height,
+                        &out.rendered_page.rgba_pixels,
+                    ) {
+                        Ok(png) => {
+                            let meta = WebviewIpcResponse::success(serde_json::json!({
+                                "format": "pdf",
+                                "width": out.rendered_page.width,
+                                "height": out.rendered_page.height,
+                                "page_count": out.page_count,
+                                "title": out.title,
+                                "external_handoff_required": false,
+                                "binary_media_following": true,
+                                "png_bytes": png.len(),
+                            }));
+                            let body = serde_json::to_vec(&meta).map_err(|e| {
+                                WebviewError::Ipc(format!("encode pdf media header failed: {e}"))
+                            })?;
+                            write_tagged_frame_to_stream(stream, &TaggedIpcFrame::Json(body))?;
+                            return write_tagged_frame_to_stream(
+                                stream,
+                                &TaggedIpcFrame::BinaryMedia(png),
+                            );
+                        }
+                        Err(err) => {
+                            let resp = WebviewIpcResponse::failure(err);
+                            let body = serde_json::to_vec(&resp).map_err(|e| {
+                                WebviewError::Ipc(format!("encode pdf error failed: {e}"))
+                            })?;
+                            return write_tagged_frame_to_stream(
+                                stream,
+                                &TaggedIpcFrame::Json(body),
+                            );
+                        }
+                    }
+                }
+                Ok(out) => {
+                    let meta = WebviewIpcResponse::success(serde_json::json!({
+                        "format": "pdf",
+                        "width": 0,
+                        "height": 0,
+                        "page_count": out.page_count,
+                        "title": out.title,
+                        "external_handoff_required": true,
+                        "binary_media_following": false,
+                    }));
+                    let body = serde_json::to_vec(&meta).map_err(|e| {
+                        WebviewError::Ipc(format!("encode pdf meta header failed: {e}"))
+                    })?;
+                    return write_tagged_frame_to_stream(stream, &TaggedIpcFrame::Json(body));
+                }
+                Err(err) => {
+                    let resp = WebviewIpcResponse::failure(err);
+                    let body = serde_json::to_vec(&resp)
+                        .map_err(|e| WebviewError::Ipc(format!("encode pdf error failed: {e}")))?;
+                    return write_tagged_frame_to_stream(stream, &TaggedIpcFrame::Json(body));
+                }
+            },
             other => {
                 let resp = dispatch_ipc_request_for_role(engine, role, other);
                 let mut body = serde_json::to_vec(&resp)

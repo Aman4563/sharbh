@@ -601,7 +601,7 @@ impl DaemonRuntime {
             ));
         };
 
-        if mime_type == "application/pdf" {
+        if mime_type == "application/pdf" && binary_opt.is_none() {
             let width = payload
                 .get("width")
                 .and_then(serde_json::Value::as_u64)
@@ -1212,6 +1212,53 @@ mod tests {
             })
             .is_err()
         );
+
+        // Valid PDF renders via hayro into 0x01/0x02 binary PNG framing.
+        let mut valid_pdf = Vec::new();
+        valid_pdf.extend_from_slice(b"%PDF-1.4\n");
+        let mut offs = vec![0usize];
+        let stream_body = b"0 0 1 rg 10 10 80 80 re f\n";
+        let pdf_objs = [
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_owned(),
+            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_owned(),
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>\nendobj\n".to_owned(),
+            format!(
+                "4 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
+                stream_body.len(),
+                String::from_utf8_lossy(stream_body)
+            ),
+        ];
+        for obj in &pdf_objs {
+            offs.push(valid_pdf.len());
+            valid_pdf.extend_from_slice(obj.as_bytes());
+        }
+        let xref_pos = valid_pdf.len();
+        valid_pdf
+            .extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offs.len()).as_bytes());
+        for &off in &offs[1..] {
+            valid_pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        valid_pdf.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n",
+                offs.len()
+            )
+            .as_bytes(),
+        );
+        std::fs::write(rt.config.workspace_root.join("sample.pdf"), &valid_pdf)?;
+        let pdf_ok = rt.handle_media_render_preview(&MediaRenderPreviewReq {
+            worktree_id: String::new(),
+            rel_path: "sample.pdf".to_owned(),
+            max_width: 64,
+            max_height: 64,
+            page_index: 0,
+        })?;
+        assert_eq!(pdf_ok.format, "pdf");
+        assert!(!pdf_ok.os_handoff_required);
+        assert!(pdf_ok.width > 0 && pdf_ok.height > 0);
+        assert!(pdf_ok.png_bytes > 0);
+        assert!(pdf_ok.png_base64.is_some());
+        assert_eq!(pdf_ok.blake3_hex.len(), 64);
 
         // Traversal fails closed before worker IPC.
         assert!(

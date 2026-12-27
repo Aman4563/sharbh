@@ -624,6 +624,23 @@ pub fn render_pdf_visual_preview(
     }
     let title = extract_pdf_title(&lossy);
     let text_excerpt = extract_text_excerpt(&lossy);
+    if let Some((real_pages, pix_w, pix_h, rgba)) =
+        rasterize_pdf_page_hayro(pdf_bytes, page_index, width, height)
+    {
+        return Ok(PdfPreviewOutput {
+            pdf_version: version,
+            page_count: real_pages.max(page_count),
+            title,
+            external_handoff_required: false,
+            rendered_page: PdfPageVisual {
+                page_index,
+                width: pix_w,
+                height: pix_h,
+                rgba_pixels: rgba,
+                text_excerpt,
+            },
+        });
+    }
     Ok(PdfPreviewOutput {
         pdf_version: version,
         page_count,
@@ -637,6 +654,74 @@ pub fn render_pdf_visual_preview(
             text_excerpt,
         },
     })
+}
+
+fn unpremultiply_rgba_bytes(premul: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(premul.len());
+    for px in premul.as_chunks::<4>().0 {
+        let a = px[3];
+        if a == 0 {
+            out.extend_from_slice(&[0, 0, 0, 0]);
+        } else if a == 255 {
+            out.extend_from_slice(px);
+        } else {
+            let a_u16 = u16::from(a);
+            let r = ((u16::from(px[0]) * 255 + (a_u16 / 2)) / a_u16).min(255) as u8;
+            let g = ((u16::from(px[1]) * 255 + (a_u16 / 2)) / a_u16).min(255) as u8;
+            let b = ((u16::from(px[2]) * 255 + (a_u16 / 2)) / a_u16).min(255) as u8;
+            out.extend_from_slice(&[r, g, b, a]);
+        }
+    }
+    out
+}
+
+fn rasterize_pdf_page_hayro(
+    pdf_bytes: &[u8],
+    page_index: usize,
+    max_width: u32,
+    max_height: u32,
+) -> Option<(usize, u32, u32, Vec<u8>)> {
+    const MAX_RGBA_BYTES: usize = 16 * 1024 * 1024;
+    let pdf = hayro::hayro_syntax::Pdf::new(std::sync::Arc::new(pdf_bytes.to_vec())).ok()?;
+    let pages = pdf.pages();
+    let total_pages = pages.len();
+    if total_pages == 0 || total_pages > MAX_PDF_PAGES || page_index >= total_pages {
+        return None;
+    }
+    let page = pages.get(page_index)?;
+    let (pw, ph) = page.render_dimensions();
+    if !pw.is_finite() || !ph.is_finite() || pw <= 0.0 || ph <= 0.0 {
+        return None;
+    }
+    let scale = (max_width as f32 / pw.max(1.0))
+        .min(max_height as f32 / ph.max(1.0))
+        .clamp(0.05, 4.0);
+    let cache = hayro::RenderCache::new();
+    let interp = hayro::hayro_interpret::InterpreterSettings::default();
+    let render_settings = hayro::RenderSettings::default();
+    let pixmap_settings = hayro::PixmapSettings {
+        x_scale: scale,
+        y_scale: scale,
+        bg_color: hayro::vello_cpu::color::palette::css::WHITE,
+    };
+    let pixmap = hayro::render(page, &cache, &interp, &render_settings, &pixmap_settings);
+    let pix_w = u32::from(pixmap.width());
+    let pix_h = u32::from(pixmap.height());
+    if pix_w == 0 || pix_h == 0 || pix_w > MAX_PDF_RENDER_DIM || pix_h > MAX_PDF_RENDER_DIM {
+        return None;
+    }
+    let expected = (pix_w as usize)
+        .checked_mul(pix_h as usize)?
+        .checked_mul(4)?;
+    if expected == 0 || expected > MAX_RGBA_BYTES {
+        return None;
+    }
+    let raw = pixmap.data_as_u8_slice();
+    if raw.len() != expected {
+        return None;
+    }
+    let rgba = unpremultiply_rgba_bytes(raw);
+    Some((total_pages, pix_w, pix_h, rgba))
 }
 
 #[cfg(test)]
@@ -655,6 +740,63 @@ mod tests {
 
         let raw_bad = b"%PDF-1.7\n\xff/Java#53cript (alert)\n";
         assert!(render_pdf_visual_preview(raw_bad, 0, 32, 32).is_err());
+        Ok(())
+    }
+
+    fn build_minimal_valid_pdf_bytes() -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"%PDF-1.4\n");
+        let mut offsets = vec![0usize];
+        let content = b"0 0 1 rg 10 10 80 80 re f\n";
+        let objs = [
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_owned(),
+            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_owned(),
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>\nendobj\n".to_owned(),
+            format!(
+                "4 0 obj\n<< /Length {} >>\nstream\n{}endstream\nendobj\n",
+                content.len(),
+                String::from_utf8_lossy(content)
+            ),
+        ];
+        for obj in &objs {
+            offsets.push(out.len());
+            out.extend_from_slice(obj.as_bytes());
+        }
+        let xref_pos = out.len();
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len()).as_bytes(),
+        );
+        for &off in &offsets[1..] {
+            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n",
+                offsets.len()
+            )
+            .as_bytes(),
+        );
+        out
+    }
+
+    #[test]
+    fn hayro_rasterizes_valid_pdf_page_to_nonempty_rgba() -> Result<(), WebviewError> {
+        let pdf = build_minimal_valid_pdf_bytes();
+        let out = render_pdf_visual_preview(&pdf, 0, 128, 128)?;
+        assert!(!out.external_handoff_required);
+        assert_eq!(out.page_count, 1);
+        assert!(out.rendered_page.width > 0 && out.rendered_page.height > 0);
+        let expected = (out.rendered_page.width as usize) * (out.rendered_page.height as usize) * 4;
+        assert_eq!(out.rendered_page.rgba_pixels.len(), expected);
+        // Confirm at least one non-white pixel (from the blue rectangle).
+        assert!(
+            out.rendered_page
+                .rgba_pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|px| px[0] < 250 || px[1] < 250)
+        );
         Ok(())
     }
 }
