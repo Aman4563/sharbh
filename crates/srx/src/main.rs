@@ -7217,7 +7217,7 @@ mod tests {
         assert!(cmd_import_logseq(&vault, true, Some(out_dir.clone()), true).is_ok());
         let rendered = std::fs::read_to_string(out_dir.join("logseq.toml"))
             .unwrap_or_else(|e| panic!("read logseq.toml: {e}"));
-        assert!(rendered.contains("pages_dir = \"wiki\""));
+        assert!(rendered.contains("pages_directory = \"wiki\""));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

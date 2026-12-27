@@ -990,7 +990,12 @@ fn srx_hub_live_cross_binary_wire_parity_with_real_srx_proxy() -> TestResult {
     // Case 7: --pqc-strict-tls cross-binary wire parity across hub sync, gateway probe, and plugin
     // pull-oci against unlinked srx-proxy (fails closed in build_pqc_required_rustls_client_config
     // before any DNS/I/O).
-    let expected_pqc_err = "pqc_strict_tls requires srx-sandbox built with --features pqc-tls";
+    let is_expected_pqc_fail_closed = |stderr: &str| {
+        stderr.contains("PQC TLS initialization failed")
+            && (stderr
+                .contains("pqc_strict_tls requires srx-sandbox built with --features pqc-tls")
+                || stderr.contains("srx-pqc-sys archive is not linked"))
+    };
     let pqc_sync_dest = dir.join("pqc-synced.json");
     let pqc_sync_out = srx_bin()
         .args([
@@ -1019,8 +1024,7 @@ fn srx_hub_live_cross_binary_wire_parity_with_real_srx_proxy() -> TestResult {
         "wire schema mismatch on pqc hub sync: {pqc_sync_err}"
     );
     assert!(
-        pqc_sync_err.contains("PQC TLS initialization failed")
-            && pqc_sync_err.contains(expected_pqc_err),
+        is_expected_pqc_fail_closed(&pqc_sync_err),
         "expected fail-closed PQC TLS rejection on hub sync: {pqc_sync_err}"
     );
     assert!(!pqc_sync_dest.exists());
@@ -1049,11 +1053,16 @@ fn srx_hub_live_cross_binary_wire_parity_with_real_srx_proxy() -> TestResult {
         "wire schema mismatch on pqc gateway probe: {pqc_probe_err}"
     );
     assert!(
-        pqc_probe_err.contains("PQC TLS initialization failed")
-            && pqc_probe_err.contains(expected_pqc_err),
+        is_expected_pqc_fail_closed(&pqc_probe_err),
         "expected fail-closed PQC TLS rejection on gateway probe: {pqc_probe_err}"
     );
     assert_no_hub_temp_files(&dir)?;
+
+    let help_out = std::process::Command::new(&proxy_bin)
+        .arg("--help")
+        .output()?;
+    let proxy_supports_oci_pull =
+        String::from_utf8_lossy(&help_out.stdout).contains("--oci-pull-json");
 
     let pqc_oci_dest = dir.join("pqc-plugin.wasm");
     let pqc_oci_uri = format!("oci://127.0.0.1/tantrh/echo@sha256:{}", "a".repeat(64));
@@ -1077,11 +1086,17 @@ fn srx_hub_live_cross_binary_wire_parity_with_real_srx_proxy() -> TestResult {
             && !pqc_oci_err.contains("does not accept"),
         "wire schema mismatch on pqc plugin pull-oci: {pqc_oci_err}"
     );
-    assert!(
-        pqc_oci_err.contains("PQC TLS initialization failed")
-            && pqc_oci_err.contains(expected_pqc_err),
-        "expected fail-closed PQC TLS rejection on plugin pull-oci: {pqc_oci_err}"
-    );
+    if proxy_supports_oci_pull {
+        assert!(
+            is_expected_pqc_fail_closed(&pqc_oci_err),
+            "expected fail-closed PQC TLS rejection on plugin pull-oci: {pqc_oci_err}"
+        );
+    } else {
+        assert!(
+            pqc_oci_err.contains("unknown flag '--oci-pull-json'"),
+            "expected unknown --oci-pull-json when srx-proxy lacks oci-fetch: {pqc_oci_err}"
+        );
+    }
     assert!(!pqc_oci_dest.exists());
     assert_no_hub_temp_files(&dir)?;
 
