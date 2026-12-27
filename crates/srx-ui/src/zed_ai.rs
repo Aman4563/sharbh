@@ -535,7 +535,12 @@ mod tests {
         let mut dirty = AgentPanelController::new(AgentProfileKind::Write);
         assert!(
             dirty
-                .push_message("user", "use Authorization: Bearer my-jwt-secret", Vec::new(), false)
+                .push_message(
+                    "user",
+                    "use Authorization: Bearer my-jwt-secret",
+                    Vec::new(),
+                    false
+                )
                 .is_ok()
         );
         assert_eq!(

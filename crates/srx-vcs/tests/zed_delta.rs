@@ -150,9 +150,7 @@ fn delta_virtual_worktrees_rewind_immutably_and_remap_comments() -> Result<(), V
     assert!(build_self_hosted_thread_link("thread-a", "https://zed.dev").is_err());
     assert!(build_self_hosted_thread_link("thread-a", "https://zed.industries").is_err());
     assert!(build_self_hosted_thread_link("thread-a", "http://evil.example/relay").is_err());
-    assert!(
-        build_self_hosted_thread_link("thread-a", "https://169.254.169.254/latest").is_err()
-    );
+    assert!(build_self_hosted_thread_link("thread-a", "https://169.254.169.254/latest").is_err());
     assert!(build_self_hosted_thread_link("thread-a", "https://10.0.0.1/relay").is_err());
     assert!(build_self_hosted_thread_link("thread-a", "http://127.0.0.1:8080/relay").is_err());
     assert!(build_self_hosted_thread_link("thread-a", "https://[::1]/relay").is_err());

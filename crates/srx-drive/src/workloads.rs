@@ -3504,7 +3504,7 @@ impl DriveRunner {
         }
     }
 
-/// Runs `VER-SURF-66`: terminal color capability fallback, ANSI SGR formatting, static table budget, and swatch contrast.
+    /// Runs `VER-SURF-66`: terminal color capability fallback, ANSI SGR formatting, static table budget, and swatch contrast.
     pub fn run_ver_surf_66(&self) -> Result<VerSurf66Report, DriveError> {
         let terminal_fallback_matrix_ok =
             detect_output_capability(true, Some("xterm-256color"), Some("truecolor"))
@@ -3528,8 +3528,10 @@ impl DriveRunner {
             })) == "\x1b[38;2;1;2;3m";
 
         let static_table_under_20kib = STATIC_TABLE_BYTES < 20_480;
-        let dark = Self::quantize_rgb565(&render_swatch_sheet(spec_for(ThemeId::SharbhDark, false)));
-        let light = Self::quantize_rgb565(&render_swatch_sheet(spec_for(ThemeId::SharbhLight, false)));
+        let dark =
+            Self::quantize_rgb565(&render_swatch_sheet(spec_for(ThemeId::SharbhDark, false)));
+        let light =
+            Self::quantize_rgb565(&render_swatch_sheet(spec_for(ThemeId::SharbhLight, false)));
         let swatch_dark_light_distinct =
             diff_images(&dark, &light, PixelDiffConfig::default())?.changed_pixels > 0;
 
@@ -9050,12 +9052,8 @@ mod ver_plug_01_tests {
         assert_eq!(
             q.pixels,
             vec![
-                0x10, 0x04, 0x08, 255,
-                0x18, 0x0C, 0x10, 255,
-                0x21, 0x10, 0x18, 255,
-                0x31, 0x14, 0x21, 255,
-                0xFF, 0xF3, 0xF7, 255,
-                0x18, 0x08, 0x08, 128,
+                0x10, 0x04, 0x08, 255, 0x18, 0x0C, 0x10, 255, 0x21, 0x10, 0x18, 255, 0x31, 0x14,
+                0x21, 255, 0xFF, 0xF3, 0xF7, 255, 0x18, 0x08, 0x08, 128,
             ]
         );
     }

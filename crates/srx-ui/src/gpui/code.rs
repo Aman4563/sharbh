@@ -906,11 +906,10 @@ pub fn render_code_pane(
                                 )
                                 .child(
                                     div()
-                                        .w(px(
-                                            ((doc.line_count().max(1).ilog10() as f32 + 1.0) * 8.0
-                                                + 16.0)
-                                                .max(40.0),
-                                        ))
+                                        .w(px(((doc.line_count().max(1).ilog10() as f32 + 1.0)
+                                            * 8.0
+                                            + 16.0)
+                                            .max(40.0)))
                                         .flex_shrink_0()
                                         .pr_3()
                                         .text_color(rgba8(if is_cursor {

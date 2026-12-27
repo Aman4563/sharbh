@@ -430,7 +430,8 @@ async fn live_uds_header_fallback_and_reconciled_quota_sync_updates_summary_and_
         let _ = admin
             .call_raw(
                 CMD_LLM_POOL_SYNC,
-                serde_json::to_vec(&reconciled_sync).unwrap_or_else(|e| panic!("encode sync2: {e}")),
+                serde_json::to_vec(&reconciled_sync)
+                    .unwrap_or_else(|e| panic!("encode sync2: {e}")),
             )
             .unwrap_or_else(|e| panic!("CMD_LLM_POOL_SYNC reconciled: {e}"));
 

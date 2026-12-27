@@ -3858,12 +3858,22 @@ mod serve_impl {
             assert!(!label.contains("alice@example.com"));
             assert_eq!(fallback_payload["account_fp"], expected_fp);
             assert_eq!(expected_fp.len(), 12);
-            assert!(expected_fp.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+            assert!(
+                expected_fp
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            );
             assert_eq!(fallback_payload["status"], "healthy");
             assert!(fallback_payload["reason_code"].is_null());
             assert_eq!(fallback_payload["quota_window"]["source"], "local_ledger");
-            assert_eq!(fallback_payload["quota_window"]["header_parse_fallbacks"], 2);
-            assert_eq!(fallback_payload["quota_window"]["window_kind"], "rolling_5h");
+            assert_eq!(
+                fallback_payload["quota_window"]["header_parse_fallbacks"],
+                2
+            );
+            assert_eq!(
+                fallback_payload["quota_window"]["window_kind"],
+                "rolling_5h"
+            );
             assert_eq!(fallback_payload["quota_window"]["pool_epoch"], 3);
 
             let reconciled_snap = QuotaSnapshot {
@@ -3890,7 +3900,10 @@ mod serve_impl {
             assert_eq!(reconciled_payload["reason_code"], "rate_limit_header");
             assert_eq!(reconciled_payload["draining"], true);
             assert_eq!(reconciled_payload["quota_window"]["source"], "reconciled");
-            assert_eq!(reconciled_payload["quota_window"]["window_kind"], "rolling_7d");
+            assert_eq!(
+                reconciled_payload["quota_window"]["window_kind"],
+                "rolling_7d"
+            );
             assert_eq!(
                 reconciled_payload["quota_window"]["reset_at_ns"],
                 now_ns + 30_000_000_000

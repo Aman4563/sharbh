@@ -1469,8 +1469,7 @@ fn phase2b_input_kiosk_stability_and_pty_guards() {
     let mut kcx = TestAppContext::single();
     let (kview, kvcx) = kcx.add_window_view(|window, cx| {
         let handle = cx.focus_handle();
-        let mut v =
-            SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+        let mut v = SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
         v.set_focus_handle(handle.clone());
         window.focus(&handle, cx);
         v
@@ -1497,17 +1496,16 @@ fn phase2b_input_kiosk_stability_and_pty_guards() {
     view.update(vcx, |v, cx| {
         v.set_workspace_mode(WorkspaceMode::IdeFull);
         assert!(v.open_workspace_file("a.rs").is_ok());
-        assert!(v.focus_input(srx_ui::gpui_app::InputTarget::EditorCanvas).is_ok());
+        assert!(
+            v.focus_input(srx_ui::gpui_app::InputTarget::EditorCanvas)
+                .is_ok()
+        );
         if let Some(d) = v.workspace.active_doc.as_mut() {
             d.cursor_line = 0;
             d.cursor_col = 0;
         }
         assert!(v.handle_key_input_full("right", None, false, false, false, false));
-        let col1 = v
-            .workspace
-            .active_doc
-            .as_ref()
-            .map_or(0, |d| d.cursor_col);
+        let col1 = v.workspace.active_doc.as_ref().map_or(0, |d| d.cursor_col);
         assert_eq!(col1, 1, "right key must advance cursor_col");
         assert!(v.handle_key_input_full("home", None, false, false, false, false));
         assert_eq!(
@@ -1536,7 +1534,11 @@ fn phase2b_input_kiosk_stability_and_pty_guards() {
     });
     vcx.run_until_parked();
     let _ = vcx.refresh();
-    vcx.simulate_mouse_up(point(px(10.0), px(10.0)), gpui::MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_up(
+        point(px(10.0), px(10.0)),
+        gpui::MouseButton::Left,
+        Modifiers::none(),
+    );
     vcx.run_until_parked();
     assert!(
         !view.read_with(vcx, |v, _| v.term_dragging),

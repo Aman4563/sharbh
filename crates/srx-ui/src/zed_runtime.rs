@@ -534,12 +534,12 @@ mod tests {
         let mut repl = ReplWorkbenchModel::default();
         assert!(repl.grant_trust("alice\u{202E}", false).is_err());
         assert!(repl.grant_trust("alice", false).is_ok());
-        assert!(repl.queue_cell("1+1", "Bearer my-repl-token", false).is_ok());
         assert!(
-            repl.cells
-                .last()
-                .is_some_and(|c| !c.output.contains("my-repl-token")
-                    && c.output.contains("[REDACTED:SRX]"))
+            repl.queue_cell("1+1", "Bearer my-repl-token", false)
+                .is_ok()
         );
+        assert!(repl.cells.last().is_some_and(
+            |c| !c.output.contains("my-repl-token") && c.output.contains("[REDACTED:SRX]")
+        ));
     }
 }

@@ -278,11 +278,7 @@ pub fn render_tv_wallboard(
             .rounded(px(card_r))
             .bg(rgba8(chrome.bg_elevated))
             .border_2()
-            .border_color(rgba8(if focused {
-                chrome.focus_ring
-            } else {
-                border
-            }))
+            .border_color(rgba8(if focused { chrome.focus_ring } else { border }))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| {
                 let _ = this.focus_tv_tile(tile_id);

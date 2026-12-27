@@ -946,7 +946,10 @@ async fn record_headers_retains_malformed_only_fallbacks_and_wires_pool_telemetr
     let key = quota_key("openai", &AccountHandle("acct-fallback".to_owned()));
 
     let malformed = vec![
-        ("x-ratelimit-remaining-requests".to_owned(), "bogus".to_owned()),
+        (
+            "x-ratelimit-remaining-requests".to_owned(),
+            "bogus".to_owned(),
+        ),
         ("retry-after".to_owned(), "not-a-date".to_owned()),
     ];
     let fallbacks = tracker.record_headers_at(&key, &malformed, now_ns);
@@ -969,7 +972,10 @@ async fn record_headers_retains_malformed_only_fallbacks_and_wires_pool_telemetr
         ("x-ratelimit-remaining-requests".to_owned(), "80".to_owned()),
     ];
     clock.store(now_ns + 1_000_000, Ordering::SeqCst);
-    assert_eq!(tracker.record_headers_at(&key, &valid, now_ns + 1_000_000), 0);
+    assert_eq!(
+        tracker.record_headers_at(&key, &valid, now_ns + 1_000_000),
+        0
+    );
     let reconciled = tracker
         .snapshot(&key)
         .unwrap_or_else(|| panic!("expected reconciled snapshot"));
