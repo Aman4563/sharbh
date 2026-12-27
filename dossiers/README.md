@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 948 (7 manual source-level audits + 941 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 489 | `Disqualified`: 120
+* **Total Tool Dossiers:** 956 (7 manual source-level audits + 949 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 497 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 34 ADRs | 20 feature docs (16 subsystem) | 434 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1157,3 +1157,11 @@
 | DevSpace | [devspace](./devspace/README.md) | Open-source, **Apache-2.0** *(Kubernetes inner-loop CLI)* | **Interop** |
 | Liqo | [liqo](./liqo/README.md) | Open-source, **Apache-2.0** *(multi-cluster peering)* | **Interop** |
 | Skupper | [skupper](./skupper/README.md) | Open-source, **Apache-2.0** *(L7 virtual app network)* | **Interop** |
+| runc | [runc](./runc/README.md) | Open-source, **Apache-2.0** *(OCI reference container runtime)* | **Interop** |
+| Kubernetes Autoscaler | [autoscaler](./autoscaler/README.md) | Open-source, **Apache-2.0** *(cluster & pod autoscaling)* | **Interop** |
+| HAMi | [hami](./hami/README.md) | Open-source, **Apache-2.0** *(heterogeneous vGPU sharing)* | **Interop** |
+| KWOK | [kwok](./kwok/README.md) | Open-source, **Apache-2.0** *(Kubernetes node simulator)* | **Interop** |
+| Kubeflow Trainer | [kubeflow-trainer](./kubeflow-trainer/README.md) | Open-source, **Apache-2.0** *(distributed AI training operator)* | **Interop** |
+| Koordinator | [koordinator](./koordinator/README.md) | Open-source, **Apache-2.0** *(QoS scheduling & colocation)* | **Interop** |
+| Chainsaw | [chainsaw](./chainsaw/README.md) | Open-source, **Apache-2.0** *(declarative K8s E2E testing)* | **Interop** |
+| Kubewarden | [kubewarden](./kubewarden/README.md) | Open-source, **Apache-2.0** *(Wasm admission controller)* | **Interop** |

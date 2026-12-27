@@ -1126,6 +1126,14 @@
 | **DevSpace** (`devspace`) | Open-source, **Apache-2.0** | Go CLI + UI | K8s dev loop (`v6.3.19`, ~8mo gap, `25` issues, `5,258` stars). | **Interop** | Optional sandbox K8s dev CLI (see [devspace](../dossiers/devspace/README.md)). |
 | **Liqo** (`liqo`) | Open-source, **Apache-2.0** | Go ctrl + CLI | Virtual-node peering (`v1.3.0`, `68` issues, `1,509` stars). | **Interop** | Remote multi-cluster peering only (see [liqo](../dossiers/liqo/README.md)). |
 | **Skupper** (`skupper`) | Open-source, **Apache-2.0** | Go L7 VAN | App service network (`2.2.5`/`2.3.0`, no `SECURITY.md`, `710` stars). | **Interop** | Remote NS-scoped L7 VAN only (see [skupper](../dossiers/skupper/README.md)). |
+| **runc** (`runc`) | Open-source, **Apache-2.0** | Go OCI runtime | Reference container CLI (`v1.6.1`/`v1.5.4`/`v1.4.5`, `13,643` stars). | **Interop** | Linux OCI runtime under engines (see [runc](../dossiers/runc/README.md)). |
+| **Kubernetes Autoscaler** (`autoscaler`) | Open-source, **Apache-2.0** | Go controllers | CA/VPA/`addon-resizer` (`9.61.0`/`0.18.0`, `SECURITY_CONTACTS`, `9,034` stars). | **Interop** | Remote capped autoscaling only (see [autoscaler](../dossiers/autoscaler/README.md)). |
+| **HAMi** (`hami`) | Open-source, **Apache-2.0** | Go + C/CUDA | vGPU sharing (`v2.11.1`, `39` issues, `5,629` stars). | **Interop** | Remote GPU-pool middleware only (see [hami](../dossiers/hami/README.md)). |
+| **KWOK** (`kwok`) | Open-source, **Apache-2.0** | Go simulator | Fake-node K8s sim (`v0.8.0`, ~6mo gap, `20` issues, `3,251` stars). | **Interop** | Disposable CI scale tests only (see [kwok](../dossiers/kwok/README.md)). |
+| **Kubeflow Trainer** (`kubeflow-trainer`) | Open-source, **Apache-2.0** | Go operator | Distributed AI training (`v2.4.0`/`v1.9.4`, `2,318` stars). | **Interop** | Remote GPU training clusters only (see [kubeflow-trainer](../dossiers/kubeflow-trainer/README.md)). |
+| **Koordinator** (`koordinator`) | Open-source, **Apache-2.0** | Go scheduler | QoS colocation (`v1.9.0`, `embargo-policy.md`, `1,800` stars). | **Interop** | Remote QoS scheduling only (see [koordinator](../dossiers/koordinator/README.md)). |
+| **Chainsaw** (`chainsaw`) | Open-source, **Apache-2.0** | Go CLI | Declarative K8s E2E (`v0.2.15`, no `SECURITY.md`, ~7mo gap, `640` stars). | **Interop** | Ephemeral CI K8s tests only (see [chainsaw](../dossiers/chainsaw/README.md)). |
+| **Kubewarden** (`kubewarden`) | Open-source, **Apache-2.0** | Go + Rust/Wasm | Admission controller (`v1.40.0`, `SECURITY-INSIGHTS.yml`, `251` stars). | **Interop** | Remote K8s Wasm policy only (see [kubewarden](../dossiers/kubewarden/README.md)). |
 
 ---
 

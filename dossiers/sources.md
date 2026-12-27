@@ -284,6 +284,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `accuknox/KubeArmor` | [kubearmor](./kubearmor/README.md) | Transferred to `kubearmor/KubeArmor` (verified 2026-12-27) |
 | `loft-sh/devspace` | [devspace](./devspace/README.md) | Transferred to `devspace-sh/devspace` (verified 2026-12-27) |
 | `devspace-cloud/devspace` | [devspace](./devspace/README.md) | Transferred to `devspace-sh/devspace` (verified 2026-12-27) |
+| `kubeflow/training-operator` | [kubeflow-trainer](./kubeflow-trainer/README.md) | Renamed to `kubeflow/trainer` (verified 2026-12-27) |
+| `kubewarden/kubewarden-controller` | [kubewarden](./kubewarden/README.md) | Renamed to `kubewarden/adm-controller` (verified 2026-12-27) |
 
 ---
 
