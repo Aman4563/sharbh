@@ -45,6 +45,12 @@ const MAX_TAGGED_IPC_BYTES: usize = 1_048_576;
 /// Read/write timeout for stateless `srx-webview --mode media` IPC calls (`500 ms`).
 #[cfg(unix)]
 pub(crate) const WEBVIEW_MEDIA_IPC_TIMEOUT: Duration = Duration::from_millis(500);
+/// Maximum startup socket poll iterations for freshly spawned `srx-webview` workers (`3 s` total).
+#[cfg(unix)]
+const WEBVIEW_STARTUP_POLL_ATTEMPTS: usize = 120;
+/// Delay between startup socket poll checks for freshly spawned `srx-webview` workers (`25 ms`).
+#[cfg(unix)]
+const WEBVIEW_STARTUP_POLL_INTERVAL_MS: u64 = 25;
 /// Rolling window for the `srx-webview` crash circuit breaker (`60 s`).
 pub(crate) const WEBVIEW_CRASH_WINDOW: Duration = Duration::from_secs(60);
 /// Tagged IPC reply pairing JSON metadata (`0x01`) with optional binary media bytes (`0x02`).
@@ -1351,11 +1357,11 @@ impl DaemonRuntime {
             let _ = c.wait();
             return None;
         }
-        for _ in 0..10 {
+        for _ in 0..WEBVIEW_STARTUP_POLL_ATTEMPTS {
             if fs::symlink_metadata(&sock).is_ok_and(|m| m.file_type().is_socket()) {
                 return Some(sock);
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(WEBVIEW_STARTUP_POLL_INTERVAL_MS));
         }
         if let Ok(mut sup) = self.webview_sup.lock() {
             sup.kill_child();
@@ -1484,11 +1490,11 @@ impl DaemonRuntime {
             let _ = c.wait();
             return None;
         }
-        for _ in 0..10 {
+        for _ in 0..WEBVIEW_STARTUP_POLL_ATTEMPTS {
             if fs::symlink_metadata(&sock).is_ok_and(|m| m.file_type().is_socket()) {
                 return Some(sock);
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(WEBVIEW_STARTUP_POLL_INTERVAL_MS));
         }
         if let Ok(mut sup) = self.media_webview_sup.lock() {
             sup.kill_child();
