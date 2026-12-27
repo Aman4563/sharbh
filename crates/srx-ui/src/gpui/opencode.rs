@@ -343,6 +343,160 @@ impl SharbhDesktopView {
         resolved
     }
 
+    /// Opens the inline hash-anchored diff comment composer and focuses its draft input.
+    pub fn oc_open_diff_comment_composer(
+        &mut self,
+        file_path: Option<String>,
+        line: Option<u32>,
+    ) -> Result<(), srx_kit::SurfaceError> {
+        use crate::opencode_desk::OpenCodeDeskState;
+
+        if self.shell.is_kiosk_tv() {
+            return Err(srx_kit::SurfaceError::TvKioskReadOnly);
+        }
+        let target_path = file_path
+            .as_deref()
+            .and_then(OpenCodeDeskState::sanitize_diff_comment_path)
+            .or_else(|| {
+                self.shell
+                    .diff_review
+                    .hunks
+                    .first()
+                    .and_then(|h| OpenCodeDeskState::sanitize_diff_comment_path(&h.path))
+            })
+            .or_else(|| {
+                self.workspace
+                    .active_doc
+                    .as_ref()
+                    .and_then(|d| OpenCodeDeskState::sanitize_diff_comment_path(&d.rel_path))
+            })
+            .unwrap_or_else(|| "workspace".to_owned());
+        let target_line = line
+            .filter(|&l| l > 0)
+            .or_else(|| {
+                self.workspace
+                    .active_doc
+                    .as_ref()
+                    .map(|d| (d.cursor_line as u32).saturating_add(1))
+            })
+            .unwrap_or(1);
+        self.oc.diff_comment_target_path = target_path;
+        self.oc.diff_comment_target_line = target_line;
+        self.oc.diff_comment_composer_open = true;
+        self.focus_input(crate::gpui_app::InputTarget::OcDiffComment)
+    }
+
+    /// Closes the inline diff comment composer and clears its draft text.
+    pub fn oc_close_diff_comment_composer(&mut self) {
+        self.oc.diff_comment_composer_open = false;
+        self.oc.diff_comment_draft.clear();
+        if self.active_input == crate::gpui_app::InputTarget::OcDiffComment {
+            self.active_input = crate::gpui_app::InputTarget::None;
+        }
+    }
+
+    /// Scrubs, inserts optimistically, and syncs a hash-anchored diff comment to `srxd`.
+    pub fn oc_submit_diff_comment(
+        &mut self,
+    ) -> Result<srx_proto::DiffCommentRecord, srx_kit::SurfaceError> {
+        use crate::opencode_desk::OpenCodeDeskState;
+
+        if self.shell.is_kiosk_tv() {
+            return Err(srx_kit::SurfaceError::TvKioskReadOnly);
+        }
+        let body = crate::gpui::daemon_bridge::scrub_mcp_text_bounded(
+            self.oc.diff_comment_draft.trim(),
+            16_384,
+        );
+        let body = body.trim().to_owned();
+        if body.is_empty() {
+            self.status_message = "Comment body cannot be empty.".to_owned();
+            return Err(srx_kit::SurfaceError::Platform(
+                "comment body cannot be empty".to_owned(),
+            ));
+        }
+        let file_path =
+            OpenCodeDeskState::sanitize_diff_comment_path(&self.oc.diff_comment_target_path)
+                .or_else(|| {
+                    self.shell
+                        .diff_review
+                        .hunks
+                        .first()
+                        .and_then(|h| OpenCodeDeskState::sanitize_diff_comment_path(&h.path))
+                })
+                .or_else(|| {
+                    self.workspace
+                        .active_doc
+                        .as_ref()
+                        .and_then(|d| OpenCodeDeskState::sanitize_diff_comment_path(&d.rel_path))
+                })
+                .unwrap_or_else(|| "workspace".to_owned());
+        let line = self.oc.diff_comment_target_line.max(1);
+        let content_hash =
+            srx_policy::hub::sha256_hex_lower(format!("{file_path}:{line}:{body}").as_bytes());
+        let line_blake3_prefix_hex: String = content_hash.chars().take(16).collect();
+        let optimistic_id = format!("local-comment-{}", self.oc.diff_comments.len() + 1);
+        let session_id = self.oc.active_session_id.clone();
+        let worktree_id = self.active_worktree_id();
+        let record = srx_proto::DiffCommentRecord {
+            annotation_id: optimistic_id.clone(),
+            file_path: file_path.clone(),
+            base_oid_hex: content_hash.clone(),
+            line_start: line,
+            line_end: line,
+            line_blake3_prefix_hex,
+            trust_rank: 3,
+            author: "desktop".to_owned(),
+            body: body.clone(),
+            created_ns: 0,
+            resolved: false,
+            session_id: session_id.clone(),
+            worktree_id: worktree_id.clone(),
+        };
+        self.oc.diff_comments.push(record.clone());
+        self.oc_close_diff_comment_composer();
+        self.status_message = format!("Added review comment on {file_path}:L{line}.");
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let req = srx_proto::DiffCommentAddReq {
+                worktree_id,
+                file_path,
+                content_hash,
+                line_start: line,
+                line_end: line,
+                author: "desktop".to_owned(),
+                body,
+                session_id,
+            };
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.add_diff_comment(&req);
+                Box::new(move |view| match result {
+                    Ok(saved) => {
+                        if let Some(slot) = view
+                            .oc
+                            .diff_comments
+                            .iter_mut()
+                            .find(|c| c.annotation_id == optimistic_id)
+                        {
+                            *slot = saved.clone();
+                        } else {
+                            view.oc.diff_comments.push(saved.clone());
+                        }
+                        view.status_message = format!(
+                            "Saved review comment {} on {}:L{}.",
+                            saved.annotation_id, saved.file_path, saved.line_start
+                        );
+                    }
+                    Err(e) => {
+                        view.status_message = format!("Diff comment save failed: {e}");
+                    }
+                })
+            });
+        }
+        Ok(record)
+    }
+
     pub(crate) fn oc_cycle_agent_mode(&mut self) {
         self.oc.agent_mode = match self.oc.agent_mode.as_str() {
             "Build" => "Plan".to_owned(),

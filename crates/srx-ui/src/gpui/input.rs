@@ -183,6 +183,7 @@ impl SharbhDesktopView {
             InputTarget::ScheduleCron => Some(self.tasks_tool.schedule_cron.clone()),
             InputTarget::OcSessionSearch => Some(self.oc.session_query.clone()),
             InputTarget::OcTimelineFind => Some(self.oc.timeline_find.clone()),
+            InputTarget::OcDiffComment => Some(self.oc.diff_comment_draft.clone()),
             InputTarget::OutlinerDatalog => Some(self.outliner.datalog_query_input.clone()),
             InputTarget::EditorCanvas => {
                 let doc = self.workspace.active_doc.as_ref()?;
@@ -246,6 +247,9 @@ impl SharbhDesktopView {
             InputTarget::OcTimelineFind => {
                 Some(ActiveInputAdapter::StringBuf(&mut self.oc.timeline_find))
             }
+            InputTarget::OcDiffComment => Some(ActiveInputAdapter::StringBuf(
+                &mut self.oc.diff_comment_draft,
+            )),
             InputTarget::OutlinerDatalog => Some(ActiveInputAdapter::StringBuf(
                 &mut self.outliner.datalog_query_input,
             )),

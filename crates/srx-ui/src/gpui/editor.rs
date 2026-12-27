@@ -1059,6 +1059,7 @@ impl SharbhDesktopView {
                     | InputTarget::InlineCommand
                     | InputTarget::SchedulePrompt
                     | InputTarget::ScheduleCron
+                    | InputTarget::OcDiffComment
             )
         {
             return Err(SurfaceError::TvKioskReadOnly);
@@ -1338,6 +1339,7 @@ impl SharbhDesktopView {
             InputTarget::ScheduleCron => Some(&mut self.tasks_tool.schedule_cron),
             InputTarget::OcSessionSearch => Some(&mut self.oc.session_query),
             InputTarget::OcTimelineFind => Some(&mut self.oc.timeline_find),
+            InputTarget::OcDiffComment => Some(&mut self.oc.diff_comment_draft),
             InputTarget::OutlinerDatalog => Some(&mut self.outliner.datalog_query_input),
         }
     }

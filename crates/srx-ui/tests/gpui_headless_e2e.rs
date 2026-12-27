@@ -1809,3 +1809,138 @@ fn wave7_opencode_14_page_settings_hub_and_palette_headless_e2e() {
     }
     assert!(kview.read_with(kvcx, |v, _| v.oc.settings.voice_safety_gate));
 }
+
+#[test]
+fn wave8_inspector_add_diff_comment_composer_and_kiosk_guard_headless_e2e() {
+    use srx_kit::SurfaceError;
+    use srx_ui::gpui_app::InputTarget;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        assert!(v.open_tool(srx_kit::ToolId::Review).is_ok());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    // 1. Comments container starts hidden (Wave 6 invariant); toggle chip renders.
+    assert!(vcx.debug_bounds("insp-diff-comments").is_none());
+    let add_btn = must_some(
+        vcx.debug_bounds("insp-diff-add-comment-toggle"),
+        "insp-diff-add-comment-toggle",
+    );
+
+    // 2. Opening the composer reveals form, input, submit, and cancel bounds.
+    vcx.simulate_click(bounds_center(add_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let (composer_open, active_input) = view.read_with(vcx, |v, _| {
+        (v.oc.diff_comment_composer_open, v.active_input)
+    });
+    assert!(composer_open);
+    assert_eq!(active_input, InputTarget::OcDiffComment);
+    let _ = must_some(
+        vcx.debug_bounds("insp-diff-comment-form"),
+        "insp-diff-comment-form",
+    );
+    let _ = must_some(
+        vcx.debug_bounds("insp-diff-comment-input"),
+        "insp-diff-comment-input",
+    );
+    let _ = must_some(
+        vcx.debug_bounds("insp-diff-comment-cancel"),
+        "insp-diff-comment-cancel",
+    );
+
+    // 3. Draft with a secret-like token is scrubbed on submit and posted optimistically.
+    view.update(vcx, |v, cx| {
+        v.oc.diff_comment_draft =
+            "Check ghp_123456789012345678901234567890123456 bounds".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let post_btn = must_some(
+        vcx.debug_bounds("insp-diff-comment-submit"),
+        "insp-diff-comment-submit",
+    );
+    vcx.simulate_click(bounds_center(post_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let (count, open_after, input_after, body) = view.read_with(vcx, |v, _| {
+        (
+            v.oc.diff_comments.len(),
+            v.oc.diff_comment_composer_open,
+            v.active_input,
+            v.oc.diff_comments
+                .first()
+                .map(|c| c.body.clone())
+                .unwrap_or_default(),
+        )
+    });
+    assert_eq!(count, 1);
+    assert!(!open_after);
+    assert_eq!(input_after, InputTarget::None);
+    assert!(!body.contains("ghp_123456789012345678901234567890123456"));
+    assert!(vcx.debug_bounds("insp-diff-comment-toggle-0").is_some());
+
+    // 4. Re-open, enter a draft, cancel -> clears draft and does not append.
+    let reopen_btn = must_some(
+        vcx.debug_bounds("insp-diff-add-comment-toggle"),
+        "insp-diff-add-comment-toggle",
+    );
+    vcx.simulate_click(bounds_center(reopen_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    view.update(vcx, |v, cx| {
+        v.oc.diff_comment_draft = "discard me".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let cancel_btn = must_some(
+        vcx.debug_bounds("insp-diff-comment-cancel"),
+        "insp-diff-comment-cancel",
+    );
+    vcx.simulate_click(bounds_center(cancel_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let (count_after, draft_after, open_after_cancel) = view.read_with(vcx, |v, _| {
+        (
+            v.oc.diff_comments.len(),
+            v.oc.diff_comment_draft.clone(),
+            v.oc.diff_comment_composer_open,
+        )
+    });
+    assert_eq!(count_after, 1);
+    assert!(draft_after.is_empty());
+    assert!(!open_after_cancel);
+
+    // 5. TV kiosk mode hides the add-comment toggle and fails closed on every mutator.
+    let mut kcx = TestAppContext::single();
+    let (kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+        v.set_focus_handle(handle.clone());
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    let _ = kvcx.refresh();
+    assert!(kvcx.debug_bounds("insp-diff-add-comment-toggle").is_none());
+    kview.update(kvcx, |v, _| {
+        assert_eq!(
+            v.focus_input(InputTarget::OcDiffComment),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            v.oc_open_diff_comment_composer(None, None),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            v.oc_submit_diff_comment(),
+            Err(SurfaceError::TvKioskReadOnly)
+        );
+    });
+}

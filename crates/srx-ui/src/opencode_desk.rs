@@ -384,6 +384,10 @@ pub struct OpenCodeDeskState {
     pub timeline_find: String,
     pub diff_comments: Vec<DiffCommentRecord>,
     pub resolved_comment_ids: BTreeSet<String>,
+    pub diff_comment_composer_open: bool,
+    pub diff_comment_draft: String,
+    pub diff_comment_target_path: String,
+    pub diff_comment_target_line: u32,
     pub machines: Vec<MachineRecord>,
     pub auth_accounts: Vec<srx_proto::AuthAccountSummaryDto>,
     pub command_palette_open: bool,
@@ -446,6 +450,10 @@ impl Default for OpenCodeDeskState {
             timeline_find: String::new(),
             diff_comments: Vec::new(),
             resolved_comment_ids: BTreeSet::new(),
+            diff_comment_composer_open: false,
+            diff_comment_draft: String::new(),
+            diff_comment_target_path: String::new(),
+            diff_comment_target_line: 1,
             machines: Vec::new(),
             auth_accounts: Vec::new(),
             command_palette_open: false,
@@ -582,6 +590,26 @@ impl OpenCodeDeskState {
         }
         pinned.sort_by_key(|(pos, _)| *pos);
         pinned.into_iter().map(|(_, s)| s).chain(unpinned).collect()
+    }
+
+    /// Sanitizes a workspace-relative path for a hash-anchored diff comment.
+    pub fn sanitize_diff_comment_path(raw: &str) -> Option<String> {
+        let mut trimmed = raw.trim();
+        while let Some(rest) = trimmed.strip_prefix("./") {
+            trimmed = rest;
+        }
+        if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.contains('\0') {
+            return None;
+        }
+        let path = Path::new(trimmed);
+        if path.is_absolute()
+            || path
+                .components()
+                .any(|c| matches!(c, Component::ParentDir | Component::RootDir))
+        {
+            return None;
+        }
+        Some(trimmed.to_owned())
     }
 
     /// Toggles resolved state for one hash-anchored diff comment.
@@ -1646,6 +1674,23 @@ mod tests {
         assert!(!desk.toggle_archive_session("s1"));
         assert!(desk.toggle_resolve_comment("c1"));
         assert!(!desk.toggle_resolve_comment("c1"));
+        assert_eq!(
+            OpenCodeDeskState::sanitize_diff_comment_path("src/lib.rs"),
+            Some("src/lib.rs".to_owned())
+        );
+        assert_eq!(
+            OpenCodeDeskState::sanitize_diff_comment_path("./README.md"),
+            Some("README.md".to_owned())
+        );
+        assert_eq!(
+            OpenCodeDeskState::sanitize_diff_comment_path("../.env"),
+            None
+        );
+        assert_eq!(OpenCodeDeskState::sanitize_diff_comment_path(""), None);
+        assert_eq!(
+            OpenCodeDeskState::sanitize_diff_comment_path("/etc/passwd"),
+            None
+        );
 
         let first_tip = desk.current_dx_tip();
         let next_tip = desk.next_dx_tip();

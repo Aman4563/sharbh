@@ -11,7 +11,7 @@ use srx_kit::{
 use srx_proto::{ChangeId, WorktreeApplyPatchReq, WorktreeDiffReq};
 
 impl SharbhDesktopView {
-    fn active_worktree_id(&self) -> Option<String> {
+    pub(crate) fn active_worktree_id(&self) -> Option<String> {
         self.selected_worktree.clone().or_else(|| {
             self.shell
                 .live_state()

@@ -932,6 +932,11 @@ impl SharbhDesktopView {
                         self.active_input = InputTarget::None;
                         return true;
                     }
+                    InputTarget::OcDiffComment => {
+                        let res = self.oc_submit_diff_comment().map(|_| ());
+                        self.apply_action_status(res);
+                        return true;
+                    }
                     InputTarget::OutlinerDatalog => {
                         self.request_outliner_datalog_query();
                         self.mark_region_dirty(srx_kit::PartRegion::MainStage);

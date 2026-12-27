@@ -339,7 +339,7 @@ fn render_diff_comments_section(
     kiosk: bool,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> Option<gpui::AnyElement> {
-    if view.oc.diff_comments.is_empty() {
+    if view.oc.diff_comments.is_empty() && !view.oc.diff_comment_composer_open {
         return None;
     }
     let spec = view.shell.active_palette();
@@ -362,6 +362,119 @@ fn render_diff_comments_section(
                 .text_color(rgba8(chrome.fg_muted))
                 .child(format!("REVIEW COMMENTS ({})", view.oc.diff_comments.len())),
         );
+    if view.oc.diff_comment_composer_open && !kiosk {
+        let input_focused = view.active_input == crate::gpui_app::InputTarget::OcDiffComment;
+        let draft_display = view
+            .ime_state
+            .display_with_preedit(&view.oc.diff_comment_draft);
+        let target_label = format!(
+            "{}:L{}",
+            if view.oc.diff_comment_target_path.is_empty() {
+                "workspace"
+            } else {
+                view.oc.diff_comment_target_path.as_str()
+            },
+            view.oc.diff_comment_target_line.max(1)
+        );
+        box_el = box_el.child(
+            div()
+                .id("insp-diff-comment-form")
+                .debug_selector(|| "insp-diff-comment-form".to_owned())
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .rounded(px(chip_r))
+                .bg(rgba8(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8(border))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child(target_label),
+                )
+                .child(
+                    div()
+                        .id("insp-diff-comment-input")
+                        .debug_selector(|| "insp-diff-comment-input".to_owned())
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(if input_focused {
+                            chrome.focus_ring
+                        } else {
+                            border
+                        }))
+                        .text_xs()
+                        .text_color(rgba8(if draft_display.is_empty() {
+                            chrome.fg_muted
+                        } else {
+                            chrome.fg_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.focus_input(crate::gpui_app::InputTarget::OcDiffComment);
+                            cx.notify();
+                        }))
+                        .child(if draft_display.is_empty() {
+                            "Add hash-anchored review comment...".to_owned()
+                        } else if input_focused {
+                            format!("{draft_display}|")
+                        } else {
+                            draft_display
+                        }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("insp-diff-comment-submit")
+                                .debug_selector(|| "insp-diff-comment-submit".to_owned())
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.accent_primary))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(chrome.accent_on_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.oc_submit_diff_comment().map(|_| ());
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Post"),
+                        )
+                        .child(
+                            div()
+                                .id("insp-diff-comment-cancel")
+                                .debug_selector(|| "insp-diff-comment-cancel".to_owned())
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.oc_close_diff_comment_composer();
+                                    cx.notify();
+                                }))
+                                .child("Cancel"),
+                        ),
+                ),
+        );
+    }
     for (idx, comment) in view.oc.diff_comments.iter().take(32).enumerate() {
         let cid = comment.annotation_id.clone();
         let resolved = comment.resolved;
@@ -520,6 +633,39 @@ fn render_diff_body(
                             cx.notify();
                         }))
                         .child(mode_label),
+                )
+                .child(
+                    div()
+                        .id("insp-diff-add-comment-toggle")
+                        .debug_selector(|| "insp-diff-add-comment-toggle".to_owned())
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(if view.oc.diff_comment_composer_open {
+                            chrome.bg_selection
+                        } else {
+                            chrome.bg_recessed
+                        }))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(if view.oc.diff_comment_composer_open {
+                            chrome.accent_primary
+                        } else {
+                            chrome.fg_secondary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.oc.diff_comment_composer_open {
+                                this.oc_close_diff_comment_composer();
+                            } else {
+                                let res = this.oc_open_diff_comment_composer(None, None);
+                                this.apply_action_status(res);
+                            }
+                            cx.notify();
+                        }))
+                        .child("Add Comment"),
                 )
             })
             .when(high_cnt > 0, |el| {

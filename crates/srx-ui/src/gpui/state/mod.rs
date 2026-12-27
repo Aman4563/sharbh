@@ -47,6 +47,7 @@ pub enum InputTarget {
     ScheduleCron,
     OcSessionSearch,
     OcTimelineFind,
+    OcDiffComment,
     OutlinerDatalog,
 }
 
