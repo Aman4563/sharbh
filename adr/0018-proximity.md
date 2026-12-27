@@ -33,20 +33,20 @@ Sharbh adopts the downscoped v1 architecture in [design/proximity.md](../design/
 
 ## Trinity Coverage (Shulni and Prangri)
 
-Per [ADR-0009](./0009-shulini.md), Track A keeps zero build or runtime dependency on `./shulni` ([SharbhDev/shulni](https://github.com/SharbhDev/shulni)) or `./prangri` ([SharbhDev/prangri](https://github.com/SharbhDev/prangri)).
+Per [ADR-0009](./0009-shulini.md), Track A keeps zero build or runtime dependency on `./shulni` ([Tantrh/shulni](https://github.com/Tantrh/shulni)) or `./prangri` ([Tantrh/prangri](https://github.com/Tantrh/prangri)).
 
 ### Prangri (`pn`) GUI Toolkit Boundary
 
 * **Strict zero-BLE toolkit wall:** `srx-sbc` and `srx-gui` never link `CoreBluetooth`, `WinRT` BLE, `zbus`, `BlueZ`, or `libdbus-sys`. Disabled or enabled radio state adds `0 MiB` radio RSS and zero macOS TCC dialogs inside the toolkit.
 * **Semantic UI seam (`StranglerSeam`):** Persistent radio badge and TTL countdown, `ForegroundManual` sync/pairing sheet, `0x2A00` hostname and controller-power disclosures, and `> 256 KiB` fallback guidance (`srx bundle export --change <id>`) emit strictly as `srx-kit` `ViewModel` and `UiIntent` payloads (`G16` additive-only `N-1` decoders).
 * **Dual-backend parity:** Both `SRX_GUI_BACKEND=gpui` and Track B `SRX_GUI_BACKEND=srx-sbc` (`<= 32 MiB` idle `VmRSS` on `512 MiB` ARM SBCs per `G4`) render identical proximity state.
-* **Artifact routing:** Route future `srx-sbc` and `srx-gui` proximity widgets to `SharbhDev/prangri`.
+* **Artifact routing:** Route future `srx-sbc` and `srx-gui` proximity widgets to `Tantrh/prangri`.
 
 ### Shulni (`sn`) Track B Language Boundary
 
 * **SBC deployment model:** On `512 MiB` Linux ARM SBCs running Track B `srx-sbc`, Track A `srx-proximity` runs out-of-process behind `srxd` via `zbus` to host `BlueZ` (`0 MiB` idle RSS when disabled).
 * **No Track A worker on `RP2350`:** `RP2350` microcontrollers (`520 KiB` SRAM, no MMU) and `Shulni` `sn-sys` hardware effects do not run Track A `srx-proximity` in `v0.3.0+`.
-* **Future embedded GATT contract:** Any future microcontroller BLE GATT adapter written in `Shulni` (`sn-sys`) belongs in `SharbhDev/shulni`, must fit `G5`/`G17` budgets (`<= 256 KiB` static SRAM, `<= 24 KiB` PQC SRAM, `<= 64 KiB` Flash), must keep all crypto (`x25519`, `Ed25519`, `G17.5`) out of Stage 1 ISO C11 (`sn-emit-core`), and must preserve `WanFrame`, `bao-tree` (`1–4 KiB` leaves), and `inv-8` zero-trust-elevation rules.
+* **Future embedded GATT contract:** Any future microcontroller BLE GATT adapter written in `Shulni` (`sn-sys`) belongs in `Tantrh/shulni`, must fit `G5`/`G17` budgets (`<= 256 KiB` static SRAM, `<= 24 KiB` PQC SRAM, `<= 64 KiB` Flash), must keep all crypto (`x25519`, `Ed25519`, `G17.5`) out of Stage 1 ISO C11 (`sn-emit-core`), and must preserve `WanFrame`, `bao-tree` (`1–4 KiB` leaves), and `inv-8` zero-trust-elevation rules.
 
 ## Consequences
 

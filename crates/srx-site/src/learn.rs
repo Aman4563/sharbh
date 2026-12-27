@@ -259,7 +259,7 @@ fn resolve_doc_ref(
         }
         return url;
     }
-    format!("https://github.com/SharbhDev/sharbh/blob/main/{raw_ref}")
+    format!("https://github.com/Tantrh/sharbh/blob/main/{raw_ref}")
 }
 
 fn game_meta(game: &str) -> (&'static str, &'static str, &'static str, &'static str) {
@@ -465,7 +465,7 @@ pub fn render_learn_hub(
 <p class=\"lead\">Choose your path: run an offline smoke command, open a DCO pull request, or start through <code>/start</code>.</p>\n\
 <p class=\"btn-row\">\
 <a class=\"btn btn-primary\" href=\"{}\">{} Run in 5 Minutes</a> \
-<a class=\"btn\" href=\"https://github.com/SharbhDev/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">{} Submit Your First PR</a> \
+<a class=\"btn\" href=\"https://github.com/Tantrh/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">{} Submit Your First PR</a> \
 <a class=\"btn\" href=\"{}#ai-assisted-contributors\">{} Work With an AI Agent</a> \
 <a class=\"btn\" href=\"{}\">{} Katas</a> \
 <a class=\"btn\" href=\"{}\">{} Cookbooks</a> \
@@ -692,7 +692,7 @@ pub fn render_persona_track(
         html.push_str(&format!(
             "<div class=\"section-head\"><div><div class=\"eyebrow\">{} COMPLETE PERSONA HANDBOOK</div><h2>{}</h2></div>\
 <div class=\"game-meta\"><span class=\"status-pill status-pill--accent\">{} min read</span>\
-<a class=\"badge-pill\" href=\"https://github.com/SharbhDev/sharbh/blob/main/{}\">Source</a></div></div>\
+<a class=\"badge-pill\" href=\"https://github.com/Tantrh/sharbh/blob/main/{}\">Source</a></div></div>\
 <div class=\"doc-layout handbook-layout\"><article class=\"doc-article\">{article_html}</article>\n{toc_html}</div>\n",
             icon("book-open"),
             html_escape(&doc.title),
@@ -1066,7 +1066,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
 <div><dt>Shadow Map</dt><dd id=\"fs-tel-sh\">&mdash;</dd></div>\
 <div><dt>HDR Format</dt><dd id=\"fs-tel-fmt\">&mdash;</dd></div>\
 </dl>\n\
-<p class=\"muted\">Pure-Rust zero-dependency <code>srx-flagship</code> engine (<code>Apache-2.0</code>). Source: <a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">SharbhDev/sharbh</a>.</p>\n\
+<p class=\"muted\">Pure-Rust zero-dependency <code>srx-flagship</code> engine (<code>Apache-2.0</code>). Source: <a href=\"https://github.com/Tantrh/sharbh\" rel=\"noopener noreferrer\">Tantrh/sharbh</a>.</p>\n\
 {uth_links}\
 </details></div>\n"
         )
@@ -1376,7 +1376,7 @@ pub fn render_drill(
 <strong>{xray_head}</strong>\n\
 <p>{xray_body}</p>\n\
 <p><strong>Active Rule:</strong> <code id=\"arcade-rule\"></code></p>\n\
-<p><a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">sharbh source</a> &middot; <a href=\"https://github.com/SharbhDev/shulni\" rel=\"noopener noreferrer\">SharbhDev/shulni</a> &middot; <a href=\"https://github.com/SharbhDev/prangri\" rel=\"noopener noreferrer\">SharbhDev/prangri</a></p>\n\
+<p><a href=\"https://github.com/Tantrh/sharbh\" rel=\"noopener noreferrer\">sharbh source</a> &middot; <a href=\"https://github.com/Tantrh/shulni\" rel=\"noopener noreferrer\">Tantrh/shulni</a> &middot; <a href=\"https://github.com/Tantrh/prangri\" rel=\"noopener noreferrer\">Tantrh/prangri</a></p>\n\
 </aside>\n\
 {switcher}\
 </section>\n\

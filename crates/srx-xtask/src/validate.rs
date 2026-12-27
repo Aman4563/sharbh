@@ -2378,12 +2378,12 @@ fn check_codeowners(repo_root: &Path, errors: &mut Vec<String>) {
 }
 
 pub const ALLOWED_SUBMODULES: &[(&str, &str)] = &[
-    ("shulni", "https://github.com/SharbhDev/shulni.git"),
-    ("prangri", "https://github.com/SharbhDev/prangri.git"),
-    ("mandrh", "https://github.com/SharbhDev/mandrh.git"),
-    ("gateway", "https://github.com/SharbhDev/gateway.git"),
-    ("hub", "https://github.com/SharbhDev/hub.git"),
-    ("catalog", "https://github.com/SharbhDev/catalog.git"),
+    ("shulni", "https://github.com/Tantrh/shulni.git"),
+    ("prangri", "https://github.com/Tantrh/prangri.git"),
+    ("mandrh", "https://github.com/Tantrh/mandrh.git"),
+    ("gateway", "https://github.com/Tantrh/gateway.git"),
+    ("hub", "https://github.com/Tantrh/hub.git"),
+    ("catalog", "https://github.com/Tantrh/catalog.git"),
 ];
 
 fn strip_git_config_comment(line: &str) -> &str {
@@ -2595,7 +2595,7 @@ mod gitmodules_tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn allows_only_sharbhdev_https_submodules() -> Result<(), Box<dyn std::error::Error>> {
+    fn allows_only_tantrh_https_submodules() -> Result<(), Box<dyn std::error::Error>> {
         let dir = std::env::temp_dir().join(format!(
             "srx-gm-test-{}-{}",
             std::process::id(),
@@ -2604,7 +2604,7 @@ mod gitmodules_tests {
         fs::create_dir_all(&dir)?;
         fs::write(
             dir.join(".gitmodules"),
-            "[submodule \"shulni\"]\n  path = shulni\n  url = https://github.com/SharbhDev/shulni.git\n",
+            "[submodule \"shulni\"]\n  path = shulni\n  url = https://github.com/Tantrh/shulni.git\n",
         )?;
         let mut errs = Vec::new();
         check_gitmodules_allowlist(&dir, &mut errs);
@@ -4212,7 +4212,7 @@ mod validate_hardening_tests {
 
         fs::write(
             dir.join(".gitmodules"),
-            "[submodule\t\"shulni\"] # comment\n\tpath = shulni\n\turl = https://github.com/SharbhDev/shulni.git\n[submodule \"shulni\"]\n\tpath = shulni\n\turl = https://github.com/SharbhDev/shulni.git\n",
+            "[submodule\t\"shulni\"] # comment\n\tpath = shulni\n\turl = https://github.com/Tantrh/shulni.git\n[submodule \"shulni\"]\n\tpath = shulni\n\turl = https://github.com/Tantrh/shulni.git\n",
         )?;
         let mut errs = Vec::new();
         check_gitmodules_allowlist(&dir, &mut errs);

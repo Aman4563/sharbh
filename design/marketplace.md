@@ -18,7 +18,7 @@
 
 ## Overview
 
-This document defines **Sharbh Marketplace** as **Layer 3** catalog discovery over **Layer 1** (`Sharbh Hub`, `hub.sharbh.dev`, `SharbhDev/hub`, [ADR-0014](../adr/0014-platforms.md)) and **Layer 2** (Unified Plugin Ecosystem, [plugins.md](./plugins.md), [ADR-0015](../adr/0015-plugin.md)).
+This document defines **Sharbh Marketplace** as **Layer 3** catalog discovery over **Layer 1** (`Sharbh Hub`, `hub.sharbh.dev`, `Tantrh/hub`, [ADR-0014](../adr/0014-platforms.md)) and **Layer 2** (Unified Plugin Ecosystem, [plugins.md](./plugins.md), [ADR-0015](../adr/0015-plugin.md)).
 
 Layer 3 adds static web discovery across the twelve-origin Trinity matrix (`sharbh.dev`, `shulni.dev`, `prangri.dev`, plus `hub.*`, `market.*`, and `app.*`), canonical browse coordinates, and in-memory catalog search over cached `Sharbh Hub` snapshots.
 
@@ -29,7 +29,7 @@ This design keeps `v0.1.0` free of extra runtime work beyond [ADR-0015](../adr/0
 | Milestone | Scope | Freeze ID | Deliverable |
 | :--- | :--- | :---: | :--- |
 | **`v0.1.0`** | Zero Layer 3 delta | `FF-167`–`FF-169` (`ADR-0015`) | `ADR-0015` ships local plugin contracts. Checkpoint `0G` uses pure-Rust `srx-wasm` (`module.rs`) and `sharbh:core@1.0.0` without `wasmtime` or `.cwasm`. |
-| **`v0.2.0`** | Hub catalog and static browse | `FF-173` | Publish display shards and `0 B JS` `hub.sharbh.dev/marketplace/` in `SharbhDev/hub`. Add `srx hub search`, copyable `srx plugin add` commands, and a browse-only `Theme` facet. |
+| **`v0.2.0`** | Hub catalog and static browse | `FF-173` | Publish display shards and `0 B JS` `hub.sharbh.dev/marketplace/` in `Tantrh/hub`. Add `srx hub search`, copyable `srx plugin add` commands, and a browse-only `Theme` facet. |
 | **`v0.3.0`** | Web catalog browse | `FF-174` | Add live catalog browse in `srx-web` and `app.sharbh.dev` over `srx-proto`. `ADR-0015` owns `FF-106` iframe `ui://`. |
 | **`v0.4.0`** | Executable plugins and OCI | `FF-172` (`ADR-0015`) | `ADR-0015` owns `wasmtime >= 48.0.12` AOT, `.cwasm` cache, `HubArtifactClass::WasiPlugin`, OCI transport, CycloneDX 1.6 SBOM, Sigstore roots, and `iroh` CRL gossip. |
 
@@ -38,7 +38,7 @@ This design keeps `v0.1.0` free of extra runtime work beyond [ADR-0015](../adr/0
 * Every catalog row links to an `ADR-0015` plugin signed under `ADR-0014` `DSSE` and `TUF`. Offline checks verify cached signatures, content hashes, SPDX rules, and witness age-gates without network access.
 * Every online shard and blob fetch flows through `srx-sandbox::hub_download` (`srx-proxy`). Zero HTTP, TLS, or YAML crates enter `srxd`, `srx-kernel`, `srx-store`, `srx-policy`, `srx-mcp`, or `srx-vcs`.
 * Installed plugins hold zero ambient privileges and add zero `Zone 0` startup tokens by default. Capability frames constrain plugin actions even if `SKILL.md` text contains hostile instructions.
-* `hub.sharbh.dev/marketplace/` stays pure HTML and CSS (`0 B JS`, `0 B WASM`, `connect-src 'none'`) inside `SharbhDev/hub`. One static link points from `sharbh.dev`.
+* `hub.sharbh.dev/marketplace/` stays pure HTML and CSS (`0 B JS`, `0 B WASM`, `connect-src 'none'`) inside `Tantrh/hub`. One static link points from `sharbh.dev`.
 
 ---
 
@@ -64,7 +64,7 @@ See [plugins.md](./plugins.md) and [platforms.md](./platforms.md) for all remain
 | Axis | Locked Decision |
 | :--- | :--- |
 | **Layering** | Layer 3 over [ADR-0014](../adr/0014-platforms.md) (`Sharbh Hub`) and [ADR-0015](../adr/0015-plugin.md) (`plugin.toml`, `plugins.lock`, `plugin_taps`, `plugin_revocations`). Zero new manifest, lockfile, or CLI namespace. |
-| **Repository Ownership** | Catalog metadata and static `hub.sharbh.dev/marketplace/` HTML generation live inside sibling repo `SharbhDev/hub` (submodule `hub`). `sharbh.dev` keeps one static link. |
+| **Repository Ownership** | Catalog metadata and static `hub.sharbh.dev/marketplace/` HTML generation live inside sibling repo `Tantrh/hub` (submodule `hub`). `sharbh.dev` keeps one static link. |
 | **Coordinates and CLI** | Use `<tap_id>/<namespace>/<slug>@<version>`. Use `srx hub search` (in-memory over `< 2 MiB` snapshot) and copyable `srx plugin add`. |
 | **Static Web Limits** | `0 B JS`, `0 B WASM`, `connect-src 'none'`, `form-action 'none'`, `font-src 'self'`, `<= 100` rows per shard, `<= 120 KiB` gzip per page, compact `.catalog-bar`, self-hosted WOFF 1.0 webfonts, and bounded `/p/<slug>/` detail pages. |
 | **Trust and Verification** | `srx-policy::hub` is the sole `DSSE`, `TUF`, revocation, witness age-gate, and base SPDX verifier (`is_allowed_hub_spdx`). Runtime `Quarantined` status stays separate from `HubTrustTier`. |
@@ -152,11 +152,11 @@ See [plugins.md](./plugins.md) and [platforms.md](./platforms.md) for all remain
 
 ### 1. System Topology
 
-`SharbhDev/hub` builds both the signed `< 2 MiB` trust snapshot and static `0 B JS` display shards. All online client traffic stops at `srx-sandbox::hub_download`.
+`Tantrh/hub` builds both the signed `< 2 MiB` trust snapshot and static `0 B JS` display shards. All online client traffic stops at `srx-sandbox::hub_download`.
 
 ```mermaid
 flowchart LR
-    HubRepo["SharbhDev/hub (submodule hub)"] --> StaticHtml["hub.sharbh.dev/marketplace/ (0 B JS Shards)"]
+    HubRepo["Tantrh/hub (submodule hub)"] --> StaticHtml["hub.sharbh.dev/marketplace/ (0 B JS Shards)"]
     SharbhSite["sharbh.dev (static link)"] --> StaticHtml
     HubRepo -->|"HTTPS shards and blobs"| Proxy["srx-sandbox (hub_download / srx-proxy)"]
     Mirror["AirgapLocal Mirror or file:// bundle"] --> Stage["Staged Read-Only File (0o400)"]
@@ -172,7 +172,7 @@ Layer 3 reuses existing workspace symbols and adds zero runtime crates.
 
 | Crate / Repo | Existing Anchor | Layer 3 Responsibility | Wall Preserved |
 | :--- | :--- | :--- | :--- |
-| `SharbhDev/hub` | Submodule `hub` ([ADR-0014](../adr/0014-platforms.md)) | Store catalog metadata; build `<= 100`-row, `<= 120 KiB` gzip `0 B JS` shards for `hub.sharbh.dev/marketplace/`. | Outside `44` runtime crates. |
+| `Tantrh/hub` | Submodule `hub` ([ADR-0014](../adr/0014-platforms.md)) | Store catalog metadata; build `<= 100`-row, `<= 120 KiB` gzip `0 B JS` shards for `hub.sharbh.dev/marketplace/`. | Outside `44` runtime crates. |
 | `srx-proto` | `crates/srx-proto/src/hub.rs` | Reserve RPC `0x0F80..=0x0F9F` and `CapFlags::MARKET_V1` (`1 << 20`; bit `19` is `BLOB_SWARM_V1`). | `no_std + alloc`; zero HTTP, TLS, or YAML. |
 | `srx-sandbox` | `crates/srx-sandbox/src/hub_download.rs`, `types.rs::BlockExplainCard` | Sole HTTPS gateway for snapshot, shard, and blob fetches; emit `BlockExplainCard` on blocked actions. | Isolated `srx-proxy` binary. |
 | `srx-policy` | `crates/srx-policy/src/hub.rs` | Sole `DSSE`, `TUF`, `is_allowed_hub_spdx`, `HubTrustTier::to_policy_trust_rank`, witness age-gate, and `crlState` verifier. | Zero HTTP, TLS, or filesystem I/O. |
@@ -187,7 +187,7 @@ Layer 3 reuses existing workspace symbols and adds zero runtime crates.
 * **Contribution facets:** Static browse filters mirror the nine `ADR-0015` contribution types (`Skill`, `Rule`, `Subagent`, `Hook`, `McpServer`, `UiSlot`, `Theme`, `Language`, and `WasmComponent`).
 * **Catalog-first layout and filtering:** `hub.*`, `market.*`, shard pages, and `srx-web` `/marketplace` start with a compact `.catalog-bar` instead of a marketing hero. Index pages with `<= 48` items use slot-indexed pure-CSS `:has()` filters (`#flt-s0..15`, `data-fslot="0..15"`) over all items. Larger catalogs use a stratified `24`-card preview and direct shard links.
 * **Trinity multi-tap parity:** `hub.*`, `market.*`, shard pages, and `srx-web` `/marketplace` render zero-JS Trinity tap switchers (`hub`, `shulni`, `prangri`). `srx-tui` (`/marketplace tap:<id>`) and `srx-ui` (`MarketplaceSelectTap`, TV kiosk-safe) switch cached taps offline, and `srx hub sync --brand all` populates all three taps. `srx hub status` reports offline health across cached Trinity taps. `list`, `search`, `inspect`, `pull`, and `diff` resolve cached `--brand` snapshots automatically.
-* **Pagination and detail disclosure:** `SharbhDev/hub` emits paginated shards (`<= 100` rows, `<= 120 KiB` gzip, `0 B JS`, `0 B WASM`, `connect-src 'none'`, `form-action 'none'`, `font-src 'self'`). Shard rows close by default above three items (`AUTO_OPEN_SHARD_THRESHOLD = 3`). Bounded `/p/<slug>/` and `/marketplace/p/<slug>/` pages stay under the `20,000`-file Cloudflare Pages limit, while `/marketplace/all/` remains forbidden.
+* **Pagination and detail disclosure:** `Tantrh/hub` emits paginated shards (`<= 100` rows, `<= 120 KiB` gzip, `0 B JS`, `0 B WASM`, `connect-src 'none'`, `form-action 'none'`, `font-src 'self'`). Shard rows close by default above three items (`AUTO_OPEN_SHARD_THRESHOLD = 3`). Bounded `/p/<slug>/` and `/marketplace/p/<slug>/` pages stay under the `20,000`-file Cloudflare Pages limit, while `/marketplace/all/` remains forbidden.
 * **Typography and digest copy:** All twelve Trinity origins self-host Apache-2.0 `Sharbh Mono Nerd Font` WOFF 1.0 webfonts (`<= 1.5 MiB` budget) with immutable cache headers. SHA-256 table cells use `.sha-cell` (`user-select: all`) so one click selects all 64 characters without JavaScript.
 * **Snapshot decoupling:** Display shard metadata lives separately from the `< 2 MiB` `StaticHubSnapshot`. The signed snapshot commits shard digests only so catalog growth does not hit `HUB_MAX_SNAPSHOT_BYTES` near `1,000` packs.
 * **Visibility rules:** Static shards mark `Yanked` rows with a warning badge and hide `Tombstone` takedowns from default browse pages (keeping signed records in `plugin_revocations`). Local `Quarantined` status appears only inside client surfaces, never as a publisher-assigned catalog tier.
@@ -210,7 +210,7 @@ The items below are prerequisites outside Layer 3. None are claimed as finished 
 | :--- | :--- |
 | **Hosted SaaS registry (`registry.sharbh.dev`)** | Requires servers, accounts, and moderation queues before `v0.1.0`; conflicts with `AirgapLocal` and `0 B JS` static hosting. |
 | **Peer-to-peer `iroh` catalog** | Complicates enterprise mirror imports, static `hub.sharbh.dev` indexing, and monotonic revocation snapshots. |
-| **Third metadata repo (`sharbh-marketplace-index`) plus `srx-site`** | Duplicates `SharbhDev/hub` and pushes Hub routes into `srx-site`, which targets `sharbh.dev` and `GhPages` only. |
+| **Third metadata repo (`sharbh-marketplace-index`) plus `srx-site`** | Duplicates `Tantrh/hub` and pushes Hub routes into `srx-site`, which targets `sharbh.dev` and `GhPages` only. |
 | **`/marketplace/all/` plus unbounded per-pack HTML** | Breaches `<= 100`-row and `<= 120 KiB` gzip CI caps and risks the `20,000`-file Cloudflare Pages limit. |
 | **Dynamic `forbid`-only Cedar overlay packs** | Prevents `O(1)` SMT proofs required by `ADR-0015` and fails open when diagnostics drop a `forbid` rule (`specs/sandbox.md §3.2`). |
 
@@ -230,7 +230,7 @@ The items below are prerequisites outside Layer 3. None are claimed as finished 
 | :--- | :--- |
 | **Strengths** | Thin Layer 3 delta over `ADR-0014` and `ADR-0015`; zero new runtime crates (`44`); twelve origins intact; `0 B JS` static shards; `AirgapLocal` compatible. |
 | **Weaknesses** | No browser-side fuzzy search on `0 B JS` pages; shard rebuilds lag live mirror updates; commercial billing remains deferred. |
-| **Opportunities** | Unified discovery across nine `ADR-0015` plugin contribution types; low-cost static hosting on `SharbhDev/hub`; clear enterprise mirror path. |
+| **Opportunities** | Unified discovery across nine `ADR-0015` plugin contribution types; low-cost static hosting on `Tantrh/hub`; clear enterprise mirror path. |
 | **Threats** | `HubArtifactClass` version skew breaks older clients if unfixed; SPDX algebra bug admits copyleft expressions; `Pages` file cap grows past `5,000` listings. |
 
 ---
@@ -250,7 +250,7 @@ The items below are prerequisites outside Layer 3. None are claimed as finished 
 
 ## Competitive Positioning and TCO
 
-| Capability | Sharbh Marketplace (`SharbhDev/hub`) | VS Code Marketplace | Official MCP Registry | Homebrew Taps |
+| Capability | Sharbh Marketplace (`Tantrh/hub`) | VS Code Marketplace | Official MCP Registry | Homebrew Taps |
 | :--- | :--- | :--- | :--- | :--- |
 | **Backend hosting TCO** | Low (static Hub + R2) | High (hosted API + DB) | Medium (hosted API) | Low (Git-hosted) |
 | **`AirgapLocal` support** | Native (`[plugins.mirrors]`, `crlState`) | Limited (manual `.vsix`) | None | Partial |
@@ -265,7 +265,7 @@ The items below are prerequisites outside Layer 3. None are claimed as finished 
 | :--- | :--- | :--- | :--- |
 | **Solo Developer** | Find a signed skill or MCP plugin without an account. | Copyable `srx plugin add` commands and `0` `Zone 0` tokens. | Low: single `ADR-0015` `plugin.toml`. |
 | **Airgap Operator** | Sync vetted plugins and revocations offline. | `[plugins.mirrors]` and `crlState` without outbound sockets. | Medium: periodic signed mirror import. |
-| **OSS Publisher** | List one signed plugin across CLI, TUI, GUI, and web. | Single static catalog in `SharbhDev/hub` without store fees. | Low: standard `DSSE`, `TUF`, and SPDX fields. |
+| **OSS Publisher** | List one signed plugin across CLI, TUI, GUI, and web. | Single static catalog in `Tantrh/hub` without store fees. | Low: standard `DSSE`, `TUF`, and SPDX fields. |
 
 ---
 
@@ -276,7 +276,7 @@ Severity (`S`), Occurrence (`O`), and Detection (`D`) use a three-level scale: `
 | Failure Mode | Effect | S / O / D | Mitigation | Recovery |
 | :--- | :--- | :---: | :--- | :--- |
 | **Stale mirror snapshot** | `crlState = Stale` blocks unpinned installs. | Med / Med / Low | Keep pinned plugins runnable; surface status badge. | Import fresh mirror bundle |
-| **Oversized shard page** | Page exceeds `120 KiB` gzip CI gate. | Low / Low / Low | Enforce `<= 100` rows per shard and inline `<details>`. | Split shard in `SharbhDev/hub` |
+| **Oversized shard page** | Page exceeds `120 KiB` gzip CI gate. | Low / Low / Low | Enforce `<= 100` rows per shard and inline `<details>`. | Split shard in `Tantrh/hub` |
 | **Snapshot hits `2 MiB` cap** | New listings fail snapshot packing. | Med / Med / Low | Store display metadata outside `StaticHubSnapshot`. | Commit shard digests only |
 | **SPDX `OR` bug admits copyleft** | Non-permissive pack passes check. | High / Med / Low | Fix `AND = max` / `OR = min` prerequisite in `srx-policy::hub`. | Reject until fixed |
 | **`tar.rs` duplicate overwrite** | Archive shadows verified file path. | High / Low / Low | Complete `tar.rs` hardening prerequisite (`FF-164`). | Block unpack on duplicate |
@@ -332,7 +332,7 @@ Master positioning, pricing boundaries, and launch gates live in [gtm.md](./gtm.
 
 | ID | Capability | Owner | Milestone | Security Rule |
 | :--- | :--- | :--- | :---: | :--- |
-| **`FF-173`** | Hub display shards, `0 B JS` `hub.sharbh.dev/marketplace/`, `srx hub search`, copyable `srx plugin add` | `SharbhDev/hub`, `srx-proto`, `srx` | `v0.2.0` | `<= 100` rows/shard, `<= 120 KiB` gzip, inline `<details>`, `0 B JS`, `0 B WASM`, decoupled from `< 2 MiB` snapshot. |
+| **`FF-173`** | Hub display shards, `0 B JS` `hub.sharbh.dev/marketplace/`, `srx hub search`, copyable `srx plugin add` | `Tantrh/hub`, `srx-proto`, `srx` | `v0.2.0` | `<= 100` rows/shard, `<= 120 KiB` gzip, inline `<details>`, `0 B JS`, `0 B WASM`, decoupled from `< 2 MiB` snapshot. |
 | **`FF-174`** | Live catalog browse inside `srx-web` / `app.sharbh.dev` | `srx-web`, `srx-proto` | `v0.3.0` | Read-only browse over paired `srxd`; `ADR-0015` owns `FF-106` iframe `ui://`. |
 
 ### Target Files by Wave
@@ -342,12 +342,12 @@ Master positioning, pricing boundaries, and launch gates live in [gtm.md](./gtm.
 1. [marketplace.md](./marketplace.md) (`Modify — Done`) — Collapsed Layer 3 delta over `ADR-0014` and `ADR-0015` with all four codebase prerequisites recorded.
 2. [README.md](./README.md) (`Modify — Done`) — Updated catalog summary line for `marketplace.md`.
 3. [freeze.md](../features/freeze.md) (`Modify — Done`) — Appended `FF-173` and `FF-174`; updated Mermaid label from `FF-001..FF-172` to `FF-001..FF-174`.
-4. [platforms.md](./platforms.md) and [portal.md](./portal.md) (`Modify — Done`) — Recorded `hub.sharbh.dev/marketplace/` shard rules inside `SharbhDev/hub` and the single static link on `sharbh.dev`.
+4. [platforms.md](./platforms.md) and [portal.md](./portal.md) (`Modify — Done`) — Recorded `hub.sharbh.dev/marketplace/` shard rules inside `Tantrh/hub` and the single static link on `sharbh.dev`.
 5. [ste-glossary.toml](../.srx/ste-glossary.toml) (`Modify — Done`) — Registered `CatalogCoordinate`, `DisplayShard`, `HubTrustTier`, and `crlState` as Technical Names.
 
 #### Wave 2 (`v0.2.0` — `FF-173`, After Layer 1 and Layer 2 Prerequisites)
 
-5. `SharbhDev/hub` (submodule `hub`, `Modify — Done`) — Added decoupled `shards/*.json` digest commits, `<= 100`-row and `<= 120 KiB` `0 B JS` `marketplace/` HTML pages with inline `<details id="<slug>">` and CSS `:target`, `Yanked`/`Tombstone` visibility rules, and `pages.yml` CI verification.
+5. `Tantrh/hub` (submodule `hub`, `Modify — Done`) — Added decoupled `shards/*.json` digest commits, `<= 100`-row and `<= 120 KiB` `0 B JS` `marketplace/` HTML pages with inline `<details id="<slug>">` and CSS `:target`, `Yanked`/`Tombstone` visibility rules, and `pages.yml` CI verification.
 6. [hub.rs](../crates/srx-proto/src/hub.rs) and [version.rs](../crates/srx-proto/src/version.rs) (`Modify — Done`) — Reserved RPC `0x0F80..=0x0F9F`, added `CapFlags::MARKET_V1 = 1 << 20`, and added `#![no_std]` display-shard wire types.
 7. [hub.rs](../crates/srx/src/hub.rs) (`Modify — Done`) — Implemented offline `srx hub search`, `srx hub search --via-daemon`, `srx hub shards`, `srx-tui` `/marketplace`, `srx-ui` `MarketplacePanelState`, and `DaemonBridge` IPC wrappers over `MARKET_SEARCH` (`0x0F81`) and `MARKET_SHARD_LIST` (`0x0F82`) with copyable `srx plugin add` commands.
 
@@ -359,5 +359,5 @@ Master positioning, pricing boundaries, and launch gates live in [gtm.md](./gtm.
 
 * **Docs and workspace checks:** Run `cargo xtask docs sync`, `cargo xtask docs check`, `cargo xtask track check`, and `cargo xtask validate`.
 * **Crate walls:** Confirm runtime workspace crate count equals `44` (`38 + 3 + 0 + 3`) and zero HTTP, TLS, or YAML edges enter restricted crates.
-* **Static shards (`SharbhDev/hub`):** Verify zero `.js` and `.wasm` files, zero `<input type="search">` elements, `<= 100` rows per shard, `<= 120 KiB` gzip per page, and valid `<details id="<slug>">` targets.
+* **Static shards (`Tantrh/hub`):** Verify zero `.js` and `.wasm` files, zero `<input type="search">` elements, `<= 100` rows per shard, `<= 120 KiB` gzip per page, and valid `<details id="<slug>">` targets.
 * **Prerequisites before `v0.2.0`:** Confirm unit and integration tests pass for `tar.rs`, `sbom.rs` / `is_allowed_hub_spdx` (`AND = max`, `OR = min`), `HubArtifactClass` skew, and `hub_download.rs` redirect allowlisting.

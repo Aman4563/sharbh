@@ -232,7 +232,7 @@ pub fn run_sync(repo_root: &Path, args: &[String]) -> Result<(), String> {
                     "--out".to_owned(),
                     "dist/gh-pages".to_owned(),
                     "--origin".to_owned(),
-                    "https://sharbhdev.github.io".to_owned(),
+                    "https://tantrh.github.io".to_owned(),
                     "--base-path".to_owned(),
                     "/sharbh".to_owned(),
                 ],

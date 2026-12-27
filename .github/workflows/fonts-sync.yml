@@ -50,10 +50,10 @@ jobs:
           name: sharbh-web-fonts
           path: target/web-fonts
 
-      - name: Checkout SharbhDev/shulni
+      - name: Checkout Tantrh/shulni
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: SharbhDev/shulni
+          repository: Tantrh/shulni
           ref: main
           path: shulni-repo
           fetch-depth: 0
@@ -162,7 +162,7 @@ jobs:
           curl -fsSL -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${TRINITY_DISPATCH_TOKEN}" \
-            https://api.github.com/repos/SharbhDev/shulni/dispatches \
+            https://api.github.com/repos/Tantrh/shulni/dispatches \
             -d '{"event_type":"sharbh-fonts-updated"}'
 
   sync-prangri:
@@ -175,10 +175,10 @@ jobs:
           name: sharbh-web-fonts
           path: target/web-fonts
 
-      - name: Checkout SharbhDev/prangri
+      - name: Checkout Tantrh/prangri
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: SharbhDev/prangri
+          repository: Tantrh/prangri
           ref: main
           path: prangri-repo
           fetch-depth: 0
@@ -285,23 +285,23 @@ jobs:
           curl -fsSL -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${TRINITY_DISPATCH_TOKEN}" \
-            https://api.github.com/repos/SharbhDev/prangri/dispatches \
+            https://api.github.com/repos/Tantrh/prangri/dispatches \
             -d '{"event_type":"sharbh-fonts-updated"}'
 
   dispatch-hub:
     needs: [build-fonts]
     runs-on: ubuntu-latest
     steps:
-      - name: Dispatch SharbhDev/hub rebuild (optional)
+      - name: Dispatch Tantrh/hub rebuild (optional)
         env:
           TRINITY_DISPATCH_TOKEN: ${{ secrets.TRINITY_DISPATCH_TOKEN }}
         run: |
           if [ -z "$TRINITY_DISPATCH_TOKEN" ]; then
-            echo "TRINITY_DISPATCH_TOKEN not configured; skipping SharbhDev/hub repository_dispatch."
+            echo "TRINITY_DISPATCH_TOKEN not configured; skipping Tantrh/hub repository_dispatch."
             exit 0
           fi
           curl -fsSL -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${TRINITY_DISPATCH_TOKEN}" \
-            https://api.github.com/repos/SharbhDev/hub/dispatches \
+            https://api.github.com/repos/Tantrh/hub/dispatches \
             -d '{"event_type":"sharbh-fonts-updated"}'

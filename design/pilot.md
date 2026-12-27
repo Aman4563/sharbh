@@ -251,7 +251,7 @@ Commercial pricing, legal terms, and liability scope live in [Business Model](./
 * **H1 deliverables:** Notarized bundles, weekly `srx-advisory.db` with reachability-triaged VEX and Top-`15–25` `MCP` capability-pinned `Cedar`/digest data packs (zero third-party binary rebuilds in `H1`), stateless CI `srx-control`, and `SOC 2` `DSSE` workflows.
 * **Support cap:** Up to `4` hours per week during solo build phases (maximum `3` concurrent pilots).
 * **Deployment model:** **Self-Hosted / Customer-VPC Deployment** or disconnected enclave. Zero vendor cloud custody.
-* **Exit continuity:** Permanent `Apache-2.0` core (`SharbhDev/sharbh`) continues without vendor license expiry if a pilot does not renew.
+* **Exit continuity:** Permanent `Apache-2.0` core (`Tantrh/sharbh`) continues without vendor license expiry if a pilot does not renew.
 * **Contact:** Plain-text email `pilots@sharbh.dev` (zero web forms, zero tracking scripts).
 
 ---

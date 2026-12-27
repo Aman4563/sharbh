@@ -21,10 +21,10 @@ This document defines milestone proof gates and angel-readiness framing for the 
 
 Sharbh lands first as a local-first `Cedar` policy proxy and containment runtime around existing code agents (`Claude Code`, `Codex`, `OpenCode`, and `MCP`). Teams expand from that wedge into the unified multi-surface pure-Rust workspace.
 
-* **Sharbh** (`SharbhDev/sharbh`): Local-first pure-Rust policy proxy and workspace for code agents. This `Apache-2.0` repository is the primary Act-1 product. Principles `P-01` through `P-15` stay intact.
-* **Commercial Pillar 1** (`SharbhDev/sharbh-enterprise`): Separate private **Self-Hosted / Customer-VPC Deployment** for Chief Information Security Officers (`CISOs`) and platform teams. [business.md](./business.md) and [ADR-0020](../adr/0020-commercial.md) own its scope, pricing, zero-entitlement boundary, and legal terms, reusing [ADR-0010](../adr/0010-pqc.md) and [ADR-0014](../adr/0014-platforms.md).
-* **Optional Pillar 2** (`SharbhDev/hub` and `SharbhDev/gateway`): Opt-in `Apache-2.0` sibling repositories for post-`v0.1.0` GA catalog and prepaid routing. [platforms.md](./platforms.md) and [ADR-0014](../adr/0014-platforms.md) own their contracts.
-* **Sharbh Labs Submodules**: `Prangri` (`./prangri`, `SharbhDev/prangri`, edge UI for `512 MiB` boards) and `Shulni` (`./shulni`, `SharbhDev/shulni`, systems language) hold gated Act-2 R&D scope. Pointer files `shulini.md` and `adr/0009-shulini.md` keep the legacy `Shulini` spelling.
+* **Sharbh** (`Tantrh/sharbh`): Local-first pure-Rust policy proxy and workspace for code agents. This `Apache-2.0` repository is the primary Act-1 product. Principles `P-01` through `P-15` stay intact.
+* **Commercial Pillar 1** (`Tantrh/sharbh-enterprise`): Separate private **Self-Hosted / Customer-VPC Deployment** for Chief Information Security Officers (`CISOs`) and platform teams. [business.md](./business.md) and [ADR-0020](../adr/0020-commercial.md) own its scope, pricing, zero-entitlement boundary, and legal terms, reusing [ADR-0010](../adr/0010-pqc.md) and [ADR-0014](../adr/0014-platforms.md).
+* **Optional Pillar 2** (`Tantrh/hub` and `Tantrh/gateway`): Opt-in `Apache-2.0` sibling repositories for post-`v0.1.0` GA catalog and prepaid routing. [platforms.md](./platforms.md) and [ADR-0014](../adr/0014-platforms.md) own their contracts.
+* **Sharbh Labs Submodules**: `Prangri` (`./prangri`, `Tantrh/prangri`, edge UI for `512 MiB` boards) and `Shulni` (`./shulni`, `Tantrh/shulni`, systems language) hold gated Act-2 R&D scope. Pointer files `shulini.md` and `adr/0009-shulini.md` keep the legacy `Shulini` spelling.
 
 ### Strategic Document Ownership
 
@@ -107,7 +107,7 @@ Do not send source code, API keys, or confidential data to that address.
 
 ```mermaid
 flowchart TD
-    Core["Sharbh Core (SharbhDev/sharbh, Apache-2.0)"] --> Seams["Open Apache-2.0 Seams (business.md)"]
+    Core["Sharbh Core (Tantrh/sharbh, Apache-2.0)"] --> Seams["Open Apache-2.0 Seams (business.md)"]
     Core -. "0 Cargo edges (CI checked)" .-> Prangri["Prangri Submodule (./prangri, G14)"]
     Core -. "0 Cargo edges (CI checked)" .-> Shulni["Shulni Submodule (./shulni, G0/G2)"]
     Seams --> Ent["Pillar 1: sharbh-enterprise (Self-Hosted / Customer-VPC)"]
@@ -160,7 +160,7 @@ flowchart TD
 ### Alternative A: Hide or Rename `Prangri` and `Shulni`
 
 * **Pros:** Removes secondary R&D names from the main repository view and cuts initial naming friction.
-* **Cons:** Breaks existing `SharbhDev/prangri` and `SharbhDev/shulni` submodule identities and hides active stop-loss discipline.
+* **Cons:** Breaks existing `Tantrh/prangri` and `Tantrh/shulni` submodule identities and hides active stop-loss discipline.
 * **Trade-Off Decision:** Keep all three canonical names with plain-English subtitles at 90/10 priority.
 
 ### Alternative B: Fixed-Date Seed Raise or Silent Bootstrap Hold
@@ -192,7 +192,7 @@ Only doc-level and CI-gate changes belong in this plan. Commercial runtime seams
 #### Phase A — `M0` Cross-Document Reconciliation
 
 1. **[design/business.md](./business.md) and [design/gtm.md](./gtm.md)** (Modify): Update `Four-Document Scope Split` to `Five-Document Scope Split` and add `./venture.md` back-links. Align `v0.1.0` crate counts to [roadmap.md](./roadmap.md) and replace stale `Z3` with `cvc5` in `gtm.md`.
-2. **[README.md](../README.md), [design/platforms.md](./platforms.md), [design/portal.md](./portal.md), [adr/0009-shulini.md](../adr/0009-shulini.md), and [adr/0014-platforms.md](../adr/0014-platforms.md)** (Modify): Align `44`-crate partitions to [roadmap.md](./roadmap.md). Auto-sync the `README.md` ADR drawer and docs table in `srx-docgen`. Record permanent Track A pure Rust in [adr/0009-shulini.md](../adr/0009-shulini.md) and mirror it via a separate PR in `SharbhDev/shulni` plus a submodule pointer bump.
+2. **[README.md](../README.md), [design/platforms.md](./platforms.md), [design/portal.md](./portal.md), [adr/0009-shulini.md](../adr/0009-shulini.md), and [adr/0014-platforms.md](../adr/0014-platforms.md)** (Modify): Align `44`-crate partitions to [roadmap.md](./roadmap.md). Auto-sync the `README.md` ADR drawer and docs table in `srx-docgen`. Record permanent Track A pure Rust in [adr/0009-shulini.md](../adr/0009-shulini.md) and mirror it via a separate PR in `Tantrh/shulni` plus a submodule pointer bump.
 
 #### Phase B — `M0` Hygiene and Dependency Isolation Gates
 

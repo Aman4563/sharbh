@@ -854,7 +854,7 @@ pub fn build_variant(spec: FontVariantSpec) -> Result<BuiltVariant, String> {
         description:
             "Clean-room pure-Rust Apache-2.0 Nerd Font suite with Sharbh Trinity PUA glyphs."
                 .to_owned(),
-        vendor_url: "https://github.com/SharbhDev/sharbh".to_owned(),
+        vendor_url: "https://github.com/Tantrh/sharbh".to_owned(),
         license_desc: "Apache-2.0 License".to_owned(),
         license_url: "https://www.apache.org/licenses/LICENSE-2.0".to_owned(),
     };
@@ -1780,7 +1780,7 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
         description:
             "Clean-room pure-Rust Apache-2.0 Nerd Font web subset with Sharbh Trinity glyphs."
                 .to_owned(),
-        vendor_url: "https://github.com/SharbhDev/sharbh".to_owned(),
+        vendor_url: "https://github.com/Tantrh/sharbh".to_owned(),
         license_desc: "Apache-2.0 License".to_owned(),
         license_url: "https://www.apache.org/licenses/LICENSE-2.0".to_owned(),
     };

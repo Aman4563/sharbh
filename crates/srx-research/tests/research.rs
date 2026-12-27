@@ -850,7 +850,7 @@ fn audit_repo_coverage_checks_specs_and_skips_pointer_stubs() {
     seed_minimal_repo(&dir, valid_catalog_json());
     fs::write(
         dir.join("specs/sn.md"),
-        "# Shulni Spec\n\n**Status:** Active Pointer to SharbhDev/shulni\n",
+        "# Shulni Spec\n\n**Status:** Active Pointer to Tantrh/shulni\n",
     )
     .unwrap_or_else(|e| panic!("write stub failed: {e}"));
 

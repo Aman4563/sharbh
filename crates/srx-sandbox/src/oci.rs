@@ -676,12 +676,12 @@ mod tests {
     #[test]
     fn parses_strict_digest_pinned_oci_ref_and_rejects_mutable_tags() -> Result<(), SandboxError> {
         let digest = "ab".repeat(32);
-        let uri = format!("oci://ghcr.io/sharbhdev/plugins/lint@sha256:{digest}");
+        let uri = format!("oci://ghcr.io/tantrh/plugins/lint@sha256:{digest}");
         let parsed = parse_digest_pinned_oci_reference(&uri)?;
         assert_eq!(parsed.registry, "ghcr.io");
         assert_eq!(parsed.host, "ghcr.io");
         assert_eq!(parsed.port, 443);
-        assert_eq!(parsed.repository, "sharbhdev/plugins/lint");
+        assert_eq!(parsed.repository, "tantrh/plugins/lint");
         assert_eq!(parsed.digest_sha256, digest);
 
         let with_port = parse_digest_pinned_oci_reference(&format!(
@@ -717,7 +717,7 @@ mod tests {
             .build()
             .unwrap_or_else(|e| panic!("tokio runtime build failed: {e}"));
         let digest = "ab".repeat(32);
-        let uri = format!("oci://ghcr.io/sharbhdev/plugins/lint@sha256:{digest}");
+        let uri = format!("oci://ghcr.io/tantrh/plugins/lint@sha256:{digest}");
 
         let airgap = OciFetchPolicy {
             egress_tier: EgressTier::AirgapLocal,
@@ -768,11 +768,11 @@ mod tests {
             let manifest_bytes = manifest_json.into_bytes();
             let manifest_sha = hex_encode_32(&Sha256::digest(&manifest_bytes).into());
             let manifest_path = format!(
-                "/v2/sharbhdev/plugins/lint/manifests/sha256:{manifest_sha}"
+                "/v2/tantrh/plugins/lint/manifests/sha256:{manifest_sha}"
             );
-            let blob_path = format!("/v2/sharbhdev/plugins/lint/blobs/sha256:{blob_sha}");
+            let blob_path = format!("/v2/tantrh/plugins/lint/blobs/sha256:{blob_sha}");
             let uri = format!(
-                "oci://ghcr.io/sharbhdev/plugins/lint@sha256:{manifest_sha}"
+                "oci://ghcr.io/tantrh/plugins/lint@sha256:{manifest_sha}"
             );
 
             // 1. Valid manifest + blob roundtrip.
@@ -881,12 +881,12 @@ mod tests {
             let manifest_bytes = manifest_json.into_bytes();
             let manifest_sha = hex_encode_32(&Sha256::digest(&manifest_bytes).into());
             let manifest_path = format!(
-                "/v2/sharbhdev/plugins/lint/manifests/sha256:{manifest_sha}"
+                "/v2/tantrh/plugins/lint/manifests/sha256:{manifest_sha}"
             );
-            let blob_path = format!("/v2/sharbhdev/plugins/lint/blobs/sha256:{blob_sha}");
+            let blob_path = format!("/v2/tantrh/plugins/lint/blobs/sha256:{blob_sha}");
             let cdn_path = format!("/blobs/sha256:{blob_sha}");
             let uri = format!(
-                "oci://ghcr.io/sharbhdev/plugins/lint@sha256:{manifest_sha}"
+                "oci://ghcr.io/tantrh/plugins/lint@sha256:{manifest_sha}"
             );
 
             let run_server = |acceptor: tokio_rustls::TlsAcceptor,
@@ -1010,7 +1010,7 @@ mod tests {
             .build()
             .unwrap_or_else(|e| panic!("tokio runtime build failed: {e}"));
         let digest = "ab".repeat(32);
-        let uri = format!("oci://ghcr.io/sharbhdev/plugins/lint@sha256:{digest}");
+        let uri = format!("oci://ghcr.io/tantrh/plugins/lint@sha256:{digest}");
         let policy = OciFetchPolicy {
             egress_tier: EgressTier::InternetRelay,
             allow_lan_rfc1918: false,

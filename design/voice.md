@@ -43,7 +43,7 @@ Four defects triggered this verbal identity work across the three repositories (
 * Do not add a custom manifest parser (such as `brand/voice.yaml`) or auto-sync code in Phase 1.
 * Do not include localization (`i18n` / CJK) budgets or social anti-spoofing protocols (`rel="me"`, DNS TXT) in Phase 1. Phase 1 covers `en-US` text only.
 * Do not bundle bulk `MIT` cleanup across unrelated docs in Phase 1. Track those fixes in Issues or `DEFERRED.md`.
-* Do not create `brand/VOICE.md` for `SharbhDev/hub` or `SharbhDev/gateway` in Phase 1.
+* Do not create `brand/VOICE.md` for `Tantrh/hub` or `Tantrh/gateway` in Phase 1.
 * Do not copy legal clauses owned by [TRADEMARKS.md](../TRADEMARKS.md) or strategic rules owned by [Narrative Playbook](./narrative.md).
 
 ## Open Questions
@@ -79,8 +79,8 @@ Only primary taglines and HTTPS pointers appear here. Full bios and boilerplates
 | Pillar | Phonetics (IPA) | Tagline | OG Title | Canonical File |
 | :--- | :--- | :--- | :--- | :--- |
 | **Sharbh** | `SHAHRB` (`/ʃɑːrb/`) | `Run agents locally. Keep secrets contained.` (`43`) | `51` | `brand/VOICE.md` |
-| **Shulni** | `SHOOL-nee` (`/ˈʃuːlniː/`) | `Explicit systems code with zero hidden state.` (`45`) | `47` | `https://github.com/SharbhDev/shulni/blob/main/brand/VOICE.md` |
-| **Prangri** | `PRAHN-gree` (`/ˈprɑːŋɡriː/`) | `Render .sn UI on desktop, web, TV, and ARM.` (`43`) | `52` | `https://github.com/SharbhDev/prangri/blob/main/brand/VOICE.md` |
+| **Shulni** | `SHOOL-nee` (`/ˈʃuːlniː/`) | `Explicit systems code with zero hidden state.` (`45`) | `47` | `https://github.com/Tantrh/shulni/blob/main/brand/VOICE.md` |
+| **Prangri** | `PRAHN-gree` (`/ˈprɑːŋɡriː/`) | `Render .sn UI on desktop, web, TV, and ARM.` (`43`) | `52` | `https://github.com/Tantrh/prangri/blob/main/brand/VOICE.md` |
 
 * `Prangri` keeps `.sn` in its headline to match `prangri/adr/0003-shulni-exclusive.md`. State inside `prangri/brand/VOICE.md` that `v0.0.1` runs on bootstrap test crates in Rust before native `.sn` ports.
 * Frame Cross-Trinity organization text in `sharbh/brand/VOICE.md` around `90/10` Act-1 core (`Sharbh`) and optional, stop-loss-gated Act-2 Labs (`Shulni`, `Prangri`). Keep every descriptive sentence at `<= 25` words.
@@ -214,26 +214,26 @@ Add a `* **References:** [Verbal Identity Kit](../VOICE.md)` header bullet (use 
 
 ### Target Files
 
-#### 1. `SharbhDev/shulni` (`~/Knowledge/worktrees/shulni-voice`)
+#### 1. `Tantrh/shulni` (`~/Knowledge/worktrees/shulni-voice`)
 
 * **`brand/VOICE.md` (Create):**
   * Add the Section 5 header template and a one-line `Apache-2.0` precedence note.
   * Add the flat active-surface table with `Shulni` copy. Put the `LLVM-exception` note in full-length slots only.
-  * Add `SHOOL-nee` phonetics and an upstream link to `https://github.com/SharbhDev/sharbh/blob/main/brand/VOICE.md`.
+  * Add `SHOOL-nee` phonetics and an upstream link to `https://github.com/Tantrh/sharbh/blob/main/brand/VOICE.md`.
 * **`brand/DESIGN.md` and `brand/ICONOGRAPHY.md` (Modify):** Add `./VOICE.md` to `References`.
 * **`brand/social/README.md` (Modify):** Apply the `../VOICE.md` header and column-mapping rules above.
 
-#### 2. `SharbhDev/prangri` (`~/Knowledge/worktrees/prangri-voice`)
+#### 2. `Tantrh/prangri` (`~/Knowledge/worktrees/prangri-voice`)
 
 * **`brand/VOICE.md` (Create):**
   * Add the Section 5 header template and a one-line `Apache-2.0` precedence note.
   * Add the flat active-surface table with `Prangri` copy and the note on bootstrap test crates in Rust.
-  * Add `PRAHN-gree` phonetics. Link the `prx` ban to `https://github.com/SharbhDev/sharbh/blob/main/TRADEMARKS.md#technical-prefix-notice-srx-sn-pn-and-prx-ban`.
-  * Add an upstream link to `https://github.com/SharbhDev/sharbh/blob/main/brand/VOICE.md`. (`pn-site` copies `brand/assets/` and generates deterministic `assets/og/` PNG cards while keeping `brand/drafts/` and `brand/social/` excluded.)
+  * Add `PRAHN-gree` phonetics. Link the `prx` ban to `https://github.com/Tantrh/sharbh/blob/main/TRADEMARKS.md#technical-prefix-notice-srx-sn-pn-and-prx-ban`.
+  * Add an upstream link to `https://github.com/Tantrh/sharbh/blob/main/brand/VOICE.md`. (`pn-site` copies `brand/assets/` and generates deterministic `assets/og/` PNG cards while keeping `brand/drafts/` and `brand/social/` excluded.)
 * **`brand/DESIGN.md` and `brand/ICONOGRAPHY.md` (Modify):** Add `./VOICE.md` to `References`.
 * **`brand/social/README.md` (Modify):** Apply the `../VOICE.md` header and column-mapping rules above.
 
-#### 3. `SharbhDev/sharbh` (`~/Knowledge/worktrees/sharbh-voice`)
+#### 3. `Tantrh/sharbh` (`~/Knowledge/worktrees/sharbh-voice`)
 
 * **`design/voice.md` (Modify):** Keep `Status: Draft` until Phase 1 finishes, then set `Status: Active`.
 * **`design/README.md` (Verify):** Confirm `voice.md` remains intact at line `21` (table row `7`). Do not insert a duplicate row.
@@ -259,7 +259,7 @@ Add a `* **References:** [Verbal Identity Kit](../VOICE.md)` header bullet (use 
   * Check `bio_x <= 160` with X weights (`>= 15` chars reserved for prerelease tags). Emoji and CJK count as `2`; any `t.co` URL counts as `23`.
 * **Prose and link checks:**
   * Check non-denylist prose against [AGENTS.md](../AGENTS.md) §4 (zero contractions, filler verbs, promotional adjectives, unquoted `prx`, or `#RRGGBB` hex literals).
-  * After merge, check sibling `https://github.com/SharbhDev/.../brand/VOICE.md` URLs with `curl -fsSI`. (All three repository link checkers skip `https://` URLs.)
+  * After merge, check sibling `https://github.com/Tantrh/.../brand/VOICE.md` URLs with `curl -fsSI`. (All three repository link checkers skip `https://` URLs.)
 
 ---
 

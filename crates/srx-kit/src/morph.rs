@@ -2,7 +2,7 @@
 //!
 //! All state transitions use deterministic integer arithmetic (`u16` basis points and
 //! microsecond durations) with zero `#[repr(C)]`, zero GPU dependencies, and zero ADE
-//! domain imports so the module can migrate to `SharbhDev/prangri` in Stage 2.
+//! domain imports so the module can migrate to `Tantrh/prangri` in Stage 2.
 
 use serde::{Deserialize, Serialize};
 pub use srx_proto::FidelityProfile;
@@ -2595,7 +2595,7 @@ backdrop_mode = \"vibrancy\"
 
 // ===========================================================================
 // Allocation-free kernel primitives aligned with Prangri `pn-core::morph`
-// (`ADR-0009` + `ADR-0011`, `SharbhDev/prangri` commit `c0d0b46`)
+// (`ADR-0009` + `ADR-0011`, `Tantrh/prangri` commit `c0d0b46`)
 // ===========================================================================
 
 /// Number of canonical Trinity themes aligned with `THEME_SCRIM_MIN_BPS`.
@@ -2633,7 +2633,7 @@ pub const SCRIM_OPAQUE_SNAP_THRESHOLD_BPS: u16 = 9_200;
 
 /// Static APCA-W3 verified minimum scrim opacity in basis points (`0..=10_000`).
 ///
-/// Order mirrors canonical `SharbhDev/prangri` `pn-core::morph::THEME_SCRIM_MIN_BPS`.
+/// Order mirrors canonical `Tantrh/prangri` `pn-core::morph::THEME_SCRIM_MIN_BPS`.
 pub const THEME_SCRIM_MIN_BPS: [u16; THEME_COUNT] = [
     8_660, 8_780, 8_790, 8_740, 8_850, 8_810, 10_000, 8_490, 8_880, 8_730, 8_750, 8_730, 8_870,
     8_890, 8_710, 8_780, 8_840, 8_860, 8_730, 8_750, 8_780, 8_760, 10_000, 10_000,

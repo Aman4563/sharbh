@@ -12,7 +12,7 @@
 
 Desktop (`crates/srx-ui`), web (`crates/srx-web`), and terminal (`crates/srx-tui`) surfaces exhibit layout overflow, clipped modals, missing scroll containers, and focus defects. Automated tests check refresh success without geometry verification.
 
-As of `2026-12-26`, `SharbhDev/sharbh` holds `565` pre-audit open issues (`559` security alerts, `6` external defects, `0` prior visual issues). This audit filed `11` class-level visual issues (`#1282` through `#1292`).
+As of `2026-12-26`, `Tantrh/sharbh` holds `565` pre-audit open issues (`559` security alerts, `6` external defects, `0` prior visual issues). This audit filed `11` class-level visual issues (`#1282` through `#1292`).
 
 This design fixes all `11` defect classes inside Sharbh's Track A workspace without new crates, ADR amendments, or submodule dependencies:
 
@@ -51,17 +51,17 @@ GitHub security-issue triage (`559` open items) is separate operational work and
 
 | Issue | Surface | Defect Class |
 | :--- | :--- | :--- |
-| [`#1282`](https://github.com/SharbhDev/sharbh/issues/1282) | `gui` | Viewport width collapse (`948 > 880 px`), titlebar/status bar overflow, duplicate `Files` labels, wide drag region. |
-| [`#1283`](https://github.com/SharbhDev/sharbh/issues/1283) | `gui` | Nested Inspector Diff scroll, missing scroll in drawer tabs and `14` secondary tabs, unvirtualized `ThreadFirst` feed. |
-| [`#1284`](https://github.com/SharbhDev/sharbh/issues/1284) | `gui` | Clipped modals at `880x560` (`Safety Capsule`, Command Palette, Settings nav, Morph popover click-outside). |
-| [`#1285`](https://github.com/SharbhDev/sharbh/issues/1285) | `gui` | Silent `128`-row explorer truncation, missing ellipsis, code tab/toolbar/gutter and terminal bar overflow. |
-| [`#1286`](https://github.com/SharbhDev/sharbh/issues/1286) | `gui` | Click-propagation focus loss in code rows, focus-border layout shift, missing horizontal scroll, caret, and CUA keys. |
-| [`#1287`](https://github.com/SharbhDev/sharbh/issues/1287) | `gui` | `(0, 0)` root IME anchor, single-line `EntityInputHandler` on multiline editor, literal-pipe placeholder inputs. |
-| [`#1288`](https://github.com/SharbhDev/sharbh/issues/1288) | `gui` | Unclipped terminal paint, CJK/emoji column drift, stuck drag selection, leaked button clicks, hidden IME preedit. |
-| [`#1289`](https://github.com/SharbhDev/sharbh/issues/1289) | `gui` | Missing `debug_bounds` assertions in headless E2E suite; `render_eval_tab` skips community themes. |
-| [`#1290`](https://github.com/SharbhDev/sharbh/issues/1290) | `web` | CSS theme override conflicts, undefined `.code-src` class, fixed grid/touch overflow, unclipped DAG SVG text. |
-| [`#1291`](https://github.com/SharbhDev/sharbh/issues/1291) | `web` | Inactive Zone 0 approval beacon on `6` of `8` views, hidden keyboard focus, unescaped markup, WASM `GlyphGrid` defects. |
-| [`#1292`](https://github.com/SharbhDev/sharbh/issues/1292) | `tui` | `80x24` modal/typeahead clipping, ignored startup `--theme`, frozen diff scroll, tab/CJK drift, `srx-kit` threshold drift. |
+| [`#1282`](https://github.com/Tantrh/sharbh/issues/1282) | `gui` | Viewport width collapse (`948 > 880 px`), titlebar/status bar overflow, duplicate `Files` labels, wide drag region. |
+| [`#1283`](https://github.com/Tantrh/sharbh/issues/1283) | `gui` | Nested Inspector Diff scroll, missing scroll in drawer tabs and `14` secondary tabs, unvirtualized `ThreadFirst` feed. |
+| [`#1284`](https://github.com/Tantrh/sharbh/issues/1284) | `gui` | Clipped modals at `880x560` (`Safety Capsule`, Command Palette, Settings nav, Morph popover click-outside). |
+| [`#1285`](https://github.com/Tantrh/sharbh/issues/1285) | `gui` | Silent `128`-row explorer truncation, missing ellipsis, code tab/toolbar/gutter and terminal bar overflow. |
+| [`#1286`](https://github.com/Tantrh/sharbh/issues/1286) | `gui` | Click-propagation focus loss in code rows, focus-border layout shift, missing horizontal scroll, caret, and CUA keys. |
+| [`#1287`](https://github.com/Tantrh/sharbh/issues/1287) | `gui` | `(0, 0)` root IME anchor, single-line `EntityInputHandler` on multiline editor, literal-pipe placeholder inputs. |
+| [`#1288`](https://github.com/Tantrh/sharbh/issues/1288) | `gui` | Unclipped terminal paint, CJK/emoji column drift, stuck drag selection, leaked button clicks, hidden IME preedit. |
+| [`#1289`](https://github.com/Tantrh/sharbh/issues/1289) | `gui` | Missing `debug_bounds` assertions in headless E2E suite; `render_eval_tab` skips community themes. |
+| [`#1290`](https://github.com/Tantrh/sharbh/issues/1290) | `web` | CSS theme override conflicts, undefined `.code-src` class, fixed grid/touch overflow, unclipped DAG SVG text. |
+| [`#1291`](https://github.com/Tantrh/sharbh/issues/1291) | `web` | Inactive Zone 0 approval beacon on `6` of `8` views, hidden keyboard focus, unescaped markup, WASM `GlyphGrid` defects. |
+| [`#1292`](https://github.com/Tantrh/sharbh/issues/1292) | `tui` | `80x24` modal/typeahead clipping, ignored startup `--theme`, frozen diff scroll, tab/CJK drift, `srx-kit` threshold drift. |
 
 ---
 
@@ -260,7 +260,7 @@ Coordinate Phase 3 with [view.md](./view.md), which retires all `16` `DesktopTab
 
 ## Additional Resources
 
-* **Visual defect issues:** `#1282`–`#1292` on `SharbhDev/sharbh`.
+* **Visual defect issues:** `#1282`–`#1292` on `Tantrh/sharbh`.
 * **Related open issues:** `#410` (EWMA math), `#618` (dock clamping), `#984` (`LayoutTree` focus after morph), `#1056` (non-finite terminal bounds), `#1058` (explorer path depth), `#1072` (IME preedit bounds).
 * **External functional/perf issues (separate scope):** `#18`, `#20`, `#46`, `#48`, `#1220`, `#1237`.
 * **Architecture decisions:** [ADR-0001](../adr/0001-ui.md), [ADR-0009](../adr/0009-shulini.md), [ADR-0020](../adr/0020-commercial.md), [ADR-0021](../adr/0021-morph.md), [ADR-0024](../adr/0024-fix.md), [ADR-0026](../adr/0026-tdd.md), [ADR-0028](../adr/0028-testing.md).

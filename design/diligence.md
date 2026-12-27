@@ -33,7 +33,7 @@ flowchart LR
 
 ## 90-Second Technical Angel Diligence Checklist
 
-Run these eight checks against `SharbhDev/sharbh` to verify governance, isolation, and release discipline directly from code (an optional zero-JS informational thesis page also sits at `sharbh.dev/investors/` per [pitch.md](./pitch.md)).
+Run these eight checks against `Tantrh/sharbh` to verify governance, isolation, and release discipline directly from code (an optional zero-JS informational thesis page also sits at `sharbh.dev/investors/` per [pitch.md](./pitch.md)).
 
 | Check | Command or Artifact | Pass Criterion | Primary Source |
 | :--- | :--- | :--- | :--- |
@@ -44,7 +44,7 @@ Run these eight checks against `SharbhDev/sharbh` to verify governance, isolatio
 | **Offline FinOps ROI & `V-INV-21` PR Provenance** | `srx audit pr-receipt`, `srx verify pr-receipt --require-pass`, `srx policy import`, `srx audit roi --cost-center <id>`, `srx audit verify-bundle`, `cargo xtask enterprise readiness --skip-drill --json`, `cargo test -p srx --test enterprise_cli`, `cargo test -p srxd --test enterprise_e2e`, and `cargo test -p srx-llm --test pricing_cli` | `21/21` `enterprise_cli`, `15/15` `enterprise_e2e`, and `2/2` `pricing_cli` tests pass; `9/9` public seams and `0` entitlement violations verify via `cargo xtask enterprise readiness`; `SEAM-04` `srx_finops_v1` ROI bundles verify offline with `telemetry_sent == false`. | [pilot.md](./pilot.md), [enterprise.md](./enterprise.md) |
 | **Wave 0 Stop-Loss Honesty (`M4`)** | `cargo xtask sn probe`, `cargo xtask sn bench`, and [m4-track-b.yml](../.github/workflows/m4-track-b.yml) | Reports tri-state status (`Measured`, `Blocked_MissingPrereq`, or `Failed`). Quarterly `M4` runner uses `--require-hardware` and `--require-models`. | [venture.md](./venture.md) |
 | **Hygiene and Epistemic Citations** | `cargo xtask docs check && cargo xtask research check && cargo xtask validate` | Zero drift across `44` crates, `31` ADRs, `15` principles, and `10` specs. All catalog papers stay cited. | [research/README.md](../research/README.md) |
-| **Commercial Pillar 1 and Bus Factor** | [business.md](./business.md) and [venture.md](./venture.md) | Separate private `SharbhDev/sharbh-enterprise` provides **Self-Hosted / Customer-VPC Deployment**. Contracts include source escrow. Revenue triggers a second-maintainer hire at three annual contracts. | [business.md](./business.md), [ADR-0020](../adr/0020-commercial.md) |
+| **Commercial Pillar 1 and Bus Factor** | [business.md](./business.md) and [venture.md](./venture.md) | Separate private `Tantrh/sharbh-enterprise` provides **Self-Hosted / Customer-VPC Deployment**. Contracts include source escrow. Revenue triggers a second-maintainer hire at three annual contracts. | [business.md](./business.md), [ADR-0020](../adr/0020-commercial.md) |
 
 ### One-Pass Local Verification
 
@@ -117,7 +117,7 @@ Log aggregate counts only after each call. Never store personally identifiable i
 | **Completed discovery interviews** | `>= 10` calls across `M0`–`M1` | Do not finalize Year-1 price sheet (`OQ-B3`) below `10` calls. |
 | **Standalone proxy urgency** | `>= 60%` prefer proxy before IDE | Confirm `venture.md` Alternative D: lead `M1` with `srx-proxy` + `srx-tui`. |
 | **FIPS 140-3 hard blocker rate** | `>= 50%` reject non-FIPS pilots | Prioritize `OQ-B2` funded `--features fips` build path in `business.md`. |
-| **Qualified `>= 50`-seat pilot interest** | `>= 3` design-partner teams | Lock Phase 1 scope in `SharbhDev/sharbh-enterprise` after `M1` proof drops. |
+| **Qualified `>= 50`-seat pilot interest** | `>= 3` design-partner teams | Lock Phase 1 scope in `Tantrh/sharbh-enterprise` after `M1` proof drops. |
 
 ---
 
@@ -128,7 +128,7 @@ Use these direct answers when angels or CISOs challenge the Sharbh Trika.
 | Question | Plain Answer | Source |
 | :--- | :--- | :--- |
 | **Why do three repositories exist?** | Act-1 `Sharbh` takes `90%` of focus and stays permanently in stable Rust. `Prangri` and `Shulni` hold isolated Act-2 `Sharbh Labs` R&D with zero Track A Cargo edges enforced in CI. | [venture.md](./venture.md), [ADR-0009](../adr/0009-shulini.md) |
-| **Why sole `Apache-2.0` with zero CLA?** | Enterprise legal teams approve `Apache-2.0` and DCO sign-off fast. Commercial value lives in separate private `SharbhDev/sharbh-enterprise` artifacts, indemnity, notarized builds, and curated policy packs. | [ADR-0019](../adr/0019-licensing.md), [ADR-0020](../adr/0020-commercial.md), [business.md](./business.md) |
+| **Why sole `Apache-2.0` with zero CLA?** | Enterprise legal teams approve `Apache-2.0` and DCO sign-off fast. Commercial value lives in separate private `Tantrh/sharbh-enterprise` artifacts, indemnity, notarized builds, and curated policy packs. | [ADR-0019](../adr/0019-licensing.md), [ADR-0020](../adr/0020-commercial.md), [business.md](./business.md) |
 | **How do you manage solo-founder bus factor?** | Automated `cargo xtask` checks keep builds reproducible. Commercial contracts include source escrow. Revenue triggers a second-maintainer hire at three paid annual contracts. | [venture.md](./venture.md), [GOVERNANCE.md](../GOVERNANCE.md) |
 | **Where are measured runtime benchmarks?** | Release `0.0.1` tracks `hello_tax_tokens` and `srx-verify --self-test` via `cargo xtask bench hooks`. Full `ADEMark` and desktop RSS numbers stay `Unmeasured` until `M1` and `M2` emit signed receipts. | [portal.md](./portal.md), [release.yml](../.github/workflows/release.yml) |
 | **Do you hold FIPS 140-3 today?** | No. Sharbh does not claim Year-1 NIST CMVP FIPS 140-3 or `FedRAMP`. Year-2+ FIPS builds depend on a funded customer purchase order (`OQ-B2`). | [business.md](./business.md) |

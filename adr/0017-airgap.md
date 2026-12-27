@@ -35,7 +35,7 @@ Sharbh adopts the architecture in [design/airgap.md](../design/airgap.md) for `v
 
 ## Trinity Coverage (Shulni and Prangri)
 
-Per [ADR-0009](./0009-shulini.md), Track A keeps zero build or runtime dependency on `./shulni` ([SharbhDev/shulni](https://github.com/SharbhDev/shulni)) or `./prangri` ([SharbhDev/prangri](https://github.com/SharbhDev/prangri)).
+Per [ADR-0009](./0009-shulini.md), Track A keeps zero build or runtime dependency on `./shulni` ([Tantrh/shulni](https://github.com/Tantrh/shulni)) or `./prangri` ([Tantrh/prangri](https://github.com/Tantrh/prangri)).
 
 ### Shulni (`sn`) Track B Language Boundary
 
@@ -43,14 +43,14 @@ Per [ADR-0009](./0009-shulini.md), Track A keeps zero build or runtime dependenc
 * **Quarantine lane mapping:** Exact local pre-import `OQ-1` and `G8` SHA-256 matches qualify for Lane A auto-promotion. `.sn` source diffs route to Lane B human review. Unpinned C11 emit outputs stay in Lane C quarantine.
 * **Stage 1 ISO C11 crypto wall:** `sn-emit-core` (`-std=c11 -pedantic-errors -Werror`) never compiles bundle signing, hashing, `subtle`, `zeroize`, `HostOsSlab`, or `McuStaticVault` code.
 * **Embedded target boundary:** `RP2350` devices (`G5`/`G17`: `<= 256 KiB` static SRAM, `<= 24 KiB` PQC SRAM, `<= 64 KiB` Flash) receive verified firmware images strictly over offline USB or SWD. Linux ARM SBC hosts run `srx doctor --airgap` with identical exit codes (`11` and `13`).
-* **Artifact routing:** Route future `.sn` compiler changes for offline bundles to `SharbhDev/shulni`.
+* **Artifact routing:** Route future `.sn` compiler changes for offline bundles to `Tantrh/shulni`.
 
 ### Prangri (`pn`) GUI Toolkit Boundary
 
 * **Zero-dependency offline UI contract:** All air-gap UI views (`AirgapLocal` badge, `HostRadioAdvisory`, Lane B ANSI/BiDi-stripped diffs, and `AirgapExportReceipt` confirmations) emit strictly as semantic `srx-kit` `ViewModel` and `UiIntent` records across `StranglerSeam` (`G16` additive-only `N-1` decoders).
 * **Dual-backend parity:** Both `SRX_GUI_BACKEND=gpui` and Track B `SRX_GUI_BACKEND=srx-sbc` (`<= 32 MiB` idle `VmRSS` on `512 MiB` ARM SBCs per `G4`) render offline with zero network calls and zero web font fetches.
 * **Toolkit isolation wall:** `srx-sbc` and `srx-gui` never link `srx-sys/depot`, `srx-pqc-sys`, or `CoreBluetooth`.
-* **Artifact routing:** Route future `srx-sbc` and `srx-gui` air-gap widget work to `SharbhDev/prangri`.
+* **Artifact routing:** Route future `srx-sbc` and `srx-gui` air-gap widget work to `Tantrh/prangri`.
 
 ## Consequences
 

@@ -16,9 +16,9 @@ Sharbh needs short interactive games on `sharbh.dev/learn/play/cedar/` that teac
 2. **Safety Allowlists:** Register `srx-arcade-sys` in `UNSAFE_DENY_ALLOWLIST` (`crates/srx-xtask/src/validate.rs`) and `ALLOWED_UNSAFE_LEAF_CRATES` (`crates/srx-verify/src/bench.rs`). Require `// SAFETY:` comments within 8 lines of every `unsafe` block. Store engine state in `std::sync::Mutex<Option<ArcadeEngine>>`.
 3. **Stage 8 Minimum Viable Architecture (MVA):** Ship one **WebGL2** backend (`GLSL ES 3.00`, `<= 5_120 B`), semantic HTML and CSS DOM HUD reusing `assets/site.css` tokens, lightweight WebAudio oscillator cues, keyboard/mouse and optional standard Gamepad input, `SplitMix64` UTC daily seeds, and clipboard Foundry Rank Summary text. Cap M1 and M2 at `<= 2_500` non-test SLOC, `<= 163_840 B` gzip `.wasm` (`512_000 B` hard cap), and `<= 4_096 B` gzip `boot.js`.
 4. **Six-Export Command-Buffer ABI:** Expose `arcade_init`, `arcade_resize`, `arcade_tick`, `arcade_render`, `arcade_cmd_ptr`, and `arcade_input_ptr` with a `#[repr(C)]` `ArcadeHeader` and explicit return codes (`0` to `3`). Generate `boot.js` inside `crates/srx-arcade/src/boot.rs` using `core::mem::offset_of!`.
-5. **Route-Scoped Security Airlock:** Enable 3D WASM only on `sharbh.dev/learn/play/cedar/*` when `--arcade-dir <dir>` is passed to `srx-site`. Keep all other `sharbh.dev` routes and all of `sharbhdev.github.io/sharbh` at `0 B` JS and `0 B` WASM with `script-src 'none'`. Detach only `! Content-Security-Policy` in Cloudflare `_headers` and pin both `boot.js` and `srx_arcade.wasm` with `sha256-...` SRI digests via `srx_research::sha256::sha256_bytes`.
+5. **Route-Scoped Security Airlock:** Enable 3D WASM only on `sharbh.dev/learn/play/cedar/*` when `--arcade-dir <dir>` is passed to `srx-site`. Keep all other `sharbh.dev` routes and all of `tantrh.github.io/sharbh` at `0 B` JS and `0 B` WASM with `script-src 'none'`. Detach only `! Content-Security-Policy` in Cloudflare `_headers` and pin both `boot.js` and `srx_arcade.wasm` with `sha256-...` SRI digests via `srx_research::sha256::sha256_bytes`.
 6. **Progressive Enhancement:** Render the classic pure-HTML/CSS drill in normal DOM (no `<noscript>`). Hide it via class `arcade-active` only after WebGL2 starts.
-7. **Trinity Ownership:** Keep Sharbh ADE games in `sharbh`. Keep future Shulni (`srx-sn-arcade`) and Prangri (`srx-pn-arcade`) games in [SharbhDev/shulni](https://github.com/SharbhDev/shulni) and [SharbhDev/prangri](https://github.com/SharbhDev/prangri) with zero Track A dependency.
+7. **Trinity Ownership:** Keep Sharbh ADE games in `sharbh`. Keep future Shulni (`srx-sn-arcade`) and Prangri (`srx-pn-arcade`) games in [Tantrh/shulni](https://github.com/Tantrh/shulni) and [Tantrh/prangri](https://github.com/Tantrh/prangri) with zero Track A dependency.
 8. **CI Secret Isolation:** Split `.github/workflows/website.yml` into a secretless `build` job and an artifact-only `deploy` job.
 
 ## Trade-offs
@@ -36,7 +36,7 @@ Sharbh needs short interactive games on `sharbh.dev/learn/play/cedar/` that teac
 
 ## Exit Trigger
 
-Promote Titles 2 to 4 (`undo`, `tokens`, `lattice`) only after `CEDAR: BREACH` shows positive developer referral metrics. Trigger WebGPU only if profiling shows WebGL2 limits on target laptops. Trigger submodule aggregation when `SharbhDev/shulni` or `SharbhDev/prangri` publishes its first playable crate.
+Promote Titles 2 to 4 (`undo`, `tokens`, `lattice`) only after `CEDAR: BREACH` shows positive developer referral metrics. Trigger WebGPU only if profiling shows WebGL2 limits on target laptops. Trigger submodule aggregation when `Tantrh/shulni` or `Tantrh/prangri` publishes its first playable crate.
 
 ## Research Evidence Base
 

@@ -23,7 +23,7 @@ Delivery splits into three stages:
 
 * **Phase 0 (Measure and Unblock):** Measure stock-`gpui` `F3` versus `F4` memory and VRAM deltas and Windows 11 DWM latency thresholds. Fix colliding IDs, `DaemonRuntime::handshake` capability intersection, gamma-encoded sRGB contrast math, and existing renderer bottlenecks (`PartRegion` entities, batched `gpui/pty.rs`, persistent daemon socket, `ACTIVE_TICK_HZ = 60`, and `50 ms` polling). Run a `srx-research` sweep for candidate papers.
 * **Phase A (`v0.1.0` Lean Core):** Deliver pure-data idiomatic `srx-kit::morph` (`F0`–`F4`, `TierRange`, `MorphSliderState`, fixed-point `effect_mix_bps: u16`, hoisted `DensityProfile`, `InteractiveNative { refresh_mhz }`). Add safe `srx-sys` probes and macOS `vendor/gpui_platform_apple` display probes (`CADisplayLink`, corrected `isLowPower` selection, creation-latched `BackdropMode`). Add `classify_pressure()` plus advisory `CMD_UI_PRESSURE_PUSH` and duration-normalized hysteresis (`UiEffects` exempt from `30 s` aging promotion, `single_gpu_cap = 0`). Enforce Zone 0 opaque foregrounds and linear-light Zone 1 scrim floors. Ship unified config paths, desktop and TUI Morph Sliders, `sharbh.dev` Layer A pure-CSS morphing, and Layer B `/showcase/*` reusing `ADR-0013` (`sha256_sri`, single-backend WebGL2). Mark `adr/0021-morph.md` as `Proposed` until Phase-0 measurements complete.
-* **Phase B (`v0.2.0+` Deferred Roadmap):** Add a closed catalog of audited, loop-free `Apache-2.0` `ShaderPassId` effects, `1/4`-res Dual Kawase modal blur with dynamic APCA `Lc >= 75` clamping, a 1-strike shader circuit breaker, reclaimable `OffscreenTargets` with `CMD_UI_EFFECTS_YIELD` and `ACK`, predictive VRAM and power budgets, Windows and Linux tearing swap chains, live backdrop subview switching, WebGPU `/showcase/*` if WebGL2 profiling shows limits, `shulni.dev` and `prangri.dev` parity, final `P-07`/`P-12`/`P-13`/`P-14` amendments, and Stage-2 migration into `SharbhDev/prangri` after `G14` and `M4` gates pass.
+* **Phase B (`v0.2.0+` Deferred Roadmap):** Add a closed catalog of audited, loop-free `Apache-2.0` `ShaderPassId` effects, `1/4`-res Dual Kawase modal blur with dynamic APCA `Lc >= 75` clamping, a 1-strike shader circuit breaker, reclaimable `OffscreenTargets` with `CMD_UI_EFFECTS_YIELD` and `ACK`, predictive VRAM and power budgets, Windows and Linux tearing swap chains, live backdrop subview switching, WebGPU `/showcase/*` if WebGL2 profiling shows limits, `shulni.dev` and `prangri.dev` parity, final `P-07`/`P-12`/`P-13`/`P-14` amendments, and Stage-2 migration into `Tantrh/prangri` after `G14` and `M4` gates pass.
 
 ---
 
@@ -77,7 +77,7 @@ Six verified codebase, hardware, and policy gaps block Sharbh from scaling acros
 
 * **Closed audited `ShaderPassId` catalog:** Add loop-free, `O(1)`-tap `Apache-2.0` effects (including scissor-clipped `1/4`-res Dual Kawase modal blur with lowest-mip APCA `Lc >= 75` clamp) behind a 1-strike shader breaker that demotes `F4 -> F3` before `GpuCircuitBreaker`.
 * **Reclaimable `OffscreenTargets` and predictive budgets:** Allocate `CMD_UI_EFFECTS_YIELD = 0x032B` with `CMD_UI_EFFECTS_YIELD_ACK`, `deadline_ms` miss rules, bounded subscriber registry, and measured per-OS `delta_vram` / `delta_watts` budgets.
-* **Cross-OS tearing VRR and web parity:** Add Windows DXGI `ALLOW_TEARING` and Wayland `wp_presentation` / `wp_tearing_control_v1` probes, optional WebGPU `/showcase/*` if WebGL2 profiling hits limits, `shulni.dev` and `prangri.dev` parity, and Stage-2 migration into `SharbhDev/prangri` after `G14` and `M4` proof gates pass.
+* **Cross-OS tearing VRR and web parity:** Add Windows DXGI `ALLOW_TEARING` and Wayland `wp_presentation` / `wp_tearing_control_v1` probes, optional WebGPU `/showcase/*` if WebGL2 profiling hits limits, `shulni.dev` and `prangri.dev` parity, and Stage-2 migration into `Tantrh/prangri` after `G14` and `M4` proof gates pass.
 
 ---
 
@@ -455,7 +455,7 @@ flowchart LR
 
 ### 9. Sharbh-First Ownership and Stage-2 Migration to Prangri
 
-In Stage 1, Sharbh Track A ships the entire feature with zero build or runtime dependency on `./prangri/` (`ADR-0009`, `K-INV-15`). In Stage 2 — after `SharbhDev/prangri` passes `ADR-0009` `G14` and `ADR-0020` `M4` gates — the reusable core migrates into `Prangri`:
+In Stage 1, Sharbh Track A ships the entire feature with zero build or runtime dependency on `./prangri/` (`ADR-0009`, `K-INV-15`). In Stage 2 — after `Tantrh/prangri` passes `ADR-0009` `G14` and `ADR-0020` `M4` gates — the reusable core migrates into `Prangri`:
 
 ```mermaid
 flowchart LR
@@ -468,7 +468,7 @@ flowchart LR
     end
 
     subgraph Stage2["Stage 2: Prangri Reuse (Post G14 / M4 gates)"]
-        PN["SharbhDev/prangri (pn-core, pn-render, pn-widgets, pn-shell, .sn)"]
+        PN["Tantrh/prangri (pn-core, pn-render, pn-widgets, pn-shell, .sn)"]
         ADE["Sharbh ADE Bindings (srxd, broker, INV-SURF-02, SafetyCapsule)"]
         Vec -->|"bit-exact integer parity"| PN
         PN -->|"StranglerSeam"| ADE
@@ -608,8 +608,8 @@ Twenty-two candidate peer-reviewed papers (high-refresh latency `120–500 Hz`, 
 ## Additional Resources
 
 * [Workbench Design](./workbench.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Local Inference Design](./inference.md)
-* **Prangri Renderer Design (`SharbhDev/prangri`):** [renderer.md](https://github.com/SharbhDev/prangri/blob/main/design/renderer.md) | [morph.md](https://github.com/SharbhDev/prangri/blob/main/design/morph.md) | [specs/morph.md](https://github.com/SharbhDev/prangri/blob/main/specs/morph.md) | [ADR-0011](https://github.com/SharbhDev/prangri/blob/main/adr/0011-adaptive-fidelity-unification.md)
-* [Prangri Portal Design](https://github.com/SharbhDev/prangri/blob/main/design/portal.md) | [Shulni Portal Design](https://github.com/SharbhDev/shulni/blob/main/design/portal.md)
+* **Prangri Renderer Design (`Tantrh/prangri`):** [renderer.md](https://github.com/Tantrh/prangri/blob/main/design/renderer.md) | [morph.md](https://github.com/Tantrh/prangri/blob/main/design/morph.md) | [specs/morph.md](https://github.com/Tantrh/prangri/blob/main/specs/morph.md) | [ADR-0011](https://github.com/Tantrh/prangri/blob/main/adr/0011-adaptive-fidelity-unification.md)
+* [Prangri Portal Design](https://github.com/Tantrh/prangri/blob/main/design/portal.md) | [Shulni Portal Design](https://github.com/Tantrh/shulni/blob/main/design/portal.md)
 
 ## Future Improvements
 
@@ -640,10 +640,10 @@ Stage 0 locks the six-tier pure-visual redistribution while `VERSION` stays `0.0
 ### Staged Cross-Repo Rollout (`F0`–`F5`)
 
 * **Stage 0 (Complete):** Locked the pure-visual `F0`–`F5` contract in `adr/0021-morph.md` and `design/morph.md`.
-* **Stage 1 (Complete — `SharbhDev/sharbh` core):** Updated `srx-proto` (`FidelityProfile` `0..=5`, `CapFlags`), `srx-kit::morph` (`TierCapabilities`, `DisplayColorSpace`, `default_level_pct`, `20` YAML + `30` curated vectors), `srx-kernel::config`, and `srxd`/`srx-store`.
-* **Stage 2 (Complete — `SharbhDev/sharbh` surfaces and site):** Updated `srx-ui`, `srx`, `srx-tui`, `srx-web`, `srx-mobile`, `app/apple`, `app/android`, `crates/srx-site`, and `VER-SURF-72..=77` with `Auto` defaults and persistence.
-* **Stage 3 (Complete — `SharbhDev/prangri` `aa9dd9d`):** Updated `pn-core::morph`, mirrored `20` YAML + `30` curated vectors, Wave 3 `.sn` `@no_trap` fidelity module, `pn-ffi` pods, `G17`/`G18`, and `pn-site` (`prangri.dev` + GH Pages).
-* **Stage 4 (Complete — `SharbhDev/shulni` `1e25630`):** Verified `srx-sn check`, `emit-c11`, and strict ISO C11 (`-std=c11 -pedantic-errors -Werror`) against Stage 3 `wave3/pn_core/src/fidelity.sn`, and updated `sn-site` (`shulni.dev` + GH Pages).
+* **Stage 1 (Complete — `Tantrh/sharbh` core):** Updated `srx-proto` (`FidelityProfile` `0..=5`, `CapFlags`), `srx-kit::morph` (`TierCapabilities`, `DisplayColorSpace`, `default_level_pct`, `20` YAML + `30` curated vectors), `srx-kernel::config`, and `srxd`/`srx-store`.
+* **Stage 2 (Complete — `Tantrh/sharbh` surfaces and site):** Updated `srx-ui`, `srx`, `srx-tui`, `srx-web`, `srx-mobile`, `app/apple`, `app/android`, `crates/srx-site`, and `VER-SURF-72..=77` with `Auto` defaults and persistence.
+* **Stage 3 (Complete — `Tantrh/prangri` `aa9dd9d`):** Updated `pn-core::morph`, mirrored `20` YAML + `30` curated vectors, Wave 3 `.sn` `@no_trap` fidelity module, `pn-ffi` pods, `G17`/`G18`, and `pn-site` (`prangri.dev` + GH Pages).
+* **Stage 4 (Complete — `Tantrh/shulni` `1e25630`):** Verified `srx-sn check`, `emit-c11`, and strict ISO C11 (`-std=c11 -pedantic-errors -Werror`) against Stage 3 `wave3/pn_core/src/fidelity.sn`, and updated `sn-site` (`shulni.dev` + GH Pages).
 * **Stage 5 (Complete — Pin and parity):** Kept `./prangri` at `abf1250` (contains `aa9dd9d`), bumped `./shulni` to `1e25630`, and added a non-Cargo golden-vector byte-parity check in `crates/srx-xtask/src/morph.rs`.
 * **Stage 6 (Complete — Four-site Vyuha parity and Phase-B optical pipeline):** Delivered Phase-B `F5 Optical` software pipelines in `prangri` (`d5b67345`, `dccf3df3`) and `sharbh` (`b45b98e5`, `320f94f6`). Live-verified all four portals: `sharbh.dev` (`2cce570b`), `prangri.dev` (`3c0f0936`), `shulni.dev` (`6186f1b5`), and `mandrh.dev` (`4eab257e`, pinned at `39e9cbc0`).
 
@@ -715,7 +715,7 @@ Do not edit these items during Phase 0 or Phase A:
 
 34. **Audited `ShaderPassId` catalog and tearing VRR (`v0.2.0+`):** Pending `Open Question 3`, evaluate `1/4`-res Dual Kawase modal blur (`APCA Lc >= 75` clamp), 1-strike shader breaker, reclaimable `OffscreenTargets` with `CMD_UI_EFFECTS_YIELD` (`0x032B`) + `ACK`, measured `delta_vram`/`delta_watts`, DXGI `ALLOW_TEARING`, Wayland `wp_presentation` / `wp_tearing_control_v1`, and optional WebGPU `/showcase/*`.
 35. **`shulni.dev` and `prangri.dev` parity (follow-up):** Mirror Layer A `0 B JS` radio slider and `ADR-0013` `/showcase/*` route in `shulni/design/portal.md`, `shulni/crates/sn-site`, `prangri/design/portal.md`, and `prangri/crates/pn-site`.
-36. **Stage-2 `Prangri` migration (post `G14` / `M4`):** `SharbhDev/prangri` landed `ADR-0009` (`fe7f419`) and `ADR-0011` (`c0d0b46`) with `28`-vector parity and Wave 3 `.sn` modules. Track A delegation via `StranglerSeam` waits for `G14` and `M4`.
+36. **Stage-2 `Prangri` migration (post `G14` / `M4`):** `Tantrh/prangri` landed `ADR-0009` (`fe7f419`) and `ADR-0011` (`c0d0b46`) with `28`-vector parity and Wave 3 `.sn` modules. Track A delegation via `StranglerSeam` waits for `G14` and `M4`.
 
 ### Verification Plan (`VER-SURF-72`–`VER-SURF-77`)
 
@@ -740,7 +740,7 @@ Do not edit these items during Phase 0 or Phase A:
 * **Android Compose (`app/android`, Batch 29):** `Morph.kt` defines `SrxMorphPolicy` across `F0`–`F4` with uncapped VRR above `120 Hz`. `MainActivity.kt` reads display refresh, battery saver, thermal status, and reduce-motion. `SharbhApp.kt` adds a Settings selector hidden on TV kiosks, leaves `ApprovalsScreen` opaque, and shows a read-only TV `FX` badge. `MorphPolicyTest.kt` covers all policy rules on Ubuntu CI.
 * **Live `srxd` SSR web (`srx-web`, Batch 36):** `ui.rs` renders zero-JS live tier badges, tier captions, dashed `F0` wireframes, and specular `F4` glass across cards and the 7-tool CSS drawer (`.ws-kbd-pop`). Zone-0 badges stay solid and unblurred across all tiers.
 * **Phase-B live UDS and diagnostics (Batches 30, 33–35):** `srx-proto` adds `CMD_UI_EFFECTS_YIELD` (`0x032B`), `UiEffectsYieldRequest`, and `UiEffectsYieldAck`. `srx-kit::morph` adds `DualKawaseModalBlurQuarterRes` (`APCA Lc >= 75`), `ShaderFaultBreaker`, `OffscreenTargetBudget`, and `VrrTearingMode`. `srxd` enforces `Client`/`Admin` plane checks and monotonic `seq` caching (`78227ec8`). `srx-ui` dispatches async UDS yield acks from GPUI (`feaebeb4`) and shows breaker/offscreen telemetry in `MorphPopover` (`cf65b94b`). `srx doctor --json` emits all seven `ProbeHealthMap` signals.
-* **Stage-2 `Prangri` unification (Batch 31 and `Prangri ADR-0011`):** `SharbhDev/prangri` `ADR-0009` (`fe7f419`) ported `pn-core::morph` with `18`-vector parity, `InteractiveNative` pacing, `UiIntent::SetMorphLevel`, and `#[repr(C)]` pods. `SharbhDev/prangri` [`ADR-0011`](https://github.com/SharbhDev/prangri/blob/main/adr/0011-adaptive-fidelity-unification.md) (`PN-F-037`, `c0d0b465`) owns allocation-free `TumblingHistogram` (zero `VecDeque`), `28` vectors, `SealedSafety`, and the `22`-theme APCA scrim LUT. It also owns `FidelityControlWidget`, `G17`/`G18` (`22` live gates), Wave 3 `.sn` parity (`356/356` `@no_trap`, `575` obligations), and `pn-site` proofs (`11` specimens, `0 B` JS). `srx-kit::morph` mirrors `TumblingHistogram`, `FidelityPolicyKernel`, and `crates/srx-kit/tests/fixtures/morph_vectors_v1.txt`. Track A keeps zero Cargo dependency on `./prangri/`.
+* **Stage-2 `Prangri` unification (Batch 31 and `Prangri ADR-0011`):** `Tantrh/prangri` `ADR-0009` (`fe7f419`) ported `pn-core::morph` with `18`-vector parity, `InteractiveNative` pacing, `UiIntent::SetMorphLevel`, and `#[repr(C)]` pods. `Tantrh/prangri` [`ADR-0011`](https://github.com/Tantrh/prangri/blob/main/adr/0011-adaptive-fidelity-unification.md) (`PN-F-037`, `c0d0b465`) owns allocation-free `TumblingHistogram` (zero `VecDeque`), `28` vectors, `SealedSafety`, and the `22`-theme APCA scrim LUT. It also owns `FidelityControlWidget`, `G17`/`G18` (`22` live gates), Wave 3 `.sn` parity (`356/356` `@no_trap`, `575` obligations), and `pn-site` proofs (`11` specimens, `0 B` JS). `srx-kit::morph` mirrors `TumblingHistogram`, `FidelityPolicyKernel`, and `crates/srx-kit/tests/fixtures/morph_vectors_v1.txt`. Track A keeps zero Cargo dependency on `./prangri/`.
 * **Verification runner (`srx-xtask`):** `morph.rs` enforces bounded probe timeouts and gates `VER-SURF-72` through `VER-SURF-77`, including live UDS `CMD_UI_EFFECTS_YIELD` tests and headless GPUI tests.
 
 ---

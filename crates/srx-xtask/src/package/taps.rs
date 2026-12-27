@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const DEFAULT_TAP_REPO: &str = "SharbhDev/homebrew-tap";
-const DEFAULT_BUCKET_REPO: &str = "SharbhDev/scoop-bucket";
+const DEFAULT_TAP_REPO: &str = "Tantrh/homebrew-tap";
+const DEFAULT_BUCKET_REPO: &str = "Tantrh/scoop-bucket";
 const PENDING: &str = "<SHA256_PENDING>";
 const MAX_SUMS_BYTES: u64 = 1024 * 1024;
 
@@ -51,9 +51,9 @@ impl TrinityRepo {
 
     pub const fn github_repo(self) -> &'static str {
         match self {
-            Self::Sharbh => "SharbhDev/sharbh",
-            Self::Shulni => "SharbhDev/shulni",
-            Self::Prangri => "SharbhDev/prangri",
+            Self::Sharbh => "Tantrh/sharbh",
+            Self::Shulni => "Tantrh/shulni",
+            Self::Prangri => "Tantrh/prangri",
         }
     }
 
@@ -249,7 +249,7 @@ fn render_shulni_formula(
     tag: &str,
     sums: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let base = format!("https://github.com/SharbhDev/shulni/releases/download/{tag}");
+    let base = format!("https://github.com/Tantrh/shulni/releases/download/{tag}");
     let mac_arm = format!("shulni-v{version}-aarch64-apple-darwin.tar.gz");
     let mac_x64 = format!("shulni-v{version}-x86_64-apple-darwin.tar.gz");
     let lin_arm = format!("shulni-v{version}-aarch64-unknown-linux-gnu.tar.gz");
@@ -310,7 +310,7 @@ fn render_shulni_scoop(
     tag: &str,
     sums: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let base = format!("https://github.com/SharbhDev/shulni/releases/download/{tag}");
+    let base = format!("https://github.com/Tantrh/shulni/releases/download/{tag}");
     let x64_zip = format!("shulni-v{version}-x86_64-pc-windows-msvc.zip");
     let arm64_zip = format!("shulni-v{version}-aarch64-pc-windows-msvc.zip");
 
@@ -339,10 +339,10 @@ fn render_shulni_scoop(
   "autoupdate": {{
     "architecture": {{
       "64bit": {{
-        "url": "https://github.com/SharbhDev/shulni/releases/download/v$version/shulni-v$version-x86_64-pc-windows-msvc.zip"
+        "url": "https://github.com/Tantrh/shulni/releases/download/v$version/shulni-v$version-x86_64-pc-windows-msvc.zip"
       }},
       "arm64": {{
-        "url": "https://github.com/SharbhDev/shulni/releases/download/v$version/shulni-v$version-aarch64-pc-windows-msvc.zip"
+        "url": "https://github.com/Tantrh/shulni/releases/download/v$version/shulni-v$version-aarch64-pc-windows-msvc.zip"
       }}
     }}
   }}
@@ -359,7 +359,7 @@ fn render_prangri_formula(
     tag: &str,
     sums: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let base = format!("https://github.com/SharbhDev/prangri/releases/download/{tag}");
+    let base = format!("https://github.com/Tantrh/prangri/releases/download/{tag}");
     let mac_arm = format!("prangri-v{version}-aarch64-apple-darwin.tar.gz");
     let mac_x64 = format!("prangri-v{version}-x86_64-apple-darwin.tar.gz");
     let lin_arm = format!("prangri-v{version}-aarch64-unknown-linux-gnu.tar.gz");
@@ -418,7 +418,7 @@ fn render_prangri_scoop(
     tag: &str,
     sums: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let base = format!("https://github.com/SharbhDev/prangri/releases/download/{tag}");
+    let base = format!("https://github.com/Tantrh/prangri/releases/download/{tag}");
     let x64_zip = format!("prangri-v{version}-x86_64-pc-windows-msvc.zip");
     let arm64_zip = format!("prangri-v{version}-aarch64-pc-windows-msvc.zip");
 
@@ -445,10 +445,10 @@ fn render_prangri_scoop(
   "autoupdate": {{
     "architecture": {{
       "64bit": {{
-        "url": "https://github.com/SharbhDev/prangri/releases/download/v$version/prangri-v$version-x86_64-pc-windows-msvc.zip"
+        "url": "https://github.com/Tantrh/prangri/releases/download/v$version/prangri-v$version-x86_64-pc-windows-msvc.zip"
       }},
       "arm64": {{
-        "url": "https://github.com/SharbhDev/prangri/releases/download/v$version/prangri-v$version-aarch64-pc-windows-msvc.zip"
+        "url": "https://github.com/Tantrh/prangri/releases/download/v$version/prangri-v$version-aarch64-pc-windows-msvc.zip"
       }}
     }}
   }}
@@ -1003,8 +1003,8 @@ mod tests {
     #[test]
     fn validate_repo_slug_rejects_bad_values() {
         assert_eq!(
-            validate_repo_slug("SharbhDev/homebrew-tap").ok().as_deref(),
-            Some("SharbhDev/homebrew-tap")
+            validate_repo_slug("Tantrh/homebrew-tap").ok().as_deref(),
+            Some("Tantrh/homebrew-tap")
         );
         assert!(validate_repo_slug("homebrew-tap").is_err());
         assert!(validate_repo_slug("../evil").is_err());

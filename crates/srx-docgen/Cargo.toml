@@ -8,7 +8,7 @@ edition = "2024"
 rust-version = "1.92.0"
 license = "Apache-2.0"
 authors = ["Sarvex Jatasra <sarvex.jatasra@gmail.com>"]
-repository = "https://github.com/SharbhDev/sharbh"
+repository = "https://github.com/Tantrh/sharbh"
 description = "Synchronize and validate Sharbh documentation from repository sources."
 
 [lints.rust]

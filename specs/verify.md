@@ -790,7 +790,7 @@ This section defines the contract for `cargo xtask release verify-repro --left <
 
 **Exemption for `ADD-FIPS` (`OQ-B2`):**
 
-* Separately attested `ADD-FIPS` binaries (`SharbhDev/sharbh-enterprise`) verify against their own FIPS tag and manifest. They stay exempt from byte-identical diff against the default `ring` or `libcrux` public tag.
+* Separately attested `ADD-FIPS` binaries (`Tantrh/sharbh-enterprise`) verify against their own FIPS tag and manifest. They stay exempt from byte-identical diff against the default `ring` or `libcrux` public tag.
 
 **Fail-closed exit contract:**
 

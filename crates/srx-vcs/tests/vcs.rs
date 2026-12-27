@@ -324,9 +324,9 @@ fn runner_audit_remote_url_and_plain_folder_hardening() -> Result<(), Box<dyn st
         assert!(validate_remote_url(bad).is_err(), "expected reject: {bad}");
     }
     for good in [
-        "https://github.com/SharbhDev/sharbh.git",
-        "ssh://git@github.com/SharbhDev/sharbh.git",
-        "git@github.com:SharbhDev/sharbh.git",
+        "https://github.com/Tantrh/sharbh.git",
+        "ssh://git@github.com/Tantrh/sharbh.git",
+        "git@github.com:Tantrh/sharbh.git",
         "/tmp/local/repo",
     ] {
         assert!(validate_remote_url(good).is_ok(), "expected accept: {good}");

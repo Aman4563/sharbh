@@ -8,24 +8,24 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [GTM Strategy](./gtm.md) | [Dedicated Platforms](./platforms.md) | [Icon System](./icons.md) | [Two-Track Architecture](./shulini.md) | [Core Principles](../principles/README.md) | [P-01 Clean-Room](../principles/cleanroom.md) | [P-05 Provenance](../principles/provenance.md) | [ADR Index](../adr/README.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Governance](../GOVERNANCE.md) | [Workspace Rules](../AGENTS.md)
 
-> **Adoption Notice:** Sole `Apache-2.0` (`shulni/crates/sn-base` under `Apache-2.0 WITH LLVM-exception`) and DCO-only (`Signed-off-by:`) governance are accepted via [ADR-0019](../adr/0019-licensing.md). All eleven `SharbhDev` public repositories (`sharbh`, `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, `catalog`, `cagebench`, `.github`, `homebrew-tap`, `scoop-bucket`) enforce sole `Apache-2.0` and run `SharbhDev/.github` `reusable-provenance.yml` plus daily `org-parity-audit.yml`. `SharbhDev/cagebench` keeps `LICENSE-CODE` (`Apache-2.0`) plus `LICENSE-DATA` (`CC-BY-4.0`) with zero submodule or build link to `sharbh` (`DISCLOSURE.md`). Trinity `website` environments allow `main` and `v*` refs only, and `release` environments allow `v*` tags only. `deny.toml` enforces `all-features = true` across all six Rust repositories.
+> **Adoption Notice:** Sole `Apache-2.0` (`shulni/crates/sn-base` under `Apache-2.0 WITH LLVM-exception`) and DCO-only (`Signed-off-by:`) governance are accepted via [ADR-0019](../adr/0019-licensing.md). All eleven `Tantrh` public repositories (`sharbh`, `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, `catalog`, `cagebench`, `.github`, `homebrew-tap`, `scoop-bucket`) enforce sole `Apache-2.0` and run `Tantrh/.github` `reusable-provenance.yml` plus daily `org-parity-audit.yml`. `Tantrh/cagebench` keeps `LICENSE-CODE` (`Apache-2.0`) plus `LICENSE-DATA` (`CC-BY-4.0`) with zero submodule or build link to `sharbh` (`DISCLOSURE.md`). Trinity `website` environments allow `main` and `v*` refs only, and `release` environments allow `v*` tags only. `deny.toml` enforces `all-features = true` across all six Rust repositories.
 
 ---
 
 ## Overview
 
-This document defines a phased defense against hostile takeovers, license disputes, and copyright or patent claims. It covers `SharbhDev/sharbh` (Track A Rust Agentic Development Environment, `ADE`), `SharbhDev/shulni` (`Shulni` `.sn` language), `SharbhDev/prangri` (`Prangri` low-memory GUI wing), and sibling repositories `SharbhDev/hub`, `SharbhDev/gateway`, and `SharbhDev/catalog` ([ADR-0014](../adr/0014-platforms.md)).
+This document defines a phased defense against hostile takeovers, license disputes, and copyright or patent claims. It covers `Tantrh/sharbh` (Track A Rust Agentic Development Environment, `ADE`), `Tantrh/shulni` (`Shulni` `.sn` language), `Tantrh/prangri` (`Prangri` low-memory GUI wing), and sibling repositories `Tantrh/hub`, `Tantrh/gateway`, and `Tantrh/catalog` ([ADR-0014](../adr/0014-platforms.md)).
 
 To match solo-founder execution at `0.0.1`, the architecture splits into two tiers:
 
-* **Minimal Viable Defense Set (`0.0.1`):** Evict `zed` (`GPL-3.0`) and permissive rival submodules (`opencode`, `orca`, `rscode`). Keep `{shulni, prangri, mandrh, gateway, hub, catalog}` over HTTPS (with `mandrh` added per [ADR-0033](../adr/0033-mandrh.md)). Standardize all eleven public repositories on sole `Apache-2.0` (`sn-base` `LLVM-exception`) and `DCO` 1.1. Fix live fail-open bugs in hooks, `Refinery` promotion, and CI workflows. Adopt one declarative `REUSE.toml`, standalone `cargo-deny --all-features`, and the `SharbhDev/.github` reusable CI hub (`reusable-provenance.yml` and daily `org-parity-audit.yml`). Add `Apache-2.0` Section 4(b) modification notices on vendored and adapted files. Protect accounts with two FIDO2 hardware keys, DNSSEC, registrar lock, and offline `git bundle` backups.
+* **Minimal Viable Defense Set (`0.0.1`):** Evict `zed` (`GPL-3.0`) and permissive rival submodules (`opencode`, `orca`, `rscode`). Keep `{shulni, prangri, mandrh, gateway, hub, catalog}` over HTTPS (with `mandrh` added per [ADR-0033](../adr/0033-mandrh.md)). Standardize all eleven public repositories on sole `Apache-2.0` (`sn-base` `LLVM-exception`) and `DCO` 1.1. Fix live fail-open bugs in hooks, `Refinery` promotion, and CI workflows. Adopt one declarative `REUSE.toml`, standalone `cargo-deny --all-features`, and the `Tantrh/.github` reusable CI hub (`reusable-provenance.yml` and daily `org-parity-audit.yml`). Add `Apache-2.0` Section 4(b) modification notices on vendored and adapted files. Protect accounts with two FIDO2 hardware keys, DNSSEC, registrar lock, and offline `git bundle` backups.
 * **Deferred Controls (`v0.1.0+`):** `crates.io` OIDC Trusted Publishing, short-lived GitHub App tap tokens, `cleanroom.rs` negative-hash scanning, multi-party custody, Steward-Owned Purpose Trust formation, and global trademark filings.
 
 ### Document Scope Split
 
 | Document or Location | Single-Source Scope |
 | :--- | :--- |
-| `design/sovereignty.md` (this document) | Technical, clean-room, provenance, governance, and security defense across `SharbhDev` repositories. |
+| `design/sovereignty.md` (this document) | Technical, clean-room, provenance, governance, and security defense across `Tantrh` repositories. |
 | [business.md](./business.md) | Two-pillar commercial model, Trinity Artifact Taxonomy, commercial `SWOT`/`TCO`/`JTBD`/`FMEA`, and `sharbh-enterprise` wall. |
 | [gtm.md](./gtm.md) | Commercial Go-to-Market (`GTM`) strategy and acquisition channels (not duplicated here). |
 | [ADR-0019](../adr/0019-licensing.md) and [ADR-0020](../adr/0020-commercial.md) | Normative `Apache-2.0` cutover, `sn-base` `LLVM-exception`, DCO-only rule, `P-01` update, submodule allowlist, and zero-entitlement commercial boundary. |
@@ -80,18 +80,18 @@ Audit snapshot of `origin/main` at `5c92a449` (plus earlier history audit at `c7
 * Do not hardcode personal employer domains (such as `@ethara.ai`) in public source code or CI workflows.
 * Do not commit private keys, hardware serials, recovery codes, or custodian PII to Git.
 * Do not squat empty placeholder crates on `crates.io`.
-* Do not build `cleanroom.rs` negative-hash scanning, `SharbhDev/.github`, mass inline `SPDX` headers, custom `--first-parent` verifiers, or `DSSE` context receipts at `0.0.1`.
+* Do not build `cleanroom.rs` negative-hash scanning, `Tantrh/.github`, mass inline `SPDX` headers, custom `--first-parent` verifiers, or `DSSE` context receipts at `0.0.1`.
 * Do not add `P-16` as a Rank 1 core principle (`PRINCIPLE_RANK_ORDER` forbids it). Update [P-01](../principles/cleanroom.md) and cross-reference [P-05](../principles/provenance.md).
 
 ---
 
 ## Open Questions
 
-* **`OQ-S1` (Closed — Sibling Repository History Audits):** Audited on `2026-12-23`; zero external third-party human contributors found across `gateway` (`c673bb25`), `hub` (`a0826663`), `shulni` (`fce11051`, 1 founding commit `8abe6a2` by `sarvex@ethara.ai`), and `prangri` (`7d145bcf`, 1 founding commit `6ccb536` by `sarvex@ethara.ai`). `SharbhDev/catalog` also carries zero external third-party human contributors and meets 10-file plus ruleset parity (`ad26778e`). `SharbhDev/cagebench` (standalone unmounted repo) keeps `LICENSE-CODE` (`Apache-2.0`) plus `LICENSE-DATA` (`CC-BY-4.0`) and `DISCLOSURE.md` neutrality, and has zero submodule link to `sharbh`. All public repositories cut over to sole `Apache-2.0` (`sn-base` `LLVM-exception`).
+* **`OQ-S1` (Closed — Sibling Repository History Audits):** Audited on `2026-12-23`; zero external third-party human contributors found across `gateway` (`c673bb25`), `hub` (`a0826663`), `shulni` (`fce11051`, 1 founding commit `8abe6a2` by `sarvex@ethara.ai`), and `prangri` (`7d145bcf`, 1 founding commit `6ccb536` by `sarvex@ethara.ai`). `Tantrh/catalog` also carries zero external third-party human contributors and meets 10-file plus ruleset parity (`ad26778e`). `Tantrh/cagebench` (standalone unmounted repo) keeps `LICENSE-CODE` (`Apache-2.0`) plus `LICENSE-DATA` (`CC-BY-4.0`) and `DISCLOSURE.md` neutrality, and has zero submodule link to `sharbh`. All public repositories cut over to sole `Apache-2.0` (`sn-base` `LLVM-exception`).
 * **`OQ-S2` (Closed — Sequential ADR Numbering):** `adr/0015-plugin.md` and `adr/0016-blobs.md` occupy slots `0015`–`0018` on `origin/main`. Licensing ADR landed as [ADR-0019](../adr/0019-licensing.md), and the future commercial ADR shifts to `adr/0020-commercial.md`.
 * **`OQ-S3` (Open — Legal Counsel Track):** Obtain jurisdiction-specific counsel review for: (a) written employer IP carve-out or waiver for `25aefaa0`, `adb75978`, `8abe6a2`, and `6ccb536`, (b) `SRX` clearance against Juniper Networks plus India Trade Marks Act Section 9(2)(b) screening on `Sharbh`/`Shulni`/`Prangri`, and (c) `v0.1.0` Steward-Owned Purpose Trust or Golden-Share charter text.
 * **`OQ-S4` (Closed — `[patch.crates-io]` Binary-Only Isolation):** `srx-ui` (`StranglerSeam`, [ADR-0001](../adr/0001-ui.md), `P-12`) and `srx-drive` (dev/CI harness) set `publish = false` and stay excluded from `.github/workflows/release.yml`, keeping `vendor/gpui_platform_apple` and `vendor/zed-font-kit` off `crates.io`.
-* **`OQ-S5` (Closed — Sibling & `srx-font`/`srx-icons`/`srx-arcade` License Scope):** All ten `SharbhDev` public repositories and all crates (`sharbh`, `shulni` with `sn-base` `LLVM-exception`, `prangri`, `gateway`, `hub`, `catalog`, `cagebench` with `LICENSE-CODE` `Apache-2.0` and `LICENSE-DATA` `CC-BY-4.0`, `.github`, `homebrew-tap`, `scoop-bucket`, `srx-font`, `srx-icons`, `srx-arcade`, `srx-arcade-sys`) switched to sole `Apache-2.0`. [business.md](./business.md) Enterprise MSA value shifts to indemnity, warranty, SLA, and escrow.
+* **`OQ-S5` (Closed — Sibling & `srx-font`/`srx-icons`/`srx-arcade` License Scope):** All ten `Tantrh` public repositories and all crates (`sharbh`, `shulni` with `sn-base` `LLVM-exception`, `prangri`, `gateway`, `hub`, `catalog`, `cagebench` with `LICENSE-CODE` `Apache-2.0` and `LICENSE-DATA` `CC-BY-4.0`, `.github`, `homebrew-tap`, `scoop-bucket`, `srx-font`, `srx-icons`, `srx-arcade`, `srx-arcade-sys`) switched to sole `Apache-2.0`. [business.md](./business.md) Enterprise MSA value shifts to indemnity, warranty, SLA, and escrow.
 * **`OQ-S6` (Closed — Canonical Crate Count Reconciliation):** Reconciled in [ADR-0019](../adr/0019-licensing.md) (`38 + 3 + 0 + 3 = 44` workspace members plus `12` excluded first-party crates, including `srx-pitch`).
 * **`OQ-S7` (Closed — Merge History & `dependabot[bot]` Policy):** Flat linear history on `main` with local maintainer SSH-signed commits; maintainers rebase and sign occasional `dependabot[bot]` PRs locally without `web-flow`.
 
@@ -101,7 +101,7 @@ Audit snapshot of `origin/main` at `5c92a449` (plus earlier history audit at `c7
 
 ### CUJ 1: External Contributor Opens a First PR Under DCO and REUSE
 
-* **Given:** An external contributor forks `SharbhDev/sharbh` and sets a personal or `users.noreply.github.com` email with SSH or GPG signing.
+* **Given:** An external contributor forks `Tantrh/sharbh` and sets a personal or `users.noreply.github.com` email with SSH or GPG signing.
 * **When:** The contributor runs `cargo xtask install-hooks`, adds code covered by `REUSE.toml`, commits with `git commit -S -s`, and opens a pull request.
 * **Then:** Local `guard.rs` permits non-empty external email. `.githooks/commit-msg` verifies `Signed-off-by:`. CI checks `DCO` trailers, `REUSE.toml`, and `cargo-deny --all-features`. A maintainer lands the change onto `main` with a signed commit.
 
@@ -113,7 +113,7 @@ Audit snapshot of `origin/main` at `5c92a449` (plus earlier history audit at `c7
 
 ### CUJ 3: Patent Litigant Files an Infringement Claim
 
-* **Given:** A patent holder sues `SharbhDev` or a contributor over code licensed under `Apache-2.0`.
+* **Given:** A patent holder sues `Tantrh` or a contributor over code licensed under `Apache-2.0`.
 * **When:** The claimant files patent litigation alleging infringement by the work.
 * **Then:** Under `Apache-2.0` Section 3, each contributor's patent license to that claimant stops automatically on the filing date, independently of copyright ownership.
 
@@ -136,11 +136,11 @@ Audit snapshot of `origin/main` at `5c92a449` (plus earlier history audit at `c7
 ```mermaid
 flowchart TD
     subgraph RoomA["Room A (External Study Outside Workspace)"]
-        Rivals["Rival Repositories (Evicted from SharbhDev)"] --> Study["Manual or Sandbox Study"]
+        Rivals["Rival Repositories (Evicted from Tantrh)"] --> Study["Manual or Sandbox Study"]
         Study --> Specs["ASD-STE100 Specs (No Code or Prompts)"]
     end
 
-    subgraph RoomB["Room B (SharbhDev Repositories)"]
+    subgraph RoomB["Room B (Tantrh Repositories)"]
         Specs --> Code["Zone 1 (Clean-Room) and Zone 2 (Attributed Permissive)"]
         Code --> Reuse["REUSE.toml + cargo-deny --all-features"]
         Code --> Hooks[".githooks + cargo xtask + srx-flow"]
@@ -212,8 +212,8 @@ GitHub Organizations, DNS registrars, and `crates.io` lack native cryptographic 
 #### 3.2 Submodule Eviction and Identity Remediation
 
 * **Urgent copyleft eviction:** Remove `zed` (`GPL-3.0`) immediately from `.gitmodules`, `.git/config`, `.git/modules/zed`, and the working directory.
-* **Permissive hygiene eviction:** Remove `rscode`, `opencode`, and `orca` from `.gitmodules`, `.git/config`, and `.git/modules/` so external trees stay outside `SharbhDev` workspaces.
-* **Six-repo allowlist:** Convert `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, and `catalog` in `.gitmodules` to public HTTPS URLs (`https://github.com/SharbhDev/{shulni,prangri,mandrh,gateway,hub,catalog}.git`, with `mandrh` added per [ADR-0033](../adr/0033-mandrh.md)). Fail CI and `validate.rs` on any other submodule URL, path, or unlisted nested `.git` directory.
+* **Permissive hygiene eviction:** Remove `rscode`, `opencode`, and `orca` from `.gitmodules`, `.git/config`, and `.git/modules/` so external trees stay outside `Tantrh` workspaces.
+* **Six-repo allowlist:** Convert `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, and `catalog` in `.gitmodules` to public HTTPS URLs (`https://github.com/Tantrh/{shulni,prangri,mandrh,gateway,hub,catalog}.git`, with `mandrh` added per [ADR-0033](../adr/0033-mandrh.md)). Fail CI and `validate.rs` on any other submodule URL, path, or unlisted nested `.git` directory.
 * **Founding identity remediation:** After confirming a clean working tree (`git status --short`), discard unpushed local `ff8a9fa7` via `git fetch origin && git reset --hard origin/main`. Keep pushed `25aefaa0` and `adb75978` intact to avoid evidence spoliation. Record one public provenance note referencing the offline `OQ-S3` waiver item. Keep personal development air-gapped from employer hardware, networks, and paid AI accounts.
 
 ### 4. Hooks, `Refinery` Isolation, and Workflow Hardening
@@ -244,7 +244,7 @@ flowchart LR
 * **Bot email cleanup:** Replace `sarvex.jatasra@gmail.com` with `sharbh-bot[bot]@users.noreply.github.com` (or dedicated org bot noreply email) in both `watch.yml` (`sharbh-watch-bot`) and `release.yml` (`sharbh-release-bot` Homebrew and Scoop steps).
 * **Track A isolation (`ADR-0009`):** Keep `continue-on-error: true` on `ci.yml` `track-b-sn`. Run `cargo-deny --all-features` (root plus `--manifest-path` loop across all 14 excluded crates, handling `bolero-kani` feature exclusion explicitly) in its own standalone blocking job.
 * **`release.yml` hardening (`0.0.1`):** Fail closed if `SHARBH_RELEASE_SSH_KEY` is missing (never publish without `SHA256SUMS.sig`). Restrict `assemble-and-release` to signed `refs/tags/v*` inside a protected `release` GitHub Environment (blocks `workflow_dispatch --clobber` hijack from arbitrary branches). Disable `publish_registries` and remove `|| echo "WARNING"` (adding an idempotent crates.io version check when re-enabled at `v0.1.0` after `OQ-S4` closes). Track replacing static `HOMEBREW_TAP_TOKEN` / `SCOOP_BUCKET_TOKEN` PATs and bootstrapping `crates.io` OIDC Trusted Publishing as `v0.1.0` release gates.
-* **`CODEOWNERS` and `GOVERNANCE.md`:** Lock `.github/workflows/`, `LICENSE`, `NOTICE`, `DCO`, `TRADEMARKS.md`, `REUSE.toml`, `GOVERNANCE.md`, `deny.toml`, `.srx/allowed_signers`, `vendor/`, `crates/srx-{sandbox,policy,pqc-sys}/`, and `build.rs` to `@sarvex` (upgraded to `@SharbhDev/core-maintainers` at `v0.1.0+`). Separate **Human Cold Reviewers** from **Automated LLM Cold-Review Agents** in `GOVERNANCE.md`. Ban opaque binary test fixtures unless generated deterministically or paired with source and SHA-256.
+* **`CODEOWNERS` and `GOVERNANCE.md`:** Lock `.github/workflows/`, `LICENSE`, `NOTICE`, `DCO`, `TRADEMARKS.md`, `REUSE.toml`, `GOVERNANCE.md`, `deny.toml`, `.srx/allowed_signers`, `vendor/`, `crates/srx-{sandbox,policy,pqc-sys}/`, and `build.rs` to `@sarvex` (upgraded to `@Tantrh/core-maintainers` at `v0.1.0+`). Separate **Human Cold Reviewers** from **Automated LLM Cold-Review Agents** in `GOVERNANCE.md`. Ban opaque binary test fixtures unless generated deterministically or paired with source and SHA-256.
 * **No `srx:sync` in `.agents/rules/sharbh.md`:** Keep sync markers out of `.agents/rules/sharbh.md` so `.cursor/rules/sharbh.mdc` stays consistent. Note `cargo xtask flow agents render` writes `.agents/rules/sharbh.md` to `AGENTS.md`, `GEMINI.md`, `.claude/rules/sharbh.md`, and `.cursor/rules/sharbh.mdc`.
 
 ---
@@ -287,7 +287,7 @@ flowchart LR
 * **Cons:** Public mirrors and employer records persist; covert erasure risks discovery spoliation and breaks signed tags.
 * **Trade-Off Decision:** Rejected. Discard only unpushed `ff8a9fa7` and track employer waiver review (`OQ-S3`).
 
-### Alternative G: Build `cleanroom.rs` Negative-Hash Scanner, Blind Service, and `SharbhDev/.github` at `0.0.1`
+### Alternative G: Build `cleanroom.rs` Negative-Hash Scanner, Blind Service, and `Tantrh/.github` at `0.0.1`
 
 * **Pros:** Earlier automated similarity screening and centralized org CI.
 * **Cons:** Local unsalted hash indexes act as rival membership oracles and trigger boilerplate false positives; blind CI services require an operator and arbiter; only one repo has audited CI today (`OQ-S1`).
@@ -360,7 +360,7 @@ Commercial `SWOT`, `Competitive Positioning and TCO`, `Jobs-to-be-Done`, and `GT
 
 ## Future Improvements
 
-* **`SharbhDev/.github` centralized CI hub (Shipped):** `reusable-provenance.yml` (`ffc26e7`) enforces all 8 sovereignty gates on every PR across all ten public repositories. Daily `org-parity-audit.yml` verifies license, 10 required files, `REUSE.toml` globs, 40-char SHA pins, top-level workflow permissions, `.srx/allowed_signers`, `CODEOWNERS`, and `SECURITY.md` fingerprints (`10/10 PASS`, run `51853652914`). Local pure-Rust guards run inside `srx-xtask`, `sn-xtask`, and `pn-xtask`.
+* **`Tantrh/.github` centralized CI hub (Shipped):** `reusable-provenance.yml` (`ffc26e7`) enforces all 8 sovereignty gates on every PR across all ten public repositories. Daily `org-parity-audit.yml` verifies license, 10 required files, `REUSE.toml` globs, 40-char SHA pins, top-level workflow permissions, `.srx/allowed_signers`, `CODEOWNERS`, and `SECURITY.md` fingerprints (`10/10 PASS`, run `51853652914`). Local pure-Rust guards run inside `srx-xtask`, `sn-xtask`, and `pn-xtask`.
 * **CI-only keyed-HMAC negative-hash check:** Evaluate a blind CI service with minimum non-boilerplate span threshold `k`, `P-04` two-halves calibration, and opaque ticket responses (zero rival text in repos) plus `DSSE` context receipts.
 * **`v0.1.0` OIDC Trusted Publishing and tap automation:** Bootstrap initial `crates.io` crate records safely, then bind OIDC (`id-token: write`) and replace static `HOMEBREW_TAP_TOKEN`/`SCOOP_BUCKET_TOKEN` with short-lived GitHub App tokens.
 * **`v0.1.0` Steward-Owned Purpose Trust:** Form the anti-capture brand entity and transition to `>= 5` vetted Core Maintainers with employer-acquisition recusal, funding disclosures, and removal votes.
@@ -378,7 +378,7 @@ Execute edits inside a dedicated worktree under `~/Knowledge/worktrees/sharbh-so
    * Run `git status --short` and `git log -n 2 origin/main..HEAD` first so no unrelated work is lost.
    * Confirm `ff8a9fa7` (`Added Zed`) is unpushed. Reset via `git fetch origin && git reset --hard origin/main`. Delete `.git/modules/zed` and the `zed` checkout.
 2. **Sibling repository history audits (`OQ-S1`)**
-   * Run `git log --all --format='%H %ae %ce %G? %s'` in `SharbhDev/shulni`, `SharbhDev/prangri`, and `SharbhDev/gateway`. Record findings offline.
+   * Run `git log --all --format='%H %ae %ce %G? %s'` in `Tantrh/shulni`, `Tantrh/prangri`, and `Tantrh/gateway`. Record findings offline.
 3. **Offline account and counsel setup (`OQ-S3`)**
    * Provision two FIDO2 hardware keys (one daily, one offline safe) and a separate Tier 2 Organization Owner account. Enable DNS registrar lock and DNSSEC. Save recovery codes in the offline vault. Create an offline signed `git bundle` backup. Start employer waiver and trademark counsel review.
 
@@ -389,7 +389,7 @@ Execute edits inside a dedicated worktree under `~/Knowledge/worktrees/sharbh-so
    * Add verbatim `DCO` 1.1, trimmed Section 4(d) `NOTICE` (`Sarvex Jatasra`), `TRADEMARKS.md`, explicit `REUSE.toml` (no `**` catch-all), `.srx/allowed_signers`, and path-locked `.github/CODEOWNERS`.
    * Do not add an invalid `license:` key to any Flutter `pubspec.yaml` (pub.dev reads `LICENSE`; annotate assets in `REUSE.toml`).
 
-### Phase 2 — Flagship `SharbhDev/sharbh` Atomic Cutover
+### Phase 2 — Flagship `Tantrh/sharbh` Atomic Cutover
 
 #### 2A. Normative Documents, Rules, and Legal Root Files
 
@@ -418,11 +418,11 @@ Execute edits inside a dedicated worktree under `~/Knowledge/worktrees/sharbh-so
 
 11. **`.gitmodules`, `.gitignore`, `.git/config`** (Modify)
     * Delete `zed`, `rscode`, `opencode`, and `orca` entries (and `.git/modules/{zed,rscode,opencode,orca}`).
-    * Convert `shulni`, `prangri`, `gateway`, and `hub` URLs to `https://github.com/SharbhDev/{shulni,prangri,gateway,hub}.git`.
+    * Convert `shulni`, `prangri`, `gateway`, and `hub` URLs to `https://github.com/Tantrh/{shulni,prangri,gateway,hub}.git`.
     * Remove unused `/yantra/`, `/trinity/`, and `/mycelium/` entries from `.gitignore`.
 12. **15 Cargo manifests (`Cargo.toml` and 14 excluded crates)** (Modify)
     * Update `license = "MIT"` to `license = "Apache-2.0"` across `Cargo.toml` and `crates/srx-{arcade-sys,arcade,docgen,dossier,flow,font,pqc-sys,research,site,track,xtask}/Cargo.toml` (workspace members inherit `license.workspace = true`).
-    * Standardize `authors` to `"Sarvex Jatasra <sarvex.jatasra@gmail.com>"` across all 12 manifests. Add `repository = "https://github.com/SharbhDev/sharbh"` to `crates/srx-pqc-sys/Cargo.toml`.
+    * Standardize `authors` to `"Sarvex Jatasra <sarvex.jatasra@gmail.com>"` across all 12 manifests. Add `repository = "https://github.com/Tantrh/sharbh"` to `crates/srx-pqc-sys/Cargo.toml`.
 13. **`vendor/` and `crates/srx-editor/` Zone 2 notices** (Modify)
     * Set `publish = false` in `vendor/gpui_platform_apple/Cargo.toml` and `vendor/zed-font-kit/Cargo.toml`. Confirm `LICENSE-MIT` and `LICENSE-APACHE` remain intact in `vendor/zed-font-kit/`.
     * Add `Apache-2.0` Section 4(b) modification headers (format: `Modified 2026-12-XX by Sarvex Jatasra: <summary>.`) to modified files in `vendor/gpui_platform_apple/` (`build.rs`, `src/gpui_platform_apple.rs`) and `vendor/zed-font-kit/src/sources/fs.rs`.
@@ -433,7 +433,7 @@ Execute edits inside a dedicated worktree under `~/Knowledge/worktrees/sharbh-so
 14. **`crates/srx-xtask/src/validate.rs`, `hook.rs`, `main.rs`, and `.githooks/commit-msg`** (Modify / Create)
     * Update `check_workspace_hygiene` (`validate.rs:139`) to expect `license = "Apache-2.0"` on root `Cargo.toml` (and add check for `license.workspace = true` on members or literal `Apache-2.0` on excluded crates).
     * Remove rival directories from `SKIP_DIRS` (`validate.rs:252-268`; keep `shulni`, `prangri`, `gateway`, `hub`, `node_modules`).
-    * Add `check_gitmodules_allowlist` allowing only `https://github.com/SharbhDev/{shulni,prangri,mandrh,gateway,hub,catalog}.git` and rejecting unlisted nested `.git` directories.
+    * Add `check_gitmodules_allowlist` allowing only `https://github.com/Tantrh/{shulni,prangri,mandrh,gateway,hub,catalog}.git` and rejecting unlisted nested `.git` directories.
     * Make `check_allowed_signers` (`validate.rs:641-645`) push an error when `.srx/allowed_signers` is missing or malformed.
     * Share one `HOOK_NAMES` constant (`["pre-commit", "commit-msg", "pre-push", "reference-transaction"]`) across `validate.rs` and `hook.rs` (`install_hooks()` and dispatch). Update `hook.rs` usage strings and `main.rs:45`.
     * Create `.githooks/commit-msg` matching `.githooks/pre-commit` (`exec cargo xtask hook commit-msg "$@"`). Strip `#` comment lines, respect merge/revert/fixup settings, and require at least one `Signed-off-by: Name <email>` trailer.
@@ -450,7 +450,7 @@ Execute edits inside a dedicated worktree under `~/Knowledge/worktrees/sharbh-so
     * Copy `LICENSE` (and optionally `TRADEMARKS.md`) into `/usr/share/doc/sharbh/` via `package/linux.rs` and `package/windows.rs` (`render_cli_wxs`). Add Chocolatey `<license type="expression">Apache-2.0</license>` in `manifests.rs`. Update font license labels (`fonts.rs`, `macos.rs`, `mod.rs`, `manifests.rs`, `routes.rs:404,625,2766-2769`) per `OQ-S5`. Review maintainer emails emitted in `deb.rs` and `manifests.rs`.
     * Update `about.toml` policy text to match `Apache-2.0`. (No change needed to `crates/srx-xtask/src/attest.rs` `ALLOWED_ABOUT_LICENSES`, which already allows `Apache-2.0`.)
     * Update `crates/srx-verify/src/sbom.rs:22` to restrict `CC-BY-4.0` to doc and model-weight component types (leave `sbom.rs:229` `Zlib` rule unchanged; it already matches `deny.toml`).
-    * **Do not** change `crates/srx-site/src/cli.rs` `default_origin()` or `.github/workflows/pages.yml` origin URL (`validate_origin()` forbids `'/'`, and both already pass `--origin https://sharbhdev.github.io --base-path /sharbh`).
+    * **Do not** change `crates/srx-site/src/cli.rs` `default_origin()` or `.github/workflows/pages.yml` origin URL (`validate_origin()` forbids `'/'`, and both already pass `--origin https://tantrh.github.io --base-path /sharbh`).
 
 #### 2D. Supply-Chain Policy and GitHub Workflows
 
@@ -467,7 +467,7 @@ Execute edits inside a dedicated worktree under `~/Knowledge/worktrees/sharbh-so
 
 20. **Install hooks and tighten GitHub settings**
     * Run `cargo xtask install-hooks` and `cargo xtask install-tools` so `0755` permissions apply to `.githooks/commit-msg` and `~/.local/bin/srx-*` matches updated hooks.
-    * Enable GitHub branch/organization rulesets on `main` only after Phase 2 CI checks pass (matching `OQ-S7` merge rule and pinned `SharbhDev` status checks).
+    * Enable GitHub branch/organization rulesets on `main` only after Phase 2 CI checks pass (matching `OQ-S7` merge rule and pinned `Tantrh` status checks).
 
 ### Verification Plan
 
@@ -490,7 +490,7 @@ Execute edits inside a dedicated worktree under `~/Knowledge/worktrees/sharbh-so
 
 ## Delivery Ledger
 
-* **Status summary:** All `0.0.1` Minimal Viable Defense Set engineering controls are live across the ten `SharbhDev` repositories.
+* **Status summary:** All `0.0.1` Minimal Viable Defense Set engineering controls are live across the ten `Tantrh` repositories.
 * **Delivered scope:**
   * Closed controls `OQ-S1`, `OQ-S2`, `OQ-S4`, `OQ-S5`, `OQ-S6`, and `OQ-S7` cover sole `Apache-2.0` (`sn-base` under `Apache-2.0 WITH LLVM-exception`) and DCO 1.1 (`Signed-off-by:`).
   * Repository enforcement covers `REUSE.toml`, `deny.toml` (`all-features = true`), SHA-pinned CI workflows, and `vendor/` `publish = false` with Section 4(b) notices.

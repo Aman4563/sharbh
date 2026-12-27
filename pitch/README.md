@@ -20,7 +20,7 @@ Open the zero-JS slide deck and `16:9` print view at [sharbh.dev/investors/](htt
 ## Published Release
 
 <!-- srx:sync:start:pitch_readme_media -->
-Download the signed `.pptx`, `.pdf`, `.mp4`, `.m4a`, `.opus`, `.vtt`, and checksum assets from [`pitch-v0.0.1-r5`](https://github.com/SharbhDev/sharbh/releases/tag/pitch-v0.0.1-r5) (`SHA256SUMS` digest `a2999564e6a4`). Audio provenance: Kokoro-82M INT8 (Apache-2.0) local neural narration.
+Download the signed `.pptx`, `.pdf`, `.mp4`, `.m4a`, `.opus`, `.vtt`, and checksum assets from [`pitch-v0.0.1-r5`](https://github.com/Tantrh/sharbh/releases/tag/pitch-v0.0.1-r5) (`SHA256SUMS` digest `a2999564e6a4`). Audio provenance: Kokoro-82M INT8 (Apache-2.0) local neural narration.
 
 https://github.com/user-attachments/assets/2a4a2815-9c7b-4dc9-84e3-d514aa394561
 
@@ -29,10 +29,10 @@ https://github.com/user-attachments/assets/2a4a2815-9c7b-4dc9-84e3-d514aa394561
   <a href="https://sharbh.dev/assets/pitch/media/e0dff8329416279f8a1897751463cd28f692e37aa78b7cb9ad51c85080869ce1-sharbh-pitch.m4a">Listen Audio (.m4a)</a> &middot;
   <a href="https://sharbh.dev/assets/pitch/media/5b2476879917d1fc8ca918a0b954556b4528fdc51aea4d663723eb21867bcaa9-sharbh-pitch.opus">Listen Audio (.opus)</a> &middot;
   <a href="https://sharbh.dev/assets/pitch/media/a9dce047d506b00d11a0448f23cffbc004b9811a41da9e558de4e7d791436054-captions.vtt">Captions (.vtt)</a> &middot;
-  <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/sharbh-pitch-0.0.1.pptx">PowerPoint (.pptx)</a> &middot;
-  <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/sharbh-pitch-0.0.1.pdf">Tagged PDF (.pdf)</a> &middot;
-  <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/SHA256SUMS">SHA256SUMS</a> &middot;
-  <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/SHA256SUMS.sig">SHA256SUMS.sig</a> &middot;
+  <a href="https://github.com/Tantrh/sharbh/releases/download/pitch-v0.0.1-r5/sharbh-pitch-0.0.1.pptx">PowerPoint (.pptx)</a> &middot;
+  <a href="https://github.com/Tantrh/sharbh/releases/download/pitch-v0.0.1-r5/sharbh-pitch-0.0.1.pdf">Tagged PDF (.pdf)</a> &middot;
+  <a href="https://github.com/Tantrh/sharbh/releases/download/pitch-v0.0.1-r5/SHA256SUMS">SHA256SUMS</a> &middot;
+  <a href="https://github.com/Tantrh/sharbh/releases/download/pitch-v0.0.1-r5/SHA256SUMS.sig">SHA256SUMS.sig</a> &middot;
   <a href="https://sharbh.dev/investors/">Interactive Web Deck</a>
 </p>
 

@@ -7,11 +7,11 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Renderer Pointer](./renderer.md) | [ADR-0001](../adr/0001-ui.md) | [Master Architecture](./architecture.md) | [Design Index](./README.md) | [Workspace Rules](../AGENTS.md)
 
-The Rust GUI framework audit moved into the **Prangri (`pn`)** toolkit submodule under `SharbhDev`:
+The Rust GUI framework audit moved into the **Prangri (`pn`)** toolkit submodule under `Tantrh`:
 
-* **Full GUI audit (29 libraries):** [SharbhDev/prangri `design/gui.md`](https://github.com/SharbhDev/prangri/blob/main/design/gui.md).
-* **Renderer architecture design:** [SharbhDev/prangri `design/renderer.md`](https://github.com/SharbhDev/prangri/blob/main/design/renderer.md).
-* **Prangri toolkit ADR:** [SharbhDev/prangri `adr/0001-toolkit.md`](https://github.com/SharbhDev/prangri/blob/main/adr/0001-toolkit.md).
+* **Full GUI audit (29 libraries):** [Tantrh/prangri `design/gui.md`](https://github.com/Tantrh/prangri/blob/main/design/gui.md).
+* **Renderer architecture design:** [Tantrh/prangri `design/renderer.md`](https://github.com/Tantrh/prangri/blob/main/design/renderer.md).
+* **Prangri toolkit ADR:** [Tantrh/prangri `adr/0001-toolkit.md`](https://github.com/Tantrh/prangri/blob/main/adr/0001-toolkit.md).
 * **Track A UI decision:** [ADR-0001](../adr/0001-ui.md).
 
 ## Track A Boundary

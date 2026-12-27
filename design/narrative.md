@@ -155,7 +155,7 @@ flowchart LR
 ### 3. The 90/10 Trika Arc and Stop-Loss Copy Rules
 
 * **Act 1 (`90%` — permanent Rust core):** Sharbh leads every primary screen. **Desktop, Terminal UI, and CLI** lead. **Mobile and Tablet** (`srx-mobile`), **Web** (`srx-web`), and **TV** (status wallboard) sit under *"Beyond the Desk."*
-* **Act 2 (`10%` — optional edge labs):** Act 1 reads complete if Act 2 stops. Act 2 tests low-cost `512 MiB` boards (`SBC`, such as Raspberry Pi Zero 2 W) and `520 KiB` `RP2350` chips. Link [SharbhDev/shulni](https://github.com/SharbhDev/shulni) ([shulini.md](./shulini.md)) and [SharbhDev/prangri](https://github.com/SharbhDev/prangri) ([ADR-0003](https://github.com/SharbhDev/prangri/blob/main/adr/0003-shulni-exclusive.md), [gui.md](./gui.md)) via HTTPS.
+* **Act 2 (`10%` — optional edge labs):** Act 1 reads complete if Act 2 stops. Act 2 tests low-cost `512 MiB` boards (`SBC`, such as Raspberry Pi Zero 2 W) and `520 KiB` `RP2350` chips. Link [Tantrh/shulni](https://github.com/Tantrh/shulni) ([shulini.md](./shulini.md)) and [Tantrh/prangri](https://github.com/Tantrh/prangri) ([ADR-0003](https://github.com/Tantrh/prangri/blob/main/adr/0003-shulni-exclusive.md), [gui.md](./gui.md)) via HTTPS.
 * **Gate definitions:** `G0` (`Blood` probe), `G2` (local-model benchmark against Rust), and `G14` (Pi Zero 2 W probe) are owned by [ADR-0009](../adr/0009-shulini.md). When hardware or models are absent, `crates/srx-xtask/src/sn.rs` reports `Blocked_MissingPrereq`.
 
 | Stop-Loss State ([ADR-0009](../adr/0009-shulini.md)) | Copy Rule | Visual Rule |
@@ -382,7 +382,7 @@ This specification holds zero implementation code. Make all edits inside a dedic
 
 ### Phase 4 — Sibling Repository PRs (External)
 
-#### 10. `https://github.com/SharbhDev/shulni` and `https://github.com/SharbhDev/prangri` (`README.md`)
+#### 10. `https://github.com/Tantrh/shulni` and `https://github.com/Tantrh/prangri` (`README.md`)
 * **Change:** Remove Zone-1 denylist terms from `shulni/README.md` (`Right Wing`) and `prangri/README.md` (`Left Wing`). Add `SHOOL-nee` and `PRAHN-gree` phonetics from each sibling `brand/VOICE.md`. Leave existing `Apache-2.0` badges intact. Bump submodule pointers in a separate PR after both pull requests merge.
 
 ### Verification Plan

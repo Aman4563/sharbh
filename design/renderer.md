@@ -7,14 +7,14 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [GUI Audit Pointer](./gui.md) | [ADR-0001](../adr/0001-ui.md) | [Surfaces Spec](../specs/surfaces.md) | [Master Architecture](./architecture.md) | [Roadmap](./roadmap.md) | [Workspace Rules](../AGENTS.md)
 
-The GPU renderer architecture and `srx-gui` evolution design moved into the **Prangri (`pn`)** toolkit submodule under `SharbhDev`:
+The GPU renderer architecture and `srx-gui` evolution design moved into the **Prangri (`pn`)** toolkit submodule under `Tantrh`:
 
-* **Full renderer design:** [SharbhDev/prangri `design/renderer.md`](https://github.com/SharbhDev/prangri/blob/main/design/renderer.md).
-* **GUI framework audit:** [SharbhDev/prangri `design/gui.md`](https://github.com/SharbhDev/prangri/blob/main/design/gui.md).
-* **Normative renderer specification:** [SharbhDev/prangri `specs/renderer.md`](https://github.com/SharbhDev/prangri/blob/main/specs/renderer.md).
-* **Prangri toolkit ADR:** [SharbhDev/prangri `adr/0001-toolkit.md`](https://github.com/SharbhDev/prangri/blob/main/adr/0001-toolkit.md).
+* **Full renderer design:** [Tantrh/prangri `design/renderer.md`](https://github.com/Tantrh/prangri/blob/main/design/renderer.md).
+* **GUI framework audit:** [Tantrh/prangri `design/gui.md`](https://github.com/Tantrh/prangri/blob/main/design/gui.md).
+* **Normative renderer specification:** [Tantrh/prangri `specs/renderer.md`](https://github.com/Tantrh/prangri/blob/main/specs/renderer.md).
+* **Prangri toolkit ADR:** [Tantrh/prangri `adr/0001-toolkit.md`](https://github.com/Tantrh/prangri/blob/main/adr/0001-toolkit.md).
 * **Cross-surface verification spec:** [specs/surfaces.md](../specs/surfaces.md).
 
 ## Appendix: Reference Tables
 
-Workload definitions, verification IDs, and Technical Name (`TN`) tables live in [SharbhDev/prangri `design/renderer.md#appendix-reference-tables`](https://github.com/SharbhDev/prangri/blob/main/design/renderer.md#appendix-reference-tables).
+Workload definitions, verification IDs, and Technical Name (`TN`) tables live in [Tantrh/prangri `design/renderer.md#appendix-reference-tables`](https://github.com/Tantrh/prangri/blob/main/design/renderer.md#appendix-reference-tables).

@@ -922,7 +922,7 @@ fn manifests_assemble_generates_all_ecosystems_and_sha256sums() {
     assert!(!cask.contains("<SHA256_PENDING>"));
     assert!(cask.contains("cask \"sharbh\""));
     assert!(cask.contains("Sharbh.app"));
-    assert!(cask.contains("github.com/SharbhDev/sharbh/"));
+    assert!(cask.contains("github.com/Tantrh/sharbh/"));
     assert!(cask.contains("caveats <<~EOS"));
     assert!(!cask.contains("binary \"#{appdir}/Sharbh.app/Contents/MacOS/srx\""));
     assert!(!cask.contains("binary \"#{appdir}/Sharbh.app/Contents/MacOS/srxd\""));
@@ -1186,7 +1186,7 @@ fn validate_rejects_benches_scripts_cleanroom_assets_and_unsafe_drift() {
     );
     assert!(validate::run(&dir).is_ok());
 
-    // Evicted rival directory `zed/` is no longer skipped; allowed `SharbhDev` submodules are.
+    // Evicted rival directory `zed/` is no longer skipped; allowed `Tantrh` submodules are.
     let _ = fs::create_dir_all(dir.join("zed/assets/fonts"));
     let _ = fs::write(dir.join("zed/assets/fonts/Lilex-Regular.ttf"), b"font");
     assert!(validate::run(&dir).is_err());
@@ -2254,7 +2254,7 @@ fn package_fonts_tarball_manifests_and_release_verify_end_to_end() {
         assert!(json_text.contains("\"os\":\"All OS\""));
         assert!(json_text.contains("\"arch\":\"noarch\""));
         assert!(json_text.contains(
-            "https://github.com/SharbhDev/sharbh/releases/download/v0.0.1/sharbh-fonts-v0.0.1.tar.gz"
+            "https://github.com/Tantrh/sharbh/releases/download/v0.0.1/sharbh-fonts-v0.0.1.tar.gz"
         ));
     }
 

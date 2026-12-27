@@ -75,7 +75,7 @@ Do not use `Tier-1` or `Tier-2` for token layers. `Tier 1-3` names Sandbox Isola
 
 ## 2. Sharbh Vyuha (`Sharbh -> Prangri -> Shulni -> Mandrh`) and Path Alignment
 
-The brand system unites four pillars across independent `SharbhDev` repositories (`ADR-0009`, `ADR-0033`):
+The brand system unites four pillars across independent `Tantrh` repositories (`ADR-0009`, `ADR-0033`):
 
 | Pillar | Source & Path | CLI / Extension | Palette & Syntax Strategy | Architecture Boundary |
 | :--- | :--- | :--- | :--- | :--- |

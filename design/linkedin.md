@@ -9,7 +9,7 @@
 
 ## Overview
 
-This document defines the lean `M0` (`v0.0.1`) LinkedIn presence for `Tantrh` (umbrella Company Page for `SharbhDev` repositories). At `M0` (pre-GA, pre-incorporation, pre-revenue), `Tantrh` launches one Company Page (`/company/tantrh`) and one staged `Sharbh` Product Page (`https://sharbh.dev/`).
+This document defines the lean `M0` (`v0.0.1`) LinkedIn presence for `Tantrh` (umbrella Company Page for `Tantrh` repositories). At `M0` (pre-GA, pre-incorporation, pre-revenue), `Tantrh` launches one Company Page (`/company/tantrh`) and one staged `Sharbh` Product Page (`https://sharbh.dev/`).
 
 The `Tantrh` `About` text and one pinned post describe all four ecosystem repositories in a `90/10` Sharbh-first ratio. `Sharbh` leads as the main Act-1 product. `Prangri`, `Mandrh`, and `Shulni` appear as separate, optional research repositories. Dedicated Showcase Pages and Product Pages for those three repositories wait until each repository passes its stop-loss gate.
 
@@ -175,7 +175,7 @@ On a stop-loss event, update `Slot B` status text in `brand/VOICE.md` and Linked
 * **Cons:** Pulls Wave-3 `resvg` early, duplicates code four times, and causes `hook.rs` pre-commit deadlocks on manual uploads.
 * **Trade-off Decision:** Reuse `crates/srx-brand` (`image` `0.25.10`) and follow the manual release checklist in [design/voice.md](./voice.md) §5.
 
-### Alternative D: Shared `SharbhDev/.github` Reusable Workflow for `VOICE.md` Validation
+### Alternative D: Shared `Tantrh/.github` Reusable Workflow for `VOICE.md` Validation
 
 * **Pros:** Avoids four duplicated validator implementations with zero cross-repository writes.
 * **Cons:** Adds CI workflow upkeep before any copy-drift incident occurs.
@@ -193,7 +193,7 @@ On a stop-loss event, update `Slot B` status text in `brand/VOICE.md` and Linked
 | :--- | :--- | :--- |
 | LinkedIn rejects `Sharbh` Product Page at `v0.0.1`. | Medium | Keep Company Page live; submit again at `M1` (`Checkpoint 0C`). |
 | Single maintainer account lockout. | High | Enable FIDO2 2FA; store offline recovery steps; add backup Super Admin later. |
-| Live LinkedIn copy drifts from `brand/VOICE.md`. | Medium | Keep versions in `Slot B`; follow [design/voice.md](./voice.md) §5; revisit `SharbhDev/.github` checks after first drift. |
+| Live LinkedIn copy drifts from `brand/VOICE.md`. | Medium | Keep versions in `Slot B`; follow [design/voice.md](./voice.md) §5; revisit `Tantrh/.github` checks after first drift. |
 | Live Company banner size differs from `1128x191`. | Low | Verify dimensions in the LinkedIn uploader (`OQ-L2`) before export. |
 | Prohibited finance phrase enters brand copy. | High | Add `brand/VOICE.md` and `design/linkedin.md` to `is_investor_surface()` in `crates/srx-docgen/src/check.rs`. |
 

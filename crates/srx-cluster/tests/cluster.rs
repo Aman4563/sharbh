@@ -20,7 +20,7 @@ fn sample_spec(tenant: TenantId, spiffe_id: &str, svid_digest: [u8; 32]) -> K8sJ
     K8sJobSpec {
         job_name: "build-job-1".to_owned(),
         namespace: "srx-workers".to_owned(),
-        image: format!("ghcr.io/sharbhdev/worker@sha256:{}", "a".repeat(64)),
+        image: format!("ghcr.io/tantrh/worker@sha256:{}", "a".repeat(64)),
         runtime_class: "gvisor".to_owned(),
         active_deadline_seconds: 600,
         tenant,
@@ -179,7 +179,7 @@ fn k8s_job_target_enforces_hardening_spiffe_image_pin_and_platform()
 
     // Mutable :latest tag rejected.
     let mut mutable_img = sample_spec(tenant.clone(), spiffe_str, digest(0xCC));
-    mutable_img.image = "ghcr.io/sharbhdev/worker:latest".to_owned();
+    mutable_img.image = "ghcr.io/tantrh/worker:latest".to_owned();
     assert!(matches!(
         target.prepare_dispatch(&mut fsm, true, true, &mutable_img),
         Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
@@ -242,10 +242,10 @@ fn cluster_hardening_rejects_bad_images_quantities_runtime_class_and_spiffe_doma
     let good_digest = "a".repeat(64);
     for bad_img in [
         format!("@sha256:{good_digest}"),
-        format!("ghcr.io/sharbhdev/worker@sha256:{}", "A".repeat(64)),
-        format!("ghcr.io/sharbhdev/worker@sha256:{}", "0".repeat(64)),
-        format!("ghcr.io/sharbhdev/worker@sha256:{good_digest}\n"),
-        format!("ghcr.io/sharbhdev/worker @sha256:{good_digest}"),
+        format!("ghcr.io/tantrh/worker@sha256:{}", "A".repeat(64)),
+        format!("ghcr.io/tantrh/worker@sha256:{}", "0".repeat(64)),
+        format!("ghcr.io/tantrh/worker@sha256:{good_digest}\n"),
+        format!("ghcr.io/tantrh/worker @sha256:{good_digest}"),
     ] {
         let mut s = sample_spec(tenant.clone(), spiffe_str, digest(0xCC));
         s.image = bad_img.clone();

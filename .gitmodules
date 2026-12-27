@@ -1,30 +1,30 @@
 [submodule "shulni"]
   path = shulni
-  url = https://github.com/SharbhDev/shulni.git
+  url = https://github.com/Tantrh/shulni.git
   branch = main
   update = merge
 [submodule "prangri"]
   path = prangri
-  url = https://github.com/SharbhDev/prangri.git
+  url = https://github.com/Tantrh/prangri.git
   branch = main
   update = merge
 [submodule "gateway"]
   path = gateway
-  url = https://github.com/SharbhDev/gateway.git
+  url = https://github.com/Tantrh/gateway.git
   branch = main
   update = merge
 [submodule "hub"]
   path = hub
-  url = https://github.com/SharbhDev/hub.git
+  url = https://github.com/Tantrh/hub.git
   branch = main
   update = merge
 [submodule "catalog"]
   path = catalog
-  url = https://github.com/SharbhDev/catalog.git
+  url = https://github.com/Tantrh/catalog.git
   branch = main
   update = merge
 [submodule "mandrh"]
   path = mandrh
-  url = https://github.com/SharbhDev/mandrh.git
+  url = https://github.com/Tantrh/mandrh.git
   branch = main
   update = merge

@@ -968,13 +968,13 @@ fn plugin_cli_lock_and_mirror_rewrite() -> Result<(), Box<dyn std::error::Error>
     // Longest-prefix HTTPS mirror rewrite succeeds; HTTP fails closed.
     std::fs::write(
         &mirror_cfg,
-        "[plugins.mirrors]\n\"https://github.com/\" = \"https://mirror.corp/gh/\"\n\"https://github.com/SharbhDev/\" = \"https://mirror.corp/sharbh/\"\n",
+        "[plugins.mirrors]\n\"https://github.com/\" = \"https://mirror.corp/gh/\"\n\"https://github.com/Tantrh/\" = \"https://mirror.corp/sharbh/\"\n",
     )?;
     let mirror_ok = Command::new(srx_bin())
         .args([
             "plugin",
             "mirror",
-            "https://github.com/SharbhDev/hub.git",
+            "https://github.com/Tantrh/hub.git",
             "--config",
             mirror_cfg.to_str().unwrap_or(""),
             "--json",
@@ -1225,7 +1225,7 @@ fn plugin_cli_ff172_oci_wasi_and_live_crl_gossip() -> Result<(), Box<dyn std::er
         .args([
             "plugin",
             "parse-oci",
-            &format!("oci://ghcr.io/sharbhdev/plugins/lint@sha256:{digest}"),
+            &format!("oci://ghcr.io/tantrh/plugins/lint@sha256:{digest}"),
             "--json",
         ])
         .output()?;
@@ -1241,7 +1241,7 @@ fn plugin_cli_ff172_oci_wasi_and_live_crl_gossip() -> Result<(), Box<dyn std::er
         .args([
             "plugin",
             "parse-oci",
-            "oci://ghcr.io/sharbhdev/plugins/lint:latest",
+            "oci://ghcr.io/tantrh/plugins/lint:latest",
         ])
         .output()?;
     assert!(!oci_bad.status.success());
@@ -3323,7 +3323,7 @@ fn plugin_verify_hub_wasi_delegates_to_srx_wasm_and_enforces_fail_closed()
             "trusted_signers_hex": [pk_hex],
             "allowed_capabilities": proof_caps,
             "allow_wasi_plugins": allow,
-            "repo_id": "SharbhDev/plugins",
+            "repo_id": "Tantrh/plugins",
         });
         std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
         Ok(())
@@ -3404,8 +3404,8 @@ fn build_signed_test_plugin_manifest(
         },
         "sigstore_pin": {
             "oidc_issuer": "https://token.actions.githubusercontent.com",
-            "subject": "repo:SharbhDev/plugins",
-            "repo_uri": "https://github.com/SharbhDev/plugins",
+            "subject": "repo:Tantrh/plugins",
+            "repo_uri": "https://github.com/Tantrh/plugins",
             "expected_sha256": wasm_sha256,
         },
         "signer_public_key": signer_pk,
@@ -3500,7 +3500,7 @@ fn plugin_invoke_hub_wasi_runs_signed_export_via_srx_wasm() -> Result<(), Box<dy
             "trusted_signers_hex": [pk_hex],
             "allowed_capabilities": proof_caps,
             "allow_wasi_plugins": allow,
-            "repo_id": "SharbhDev/plugins",
+            "repo_id": "Tantrh/plugins",
         });
         std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
         Ok(())

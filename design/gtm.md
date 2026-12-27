@@ -72,7 +72,7 @@ For the `90/10` Trinity arc, Eight Flight Rules, cultural airlock, and Register 
 | :--- | :--- | :--- | :--- |
 | **Package Managers** | `CLI`/`TUI` and desktop engineers | `Homebrew`, `cargo install`, `winget`, Linux native packages, and `sharbh-fonts` cask | Signed release tarballs, `SHA256SUMS`, and `sigstore` attestations |
 | **GitHub Releases and Repository** | OSS evaluators and security auditors | Public `Apache-2.0` monorepo, zero-config quickstart, and reproducible `cargo xtask` builds | `cargo deny` allowlist and `NOTICE` provenance |
-| **GitHub Pages (`sharbhdev.github.io/sharbh`)** | Technical architects | Architecture specs, ADRs, verified literature index, and dossier catalog | Auto-synced docs checked by `srx-docgen` |
+| **GitHub Pages (`tantrh.github.io/sharbh`)** | Technical architects | Architecture specs, ADRs, verified literature index, and dossier catalog | Auto-synced docs checked by `srx-docgen` |
 | **Product Website (`sharbh.dev`)** | First-time visitors and champions | Pure-HTML/CSS persona tracks, interactive drills, Brand Studio, and `CEDAR BREACH` arcade | Zero tracking scripts and strict static budgets (`design/portal.md`) |
 | **Browser Workspace (`app.sharbh.dev`, `v0.3.0`)** | Remote and tablet operators | `srx-web` client paired with self-hosted or local `srxd` via `iroh` | Client-side E2E keys and zero mandatory vendor accounts |
 | **Reproducible Benchmarks (`ADEMark`)** | Skeptical staff engineers | Shared-hardware idle RSS, cold-start, frame-time, and holdout-accuracy suites | Published scripts with explicit `Unmeasured` disclosures before runs |
@@ -117,7 +117,7 @@ Sharbh gates public launch claims strictly to milestones verified in [roadmap.md
 
 | Release | Readiness Scope | Primary GTM Goal | Concrete Proof Artifact |
 | :--- | :--- | :--- | :--- |
-| **`v0.0.1` (Current)** | Specs, ADRs, principles, brand, fonts, arcade, and dossier catalog | Build architectural credibility and contributor alignment | Public `sharbhdev.github.io/sharbh`, `sharbh.dev`, and zero-violation CI gates |
+| **`v0.0.1` (Current)** | Specs, ADRs, principles, brand, fonts, arcade, and dossier catalog | Build architectural credibility and contributor alignment | Public `tantrh.github.io/sharbh`, `sharbh.dev`, and zero-violation CI gates |
 | **`v0.1.0`** | First usable multi-surface ADE (`38` crates: 3-OS Desktop, CLI/TUI, Mobile, Relay, Verify/Index, `srx-collab`, `srx-remote`, and pure-Rust RSCode and Zed Editor parity) | Win early solo staff engineers and parallel worktree operators | Reproducible `ADEMark` RSS/cold-start numbers (`Checkpoint 0B`) and signed installers |
 | **`v0.2.0`** | Design, Bots, and Dream (`srx-design`, `srx-bots`, `srx-dream`) | Expand into small teams replacing SaaS collaboration and cloud PR bots | Bidirectional webhook/bot sync and design-workflow receipts |
 | **`v0.3.0`** | TV and Web Marketplace parity (`app.sharbh.dev` handoff surface) | Remove friction for browser, tablet, TV, and remote reviewers | E2E-encrypted browser pairing paired to self-hosted `srxd` |

@@ -12,7 +12,7 @@ use subtle::ConstantTimeEq;
 pub const DEFAULT_ALLOWLISTED_ORIGINS: &[&str] = &[
     "https://releases.sharbh.dev",
     "https://github.com/Genymobile/scrcpy/releases",
-    "https://github.com/SharbhDev/sharbh/releases",
+    "https://github.com/Tantrh/sharbh/releases",
 ];
 /// Maximum permitted byte length for an emulator helper origin URL.
 pub const MAX_HELPER_ORIGIN_BYTES: usize = 512;

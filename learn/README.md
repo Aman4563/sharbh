@@ -21,7 +21,7 @@ Choose the entry door that matches your goal today.
 
 | Term | Meaning |
 | :--- | :--- |
-| **Vyuha** | Four sibling repos under `SharbhDev`: `sharbh` (ADE), `shulni` (language), `prangri` (GUI toolkit), and `mandrh` (agentic OS). |
+| **Vyuha** | Four sibling repos under `Tantrh`: `sharbh` (ADE), `shulni` (language), `prangri` (GUI toolkit), and `mandrh` (agentic OS). |
 | **Trika** | Three standalone repos: `sharbh` (agent environment), `prangri` (GUI toolkit), and `shulni` (systems language). |
 | **DCO (`Signed-off-by:`)** | Commit trailer confirming `Apache-2.0` contribution rights with zero CLA. |
 | **Cedar** | Fail-closed policy engine (`cedar-policy`) enforcing allow and forbid rules on agent actions. |
@@ -45,6 +45,6 @@ Choose the entry door that matches your goal today.
 
 ## Sibling Vyuha Repositories (Active Pointers)
 
-* **Prangri (`pn` GUI toolkit):** [SharbhDev/prangri](https://github.com/SharbhDev/prangri) | [prangri.dev/learn/](https://prangri.dev/learn/)
-* **Shulni (`sn` systems language):** [SharbhDev/shulni](https://github.com/SharbhDev/shulni) | [shulni.dev/learn/](https://shulni.dev/learn/)
-* **Mandrh (`mn` agentic OS):** [SharbhDev/mandrh](https://github.com/SharbhDev/mandrh) | [mandrh.dev/learn/](https://mandrh.dev/learn/)
+* **Prangri (`pn` GUI toolkit):** [Tantrh/prangri](https://github.com/Tantrh/prangri) | [prangri.dev/learn/](https://prangri.dev/learn/)
+* **Shulni (`sn` systems language):** [Tantrh/shulni](https://github.com/Tantrh/shulni) | [shulni.dev/learn/](https://shulni.dev/learn/)
+* **Mandrh (`mn` agentic OS):** [Tantrh/mandrh](https://github.com/Tantrh/mandrh) | [mandrh.dev/learn/](https://mandrh.dev/learn/)

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Cross-repo CLI integration tests verifying `srx hub` and `srx gateway` against
-//! deterministic wire artifacts emitted by `SharbhDev/hub` and `SharbhDev/gateway`.
+//! deterministic wire artifacts emitted by `Tantrh/hub` and `Tantrh/gateway`.
 
 use serde_json::Value;
 use std::process::Command;
@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-/// Exact `root.json` emitted by `srx-hub demo-publish` (`SharbhDev/hub`).
+/// Exact `root.json` emitted by `srx-hub demo-publish` (`Tantrh/hub`).
 const HUB_DEMO_ROOT_JSON: &str = r#"{
   "schema_version": 1,
   "version": 1,
@@ -26,10 +26,10 @@ const HUB_DEMO_ROOT_JSON: &str = r#"{
   }
 }"#;
 
-/// Exact `snapshot.json` (`4,004 B`) emitted by `srx-hub demo-publish` (`SharbhDev/hub`).
+/// Exact `snapshot.json` (`4,004 B`) emitted by `srx-hub demo-publish` (`Tantrh/hub`).
 const HUB_DEMO_SNAPSHOT_JSON: &str = r#"{"schema_version":1,"generated_utc_secs":1800000000,"root_envelope":{"payloadType":"application/vnd.sharbh.hub.tuf.root.v1+json","payload":"eyJzY2hlbWFfdmVyc2lvbiI6MSwidmVyc2lvbiI6MSwiZXhwaXJlc191dGNfc2VjcyI6MjAwMDAwMDAwMCwia2V5cyI6eyJkZW1vLTEiOiJjNjgyMjYzN2M3ZDMxMGVjNTc2MjdiZTAwYmEyNTlkMjUzNzQ5ZjRhYWY2NDQ0NzBjZmZiZTUzYTM1ZjczMjQyIn0sInJvb3QiOnsidGhyZXNob2xkIjoxLCJrZXlfaWRzIjpbImRlbW8tMSJdfSwidGltZXN0YW1wIjp7InRocmVzaG9sZCI6MSwia2V5X2lkcyI6WyJkZW1vLTEiXX0sInNuYXBzaG90Ijp7InRocmVzaG9sZCI6MSwia2V5X2lkcyI6WyJkZW1vLTEiXX0sInJldm9jYXRpb24iOnsidGhyZXNob2xkIjoxLCJrZXlfaWRzIjpbImRlbW8tMSJdfSwidGFyZ2V0cyI6eyJ3YXNpX3BsdWdpbiI6eyJ0aHJlc2hvbGQiOjEsImtleV9pZHMiOlsiZGVtby0xIl19fX0=","signatures":[{"keyid":"demo-1","sig":"n1Zfjg+D6mfmXWVYdHvAMre/mF9+ZvR+UtHsmQ+UqvNT5Lys4/jzNC99++kKlXdCyGD6z0X5bZ0bArnpzUsnAQ=="}]},"timestamp_envelope":{"payloadType":"application/vnd.sharbh.hub.tuf.timestamp.v1+json","payload":"eyJ2ZXJzaW9uIjoxLCJleHBpcmVzX3V0Y19zZWNzIjoyMDAwMDAwMDAwLCJzbmFwc2hvdF92ZXJzaW9uIjoxLCJzbmFwc2hvdF9zaGEyNTYiOiJjMWY5YjllYTU4MDE1MzY0NjEwNmM0YTUyNTc2NmU4MTAzZmQ5MjI4MDhmMjliYWY4MmMzMmFmYmZhOGM1MWYxIiwicmV2b2NhdGlvbl9lcG9jaCI6MX0=","signatures":[{"keyid":"demo-1","sig":"arCsjZl0tS2Wj7toUXcGiRWOkFwianLHEHIFhRyXkI+YF+sA9PlfdBvWV4boR3hdAj6c8iAUFCyTQ/iSDfPPCA=="}]},"snapshot_envelope":{"payloadType":"application/vnd.sharbh.hub.tuf.snapshot.v1+json","payload":"eyJ2ZXJzaW9uIjoxLCJleHBpcmVzX3V0Y19zZWNzIjoyMDAwMDAwMDAwLCJ0YXJnZXRzX3ZlcnNpb25zIjp7Indhc2lfcGx1Z2luIjp7InZlcnNpb24iOjEsInNoYTI1NiI6IjQ3OWM0YzJhYmNkMDA0OTI0ODFkYTNhNWVkY2IyZGRlM2YxMDVkN2ZlZmFkMDZlNDJkZDBhNDFmMDMxNmJiNWUiLCJieXRlcyI6MjIyfX0sInJldm9jYXRpb25fZXBvY2giOjEsInJldm9jYXRpb25fc2hhMjU2IjoiZmEyNmZjYmQxZTVlNjRjYmFmMGI1ZmJkYTllZTEwMjc0MDQ3YzQ5OTRlMTA4YTIxY2Y3ZWNkNjk3ZjViZTJiNiJ9","signatures":[{"keyid":"demo-1","sig":"6JnIFuGE9tPVOeQd9y+h8meqUjNBJs5RKgSUvlmNmQBs1mxU7vyvftRAlIz2C95LTErvnCTlhvbcfZ+ZpznNCQ=="}]},"revocation_envelope":{"payloadType":"application/vnd.sharbh.hub.tuf.revocation.v1+json","payload":"eyJlcG9jaCI6MSwiZXhwaXJlc191dGNfc2VjcyI6MjAwMDAwMDAwMCwicmV2b2tlZF9rZXlfaWRzIjpbXSwicmV2b2tlZF9tYW5pZmVzdF9zaGEyNTZzIjpbXX0=","signatures":[{"keyid":"demo-1","sig":"/NdmKqMVtNQ74xo/uuwGI/RVnHGDyggg4i8ZBZ62tqSjOoDVBJhv/5ssRYdo7HrkVaIv+Ma9I9YFbEe6KEKBAg=="}]},"targets_envelopes":{"wasi_plugin":{"payloadType":"application/vnd.sharbh.hub.tuf.targets.v1+json","payload":"eyJjbGFzcyI6Indhc2lfcGx1Z2luIiwidmVyc2lvbiI6MSwiZXhwaXJlc191dGNfc2VjcyI6MjAwMDAwMDAwMCwibWFuaWZlc3RzIjp7InBsdWdpbnMtd2FzaS9lY2hvIjp7InNoYTI1NiI6IjI2M2RkYzM5MzNlZGVjYzM0MzljNTJlODBiZmE0OTQzYWI5ODY1OWZjNzllMGUxMTg3OWUxZTJiN2M4NGU1ODUiLCJieXRlX3NpemUiOjQwOTYsImxpY2Vuc2Vfc3BkeCI6IkFwYWNoZS0yLjAifX19","signatures":[{"keyid":"demo-1","sig":"OaL+8BPx5AqScGufeGqYUXVcTFWf7VIAKfutPINrTs73+JPiGTZWWroAtc1gUrcew7QI9wEd+xb8xWpxyPVSBw=="}]}},"manifest_envelopes":{"plugins-wasi/echo":{"payloadType":"application/vnd.sharbh.hub.manifest.v1+json","payload":"eyJzY2hlbWFfdmVyc2lvbiI6MSwiaWQiOiJwbHVnaW5zLXdhc2kvZWNobyIsImNsYXNzIjoid2FzaV9wbHVnaW4iLCJ2ZXJzaW9uIjoiMC4xLjAiLCJsaWNlbnNlX3NwZHgiOiJBcGFjaGUtMi4wIiwic2hhMjU2IjoiMTExOTZhMWFhYWExNGZlYzhlZDg1NTFkNjk4MjMzNTZmYjQ2OTBmM2M4ZmRhYTBhYTI3NDE1MjgzYjUxODNmOSIsImJ5dGVfc2l6ZSI6NDA5NiwiY2h1bmtfc2l6ZSI6MCwiY2h1bmtfc2hhMjU2cyI6W10sIm1pcnJvcnMiOlt7InVybCI6Imh0dHBzOi8vaHViLnNoYXJiaC5kZXYvb2JqZWN0cy9wbHVnaW5zLXdhc2kvZWNoby53YXNtIiwiY29tbWl0X29pZCI6bnVsbCwicHJvdmlkZXIiOiJyMiJ9XSwiY2Fub25pY2FsX2NoYXRfdGVtcGxhdGUiOm51bGwsImlzX2JsaW5kX2hvbGRvdXQiOmZhbHNlLCJ3YXNpX2NhcGFiaWxpdHlfcHJvb2YiOnsid2l0X3dvcmxkIjoic2hhcmJoOmNvcmUvdG9vbC1ob3N0QDEuMC4wIiwiZGVjbGFyZWRfY2FwYWJpbGl0aWVzIjpbImJsb2JfcmVhZCIsImNsb2NrX3JlYWQiXSwiY2VkYXJfcG9saWN5X3NoYTI1NiI6ImJhY2ZhM2ZhYjhiMzRhODdmYmU2OGQyYjk0OWI4ZmI2MmJjMDkzOTQyYTg0ZmQ5YTA4NTQzZjE1YTBiNjNlZTIiLCJtYXhfZnVlbF9idWRnZXQiOjEwMDAwMCwibWF4X2xpbmVhcl9tZW1vcnlfYnl0ZXMiOjE2Nzc3MjE2LCJtYXhfd2FsbF90aW1lb3V0X21zIjo1MDAwLCJtYXhfdGFibGVfZWxlbWVudHMiOjEwMjR9fQ==","signatures":[{"keyid":"demo-1","sig":"ST2PlKgT0FARqWcRZZIRHM6grixZ3g7HdMx5ZpyQMUifg0UjvLo9iYwZkV0tzpZnDdbcJ28GI6Fqvbi8+xOZBQ=="}]}}}"#;
 
-/// Deterministic Ed25519 + RFC 8785 JCS attestation vector matching `SharbhDev/gateway`.
+/// Deterministic Ed25519 + RFC 8785 JCS attestation vector matching `Tantrh/gateway`.
 const GATEWAY_GOLDEN_PUBKEY: &str =
     "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737";
 const GATEWAY_GOLDEN_HEADER: &str = "eyJrZXlfaWQiOiJndy0xIiwicGF5bG9hZCI6eyJyZXF1ZXN0X2lkIjoicmVxXzAxOTQiLCJ1cHN0cmVhbV9wcm92aWRlciI6InRvZ2V0aGVyIiwibW9kZWxfaWQiOiJkZWVwc2Vlay1haS9EZWVwU2Vlay1WMyIsInpkcl9jb250cmFjdF9pZCI6ImRwYS0yMDI2LTAxIiwiY2FjaGVfaGl0X3Rva2VucyI6NDA5NiwiY29zdF9taWNyb3MiOjE4NTB9LCJzaWduYXR1cmVfYjY0IjoiTkhMZVRtVDJKbVlMWEJNdTZZeUZKcnZYdGV6T1l4cnZrRk9wQVZjWWs2Q0RjK2VBYzV4ek1oMVhXUFZWdk1wOGNFNVUxNHhxNldPMlRQemVhcGlEQnc9PSJ9";
@@ -1056,7 +1056,7 @@ fn srx_hub_live_cross_binary_wire_parity_with_real_srx_proxy() -> TestResult {
     assert_no_hub_temp_files(&dir)?;
 
     let pqc_oci_dest = dir.join("pqc-plugin.wasm");
-    let pqc_oci_uri = format!("oci://127.0.0.1/sharbhdev/echo@sha256:{}", "a".repeat(64));
+    let pqc_oci_uri = format!("oci://127.0.0.1/tantrh/echo@sha256:{}", "a".repeat(64));
     let pqc_oci_out = srx_bin()
         .args(["plugin", "pull-oci", &pqc_oci_uri, "--out"])
         .arg(&pqc_oci_dest)
@@ -1285,7 +1285,7 @@ fn srx_cli_live_linked_pqc_strict_tls_cross_binary_parity_with_real_srx_proxy() 
 
     // 5. srx plugin pull-oci --pqc-strict-tls -> linked srx-proxy --oci-pull-json.
     let oci_dest = dir.join("plugin.wasm");
-    let oci_uri = format!("oci://127.0.0.1/sharbhdev/echo@sha256:{}", "a".repeat(64));
+    let oci_uri = format!("oci://127.0.0.1/tantrh/echo@sha256:{}", "a".repeat(64));
     let oci_out = srx_bin()
         .args(["plugin", "pull-oci", &oci_uri, "--out"])
         .arg(&oci_dest)
@@ -2483,7 +2483,7 @@ fn plugin_pull_oci_dry_run_emits_pqc_strict_tls_only_when_requested() -> TestRes
     let dir = std::env::temp_dir().join(format!("srx-plugin-oci-pqc-{}", Uuid::now_v7()));
     std::fs::create_dir_all(&dir)?;
     let out_path = dir.join("plugin.wasm");
-    let oci_uri = format!("oci://ghcr.io/sharbhdev/echo@sha256:{}", "a".repeat(64));
+    let oci_uri = format!("oci://ghcr.io/tantrh/echo@sha256:{}", "a".repeat(64));
 
     let default_json = srx_bin()
         .args(["plugin", "pull-oci", &oci_uri, "--out"])

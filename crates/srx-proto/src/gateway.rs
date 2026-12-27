@@ -5,7 +5,7 @@ use alloc::string::{String, ToString};
 use core::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 
-/// Domain separation prefix shared byte-for-byte with `SharbhDev/gateway`.
+/// Domain separation prefix shared byte-for-byte with `Tantrh/gateway`.
 pub const GATEWAY_ATTESTATION_DOMAIN: &[u8] = b"srx.gateway.route.v1\0";
 /// Maximum concurrent streams allowed on one `pack` subscription (`ADR-0014`).
 pub const GATEWAY_PACK_MAX_CONCURRENT_STREAMS: u32 = 2;

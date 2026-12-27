@@ -187,7 +187,7 @@ flowchart LR
 ### `FF-178`: Standalone Public Website Content
 
 * Per `design/portal.md` §3, `--target website` (`sharbh.dev`) publishes `0 B JS` `/editor/`, `/migrate/sublime/`, `/downloads/` (`SHA256SUMS` and `SSHSIG`, plus new `301` redirect from `/download`), `/benchmarks/` (`Unmeasured` default until signed `ADEMark` receipts arrive), and `/learn/play/editor/` (`0 B JS` HTML/CSS drill).
-* `--target gh-pages` (`sharbhdev.github.io/sharbh`) publishes `/features/editor/` with `0 B JS` and `0 B WASM`.
+* `--target gh-pages` (`tantrh.github.io/sharbh`) publishes `/features/editor/` with `0 B JS` and `0 B WASM`.
 * `/rss.xml` keeps changelog entries. `/editor/` links the live browser editor to `app.sharbh.dev` (`srx-web`, updating `design/portal.md` §6 for `v0.1.0`).
 
 ### Per-Surface Memory Budget

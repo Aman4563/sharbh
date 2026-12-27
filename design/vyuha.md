@@ -11,7 +11,7 @@
 
 ## Overview
 
-`SharbhDev` maintains eight active public repositories: four pillar repositories (`sharbh`, `shulni`, `prangri`, `mandrh`) and four platform or org repositories (`hub`, `catalog`, `gateway`, `.github`). Each pillar repository builds standalone, owns its domain crates, and deploys its static portal (`sharbh.dev`, `shulni.dev`, `prangri.dev`, `mandrh.dev`). All eight repositories use `Apache-2.0` and pure-Rust automation where code exists.
+`Tantrh` maintains eight active public repositories: four pillar repositories (`sharbh`, `shulni`, `prangri`, `mandrh`) and four platform or org repositories (`hub`, `catalog`, `gateway`, `.github`). Each pillar repository builds standalone, owns its domain crates, and deploys its static portal (`sharbh.dev`, `shulni.dev`, `prangri.dev`, `mandrh.dev`). All eight repositories use `Apache-2.0` and pure-Rust automation where code exists.
 
 Recent architecture records moved faster than validators, brand tokens, GitHub descriptions, and websites. Specifically, [ADR-0033](../adr/0033-mandrh.md) defines the four-pillar `Sharbh Vyuha`, `11` theme families, `24` built-in themes, and `48` base plus colorblind-safe states. [ADR-0034](../adr/0034-rings.md) defines five monotonic layers (`L0`–`L4`) and the lean `18`-crate `v0.1.0` core.
 
@@ -28,7 +28,7 @@ This design fixes concrete codegen and validator defects in `sharbh`. It removes
 | `hub` | Platform | Signed plugin and release hub (`Apache-2.0`) | `hub.sharbh.dev` |
 | `catalog` | Platform | Signed catalog metadata (`snapshot_version: 1`) | Static JSON |
 | `gateway` | Platform | Hosted API gateway (`Apache-2.0`) | `srx-gateway` |
-| `.github` | Org Meta | Org profile README and daily parity audit workflow | `github.com/SharbhDev` |
+| `.github` | Org Meta | Org profile README and daily parity audit workflow | `github.com/Tantrh` |
 
 ### Terms and Acronyms
 
@@ -97,16 +97,16 @@ None. All scope, palette, schema, and rollout boundaries are locked.
 * **When:** The contributor runs `cargo test --workspace`, local `*-xtask` checks, and `sn-site check`, `pn-site check`, or `mn-site build`.
 * **Then:** All builds and checks pass strictly against local files with zero reverse Cargo edges into `sharbh`.
 
-### CUJ 3: External Evaluator Audits `SharbhDev`
+### CUJ 3: External Evaluator Audits `Tantrh`
 
-* **Given:** An engineer opens `github.com/SharbhDev` and visits `sharbh.dev`, `shulni.dev`, `prangri.dev`, `mandrh.dev`, and `hub.sharbh.dev`.
+* **Given:** An engineer opens `github.com/Tantrh` and visits `sharbh.dev`, `shulni.dev`, `prangri.dev`, `mandrh.dev`, and `hub.sharbh.dev`.
 * **When:** The engineer compares license text, `0.0.1` maturity, Zone-1 `Tantrh` copy, Zone-2 `Sharbh Vyuha` links, and `mandrh` colors.
 * **Then:** Every repository states `Apache-2.0`, zero banned hype terms appear, all four pillars cross-link accurately, and `mandrh` uses `#181021` / `#F6E5F0` everywhere.
 
 ### CUJ 4: Daily Org Parity Audit Detects Drift
 
 * **Given:** `.github/workflows/org-parity-audit.yml` runs on its daily `04:17 UTC` schedule or manual dispatch with read-only `GITHUB_TOKEN`.
-* **When:** Any repository drifts in license metadata, description, sovereignty files, or mirrored theme Git blob OID against `SharbhDev/sharbh` `main`.
+* **When:** Any repository drifts in license metadata, description, sovereignty files, or mirrored theme Git blob OID against `Tantrh/sharbh` `main`.
 * **Then:** One batched GraphQL query checks all eight repositories, reports `PASS`, `DRIFT`, or `INFRA_ERR`, and writes `parity-report.json` plus `$GITHUB_STEP_SUMMARY`.
 
 ## Technical Plan (Architecture)
@@ -117,7 +117,7 @@ The design removes duplicated state rather than adding a new manifest layer. Eac
 
 ```mermaid
 flowchart LR
-    subgraph Sharbh["SharbhDev/sharbh (Canonical Act-1 Root)"]
+    subgraph Sharbh["Tantrh/sharbh (Canonical Act-1 Root)"]
         Tokens["brand/tokens.toml + brand/themes/*.toml"]
         Docgen["srx-docgen (tokens, G13, check)"]
         Val["srx-xtask validate (table-driven parity)"]
@@ -128,15 +128,15 @@ flowchart LR
     end
 
     subgraph Pillars["Standalone Act-2 Pillar Repos"]
-        Shulni["SharbhDev/shulni (sn-site)"]
-        Prangri["SharbhDev/prangri (pn-site)"]
-        Mandrh["SharbhDev/mandrh (mn-site)"]
+        Shulni["Tantrh/shulni (sn-site)"]
+        Prangri["Tantrh/prangri (pn-site)"]
+        Mandrh["Tantrh/mandrh (mn-site)"]
     end
 
     subgraph Platform["Platform Repos"]
-        Hub["SharbhDev/hub (hub.sharbh.dev)"]
-        Cat["SharbhDev/catalog (snapshot_version: 1)"]
-        Gw["SharbhDev/gateway (srx-gateway)"]
+        Hub["Tantrh/hub (hub.sharbh.dev)"]
+        Cat["Tantrh/catalog (snapshot_version: 1)"]
+        Gw["Tantrh/gateway (srx-gateway)"]
     end
 
     Org[".github/workflows/org-parity-audit.yml"]
@@ -185,7 +185,7 @@ flowchart LR
 
 * **Zone-1 / Zone-2 split:** Keep **`Tantrh`** (`/company/tantrh`, per `brand/VOICE.md` and `design/linkedin.md`) as the Zone-1 umbrella publisher brand. Keep `Sharbh Vyuha` strictly in Zone-2 per `ADR-0033` Decision #4.
 * **Frozen v1 narrative schemas:** Keep `schema_version: 1` across all four pillar repositories. Preserve `trinity:` in `sharbh`, `shulni`, and `prangri`. Preserve `vyuha:` in `mandrh` and strip only its duplicate `palette:` block.
-* **Immutable ADR bodies:** Do not rewrite accepted ADR body prose. In `sharbh`, link `ADR-0034` and `ADR-0033` via header fields only. In sibling `adr/0005` files, add a one-line link to `SharbhDev/sharbh` `ADR-0033` where text diverges.
+* **Immutable ADR bodies:** Do not rewrite accepted ADR body prose. In `sharbh`, link `ADR-0034` and `ADR-0033` via header fields only. In sibling `adr/0005` files, add a one-line link to `Tantrh/sharbh` `ADR-0033` where text diverges.
 
 #### D. Sibling and Platform Hygiene
 
@@ -198,7 +198,7 @@ flowchart LR
 
 * Fetches `licenseInfo`, `description`, `homepageUrl`, and `object(expression: "main:<path>") { oid }` (Git SHA-1 blob OIDs).
 * Checks existence for per-repository sovereignty files (`NOTICE`, `REUSE.toml`, `CODEOWNERS`, and the remaining files listed in [design/sovereignty.md](./sovereignty.md) and `validate.rs:REQUIRED_LOCKS`).
-* Checks exact Git blob OID parity for `brand/themes/{shulni,prangri,mandrh}.toml` against `SharbhDev/sharbh` `main`.
+* Checks exact Git blob OID parity for `brand/themes/{shulni,prangri,mandrh}.toml` against `Tantrh/sharbh` `main`.
 * Checks descriptions for banned terms (`Pure-Rust MIT`, `unspoofable`).
 * Classifies each result as `PASS`, `DRIFT`, or `INFRA_ERR`. Exits `0` only when all eight repositories report `PASS`; exits `1` on `DRIFT`; exits `2` on `INFRA_ERR`. Writes `parity-report.json` and `$GITHUB_STEP_SUMMARY`.
 
@@ -286,9 +286,9 @@ Every wave before Wave 4 reverts independently via `git revert` with zero broken
 * [Tantrh LinkedIn Presence](./linkedin.md)
 * [Sovereignty Design](./sovereignty.md)
 * [Workspace Rules (`AGENTS.md`)](../AGENTS.md)
-* [Shulni ADR-0005](https://github.com/SharbhDev/shulni/blob/main/adr/0005-trinity-authority.md)
-* [Prangri ADR-0005](https://github.com/SharbhDev/prangri/blob/main/adr/0005-namespace-and-governance.md)
-* [Mandrh ADR-0005](https://github.com/SharbhDev/mandrh/blob/main/adr/0005-vyuha-governance.md)
+* [Shulni ADR-0005](https://github.com/Tantrh/shulni/blob/main/adr/0005-trinity-authority.md)
+* [Prangri ADR-0005](https://github.com/Tantrh/prangri/blob/main/adr/0005-namespace-and-governance.md)
+* [Mandrh ADR-0005](https://github.com/Tantrh/mandrh/blob/main/adr/0005-vyuha-governance.md)
 
 ## Future Improvements
 
@@ -307,7 +307,7 @@ All edits run in dedicated worktrees under `~/Knowledge/worktrees/<repo>-vyuha` 
 
 1. **All eight clones (`sharbh`, `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, `catalog`, `.github`):** Check presence under `~/Knowledge/`. Run `git worktree list --porcelain` and `git status -s`. Prune only verified-clean prunable metadata. Verify `user.name`, `user.email`, `gpg.format=ssh`, and `commit.gpgsign=true`.
 
-### Wave 1: `SharbhDev/sharbh` (No Submodule Gitlink Bump; Excludes Track H)
+### Wave 1: `Tantrh/sharbh` (No Submodule Gitlink Bump; Excludes Track H)
 
 2. **`crates/srx-docgen/src/tokens.rs` (`Modify`):** Replace `[[u8; 2]; 22]` at line `5017` with `[[u8; 2]; THEME_COUNT]`. Interpolate `FAMILY_COUNT`, `THEME_COUNT`, and `THEME_COUNT * 2` in docstrings at lines `2991`, `4476`, `5343`, `5401`, `5511`, `5559`, and `5613`. Do not expand `audit_diff_washout` or `audit_accent_warn_collision`.
 3. **`crates/srx-docgen/src/check.rs` (`Modify`):** In `check_brand_tokens`, run `audit_sbc_quantized_tokens(tokens)` and emit only `Severity::Error` diagnostics from `rgb565_diagnostics` and `c8_diagnostics`.
@@ -324,9 +324,9 @@ All edits run in dedicated worktrees under `~/Knowledge/worktrees/<repo>-vyuha` 
 
 ### Wave 2: `shulni`, `prangri`, and `mandrh` (Parallel Worktrees From Fetched `origin/main`)
 
-14. **`shulni` (`Modify`):** Update `brand/narrative.yaml` (`44-state` to `48-state`, keep `trinity:`), `brand/{DESIGN.md,ICONOGRAPHY.md,tokens.toml}`, `design/{roadmap.md,shulni.md}` (reconcile `"v0.2.0 done"` under `VERSION = 0.0.1`), and `.agents/rules/*.md`. Add a 1-line link to `SharbhDev/sharbh` `ADR-0033` in `adr/0005-trinity-authority.md`. Run `agents render` and `agents check`. Verify `brand/themes/shulni.toml` matches `sharbh`.
-15. **`prangri` (`Modify`):** Update `crates/pn-sbc/src/theme.rs` (`THEME_COUNT = 24`, replace `Nalanda` with `Loha` and `Mandrh`), `brand/{tokens.toml,narrative.yaml,DESIGN.md,ICONOGRAPHY.md}` (remove `nalanda` and `shared_trinity_families`), `design/{prangri.md,renderer.md,sbc.md,portal.md,roadmap.md}` (delete volatile `sharbh` counts), `specs/sbc.md`, and `.agents/rules/*.md`. Add a 1-line link to `SharbhDev/sharbh` `ADR-0033` in `adr/0005-namespace-and-governance.md`. Run `agents render` and `agents check`. Verify `brand/themes/prangri.toml` matches `sharbh`.
-16. **`mandrh` (`Modify`):** Copy `sharbh/brand/themes/mandrh.toml` (`#181021` / `#F6E5F0`) byte-for-byte. Update `brand/{tokens.toml,DESIGN.md}`, `brand/narrative.yaml` (keep `vyuha:`, strip duplicate `palette:`, update `44-state` to `48-state`), `crates/mn-site/{assets/base.css,src/og.rs,src/wallpaper.rs,src/ingest.rs}`, `design/{mandrh.md,roadmap.md}` (remove `0B–0J`), `adr/README.md`, and `.agents/rules/*.md`. Add a 1-line link to `SharbhDev/sharbh` `ADR-0033` in `adr/0005-vyuha-governance.md`. Run `agents render` and `agents check`.
+14. **`shulni` (`Modify`):** Update `brand/narrative.yaml` (`44-state` to `48-state`, keep `trinity:`), `brand/{DESIGN.md,ICONOGRAPHY.md,tokens.toml}`, `design/{roadmap.md,shulni.md}` (reconcile `"v0.2.0 done"` under `VERSION = 0.0.1`), and `.agents/rules/*.md`. Add a 1-line link to `Tantrh/sharbh` `ADR-0033` in `adr/0005-trinity-authority.md`. Run `agents render` and `agents check`. Verify `brand/themes/shulni.toml` matches `sharbh`.
+15. **`prangri` (`Modify`):** Update `crates/pn-sbc/src/theme.rs` (`THEME_COUNT = 24`, replace `Nalanda` with `Loha` and `Mandrh`), `brand/{tokens.toml,narrative.yaml,DESIGN.md,ICONOGRAPHY.md}` (remove `nalanda` and `shared_trinity_families`), `design/{prangri.md,renderer.md,sbc.md,portal.md,roadmap.md}` (delete volatile `sharbh` counts), `specs/sbc.md`, and `.agents/rules/*.md`. Add a 1-line link to `Tantrh/sharbh` `ADR-0033` in `adr/0005-namespace-and-governance.md`. Run `agents render` and `agents check`. Verify `brand/themes/prangri.toml` matches `sharbh`.
+16. **`mandrh` (`Modify`):** Copy `sharbh/brand/themes/mandrh.toml` (`#181021` / `#F6E5F0`) byte-for-byte. Update `brand/{tokens.toml,DESIGN.md}`, `brand/narrative.yaml` (keep `vyuha:`, strip duplicate `palette:`, update `44-state` to `48-state`), `crates/mn-site/{assets/base.css,src/og.rs,src/wallpaper.rs,src/ingest.rs}`, `design/{mandrh.md,roadmap.md}` (remove `0B–0J`), `adr/README.md`, and `.agents/rules/*.md`. Add a 1-line link to `Tantrh/sharbh` `ADR-0033` in `adr/0005-vyuha-governance.md`. Run `agents render` and `agents check`.
 
 ### Wave 3: `gateway`, `hub`, and `catalog` (Hygiene Only)
 
@@ -341,9 +341,9 @@ All edits run in dedicated worktrees under `~/Knowledge/worktrees/<repo>-vyuha` 
 ### Wave 5: GitHub Metadata and `.github` Org Audit
 
 21. **GitHub descriptions (`gh repo edit`):**
-    * `gh repo edit SharbhDev/hub --description "Pure-Rust signed release and plugin hub for the Sharbh ecosystem (Apache-2.0)"`
-    * `gh repo edit SharbhDev/gateway --description "Pure-Rust hosted API gateway for the Sharbh ecosystem (Apache-2.0)"`
-    * `gh repo edit SharbhDev/prangri --description "Security-hardened Apache-2.0 UI toolkit for Shulni (.sn) with adaptive fidelity across desktop, web, TV, and ARM"`
+    * `gh repo edit Tantrh/hub --description "Pure-Rust signed release and plugin hub for the Sharbh ecosystem (Apache-2.0)"`
+    * `gh repo edit Tantrh/gateway --description "Pure-Rust hosted API gateway for the Sharbh ecosystem (Apache-2.0)"`
+    * `gh repo edit Tantrh/prangri --description "Security-hardened Apache-2.0 UI toolkit for Shulni (.sn) with adaptive fidelity across desktop, web, TV, and ARM"`
 22. **`.github/profile/README.md` (`Modify`):** Present the four-pillar `Sharbh Vyuha` plus platform repositories. Remove `Dakshinacara`/`Vamacara`, note Prangri uses Shulni (`.sn`), and link `mandrh.dev`.
 23. **`.github/.github/workflows/org-parity-audit.yml` (`Modify`):** Run one read-only batched GraphQL query (`bash`, `gh api graphql`, `jq`, `GITHUB_TOKEN` only) checking license, banned description terms, 10 sovereignty files, and theme Git blob OIDs. Emit `PASS | DRIFT | INFRA_ERR`, `parity-report.json`, and `$GITHUB_STEP_SUMMARY`.
 
@@ -353,7 +353,7 @@ All edits run in dedicated worktrees under `~/Knowledge/worktrees/<repo>-vyuha` 
 * **Wave 2 (`shulni`, `prangri`, `mandrh`):** `cargo test --workspace`, `*-xtask` checks, `agents check`, and `sn-site check` / `pn-site check` / `mn-site build`. Verify SHA-256 parity of `brand/themes/<pillar>.toml` against `sharbh`.
 * **Wave 3 (`gateway`, `hub`, `catalog`):** `cargo test --workspace` on `gateway`, `cargo test` and zero `python3` in `pages.yml` on `hub`, and `snapshot_version: 1` preserved in `catalog`.
 * **Wave 4 (`sharbh`):** `git submodule status` shows zero `-` or `+` entries; `cargo xtask validate --strict && cargo xtask docs check && cargo xtask docs sbc-check && cargo xtask arch check && cargo xtask site check`.
-* **Wave 5 (`.github`):** `gh repo list SharbhDev` confirms descriptions; `gh workflow run org-parity-audit.yml --repo SharbhDev/.github` exits `0` across all eight repositories.
+* **Wave 5 (`.github`):** `gh repo list Tantrh` confirms descriptions; `gh workflow run org-parity-audit.yml --repo Tantrh/.github` exits `0` across all eight repositories.
 
 --------------------------------------------------------------------------------
 

@@ -5,7 +5,7 @@
 * **Status:** Implemented (Batches 1–5 Across Sharbh, Shulni, Prangri, and Mandrh)
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** 2026-12-26
-* **References:** [Design Index](./README.md) | [Onboarding](./onboarding.md) | [AGENTS.md](../AGENTS.md) | [Sharbh Principles](../principles/README.md) | [Shulni](https://github.com/SharbhDev/shulni) | [Prangri](https://github.com/SharbhDev/prangri)
+* **References:** [Design Index](./README.md) | [Onboarding](./onboarding.md) | [AGENTS.md](../AGENTS.md) | [Sharbh Principles](../principles/README.md) | [Shulni](https://github.com/Tantrh/shulni) | [Prangri](https://github.com/Tantrh/prangri)
 
 ---
 
@@ -327,8 +327,8 @@ Test the same 5-code negative fixture set in all three repositories.
 ## Additional Resources
 
 * [onboarding.md](./onboarding.md) — Phase 1A contributor onboarding, `agents_core.rs` parity, and `/learn/` hubs.
-* [Shulni `guide.rs`](https://github.com/SharbhDev/shulni/blob/main/crates/srx-sn/src/guide.rs) — existing token-budgeted stdlib and grammar exporter.
-* [Prangri `abi.rs`](https://github.com/SharbhDev/prangri/blob/main/crates/pn-xtask/src/abi.rs) — existing `.srx/abi-golden.yaml` flat golden manifest pattern.
+* [Shulni `guide.rs`](https://github.com/Tantrh/shulni/blob/main/crates/srx-sn/src/guide.rs) — existing token-budgeted stdlib and grammar exporter.
+* [Prangri `abi.rs`](https://github.com/Tantrh/prangri/blob/main/crates/pn-xtask/src/abi.rs) — existing `.srx/abi-golden.yaml` flat golden manifest pattern.
 
 ---
 
@@ -345,7 +345,7 @@ Test the same 5-code negative fixture set in all three repositories.
 Prerequisite: merge [onboarding.md](./onboarding.md) Phase 1A across `shulni`, `prangri`, and `sharbh` first.
 Work inside a portable worktree: `${SRX_WORKTREE_ROOT:-../worktrees}/<repo>-<slug>`.
 
-### Batch 1 — `shulni` (`SharbhDev/shulni`)
+### Batch 1 — `shulni` (`Tantrh/shulni`)
 
 1. **`crates/srx-sn/src/catalog.rs`** (Create) and **`crates/srx-sn/src/{lib.rs,main.rs}`** (Modify)
    * Declare `pub const SUBCOMMANDS` (20 subcommands, flags, exit codes `0..=3`, `shipped`).
@@ -381,7 +381,7 @@ Work inside a portable worktree: `${SRX_WORKTREE_ROOT:-../worktrees}/<repo>-<slu
    * Handle `verify_corpus_propagation` and unique `<title>` values for `learn/troubleshooting.md` and `learn/cookbook-check.md`.
    * Keep `/learn/{effects,arena,secrets,cas,ffi,pqc,studio,forge,crucible,anvil}/` untouched.
 
-### Batch 2 — `prangri` (`SharbhDev/prangri`)
+### Batch 2 — `prangri` (`Tantrh/prangri`)
 
 10. **`crates/pn-shell/src/ref_catalog.rs`** (Create) and **`crates/pn-shell/src/{lib.rs,gates.rs}`** (Modify)
     * Export static `GATE_IDS` / descriptors from `gates.rs` (22 live gates).
@@ -409,7 +409,7 @@ Work inside a portable worktree: `${SRX_WORKTREE_ROOT:-../worktrees}/<repo>-<slu
     * Update `verify_corpus_propagation` for flat `learn/troubleshooting.md` and `learn/cookbook-gates.md` without duplicate `<title>` failures.
     * Keep uncompressed `gh-pages` under `12 MiB`.
 
-### Batch 3 — `sharbh` (`SharbhDev/sharbh`)
+### Batch 3 — `sharbh` (`Tantrh/sharbh`)
 
 16. **`crates/srx/Cargo.toml`** (Modify), **`crates/srx/src/ref_export.rs`** (Create), **`crates/srx/src/main.rs`** (Modify)
     * Add `srx-lint.workspace = true` to `crates/srx/Cargo.toml`.
@@ -448,7 +448,7 @@ Work inside a portable worktree: `${SRX_WORKTREE_ROOT:-../worktrees}/<repo>-<slu
 
 ### Batch 5 — Mandrh Substrate Parity and Vyuha Cross-Links
 
-24. **`SharbhDev/mandrh` reference catalog and `refcheck_core.rs`** (Completed at `5db3160f`, synced to `MN-1..MN-3` at `1e7bfa9`)
+24. **`Tantrh/mandrh` reference catalog and `refcheck_core.rs`** (Completed at `5db3160f`, synced to `MN-1..MN-3` at `1e7bfa9`)
     * `crates/mn-cli/src/ref_catalog.rs` generates `.srx/reference-facts.yaml` with `21` `cmd:` rows (including `attest-sim`, `ring0-sim`, `xtask mn2`, and `xtask mn3`) and `measured` status for `MN-1.1..MN-3.1`.
     * `crates/mn-xtask/src/refcheck_core.rs` locks SHA-256 `533d49e90763fc4ccf0848960baece4e1e7dbd25246d1a2980f828894b449dd8`. That file is byte-identical across `shulni`, `prangri`, and `mandrh`.
     * `crates/mn-site` emits `mandrh.dev/reference/` and `mandrh.dev/docs/search/` with `<!--email_off-->` wrappers and `0 B` WASM.

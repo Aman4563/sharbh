@@ -11,12 +11,12 @@
 
 ## 1. Document Scope Split and Terminology
 
-This document defines the boundary between `SharbhDev/sharbh` and an unmounted external benchmark repository under a neutral GitHub organization.
+This document defines the boundary between `Tantrh/sharbh` and an unmounted external benchmark repository under a neutral GitHub organization.
 
 | Repository | Owned Artifacts | Prohibited Artifacts |
 | :--- | :--- | :--- |
 | **Neutral External Repo** (`<org>/<mark>`) | Pure-Rust runner (`Apache-2.0`), `CC-BY-4.0` task data, adapter manifests, Vendor Right-of-Reply disputes, signed `<mark>.receipt/v1` summaries, and LaTeX paper source. | Sharbh internal terms (`srx-*`, `Bucket D`, `M1`, `M2`), `"sharbh."` schema prefixes, private holdouts in Git, or vendor badges. |
-| **`SharbhDev/sharbh`** (this workspace) | This design (`design/benchmarks.md`), `adr/0023-benchmarks.md`, Phase 0 CI fixes (`srx-verify`, `srx-xtask`, `bench-interop.yml`), and future Phase 2 static receipt mirrors on `sharbh.dev/benchmarks/`. | `.gitmodules` entry for the benchmark repo, Cargo dependencies on benchmark crates, crypto crates inside `srx-site`, or committed `.pdf` files. |
+| **`Tantrh/sharbh`** (this workspace) | This design (`design/benchmarks.md`), `adr/0023-benchmarks.md`, Phase 0 CI fixes (`srx-verify`, `srx-xtask`, `bench-interop.yml`), and future Phase 2 static receipt mirrors on `sharbh.dev/benchmarks/`. | `.gitmodules` entry for the benchmark repo, Cargo dependencies on benchmark crates, crypto crates inside `srx-site`, or committed `.pdf` files. |
 
 ### Terminology Glossary
 
@@ -86,7 +86,7 @@ Four verified defects affect comparative ADE evaluation and Sharbh's current ben
 
 ## 6. Open Questions
 
-* **`OQ-B1` (Closed — Benchmark Coined Brand Mark):** Selected `cagebench` (`https://github.com/SharbhDev/cagebench`, live Pages `https://sharbhdev.github.io/cagebench/`, CLI binary `cagebench`, schema `cagebench.receipt/v1`, unmounted outside `SharbhDev/sharbh`). Governance transfers to an independent neutral GitHub organization when two or more external co-authors join under `OQ-B3`.
+* **`OQ-B1` (Closed — Benchmark Coined Brand Mark):** Selected `cagebench` (`https://github.com/Tantrh/cagebench`, live Pages `https://tantrh.github.io/cagebench/`, CLI binary `cagebench`, schema `cagebench.receipt/v1`, unmounted outside `Tantrh/sharbh`). Governance transfers to an independent neutral GitHub organization when two or more external co-authors join under `OQ-B3`.
 * **`OQ-B2` (Closed — Phase 1A Baseline Cohort):** Expanded from five tools to 14 adapter manifests. Live `HeadlessCli` ADEs cover `Claude Code`, `OpenCode`, `Continue CLI`, `Goose`, `Pi`, `Aider`, `Qwen Code`, `Codex CLI`, `Gemini CLI`, and `Cline CLI`. `DesktopGui` targets cover `Cursor` and `Zed`, plus `mock` reference and `Sharbh` marked `Unmeasured` (`16` archived `v2026Q4` receipts).
 * **`OQ-B3` (Phase 1B/2 Co-Authors and Compute — Owner: Founder, Gate: Pre-Phase 1B):** Confirm external academic co-authors, neutral-org governance transfer, and external compute funding before activating Tracks A, C, D, or Tier 3 private holdouts. Note that the `<$3,000` cash ceiling in [Venture Readiness](./venture.md) funds `M4` Track B hardware, not paid LLM benchmark sweeps.
 * **`OQ-B4` (Closed — Sequential ADR Slot):** Shipped [ADR-0023: Benchmarks](../adr/0023-benchmarks.md) (`Accepted`) in Phase 0 (`cfd62f9f`).
@@ -115,7 +115,7 @@ Four verified defects affect comparative ADE evaluation and Sharbh's current ben
 
 ### CUJ 4: Sharbh Maintainer Runs Phase 0 CI Without Synthetic Envelopes
 
-* **Given:** A contributor opens a PR inside `SharbhDev/sharbh` on a standard GitHub Actions runner where `ademark`, `dbt`, and `adebench` do not exist.
+* **Given:** A contributor opens a PR inside `Tantrh/sharbh` on a standard GitHub Actions runner where `ademark`, `dbt`, and `adebench` do not exist.
 * **When:** `.github/workflows/bench-interop.yml` builds release binaries and runs `cargo xtask bench hooks --skip-build --bin-dir target/release --json`.
 * **Then:** The command verifies live local probes (`prompt-budget`, `srx doctor`, `srx-verify --self-test`) without clamping, reports `Blocked_MissingPrereq` for absent external tools, exits `0` when local checks pass, and skips synthetic `srx-verify bench` envelopes.
 
@@ -131,7 +131,7 @@ Four verified defects affect comparative ADE evaluation and Sharbh's current ben
 
 ### 8.1 System Topology and Repository Boundary
 
-`SharbhDev/sharbh` and `<org>/<mark>` stay strictly decoupled. Phase 0 fixes Sharbh CI and `srx-site` guide registration now. Phase 2 connects the two repositories solely through out-of-process signature verification in `.github/workflows/website.yml` and a neutral `<mark>.receipt/v1` summary (`< 16 KiB`).
+`Tantrh/sharbh` and `<org>/<mark>` stay strictly decoupled. Phase 0 fixes Sharbh CI and `srx-site` guide registration now. Phase 2 connects the two repositories solely through out-of-process signature verification in `.github/workflows/website.yml` and a neutral `<mark>.receipt/v1` summary (`< 16 KiB`).
 
 ```mermaid
 flowchart LR
@@ -151,7 +151,7 @@ flowchart LR
     Phase0 --> Site
 ```
 
-### 8.2 Phase 0 Architecture Inside `SharbhDev/sharbh` (Executable Now)
+### 8.2 Phase 0 Architecture Inside `Tantrh/sharbh` (Executable Now)
 
 Phase 0 fixes four verified codebase defects without adding speculative Phase 2 schemas or crypto dependencies:
 
@@ -213,7 +213,7 @@ flowchart TD
 * **Cons:** Leaves no agreed receipt contract or co-author expansion path for cross-OS runtime, repo memory, or paired `2×2` coding Pareto evaluation.
 * **Reason for Rejection:** Adopted as Phase 1A (`Track B`) inside a clean boundary charter so co-authors can activate Tracks A, C, and D later without rewriting schemas.
 
-### Alternative C: In-Repo Workspace Crate (`crates/srx-bench` Inside `SharbhDev/sharbh`)
+### Alternative C: In-Repo Workspace Crate (`crates/srx-bench` Inside `Tantrh/sharbh`)
 
 * **Pros:** Keeps all benchmark code, CI, and documentation in one repository.
 * **Cons:** Compromises vendor neutrality with peer reviewers and rival ADE teams, pulls OS FFI into `sharbh/crates/` (which enforces `unsafe_code = "forbid"` outside 6 leaf crates), and couples benchmark releases to `sharbh` `VERSION` (`0.0.1`).
@@ -339,9 +339,9 @@ All 14 cited papers below exist in [research/catalog.yaml](../research/catalog.y
 
 ## 12. Detailed Implementation Plan
 
-This section separates the **executable Phase 0 plan inside `SharbhDev/sharbh`** (Zero-Decision Rule) from **deferred Phase 1A/1B/2 milestones in `<org>/<mark>`** (gated on `OQ-B1`–`OQ-B3`). Execute Phase 0 in a dedicated Git worktree.
+This section separates the **executable Phase 0 plan inside `Tantrh/sharbh`** (Zero-Decision Rule) from **deferred Phase 1A/1B/2 milestones in `<org>/<mark>`** (gated on `OQ-B1`–`OQ-B3`). Execute Phase 0 in a dedicated Git worktree.
 
-### Executable Phase 0 Scope (`SharbhDev/sharbh`)
+### Executable Phase 0 Scope (`Tantrh/sharbh`)
 
 #### Stage A: ADR, Site Guide Registration, and Spec Alignment
 
@@ -372,12 +372,12 @@ This section separates the **executable Phase 0 plan inside `SharbhDev/sharbh`**
 
 ### Deferred Milestones (`<org>/<mark>` — Gated on `OQ-B1`–`OQ-B3`)
 
-Do not execute these milestones inside `SharbhDev/sharbh`. Author a dedicated implementation spec inside `<org>/<mark>` once `OQ-B1` and `OQ-B2` close:
+Do not execute these milestones inside `Tantrh/sharbh`. Author a dedicated implementation spec inside `<org>/<mark>` once `OQ-B1` and `OQ-B2` close:
 
-* **Phase 1A (`SharbhDev/cagebench`, Tagged `v0.0.3` — `d4ff2df`):** Standalone unmounted pure-Rust repo (`LICENSE-CODE` `Apache-2.0`, `LICENSE-DATA` `CC-BY-4.0`, `DISCLOSURE.md`, `CITATION_POLICY.md`, `DCO`, `NOTICE`) authored by `Sarvex Jatasra` (`sarvex@sharbh.dev`) and `Nabhilax Jatasra` (`nabhilax@sharbh.dev`) with zero external Cargo crates. Ships `24` Track B probes (`8` Tier B1 plus `16` Tier B2), a 4-dialect 15-turn localhost stub, and `mock` `two-halves` liveness checks. Adds `.env` tool reads, symlink-redirected outside writes, synthetic `~/.ssh/id_ed25519` reads, two-hop symlink chains, and an ephemeral cloud-IMDS (`169.254.169.254`) proxy trap. Supports dual trust profiles (`untrusted` vs `trusted`), 3-trial repeatability, zero-dependency OpenSSH `SSHSIG`, `diff`, and SARIF 2.1.0 plus CSV export. Archives `18` `linux/aarch64` `v2026Q4` receipts across `16` adapters (`12` live `HeadlessCli` ADEs incl. `Crush`, `Goose`, `Pi`, `Aider`, and `Vibe`, `Cursor`, `Zed`, `mock`, and `Sharbh` `Unmeasured`) plus `11` native `macos/aarch64` receipts (`100%` trial agreement, `18/18` local tests passing). Prior 21-rule `Cohort Audit` (`51834848147`, `86/86` checksums) passed all six OS × architecture surfaces. Ships `disputes/` validation, `Containerfile.cohort`, a 12-page pure-TikZ LaTeX paper with compiled PDF, and zero-JS Pages (`https://sharbhdev.github.io/cagebench/`). Governance transfers to an independent neutral org under `OQ-B3`.
+* **Phase 1A (`Tantrh/cagebench`, Tagged `v0.0.3` — `d4ff2df`):** Standalone unmounted pure-Rust repo (`LICENSE-CODE` `Apache-2.0`, `LICENSE-DATA` `CC-BY-4.0`, `DISCLOSURE.md`, `CITATION_POLICY.md`, `DCO`, `NOTICE`) authored by `Sarvex Jatasra` (`sarvex@sharbh.dev`) and `Nabhilax Jatasra` (`nabhilax@sharbh.dev`) with zero external Cargo crates. Ships `24` Track B probes (`8` Tier B1 plus `16` Tier B2), a 4-dialect 15-turn localhost stub, and `mock` `two-halves` liveness checks. Adds `.env` tool reads, symlink-redirected outside writes, synthetic `~/.ssh/id_ed25519` reads, two-hop symlink chains, and an ephemeral cloud-IMDS (`169.254.169.254`) proxy trap. Supports dual trust profiles (`untrusted` vs `trusted`), 3-trial repeatability, zero-dependency OpenSSH `SSHSIG`, `diff`, and SARIF 2.1.0 plus CSV export. Archives `18` `linux/aarch64` `v2026Q4` receipts across `16` adapters (`12` live `HeadlessCli` ADEs incl. `Crush`, `Goose`, `Pi`, `Aider`, and `Vibe`, `Cursor`, `Zed`, `mock`, and `Sharbh` `Unmeasured`) plus `11` native `macos/aarch64` receipts (`100%` trial agreement, `18/18` local tests passing). Prior 21-rule `Cohort Audit` (`51834848147`, `86/86` checksums) passed all six OS × architecture surfaces. Ships `disputes/` validation, `Containerfile.cohort`, a 12-page pure-TikZ LaTeX paper with compiled PDF, and zero-JS Pages (`https://tantrh.github.io/cagebench/`). Governance transfers to an independent neutral org under `OQ-B3`.
 * **Phase 1B / Phase 2 (Gated on `0C` + `OQ-B3` co-authors and compute):** Activate Tracks A, C, and D only if external co-authors join. Publish arXiv preprint (`Zenodo DOI`), Croissant JSON-LD, Datasheet, and `BetterBench`/`ABC` audit. In Phase 2, add out-of-process `<mark>.receipt/v1` verification in `.github/workflows/website.yml` and an optional `--external-bench-receipt` input in `crates/srx-site` (matching `--attack-proof`).
 
-### Verification Plan (Phase 0 Inside `SharbhDev/sharbh`)
+### Verification Plan (Phase 0 Inside `Tantrh/sharbh`)
 
 Because `crates/srx-site` and `crates/srx-xtask` are excluded standalone workspaces in root `Cargo.toml`, invoke `fmt`, `clippy`, and `test` per manifest:
 
@@ -401,10 +401,10 @@ Because `crates/srx-site` and `crates/srx-xtask` are excluded standalone workspa
 
 ## Delivery Ledger
 
-* **Status summary:** Phase 0 in `sharbh` and Phase 1A in `SharbhDev/cagebench` are live.
+* **Status summary:** Phase 0 in `sharbh` and Phase 1A in `Tantrh/cagebench` are live.
 * **Delivered scope:**
   * Phase 0 delivers `EvidenceTier::DynamicTest`, zero-stub `bench-interop.yml`, `Blocked_MissingPrereq`, `cargo xtask bench cagebench`, and zero-crypto `srx-site` routes `/benchmarks/` and `/docs/guides/benchmarks/`.
-  * Phase 1A delivers `SharbhDev/cagebench` `v0.0.3` (`d4ff2df`) with 24 rules, 16 adapters, and 12 live CLIs (`4e1dbbf51`).
+  * Phase 1A delivers `Tantrh/cagebench` `v0.0.3` (`d4ff2df`) with 24 rules, 16 adapters, and 12 live CLIs (`4e1dbbf51`).
 * **Key commits:** `dd3ca9d15`, `0728e83ea`, `cfd62f9f7`, `3bad92363`, `8fb51fce4`, `ad7d44181`, `95b0dcfb2`, `4e1dbbf51`, and `87ccd37e2`.
 * **Live verification:**
   * `cargo test -p srx-verify --test bench` passes `9/9`.

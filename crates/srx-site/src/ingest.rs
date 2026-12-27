@@ -1551,7 +1551,7 @@ pub fn load_release_manifest(path: &Path) -> Result<ReleaseManifest, SiteError> 
     }
     let published_at = req_string(&val, "published_at", &label)?;
     let mut artifacts = Vec::new();
-    const ALLOWED_DL_PREFIX: &str = "https://github.com/SharbhDev/sharbh/releases/download/";
+    const ALLOWED_DL_PREFIX: &str = "https://github.com/Tantrh/sharbh/releases/download/";
     for entry in val.get_array("artifacts").unwrap_or(&[]) {
         let filename = req_string(entry, "filename", &label)?;
         if filename.starts_with('.')
@@ -3547,7 +3547,7 @@ trinity:
       name: "Sharbh"
       code: "srx"
       url: "https://sharbh.dev/"
-      repo: "https://github.com/SharbhDev/sharbh"
+      repo: "https://github.com/Tantrh/sharbh"
       role: "Core"
       blurb: "Runtime."
 

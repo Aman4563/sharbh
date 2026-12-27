@@ -2,7 +2,7 @@
 // Zero-relocation .rodata tables, no_std-friendly Rust library.
 
 /// SHA-256 of sorted LF-normalized `brand/community/*.toml` manifests.
-pub const COMMUNITY_SCHEMA_SHA256: &str = "150cfff96bcfa3ee71a5d35a3596dd91fda87e0bc113d317a916e8f46979a598";
+pub const COMMUNITY_SCHEMA_SHA256: &str = "1ab09d60b3457bc32763357f7c238b5c84d49a8d93012352abe400520da86686";
 
 pub const COMMUNITY_COUNT: usize = 40;
 pub const COMMUNITY_FAMILY_COUNT: usize = 20;
@@ -357,7 +357,7 @@ impl CommunityThemeId {
             Self::KanagawaDragon => "https://github.com/rebelot/kanagawa.nvim",
             Self::KanagawaLotus => "https://github.com/rebelot/kanagawa.nvim",
             Self::KanagawaWave => "https://github.com/rebelot/kanagawa.nvim",
-            Self::Monokai => "https://github.com/sharbhdev/sharbh",
+            Self::Monokai => "https://github.com/tantrh/sharbh",
             Self::Nightfox => "https://github.com/EdenEast/nightfox.nvim",
             Self::Nightowl => "https://github.com/sdras/night-owl-vscode-theme",
             Self::Nord => "https://github.com/nordtheme/nord",

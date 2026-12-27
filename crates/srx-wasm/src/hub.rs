@@ -395,8 +395,8 @@ mod tests {
             limits,
             sigstore_pin: SigstorePin {
                 oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
-                subject: "repo:SharbhDev/plugins".to_owned(),
-                repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+                subject: "repo:Tantrh/plugins".to_owned(),
+                repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
                 expected_sha256: digest,
             },
             signer_public_key: [0u8; 32],
@@ -420,7 +420,7 @@ mod tests {
             revoked: false,
             quarantined: false,
             trust_origin: "hub_verified".to_owned(),
-            repo_id: "SharbhDev/plugins".to_owned(),
+            repo_id: "Tantrh/plugins".to_owned(),
             granted_caps: BTreeSet::new(),
         };
         let gate = CedarWasiV2PolicyGate::new(
@@ -503,7 +503,7 @@ mod tests {
             receipt_verifying_key: [0x44u8; 32],
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
-            repo_id: "SharbhDev/plugins",
+            repo_id: "Tantrh/plugins",
         };
         assert!(matches!(
             activate_hub_wasi_plugin(&host, &base),
@@ -528,7 +528,7 @@ mod tests {
             receipt_verifying_key: [0x44u8; 32],
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
-            repo_id: "SharbhDev/plugins",
+            repo_id: "Tantrh/plugins",
         };
         assert!(matches!(
             activate_hub_wasi_plugin(&host, &rev_req),
@@ -557,7 +557,7 @@ mod tests {
             receipt_verifying_key: [0x44u8; 32],
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
-            repo_id: "SharbhDev/plugins",
+            repo_id: "Tantrh/plugins",
         };
         assert!(matches!(
             activate_hub_wasi_plugin(&host, &over_limit_req),
@@ -584,7 +584,7 @@ mod tests {
             receipt_verifying_key: [0x44u8; 32],
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
-            repo_id: "SharbhDev/plugins",
+            repo_id: "Tantrh/plugins",
         };
         assert!(matches!(
             activate_hub_wasi_plugin(&host, &over_cap_req),
@@ -608,7 +608,7 @@ mod tests {
             receipt_verifying_key: [0x44u8; 32],
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
-            repo_id: "SharbhDev/plugins",
+            repo_id: "Tantrh/plugins",
         };
         assert!(matches!(
             activate_hub_wasi_plugin(&host, &permit_req),
@@ -627,7 +627,7 @@ mod tests {
             receipt_verifying_key: [0x44u8; 32],
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
-            repo_id: "SharbhDev/plugins",
+            repo_id: "Tantrh/plugins",
         };
         let act = activate_hub_wasi_plugin(&host, &ok_req)?;
         assert_eq!(act.plugin_id, "hub-add");
@@ -692,7 +692,7 @@ mod tests {
                 receipt_verifying_key: [0x66u8; 32],
                 session_id: SessionId([3u8; 16]),
                 now_ns: 2_000,
-                repo_id: "SharbhDev/plugins",
+                repo_id: "Tantrh/plugins",
             },
         )?;
 

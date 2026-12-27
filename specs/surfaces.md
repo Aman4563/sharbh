@@ -1320,7 +1320,7 @@ pub trait ComputerControl: Send + Sync {
 
 ### 6.8 Origin-Isolated `srx-web` (`app.sharbh.dev`, `v0.3.0`)
 
-`srx-web` runs on its own origin (`https://app.sharbh.dev/` or loopback `http://127.0.0.1` via `srx web serve`). Static surfaces (`sharbh.dev` and `sharbhdev.github.io/sharbh/`) share zero cookies, Web Storage, `ServiceWorker`, or `rpId` with `app.sharbh.dev`, and reject `/r/` routes.
+`srx-web` runs on its own origin (`https://app.sharbh.dev/` or loopback `http://127.0.0.1` via `srx web serve`). Static surfaces (`sharbh.dev` and `tantrh.github.io/sharbh/`) share zero cookies, Web Storage, `ServiceWorker`, or `rpId` with `app.sharbh.dev`, and reject `/r/` routes.
 
 * **Document vs. Worker CSP split (`crates/srx-web/src/csp.rs`):** `srx-web` builds as both `rlib` and `cdylib` (`wasm32`-clean editor island `WebEditorIsland` on `/editor`). Non-editor and `?mode=tv` routes serve `0 B JS`. Top-level `index.html` sends:
   * `Cross-Origin-Opener-Policy: same-origin`

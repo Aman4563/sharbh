@@ -27,7 +27,7 @@ All deliverables stay at `VERSION 0.0.1`. Primary pages and `gh-pages` mirrors r
 | **`Sharbh`** | Track A pure-Rust Agentic Development Environment (ADE) runtime (`Act-1` product per [ADR-0020](../adr/0020-commercial.md)). |
 | **`Shulni`** | Track B systems language compiler for `.sn` modules (`Act-2` R&D, optional Git submodule inside `sharbh` per [ADR-0009](../adr/0009-shulini.md)). |
 | **`Prangri`** | Track B UI toolkit written in Shulni (`.sn`) per `prangri/adr/0003-shulni-exclusive.md` (`Act-2` R&D, optional Git submodule). |
-| **`Mandrh`** | Optional Agentic OS substrate (`SharbhDev/mandrh`, `mandrh.dev`, [ADR-0033](../adr/0033-mandrh.md)) with one-way `mandrh -> sharbh` consumption. |
+| **`Mandrh`** | Optional Agentic OS substrate (`Tantrh/mandrh`, `mandrh.dev`, [ADR-0033](../adr/0033-mandrh.md)) with one-way `mandrh -> sharbh` consumption. |
 | **`Sharbh Trika`** | Canonical public group label; internal filenames and YAML keys retain `trinity` for compatibility. |
 | **`OQ-S3`** | Pending trademark review ([sovereignty.md](./sovereignty.md)) that keeps `srx`, `sn`, and `pn` out of brand copy. The `.sn` extension stays allowed for Prangri. |
 | **`Register A` / `Register B`** | `Register A` holds flat geometric marks and OG cards; `Register B` holds illustrative mythic raster artwork ([ICONOGRAPHY.md](../brand/ICONOGRAPHY.md)). |
@@ -299,7 +299,7 @@ Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktree
 
 ### Track 0 — Minimal P0 Trust and Isolation Patch (Completed)
 
-#### Track 0A — `SharbhDev/shulni` (`~/Knowledge/worktrees/shulni-p0`)
+#### Track 0A — `Tantrh/shulni` (`~/Knowledge/worktrees/shulni-p0`)
 
 1. **`shulni/crates/sn-site/src/og.rs` (Modify)**
    * Replace hardcoded `"SRX-SN WASM STUDIO"` (`:189`) with plain-English `.sn` text from `brand/messaging.yaml` / `brand/narrative.yaml`.
@@ -326,7 +326,7 @@ Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktree
    * Fix wing labels (`shulni/brand/tokens.toml:9`, `shulni/brand/DESIGN.md:25`, `shulni/brand/ICONOGRAPHY.md:9`) to `viewer-left: Shulni`.
    * Add the 4-row `0.0.1` Trust Strip and split `<60s` static receipt inspection from the `srx-sn emit-c11` source command.
 
-#### Track 0B — `SharbhDev/prangri` (`~/Knowledge/worktrees/prangri-p0`)
+#### Track 0B — `Tantrh/prangri` (`~/Knowledge/worktrees/prangri-p0`)
 
 1. **`prangri/crates/pn-site/src/core/og.rs` (Modify)**
    * Replace `"PURE-RUST 44-STATE GUI TOOLKIT"` (`:143`) and `"PN-SBC WASM STUDIO"` (`:156`) with `.sn` copy honoring `ADR-0003` and `OQ-S3`.
@@ -348,7 +348,7 @@ Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktree
    * Remove the 10 Sharbh pitch SVG references (`:346-361`).
    * Update `prangri/design/gtm.md:17` to cite all `10` Wave 3 `.sn` packages.
 
-#### Track 0C — `SharbhDev/sharbh` (`~/Knowledge/worktrees/sharbh-p0`)
+#### Track 0C — `Tantrh/sharbh` (`~/Knowledge/worktrees/sharbh-p0`)
 
 1. **Submodule pointer bumps (`shulni`, `prangri`) (Modify)**
    * Advance `shulni` and `prangri` pointers after Track 0A and 0B merge.
@@ -382,7 +382,7 @@ Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktree
 
 ### Delivery Ledger
 
-| Slice | Scope | `SharbhDev/shulni` | `SharbhDev/prangri` | `SharbhDev/mandrh` | `SharbhDev/sharbh` |
+| Slice | Scope | `Tantrh/shulni` | `Tantrh/prangri` | `Tantrh/mandrh` | `Tantrh/sharbh` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Track 0** | Minimal P0 trust, CSP, OG, and Zone-1 isolation patches | `c75d82cf` | `7cd23b40` | — | `c98e902b` |
 | **Track 1 Batch 1** | `ShellMeta` refactor, `sn_site_snippets`, `cargo xtask site serve` | `db8fa33e` | `520c192c` | — | `4754580f` |
@@ -395,7 +395,7 @@ Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktree
 | **Pure-Rust TLS Client** | Replace `curl` with `http.rs` (`rustls` + `rustls-native-certs`) and parity gate | `8e7cd333` | `88865117` | `42046c07` | `f422bfb1` / `e52173e8` |
 | **Mandrh Brand & Icons** | Print vector pack, pure-Rust wallpapers, social preview, shared icon glyphs | — | — | `afe56099` / `ece77f73` | `8fd07a4e` |
 
-Live browser verification passed across `sharbh.dev`, `shulni.dev`, `prangri.dev`, and `mandrh.dev` (plus `sharbhdev.github.io/mandrh/`, `/brand/`, and `/showcase/`) at `1440x900` and `390x844` with zero overlap, zero page horizontal overflow, zero failed requests, and zero first-party console errors.
+Live browser verification passed across `sharbh.dev`, `shulni.dev`, `prangri.dev`, and `mandrh.dev` (plus `tantrh.github.io/mandrh/`, `/brand/`, and `/showcase/`) at `1440x900` and `390x844` with zero overlap, zero page horizontal overflow, zero failed requests, and zero first-party console errors.
 
 ### Verification Plan
 

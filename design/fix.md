@@ -11,7 +11,7 @@
 
 ## Overview
 
-This document specifies a lean `/fix` workflow and pure-Rust issue and pull-request pipeline for `SharbhDev/sharbh`, `SharbhDev/prangri`, and `SharbhDev/shulni`.
+This document specifies a lean `/fix` workflow and pure-Rust issue and pull-request pipeline for `Tantrh/sharbh`, `Tantrh/prangri`, and `Tantrh/shulni`.
 One `/fix` door runs issue intake checks, stale-claim reclaim, read-only pull-request (PR) review, and clean-room Red-First local fixes.
 Standalone doors `/triage`, `/review`, and `/land` stay separate.
 All four modified doors, along with the other eight unchanged canonical doors in [workflows.md](./workflows.md), stay at most `3,500` bytes (`MAX_DOOR_BYTES`).
@@ -99,7 +99,7 @@ Three concrete gaps reduce throughput and safety:
 
 ### CUJ 2: Read-Only External Fork PR Audit and Pinned Review
 
-* **Given:** Open `Bug` issue `#42` in `SharbhDev/sharbh` has one open external fork PR `#43` with DCO 1.1 trailers and green GitHub Actions CI.
+* **Given:** Open `Bug` issue `#42` in `Tantrh/sharbh` has one open external fork PR `#43` with DCO 1.1 trailers and green GitHub Actions CI.
 * **When:** The maintainer runs `/fix --issue 42`.
 * **Then:** `cargo xtask flow pr inspect 43 --diff --json` scans the full diff (up to `10` MiB) for credentials, `BiDi` overrides, and forbidden scripts without local checkout or Cargo calls. `/review` audits the bounded diff slice cold. On `SAFE`, `cargo xtask flow pr review 43 --event approve --head-sha <40-hex> --body "<notes>"` posts an approval pinned to `commit_id`. The maintainer lands verified commits through the standard SSH-signed linear workflow.
 
@@ -117,7 +117,7 @@ Three concrete gaps reduce throughput and safety:
 
 ### CUJ 5: Cross-Trinity Flow in `prangri` and `shulni`
 
-* **Given:** A developer works inside `SharbhDev/prangri` or `SharbhDev/shulni` with the canonical `srx-flow` binary installed.
+* **Given:** A developer works inside `Tantrh/prangri` or `Tantrh/shulni` with the canonical `srx-flow` binary installed.
 * **When:** The developer runs `/fix --issue 12`.
 * **Then:** `cargo xtask flow ...` validates `srx-flow --version`, loads the static `prangri` or `shulni` profile, creates `~/Knowledge/worktrees/<repo-prefix>-fix-12-<slug>`, and runs repository `Bucket D` checks without duplicated `srx-flow` or `doors.rs` code.
 
@@ -426,11 +426,11 @@ Rows evaluate top-to-bottom on open issues.
 
 ### Phase 0: GitHub Organization Pre-Flight (Operational)
 
-1. Run `gh api /orgs/SharbhDev/issue-types` and confirm `Bug` and `Feature` exist. Abort Phase 1 if either type is missing.
-2. Run `gh label create <name> --repo SharbhDev/<repo> --force` for `claimed` (`#0E8A16`), `verifying` (`#FBCA04`), `clarify` (`#D93F0B`), and `blocked` (`#B60205`) across `sharbh`, `prangri`, and `shulni`.
-3. Run `gh label delete under-review --repo SharbhDev/<repo> --yes` across all three repositories if present.
+1. Run `gh api /orgs/Tantrh/issue-types` and confirm `Bug` and `Feature` exist. Abort Phase 1 if either type is missing.
+2. Run `gh label create <name> --repo Tantrh/<repo> --force` for `claimed` (`#0E8A16`), `verifying` (`#FBCA04`), `clarify` (`#D93F0B`), and `blocked` (`#B60205`) across `sharbh`, `prangri`, and `shulni`.
+3. Run `gh label delete under-review --repo Tantrh/<repo> --yes` across all three repositories if present.
 
-### Phase 1: `SharbhDev/sharbh` (Canonical `srx-flow`, Templates, Doors, Docs, and ADR)
+### Phase 1: `Tantrh/sharbh` (Canonical `srx-flow`, Templates, Doors, Docs, and ADR)
 
 #### 1. `crates/srx-flow/src/lock.rs` (Modify)
 
@@ -537,7 +537,7 @@ Rows evaluate top-to-bottom on open issues.
 
 * **Phase 1 Install Checkpoint:** Run `cargo install --path crates/srx-flow --locked --force --root ~/.local` before executing Phases 2 and 3.
 
-### Phase 2: `SharbhDev/prangri` (Independent Repository)
+### Phase 2: `Tantrh/prangri` (Independent Repository)
 
 #### 15. `prangri/crates/pn-xtask/src/flow.rs` (Create), `lib.rs`, `main.rs`, and `agents.rs` (Modify)
 
@@ -554,9 +554,9 @@ Rows evaluate top-to-bottom on open issues.
 #### 17. `prangri/.agents/`, Rendered Projections, and `prangri/design/workflows.md` (Modify)
 
 * **Files:** `prangri/.agents/hooks.yaml`, `prangri/.agents/doors/{fix.md,triage.md,review.md,land.md}`, all regenerated Core 6 projections across all 13 `prangri` doors (`AGENTS.md`, `GEMINI.md`, `.claude/**`, `.gemini/**`, `.opencode/**`, `.cursor/**`, `.codex/**`, `.agents/skills/**`), and `prangri/design/workflows.md`.
-* **Proposed Changes:** Align `hooks.yaml` to `doors.rs`, upgrade the four doors (`<= 3,500 B`, keep local `/report` door), keep `prangri/.agents/rules/prangri.md` and `prangri/design/workflows.md` free of `BANNED_WORKFLOW_TOKENS`, add HTTPS link `https://github.com/SharbhDev/sharbh/blob/main/design/fix.md` in `prangri/design/workflows.md` (with standardized ASD-STE100 header), and run `cargo xtask agents render`.
+* **Proposed Changes:** Align `hooks.yaml` to `doors.rs`, upgrade the four doors (`<= 3,500 B`, keep local `/report` door), keep `prangri/.agents/rules/prangri.md` and `prangri/design/workflows.md` free of `BANNED_WORKFLOW_TOKENS`, add HTTPS link `https://github.com/Tantrh/sharbh/blob/main/design/fix.md` in `prangri/design/workflows.md` (with standardized ASD-STE100 header), and run `cargo xtask agents render`.
 
-### Phase 3: `SharbhDev/shulni` (Independent Repository)
+### Phase 3: `Tantrh/shulni` (Independent Repository)
 
 #### 18. `shulni/crates/sn-xtask/src/flow.rs` (Create), `lib.rs`, `main.rs`, and `agents.rs` (Modify)
 
@@ -571,11 +571,11 @@ Rows evaluate top-to-bottom on open issues.
 #### 20. `shulni/.agents/`, Rendered Projections, and `shulni/design/workflows.md` (Modify)
 
 * **Files:** `shulni/.agents/hooks.yaml`, `shulni/.agents/doors/{fix.md,triage.md,review.md,land.md}`, regenerated Core 6 projections (`AGENTS.md`, `GEMINI.md`, `.claude/**`, `.gemini/**`, `.opencode/**`, `.cursor/**`, `.codex/**`, `.agents/skills/**`), and `shulni/design/workflows.md`.
-* **Proposed Changes:** Align `hooks.yaml`, upgrade the four doors (`<= 3,500 B`, keep local `/report` door), add HTTPS link `https://github.com/SharbhDev/sharbh/blob/main/design/fix.md` in `shulni/design/workflows.md` (with standardized ASD-STE100 header), and run `cargo xtask agents render`.
+* **Proposed Changes:** Align `hooks.yaml`, upgrade the four doors (`<= 3,500 B`, keep local `/report` door), add HTTPS link `https://github.com/Tantrh/sharbh/blob/main/design/fix.md` in `shulni/design/workflows.md` (with standardized ASD-STE100 header), and run `cargo xtask agents render`.
 
-### Phase 4: `SharbhDev/sharbh` (Submodule Pointer Sync)
+### Phase 4: `Tantrh/sharbh` (Submodule Pointer Sync)
 
-#### 21. `prangri` and `shulni` Submodule Gitlinks in `SharbhDev/sharbh` (Modify)
+#### 21. `prangri` and `shulni` Submodule Gitlinks in `Tantrh/sharbh` (Modify)
 
 * **Type / Scope:** Submodule pointer update.
 * **Proposed Changes:** Advance `prangri` and `shulni` submodule gitlinks in one SSH-signed atomic commit after Phases 2 and 3 pass CI.
@@ -608,8 +608,8 @@ Phases 1 through 4 landed on `origin/main` across all three repositories. The `/
 | Phase | Commits | Summary |
 | :--- | :--- | :--- |
 | **Phase 1 (`sharbh`)** | `251afd0ab`, `8408ec7fb`, `ab89b5479`, `7703fbad2`, `86724ec8f` | Fixed `issue.rs` bugs, added read-only `pr inspect` and `pr review`, parameterized `doors.rs` and `worktree.rs`, enforced `.github/` script policy, aligned templates, and accepted `ADR-0024`. |
-| **Phase 2 (`prangri`)** | `b42d08f` (`SharbhDev/prangri`) | Added `pn-xtask/src/flow.rs`, delegated `agents`, aligned Issue Forms and PR template, and upgraded `/fix`, `/triage`, `/review`, and `/land`. |
-| **Phase 3 (`shulni`)** | `824fa5f`, `23ef745` (`SharbhDev/shulni`) | Added `sn-xtask/src/flow.rs`, delegated `agents`, added Issue Forms and PR template, and upgraded the four maintenance doors. |
+| **Phase 2 (`prangri`)** | `b42d08f` (`Tantrh/prangri`) | Added `pn-xtask/src/flow.rs`, delegated `agents`, aligned Issue Forms and PR template, and upgraded `/fix`, `/triage`, `/review`, and `/land`. |
+| **Phase 3 (`shulni`)** | `824fa5f`, `23ef745` (`Tantrh/shulni`) | Added `sn-xtask/src/flow.rs`, delegated `agents`, added Issue Forms and PR template, and upgraded the four maintenance doors. |
 | **Phase 4 (`sharbh` submodules)** | `67c57f485` | Advanced `prangri` and `shulni` submodule gitlinks on `origin/main`. |
 
 ---

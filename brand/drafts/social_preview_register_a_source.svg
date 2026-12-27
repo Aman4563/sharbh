@@ -70,7 +70,7 @@
 
   <!-- Divider & footer -->
   <line x1="80" y1="494" x2="736" y2="494" stroke="#64748B" stroke-opacity="0.42" stroke-width="1"/>
-  <text x="80" y="538" fill="#94A3B8" font-family="SF Mono, Menlo, Monaco, monospace" font-size="19">github.com/SharbhDev/sharbh · sharbh.dev</text>
+  <text x="80" y="538" fill="#94A3B8" font-family="SF Mono, Menlo, Monaco, monospace" font-size="19">github.com/Tantrh/sharbh · sharbh.dev</text>
 
   <!-- Medallion backdrop -->
   <circle cx="990" cy="322" r="206" fill="url(#med-shadow)"/>

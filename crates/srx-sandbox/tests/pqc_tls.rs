@@ -778,9 +778,9 @@ async fn live_oci_pull_negotiates_x25519mlkem768_and_fails_closed_when_unlinked(
     for b in Sha256::digest(&manifest_bytes) {
         manifest_sha.push_str(&format!("{b:02x}"));
     }
-    let manifest_path = format!("/v2/sharbhdev/plugins/pqc/manifests/sha256:{manifest_sha}");
-    let blob_path = format!("/v2/sharbhdev/plugins/pqc/blobs/sha256:{blob_sha}");
-    let uri = format!("oci://ghcr.io/sharbhdev/plugins/pqc@sha256:{manifest_sha}");
+    let manifest_path = format!("/v2/tantrh/plugins/pqc/manifests/sha256:{manifest_sha}");
+    let blob_path = format!("/v2/tantrh/plugins/pqc/blobs/sha256:{blob_sha}");
+    let uri = format!("oci://ghcr.io/tantrh/plugins/pqc@sha256:{manifest_sha}");
 
     if !srx_sandbox_sys::pqc::is_pqc_archive_linked() {
         let policy = OciFetchPolicy {
@@ -975,7 +975,7 @@ fn write_hub_fetch_spec(path: &std::path::Path, dest_path: &std::path::Path) -> 
 #[cfg(feature = "oci-fetch")]
 fn write_oci_pull_spec(path: &std::path::Path, dest_path: &std::path::Path) -> Result<(), String> {
     let spec = serde_json::json!({
-        "oci_ref": format!("oci://127.0.0.1/sharbhdev/echo@sha256:{}", "a".repeat(64)),
+        "oci_ref": format!("oci://127.0.0.1/tantrh/echo@sha256:{}", "a".repeat(64)),
         "dest_path": dest_path.to_string_lossy(),
         "egress_tier": srx_proto::EgressTier::InternetRelay,
         "pqc_strict_tls": true,

@@ -477,7 +477,7 @@ Update `brand/DESIGN.md` (via `cargo xtask docs sync`), `brand/ICONOGRAPHY.md` (
 
 #### 17. External GitHub Settings and OG Caches (Manual Sync — Phase 3)
 
-Upload `brand/assets/social-preview.png` at `https://github.com/SharbhDev/sharbh/settings`. Refresh OG preview caches for `https://sharbh.dev/` on X, LinkedIn, Slack, and Discord. Note: `.github/workflows/brand-sync.yml` dispatches cross-repo events only when `secrets.BRAND_SYNC_TOKEN` is set.
+Upload `brand/assets/social-preview.png` at `https://github.com/Tantrh/sharbh/settings`. Refresh OG preview caches for `https://sharbh.dev/` on X, LinkedIn, Slack, and Discord. Note: `.github/workflows/brand-sync.yml` dispatches cross-repo events only when `secrets.BRAND_SYNC_TOKEN` is set.
 
 ---
 
@@ -488,7 +488,7 @@ Upload `brand/assets/social-preview.png` at `https://github.com/SharbhDev/sharbh
 * **Site checks:** Run `cargo test --manifest-path crates/srx-site/Cargo.toml && SRX_NO_PREBUILT=1 cargo xtask site check`. Confirm `0 B` JS/WASM on static pages, `contain_og.rs` PNGs `< 65,536 B`, and `?v=` hashes on CSS, `og:image`, and `twitter:image`.
 * **Workspace lint and parity:** Run `cargo clippy --workspace --all-targets -- -D warnings && cargo xtask validate`. Confirm zero warnings, `nx.css`/`nx.rs` byte parity across `sharbh`, `prangri`, and `shulni`, and `srx-arcade` shader size `<= 5,120 B`.
 * **Raster check (`Commit 1B`):** Run `cargo xtask brand sync && cargo xtask brand check --pillar sharbh --repo .` (`--pillar` selects `sharbh`; `--repo .` scans the workspace root). Confirm `12` manifest assets pass SHA-256 verification and `.github/workflows/brand-sync.yml` plus `.github/workflows/website.yml` pass.
-* **Live check (Phase 3):** Fetch `https://sharbh.dev/`, `https://sharbh.dev/brand/`, and `https://sharbh.dev/build-manifest.json` with `curl -fsSL`. Confirm `--srx-bg: #180C10`, `--srx-accent: #DC820A`, and updated SHA-256 hashes. Reload `https://github.com/SharbhDev/sharbh/settings` to confirm the social preview upload.
+* **Live check (Phase 3):** Fetch `https://sharbh.dev/`, `https://sharbh.dev/brand/`, and `https://sharbh.dev/build-manifest.json` with `curl -fsSL`. Confirm `--srx-bg: #180C10`, `--srx-accent: #DC820A`, and updated SHA-256 hashes. Reload `https://github.com/Tantrh/sharbh/settings` to confirm the social preview upload.
 
 ---
 
@@ -498,7 +498,7 @@ Upload `brand/assets/social-preview.png` at `https://github.com/SharbhDev/sharbh
 | :--- | :--- | :--- |
 | `Commit 1A` | `0a5de6848c204442ae044619b821bfc6daae9179` | Added `emit_core_token_css()`, scoped validators, `quantize_rgb565` telemetry, `PREFS_JS` alias (`fam-nalanda` to `theme-parchment`), and `srx-brand` parity tests with zero visual delta. |
 | `Commit 1B` | `5d238691c850b0e44485e658b6cb958502c807f9` | Applied Manikya palette, `loha` fallback, updated SVGs, and `12` Foundry rasters (`TOKENS_SCHEMA_SHA256 = ba3cb83e8b1195a1c7b756b073630eb4b44e340153bc5a7d4ddedace2f6db803`, `master_sha256 = 1381eb586b322ff23232c4721b33c6303b998335e29e80af16f68e0dcb9aa630`). Rebased onto `mandrh` (`11` families, `24` themes, `48` states) with `mandrh-light` at `#F6E5F0` and `mandrh-dark` at `#181021` to clear RGB8 and RGB565 canvas checks. |
-| `Phase 3` | GitHub & `sharbh.dev` | Uploaded `social-preview.png` (`769188` B) on `SharbhDev/sharbh` settings and confirmed reload persistence. Verified live `sharbh.dev` and `sharbh.dev/brand/` render `#180C10`, `#FFF3F7`, `#DC820A`, `Loha`, `Mandrh`, and `.register-b-frame` with zero `#0D1117` or `#EA580C` values. |
+| `Phase 3` | GitHub & `sharbh.dev` | Uploaded `social-preview.png` (`769188` B) on `Tantrh/sharbh` settings and confirmed reload persistence. Verified live `sharbh.dev` and `sharbh.dev/brand/` render `#180C10`, `#FFF3F7`, `#DC820A`, `Loha`, `Mandrh`, and `.register-b-frame` with zero `#0D1117` or `#EA580C` values. |
 
 ---
 

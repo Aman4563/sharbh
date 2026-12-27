@@ -28,7 +28,7 @@ fn json_parser_enforces_depth_control_chars_and_finite_numbers() {
 
 #[test]
 fn refresh_validators_block_flag_injection_traversal_and_crlf() {
-    assert!(validate_github_repo_slug("SharbhDev/sharbh").is_ok());
+    assert!(validate_github_repo_slug("Tantrh/sharbh").is_ok());
     for bad in [
         "",
         "no-slash",
@@ -45,7 +45,7 @@ fn refresh_validators_block_flag_injection_traversal_and_crlf() {
         );
     }
 
-    assert!(validate_github_endpoint("repos/SharbhDev/sharbh").is_ok());
+    assert!(validate_github_endpoint("repos/Tantrh/sharbh").is_ok());
     for bad in [
         "",
         "-K/etc/passwd",

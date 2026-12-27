@@ -24,7 +24,7 @@ One local daemon, `srxd`, owns workspace state, snapshots, and policy enforcemen
 | `TV` Kiosk | Read-only 10-foot status wall | Read-only stream |
 
 > [!NOTE]
-> Hub routes on `sharbh.dev` and all routes on `sharbhdev.github.io/sharbh/` ship `0 B` JavaScript and `0 B` WebAssembly under `script-src 'none'`. Interactive routes (`/learn/studio/` and `/learn/play/<slug>/`) load SRI-pinned WebAssembly inside route-scoped CSP airlocks on `sharbh.dev` only. Live browser workspaces run on a separate origin starting at `v0.3.0`.
+> Hub routes on `sharbh.dev` and all routes on `tantrh.github.io/sharbh/` ship `0 B` JavaScript and `0 B` WebAssembly under `script-src 'none'`. Interactive routes (`/learn/studio/` and `/learn/play/<slug>/`) load SRI-pinned WebAssembly inside route-scoped CSP airlocks on `sharbh.dev` only. Live browser workspaces run on a separate origin starting at `v0.3.0`.
 
 ## 2. Key Terms You Need First
 

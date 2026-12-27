@@ -3227,7 +3227,7 @@ skills = ["SKILL.md"]
     #[test]
     fn safe_git_fetch_args_enforces_https_hex_oid_and_disables_hooks_and_filters() {
         let oid = "ab".repeat(20);
-        let args = match safe_git_fetch_args("https://github.com/SharbhDev/hub.git", &oid) {
+        let args = match safe_git_fetch_args("https://github.com/Tantrh/hub.git", &oid) {
             Ok(a) => a,
             Err(e) => panic!("expected valid git args: {e}"),
         };
@@ -3244,13 +3244,13 @@ skills = ["SKILL.md"]
     #[test]
     fn parse_oci_plugin_ref_enforces_digest_pin_and_rejects_mutable_tags() {
         let digest = "ab".repeat(32);
-        let ok_uri = format!("oci://ghcr.io/sharbhdev/plugins/lint@sha256:{digest}");
+        let ok_uri = format!("oci://ghcr.io/tantrh/plugins/lint@sha256:{digest}");
         let parsed = match parse_oci_plugin_ref(&ok_uri) {
             Ok(p) => p,
             Err(e) => panic!("expected valid oci ref: {e}"),
         };
         assert_eq!(parsed.registry, "ghcr.io");
-        assert_eq!(parsed.repository, "sharbhdev/plugins/lint");
+        assert_eq!(parsed.repository, "tantrh/plugins/lint");
         assert_eq!(parsed.digest_sha256, digest);
         assert_eq!(parsed.canonical_uri(), ok_uri);
 

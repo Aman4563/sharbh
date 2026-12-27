@@ -14,7 +14,7 @@ Sharbh users operate across Desktop, Mobile, Tablet, and TV surfaces. Local `ui-
 
 Four constraints block a hosted IAM server in the current `44`-crate workspace:
 
-1. A separate `SharbhDev/id` repository violates the submodule allowlist in [ADR-0019](./0019-licensing.md).
+1. A separate `Tantrh/id` repository violates the submodule allowlist in [ADR-0019](./0019-licensing.md).
 2. Operating a central `@handle` registry and custom OIDC Provider violates [business.md](../design/business.md) and offline startup (`P-08`).
 3. Common Rust IAM crates (`webauthn-rs*`, `samael`, `reqwest`) conflict with `deny.toml` and pure-Rust `rustls` rules (`P-01`).
 4. Linear `IdLog` sequence keys collide on offline forks, and symmetric TV keys allow compromised TV kiosks to forge display updates.
@@ -43,7 +43,7 @@ Four constraints block a hosted IAM server in the current `44`-crate workspace:
 
 ## Alternatives Considered
 
-* **Hosted `SharbhDev/id` and custom OIDC Provider:** Rejected because it breaks [ADR-0019](./0019-licensing.md), adds a seventh origin, and violates pre-GA no-SaaS rules.
+* **Hosted `Tantrh/id` and custom OIDC Provider:** Rejected because it breaks [ADR-0019](./0019-licensing.md), adds a seventh origin, and violates pre-GA no-SaaS rules.
 * **Bundle all five vaults and OIDC/JWKS into `v0.2.0`:** Rejected to isolate risk across follow-on `v0.3.0` and `v0.4.0` records.
 * **`mls-rs` (`RFC 9420`) for personal vaults:** Rejected because unordered `14 d` blind mailboxes conflict with MLS commit ordering for `N <= 16` devices.
 * **Linear `IdLog` (`seq PRIMARY KEY`) and symmetric TV keys:** Rejected because offline edits collide and compromised TVs can forge updates.
@@ -55,7 +55,7 @@ Re-open this record if any condition below occurs:
 
 * Sensitive vault sync (**Security Policy**, **Secrets**, **History & Memory**) or mobile ABI changes start (`v0.3.0` follow-on ADR).
 * Enterprise federation (`OIDC/JWKS`, `did:web`, multi-profile daemons, `X-Wing` envelope `v2`) starts (`v0.4.0` follow-on ADR).
-* Post-GA demand proof, P&L sign-off, SRE staffing, and GDPR review justify a hosted `SharbhDev/id` service.
+* Post-GA demand proof, P&L sign-off, SRE staffing, and GDPR review justify a hosted `Tantrh/id` service.
 
 ## Research Evidence Base
 

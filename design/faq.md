@@ -91,7 +91,7 @@ Run `srx audit roi --rate-card <file> --signing-key <key> --out roi.dsse.json` t
 
 ### What license covers Sharbh, Shulni, and Prangri?
 
-All three public repositories ship under sole `Apache-2.0` (`ADR-0019`). `SharbhDev/shulni` adds `Apache-2.0 WITH LLVM-exception` on `crates/sn-base`. Compiled `.sn` binaries and deployed `Prangri` devices carry zero royalties.
+All three public repositories ship under sole `Apache-2.0` (`ADR-0019`). `Tantrh/shulni` adds `Apache-2.0 WITH LLVM-exception` on `crates/sn-base`. Compiled `.sn` binaries and deployed `Prangri` devices carry zero royalties.
 
 ### Does Sharbh require a Contributor License Agreement (`CLA`)?
 
@@ -99,9 +99,9 @@ No. Open-source pull requests use Developer Certificate of Origin (`DCO`) 1.1 (`
 
 ### Can Sharbh add secret DRM or expiry timers to the open core?
 
-No. `cargo xtask validate` runs `check_zero_entitlement_boundary` across all `44` workspace crates and `14` excluded first-party crates. Sibling repositories `SharbhDev/shulni` and `SharbhDev/prangri` run the same check in `gates check`. CI rejects `sharbh-enterprise` dependencies and entitlement or metering tokens.
+No. `cargo xtask validate` runs `check_zero_entitlement_boundary` across all `44` workspace crates and `14` excluded first-party crates. Sibling repositories `Tantrh/shulni` and `Tantrh/prangri` run the same check in `gates check`. CI rejects `sharbh-enterprise` dependencies and entitlement or metering tokens.
 
-### What stays private in `SharbhDev/sharbh-enterprise`?
+### What stays private in `Tantrh/sharbh-enterprise`?
 
 The private repository owns `srx-control`, `srx-mirror`, notarized air-gap archives, reachability-triaged `VEX` advisories, compliance crosswalks, and long-term support (`LTS`) branches. It consumes public `Apache-2.0` crates strictly one-way (`ADR-0020`).
 
@@ -155,7 +155,7 @@ Under the 90/10 priority rule ([venture.md](./venture.md)), Act-1 Sharbh holds `
 
 ### How can an evaluator inspect Sharbh claims today?
 
-Run the one-pass checks in [diligence.md](./diligence.md) against `SharbhDev/sharbh`: `cargo xtask docs check`, `cargo xtask research check`, `cargo xtask track check`, and `cargo xtask validate`. Live UDS end-to-end tests in `crates/srxd/tests/enterprise_e2e.rs` prove the CLI-to-daemon audit, diagnostic, and `DSSE` tamper checks.
+Run the one-pass checks in [diligence.md](./diligence.md) against `Tantrh/sharbh`: `cargo xtask docs check`, `cargo xtask research check`, `cargo xtask track check`, and `cargo xtask validate`. Live UDS end-to-end tests in `crates/srxd/tests/enterprise_e2e.rs` prove the CLI-to-daemon audit, diagnostic, and `DSSE` tamper checks.
 
 ---
 

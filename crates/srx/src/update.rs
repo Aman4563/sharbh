@@ -19,8 +19,8 @@ sarvex@sharbh,sarvex.jatasra@gmail.com namespaces=\"file,git\" ssh-ed25519 AAAAC
 pub const DEFAULT_PRINCIPAL: &str = "sarvex@sharbh";
 pub const DEFAULT_NAMESPACE: &str = "file";
 
-const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/SharbhDev/sharbh/releases/download/";
-const RELEASES_API_URL: &str = "https://api.github.com/repos/SharbhDev/sharbh/releases";
+const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/Tantrh/sharbh/releases/download/";
+const RELEASES_API_URL: &str = "https://api.github.com/repos/Tantrh/sharbh/releases";
 const MAX_SIGNERS_BYTES: u64 = 64 * 1024;
 const MAX_SUMS_BYTES: u64 = 1024 * 1024;
 const MAX_SIG_BYTES: u64 = 64 * 1024;
@@ -891,10 +891,10 @@ pub fn detect_install_origin_from(exe_path: &Path) -> InstallOrigin {
 pub fn managed_upgrade_hint(origin: &InstallOrigin) -> Option<String> {
     match origin {
         InstallOrigin::HomebrewFormula { formula } => Some(format!(
-            "brew update && brew upgrade SharbhDev/tap/{formula}"
+            "brew update && brew upgrade Tantrh/tap/{formula}"
         )),
         InstallOrigin::MacOsAppBundle => {
-            Some("brew upgrade --cask SharbhDev/tap/sharbh".to_owned())
+            Some("brew upgrade --cask Tantrh/tap/sharbh".to_owned())
         }
         InstallOrigin::Scoop => Some("scoop update sharbh".to_owned()),
         InstallOrigin::SystemPackage => {
@@ -1086,7 +1086,7 @@ fn resolve_online_tag(channel: &str) -> Result<String, String> {
         "release",
         "list",
         "--repo",
-        "SharbhDev/sharbh",
+        "Tantrh/sharbh",
         "--limit",
         "30",
         "--json",

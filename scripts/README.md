@@ -48,7 +48,7 @@ flowchart LR
 | `cargo xtask release doctor` | Local toolchain audit | Ready or missing status for all 6 triples, packagers, and `gh` | `cargo`, `srx-xtask` (zero external crates) |
 | `cargo xtask release readiness` | Usable-ADE and working-code gate | Checks usable-ADE crates and tasks for `0.1.0-alpha.N+`; checks backlog and smoke tests for stable `0.1.0+` | `cargo`, `srx-xtask` (zero external crates) |
 | `cargo xtask release publish` | Zero-CI-minute release upload | Manifest bundle, notes, and GitHub Release via free `gh` CLI | `gh`, `tar`, `srx-xtask` (zero external crates) |
-| `cargo xtask release publish-taps` | Signed Trinity tap and bucket sync | Downloads and verifies `SHA256SUMS.sig`, renders manifests, and pushes SSH-signed commits to `SharbhDev/homebrew-tap` and `SharbhDev/scoop-bucket` for `sharbh`, `shulni`, or `prangri` | `cargo`, `gh`, `git`, `ssh-keygen`, `srx-xtask` (zero external crates) |
+| `cargo xtask release publish-taps` | Signed Trinity tap and bucket sync | Downloads and verifies `SHA256SUMS.sig`, renders manifests, and pushes SSH-signed commits to `Tantrh/homebrew-tap` and `Tantrh/scoop-bucket` for `sharbh`, `shulni`, or `prangri` | `cargo`, `gh`, `git`, `ssh-keygen`, `srx-xtask` (zero external crates) |
 | `cargo xtask release assemble` | Manifest and checksum assembly | Homebrew, Scoop, WinGet, AUR, Chocolatey, Nix, `SHA256SUMS`; `--bundle` stages archive and top-level copies | `cargo`, `srx-xtask` (zero external crates) |
 | `cargo xtask release verify` | Pure-Rust release verification | Verifies `SHA256SUMS`, archive magic bytes, optional `--strict-all`, and optional `SSHSIG` | `cargo`, `srx-xtask` (zero external crates), optional `ssh-keygen` |
 | `cargo xtask release notes` | Release notes extraction | Markdown release notes from `CHANGELOG.md` | `cargo`, `srx-xtask` (zero external crates) |
@@ -203,4 +203,4 @@ git push origin v<VERSION>
 * **Windows packaging:** Pass numeric `MAJOR.MINOR.PATCH.REV` versions to WiX v4. Stage CLI-only `.wxs` manifests outside `scripts/`.
 * **Web payload cap:** Assert zero `wgpu`, `naga`, or `vello` dependencies and enforce `<= 2.0 MiB` gzip cap on `*.wasm`, `*.js`, and `*.html`.
 * **Signed website handoff:** `release.yml` and `release publish` stamp `SHARBH_PUBLISHED_AT`, verify `SHA256SUMS.sig` against `.srx/allowed_signers`, and feed `website.yml`.
-* **Registry publishing:** Run `cargo xtask release publish-taps` to push SSH-signed and DCO-signed updates to `SharbhDev/homebrew-tap` and `SharbhDev/scoop-bucket` under `required_signatures`.
+* **Registry publishing:** Run `cargo xtask release publish-taps` to push SSH-signed and DCO-signed updates to `Tantrh/homebrew-tap` and `Tantrh/scoop-bucket` under `required_signatures`.

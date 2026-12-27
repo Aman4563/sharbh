@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const REPO_URL: &str = "https://github.com/SharbhDev/sharbh";
+const REPO_URL: &str = "https://github.com/Tantrh/sharbh";
 const PENDING: &str = "<SHA256_PENDING>";
 
 static NEXT_MANIFEST_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -674,11 +674,11 @@ pub fn render_homebrew_cask_for_tag(
   caveats <<~EOS
     This free-tier desktop build is unsigned until Developer ID signing is provisioned.
     Verify SHA256SUMS.sig or run:
-      gh attestation verify <download> --owner SharbhDev
+      gh attestation verify <download> --owner Tantrh
     If macOS Gatekeeper warns on first launch, run:
       xattr -dr com.apple.quarantine /Applications/Sharbh.app
     For CLI tools (srx), install the formula:
-      brew install SharbhDev/tap/sharbh
+      brew install Tantrh/tap/sharbh
   EOS
 
   zap trash: [

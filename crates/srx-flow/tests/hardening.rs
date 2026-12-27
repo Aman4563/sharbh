@@ -256,9 +256,9 @@ fn json_issue_worktree_and_doors_hardening_guards() {
     assert_eq!(obj.get_u64("big"), None);
     assert_eq!(obj.get_i64("big"), None);
 
-    assert!(validate_repo_slug("SharbhDev/sharbh").is_ok());
-    assert!(parse_github_remote("https://github.com/SharbhDev/sharbh.git").is_ok());
-    assert!(resolve_target_repo(Path::new("."), Some("SharbhDev/sharbh")).is_ok());
+    assert!(validate_repo_slug("Tantrh/sharbh").is_ok());
+    assert!(parse_github_remote("https://github.com/Tantrh/sharbh.git").is_ok());
+    assert!(resolve_target_repo(Path::new("."), Some("Tantrh/sharbh")).is_ok());
     for bad in [
         "-evil/repo",
         "owner/-repo",
@@ -355,7 +355,7 @@ fn issue_comment_ci_status_and_guard_redaction_block_bidi_oversized_flags_and_pe
     assert!(
         prepare_comment_body(&"x".repeat(MAX_ISSUE_COMMENT_BYTES + 1), CommentMode::Plain).is_err()
     );
-    assert!(ci_status(std::path::Path::new("."), Some("SharbhDev/sharbh"), "--all").is_err());
+    assert!(ci_status(std::path::Path::new("."), Some("Tantrh/sharbh"), "--all").is_err());
 
     for tok in [
         "glpat-abcdef123456",

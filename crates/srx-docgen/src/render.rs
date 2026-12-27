@@ -116,7 +116,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/settings.md](./design/settings.md) — Cross-ADE application settings, sensible defaults, and keybindings matrix.\n\
              * [design/journeys.md](./design/journeys.md) — End-to-end developer workflow and journey analysis.\n\
              * [journeys/README.md](./journeys/README.md) — Executable developer journeys, 6-surface contracts, and SVG wireframe atlases.\n\
-             * [design/portal.md](./design/portal.md) — Unified web platform design (`sharbhdev.github.io/sharbh`, `sharbh.dev`, `app.sharbh.dev`).\n\
+             * [design/portal.md](./design/portal.md) — Unified web platform design (`tantrh.github.io/sharbh`, `sharbh.dev`, `app.sharbh.dev`).\n\
              * [design/pillars.md](./design/pillars.md) — Trika `VERSION 0.0.1` public-pillars design, two-tier CSP parity, and zero-telemetry funnel.\n\
              * [design/arcade.md](./design/arcade.md) — Procedural 3D developer arcade (`srx-arcade`, `ADR-0013`).\n\
              * [design/flagship.md](./design/flagship.md) — Tier-2 Flagship Arcade (`srx-flagship`), WebGL2 PBR engine, and `assets/flagship/` airlock.\n\
@@ -153,7 +153,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/reference.md](./design/reference.md) — Source-verified reference and task documentation design.\n\
              * [design/reliability.md](./design/reliability.md) — Cross-surface UI reliability, bounded widgets, and `gpui_app.rs` split.\n\
              * [design/rings.md](./design/rings.md) — Sharbh five-layer ADE architecture and lean `v0.1.0` cut.\n\
-             * [design/linkedin.md](./design/linkedin.md) — SharbhDev LinkedIn presence across Sharbh Vyuha (4 feeds, 8 entities, federated per-repo assets).\n\
+             * [design/linkedin.md](./design/linkedin.md) — Tantrh LinkedIn presence across Sharbh Vyuha (4 feeds, 8 entities, federated per-repo assets).\n\
              * [design/vyuha.md](./design/vyuha.md) — Eight-repository `Sharbh Vyuha` consolidation design (`sharbh`, `shulni`, `prangri`, `mandrh`, `hub`, `catalog`, `gateway`, `.github`).\n\
              * [design/roam.md](./design/roam.md) — Pi Roam multiplayer workspace parity across Places, Things, RBAC, Chat Mode, Canvas, Widgets, and A2A.\n\
              * [brand/DESIGN.md](./brand/DESIGN.md) — Visual design system, OKLCH themes, typography, and Safety Capsule rules.\n\
@@ -253,7 +253,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Source-verified reference docs:** [design/reference.md](./design/reference.md)\n\
              * **Cross-surface UI reliability:** [design/reliability.md](./design/reliability.md)\n\
              * **Five-layer ADE architecture:** [design/rings.md](./design/rings.md)\n\
-             * **SharbhDev LinkedIn presence:** [design/linkedin.md](./design/linkedin.md)\n\
+             * **Tantrh LinkedIn presence:** [design/linkedin.md](./design/linkedin.md)\n\
              * **Eight-repo Vyuha consolidation:** [design/vyuha.md](./design/vyuha.md)\n\
              * **Pi Roam multiplayer workspace parity:** [design/roam.md](./design/roam.md)\n\
              * **Visual design system:** [brand/DESIGN.md](./brand/DESIGN.md)\n\
@@ -454,7 +454,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
         "readme_pitch" => {
             let rel = facts.pitch_release.as_ref()?;
             let dl_base = format!(
-                "https://github.com/SharbhDev/sharbh/releases/download/{}",
+                "https://github.com/Tantrh/sharbh/releases/download/{}",
                 rel.tag
             );
             let media_base = "https://sharbh.dev/assets/pitch/media";
@@ -486,7 +486,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
                 ),
             };
             format!(
-                "* **Presentation video, audio, and thesis deck (informational only):** Pre-revenue and pre-incorporation at `{v}`. Signed release [`{tag}`](https://github.com/SharbhDev/sharbh/releases/tag/{tag}) (`SHA256SUMS` digest `{digest12}`) · Audio provenance: {prov}.\n\n\
+                "* **Presentation video, audio, and thesis deck (informational only):** Pre-revenue and pre-incorporation at `{v}`. Signed release [`{tag}`](https://github.com/Tantrh/sharbh/releases/tag/{tag}) (`SHA256SUMS` digest `{digest12}`) · Audio provenance: {prov}.\n\n\
                  {media_block}\n\n\
                  <p align=\"center\">\n\
                  \x20 <a href=\"{media_base}/{mp4}\"><strong>Watch 1080p Video (.mp4)</strong></a> &middot;\n\
@@ -515,7 +515,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
         "pitch_readme_media" => {
             let rel = facts.pitch_release.as_ref()?;
             let dl_base = format!(
-                "https://github.com/SharbhDev/sharbh/releases/download/{}",
+                "https://github.com/Tantrh/sharbh/releases/download/{}",
                 rel.tag
             );
             let media_base = "https://sharbh.dev/assets/pitch/media";
@@ -560,7 +560,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
                 ),
             };
             format!(
-                "Download the signed `.pptx`, `.pdf`, `.mp4`, `.m4a`, `.opus`, `.vtt`, and checksum assets from [`{tag}`](https://github.com/SharbhDev/sharbh/releases/tag/{tag}) (`SHA256SUMS` digest `{digest12}`). Audio provenance: {prov}.\n\n\
+                "Download the signed `.pptx`, `.pdf`, `.mp4`, `.m4a`, `.opus`, `.vtt`, and checksum assets from [`{tag}`](https://github.com/Tantrh/sharbh/releases/tag/{tag}) (`SHA256SUMS` digest `{digest12}`). Audio provenance: {prov}.\n\n\
                  {media_block}\n\n\
                  <p align=\"center\">\n\
                  \x20 <a href=\"{media_base}/{mp4}\"><strong>Watch 1080p Video (.mp4)</strong></a> &middot;\n\

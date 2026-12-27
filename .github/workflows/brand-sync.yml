@@ -51,6 +51,6 @@ jobs:
             exit 0
           fi
           for repo in prangri shulni; do
-            gh api "repos/SharbhDev/${repo}/dispatches" -f event_type=sharbh-brand-updated
-            echo "Dispatched sharbh-brand-updated to SharbhDev/${repo}"
+            gh api "repos/Tantrh/${repo}/dispatches" -f event_type=sharbh-brand-updated
+            echo "Dispatched sharbh-brand-updated to Tantrh/${repo}"
           done

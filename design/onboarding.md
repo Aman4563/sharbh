@@ -11,7 +11,7 @@
 
 ## Overview
 
-This design defines Phase 1A open-source developer onboarding across the three Trika repositories: **Sharbh** (`sharbh`), **Prangri** ([SharbhDev/prangri](https://github.com/SharbhDev/prangri)), and **Shulni** ([SharbhDev/shulni](https://github.com/SharbhDev/shulni)). It covers `learn/` handbooks, root `README.md` entrypoints, `CONTRIBUTING.md`, `.agents/doors/` front-doors, zero-dependency `cargo xtask` hooks, and static websites (`srx-site`, `pn-site`, `sn-site`).
+This design defines Phase 1A open-source developer onboarding across the three Trika repositories: **Sharbh** (`sharbh`), **Prangri** ([Tantrh/prangri](https://github.com/Tantrh/prangri)), and **Shulni** ([Tantrh/shulni](https://github.com/Tantrh/shulni)). It covers `learn/` handbooks, root `README.md` entrypoints, `CONTRIBUTING.md`, `.agents/doors/` front-doors, zero-dependency `cargo xtask` hooks, and static websites (`srx-site`, `pn-site`, `sn-site`).
 
 Each repository serves three audiences on the first screen through three separate entry paths:
 
@@ -36,7 +36,7 @@ Phase 1B (read-only `/onboard` door, zero-dependency `cargo xtask learn` runner,
 | **Route-Scoped CSP Airlock** | Static-site isolation where hub routes and `gh-pages` emit `0 B` JS and `0 B` WASM under `script-src 'none'`, while game routes load SRI-pinned WASM only on `--verify-target website`. |
 | **Stage-8 Arcade** | Existing 18 corridor triage games in `crates/{srx,pn,sn}-arcade` (`<= 2,500` SLOC, `<= 5 KiB` GLSL, frozen in maintenance mode). |
 | **Tier-2 Flagship** | Excluded clean-room WebGL2 PBR multi-genre crates specified in [design/flagship.md](./flagship.md) (deferred from Phase 1A). |
-| **Active Pointer** | An HTTPS link in `sharbh` that points to canonical artifacts owned by `SharbhDev/prangri` or `SharbhDev/shulni`. |
+| **Active Pointer** | An HTTPS link in `sharbh` that points to canonical artifacts owned by `Tantrh/prangri` or `Tantrh/shulni`. |
 | **`REUSE.toml`** | Repository license metadata manifest that maps file globs to SPDX license identifiers. |
 
 ---
@@ -120,7 +120,7 @@ None. All design questions for Phase 1A are closed:
 
 ## Technical Plan (Architecture)
 
-Each Trika repository (`sharbh`, Active Pointer [SharbhDev/prangri](https://github.com/SharbhDev/prangri), and Active Pointer [SharbhDev/shulni](https://github.com/SharbhDev/shulni)) stays standalone-cloneable. Shared contracts hold through identical file layouts, path-scoped hooks, and one byte-identical zero-dependency `agents_core.rs` module checked by SHA-256 parity.
+Each Trika repository (`sharbh`, Active Pointer [Tantrh/prangri](https://github.com/Tantrh/prangri), and Active Pointer [Tantrh/shulni](https://github.com/Tantrh/shulni)) stays standalone-cloneable. Shared contracts hold through identical file layouts, path-scoped hooks, and one byte-identical zero-dependency `agents_core.rs` module checked by SHA-256 parity.
 
 ### 1. Component Topology and Data Flow
 
@@ -237,7 +237,7 @@ Scope note: `AGENTS.md` Section 3 reserves the six strategic frameworks (`SWOT`,
 * [Master Architecture](./architecture.md)
 * [Release Roadmap](./roadmap.md)
 * [Workspace Rules](../AGENTS.md)
-* [Prangri Repository](https://github.com/SharbhDev/prangri) and [Shulni Repository](https://github.com/SharbhDev/shulni)
+* [Prangri Repository](https://github.com/Tantrh/prangri) and [Shulni Repository](https://github.com/Tantrh/shulni)
 
 ---
 
@@ -250,7 +250,7 @@ Scope note: `AGENTS.md` Section 3 reserves the six strategic frameworks (`SWOT`,
 
 ## Detailed Implementation Plan
 
-Each Trika repository (`sharbh`, standalone submodule `prangri/` at [SharbhDev/prangri](https://github.com/SharbhDev/prangri), and standalone submodule `shulni/` at [SharbhDev/shulni](https://github.com/SharbhDev/shulni)) lands its own atomic Phase 1A pull requests.
+Each Trika repository (`sharbh`, standalone submodule `prangri/` at [Tantrh/prangri](https://github.com/Tantrh/prangri), and standalone submodule `shulni/` at [Tantrh/shulni](https://github.com/Tantrh/shulni)) lands its own atomic Phase 1A pull requests.
 
 ### Target Files to Create or Modify
 
@@ -267,7 +267,7 @@ Each Trika repository (`sharbh`, standalone submodule `prangri/` at [SharbhDev/p
    * **Proposed Changes:** Remove `user.email == sarvex.jatasra@gmail.com`, `~/Knowledge/worktrees/`, and mandatory SSH signing requirements for external contributors. Run `cargo xtask flow agents render` to update `AGENTS.md`, `GEMINI.md`, `.claude/`, `.codex/hooks.json`, `.cursor/`, `.gemini/`, `.opencode/`, and `.agents/skills/`.
 4. **`learn/README.md` and `learn/quickstart.md` (Create)**
    * **Type / Scope:** ASD-STE100 onboarding documentation.
-   * **Proposed Changes:** Create `learn/README.md` with the three-door entry table, plain-English glosses, role index, and HTTPS Active Pointers to `SharbhDev/prangri` and `SharbhDev/shulni`. Create `learn/quickstart.md` with `cargo run -p srx -- demo --json` (alias for `srx verify drill`) and zero worktree or DCO prerequisites.
+   * **Proposed Changes:** Create `learn/README.md` with the three-door entry table, plain-English glosses, role index, and HTTPS Active Pointers to `Tantrh/prangri` and `Tantrh/shulni`. Create `learn/quickstart.md` with `cargo run -p srx -- demo --json` (alias for `srx verify drill`) and zero worktree or DCO prerequisites.
 5. **`learn/intern.md`, `learn/developer.md`, `learn/architect.md`, `learn/manager.md` (Modify)**
    * **Type / Scope:** ASD-STE100 role handbooks.
    * **Proposed Changes:** Replace `MIT` with `Apache-2.0`. Sync ADR and crate counts with existing `srx-docgen` markers. Clarify static hubs versus CSP-airlocked game routes. Remove hardcoded `~/Knowledge/worktrees/` paths and link `../CONTRIBUTING.md`.
@@ -281,7 +281,7 @@ Each Trika repository (`sharbh`, standalone submodule `prangri/` at [SharbhDev/p
    * **Type / Scope:** CI verification.
    * **Proposed Changes:** Add an `external-fork-smoke` job. Verify a non-maintainer Git identity, standard branch, `cargo xtask install-hooks`, DCO rejection without `-s`, and `git commit -s` without SSH signing.
 
-#### A2. Prangri (`prangri/` — [SharbhDev/prangri](https://github.com/SharbhDev/prangri))
+#### A2. Prangri (`prangri/` — [Tantrh/prangri](https://github.com/Tantrh/prangri))
 
 9. **`prangri/crates/pn-xtask/src/agents_core.rs` (Create) and `prangri/crates/pn-xtask/src/agents.rs` (Modify)**
    * **Type / Scope:** Zero-dependency automation (`pn-xtask`).
@@ -302,7 +302,7 @@ Each Trika repository (`sharbh`, standalone submodule `prangri/` at [SharbhDev/p
     * **Type / Scope:** CI verification.
     * **Proposed Changes:** Add an `external-fork-smoke` job with unset `SRX_FLOW_BIN` and isolated empty `HOME`. Verify `cargo xtask install-hooks`, `cargo xtask agents check`, and a DCO commit without SSH signing.
 
-#### A3. Shulni (`shulni/` — [SharbhDev/shulni](https://github.com/SharbhDev/shulni))
+#### A3. Shulni (`shulni/` — [Tantrh/shulni](https://github.com/Tantrh/shulni))
 
 15. **`shulni/crates/sn-xtask/src/agents_core.rs` (Create) and `shulni/crates/sn-xtask/src/{agents,hook}.rs` (Modify)**
     * **Type / Scope:** Zero-dependency automation (`sn-xtask`).
@@ -322,7 +322,7 @@ Each Trika repository (`sharbh`, standalone submodule `prangri/` at [SharbhDev/p
 
 ### Vyuha Expansion: Mandrh (4-Repo Parity)
 
-`SharbhDev/mandrh` (`mn`, `ADR-0033`) now matches the Trika onboarding layout across all four Vyuha repositories.
+`Tantrh/mandrh` (`mn`, `ADR-0033`) now matches the Trika onboarding layout across all four Vyuha repositories.
 
 * **Onboarding hub and front-doors:** `learn/` holds `README.md`, `quickstart.md`, `intern.md`, `developer.md`, `architect.md`, `manager.md`, `cookbook-mn0.md` through `cookbook-mn3.md`, and `troubleshooting.md`. Canonical doors sit in `.agents/doors/{onboard,start,land}.md`.
 * **Practice katas (`rustc_test`):** `learn/katas.yaml` registers seven offline exercises (`01-pcr11-ratchet`, `02-quote-binding`, `03-branch-budget`, `04-ring0-iommu`, `05-kv-ifc-lattice`, `06-vfio-flr-guard`, and `07-rpc-cap-gate`). `cargo xtask learn` runs edits inside gitignored `.srx/learn-scratch/` (not an OS security sandbox).

@@ -194,7 +194,7 @@ Add explicit `deny.toml` bans for `btleplug`, `bluer`, and `libdbus-sys`. Run `c
 Per [ADR-0009](../adr/0009-shulini.md) and [ADR-0018](../adr/0018-proximity.md), Track A keeps zero build or runtime dependency on `./shulni` or `./prangri`.
 
 * **`Prangri` (`pn`):** `srx-sbc` and `srx-gui` never link `CoreBluetooth`, `WinRT` BLE, `zbus`, `BlueZ`, or `libdbus-sys` (`0 MiB` radio RSS, zero macOS TCC prompts). Radio badge, TTL countdown, `ForegroundManual` pairing sheet, `0x2A00` hostname and controller-power disclosures, and `> 256 KiB` fallback guidance cross `StranglerSeam` (`srx-kit` `ViewModel`/`UiIntent`, `G16` additive-only `N-1` decoders) for identical rendering on `gpui` and `srx-sbc` (`G4` `<= 32 MiB` idle `VmRSS`).
-* **`Shulni` (`sn`):** On `512 MiB` Linux ARM SBCs running `srx-sbc`, Track A `srx-proximity` runs out-of-process behind `srxd` via `zbus` to host `BlueZ`. `RP2350` (`520 KiB` SRAM, no MMU) and `sn-sys` do not run Track A `srx-proximity` in `v0.3.0+`. Any future `sn-sys` BLE GATT adapter lives in `SharbhDev/shulni`, fits `G5`/`G17` budgets, keeps crypto out of Stage 1 ISO C11 (`sn-emit-core`), and preserves `WanFrame`, `bao-tree` (`1–4 KiB` leaves), and `inv-8`.
+* **`Shulni` (`sn`):** On `512 MiB` Linux ARM SBCs running `srx-sbc`, Track A `srx-proximity` runs out-of-process behind `srxd` via `zbus` to host `BlueZ`. `RP2350` (`520 KiB` SRAM, no MMU) and `sn-sys` do not run Track A `srx-proximity` in `v0.3.0+`. Any future `sn-sys` BLE GATT adapter lives in `Tantrh/shulni`, fits `G5`/`G17` budgets, keeps crypto out of Stage 1 ISO C11 (`sn-emit-core`), and preserves `WanFrame`, `bao-tree` (`1–4 KiB` leaves), and `inv-8`.
 
 ---
 

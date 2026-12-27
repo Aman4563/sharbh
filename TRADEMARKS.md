@@ -13,9 +13,9 @@ Section 6 of `LICENSE` (`Apache-2.0`) grants no permission to use trade names, t
 
 Sibling Sharbh ecosystem repositories enforce matching `Apache-2.0` Section 6 policies:
 
-* [Shulni Trademark Policy](https://github.com/SharbhDev/shulni/blob/main/TRADEMARKS.md) (`crates/sn-base` adds `Apache-2.0 WITH LLVM-exception` with zero `NOTICE` redistribution duty for compiled binaries).
-* [Prangri Trademark Policy](https://github.com/SharbhDev/prangri/blob/main/TRADEMARKS.md) (covers `Prangri`, `pn-*`, and `srx-sbc` distributions).
-* [Mandrh Trademark Policy](https://github.com/SharbhDev/mandrh/blob/main/TRADEMARKS.md) (covers `Mandrh` and `mn-*` Agentic OS substrate distributions).
+* [Shulni Trademark Policy](https://github.com/Tantrh/shulni/blob/main/TRADEMARKS.md) (`crates/sn-base` adds `Apache-2.0 WITH LLVM-exception` with zero `NOTICE` redistribution duty for compiled binaries).
+* [Prangri Trademark Policy](https://github.com/Tantrh/prangri/blob/main/TRADEMARKS.md) (covers `Prangri`, `pn-*`, and `srx-sbc` distributions).
+* [Mandrh Trademark Policy](https://github.com/Tantrh/mandrh/blob/main/TRADEMARKS.md) (covers `Mandrh` and `mn-*` Agentic OS substrate distributions).
 
 ## 2. Covered Marks
 
@@ -36,7 +36,7 @@ The project anchors brand identity on four coined names and human-authored geome
 ## 3. Permitted Uses
 
 * State truthful compatibility, such as "plugin for Sharbh", "compatible with Shulni", "built on Prangri", or "built on Mandrh".
-* Reference official repository URLs (`https://github.com/SharbhDev/sharbh`, `https://github.com/SharbhDev/shulni`, `https://github.com/SharbhDev/prangri`, `https://github.com/SharbhDev/mandrh`).
+* Reference official repository URLs (`https://github.com/Tantrh/sharbh`, `https://github.com/Tantrh/shulni`, `https://github.com/Tantrh/prangri`, `https://github.com/Tantrh/mandrh`).
 * Display unmodified badges or links to official releases.
 * **Personal and non-commercial community printing:** Individuals and non-profit meetups may print unmodified official Register A vector marks from `brand/assets/` or `brand/print/` for personal laptop stickers or free giveaways while keeping original proportions and clear-space. Commercial resale and modified marks remain restricted under Section 4.
 

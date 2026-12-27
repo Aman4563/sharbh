@@ -110,7 +110,7 @@ Four gaps limit how fast an angel investor or Chief Information Security Officer
 
 ### CUJ 2: Release Pipeline Publishes Signed Multi-OS Proof on `sharbh.dev/benchmarks/`
 
-* **Given:** A maintainer pushes a release tag `vMAJOR.MINOR.PATCH` (or prerelease tag) to `SharbhDev/sharbh`.
+* **Given:** A maintainer pushes a release tag `vMAJOR.MINOR.PATCH` (or prerelease tag) to `Tantrh/sharbh`.
 * **When:** `build-linux-x64`, `build-macos`, and `build-windows-x64` in [`.github/workflows/release.yml`](../.github/workflows/release.yml) run `cargo xtask bench proof --skip-build --bin-dir <dist> --out dist/v<VERSION>/attack-proof-v<VERSION>-<triple>.json`.
 * **Then:** `cargo xtask release assemble --out dist/v<VERSION> --bundle` auto-merges present receipts (requiring `x86_64-unknown-linux-gnu`), signs `SHA256SUMS` / `SHA256SUMS.sig`, and `website.yml` verifies the signature and passes `--attack-proof` to `cargo xtask site build` to publish multi-OS rows at `https://sharbh.dev/benchmarks/` (`0 B` JS, `0 B` WASM, `<= 150 KiB` gzip).
 

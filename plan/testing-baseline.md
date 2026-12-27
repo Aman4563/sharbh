@@ -7,7 +7,7 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Testing Design](../design/testing.md) | [ADR-0026](../adr/0026-tdd.md) | [ADR-0028](../adr/0028-testing.md)
 
-This document records the measured Phase 0A baseline at commit `66ee35c3c` on `SharbhDev/sharbh` (`origin/main`).
+This document records the measured Phase 0A baseline at commit `66ee35c3c` on `Tantrh/sharbh` (`origin/main`).
 All numbers below come directly from live local commands or GitHub API queries on `2026-12-25` UTC.
 Items that require an `ubuntu-latest` CI runner are marked pending.
 
@@ -17,8 +17,8 @@ Items that require an `ubuntu-latest` CI runner are marked pending.
 | :--- | :--- | :--- |
 | Commits in last `30` days (`origin/main`) | `2799` | `git log --since="30 days ago" --oneline` |
 | Commits starting with `fix` in last `30` days | `580` | `git log --since="30 days ago" --grep="^fix" --oneline` |
-| Open issues (`SharbhDev/sharbh`) | `565` | `gh api search/issues (type:issue is:open)` |
-| Closed issues (`SharbhDev/sharbh`) | `5` | `gh api search/issues (type:issue is:closed)` |
+| Open issues (`Tantrh/sharbh`) | `565` | `gh api search/issues (type:issue is:open)` |
+| Closed issues (`Tantrh/sharbh`) | `5` | `gh api search/issues (type:issue is:closed)` |
 | Open / closed issues with label `Bug` | `0` / `0` | `gh api search/issues (label:Bug)` — issues do not use `Bug` labels yet; Phase 4 must query native Issue Types |
 | Open pull requests | `256` | `gh api search/issues (type:pr is:open)` |
 | Merged pull requests | `9` | `gh api search/issues (type:pr is:merged)` |

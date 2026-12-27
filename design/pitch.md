@@ -17,7 +17,7 @@
 
 ## Overview
 
-This design specifies one text-first Sharbh Trika investor deck on `sharbh.dev/investors/` and GitHub (`SharbhDev/sharbh`). It ships a zero-JS HTML/CSS deck with `16:9` PDF printing in **Wave 1** (`0` new crates, `0` binary assets in Git, `0` media uploads to Cloudflare Pages).
+This design specifies one text-first Sharbh Trika investor deck on `sharbh.dev/investors/` and GitHub (`Tantrh/sharbh`). It ships a zero-JS HTML/CSS deck with `16:9` PDF printing in **Wave 1** (`0` new crates, `0` binary assets in Git, `0` media uploads to Cloudflare Pages).
 
 The deck presents the Sharbh Trika as one project under a `90/10` priority split:
 
@@ -114,10 +114,10 @@ Five gaps block a clear, accurate investor entry point today:
 
 ### CUJ 3: GitHub Reader Discovers the Pitch Source Without Clone Bloat (Wave 1)
 
-* **Given:** A reader opens `SharbhDev/sharbh`, `SharbhDev/shulni`, or `SharbhDev/prangri`.
+* **Given:** A reader opens `Tantrh/sharbh`, `Tantrh/shulni`, or `Tantrh/prangri`.
 * **When:** The reader clicks the top-level `README.md` link to `pitch/README.md` (or `https://sharbh.dev/investors/#labs` from submodules).
 * **Then:**
-  * `SharbhDev/sharbh` contains text-only `pitch/README.md`, `pitch/deck.yaml`, and sanitized `Register A` SVGs.
+  * `Tantrh/sharbh` contains text-only `pitch/README.md`, `pitch/deck.yaml`, and sanitized `Register A` SVGs.
   * `cargo xtask validate` rejects any `.pdf`, `.pptx`, `.mp4`, `.webm`, `.opus`, `.mp3`, `.wav`, or font binary outside `SKIP_DIRS` (`.git`, `target`, `dist`, `.srx`).
 
 ---
@@ -126,11 +126,11 @@ Five gaps block a clear, accurate investor entry point today:
 
 ### 1. System Topology (Wave 1 Active)
 
-One text-first source in `SharbhDev/sharbh` drives the zero-JS `sharbh.dev/investors/` page. Submodules hold one footer link and one `README.md` line only.
+One text-first source in `Tantrh/sharbh` drives the zero-JS `sharbh.dev/investors/` page. Submodules hold one footer link and one `README.md` line only.
 
 ```mermaid
 flowchart TD
-    subgraph Source["Canonical Source (SharbhDev/sharbh)"]
+    subgraph Source["Canonical Source (Tantrh/sharbh)"]
         Readme["pitch/README.md"]
         Deck["pitch/deck.yaml (10 slides, 6 layouts)"]
         Svgs["pitch/assets/slide-NN.svg (Register A)"]
@@ -301,7 +301,7 @@ Only **Wave 1** is active below (`0` new crates, `0` Pages media, `0` new submod
 ### Target Files to Create or Modify
 
 #### 1. `design/venture.md`, `design/business.md`, `design/narrative.md`, `design/diligence.md`, `design/portal.md`, `design/sharbh.md`, and `README.md` (Modify)
-* **Type / Scope:** Strategic documentation reconciliation (`SharbhDev/sharbh`).
+* **Type / Scope:** Strategic documentation reconciliation (`Tantrh/sharbh`).
 * **Proposed Changes:**
   * Update scope-split tables in `business.md`, `venture.md`, and `narrative.md` to the **Seven-Document Strategic Scope Split** (including `./pitch.md` and `./narrative.md`).
   * Narrow the `M0` pitch-deck ban in `venture.md` (`L67`) and `narrative.md` (`L68`) to allow this minimal zero-JS informational thesis page. Update `diligence.md` phrasing (`without a slide deck`) to note the optional `sharbh.dev/investors/` page.
@@ -309,7 +309,7 @@ Only **Wave 1** is active below (`0` new crates, `0` Pages media, `0` new submod
   * Sync `portal.md` (`38 + 3 + 0 + 3 = 44` partition, `11` theme families, `Apache-2.0` license) and update stale `MIT` core mentions in `narrative.md` and `sharbh.md` to `Apache-2.0`. Add `pitch/README.md` link to root `README.md`.
 
 #### 2. `pitch/README.md`, `pitch/deck.yaml`, and `pitch/assets/slide-01.svg`..`slide-10.svg` (Create)
-* **Type / Scope:** Canonical Wave 1 text and vector source (`SharbhDev/sharbh`).
+* **Type / Scope:** Canonical Wave 1 text and vector source (`Tantrh/sharbh`).
 * **Proposed Changes:**
   * Create `pitch/README.md` with ASD-STE100 header, pre-incorporation notice, disclaimer, Legal Scope Note, `https://sharbh.dev/investors/` link, and `investors@sharbh.dev`.
   * Create `pitch/deck.yaml` with `10` ordered slides across the `6` layouts in Technical Plan §2, `id: "labs"` on the Trika slide, plain English on canvas, `hero_alt` text, and `diligence_refs` using `/docs/guides/<slug>/`.
@@ -342,7 +342,7 @@ Only **Wave 1** is active below (`0` new crates, `0` Pages media, `0` new submod
 * **Proposed Changes:**
   * `shulni`: Add one footer link (`Investors` -> `https://sharbh.dev/investors/#labs`) in `shulni/crates/sn-site/src/routes.rs` and one link line in `shulni/README.md`.
   * `prangri`: Add one footer link (`Investors` -> `https://sharbh.dev/investors/#labs`) in `prangri/crates/pn-site/src/prangri/routes.rs` and one link line in `prangri/README.md`.
-  * Update `shulni` and `prangri` submodule pointers in `SharbhDev/sharbh` after upstream checks pass.
+  * Update `shulni` and `prangri` submodule pointers in `Tantrh/sharbh` after upstream checks pass.
 
 #### 7. `.github/workflows/website.yml` (Modify)
 * **Type / Scope:** Path trigger and live body smoke check.

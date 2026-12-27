@@ -12,7 +12,7 @@
 
 Sharbh runs on constrained SSH terminals, embedded boards, integrated-GPU laptops, and high-refresh desktop monitors above `120 Hz`. A single fixed visual budget either slows down low-resource devices or wastes available headroom on high-refresh systems.
 
-At the same time, visual effects must never lower security contrast, starve active LLM inference leases, or allow untrusted repository configs to change global presentation rules. This record proposes a deterministic, pure-data policy layer inside Track A (`srx-kit::morph`) that scales fidelity safely and prepares clean reuse by `SharbhDev/prangri` in Stage 2.
+At the same time, visual effects must never lower security contrast, starve active LLM inference leases, or allow untrusted repository configs to change global presentation rules. This record proposes a deterministic, pure-data policy layer inside Track A (`srx-kit::morph`) that scales fidelity safely and prepares clean reuse by `Tantrh/prangri` in Stage 2.
 
 ## Decision
 
@@ -27,7 +27,7 @@ At the same time, visual effects must never lower security contrast, starve acti
    * **Live `srxd` web parity:** `srx-web` renders a zero-JS CSS active tier readout, tier captions, dashed `F0` wireframe, and specular `F4` glass across cards and the 7-tool CSS drawer (`.ws-kbd-pop`). Zone-0 badges stay solid and unblurred.
    * **Android Compose parity:** `app/android` defines `SrxMorphPolicy` in `Morph.kt`, reads refresh rate, battery saver, thermal status, and reduce-motion in `MainActivity.kt`, adds a Settings slider, and locks TV wallboards read-only.
 6. **Phase-B foundations (`0x032B`):** `srx-proto` defines `CMD_UI_EFFECTS_YIELD` (`0x032B`), `UiEffectsYieldRequest`, and `UiEffectsYieldAck`. `srxd` validates `Client` or `Admin` planes and records monotonic `seq` acknowledgements. `srx-ui` wires `report_ui_effects_yield`, non-blocking GPUI critical pressure reclaim, and `MorphPopover` Phase-B diagnostics. `srx doctor --json` emits all seven `ProbeHealthMap` signals without GPU initialization.
-7. **Stage-2 `Prangri` boundary:** Keep zero Cargo dependency on `./prangri/` per [ADR-0009](./0009-shulini.md). `Prangri` `ADR-0009` (`fe7f419`) ported `18`-vector parity, `PacingMode::InteractiveNative`, `UiIntent::SetMorphLevel`, and `#[repr(C)]` pods. `SharbhDev/prangri` [`ADR-0011`](https://github.com/SharbhDev/prangri/blob/main/adr/0011-adaptive-fidelity-unification.md) (`PN-F-037`, `c0d0b465`) owns allocation-free `TumblingHistogram`, `28` vectors, `SealedSafety`, and the `22`-theme APCA scrim LUT. It also owns `FidelityControlWidget`, `G17`/`G18`, Wave 3 `.sn` parity, and `pn-site` proofs. `srx-kit::morph` aligns with zero-`VecDeque` `TumblingHistogram` and the `28`-vector fixture.
+7. **Stage-2 `Prangri` boundary:** Keep zero Cargo dependency on `./prangri/` per [ADR-0009](./0009-shulini.md). `Prangri` `ADR-0009` (`fe7f419`) ported `18`-vector parity, `PacingMode::InteractiveNative`, `UiIntent::SetMorphLevel`, and `#[repr(C)]` pods. `Tantrh/prangri` [`ADR-0011`](https://github.com/Tantrh/prangri/blob/main/adr/0011-adaptive-fidelity-unification.md) (`PN-F-037`, `c0d0b465`) owns allocation-free `TumblingHistogram`, `28` vectors, `SealedSafety`, and the `22`-theme APCA scrim LUT. It also owns `FidelityControlWidget`, `G17`/`G18`, Wave 3 `.sn` parity, and `pn-site` proofs. `srx-kit::morph` aligns with zero-`VecDeque` `TumblingHistogram` and the `28`-vector fixture.
 
 ## Amendment (`2026-12-26`): Six-Tier Pure-Visual Redistribution (`F0`–`F5`)
 
@@ -39,7 +39,7 @@ This amendment records the Stage 0 contract that expands `FidelityProfile` from 
 4. **Orthogonal `DisplayColorSpace`:** Decouple `Srgb`, `DisplayP3`, and `HdrEdr` from RAM and VRAM tiers. This lets `16 GiB` Display-P3 laptops keep wide-gamut colors.
 5. **Memory, refresh, and Zone-0 guards:** Latch HDR swapchain format at window creation. Use baked zero-FBO specular LUTs plus transient purgeable `F5` modal blur targets. Purge those targets on `Dormant0Hz` entry to free VRAM for local LLMs. Keep root swapchains opaque above `144 Hz` with scissor-clipped modal blur. Read VRAM headroom from `srxd` `ResourceLeaseBroker`. Forbid `D3cold`-waking GPU probes. Enforce APCA `Lc >= 75` without CPU readback. Render Zone 0 in a final `BlendState::Opaque` pass without backdrop texture bindings.
 6. **Two-row popover (website):** Put the `Auto` toggle and live provenance caption on Row 1. Put the symmetrical six-cell `F0`–`F5` rail on Row 2 (`>= 44 px` touch targets). Use progressive disclosure on compact hosts. Hoist radio inputs to `<body>` and persist selection via SRI-pinned `assets/prefs.js` (`<= 1,024 B` gzip, `script-src 'self'`).
-7. **Provenance and rollout:** Extend `srx doctor --json` and `SrxCapRing` with `effective_profile`, `clamp_reason`, `shader_pass`, `shader_breaker_tripped`, and `offscreen_targets_allocated`. Stages 0–5 are complete across `SharbhDev/sharbh`, `SharbhDev/prangri` (`aa9dd9d`, pinned at `abf1250`), and `SharbhDev/shulni` (`1e25630`). `srx-xtask` enforces non-Cargo byte parity across the `20` YAML and `30` curated vector fixtures.
+7. **Provenance and rollout:** Extend `srx doctor --json` and `SrxCapRing` with `effective_profile`, `clamp_reason`, `shader_pass`, `shader_breaker_tripped`, and `offscreen_targets_allocated`. Stages 0–5 are complete across `Tantrh/sharbh`, `Tantrh/prangri` (`aa9dd9d`, pinned at `abf1250`), and `Tantrh/shulni` (`1e25630`). `srx-xtask` enforces non-Cargo byte parity across the `20` YAML and `30` curated vector fixtures.
 
 ## Phase-B and Phase-0 Evidence (`2026-12-27`)
 
@@ -114,8 +114,8 @@ Promote this record from `Proposed` to `Accepted` and update `P-07`, `P-12`, `P-
 * [ADR-0009: Two-Track Architecture](./0009-shulini.md)
 * [ADR-0013: Procedural 3D Developer Arcade](./0013-arcade.md)
 * [Adaptive Fidelity Design](../design/morph.md)
-* [Prangri ADR-0011: Adaptive Fidelity Unification](https://github.com/SharbhDev/prangri/blob/main/adr/0011-adaptive-fidelity-unification.md)
-* [Prangri Morph Specification](https://github.com/SharbhDev/prangri/blob/main/specs/morph.md)
+* [Prangri ADR-0011: Adaptive Fidelity Unification](https://github.com/Tantrh/prangri/blob/main/adr/0011-adaptive-fidelity-unification.md)
+* [Prangri Morph Specification](https://github.com/Tantrh/prangri/blob/main/specs/morph.md)
 * [Surfaces Specification](../specs/surfaces.md)
 * [Kernel Specification](../specs/kernel.md)
 * [Feature Freeze Ledger](../features/freeze.md)

@@ -3877,7 +3877,7 @@ pub fn run_bench_cagebench(opts: &CagebenchOpts) -> Result<CagebenchReport, Stri
             receipt_sha256: None,
             signature_verified: false,
             note: format!(
-                "Unmounted cagebench binary absent at '{}'; install SharbhDev/cagebench v0.0.3+ out-of-tree or pass --receipt.",
+                "Unmounted cagebench binary absent at '{}'; install Tantrh/cagebench v0.0.3+ out-of-tree or pass --receipt.",
                 bin_path.display()
             ),
         });
@@ -3906,7 +3906,7 @@ pub fn run_bench_cagebench(opts: &CagebenchOpts) -> Result<CagebenchReport, Stri
             cagebench_bin_found: false,
             receipt_sha256: None,
             signature_verified: false,
-            note: "Unmounted cagebench binary absent; install SharbhDev/cagebench v0.0.3+ out-of-tree or pass --receipt.".to_owned(),
+            note: "Unmounted cagebench binary absent; install Tantrh/cagebench v0.0.3+ out-of-tree or pass --receipt.".to_owned(),
         }),
     }
 }

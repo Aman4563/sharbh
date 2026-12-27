@@ -796,7 +796,7 @@ WantedBy=multi-user.target\n"
             let mut out = format!(
                 "services:\n\
   srx-blob-anchor:\n\
-    image: ghcr.io/sharbhdev/srx-blob:latest\n\
+    image: ghcr.io/tantrh/srx-blob:latest\n\
     user: \"65532:65532\"\n\
     read_only: true\n\
     cap_drop:\n\

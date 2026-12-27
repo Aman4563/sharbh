@@ -179,7 +179,7 @@ pub fn to_sarif_json_with_sources(
                 "driver": {
                     "name": "srx-lint",
                     "version": env!("CARGO_PKG_VERSION"),
-                    "informationUri": "https://github.com/SharbhDev/sharbh",
+                    "informationUri": "https://github.com/Tantrh/sharbh",
                     "rules": rules,
                 }
             },

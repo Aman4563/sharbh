@@ -564,7 +564,7 @@ mod wasi_burst_tests {
             job: K8sJobSpec {
                 job_name: "wasi-lint-job".to_owned(),
                 namespace: "sharbh-plugins".to_owned(),
-                image: format!("ghcr.io/sharbhdev/plugins/lint@sha256:{digest}"),
+                image: format!("ghcr.io/tantrh/plugins/lint@sha256:{digest}"),
                 runtime_class: runtime_class.to_owned(),
                 active_deadline_seconds: 120,
                 tenant: TenantId::parse("tenant-a").unwrap_or_else(|e| panic!("tenant: {e}")),
@@ -626,7 +626,7 @@ mod wasi_burst_tests {
         );
 
         let mut bad_cwasm = sample_burst("wasmtime", spiffe_id.clone(), svid);
-        bad_cwasm.job.image = format!("ghcr.io/sharbhdev/lint.cwasm@sha256:{}", "ab".repeat(32));
+        bad_cwasm.job.image = format!("ghcr.io/tantrh/lint.cwasm@sha256:{}", "ab".repeat(32));
         assert!(
             target
                 .prepare_wasi_plugin_burst(&mut fsm, true, true, &bad_cwasm)

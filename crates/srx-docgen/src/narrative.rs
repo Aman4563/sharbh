@@ -1184,7 +1184,7 @@ trinity:
       name: "Sharbh"
       code: "sr / srx"
       url: "https://sharbh.dev/"
-      repo: "https://github.com/SharbhDev/sharbh"
+      repo: "https://github.com/Tantrh/sharbh"
       role: "Track A Runtime"
       blurb: "Local-first pure-Rust runtime for code agents."
 

@@ -5,7 +5,7 @@
 * **Version:** `0.0.1`
 * **Status:** Proposed (Pre-Revenue)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Concept Brief](./sharbh.md) | [Enterprise Architecture](./enterprise.md) | [GTM Strategy](./gtm.md) | [Venture Readiness](./venture.md) | [Narrative Playbook](./narrative.md) | [Pitch Deck](./pitch.md) | [Enterprise FAQ](./faq.md) | [Pilot Kit](./pilot.md) | [Dedicated Platforms](./platforms.md) | [Release Roadmap](./roadmap.md) | [Web Platform](./portal.md) | [Core Principles](../principles/README.md) | [ADR Index](../adr/README.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0010](../adr/0010-pqc.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Shulni Business Model](https://github.com/SharbhDev/shulni/blob/main/design/business.md) | [Prangri Business Model](https://github.com/SharbhDev/prangri/blob/main/design/business.md) | [DEFERRED.md](../DEFERRED.md) | [Governance](../GOVERNANCE.md) | [Workspace Rules](../AGENTS.md)
+* **References:** [Concept Brief](./sharbh.md) | [Enterprise Architecture](./enterprise.md) | [GTM Strategy](./gtm.md) | [Venture Readiness](./venture.md) | [Narrative Playbook](./narrative.md) | [Pitch Deck](./pitch.md) | [Enterprise FAQ](./faq.md) | [Pilot Kit](./pilot.md) | [Dedicated Platforms](./platforms.md) | [Release Roadmap](./roadmap.md) | [Web Platform](./portal.md) | [Core Principles](../principles/README.md) | [ADR Index](../adr/README.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0010](../adr/0010-pqc.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Shulni Business Model](https://github.com/Tantrh/shulni/blob/main/design/business.md) | [Prangri Business Model](https://github.com/Tantrh/prangri/blob/main/design/business.md) | [DEFERRED.md](../DEFERRED.md) | [Governance](../GOVERNANCE.md) | [Workspace Rules](../AGENTS.md)
 
 <!-- srx:sync:start:design_index_stats -->
 * **Total Tool Dossiers:** 964 (7 manual source-level audits + 957 track dossiers)
@@ -29,14 +29,14 @@
 
 Sharbh targets a bootstrapped software company in **Regime 1** (`$1M–$20M` annual recurring revenue (`ARR`), `1–20` staff). It accepts zero venture capital growth mandates. Optional **Regime 2** (`$20M–$200M` ARR, `H3–H5`) scale-up economics live separately in [Enterprise Architecture](./enterprise.md) behind an explicit capital review gate. All planned runtime crates listed in [Release Roadmap](./roadmap.md) stay pure `Apache-2.0`, local-first (`AirgapLocal` default), zero-account, and zero-default-telemetry under [P-01](../principles/cleanroom.md), [P-08](../principles/offline.md), and [P-10](../principles/tokens.md).
 
-Primary commercial revenue comes from a separate, self-hosted offering (`SharbhDev/sharbh-enterprise`) sold to regulated enterprises and air-gapped networks. Buyers are Chief Information Security Officers (`CISOs`) and Vice Presidents of Engineering. Zero customer source code, bearer keys, or telemetry leave customer infrastructure.
+Primary commercial revenue comes from a separate, self-hosted offering (`Tantrh/sharbh-enterprise`) sold to regulated enterprises and air-gapped networks. Buyers are Chief Information Security Officers (`CISOs`) and Vice Presidents of Engineering. Zero customer source code, bearer keys, or telemetry leave customer infrastructure.
 
-An optional post-`v0.1.0` general availability (`GA`) convenience service, **Sharbh Gateway** (`SharbhDev/gateway`, [Dedicated Platforms](./platforms.md), [ADR-0014](../adr/0014-platforms.md)), stays outside this core enterprise model. It offers prepaid `metered` and quota-capped `pack` inference routing for teams that opt in. It never activates in `AirgapLocal` and never adds markup to Bring Your Own Key (`BYOK`) or local open-weight models. Launch of hosted Gateway operations requires a separate post-GA profit-and-loss brief.
+An optional post-`v0.1.0` general availability (`GA`) convenience service, **Sharbh Gateway** (`Tantrh/gateway`, [Dedicated Platforms](./platforms.md), [ADR-0014](../adr/0014-platforms.md)), stays outside this core enterprise model. It offers prepaid `metered` and quota-capped `pack` inference routing for teams that opt in. It never activates in `AirgapLocal` and never adds markup to Bring Your Own Key (`BYOK`) or local open-weight models. Launch of hosted Gateway operations requires a separate post-GA profit-and-loss brief.
 
 ### Wedge-to-Control-Plane Commercial Arc
 
 * **Land wedge (`Apache-2.0` core):** Engineers wrap existing agents (`Claude Code`, `Codex`, `OpenCode`, and `MCP`) with zero editor migration and zero Docker. Offline `srx verify drill` proves 4-layer containment in under `60` seconds.
-* **Enterprise control plane (`SharbhDev/sharbh-enterprise`):** Paid tiers sell fleet governance rather than support SLAs alone. Phase 1 delivers Git/CI `OrgMdm` policy packs, signed `srx-advisory.db` feeds, and `SOC 2` `DSSE` evidence archives (`Regime 1`). Optional `Regime 2` ([Enterprise Architecture](./enterprise.md)) adds Customer-VPC `srx-control serve`, `<5s` emergency freeze, `2-of-3` policy quorum, `srx-oracle-pool`, and inline FinOps spend breakers.
+* **Enterprise control plane (`Tantrh/sharbh-enterprise`):** Paid tiers sell fleet governance rather than support SLAs alone. Phase 1 delivers Git/CI `OrgMdm` policy packs, signed `srx-advisory.db` feeds, and `SOC 2` `DSSE` evidence archives (`Regime 1`). Optional `Regime 2` ([Enterprise Architecture](./enterprise.md)) adds Customer-VPC `srx-control serve`, `<5s` emergency freeze, `2-of-3` policy quorum, `srx-oracle-pool`, and inline FinOps spend breakers.
 
 ### Strategic Document Ownership
 
@@ -100,7 +100,7 @@ Five economic and procurement contradictions shape this business model:
   * Fix `DefaultConfigResolver` tighten-only enforcement ([P-02](../principles/confinement.md)) and Windows ACL checks as a standalone `Apache-2.0` security task in `srx-kernel`.
 * **Phase 1 (Smallest Viable Commercial Artifact — Zero-Infra Git/CI Control Plane):**
   * Sign `3–5` fixed-scope `90-day` Design Partner pilots (`$15k–$50k`, `100%` creditable to Year-1 licensing).
-  * Deliver reproducible, Apple-notarized, Windows Authenticode-signed, post-quantum-ready ([ADR-0010](../adr/0010-pqc.md)), `SLSA`-attested air-gap archives with CycloneDX 1.6 software bills of materials (`SBOMs`) from private `SharbhDev/sharbh-enterprise`.
+  * Deliver reproducible, Apple-notarized, Windows Authenticode-signed, post-quantum-ready ([ADR-0010](../adr/0010-pqc.md)), `SLSA`-attested air-gap archives with CycloneDX 1.6 software bills of materials (`SBOMs`) from private `Tantrh/sharbh-enterprise`.
   * Deliver weekly signed `srx-advisory.db` updates with reachability-triaged Vulnerability Exploitability eXchange (`VEX`) data, `MCP`/`SKILL.md` exploit signatures, and **capability-pinned `Cedar` envelopes plus pinned upstream SHA-256 digests for the Top `15–25` enterprise `MCP` servers** (hardening as data; zero third-party binary rebuilds or third-party IP indemnity in `H1`).
   * Deliver a stateless CI validator (`srx-control`) that checks `OrgMdm` rules with `cvc5` and produces unsigned artifacts for signature by an offline or protected organization key.
   * Export `SOC 2` `DSSE` evidence archives and open `Apache-2.0` `V-INV-21` PR receipts (`https://sharbh.dev/attestation/agent-session/v1`, strict metadata allowlist, verified by `srx verify pr-receipt`) into customer Git, object storage, or SIEM tools.
@@ -180,11 +180,11 @@ Sharbh separates software artifacts across public, Act-2 R&D, opt-in, and privat
 | :--- | :--- | :--- | :--- | :--- |
 | **Runtime Workspace** | Public repo (`crates/`) | `Apache-2.0` | Planned ADE crates (see [Release Roadmap](./roadmap.md)) | **None (forbidden)** |
 | **Repository Tooling** | Public repo (excluded standalone `crates/srx-*`) | `Apache-2.0` | `9` tools (`srx-xtask`, `srx-docgen`, `srx-font`, `srx-track`, `srx-flow`, `srx-research`, `srx-dossier`, `srx-site`, `srx-pitch`) | **None (forbidden)** |
-| **Act-2 Systems Language (`Shulni`)** | `SharbhDev/shulni` (`./shulni`) | `Apache-2.0` (`sn-base`: `+ LLVM-exception`) | `srx-sn` compiler, `sn-lsp`, `sn-base`, C11 emitter ([ADR-0009](../adr/0009-shulini.md)) | **None (forbidden)** |
-| **Act-2 UI Toolkit (`Prangri`)** | `SharbhDev/prangri` (`./prangri`) | `Apache-2.0` | `pn-*` crates, `srx-sbc`, `pn-web`, `20`-gate verifier ([ADR-0009](../adr/0009-shulini.md)) | **None (forbidden)** |
-| **Opt-In Catalog (`Hub`)** | `SharbhDev/hub` | `Apache-2.0` | Static `TUF` + `DSSE` snapshot (`< 2 MiB`, [ADR-0014](../adr/0014-platforms.md)) | **None (forbidden)** |
-| **Opt-In Convenience (`Gateway`)** | `SharbhDev/gateway` | `Apache-2.0` | Post-GA prepaid `metered`/`pack` router ([ADR-0014](../adr/0014-platforms.md)) | Optional Gateway quota only (exempt from workspace ban) |
-| **Commercial Enterprise** | Private repo (`SharbhDev/sharbh-enterprise`) | Commercial | `srx-control`, `srx-mirror`, air-gap `.tar.zst` bundles, VEX, compliance packs, LTS builds | **Exclusive owner** |
+| **Act-2 Systems Language (`Shulni`)** | `Tantrh/shulni` (`./shulni`) | `Apache-2.0` (`sn-base`: `+ LLVM-exception`) | `srx-sn` compiler, `sn-lsp`, `sn-base`, C11 emitter ([ADR-0009](../adr/0009-shulini.md)) | **None (forbidden)** |
+| **Act-2 UI Toolkit (`Prangri`)** | `Tantrh/prangri` (`./prangri`) | `Apache-2.0` | `pn-*` crates, `srx-sbc`, `pn-web`, `20`-gate verifier ([ADR-0009](../adr/0009-shulini.md)) | **None (forbidden)** |
+| **Opt-In Catalog (`Hub`)** | `Tantrh/hub` | `Apache-2.0` | Static `TUF` + `DSSE` snapshot (`< 2 MiB`, [ADR-0014](../adr/0014-platforms.md)) | **None (forbidden)** |
+| **Opt-In Convenience (`Gateway`)** | `Tantrh/gateway` | `Apache-2.0` | Post-GA prepaid `metered`/`pack` router ([ADR-0014](../adr/0014-platforms.md)) | Optional Gateway quota only (exempt from workspace ban) |
+| **Commercial Enterprise** | Private repo (`Tantrh/sharbh-enterprise`) | Commercial | `srx-control`, `srx-mirror`, air-gap `.tar.zst` bundles, VEX, compliance packs, LTS builds | **Exclusive owner** |
 
 The private repository consumes versioned `Apache-2.0` `srx-*` crates and `ADR-0014` `TUF`/`DSSE` schemas one-way with `NOTICE` attribution.
 
@@ -228,7 +228,7 @@ Detailed Rust traits, wire frames, `Cargo.toml` edits, and DDL belong in `specs/
 
 1. **Separated Policy Validation and Signing:** CI runners run `cvc5` validation and emit unsigned policy artifacts. An offline or protected organization approval key signs `OrgMdm` bundles. Phase-1 MDM push gives **sync-interval revocation (`15 min`–`24+ hr` check-in latency)**, not an instant kill-switch.
 2. **Reuse `ADR-0010` and `ADR-0014` Trust Formats:** Standardize on `DSSE v1 PAE Ed25519`, `TUF` metadata, and `WeightManifest` hoisted into `srx-proto` and `srx-policy` per [ADR-0014](../adr/0014-platforms.md). Do not create a competing `CryptoProvider` trait or duplicate manifest schema. (`BLAKE3` is a cryptographic hash, just non-FIPS.)
-3. **Private Air-Gap Bundle Assembly:** Assemble commercial `srx-advisory.db` archives exclusively inside `SharbhDev/sharbh-enterprise` (`srx-mirror`). Do not bundle commercial feeds inside public `Apache-2.0` `crates/srx-xtask/src/release.rs`.
+3. **Private Air-Gap Bundle Assembly:** Assemble commercial `srx-advisory.db` archives exclusively inside `Tantrh/sharbh-enterprise` (`srx-mirror`). Do not bundle commercial feeds inside public `Apache-2.0` `crates/srx-xtask/src/release.rs`.
 4. **Daemon Digest Attribution and Audit Export:** `srxd` populates active `OrgMdm`, policy-bundle, and advisory-database digests on `DaemonStatus`. It serves `CMD_AUDIT_EXPORT` (`0x0076`) and `CMD_DIAG_BUNDLE` (`0x0077`) per [specs/proto.md](../specs/proto.md) with zero license checks.
 5. **Strict-Allowlist Air-Gap Diagnostics:** Default support bundles emit only numeric counters, enum codes, version flags, and SHA-256 digests (zero free-form text, zero paths, zero code). Regex matching alone does not guard vendor support transfers.
 6. **Standalone `Apache-2.0` Security Fixes:** `DefaultConfigResolver` tighten-only enforcement (`P-02`) and Windows ACL checks live in `srx-kernel` as unconditional `Apache-2.0` security fixes, separate from commercial scope.
@@ -283,7 +283,7 @@ These capabilities stay deferred until paid contracts justify dedicated engineer
 
 ### 7. Governance, Trademark, Legal, and Web Surface Boundary
 
-* **Sole `Apache-2.0` Trinity + Enterprise MSA Value:** All three Trinity OSS repositories use `Apache-2.0` and `DCO` 1.1 sign-off (zero CLA barrier, per [ADR-0019](../adr/0019-licensing.md)). `SharbhDev/shulni` adds `Apache-2.0 WITH LLVM-exception` on `crates/sn-base` so user-compiled binaries carry zero `NOTICE` redistribution duty. Commercial MSAs differentiate on indemnity, warranty, SLA, notarized releases, and escrow inside `SharbhDev/sharbh-enterprise`.
+* **Sole `Apache-2.0` Trinity + Enterprise MSA Value:** All three Trinity OSS repositories use `Apache-2.0` and `DCO` 1.1 sign-off (zero CLA barrier, per [ADR-0019](../adr/0019-licensing.md)). `Tantrh/shulni` adds `Apache-2.0 WITH LLVM-exception` on `crates/sn-base` so user-compiled binaries carry zero `NOTICE` redistribution duty. Commercial MSAs differentiate on indemnity, warranty, SLA, notarized releases, and escrow inside `Tantrh/sharbh-enterprise`.
 * **Brand Protection:** Publish [TRADEMARKS.md](../TRADEMARKS.md) reserving `Sharbh`, `Shulni`, and `Prangri` marks for official signed distributions so modified forks use distinct names. Treat `srx`, `sn`, and `pn` as technical prefixes pending trademark clearance (`OQ-S3`).
 * **Pre-Pilot `#1` Signing Checklist (Gated on First Pilot Letter of Intent):** Do not block `0.0.1` engineering on pre-revenue filings. Trigger these steps once Pilot `#1` signs a Letter of Intent (`LOI`):
   * Incorporate operating entity (`EIN`, bank account, `D-U-N-S`) and execute founder IP assignment (preserving `Apache-2.0` grant on OSS crates).
@@ -295,12 +295,12 @@ These capabilities stay deferred until paid contracts justify dedicated engineer
 
 ### 8. Trinity Commercial Scope: Shulni and Prangri (Act-2 Gated R&D)
 
-Under the 90/10 priority rule ([Venture Readiness](./venture.md)), Act-1 `Sharbh` receives `90%` of focus. `Shulni` (`SharbhDev/shulni`) and `Prangri` (`SharbhDev/prangri`) form the Act-2 R&D wing (`10%` Sharbh Labs budget) with zero Cargo edges from Track A (`K-INV-15`).
+Under the 90/10 priority rule ([Venture Readiness](./venture.md)), Act-1 `Sharbh` receives `90%` of focus. `Shulni` (`Tantrh/shulni`) and `Prangri` (`Tantrh/prangri`) form the Act-2 R&D wing (`10%` Sharbh Labs budget) with zero Cargo edges from Track A (`K-INV-15`).
 
 * **Stop-loss gating:** Zero paid SKUs, zero SLAs, and zero paid marketing start before proof gates record a `Measured` pass (`M4`, `G0`, `G2`, and `G14` per [ADR-0009](../adr/0009-shulini.md)).
 * **Zero-royalty open core:** Both repositories stay `Apache-2.0` with `DCO` sign-off and zero entitlement code. `Shulni` `crates/sn-base` adds `Apache-2.0 WITH LLVM-exception`. Compiled `.sn` binaries and deployed `Prangri` devices carry zero royalties.
 * **Prangri desktop guard:** `Prangri` stays Shulni-exclusive under `ADR-0003`. Desktop `srx-gui` activates only if `P-12` records a `gpui` Hard Fail.
-* **Act-2 Enterprise add-ons (`SharbhDev/sharbh-enterprise`, `Target Model`):**
+* **Act-2 Enterprise add-ons (`Tantrh/sharbh-enterprise`, `Target Model`):**
 
 | Wing | Post-Gate SKU | Price (`Target Model`) | Gate | Primary Deliverables |
 | :--- | :--- | :--- | :--- | :--- |
@@ -309,7 +309,7 @@ Under the 90/10 priority rule ([Venture Readiness](./venture.md)), Act-1 `Sharbh
 | **`Prangri`** | Embedded & Kiosk `srx-sbc` LTS | `+$20k–$50k/yr` add-on (`$35k–$75k/yr` standalone) | `G14` (`512 MiB`) | Signed KMS/DRM bundles, SBOM, `SLSA`, zero per-unit royalties. |
 | **`Prangri`** | Regulated HMI Compliance Tier | `$100k+/yr` floor | `G14` + `M4` | Signed `DSSE` `20`-gate packs (`WCAG`/`CVD`, Safety Capsule, CSP). |
 
-Funded board, target, or display sponsorships (`$50k–$150k+`) merge upstream under `Apache-2.0`. Pre-`M4` accepts only passive `< $3k` hardware or bench grants; post-`M2` and `M4` `Measured` pass, non-dilutive OEM/silicon target sponsorships sit in a ring-fenced `Sharbh Labs` ledger paying dedicated Act-2 contractors and hardware benches (`<= 10%` founder hours, zero private forks, zero `K-INV-15` Cargo edges). Read the full frameworks and TRIZ analyses in [Shulni Business Model](https://github.com/SharbhDev/shulni/blob/main/design/business.md) and [Prangri Business Model](https://github.com/SharbhDev/prangri/blob/main/design/business.md).
+Funded board, target, or display sponsorships (`$50k–$150k+`) merge upstream under `Apache-2.0`. Pre-`M4` accepts only passive `< $3k` hardware or bench grants; post-`M2` and `M4` `Measured` pass, non-dilutive OEM/silicon target sponsorships sit in a ring-fenced `Sharbh Labs` ledger paying dedicated Act-2 contractors and hardware benches (`<= 10%` founder hours, zero private forks, zero `K-INV-15` Cargo edges). Read the full frameworks and TRIZ analyses in [Shulni Business Model](https://github.com/Tantrh/shulni/blob/main/design/business.md) and [Prangri Business Model](https://github.com/Tantrh/prangri/blob/main/design/business.md).
 
 ---
 
@@ -481,7 +481,7 @@ Local `srxd` threats live in [Concept Brief](./sharbh.md). Gateway threats live 
 ## Non-Functional Requirements
 
 * **Zero Custody (Enterprise):** Zero customer source code, bearer keys, prompts, or telemetry leave customer VPC or air-gap infrastructure.
-* **Zero Entitlement Code in `Apache-2.0`:** CI audits check all `44` workspace crates and `16` excluded first-party crates for zero license, telemetry, or expiry code. (`SharbhDev/gateway` quota logic stays in its sibling repo.)
+* **Zero Entitlement Code in `Apache-2.0`:** CI audits check all `44` workspace crates and `16` excluded first-party crates for zero license, telemetry, or expiry code. (`Tantrh/gateway` quota logic stays in its sibling repo.)
 * **Supply-Chain Integrity:** Separate offline HSM/KMS release keys from personal SSH commit keys. Verify offline archives with [ADR-0014](../adr/0014-platforms.md) `TUF` and `DSSE v1 PAE Ed25519` chains plus anti-rollback epoch counters.
 * **Phase-1 CI Runtime:** Stateless `cvc5` policy validation finishes in under `15` minutes inside existing customer CI.
 * **Local Runtime Impact:** Local `srxd` stays `<50 MB` idle RSS with zero entitlement overhead.
@@ -498,7 +498,7 @@ Execution stays split across dedicated docs and PRs to preserve single-source bo
 2. **Standalone `Apache-2.0` Security Fix (`srx-kernel`, `srx-proto-sys`, Landed):** Enforced `P-02` tighten-only `OrgMdm` precedence, POSIX `uid == 0` / mode `0o022` checks, and Windows `SYSTEM`/`Administrators` owner SID plus DACL checks.
 3. **Lightweight `ADR-0014` Seams (Landed):** Shipped `AuditExporter` (7-table hash checks in `srx-store`), `CMD_AUDIT_EXPORT` (`0x0076`), `CMD_DIAG_BUNDLE` (`0x0077`), `DaemonStatus` digests, and `V-INV-21` DSSE export. Added `srx policy keygen`, `srx policy import`, `PricingRateCardV1`, `SpendLeaseV1`, `ServeFinOps`, and `V-INV-21` PR provenance (`srx audit pr-receipt` and `srx verify pr-receipt`). Added `SEAM-04` FinOps ROI receipts (`srx audit roi --cost-center`), `srx audit verify-bundle` (`audit-export/v1` and `audit-roi/v1`), and `srx audit report --via-daemon`. CI gates `9/9` public seams via `cargo xtask enterprise readiness --skip-drill --json`. Verified by `crates/srx/tests/enterprise_cli.rs` (`21/21`), `crates/srxd/tests/enterprise_e2e.rs` (`15/15`), and `crates/srx-llm/tests/pricing_cli.rs` (`2/2`).
 4. **Governance, Brand, ADR, and CI Gate (Landed):** Published [TRADEMARKS.md](../TRADEMARKS.md), linked `business.md` from [Governance](../GOVERNANCE.md), and accepted [ADR-0020](../adr/0020-commercial.md). Added `check_zero_entitlement_boundary` in `cargo xtask validate` and sibling `shulni`/`prangri` `gates check`.
-5. **Private Repository (`SharbhDev/sharbh-enterprise`):** Create `srx-control` (stateless CI validator) and `srx-mirror` (commercial `srx-advisory.db` and air-gap bundle builder) only after Pilot `#1` LOI triggers the Pre-Pilot `#1` Signing Checklist.
+5. **Private Repository (`Tantrh/sharbh-enterprise`):** Create `srx-control` (stateless CI validator) and `srx-mirror` (commercial `srx-advisory.db` and air-gap bundle builder) only after Pilot `#1` LOI triggers the Pre-Pilot `#1` Signing Checklist.
 6. **Optional Post-GA Work:** Evaluate `Sharbh Gateway` P&L/ops ([ADR-0014](../adr/0014-platforms.md)), Phase-2 HA server, remote oracle pools (`srx-oracle`), offline entitlements (`#26+`), and Year-2+ FIPS (`aws-lc-rs/fips` + `deny.toml` + `sbom.rs` exception) strictly behind revenue triggers.
 
 ## Research Evidence Base

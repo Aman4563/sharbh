@@ -68,7 +68,7 @@ jobs:
             --mode full \
             --repo . \
             --out dist/gh-pages \
-            --origin https://sharbhdev.github.io \
+            --origin https://tantrh.github.io \
             --base-path /sharbh \
             --fonts-dir target/web-fonts
 
@@ -103,7 +103,7 @@ jobs:
       - name: Verify deployed GitHub Pages routes and git_sha
         run: |
           set -euo pipefail
-          base="https://sharbhdev.github.io/sharbh"
+          base="https://tantrh.github.io/sharbh"
           for path in "/" "/specs/" "/adr/" "/research/" "/audit/" "/fonts/" "/llms.txt" "/llms-full.txt" "/rss.xml"; do
             code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}${path}")
             echo "${base}${path} -> HTTP ${code}"

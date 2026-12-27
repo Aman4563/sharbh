@@ -18,8 +18,8 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0F766E?style=flat-square" alt="License: Apache-2.0" /></a>
   <a href="./Cargo.toml"><img src="https://img.shields.io/badge/Rust-Edition_2024_%C2%B7_1.92.0+-0F1115?style=flat-square&logo=rust&logoColor=white" alt="Rust Edition 2024, MSRV 1.92.0+" /></a>
   <a href="./specs/README.md"><img src="https://img.shields.io/badge/Workspace-44_Crates_%C2%B7_6_Surfaces-1E293B?style=flat-square" alt="44 crates across 6 native surfaces" /></a>
-  <a href="https://github.com/SharbhDev/sharbh/actions/workflows/ci.yml"><img src="https://github.com/SharbhDev/sharbh/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
-  <a href="https://github.com/SharbhDev/sharbh/actions/workflows/docs.yml"><img src="https://github.com/SharbhDev/sharbh/actions/workflows/docs.yml/badge.svg" alt="Docs check status" /></a>
+  <a href="https://github.com/Tantrh/sharbh/actions/workflows/ci.yml"><img src="https://github.com/Tantrh/sharbh/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
+  <a href="https://github.com/Tantrh/sharbh/actions/workflows/docs.yml"><img src="https://github.com/Tantrh/sharbh/actions/workflows/docs.yml/badge.svg" alt="Docs check status" /></a>
 </p>
 
 <p align="center">
@@ -173,7 +173,7 @@ Core `v0.1.0` scope and guardrails:
 </details>
 
 <!-- srx:sync:start:readme_pitch -->
-* **Presentation video, audio, and thesis deck (informational only):** Pre-revenue and pre-incorporation at `0.0.1`. Signed release [`pitch-v0.0.1-r5`](https://github.com/SharbhDev/sharbh/releases/tag/pitch-v0.0.1-r5) (`SHA256SUMS` digest `a2999564e6a4`) · Audio provenance: Kokoro-82M INT8 (Apache-2.0) local neural narration.
+* **Presentation video, audio, and thesis deck (informational only):** Pre-revenue and pre-incorporation at `0.0.1`. Signed release [`pitch-v0.0.1-r5`](https://github.com/Tantrh/sharbh/releases/tag/pitch-v0.0.1-r5) (`SHA256SUMS` digest `a2999564e6a4`) · Audio provenance: Kokoro-82M INT8 (Apache-2.0) local neural narration.
 
 https://github.com/user-attachments/assets/2a4a2815-9c7b-4dc9-84e3-d514aa394561
 
@@ -182,10 +182,10 @@ https://github.com/user-attachments/assets/2a4a2815-9c7b-4dc9-84e3-d514aa394561
   <a href="https://sharbh.dev/assets/pitch/media/e0dff8329416279f8a1897751463cd28f692e37aa78b7cb9ad51c85080869ce1-sharbh-pitch.m4a">Listen Audio (.m4a)</a> &middot;
   <a href="https://sharbh.dev/assets/pitch/media/5b2476879917d1fc8ca918a0b954556b4528fdc51aea4d663723eb21867bcaa9-sharbh-pitch.opus">Listen Audio (.opus)</a> &middot;
   <a href="https://sharbh.dev/assets/pitch/media/a9dce047d506b00d11a0448f23cffbc004b9811a41da9e558de4e7d791436054-captions.vtt">Captions (.vtt)</a> &middot;
-  <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/sharbh-pitch-0.0.1.pptx">PowerPoint (.pptx)</a> &middot;
-  <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/sharbh-pitch-0.0.1.pdf">Tagged PDF (.pdf)</a> &middot;
-  <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/SHA256SUMS">SHA256SUMS</a> &middot;
-  <a href="https://github.com/SharbhDev/sharbh/releases/download/pitch-v0.0.1-r5/SHA256SUMS.sig">SHA256SUMS.sig</a> &middot;
+  <a href="https://github.com/Tantrh/sharbh/releases/download/pitch-v0.0.1-r5/sharbh-pitch-0.0.1.pptx">PowerPoint (.pptx)</a> &middot;
+  <a href="https://github.com/Tantrh/sharbh/releases/download/pitch-v0.0.1-r5/sharbh-pitch-0.0.1.pdf">Tagged PDF (.pdf)</a> &middot;
+  <a href="https://github.com/Tantrh/sharbh/releases/download/pitch-v0.0.1-r5/SHA256SUMS">SHA256SUMS</a> &middot;
+  <a href="https://github.com/Tantrh/sharbh/releases/download/pitch-v0.0.1-r5/SHA256SUMS.sig">SHA256SUMS.sig</a> &middot;
   <a href="https://sharbh.dev/investors/">Interactive Web Deck</a>
 </p>
 
@@ -263,10 +263,10 @@ Sharbh (Track A, 90% Act-1 focus) ships in pure Rust. It holds zero dependency o
 
 | Track / Wing | Repository | Role |
 | :--- | :--- | :--- |
-| **ACT-1 PRODUCT** (`sr / srx`) | [SharbhDev/sharbh](https://github.com/SharbhDev/sharbh) | Sharbh runs local code agents across six native surfaces in five monotonic Rust layers with CoW worktrees, secret-injecting srx-proxy, Cedar policies, and instant /undo rollback. |
-| **SHARBH LABS · ACT-2 R&D** (`pn`) | [SharbhDev/prangri](https://github.com/SharbhDev/prangri) | Prangri builds security-hardened Apache-2.0 UI in Shulni with F0-F5 Optical adaptive fidelity, 48-state contrast audits, and Safety Capsules behind StranglerSeam. |
-| **SHARBH LABS · ACT-2 R&D** (`sn / .sn`) | [SharbhDev/shulni](https://github.com/SharbhDev/shulni) | Shulni compiles explicit effects, lexical arenas, opaque secrets, and contracts to strict ISO C11 and WASI 0.3 for constrained boards, MCUs, Prangri UIs, and local AI. |
-| **SHARBH LABS · ACT-2 OS SUBSTRATE** (`mn`) | [SharbhDev/mandrh](https://github.com/SharbhDev/mandrh) | Mandrh isolates autonomous agents in hardware-verified compartments with a 12-op capability ABI, sealed Tier A/B fork_world(), zero-SSH hardened Linux UKI, and channel-bound attestation (ADR-0033). |
+| **ACT-1 PRODUCT** (`sr / srx`) | [Tantrh/sharbh](https://github.com/Tantrh/sharbh) | Sharbh runs local code agents across six native surfaces in five monotonic Rust layers with CoW worktrees, secret-injecting srx-proxy, Cedar policies, and instant /undo rollback. |
+| **SHARBH LABS · ACT-2 R&D** (`pn`) | [Tantrh/prangri](https://github.com/Tantrh/prangri) | Prangri builds security-hardened Apache-2.0 UI in Shulni with F0-F5 Optical adaptive fidelity, 48-state contrast audits, and Safety Capsules behind StranglerSeam. |
+| **SHARBH LABS · ACT-2 R&D** (`sn / .sn`) | [Tantrh/shulni](https://github.com/Tantrh/shulni) | Shulni compiles explicit effects, lexical arenas, opaque secrets, and contracts to strict ISO C11 and WASI 0.3 for constrained boards, MCUs, Prangri UIs, and local AI. |
+| **SHARBH LABS · ACT-2 OS SUBSTRATE** (`mn`) | [Tantrh/mandrh](https://github.com/Tantrh/mandrh) | Mandrh isolates autonomous agents in hardware-verified compartments with a 12-op capability ABI, sealed Tier A/B fork_world(), zero-SSH hardened Linux UKI, and channel-bound attestation (ADR-0033). |
 <!-- srx:sync:end:narrative_trinity -->
 
 <details>
@@ -318,8 +318,8 @@ Each external library sits behind a first-party Sharbh trait in [adr/README.md](
 | [ADR-0016](./adr/0016-blobs.md) | Content-Verified Blob and Torrent Distribution | Content-verified blob distribution (`srx-blob` inside `crates/srx-collab`), `iroh 1.7.0` + `iroh-blobs 0.105.0` default transport, `hub_download.rs` `BEP 52` WebSeed reuse, `.srx/blobs/<name>.toml` pointers, `librqbit 9.1.0` Phase 0 exclusion, and default-off `--features blob-bt` gate. |
 | [ADR-0017](./adr/0017-airgap.md) | Zero-RF Air-Gap Operation and Offline Transfer Bundles | Zero-RF `AirgapLocal` verification (`srx doctor --airgap`), `.srx-depot/` offline transfer bundles (`srx-sys --features depot`), `G17.5` `id-MLDSA65-Ed25519-SHA512` detached signing, `StreamingSecretScrubber` + `AirgapExportReceipt`, `KERNEL_V6_USER_VERSION = 6` replay ledger, three-lane `0700` quarantine, and `Shulni`/`Prangri` Trinity boundaries. |
 | [ADR-0018](./adr/0018-proximity.md) | Orthogonal BLE 5 Proximity Mesh | Default-off desktop GATT-only BLE 5 sync (`srx-proximity` inside `crates/srx-collab`), `ForegroundManual` session-TTL pairing, `WanFrame`/`x25519`/`SSHSIG` reuse, `bao-tree` `1–4 KiB` leaves, zero-GPL `zbus` Linux adapter, `deny.toml` bans, frozen `SRX_MOBILE_ABI_VERSION = 1`, and `Shulni`/`Prangri` Trinity boundaries. |
-| [ADR-0019](./adr/0019-licensing.md) | Sole Apache-2.0 Licensing, DCO, and Sovereignty Boundary | Sole `Apache-2.0` licensing across all `SharbhDev` OSS repositories (`44` workspace crates + `14` excluded crates), `sn-base` `LLVM-exception`, DCO-only contributions, explicit `REUSE.toml`, `6`-submodule HTTPS allowlist, and provenance notes. |
-| [ADR-0020](./adr/0020-commercial.md) | Commercial Boundary, Zero-Entitlement Open Core, and Act-2 Trinity Gating | Zero-entitlement `Apache-2.0` workspace boundary, one-way `SharbhDev/sharbh-enterprise` separation, Phase-1 headless seams (`AuditExporter`, `CMD_AUDIT_EXPORT`/`CMD_DIAG_BUNDLE`, `OrgMdm` ACLs, `V-INV-21` DSSE), Act-2 `Shulni`/`Prangri` proof-gate stop-loss, and `cargo xtask validate` enforcement. |
+| [ADR-0019](./adr/0019-licensing.md) | Sole Apache-2.0 Licensing, DCO, and Sovereignty Boundary | Sole `Apache-2.0` licensing across all `Tantrh` OSS repositories (`44` workspace crates + `14` excluded crates), `sn-base` `LLVM-exception`, DCO-only contributions, explicit `REUSE.toml`, `6`-submodule HTTPS allowlist, and provenance notes. |
+| [ADR-0020](./adr/0020-commercial.md) | Commercial Boundary, Zero-Entitlement Open Core, and Act-2 Trinity Gating | Zero-entitlement `Apache-2.0` workspace boundary, one-way `Tantrh/sharbh-enterprise` separation, Phase-1 headless seams (`AuditExporter`, `CMD_AUDIT_EXPORT`/`CMD_DIAG_BUNDLE`, `OrgMdm` ACLs, `V-INV-21` DSSE), Act-2 `Shulni`/`Prangri` proof-gate stop-loss, and `cargo xtask validate` enforcement. |
 | [ADR-0021](./adr/0021-morph.md) | Adaptive Fidelity and Morphing UI Architecture | Canonical `F0`–`F4` adaptive fidelity profiles (`FF-213`–`FF-216`), uncapped display-native VRR pacing, dual `UiCore` and `UiEffects` resource leases, Three-Zone Optical Render Graph, `INV-SURF-02` `[surface]` lockdown, desktop/TUI/web Morph Sliders, and Stage-2 `Prangri` reuse. |
 | [ADR-0022](./adr/0022-mesh.md) | Peer-to-Peer Compute and Inference Mesh | Default-off `srx-mesh` worker (`--features compute-mesh`), 3-ALPN mux (`iroh_blobs::ALPN`, `sharbh/mesh/1`, `sharbh/tensor/1`), `KERNEL_V7_USER_VERSION = 7` (`65` tables), decoupled `srxd` preemption, `Cedar` `inv-15a`–`inv-15f`, `DaemonRuntime::handshake` cap intersection, `0x0B00..=0x0B0F` RPCs, `FF-208`–`FF-212`, Phase 1.5 speculative decoding, and Phase 2 pipeline foundations. |
 | [ADR-0023](./adr/0023-benchmarks.md) | Independent ADE Benchmark Boundary, Phase 0 Verification Tier, and Phased Rollout | Unmounted neutral benchmark repository (`<org>/<mark>`), sole `Apache-2.0` code and `CC-BY-4.0` data licenses, Phase 0 `EvidenceTier::DynamicTest` fix in `crates/srx-verify`, zero-stub CI in `.github/workflows/bench-interop.yml`, `Blocked_MissingPrereq` hooks in `crates/srx-xtask`, and zero-crypto `crates/srx-site`. |
@@ -366,7 +366,7 @@ Five security invariants govern every session:
 | **Audit, FinOps, repro, and PQC** | `Source-Build Experimental (0.0.1)` | `srx audit roi`, `SEAM-04` `srx_finops_v1` receipts (`srx-llm serve`), `srx llm pool`, `srx-tui` `/quota` and `/accounts`, `cargo xtask release verify-repro`, `srx blob` (`BEP 52`), live `ML-DSA-65` self-test (`srx-verify`), and `cargo xtask pqc cross-track` / `linked-e2e` (`ADR-0010`). |
 | **Mesh, PTC, and Sensitive Vaults** | `Source-Build Experimental (0.0.1)` | Compute Mesh `srx-llm spec-plan` / `spec-run` with QUIC failover gate (`ADR-0022`); `srx-ptc` v0.2.0 AEAD checkpoints, `CMD_PTC_RESUME`, TUI `/ptc` controls, Operator web PTC forms (`0396fea7`), `srx ptc` CLI hardening (`cb54a5ab`), and live `srx-agent` resume with stdio BYO MCP; `ADR-0027` Vaults 2–4 (`0x0D79..=0x0D7B`, `inv-16e`/`inv-16f`); `ADR-0031` `X-Wing` envelope v2 with stateless `ES256` OIDC/JWKS (`680bb6d3`), `did:web` federation (`inv-16g`), and live `linked-e2e` suites (`8c611657`); opt-in `pqc_strict_tls` (`ML-KEM-768` bounds &amp; all-zero share rejection). |
 | **Outliner, Sessions, and Web SSR** | `Source-Build Experimental (0.0.1)` | Multi-surface Outliner (`GPUI` `DocsOutline`, `srx-tui` peer Outliner + `BlockStack`, zero-storage `srx-web` SSR/WASM, live `srxd` `0x0818..0x081F` IPC `24ddf7de`) and bounded `srx-wasm` outliner patches with CT CAS (`9d25e2df`); unified GPUI/web concentric fidelity radii (`bb42bb66`) with Phase-B `F5 Optical` Dual Kawase and `Dormant0Hz` purge (`b45b98e5`); Sovereign `IdentityDetailView` (PQC/kiosk/`AirgapLocal` filtering), Operator-only web identity controls (`1c6eb000`), and live `srxd` E2E (`116aaaf4`); OIDC/JWKS/`did:web`/X-Wing v2/COB/`CollabDb` hardening (`bdfa27e7`); Phase 8 thread capsule keys, TUI `/collab`, unified delta relay/secret hardening (`f615ce80`), and mobile SSRF parity; `Orca` CoW worktrees (`worker --on/--inject`, `inbox ask`, `skills get`, `import orca`); Metal fused QKV/GateUp, F16 QK RoPE, batched quantized KV cache, and `O(1)` incremental decoder (`d2512c7d`); split `--mode media`/`browser` WebView IPC (`3972d88c`) and `resvg` untrusted SVG preview (`a1428ae5`); Wave 9 Phase 3 `srx-font` crispness (`fca0c4be`); approval `payload_blake3` TOCTOU binding; `srx sessions fork`, `interrupt`, `cancel-inbox`; GPUI 3-Way Merge (`crates/srx-ui/src/gpui/code.rs`). |
-| **Independent confinement suite** | `Source-Build Experimental (0.0.1)` | [`SharbhDev/cagebench`](https://github.com/SharbhDev/cagebench) (`v0.0.3`): standalone zero-dep suite, `24` Track B probes, `16` adapters, `6/6` OS×arch CI parity (`Sharbh`: `Unmeasured` per `P-06`, [ADR-0023](./adr/0023-benchmarks.md)). |
+| **Independent confinement suite** | `Source-Build Experimental (0.0.1)` | [`Tantrh/cagebench`](https://github.com/Tantrh/cagebench) (`v0.0.3`): standalone zero-dep suite, `24` Track B probes, `16` adapters, `6/6` OS×arch CI parity (`Sharbh`: `Unmeasured` per `P-06`, [ADR-0023](./adr/0023-benchmarks.md)). |
 | **Sandboxed browser labs** | `Opt-In Island` | 4-Tab [Developer Proof Studio](https://sharbh.dev/learn/studio/) (`srx-island`, `connect-src 'self'`), [Offline Receipt Verifier](https://sharbh.dev/contain/replay/) (`connect-src 'none'`), and 3D Containment Labs ([`/learn/play/metro/`](https://sharbh.dev/learn/play/metro/), [`/learn/play/vault/`](https://sharbh.dev/learn/play/vault/), [`/learn/play/breaker/`](https://sharbh.dev/learn/play/breaker/), [`/learn/play/bastion/`](https://sharbh.dev/learn/play/bastion/), [`/learn/play/pinball/`](https://sharbh.dev/learn/play/pinball/), [`/learn/play/drift/`](https://sharbh.dev/learn/play/drift/), [`/learn/play/vanguard/`](https://sharbh.dev/learn/play/vanguard/), [`/learn/play/green/`](https://sharbh.dev/learn/play/green/)). Core `sharbh.dev` routes and `gh-pages` ship `0 B` JS and `0 B` WASM. |
 | **Installers and public relay** | `Planned` | Signed `v0.1.0` multi-OS installers and `v0.3.0` public Access-Gated `app.sharbh.dev` blind-relay web workspace. |
 
@@ -391,10 +391,10 @@ Clone the repository and use the live research catalog, normative specs, fonts, 
 | [Developer Proof Studio](https://sharbh.dev/learn/studio/) | Four-tab Rust-WASM studio (`#org-mdm` Org Lock, `#optical` Air-Gap QR V1–V12, `#grammar` verified JSON traces, `#scrub` Vaults & Scrub) behind SHA-256 SRI (`connect-src 'self'`). |
 | [3D Containment Labs](https://sharbh.dev/learn/play/metro/) | Clean-room WebGL2 PBR originals (`srx-flagship`: [Metro Rail](https://sharbh.dev/learn/play/metro/), [Obsidian Vault](https://sharbh.dev/learn/play/vault/), [Vault Breaker](https://sharbh.dev/learn/play/breaker/), [Cyber Bastion](https://sharbh.dev/learn/play/bastion/), [Cyber Pinball](https://sharbh.dev/learn/play/pinball/), [Cyber Drift](https://sharbh.dev/learn/play/drift/), [Cyber Vanguard](https://sharbh.dev/learn/play/vanguard/), [Cyber Green](https://sharbh.dev/learn/play/green/), and [Cyber Cue](https://sharbh.dev/learn/play/billiards/)) behind a route-scoped CSP airlock. |
 | [CEDAR: BREACH Arcade](https://sharbh.dev/learn/play/cedar/) | Procedural WebGL2 containment trainer (`srx-arcade`) behind a route-scoped CSP airlock ([ADR-0013](./adr/0013-arcade.md)). |
-| [cagebench Confinement Suite](https://sharbhdev.github.io/cagebench/) | Standalone unmounted zero-dep benchmark (`SharbhDev/cagebench` `v0.0.3`, `24` Track B probes, `16` adapters, `6/6` OS×arch CI parity; `Sharbh` is `Unmeasured` per `P-06`). |
+| [cagebench Confinement Suite](https://tantrh.github.io/cagebench/) | Standalone unmounted zero-dep benchmark (`Tantrh/cagebench` `v0.0.3`, `24` Track B probes, `16` adapters, `6/6` OS×arch CI parity; `Sharbh` is `Unmeasured` per `P-06`). |
 
 ```bash
-git clone https://github.com/SharbhDev/sharbh.git && cd sharbh
+git clone https://github.com/Tantrh/sharbh.git && cd sharbh
 cargo xtask docs check                                     # Verify links, counts, and style rules
 cargo xtask validate                                       # Check pure-Rust layout, TOML, SVGs, and hooks
 cargo test --manifest-path crates/srx-docgen/Cargo.toml    # Run zero-dependency pure-Rust doc tests
@@ -459,7 +459,7 @@ In classical Indian iconography, **Sharabha** is an eight-armed winged guardian 
   <img src="./brand/assets/social-preview.png" alt="Sharbh (srx) social preview card: Run agents locally. Keep secrets contained. Hybrid Wave 5 + Cobra 3D foundry emblem and matching squircle icon on obsidian grid canvas." width="100%" />
 </p>
 
-The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, center) with two wing repositories: [**Shulni**](https://shulni.dev/) ([GitHub](https://github.com/SharbhDev/shulni), `sn` / `.sn`, left wing), a systems and UI language emitting strict ISO C11 and `WASI 0.3`, and [**Prangri**](https://prangri.dev/) ([GitHub](https://github.com/SharbhDev/prangri), `pn`, right wing), a security-hardened Apache-2.0 Shulni (`.sn`) UI toolkit for every screen per `ADR-0003`. Together with [**Mandrh**](https://mandrh.dev/) ([GitHub](https://github.com/SharbhDev/mandrh), `mn`, capability-isolated Agentic OS substrate per `ADR-0033`), all four repositories form the **Sharbh Vyuha**. See [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) for asset standards and [brand/social/README.md](./brand/social/README.md) for platform brand kits.
+The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, center) with two wing repositories: [**Shulni**](https://shulni.dev/) ([GitHub](https://github.com/Tantrh/shulni), `sn` / `.sn`, left wing), a systems and UI language emitting strict ISO C11 and `WASI 0.3`, and [**Prangri**](https://prangri.dev/) ([GitHub](https://github.com/Tantrh/prangri), `pn`, right wing), a security-hardened Apache-2.0 Shulni (`.sn`) UI toolkit for every screen per `ADR-0003`. Together with [**Mandrh**](https://mandrh.dev/) ([GitHub](https://github.com/Tantrh/mandrh), `mn`, capability-isolated Agentic OS substrate per `ADR-0033`), all four repositories form the **Sharbh Vyuha**. See [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) for asset standards and [brand/social/README.md](./brand/social/README.md) for platform brand kits.
 
 ---
 
@@ -508,7 +508,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/settings.md](./design/settings.md) — Cross-ADE application settings, sensible defaults, and keybindings matrix.
 * [design/journeys.md](./design/journeys.md) — End-to-end developer workflow and journey analysis.
 * [journeys/README.md](./journeys/README.md) — Executable developer journeys, 6-surface contracts, and SVG wireframe atlases.
-* [design/portal.md](./design/portal.md) — Unified web platform design (`sharbhdev.github.io/sharbh`, `sharbh.dev`, `app.sharbh.dev`).
+* [design/portal.md](./design/portal.md) — Unified web platform design (`tantrh.github.io/sharbh`, `sharbh.dev`, `app.sharbh.dev`).
 * [design/pillars.md](./design/pillars.md) — Trika `VERSION 0.0.1` public-pillars design, two-tier CSP parity, and zero-telemetry funnel.
 * [design/arcade.md](./design/arcade.md) — Procedural 3D developer arcade (`srx-arcade`, `ADR-0013`).
 * [design/flagship.md](./design/flagship.md) — Tier-2 Flagship Arcade (`srx-flagship`), WebGL2 PBR engine, and `assets/flagship/` airlock.
@@ -545,7 +545,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/reference.md](./design/reference.md) — Source-verified reference and task documentation design.
 * [design/reliability.md](./design/reliability.md) — Cross-surface UI reliability, bounded widgets, and `gpui_app.rs` split.
 * [design/rings.md](./design/rings.md) — Sharbh five-layer ADE architecture and lean `v0.1.0` cut.
-* [design/linkedin.md](./design/linkedin.md) — SharbhDev LinkedIn presence across Sharbh Vyuha (4 feeds, 8 entities, federated per-repo assets).
+* [design/linkedin.md](./design/linkedin.md) — Tantrh LinkedIn presence across Sharbh Vyuha (4 feeds, 8 entities, federated per-repo assets).
 * [design/vyuha.md](./design/vyuha.md) — Eight-repository `Sharbh Vyuha` consolidation design (`sharbh`, `shulni`, `prangri`, `mandrh`, `hub`, `catalog`, `gateway`, `.github`).
 * [design/roam.md](./design/roam.md) — Pi Roam multiplayer workspace parity across Places, Things, RBAC, Chat Mode, Canvas, Widgets, and A2A.
 * [brand/DESIGN.md](./brand/DESIGN.md) — Visual design system, OKLCH themes, typography, and Safety Capsule rules.
@@ -565,6 +565,6 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 
 Apache-2.0 License — Copyright 2026 Sarvex Jatasra (`sarvex.jatasra@gmail.com`). Zero CLA required (DCO-only via `Signed-off-by:`). Clean-room `Apache-2.0` core ([LICENSE](./LICENSE), [NOTICE](./NOTICE), [DCO](./DCO), [TRADEMARKS.md](./TRADEMARKS.md)); see [AGENTS.md](./AGENTS.md) for the strict Cargo license allowlist.
 
-* **Follow releases:** Star or Watch this repository and track [Releases](https://github.com/SharbhDev/sharbh/releases).
+* **Follow releases:** Star or Watch this repository and track [Releases](https://github.com/Tantrh/sharbh/releases).
 * **Contribute & security:** [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [CONDUCT.md](./CONDUCT.md) · [GOVERNANCE.md](./GOVERNANCE.md) · [MAINTAINERS.md](./MAINTAINERS.md) · [SUPPORT.md](./SUPPORT.md) · [CHANGELOG.md](./CHANGELOG.md).
 * **Writing standard:** All Sharbh documentation follows Simplified Technical English (`ASD-STE100 Issue 9`) with zero bundled copyrighted dictionary files.

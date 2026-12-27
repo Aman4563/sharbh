@@ -1231,16 +1231,16 @@ fn report_prepare_validate_secret_scan_and_offline_file() -> TestResult {
 #[test]
 fn issue_repo_url_parsing_and_secret_scan_on_comment() -> TestResult {
     assert_eq!(
-        parse_github_remote("git@github.com:SharbhDev/sharbh.git")?,
-        "SharbhDev/sharbh"
+        parse_github_remote("git@github.com:Tantrh/sharbh.git")?,
+        "Tantrh/sharbh"
     );
     assert_eq!(
-        parse_github_remote("https://github.com/SharbhDev/sharbh.git")?,
-        "SharbhDev/sharbh"
+        parse_github_remote("https://github.com/Tantrh/sharbh.git")?,
+        "Tantrh/sharbh"
     );
     assert_eq!(
-        parse_github_remote("ssh://git@github.com/SharbhDev/sharbh")?,
-        "SharbhDev/sharbh"
+        parse_github_remote("ssh://git@github.com/Tantrh/sharbh")?,
+        "Tantrh/sharbh"
     );
     assert!(parse_github_remote("https://gitlab.com/group/repo.git").is_err());
 
@@ -1404,14 +1404,14 @@ fn worktree_repo_prefix_uses_origin_then_basename() -> TestResult {
         "remote",
         "add",
         "origin",
-        "https://github.com/SharbhDev/prangri.git",
+        "https://github.com/Tantrh/prangri.git",
     ])?;
     assert_eq!(repo_prefix_for(&fix.repo), "prangri");
     fix.git(&[
         "remote",
         "set-url",
         "origin",
-        "git@github.com:SharbhDev/shulni.git",
+        "git@github.com:Tantrh/shulni.git",
     ])?;
     assert_eq!(repo_prefix_for(&fix.repo), "shulni");
     Ok(())
@@ -1525,7 +1525,7 @@ fn doors_render_multi_repo_profile_rules() -> TestResult {
             "remote",
             "add",
             "origin",
-            &format!("https://github.com/SharbhDev/{profile}.git"),
+            &format!("https://github.com/Tantrh/{profile}.git"),
         ])?;
         let src_dir = fix.repo.join(DOOR_SOURCES_DIR);
         fs::create_dir_all(&src_dir)?;

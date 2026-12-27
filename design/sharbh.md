@@ -349,7 +349,7 @@ See the full master specification in [design/gtm.md](./gtm.md).
 | :--- | :--- |
 | **Target ICP & Buyer** | Solo staff engineers, air-gapped enterprise teams, parallel agent fleet operators, OSS maintainers, and embedded systems architects. |
 | **Positioning & Messaging** | Pure-Rust `Apache-2.0` 6-surface ADE delivering `<50 MB` `srxd` idle RSS target, `AirgapLocal` defaults, `cvc5`-checked `Cedar`, and blind `srx-oracle` checks. |
-| **Distribution & Acquisition Channels** | Signed `Homebrew`, `cargo`, `winget`, GitHub Releases (`SHA256SUMS` + `sigstore`), `sharbh-fonts` cask, `sharbhdev.github.io/sharbh`, `sharbh.dev`, and `v0.3.0` `app.sharbh.dev`. |
+| **Distribution & Acquisition Channels** | Signed `Homebrew`, `cargo`, `winget`, GitHub Releases (`SHA256SUMS` + `sigstore`), `sharbh-fonts` cask, `tantrh.github.io/sharbh`, `sharbh.dev`, and `v0.3.0` `app.sharbh.dev`. |
 | **Pricing, Packaging & Monetization** | Unconditional `Apache-2.0` core with zero feature walls, BYOK keyring routing, and local weights. Optional future enterprise support and managed relays remain `Undisclosed`. |
 | **Sales Motion & Adoption Loop** | Zero-account bottom-up PLG install reading existing `AGENTS.md`, `SKILL.md`, and `MCP` configs, expanding to CoW worktrees, `Refinery`, and `iroh` mobile pairing. |
 | **Ecosystem, Partnerships & Moats** | Trait-wrapped permissive `Foundation` crates, zero-lock-in `Interop` bridges, open protocols (`MCP`, `ACP`, `LSP`, `SCIP`, `WASI 0.3`), and pure-Rust runtime moat. |

@@ -395,7 +395,7 @@ fn release_manifest_activates_downloads_page() {
     let dir = temp_dir("release");
     let manifest_path = dir.join("release.json");
     let _ = fs::create_dir_all(&dir);
-    let sample = r#"{"schema_version":1,"version":"0.1.0","tag":"v0.1.0","published_at":"2026-12-20","artifacts":[{"os":"Linux","arch":"x86_64","filename":"sharbh-linux.tar.gz","bytes":1024,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","url":"https://github.com/SharbhDev/sharbh/releases/download/v0.1.0/sharbh-linux.tar.gz"}]}"#;
+    let sample = r#"{"schema_version":1,"version":"0.1.0","tag":"v0.1.0","published_at":"2026-12-20","artifacts":[{"os":"Linux","arch":"x86_64","filename":"sharbh-linux.tar.gz","bytes":1024,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","url":"https://github.com/Tantrh/sharbh/releases/download/v0.1.0/sharbh-linux.tar.gz"}]}"#;
     fs::write(&manifest_path, sample).unwrap_or_else(|e| panic!("write failed: {e}"));
 
     let out = dir.join("site");
@@ -454,7 +454,7 @@ fn gh_pages_404_uses_rooted_base_path_assets() {
         target: SiteTarget::GhPages,
         repo: root,
         out: out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -561,7 +561,7 @@ fn both_targets_render_full_docs_games_and_obsidian_theme() {
         target: SiteTarget::GhPages,
         repo: root,
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -672,7 +672,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         target: SiteTarget::GhPages,
         repo: root,
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -988,7 +988,7 @@ fn full_mode_emits_handbooks_dossiers_llms_full_and_rss() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_a.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh".to_owned(),
         mode: BuildMode::Full,
         release_manifest: None,
@@ -1007,7 +1007,7 @@ fn full_mode_emits_handbooks_dossiers_llms_full_and_rss() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_b.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh".to_owned(),
         mode: BuildMode::Full,
         release_manifest: None,
@@ -1117,10 +1117,10 @@ fn full_mode_emits_handbooks_dossiers_llms_full_and_rss() {
     let docs_html = fs::read_to_string(web_out.join("docs/index.html"))
         .unwrap_or_else(|e| panic!("read docs/index.html failed: {e}"));
     assert!(
-        !docs_html.contains("SharbhDev:</p>"),
+        !docs_html.contains("Tantrh:</p>"),
         "/docs/ card summary must not end abruptly on a colon"
     );
-    assert!(!tools_html.contains("https://sharbhdev.github.io/sharbh/audit/"));
+    assert!(!tools_html.contains("https://tantrh.github.io/sharbh/audit/"));
     assert!(web_out.join("tools/alacritty/index.html").is_file());
     assert!(web_out.join("llms-full.txt").is_file());
     assert!(web_out.join("rss.xml").is_file());
@@ -1475,7 +1475,7 @@ fn arcade_airlock_allows_only_cedar_and_rejects_tampering() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -1697,7 +1697,7 @@ fn dual_targets_emit_gtm_guide_page() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -1805,7 +1805,7 @@ fn tool_pages_and_explorer_surface_six_framework_badges_and_gtm_callout() {
         target: SiteTarget::GhPages,
         repo: root,
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Full,
         release_manifest: None,
@@ -1853,7 +1853,7 @@ fn dual_targets_emit_business_guide_page() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -1916,7 +1916,7 @@ fn dual_targets_emit_platforms_guide_page() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -2013,7 +2013,7 @@ fn dual_targets_emit_extended_design_spec_guides() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -2146,7 +2146,7 @@ fn dual_targets_surface_wallpapers_appropriately() {
         target: SiteTarget::GhPages,
         repo: root,
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -2399,7 +2399,7 @@ fn dual_targets_emit_remaining_design_spec_guides() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -2510,7 +2510,7 @@ fn dual_targets_emit_latest_five_design_guides() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -2747,7 +2747,7 @@ fn search_directory_covers_all_corpora_with_zero_js_and_fits_gzip_cap() {
         target: SiteTarget::GhPages,
         repo: root,
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -2827,7 +2827,7 @@ fn dual_targets_emit_morph_and_voice_guides_and_deduplicate_icons() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -2953,7 +2953,7 @@ fn dual_targets_emit_proof_showcase_testing_and_faq_guides() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -3094,7 +3094,7 @@ fn contain_routes_and_yaml_json_parity() {
         (
             "gh-pages",
             SiteTarget::GhPages,
-            "https://sharbhdev.github.io",
+            "https://tantrh.github.io",
             "/sharbh/",
         ),
         ("website", SiteTarget::Website, "https://sharbh.dev", "/"),
@@ -3405,7 +3405,7 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -3492,7 +3492,7 @@ fn dual_targets_emit_brand_guide_and_dedicated_foundational_eyebrows() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -3882,7 +3882,7 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -3963,7 +3963,7 @@ fn contain_replay_opt_in_csp_sri_and_zero_js_isolation() {
             target: SiteTarget::GhPages,
             repo: root.clone(),
             out: gh_out.clone(),
-            origin: "https://sharbhdev.github.io".to_owned(),
+            origin: "https://tantrh.github.io".to_owned(),
             base_path: "/sharbh/".to_owned(),
             mode: BuildMode::Slim,
             release_manifest: None,
@@ -4078,7 +4078,7 @@ fn standardized_nx_components_render_zero_js_on_both_targets() {
         (
             SiteTarget::GhPages,
             "/sharbh/",
-            "https://sharbhdev.github.io",
+            "https://tantrh.github.io",
             "nx-gh",
         ),
     ] {
@@ -4182,7 +4182,7 @@ fn dual_targets_emit_all_specs_adrs_features_and_principles() {
     for (target, origin, base_path, out_name) in [
         (
             SiteTarget::GhPages,
-            "https://sharbhdev.github.io",
+            "https://tantrh.github.io",
             "/sharbh/",
             "corpus-gh",
         ),
@@ -4323,7 +4323,7 @@ fn ide_parity_page_builds_cleanly_for_both_targets() {
         (SiteTarget::Website, "https://sharbh.dev", "/"),
         (
             SiteTarget::GhPages,
-            "https://sharbhdev.github.io",
+            "https://tantrh.github.io",
             "/sharbh",
         ),
     ] {
@@ -4635,7 +4635,7 @@ fn island_studio_airlock_pins_content_addressed_sri_and_blocks_tampering() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -4810,7 +4810,7 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
         (SiteTarget::Website, "https://sharbh.dev", "/"),
         (
             SiteTarget::GhPages,
-            "https://sharbhdev.github.io",
+            "https://tantrh.github.io",
             "/sharbh",
         ),
     ] {
@@ -4970,7 +4970,7 @@ fn sublime_editor_routes_redirect_and_drill_verify_cleanly() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -5095,7 +5095,7 @@ fn logseq_outliner_routes_and_drill_verify_cleanly() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -5597,7 +5597,7 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
             target: SiteTarget::GhPages,
             repo: root.clone(),
             out: gh_out.clone(),
-            origin: "https://sharbhdev.github.io".to_owned(),
+            origin: "https://tantrh.github.io".to_owned(),
             base_path: "/sharbh/".to_owned(),
             mode: BuildMode::Slim,
             release_manifest: None,
@@ -5736,7 +5736,7 @@ fn dual_targets_emit_shell_opencode_and_t3code_design_guides() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -5855,7 +5855,7 @@ fn dual_targets_emit_ptc_and_shop_guides_and_escape_brand_subtitles() {
         target: SiteTarget::GhPages,
         repo: root.clone(),
         out: gh_out.clone(),
-        origin: "https://sharbhdev.github.io".to_owned(),
+        origin: "https://tantrh.github.io".to_owned(),
         base_path: "/sharbh/".to_owned(),
         mode: BuildMode::Slim,
         release_manifest: None,
@@ -6093,7 +6093,7 @@ fn auto_propagation_covers_design_protocol_journeys_and_brand_catalogs() {
             origin: if target == SiteTarget::Website {
                 "https://sharbh.dev".to_owned()
             } else {
-                "https://sharbhdev.github.io".to_owned()
+                "https://tantrh.github.io".to_owned()
             },
             base_path: if target == SiteTarget::Website {
                 "/".to_owned()
@@ -6177,7 +6177,7 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
         (SiteTarget::Website, "https://sharbh.dev", "/", "min-web"),
         (
             SiteTarget::GhPages,
-            "https://sharbhdev.github.io",
+            "https://tantrh.github.io",
             "/sharbh",
             "min-gh",
         ),

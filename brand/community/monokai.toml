@@ -4,7 +4,7 @@
 family = "monokai"
 display_name = "Monokai"
 spdx = "MIT"
-upstream = "https://github.com/sharbhdev/sharbh"
+upstream = "https://github.com/tantrh/sharbh"
 attribution = "Clean-room classic Monokai palette (MIT); zero Monokai Pro tokens"
 default_dark = "monokai"
 

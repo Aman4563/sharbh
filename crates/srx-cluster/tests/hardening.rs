@@ -26,7 +26,7 @@ fn base_spec(tenant: TenantId, spiffe_id: &str, svid_digest: [u8; 32]) -> K8sJob
     K8sJobSpec {
         job_name: "job-1".to_owned(),
         namespace: "srx-workers".to_owned(),
-        image: format!("ghcr.io/sharbhdev/worker@sha256:{}", "b".repeat(64)),
+        image: format!("ghcr.io/tantrh/worker@sha256:{}", "b".repeat(64)),
         runtime_class: "gvisor".to_owned(),
         active_deadline_seconds: 300,
         tenant,
@@ -348,7 +348,7 @@ fn bus_ack_topic_cache_serde_image_pins_and_system_namespaces_fail_closed()
     let mut fsm = ClusterOfflineFsm::new();
     let hex = "d".repeat(64);
     for bad_img in [
-        format!("ghcr.io/sharbhdev/worker:latest@sha256:{hex}"),
+        format!("ghcr.io/tantrh/worker:latest@sha256:{hex}"),
         format!("ghcr.io:0/worker@sha256:{hex}"),
         format!("ghcr.io:99999/worker@sha256:{hex}"),
         format!("ghcr.io/Sharbh/Worker@sha256:{hex}"),

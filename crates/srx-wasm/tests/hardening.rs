@@ -57,8 +57,8 @@ fn build_manifest(id: &str, wasm: &[u8]) -> PluginManifest {
         limits: ExtensionLimits::default(),
         sigstore_pin: SigstorePin {
             oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
-            subject: "repo:SharbhDev/plugins".to_owned(),
-            repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+            subject: "repo:Tantrh/plugins".to_owned(),
+            repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
             expected_sha256: digest,
         },
         signer_public_key: [0u8; 32],

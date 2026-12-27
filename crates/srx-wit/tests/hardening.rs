@@ -24,8 +24,8 @@ fn base_manifest(wasm: &[u8]) -> PluginManifest {
         limits: ExtensionLimits::default(),
         sigstore_pin: SigstorePin {
             oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
-            subject: "repo:SharbhDev/plugins".to_owned(),
-            repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+            subject: "repo:Tantrh/plugins".to_owned(),
+            repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
             expected_sha256: sha,
         },
         signer_public_key: [0u8; 32],
@@ -224,10 +224,10 @@ fn sigstore_pin_and_manifest_enforce_https_traversal_world_and_nonzero_key()
     let pk = sk.verifying_key().to_bytes();
 
     for bad_url in [
-        "http://github.com/SharbhDev/plugins",
+        "http://github.com/Tantrh/plugins",
         "javascript:alert(1)",
-        "https://user:pass@github.com/SharbhDev/plugins",
-        "https://github.com/SharbhDev/../evil",
+        "https://user:pass@github.com/Tantrh/plugins",
+        "https://github.com/Tantrh/../evil",
         "https://",
         "https://.bad/path",
     ] {
@@ -245,7 +245,7 @@ fn sigstore_pin_and_manifest_enforce_https_traversal_world_and_nonzero_key()
 
     // Bidi control in subject rejected.
     let mut bidi_pin = base_manifest(wasm);
-    bidi_pin.sigstore_pin.subject = "repo:SharbhDev\u{202E}/plugins".to_owned();
+    bidi_pin.sigstore_pin.subject = "repo:Tantrh\u{202E}/plugins".to_owned();
     sign_plugin_manifest(&mut bidi_pin, &sk)?;
     assert!(matches!(
         verify_plugin_manifest(&bidi_pin, wasm, &[pk]),
@@ -354,13 +354,13 @@ fn manifest_rejects_weak_key_zero_sig_invisible_urls_and_codemode_depth()
     }
 
     for bad_url in [
-        "https://github.com/SharbhDev/caf\u{00E9}",
-        "https://github.com/SharbhDev/plugins?q=1",
-        "https://github.com/SharbhDev/plugins#frag",
+        "https://github.com/Tantrh/caf\u{00E9}",
+        "https://github.com/Tantrh/plugins?q=1",
+        "https://github.com/Tantrh/plugins#frag",
         "https://github.com/./plugins",
-        "https://github.com:0/SharbhDev/plugins",
-        "https://github.com/SharbhDev/%252e",
-        "https://github.com/SharbhDev/%GG",
+        "https://github.com:0/Tantrh/plugins",
+        "https://github.com/Tantrh/%252e",
+        "https://github.com/Tantrh/%GG",
     ] {
         let mut m = base_manifest(wasm);
         m.sigstore_pin.repo_uri = bad_url.to_owned();

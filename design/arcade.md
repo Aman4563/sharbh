@@ -18,7 +18,7 @@ The arcade targets two outcomes:
 1. **Tactile systems pedagogy:** Teach real Cedar policy, containment, worktree DAG, and voice invariants under real-time pressure.
 2. **Organic developer growth:** Turn systems engineers and Rust builders from Show HN, Reddit, and X into visitors of Sharbh (`sr`), Shulni (`sn`), and Prangri (`pn`).
 
-WASM and JavaScript ship only on `sharbh.dev/learn/play/{cedar,undo,tokens,lattice,swarm,voice}/` via one `boot.js` (`data-game-id="1|2|3|4|5|6"`) and one `srx_arcade.wasm`. Every other route on `sharbh.dev` and all of `sharbhdev.github.io/sharbh` stay at `0 B` JS and `0 B` WASM with `script-src 'none'`. Together with `sn-arcade` and `pn-arcade`, the Sharbh Trika ships 18 games total.
+WASM and JavaScript ship only on `sharbh.dev/learn/play/{cedar,undo,tokens,lattice,swarm,voice}/` via one `boot.js` (`data-game-id="1|2|3|4|5|6"`) and one `srx_arcade.wasm`. Every other route on `sharbh.dev` and all of `tantrh.github.io/sharbh` stay at `0 B` JS and `0 B` WASM with `script-src 'none'`. Together with `sn-arcade` and `pn-arcade`, the Sharbh Trika ships 18 games total.
 
 M3 to M14 add these visual and gameplay upgrades:
 
@@ -52,8 +52,8 @@ M3 to M14 add these visual and gameplay upgrades:
 Game artifacts follow Trika repository boundaries:
 
 * **`sharbh`:** Owns `crates/srx-arcade`, `crates/srx-arcade-sys`, and Sharbh ADE games (`cedar`, `undo`, `tokens`, `lattice`) under `sharbh.dev/learn/play/*`.
-* **Active Pointer — Shulni:** [SharbhDev/shulni](https://github.com/SharbhDev/shulni) owns `crates/sn-arcade`, `crates/sn-arcade-sys`, and four compiler games (`effects`, `arena`, `secrets`, `cas`) under `shulni.dev/learn/*` (`shulni/design/arcade.md`).
-* **Active Pointer — Prangri:** [SharbhDev/prangri](https://github.com/SharbhDev/prangri) owns `crates/pn-arcade`, `crates/pn-arcade-sys`, the zero-JS `/play/` hub, and four toolkit games (`capsule`, `tile`, `contrast`, `seam`) under `prangri.dev/play/*` (`prangri/design/arcade.md`).
+* **Active Pointer — Shulni:** [Tantrh/shulni](https://github.com/Tantrh/shulni) owns `crates/sn-arcade`, `crates/sn-arcade-sys`, and four compiler games (`effects`, `arena`, `secrets`, `cas`) under `shulni.dev/learn/*` (`shulni/design/arcade.md`).
+* **Active Pointer — Prangri:** [Tantrh/prangri](https://github.com/Tantrh/prangri) owns `crates/pn-arcade`, `crates/pn-arcade-sys`, the zero-JS `/play/` hub, and four toolkit games (`capsule`, `tile`, `contrast`, `seam`) under `prangri.dev/play/*` (`prangri/design/arcade.md`).
 
 Track A core runtime crates hold zero build or runtime dependencies on `./shulni` or `./prangri`.
 
@@ -115,7 +115,7 @@ This MVA design excludes:
 * WebHID DualSense adaptive trigger control in M1 and M2.
 * `#r=` URL-fragment ghost replay, Canvas PNG export (`img-src blob: data:`), and `export-itch` ZIP packaging in M1 and M2.
 * Cookies, `localStorage`, `sessionStorage`, `IndexedDB`, `ServiceWorker`, accounts, analytics trackers, or backend leaderboards.
-* Shipping JS or WASM onto `sharbhdev.github.io/sharbh` or non-arcade routes on `sharbh.dev`.
+* Shipping JS or WASM onto `tantrh.github.io/sharbh` or non-arcade routes on `sharbh.dev`.
 * Checking out or building `./shulni` or `./prangri` submodules inside `sharbh` CI during M0 to M2.
 
 ---
@@ -144,7 +144,7 @@ None. Scope, security airlock, crate split, ABI, and Trika boundaries are locked
 * **Then:**
   * The WebGL2 arena switches to `gl.LINES` wireframe. The semantic DOM drawer shows the active Cedar rule (`specs/sandbox.md`), `"Shulni .sn Policy Mirror"` snippet (`SN-IR-01` to `SN-IR-05` summary), and `"Arcade Telemetry (pn-sbc ABI v1 Schema)"` (`dt_us`, `p50`/`p95`/`p99`, draw calls).
   * In Wave 4, the selected preset updates the live Rust gate rule and displays its verified static `.sn` snippet.
-  * Direct links open `crates/srx-arcade`, `specs/sandbox.md`, `SharbhDev/shulni`, and `SharbhDev/prangri` on GitHub.
+  * Direct links open `crates/srx-arcade`, `specs/sandbox.md`, `Tantrh/shulni`, and `Tantrh/prangri` on GitHub.
 
 ### CUJ 3: Player Copies a Deterministic Daily Foundry Rank Summary
 
@@ -156,12 +156,12 @@ None. Scope, security airlock, crate split, ABI, and Trika boundaries are locked
 
 ### CUJ 4: Accessibility, No-JS, and GitHub Pages Visitors Keep Full Utility
 
-* **Given:** A visitor uses a screen reader, disables JavaScript, sets `prefers-reduced-motion: reduce`, enables CVD-Safe mode, or opens `https://sharbhdev.github.io/sharbh/games/cedar/`.
+* **Given:** A visitor uses a screen reader, disables JavaScript, sets `prefers-reduced-motion: reduce`, enables CVD-Safe mode, or opens `https://tantrh.github.io/sharbh/games/cedar/`.
 * **When:** The visitor loads the page and navigates with keyboard or assistive tech.
 * **Then:**
   * Without JS (or after clicking `Classic Pure-CSS Drill`), the normal-DOM pure-HTML/CSS drill stays visible and scores normally.
   * With JS enabled, semantic DOM HUD labels announce wave, integrity HP, and verdicts via `aria-live="polite"`. `Esc` releases focus from the X-Ray drawer. Reduced motion disables shake and flash (`max_flash_hz <= 3`). Color-independent silhouettes and labels honor Machado `ΔE_OK >= 0.12` and `hc-dark`.
-  * On `sharbhdev.github.io/sharbh/games/cedar/`, zero JS and zero WASM load. A link points to `sharbh.dev/learn/play/cedar/`.
+  * On `tantrh.github.io/sharbh/games/cedar/`, zero JS and zero WASM load. A link points to `sharbh.dev/learn/play/cedar/`.
 
 ---
 
@@ -184,7 +184,7 @@ flowchart TD
     subgraph Surfaces["Published Outputs"]
         WebsiteCore["sharbh.dev non-arcade routes (0 B JS, 0 B WASM)"]
         WebsitePlay["sharbh.dev/learn/play/cedar/ (CSP Airlock and SRI)"]
-        GhPages["sharbhdev.github.io/sharbh (0 B JS, 0 B WASM)"]
+        GhPages["tantrh.github.io/sharbh (0 B JS, 0 B WASM)"]
     end
 
     Engine --> SysAbi
@@ -309,7 +309,7 @@ The command buffer starts with a fixed `#[repr(C)]` `ArcadeHeader` (`magic: u32`
 * **Cons:** Forces `unsafe_code = "deny"` across the whole game engine instead of one small leaf boundary.
 * **Decision Trade-Off:** Split `srx-arcade` (`forbid`) from `srx-arcade-sys` (`deny`, `<= 200` SLOC).
 
-### Alternative E: Shipping WASM on Both `sharbh.dev` and `sharbhdev.github.io/sharbh`
+### Alternative E: Shipping WASM on Both `sharbh.dev` and `tantrh.github.io/sharbh`
 
 * **Pros:** Identical game UI on both origins.
 * **Cons:** Breaks GitHub Pages `0 B` JS and `0 B` WASM docs posture and consumes the `32 MiB` archive cap.
@@ -410,7 +410,7 @@ The command buffer starts with a fixed `#[repr(C)]` `ArcadeHeader` (`magic: u32`
 ## Future Improvements
 
 * **Titles 2 to 4 (`undo`, `tokens`, `lattice`):** Add `CAS: CHRONO SHIFT`, `TOKEN: OVERDRIVE`, and `TRISHULA: CONTAINMENT` after Title 1 conversion validation (`<= 512_000 B` gzip combined).
-* **Submodule Aggregation (`srx-sn-arcade` and `srx-pn-arcade`):** Trigger when `SharbhDev/shulni` or `SharbhDev/prangri` publishes its first playable crate. Mount signed WASM cartridge artifacts under `sharbh.dev/learn/play/{shulni,prangri}/*` with zero Track A coupling.
+* **Submodule Aggregation (`srx-sn-arcade` and `srx-pn-arcade`):** Trigger when `Tantrh/shulni` or `Tantrh/prangri` publishes its first playable crate. Mount signed WASM cartridge artifacts under `sharbh.dev/learn/play/{shulni,prangri}/*` with zero Track A coupling.
 * **WebGPU Backend and Canvas2D Fallback:** Add WGSL parity shaders only after profiling shows WebGL2 limits on target laptops.
 * **Live `.sn` Compilation (`v0.4.0` `sn-host`):** Compile player-edited `.sn` rules in-browser.
 * **Direct `pn-sbc` Link:** Share display-list telemetry structs directly when `srx-arcade` links `pn-sbc`.

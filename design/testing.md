@@ -15,8 +15,8 @@ Proposed `adr/0028-testing.md` amends accepted [ADR-0026](../adr/0026-tdd.md), w
 Companion records live in the submodule repositories:
 
 * **Sharbh (`sharbh`):** Primary Agentic Development Environment (ADE) workspace (`44` workspace members and `14` excluded standalone first-party crates, `58` total). Owns Track A specs and cross-repository orchestration.
-* **Prangri (`https://github.com/SharbhDev/prangri`):** Rust GUI toolkit submodule (`prangri/adr/0010-testing.md`; `0008` and `0009` are accepted). Owns toolkit designs and hit-test suites.
-* **Shulni (`https://github.com/SharbhDev/shulni`):** Compiler submodule that emits strict ISO C11 (`shulni/adr/0008-testing.md`, preserving accepted `shulni/adr/0007-seam-contracts.md`). Owns language specs and `sn_diff.rs`.
+* **Prangri (`https://github.com/Tantrh/prangri`):** Rust GUI toolkit submodule (`prangri/adr/0010-testing.md`; `0008` and `0009` are accepted). Owns toolkit designs and hit-test suites.
+* **Shulni (`https://github.com/Tantrh/shulni`):** Compiler submodule that emits strict ISO C11 (`shulni/adr/0008-testing.md`, preserving accepted `shulni/adr/0007-seam-contracts.md`). Owns language specs and `sn_diff.rs`.
 
 Four defect classes drive bug reports and pull-request rework:
 

@@ -26,7 +26,7 @@ Key Sharbh terms used in this document:
 
 * **`AirgapLocal`:** Default network policy that denies outbound internet hosts and allows only loopback preview routes.
 * **`Interop`:** Optional external-ecosystem target invoked out-of-process rather than linked into core binaries.
-* **`Track B Prangri` and `StranglerSeam`:** Excluded GUI toolkit repository (`SharbhDev/prangri`) bound strictly through trait seams in `srx-kit`.
+* **`Track B Prangri` and `StranglerSeam`:** Excluded GUI toolkit repository (`Tantrh/prangri`) bound strictly through trait seams in `srx-kit`.
 * **`Shadow Git`:** Isolated Git repository snapshot layer used for turn diffs and safe revert checks.
 * **`SrxCapRing`:** Bounded in-memory telemetry ring buffer exported in redacted `.srxcap` diagnostic bundles.
 * **`@eN` (`FF-097`):** Indexed accessibility and DOM node handles emitted by `srx-webview` for text-safe browser inspection.
@@ -67,7 +67,7 @@ Key Sharbh terms used in this document:
 * **No C-ABI, storage, or crate-cap breaks:** Keep the eight-symbol `srx_mobile.h` C-ABI (`SRX_MOBILE_ABI_VERSION = 1`), zero browser storage in `srx-web`, and the `38` `v0.1.0` (`44` total) crate cap.
 * **No on-device Mobile LLM or multi-buffer IDE:** Keep Mobile as a companion client.
 * **No TV Kiosk write paths:** Keep TV Kiosk (`--kiosk-tv`, `srx-web?mode=tv`) read-only at `<= 2 Hz` (`INV-SURF-10`).
-* **No Track B widgets in `sharbh`:** Route `Prangri` widgets to `SharbhDev/prangri` via `srx-kit::StranglerSeam`.
+* **No Track B widgets in `sharbh`:** Route `Prangri` widgets to `Tantrh/prangri` via `srx-kit::StranglerSeam`.
 
 ---
 
@@ -336,7 +336,7 @@ Deterministic `gpui-headless` CI tests live inside `crates/srx-drive/src/gates.r
 
 * **Interactive live browser preview (`v0.2.0`):** Design `srx-design` (`FF-098`) with an approved transport amendment if live DOM/pixel preview becomes required.
 * **Pure-Rust PDF and audio/video workers (`v0.2.0+`):** Evaluate clean-room `Apache-2.0` decoders inside isolated sandbox workers.
-* **Track B `Prangri` widget parity:** Mirror `ToolDrawer` and minimal session views in `SharbhDev/prangri` via `srx-kit::StranglerSeam`.
+* **Track B `Prangri` widget parity:** Mirror `ToolDrawer` and minimal session views in `Tantrh/prangri` via `srx-kit::StranglerSeam`.
 * **Windows thin-launcher DLL split:** Split `srx-ui` into a thin launcher plus signed DLL to reduce Defender cold-start scan delay.
 
 ---

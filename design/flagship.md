@@ -16,9 +16,9 @@ The Tier-2 Flagship Arcade adds thirty-six clean-room 3D browser games beside th
 Each Vyuha repository ships nine genres with distinct mechanical rules:
 
 * **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, `green`, and `billiards` (Cyber Cue with Laser Sight).
-* **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, `slagputt`, and `slagcue` (Forge Cue with Power Break).
-* **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, `prismputt`, and `prismcue` (Prism Cue with Refract Bank).
-* **Active Pointer — Mandrh ([SharbhDev/mandrh](https://github.com/SharbhDev/mandrh), `mandrh.dev/play/`):** `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, and `cue` (Summit Cue with Capability Ricochet and Fork-Undo).
+* **Active Pointer — Shulni ([Tantrh/shulni](https://github.com/Tantrh/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, `slagputt`, and `slagcue` (Forge Cue with Power Break).
+* **Active Pointer — Prangri ([Tantrh/prangri](https://github.com/Tantrh/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, `prismputt`, and `prismcue` (Prism Cue with Refract Bank).
+* **Active Pointer — Mandrh ([Tantrh/mandrh](https://github.com/Tantrh/mandrh), `mandrh.dev/play/`):** `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, and `cue` (Summit Cue with Capability Ricochet and Fork-Undo).
 
 The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile. A pure-Rust `sim` / `scene` / `webgl2` trait boundary lets future Prangri native hosts drive the same simulation core.
 
@@ -257,7 +257,7 @@ flowchart TD
 ### Alternative B: Share One Engine Crate via Cross-Repo `../../` Path Dependencies
 
 * **Pros:** Eliminates duplicate `src/core/` files across `sharbh`, `shulni`, and `prangri` without a hash sync command.
-* **Cons:** Breaks standalone repository builds in `SharbhDev/shulni` and `SharbhDev/prangri` (`shulni/design/arcade.md` and `prangri/design/portal.md` prohibit parent-directory Cargo path dependencies).
+* **Cons:** Breaks standalone repository builds in `Tantrh/shulni` and `Tantrh/prangri` (`shulni/design/arcade.md` and `prangri/design/portal.md` prohibit parent-directory Cargo path dependencies).
 * **Reason for Rejection:** Rejected by author: use byte-identical `src/core/` checked by pure-Rust `cargo xtask flagship sync --check` so every repo builds standalone with zero drift.
 
 ### Alternative C: Use `wgpu` and `wasm-bindgen` for Web and Native Parity

@@ -5,7 +5,7 @@
 * **Version:** `0.0.1`
 * **Status:** Proposed (Pre-Revenue; Remediated After Stages 5–9 Review)
 * **Standard:** ASD-STE100 Issue 9
-* **References:** [Business Model](./business.md) | [Dedicated Platforms](./platforms.md) | [Release Roadmap](./roadmap.md) | [Venture Readiness](./venture.md) | [GTM Strategy](./gtm.md) | [ADR-0008](../adr/0008-microvm.md) | [ADR-0010](../adr/0010-pqc.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Shulni Business Model](https://github.com/SharbhDev/shulni/blob/main/design/business.md) | [Prangri Business Model](https://github.com/SharbhDev/prangri/blob/main/design/business.md) | [Prangri ADR-0003](https://github.com/SharbhDev/prangri/blob/main/adr/0003-shulni-exclusive.md) | [TRADEMARKS.md](../TRADEMARKS.md)
+* **References:** [Business Model](./business.md) | [Dedicated Platforms](./platforms.md) | [Release Roadmap](./roadmap.md) | [Venture Readiness](./venture.md) | [GTM Strategy](./gtm.md) | [ADR-0008](../adr/0008-microvm.md) | [ADR-0010](../adr/0010-pqc.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Shulni Business Model](https://github.com/Tantrh/shulni/blob/main/design/business.md) | [Prangri Business Model](https://github.com/Tantrh/prangri/blob/main/design/business.md) | [Prangri ADR-0003](https://github.com/Tantrh/prangri/blob/main/adr/0003-shulni-exclusive.md) | [TRADEMARKS.md](../TRADEMARKS.md)
 
 > [!NOTE]
 > All ARR, pricing, ACV, margin, cost, and headcount figures represent a **Target Model — Pre-Revenue Hypothesis**. Sharbh, Shulni, and Prangri claim zero revenue and zero customers during pre-ADE `0.0.1`.
@@ -21,7 +21,7 @@ This document defines a staged 5-horizon enterprise architecture (`H1` to `H5`) 
 * **Regime 1 (Bootstrapped, `H1–H2`, `$0` to `$20M` ARR):** Revenue and founder funds cover operating cost (`1–20` staff, matching [business.md](./business.md)). Self-hosted customer deployment only.
 * **Regime 2 (Optional Scale-Up, `H3–H5`, `$20M` to `$200M` ARR):** Starts only after an explicit capital review at `>$15M` ARR, `>120%` net revenue retention (`NRR`), and `<12` month payback.
 
-All three open-source cores stay `Apache-2.0` (`sn-base` adds `WITH LLVM-exception`) with zero entitlement code ([ADR-0019](../adr/0019-licensing.md), [ADR-0020](../adr/0020-commercial.md)). External material states the boundary clearly: **"Apache-2.0 Developer Runtime + Commercial Enterprise Control Plane and Curated Security Feeds."** Paid software lives in the planned private repository `SharbhDev/sharbh-enterprise` (created only after Pilot `#1` signs a Letter of Intent (`LOI`)), under a commercial Enterprise EULA.
+All three open-source cores stay `Apache-2.0` (`sn-base` adds `WITH LLVM-exception`) with zero entitlement code ([ADR-0019](../adr/0019-licensing.md), [ADR-0020](../adr/0020-commercial.md)). External material states the boundary clearly: **"Apache-2.0 Developer Runtime + Commercial Enterprise Control Plane and Curated Security Feeds."** Paid software lives in the planned private repository `Tantrh/sharbh-enterprise` (created only after Pilot `#1` signs a Letter of Intent (`LOI`)), under a commercial Enterprise EULA.
 
 **R&D focus vs. target revenue mix:** Under [venture.md](./venture.md), Act-1 (`Sharbh` Track A) receives `90%` of R&D focus and budget, while Act-2 Labs (`Shulni` and `Prangri`) receive `10%`. On target `$200M` ARR revenue mix, **`Sharbh Enterprise Suite`** carries `$185M–$190M` (`92%–95%`), and Act-2 regulated add-ons carry `$10M–$15M` (`<= 8%`) after proof gates pass.
 
@@ -36,7 +36,7 @@ All three open-source cores stay `Apache-2.0` (`sn-base` adds `WITH LLVM-excepti
 | `Checkpoint 0C` | Headless CLI/TUI, sandbox, `Cedar`, and guest-agent wrapper checkpoint in [roadmap.md](./roadmap.md). |
 | `V-INV-21` | `in-toto` Dead Simple Signing Envelope (`DSSE`) verification receipt bundle (`srx audit export`). |
 | `OQ-S3` / `OQ-B2` | Open blockers: Juniper `srx` trademark & `sarvex@ethara.ai` IP waiver (`SECURITY.md`, `venture.md`); FIPS provider choice (`business.md`). |
-| `Sharbh Gateway` | Separate optional `Apache-2.0` inference router (`SharbhDev/gateway`) in [platforms.md](./platforms.md); outside Enterprise SKUs. |
+| `Sharbh Gateway` | Separate optional `Apache-2.0` inference router (`Tantrh/gateway`) in [platforms.md](./platforms.md); outside Enterprise SKUs. |
 
 ### Document Ownership Matrix
 
@@ -44,11 +44,11 @@ All three open-source cores stay `Apache-2.0` (`sn-base` adds `WITH LLVM-excepti
 | :--- | :--- |
 | `design/enterprise.md` (this doc) | `H1–H5` horizons, Regime 2 economics (`$20M–$200M`), 3-axis SKU taxonomy, custody matrix, and `SEAM-01`. |
 | [business.md](./business.md) | **Regime 1** (`$0–$20M` bootstrapped) unit economics, entity setup, legal/escrow checklists, and `H1` pilot terms. |
-| [platforms.md](./platforms.md) | Public/opt-in Six-Origin matrix, `Sharbh Hub` (`SharbhDev/hub`), and `Sharbh Gateway` ([ADR-0014](../adr/0014-platforms.md)). |
+| [platforms.md](./platforms.md) | Public/opt-in Six-Origin matrix, `Sharbh Hub` (`Tantrh/hub`), and `Sharbh Gateway` ([ADR-0014](../adr/0014-platforms.md)). |
 | [adr/0020-commercial.md](../adr/0020-commercial.md) | Zero-entitlement CI gate, one-way private repository wall, and Act-2 stop-loss gates. |
 | `adr/0023-enterprise.md` (deferred) | Future `H4` / `#26+` decision record (skips existing [ADR-0021](../adr/0021-morph.md) and [ADR-0022](../adr/0022-mesh.md)). |
-| [shulni/design/business.md](https://github.com/SharbhDev/shulni/blob/main/design/business.md) | `Shulni` zero-royalty compiler posture and `sn-base` `LLVM-exception` scope. |
-| [prangri/design/business.md](https://github.com/SharbhDev/prangri/blob/main/design/business.md) | `Prangri` zero-royalty toolkit posture and `G14` / `G14 + M4` gates. |
+| [shulni/design/business.md](https://github.com/Tantrh/shulni/blob/main/design/business.md) | `Shulni` zero-royalty compiler posture and `sn-base` `LLVM-exception` scope. |
+| [prangri/design/business.md](https://github.com/Tantrh/prangri/blob/main/design/business.md) | `Prangri` zero-royalty toolkit posture and `G14` / `G14 + M4` gates. |
 
 ### Buyer-Facing Value Translation Table
 
@@ -74,7 +74,7 @@ Static notarization, triaged Vulnerability Exploitability eXchange (`VEX`), and 
 2. **Low ACV and AI seat compression:** Baseline `Regime 1` pricing (`$150–$200/dev/yr`, `$48k–$68k` blended annual contract value (`ACV`)) requires `2,200–3,125` regulated logos to reach `$150M` ARR. Pure seat pricing loses expansion when parallel agents raise output per engineer.
 3. **Custody and margin traps:** Vendor-hosted cloud compute adds `$3k–$8k/mo` raw cloud COGS per tenant (`Target Model Estimate`) and triggers Data Processing Agreements (`DPAs`), HIPAA Business Associate Agreements (`BAAs`), and `$1.5M–$6M+` `FedRAMP` audits (`Target Model Estimate`). Passive dashboards and `WORM` storage lose to Datadog, Grafana, and S3 Object-Lock. Pre-scale `24x7` support (`$1.8M–$3.0M/yr` estimate for `9–12` FTEs) and Forward-Deployed Software Engineer (`FDSE`) consulting (`20%–45%` gross margin estimate) cut margins.
 4. **Open-source free-riding and seat leakage:** Public `Apache-2.0` seams allow hyperscalers to recompile `srxd` and allow open-source control-plane wrappers (analogous to `Headscale` around Tailscale). Without a clear non-blocking seat-count contract, large buyers under-report seats or delay purchase orders (`POs`).
-5. **Act-2 market ceiling and lifecycle gaps:** Public benchmarks for standalone safety compilers (`Ferrocene`, `AdaCore`, `IAR`) report `Undisclosed` revenue, and `Qt` earns material embedded revenue from `LGPL` dual-licensing and per-device royalties banned in `Prangri`. `Shulni` carries high `G2` risk, `Prangri` depends on `Shulni` ([Prangri ADR-0003](https://github.com/SharbhDev/prangri/blob/main/adr/0003-shulni-exclusive.md)), and `6–18` month `LTS` windows fall short of `5–15` year embedded lifecycles.
+5. **Act-2 market ceiling and lifecycle gaps:** Public benchmarks for standalone safety compilers (`Ferrocene`, `AdaCore`, `IAR`) report `Undisclosed` revenue, and `Qt` earns material embedded revenue from `LGPL` dual-licensing and per-device royalties banned in `Prangri`. `Shulni` carries high `G2` risk, `Prangri` depends on `Shulni` ([Prangri ADR-0003](https://github.com/Tantrh/prangri/blob/main/adr/0003-shulni-exclusive.md)), and `6–18` month `LTS` windows fall short of `5–15` year embedded lifecycles.
 6. **Pre-`v1.0.0` runtime seam limits:** `srxd` reads `srx-advisory.db` into RAM with a `16 MiB` cap (`crates/srxd/src/lib.rs:146,177-195`). `deny.toml:78-81` and `crates/srx-verify/src/sbom.rs:29-32,73-78` ban FIPS TLS modules. `srx-audit.db` is already frozen at Checkpoint `0A` (`7` `STRICT` tables, `roadmap.md` §5.1), and active cryptographic `BLAKE3` digests require FIPS-profile separation.
 
 ---
@@ -82,12 +82,12 @@ Static notarization, triaged Vulnerability Exploitability eXchange (`VEX`), and 
 ## Goals
 
 * **Separate two operating regimes:** Keep [business.md](./business.md) scoped to `Regime 1` (`H1–H2`, `$0–$20M` bootstrapped) and own `Regime 2` (`H3–H5`, `$20M–$200M`) economics here. Lock Year-1 conversion price for `H1` Design Partners to their pilot terms.
-* **Preserve zero-entitlement cores:** Keep `44` workspace crates, `16` excluded standalone crates (including `srx-xtask`), `Shulni`, `Prangri`, and `SharbhDev/hub` free of license checks, expiry timers, and default telemetry.
+* **Preserve zero-entitlement cores:** Keep `44` workspace crates, `16` excluded standalone crates (including `srx-xtask`), `Shulni`, `Prangri`, and `Tantrh/hub` free of license checks, expiry timers, and default telemetry.
 * **Hit sustainable `$200M` unit economics:** Target `$185M–$190M` ARR from `Sharbh` and `$10M–$15M` (`<= 8%`) from Act-2 suites. Move `H4–H5` steady-state ACV to `$250k–$350k` (`60%` seats / `40%` enclaves, oracle lanes, modules) at `75%–85%` target gross margin.
 * **Use two primary order-form meters:** Charge by **Governed Active Developers** (soft-cap annual true-up inside `srx-control`; zero `srxd` lockout) and **Isolated Security Enclaves**. Keep `ADD-ORACLE` runner lanes as an explicit optional module.
 * **Enforce self-funding `H3–H5` launch gates:** Unlock `DEP-CLOUD` only at `>= 15–20` cells (`$250k+` ACV each) or a shared SRE pool. Unlock `24x7` P1 SLA (`+20%` uplift, `$50k` floor) only at `>= $30M` ARR or `>= $2M` committed uplift pool. Target `$400k–$500k` ARR/FTE (`350–500` staff) at `H5`.
 * **Default to zero custody:** Deploy pre-configured Customer-VPC appliances (`DEP-VPC`) in `H1–H3`. Gate metadata-only `DEP-CLOUD` at `H4` on a disjoint registrable domain outside `sharbh.dev`.
-* **Reuse existing `Apache-2.0` blocks:** Reuse `SharbhDev/hub`, `srx-policy::hub`, `srx-sandbox::hub_download`, `srx-oracle`, `ADR-0008`, `srx-cluster`, `srx-relay bridge`, `SharbhDev/gateway`, and `srx-llm` `spend_reservations`. Keep `<50 MB` `srxd` free of FinOps logic.
+* **Reuse existing `Apache-2.0` blocks:** Reuse `Tantrh/hub`, `srx-policy::hub`, `srx-sandbox::hub_download`, `srx-oracle`, `ADR-0008`, `srx-cluster`, `srx-relay bridge`, `Tantrh/gateway`, and `srx-llm` `spend_reservations`. Keep `<50 MB` `srxd` free of FinOps logic.
 * **Complete minimal public seams:** All `9/9` CI-gated public seams are landed in pure Rust and verified by `cargo xtask enterprise readiness --skip-drill --json`: `SEAM-01`, `SEAM-03`, `SEAM-04`, `SpendLeaseV1`, `PricingRateCardV1`, `PolicyImport` (`srx policy import`), `ServeFinOps` (`srx-llm serve` FinOps envelopes), `Gate4-Repro` (`cargo xtask release verify-repro`), and `H1-Overlay-SMT` (`verify_org_mdm_v2_overlay_formal`).
 * **Preserve Act-2 proof gates:** Gate `Shulni` `SN-*` SKUs on `M4` (`G0`, `G2`, `G14`) and `G5`/`G8` for safety tiers. Preserve [ADR-0020](../adr/0020-commercial.md) gates for `Prangri`: `srx-sbc` LTS requires `G14`; Regulated HMI requires `G14 + M4`.
 
@@ -156,7 +156,7 @@ Static notarization, triaged Vulnerability Exploitability eXchange (`VEX`), and 
 
 ### 1. System Topology and One-Way Boundary
 
-Planned private repository `SharbhDev/sharbh-enterprise` consumes versioned `Apache-2.0` crates one-way with `NOTICE` attribution and distinct package names (`sharbh-enterprise-*`). `srxd` stays `rustls`-free and runs local zero-entitlement logic. Outbound mTLS runs in a host transport process (`srx-relay bridge` or optional `srx-fleet-agent`). Under `DEP-CLOUD`, the tenant cell **replaces** in-VPC `srx-control serve` (not hybrid sync).
+Planned private repository `Tantrh/sharbh-enterprise` consumes versioned `Apache-2.0` crates one-way with `NOTICE` attribution and distinct package names (`sharbh-enterprise-*`). `srxd` stays `rustls`-free and runs local zero-entitlement logic. Outbound mTLS runs in a host transport process (`srx-relay bridge` or optional `srx-fleet-agent`). Under `DEP-CLOUD`, the tenant cell **replaces** in-VPC `srx-control serve` (not hybrid sync).
 
 ```mermaid
 flowchart LR
@@ -168,7 +168,7 @@ flowchart LR
     end
 
     subgraph Customer["Customer VPC or Air-Gap Enclave (Default: Zero Custody)"]
-        Mirror["srx-mirror + SharbhDev/hub (OCI 1.1)"]
+        Mirror["srx-mirror + Tantrh/hub (OCI 1.1)"]
         Ctrl["srx-control (H1 CI / H2 HA serve)"]
         IdP["Customer IdP (OIDC / SCIM)"]
         Trans["Host Transport (srx-relay bridge / srx-fleet-agent)"]
@@ -206,11 +206,11 @@ flowchart LR
 | Component | Horizon | Reuse Base | Key Contract |
 | :--- | :---: | :--- | :--- |
 | `srx-control` (CI mode) | `H1` | `srx-verify::cedar_smt` (`verify_org_mdm_v2_overlay_formal`) | Stateless `cvc5` checks (timeout/RAM capped) in customer CI via `srx org verify --kind reload --check-smt`; offline org key signs `OrgMdm`. |
-| `srx-mirror` | `H1–H2` | `SharbhDev/hub`, `srx-policy::hub`, `hub_download` | Notarized `.tar.zst`, `srx-advisory.db` (weekly `H1` + Top-`15–25` `MCP` `Cedar`/digest packs; daily `H2+`), `srx-pricing.yaml`, `OCI` 1.1 mirrors. |
+| `srx-mirror` | `H1–H2` | `Tantrh/hub`, `srx-policy::hub`, `hub_download` | Notarized `.tar.zst`, `srx-advisory.db` (weekly `H1` + Top-`15–25` `MCP` `Cedar`/digest packs; daily `H2+`), `srx-pricing.yaml`, `OCI` 1.1 mirrors. |
 | `ADD-CATALOG` & `SRX-TEAM` edge | `H2–H3` | Pure-Rust build CI + external MoR | `H2`: `<= 15` permissive pure-Rust/`WASI` weekly rebuilds (`>= 2` FTEs, no 3P IP indemnity) + disjoint-domain MoR pull tokens. `H3`: `50–100+` daily `WASI 0.3` factory (`6–10` FTEs). |
 | `srx-control serve` (HA) | `H2` | Pure Rust (`hyper 1.x`, `rustls`, `ring`) + Postgres HA | `OIDC`/`SCIM` to `Cedar`, push fan-out with backoff, mTLS PKI rotation, soft-cap seat true-up. |
 | Transport sidecar | `H2` | Evaluate `srx-relay bridge` before new `srx-fleet-agent` | Root/`SYSTEM` mode (user mode = `BestEffort`); `srxd` verifies multi-sig frames directly. |
-| FinOps & Metering | `H2` | `srx-llm` `spend_reservations` + `SharbhDev/gateway` | Per-agent spend leases, `srx audit roi` 3-bucket receipt, wired/VPC `srx-mesh` admission, `X-Srx-Route-Attestation` in `ext_jcs`. |
+| FinOps & Metering | `H2` | `srx-llm` `spend_reservations` + `Tantrh/gateway` | Per-agent spend leases, `srx audit roi` 3-bucket receipt, wired/VPC `srx-mesh` admission, `X-Srx-Route-Attestation` in `ext_jcs`. |
 | `srx-oracle-pool` | `H3` | `srx-oracle`, [ADR-0008](../adr/0008-microvm.md), `srx-cluster` | Linux `/dev/kvm` Firecracker 2-stage (`macOS`/`Windows` = `BestEffort`); retry caps & holdout rotation. |
 | Auditor Portal | `H3` | `DuckDB` (`Interop`) | Stateless queries over write-time WORM manifest shards (`S3`/`GCS`/Azure/MinIO); GDPR pseudonym map. |
 | Switchboard IaC | `H4` | Isolated tenant VPC templates | Disjoint registrable domain, PrivateLink, `CMK`/`EKM` (`<= 60s` TTL) + decoupled TLS freeze relay. |
@@ -429,7 +429,7 @@ These alternatives failed technical, custody, or unit-economics constraints for 
 
 ## Open Questions
 
-* **`OQ-E1` (`Prangri` fallback if `Shulni` fails `G2`):** Decide whether `Prangri` archives alongside `Shulni` ([Prangri ADR-0003](https://github.com/SharbhDev/prangri/blob/main/adr/0003-shulni-exclusive.md)) or amends that ADR for a pure-Rust SBC fallback (checking `P-11`/`K-INV-15`).
+* **`OQ-E1` (`Prangri` fallback if `Shulni` fails `G2`):** Decide whether `Prangri` archives alongside `Shulni` ([Prangri ADR-0003](https://github.com/Tantrh/prangri/blob/main/adr/0003-shulni-exclusive.md)) or amends that ADR for a pure-Rust SBC fallback (checking `P-11`/`K-INV-15`).
 * **`OQ-E2` (Primary `H5` safety standard and embedded `LTS`):** Select `ISO 26262 ASIL-D` or `IEC 61508 SIL-4` (target co-funded anchor) and confirm `3–5+` year `LTS` plus optional extended-support/escrow terms for `5–15` year hardware.
 * **`OQ-E3` (Pre-`H1` legal blockers):** Track Juniper `srx` Class 9/42 trademark clearance (`OQ-S3` in [ADR-0019](../adr/0019-licensing.md)) and offline `sarvex@ethara.ai` IP waiver (`OQ-S3(b)` in `SECURITY.md` / [venture.md](./venture.md)) before Pilot `#1` indemnity.
 * **`OQ-E4` (List-price calibration):** Calibrate `SRX-ENT` seats, Enclaves, and `ADD-ORACLE` lane bands across Design Partners `#1–#10`.
@@ -468,10 +468,10 @@ Base directory for relative paths below: `design/` (run all edits in dedicated G
    * **Scope:** `adr/0019-licensing.md:9,13,25,30,36,39`, `adr/README.md:33`, `principles/language.md:47,53`.
    * **Action:** Update `ADR-0019` to `5` submodules (`.gitmodules`, `validate.rs:672-678`) and `12` excluded crates (adding `srx-pitch`). Run `cargo xtask docs sync` for `adr/README.md:33`. Replace stale `MIT` text in `principles/language.md:47,53` with `Apache-2.0` (`sn-base`: `WITH LLVM-exception`).
 9. **`shulni/design/business.md` (Modify — sibling repo)**
-   * **Scope:** Cross-link to `https://github.com/SharbhDev/sharbh/blob/main/design/enterprise.md`.
+   * **Scope:** Cross-link to `https://github.com/Tantrh/sharbh/blob/main/design/enterprise.md`.
    * **Action:** Trim duplicated global SKU rows. Note `90/10` R&D budget versus `<= 8%` target `$200M` revenue mix. Record `3–5+` year `LTS` and link `OQ-E2`.
 10. **`prangri/design/business.md` (Modify — sibling repo)**
-    * **Scope:** Cross-link to `https://github.com/SharbhDev/sharbh/blob/main/design/enterprise.md`.
+    * **Scope:** Cross-link to `https://github.com/Tantrh/sharbh/blob/main/design/enterprise.md`.
     * **Action:** Trim duplicated global SKU rows. Note `H4` Layer-1 `A/B` UI slot swap (`RAUC`/`Mender` `Interop`), `3–5+` year `LTS`, and link `OQ-E1`.
 
 ### 2. Minimal Pre-`v1.0.0` Seam & Gate Work (Phase B)
@@ -484,7 +484,7 @@ Base directory for relative paths below: `design/` (run all edits in dedicated G
     * **Action:** Landed `>32 MiB` synthetic `srx-advisory.db` streaming test, symlink/FIFO rejection, live digest-swap test, and cross-platform `DaemonRuntime::handle_rpc` test (Linux, macOS, Windows).
 13. **`../deny.toml` and `../crates/srx-verify/src/sbom.rs` (Verify Only — `SEAM-02` deferred to `OQ-B2`)**
     * **Scope:** `deny.toml:78-81` (`openssl-sys`, `native-tls`, `aws-lc-rs`, `aws-lc-sys`), `deny.toml:106-110` (`[sources]`, `allow-git = []`), `sbom.rs:29-32,73-78`.
-    * **Action:** Keep existing bans in place. Note `sbom.rs` checks SPDX, components, and symbols (not hash algorithms). Create `deny-fips.toml` inside `SharbhDev/sharbh-enterprise` only after `OQ-B2` closes.
+    * **Action:** Keep existing bans in place. Note `sbom.rs` checks SPDX, components, and symbols (not hash algorithms). Create `deny-fips.toml` inside `Tantrh/sharbh-enterprise` only after `OQ-B2` closes.
 14. **`../crates/srx-xtask/src/validate.rs` and `../crates/srx-xtask/src/repro.rs` (Done — Gate 4 Diff Tool)**
     * **Scope:** `check_zero_entitlement_boundary` (`validate.rs:793-821`) and `cargo xtask release verify-repro` (`repro.rs`).
     * **Action:** Keep `deny.toml:106-110` for source allowlists. Implemented pure-Rust cross-OS signature-strip diffing (`ELF`, `Mach-O` 64-bit LE, `PE32+`) matching [verify.md](../specs/verify.md) §3.4 Gate 4 with unit tests and symlink/trailing-byte rejection.
@@ -494,7 +494,7 @@ Base directory for relative paths below: `design/` (run all edits in dedicated G
 
 *(Note: All `9/9` public `Apache-2.0` enterprise seams — `SEAM-01`, `SEAM-03`, `SEAM-04`, `SpendLeaseV1`, `PricingRateCardV1`, `PolicyImport`, `ServeFinOps`, `Gate4-Repro`, and `H1-Overlay-SMT` — are implemented in code and specs in [proto.md](../specs/proto.md) §3.3.2, [kernel.md](../specs/kernel.md) §3.2.5, [sandbox.md](../specs/sandbox.md) §3.3.1, and [verify.md](../specs/verify.md) §3.4 Gate 4.)*
 
-### 3. Planned Private Repository (`SharbhDev/sharbh-enterprise`, Created After Pilot `#1` LOI)
+### 3. Planned Private Repository (`Tantrh/sharbh-enterprise`, Created After Pilot `#1` LOI)
 
 List planned modules (one-way import from public `Apache-2.0` crates only):
 

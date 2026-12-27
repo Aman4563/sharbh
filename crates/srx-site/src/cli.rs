@@ -28,7 +28,7 @@ impl SiteTarget {
 
     pub fn default_origin(self) -> &'static str {
         match self {
-            Self::GhPages => "https://sharbhdev.github.io",
+            Self::GhPages => "https://tantrh.github.io",
             Self::Website => "https://sharbh.dev",
         }
     }

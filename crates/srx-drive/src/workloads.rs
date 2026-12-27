@@ -9063,8 +9063,8 @@ pub fn run_ver_plug_01_plugin_ecosystem() -> PluginEcosystemReport {
             &["fs.read".to_owned()],
             ActionRisk::LocalReversible,
         )
-        && resolve_plugin_mirror_url("https://github.com/SharbhDev/hub.git", &mirrors).ok()
-            == Some("https://mirror.corp/gh/SharbhDev/hub.git".to_owned())
+        && resolve_plugin_mirror_url("https://github.com/Tantrh/hub.git", &mirrors).ok()
+            == Some("https://mirror.corp/gh/Tantrh/hub.git".to_owned())
         && lease_budgets_ok;
 
     let push_card = PluginPushApprovalCard {

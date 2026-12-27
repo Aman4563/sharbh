@@ -28,11 +28,11 @@
 | [swarm.md](../design/swarm.md) | Resolved Swarm Command Lifecycle and Functional Role Architecture (`A3`/`B2`/`C1`/`D1`/`E1`, 6+2 functional roles, Core 6 harness matrix, `v0.0.1`/`v0.1.0` plan, `F1` OR deferred; ready for Phase 1) |
 | [inference.md](../design/inference.md) | Finalized `/egm-draft` Local-First Hybrid LLM Inference Design (16 GB Baseline, `SupervisedAirgap`, Single `srxd` Lease Broker, `srx-llm-local` Parity Gate, Pure-Rust `SrxContract`/`SAP`; ready for `/egm-review`) |
 | [roadmap.md](../design/roadmap.md) | Approved `v0.1.0`–`v1.0.0` Release Roadmap (`38 + 3 + 0 + 3 = 44` crates, 3-OS Desktop + Mobile + Relay + Verify/Index `v0.1.0`, exit gates, and pre-kickoff freeze) |
-| [gui.md](../design/gui.md) | Active Pointer to `SharbhDev/prangri` Rust GUI Stack Audit (29-Library Audit, `srx-gui` Architecture, `W1`–`W5` Benchmark Spec) |
-| [renderer.md](../design/renderer.md) | Active Pointer to `SharbhDev/prangri` GUI Renderer and `StranglerSeam` Architecture (Direct `web-sys` WebGPU, Phase B1/B2 Gate Plan) |
-| [portal.md](../design/portal.md) | Reviewed Three-Surface Web Platform Design (`sharbhdev.github.io/sharbh` GitHub Pages + `sharbh.dev` pure-HTML/CSS Rust website with persona tracks/drills + `v0.3.0` `app.sharbh.dev` handoff; ready for Phase 0-1 implementation) |
+| [gui.md](../design/gui.md) | Active Pointer to `Tantrh/prangri` Rust GUI Stack Audit (29-Library Audit, `srx-gui` Architecture, `W1`–`W5` Benchmark Spec) |
+| [renderer.md](../design/renderer.md) | Active Pointer to `Tantrh/prangri` GUI Renderer and `StranglerSeam` Architecture (Direct `web-sys` WebGPU, Phase B1/B2 Gate Plan) |
+| [portal.md](../design/portal.md) | Reviewed Three-Surface Web Platform Design (`tantrh.github.io/sharbh` GitHub Pages + `sharbh.dev` pure-HTML/CSS Rust website with persona tracks/drills + `v0.3.0` `app.sharbh.dev` handoff; ready for Phase 0-1 implementation) |
 | [brand.md](../design/brand.md) | Approved Sharbh Trinity Dedicated Design System in `./brand/` (`schema_version = 2`, 10 symmetric families + 2 HC baselines = 22 themes / 44 states, zero-relocation `.rodata`, `srx-icons` at `0B`, and private `shulni`/`prangri` submodules) |
-| [shulini.md](../design/shulini.md) | Active Pointer to `SharbhDev/shulni` Two-Track Architecture (Track A Rust baseline and excluded Track B `Shulni`/`Prangri`, Gates `G0`–`G17`) |
+| [shulini.md](../design/shulini.md) | Active Pointer to `Tantrh/shulni` Two-Track Architecture (Track A Rust baseline and excluded Track B `Shulni`/`Prangri`, Gates `G0`–`G17`) |
 | [sources.md](./sources.md) | 22-Source Coverage Ledger (`2,114` repos, verified Tier-1 accounting, alias map, hygiene exclusions) |
 | [settings.md](../design/settings.md) | Cross-ADE Application Settings, Precedence, Fail-Closed Defaults, and Keybindings Matrix (`-> .srx/config.toml`) |
 | [journeys.md](../design/journeys.md) | End-to-End Developer Workflow and Journey Analysis (12 canonical daily developer workflows and build gaps) |

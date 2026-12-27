@@ -19,7 +19,7 @@ fn temp_dir(tag: &str) -> PathBuf {
 #[test]
 fn validate_origin_and_base_path_block_injection() {
     assert!(validate_origin("https://sharbh.dev").is_ok());
-    assert!(validate_origin("https://sharbhdev.github.io").is_ok());
+    assert!(validate_origin("https://tantrh.github.io").is_ok());
     for bad in [
         "",
         "javascript:alert(1)",
@@ -266,12 +266,12 @@ fn release_manifest_and_verify_site_block_symlinks_traversal_and_banned_html() {
     use srx_site::verify::verify_site;
 
     let dir = temp_dir("manifest-verify");
-    let bad_url = r#"{"schema_version":1,"version":"0.1.0","tag":"v0.1.0","published_at":"2026-12-23","artifacts":[{"os":"linux","arch":"x86_64","filename":"srx.tar.gz","bytes":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://github.com/SharbhDev/sharbh/releases/download/../../evil"}]}"#;
+    let bad_url = r#"{"schema_version":1,"version":"0.1.0","tag":"v0.1.0","published_at":"2026-12-23","artifacts":[{"os":"linux","arch":"x86_64","filename":"srx.tar.gz","bytes":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://github.com/Tantrh/sharbh/releases/download/../../evil"}]}"#;
     let bad_url_path = dir.join("bad-url.json");
     std::fs::write(&bad_url_path, bad_url).unwrap_or_else(|e| panic!("write bad_url: {e}"));
     assert!(load_release_manifest(&bad_url_path).is_err());
 
-    let bad_file = r#"{"schema_version":1,"version":"0.1.0","tag":"v0.1.0","published_at":"2026-12-23","artifacts":[{"os":"linux","arch":"x86_64","filename":".hidden\u202Egz","bytes":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://github.com/SharbhDev/sharbh/releases/download/v0.1.0/srx.tar.gz"}]}"#;
+    let bad_file = r#"{"schema_version":1,"version":"0.1.0","tag":"v0.1.0","published_at":"2026-12-23","artifacts":[{"os":"linux","arch":"x86_64","filename":".hidden\u202Egz","bytes":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://github.com/Tantrh/sharbh/releases/download/v0.1.0/srx.tar.gz"}]}"#;
     let bad_file_path = dir.join("bad-file.json");
     std::fs::write(&bad_file_path, bad_file).unwrap_or_else(|e| panic!("write bad_file: {e}"));
     assert!(load_release_manifest(&bad_file_path).is_err());
@@ -284,7 +284,7 @@ fn release_manifest_and_verify_site_block_symlinks_traversal_and_banned_html() {
         assert!(load_release_manifest(&sym_manifest).is_err());
     }
 
-    let valid_rev = r#"{"schema_version":1,"version":"0.0.1","tag":"v0.0.1-r2","published_at":"2026-12-26T05:23:20Z","artifacts":[{"os":"Linux","arch":"x86_64","filename":"sharbh-linux.tar.gz","bytes":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://github.com/SharbhDev/sharbh/releases/download/v0.0.1-r2/sharbh-linux.tar.gz"}]}"#;
+    let valid_rev = r#"{"schema_version":1,"version":"0.0.1","tag":"v0.0.1-r2","published_at":"2026-12-26T05:23:20Z","artifacts":[{"os":"Linux","arch":"x86_64","filename":"sharbh-linux.tar.gz","bytes":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://github.com/Tantrh/sharbh/releases/download/v0.0.1-r2/sharbh-linux.tar.gz"}]}"#;
     let valid_rev_path = dir.join("valid-rev.json");
     std::fs::write(&valid_rev_path, valid_rev).unwrap_or_else(|e| panic!("write valid_rev: {e}"));
     let parsed_rev = load_release_manifest(&valid_rev_path)

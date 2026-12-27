@@ -40,8 +40,8 @@ fn build_manifest(
         limits,
         sigstore_pin: SigstorePin {
             oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
-            subject: "repo:SharbhDev/plugins".to_owned(),
-            repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+            subject: "repo:Tantrh/plugins".to_owned(),
+            repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
             expected_sha256: digest,
         },
         signer_public_key: [0u8; 32],
@@ -705,8 +705,8 @@ fn srx_wasm_cli_verify_hub_plugin_enforces_gate_crl_and_symlink_blocks()
         limits: ExtensionLimits::default(),
         sigstore_pin: SigstorePin {
             oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
-            subject: "repo:SharbhDev/plugins".to_owned(),
-            repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+            subject: "repo:Tantrh/plugins".to_owned(),
+            repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
             expected_sha256: wasm_digest,
         },
         signer_public_key: [0u8; 32],
@@ -768,7 +768,7 @@ fn srx_wasm_cli_verify_hub_plugin_enforces_gate_crl_and_symlink_blocks()
             "trusted_signers_hex": [pk_hex],
             "allowed_capabilities": proof_caps,
             "allow_wasi_plugins": allow,
-            "repo_id": "SharbhDev/plugins",
+            "repo_id": "Tantrh/plugins",
         });
         std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
         Ok::<(), Box<dyn std::error::Error>>(())
@@ -865,8 +865,8 @@ fn srx_wasm_cli_invoke_hub_plugin_runs_export_and_caches_cwasm()
         limits: ExtensionLimits::default(),
         sigstore_pin: SigstorePin {
             oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
-            subject: "repo:SharbhDev/plugins".to_owned(),
-            repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+            subject: "repo:Tantrh/plugins".to_owned(),
+            repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
             expected_sha256: wasm_digest,
         },
         signer_public_key: [0u8; 32],
@@ -919,7 +919,7 @@ fn srx_wasm_cli_invoke_hub_plugin_runs_export_and_caches_cwasm()
             "trusted_signers_hex": [pk_hex],
             "allowed_capabilities": proof_caps,
             "allow_wasi_plugins": allow,
-            "repo_id": "SharbhDev/plugins",
+            "repo_id": "Tantrh/plugins",
         });
         std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
         Ok(())

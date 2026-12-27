@@ -21,7 +21,7 @@ Devices sync **two** encrypted vaults over existing `srx-collab` (`LocalCrdtStor
 * **Appearance & Wallboard** (Vault `0`): non-executable UI preferences and `TvSanitizedView` status feeds. TV kiosks may read this vault only.
 * **Workspace** (Vault `1`): pinned repository bookmarks, prompt templates marked untrusted, and advisory skill/plugin catalog lists.
 
-Sensitive vaults (**Security Policy**, **Secrets**, **History & Memory**) and mobile ABI updates move to a `v0.3.0` follow-on ADR. Enterprise federation (`OIDC/JWKS`, `did:web`, multi-profile daemons, `X-Wing` envelope upgrade) moves to a `v0.4.0` follow-on ADR. A hosted `SharbhDev/id` service stays deferred behind a post-GA ADR trigger.
+Sensitive vaults (**Security Policy**, **Secrets**, **History & Memory**) and mobile ABI updates move to a `v0.3.0` follow-on ADR. Enterprise federation (`OIDC/JWKS`, `did:web`, multi-profile daemons, `X-Wing` envelope upgrade) moves to a `v0.4.0` follow-on ADR. A hosted `Tantrh/id` service stays deferred behind a post-GA ADR trigger.
 
 ---
 
@@ -32,7 +32,7 @@ Four concrete barriers block safe multi-surface identity and preference sync in 
 1. **No cross-device identity or preference sync exists:**
    `srx-collab` pairs devices directly to one `srxd` via `PeerIdentity` and `PairingTicket`. Visual preferences and pinned workspace bookmarks do not follow the user to a second laptop, tablet, or TV wallboard.
 2. **A central hosted IAM breaks `P-08`, `ADR-0019`, and pre-GA economics:**
-   A new `SharbhDev/id` repository breaks the `4`-submodule allowlist in `ADR-0019` and adds a 7th origin outside [platforms.md](./platforms.md). Operating a global `@handle` registry and custom OIDC Provider creates uptime, abuse, moderation, and GDPR obligations that violate the pre-GA no-SaaS boundary in [business.md](./business.md).
+   A new `Tantrh/id` repository breaks the `4`-submodule allowlist in `ADR-0019` and adds a 7th origin outside [platforms.md](./platforms.md). Operating a global `@handle` registry and custom OIDC Provider creates uptime, abuse, moderation, and GDPR obligations that violate the pre-GA no-SaaS boundary in [business.md](./business.md).
 3. **Standard Rust IAM crates violate `deny.toml`:**
    `webauthn-rs*` carries `MPL-2.0`, and `samael/xmlsec` links C `openssl`, `xmlsec1`, and `libxml2`. `reqwest`, `openssl-sys`, and `aws-lc-rs` conflict with the pure-Rust `rustls` + `ring` baseline (`P-01`).
 4. **Offline forks, symmetric TV keys, and linear logs create security bugs:**
@@ -54,7 +54,7 @@ Four concrete barriers block safe multi-surface identity and preference sync in 
 
 ## Non-Goals (`v0.2.0`)
 
-* **No** `SharbhDev/id` repository, custom OIDC Provider, central `@handle` registry, or hosted `id.sharbh.dev`.
+* **No** `Tantrh/id` repository, custom OIDC Provider, central `@handle` registry, or hosted `id.sharbh.dev`.
 * **No** **Security Policy**, **Secrets**, or **History & Memory** vault sync in `v0.2.0` (deferred to `v0.3.0` ADR).
 * **No** `did:web`, GitHub/Sigstore attestation, external OIDC/JWKS verifier, or `RFC 8628` Device Flow in `v0.2.0` (deferred to `v0.4.0` ADR).
 * **No** `ConfigLayer::OrgSynced`, simultaneous multi-profile `srxd` daemons, or cross-profile VRAM lease counters in `v0.2.0` (rely on `XDG_DATA_HOME` or OS users).
@@ -247,7 +247,7 @@ flowchart LR
 
 ## Alternatives Considered
 
-### Alternative A: Hosted `SharbhDev/id`, Custom OIDC Provider, and Central `@handle` Registry
+### Alternative A: Hosted `Tantrh/id`, Custom OIDC Provider, and Central `@handle` Registry
 
 * **Pros:** Provides a single hosted `@handle` namespace and native "Sign in with Sharbh" across web origins.
 * **Cons:** Violates `ADR-0019` (`4`-submodule allowlist), adds a 7th origin outside [platforms.md](./platforms.md), duplicates [openauth](../dossiers/openauth/README.md) (`Interop`), and imposes pre-GA uptime, abuse, moderation, and GDPR obligations that violate [business.md](./business.md).
@@ -337,7 +337,7 @@ flowchart LR
 
 * **Follow-On ADR 1 (`v0.3.0`, [ADR-0027](../adr/0027-vaults.md), Accepted and Implemented) — Sensitive Vaults and Recovery Rotation:** Added Vault `2` (**Security Policy** with mandatory local `Ed25519` `ApprovalReceipt`), Vault `3` (**Secrets** with static BYOK-only entries, JIT unwrap, two-tier attestation, and `RecoveryKeySet` rotation checklist), and Vault `4` (**History & Memory** with Merkle chunks, opt-in `vault-history-scrub` `StreamingSecretScrubber`, quarantined `memory_facts`, and signed `VaultPurgeChunk` tombstones). Keeps `SRX_MOBILE_ABI_VERSION = 1`.
 * **Follow-On ADR 2 (`v0.4.0`, [ADR-0031](../adr/0031-federation.md), Accepted and Implemented) — `X-Wing` Envelopes, Stateless Federation, and Multi-Profile Isolation:** Added opt-in `identity-pqc` hybrid `X-Wing` (`envelope_ver = 2`, `enforce_min_envelope_ver`), pure-Rust stateless `OIDC/JWKS` (`EdDSA`/`Ed25519`), `did:web`, and `RFC 8628` verification (`Cedar` `inv-16g`, `federated_bindings` `v3`), and isolated `<state_dir>/profiles/<slug>` profiles (`0x0D7C..=0x0D7F`). Keeps `ES256`/`Sigstore` online checks, `srx-proxy` JWKS refresh, mobile ABI `v2`, and optional `mls-rs` (`N >> 16`) for future triggers.
-* **Post-GA Trigger (`SharbhDev/id`):** Evaluate a 5th sibling repository and hosted origin only after demand proof, P&L sign-off, SRE staffing, and GDPR readiness pass formal ADR review.
+* **Post-GA Trigger (`Tantrh/id`):** Evaluate a 5th sibling repository and hosted origin only after demand proof, P&L sign-off, SRE staffing, and GDPR readiness pass formal ADR review.
 
 ---
 

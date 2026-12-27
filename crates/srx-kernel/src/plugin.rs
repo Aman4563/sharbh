@@ -472,11 +472,11 @@ mod tests {
             "https://mirror.corp/gh/".to_owned(),
         );
         mirrors.insert(
-            "https://github.com/SharbhDev/".to_owned(),
+            "https://github.com/Tantrh/".to_owned(),
             "https://mirror.corp/sharbh/".to_owned(),
         );
         assert_eq!(
-            resolve_plugin_mirror_url("https://github.com/SharbhDev/hub.git", &mirrors).ok(),
+            resolve_plugin_mirror_url("https://github.com/Tantrh/hub.git", &mirrors).ok(),
             Some("https://mirror.corp/sharbh/hub.git".to_owned())
         );
         assert!(resolve_plugin_mirror_url("http://insecure.example/a", &mirrors).is_err());
@@ -489,7 +489,7 @@ mod tests {
             "https://mirror.corp/gh".to_owned(),
         );
         boundary_mirrors.insert(
-            "https://github.com/SharbhDev".to_owned(),
+            "https://github.com/Tantrh".to_owned(),
             "https://mirror.corp/sharbh".to_owned(),
         );
         assert_eq!(
@@ -497,9 +497,9 @@ mod tests {
             Some("https://github.com.evil.org/repo".to_owned())
         );
         assert_eq!(
-            resolve_plugin_mirror_url("https://github.com/SharbhDev-evil/repo", &boundary_mirrors)
+            resolve_plugin_mirror_url("https://github.com/Tantrh-evil/repo", &boundary_mirrors)
                 .ok(),
-            Some("https://mirror.corp/gh/SharbhDev-evil/repo".to_owned())
+            Some("https://mirror.corp/gh/Tantrh-evil/repo".to_owned())
         );
 
         // Userinfo, backslash, traversal, whitespace, and > 64 mirrors rejected.

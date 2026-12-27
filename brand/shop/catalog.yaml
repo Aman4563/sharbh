@@ -20,15 +20,15 @@ pillars:
     paid_gate: "0C (or v0.1.0 per design/portal.md Phase 2B)"
   shulni:
     status: "gated_m4"
-    free_print_pack: "https://github.com/SharbhDev/shulni/blob/main/brand/print/README.md"
+    free_print_pack: "https://github.com/Tantrh/shulni/blob/main/brand/print/README.md"
     paid_gate: "M4 (G0, G2, G14 Measured)"
   prangri:
     status: "gated_m4"
-    free_print_pack: "https://github.com/SharbhDev/prangri/blob/main/brand/print/README.md"
+    free_print_pack: "https://github.com/Tantrh/prangri/blob/main/brand/print/README.md"
     paid_gate: "M4 (G0, G2, G14 Measured; stricter than ADR-0020 G14 minimum)"
   mandrh:
     status: "gated_m4"
-    free_print_pack: "https://github.com/SharbhDev/mandrh/blob/main/brand/print/README.md"
+    free_print_pack: "https://github.com/Tantrh/mandrh/blob/main/brand/print/README.md"
     paid_gate: "M4 and MN-2 (Measured; Act-2 Agentic OS substrate per ADR-0033)"
 
 skus:

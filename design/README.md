@@ -26,7 +26,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [demo.md](./demo.md) | Phases 3-6 Master RFC for hero containment teaser, 2026 threat permalinks, live `srx demo` theater, Replay Studio tamper demo, and offline HTML reports. |
 | [narrative.md](./narrative.md) | Canonical Trika narrative architecture: 90/10 stop-loss arc, Eight Flight Rules, 3-Rung ladder, cultural airlock, and visual registers. |
 | [voice.md](./voice.md) | Operational Verbal Identity Kit spec for `brand/VOICE.md` across `sharbh`, `shulni`, and `prangri` (locked taglines, phonetics, social caps, `Apache-2.0` guardrails). |
-| [linkedin.md](./linkedin.md) | Lean M0 SharbhDev LinkedIn presence (`SharbhDev` Company Page + staged `Sharbh` Product Page), Zone-1 plain-English framing (`ADR-0033`), `srx-brand` Register A reuse, `M0` policy checks, and gated post-`M0` Labs expansion. |
+| [linkedin.md](./linkedin.md) | Lean M0 Tantrh LinkedIn presence (`Tantrh` Company Page + staged `Sharbh` Product Page), Zone-1 plain-English framing (`ADR-0033`), `srx-brand` Register A reuse, `M0` policy checks, and gated post-`M0` Labs expansion. |
 | [pitch.md](./pitch.md) | Sharbh Trika pitch deck (`.pptx`, `.pdf`, audio, video), signed release lane, and `/investors/` web presentation. |
 | [architecture.md](./architecture.md) | Master system architecture, CUJs, NFRs, and crate topology. |
 | [roadmap.md](./roadmap.md) | Release roadmap (`v0.1.0` through `v1.0.0`), crate partition, and exit gates. |
@@ -41,7 +41,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [manikya.md](./manikya.md) | Manikya (ruby) obsidian and burnished molten-gold identity for Sharbh (`sharbh-dark`, `sharbh-light`, `sharbh.dev`, `mark.svg`, Foundry 3D), `nalanda` to `patra` retirement, `loha` neutral fallback, and `TOKEN_DIFF_WASHOUT` / `TOKEN_ACCENT_WARN_COLLISION` gates. |
 | [font.md](./font.md) | First-party clean-room `Apache-2.0` Nerd Font suite (`Normal`, `Mono`, `Symbols`, patcher, `PUA`) and 6-framework analysis. |
 | [icons.md](./icons.md) | First-party clean-room `Apache-2.0` icon system (`0.25 px` vector IR, `734` icons, BiDi-safe `FileIconResolver`, mobile export). |
-| [portal.md](./portal.md) | Three-surface web platform design (`sharbhdev.github.io/sharbh`, `sharbh.dev`, `app.sharbh.dev`). |
+| [portal.md](./portal.md) | Three-surface web platform design (`tantrh.github.io/sharbh`, `sharbh.dev`, `app.sharbh.dev`). |
 | [pillars.md](./pillars.md) | Sharbh Trika and Mandrh `VERSION 0.0.1` public-pillars design (Track 0 P0 trust and isolation patch, dual-host two-tier CSP parity, Track 1 complete, Mandrh inclusion on `mandrh.dev`, live visual QA, and pure-Rust TLS deploy client). |
 | [settings.md](./settings.md) | Cross-ADE settings, precedence, fail-closed defaults, and keybindings matrix. |
 | [journeys.md](./journeys.md) | End-to-end developer workflow and journey analysis. |

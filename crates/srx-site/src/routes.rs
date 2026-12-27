@@ -508,7 +508,7 @@ fn page_shell_with_meta(
 <a href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">Mandrh (OS)</a>",
     );
     mobile_links.push_str(
-        "<a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a>",
+        "<a href=\"https://github.com/Tantrh/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a>",
     );
 
     let csp_meta = if target == SiteTarget::GhPages {
@@ -687,7 +687,7 @@ fn page_shell_with_meta(
     };
     let footer_downloads = match target {
         SiteTarget::Website => resolver.href("/downloads/"),
-        SiteTarget::GhPages => "https://github.com/SharbhDev/sharbh/releases".to_owned(),
+        SiteTarget::GhPages => "https://github.com/Tantrh/sharbh/releases".to_owned(),
     };
     let footer_benchmarks_li = match target {
         SiteTarget::Website => format!(
@@ -773,7 +773,7 @@ fn page_shell_with_meta(
 <li><a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri</a></li>\
 <li><a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni</a></li>\
 <li><a href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">Mandrh (OS)</a></li>\
-<li><a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a></li>\
+<li><a href=\"https://github.com/Tantrh/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a></li>\
 <li><a href=\"{}\">llms.txt</a></li>\
 <li><a href=\"{}\">RSS Changelog</a></li>\
 <li><a href=\"{}\">build-manifest.json</a></li>\
@@ -876,7 +876,7 @@ fn page_shell_with_meta(
 <label class=\"mode-opt\" for=\"theme-obsidian\" title=\"Dark mode (page preview)\">{}<span class=\"sr-only\">Dark</span></label>\
 </div>\n\
 <label class=\"cvd-toggle\" for=\"cvd-safe\" title=\"Colorblind-safe palette (page preview)\">{}<span>CVD</span></label>\n\
-<a class=\"nav-icon-btn\" href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\" aria-label=\"GitHub Repository\">{}</a>\n\
+<a class=\"nav-icon-btn\" href=\"https://github.com/Tantrh/sharbh\" rel=\"noopener noreferrer\" aria-label=\"GitHub Repository\">{}</a>\n\
 <button type=\"button\" class=\"mobile-menu-btn\" popovertarget=\"mobile-nav\" aria-label=\"Open menu\">Menu</button>\n\
 </div></div><div class=\"read-progress\" aria-hidden=\"true\"></div></header>\n\
 {mobile_nav}\
@@ -997,7 +997,7 @@ fn render_workspace_verify_panel() -> &'static str {
 <span class=\"tc-line tc-warn\">  !context.hasVerifiedTier3Override };</span>\
 <span class=\"tc-line tc-ok\">[VERIFIED] Static excerpt from main — clone and run locally.</span>\
 </div>\
-<div class=\"term-controls\"><span>srx &middot; main &middot; 3 worktrees &middot; fail-closed</span><span class=\"btn-row\"><button type=\"button\" class=\"btn btn-sm\" popovertarget=\"pop-cedar-proof\">Inspect Policy Proof</button><a href=\"https://github.com/SharbhDev/sharbh/blob/main/crates/srx-policy/policies/baseline.cedar\" rel=\"noopener noreferrer\">baseline.cedar</a></span></div>\
+<div class=\"term-controls\"><span>srx &middot; main &middot; 3 worktrees &middot; fail-closed</span><span class=\"btn-row\"><button type=\"button\" class=\"btn btn-sm\" popovertarget=\"pop-cedar-proof\">Inspect Policy Proof</button><a href=\"https://github.com/Tantrh/sharbh/blob/main/crates/srx-policy/policies/baseline.cedar\" rel=\"noopener noreferrer\">baseline.cedar</a></span></div>\
 <div id=\"pop-cedar-proof\" class=\"proof-popover\" popover>\
 <div class=\"pop-head\"><strong>How Cedar Blocks Agent Mistakes</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"pop-cedar-proof\" popovertargetaction=\"hide\">Esc</button></div>\
 <p>Every shell command, file write, and network call passes through a default-deny policy gate before spawn. A single <code>forbid</code> rule overrides all <code>permit</code> rules, so autonomous runs cannot escalate outside their isolated worktree.</p>\
@@ -1724,7 +1724,7 @@ fn emit_doc_section(
 <div class=\"doc-meta-bar\">\
 <span class=\"status-pill status-pill--accent\">{group_label}</span>\
 <span>{} min read</span>\
-<span>Source: <a href=\"https://github.com/SharbhDev/sharbh/blob/main/{}\"><code>{}</code></a></span>\
+<span>Source: <a href=\"https://github.com/Tantrh/sharbh/blob/main/{}\"><code>{}</code></a></span>\
 </div>\n{}\n{pager}</article>\n{toc_html}</div>\n",
             resolver.href("/"),
             resolver.href("/docs/"),
@@ -2049,7 +2049,7 @@ fn render_doc_index_table(
     );
     for d in docs {
         s.push_str(&format!(
-            "<tr><td><a href=\"{}\"><strong>{}</strong></a><br><code class=\"muted\">{}</code></td><td>{}</td><td class=\"nowrap\"><a href=\"https://github.com/SharbhDev/sharbh/blob/main/{}\">GitHub</a></td></tr>\n",
+            "<tr><td><a href=\"{}\"><strong>{}</strong></a><br><code class=\"muted\">{}</code></td><td>{}</td><td class=\"nowrap\"><a href=\"https://github.com/Tantrh/sharbh/blob/main/{}\">GitHub</a></td></tr>\n",
             resolver.href(&doc_route(target, base, d)),
             html_escape(&d.title),
             html_escape(&d.slug),
@@ -3276,7 +3276,7 @@ fn build_website(
 <a class=\"btn\" href=\"{}\">{} {}</a>\
 <a class=\"btn\" href=\"{}\">{} {}</a>\
 </div>\
-<p class=\"muted hero-lanes\"><strong>Technical Evaluator:</strong> <a href=\"#verify-locally\">Run <code>srx demo --json</code></a> &middot; <strong>Contributor:</strong> <a href=\"https://github.com/SharbhDev/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">CONTRIBUTING.md</a> &middot; <strong>CISO / Pilot:</strong> <!--email_off--><a href=\"mailto:pilots@sharbh.dev\">pilots@sharbh.dev</a><!--/email_off--> &middot; <a href=\"https://github.com/SharbhDev/sharbh/blob/main/SECURITY.md\" rel=\"noopener noreferrer\">SECURITY.md</a></p>\
+<p class=\"muted hero-lanes\"><strong>Technical Evaluator:</strong> <a href=\"#verify-locally\">Run <code>srx demo --json</code></a> &middot; <strong>Contributor:</strong> <a href=\"https://github.com/Tantrh/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">CONTRIBUTING.md</a> &middot; <strong>CISO / Pilot:</strong> <!--email_off--><a href=\"mailto:pilots@sharbh.dev\">pilots@sharbh.dev</a><!--/email_off--> &middot; <a href=\"https://github.com/Tantrh/sharbh/blob/main/SECURITY.md\" rel=\"noopener noreferrer\">SECURITY.md</a></p>\
 <div class=\"cli-strip\"><span class=\"cli-strip-lbl\">Select command</span><pre><code>cargo run -p srx -- demo --json</code></pre><span class=\"cli-strip-note\">Source build: local clone and Rust 1.92.0+</span></div>\
 <div class=\"apple-hero-stage forge-beam\"><div class=\"ade-stage\">\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-5\" checked>\
@@ -3427,9 +3427,9 @@ fn build_website(
 </section>\n\
 <section id=\"verify-locally\" class=\"home-band reveal-card\" data-band=\"5\">\n
 <div class=\"card span-12 reveal-item px-fast\">\
-<div class=\"section-head\"><div><div class=\"eyebrow\">VERIFY LOCALLY &amp; CONTRIBUTE</div><h2>Reproduce Checks on Your Own Machine</h2><p class=\"muted\">Clone the repository and run the policy tests and sandbox doctor with zero Node/npm toolchain.</p></div><a class=\"btn btn-primary\" href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source {}</a></div>\
+<div class=\"section-head\"><div><div class=\"eyebrow\">VERIFY LOCALLY &amp; CONTRIBUTE</div><h2>Reproduce Checks on Your Own Machine</h2><p class=\"muted\">Clone the repository and run the policy tests and sandbox doctor with zero Node/npm toolchain.</p></div><a class=\"btn btn-primary\" href=\"https://github.com/Tantrh/sharbh\" rel=\"noopener noreferrer\">GitHub Source {}</a></div>\
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
-<pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">git clone https://github.com/SharbhDev/sharbh.git &amp;&amp; cd sharbh</span></span>\n\
+<pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">git clone https://github.com/Tantrh/sharbh.git &amp;&amp; cd sharbh</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">{}</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">cargo run -p srx -- scan &amp;&amp; cargo run -p srx -- demo --live --card ./proof/card.png --report ./proof/report.html --share-url</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">cargo run -p srx -- demo --lab org-mdm --json</span></span></code></pre></div>\
@@ -3623,7 +3623,7 @@ fn build_website(
     );
     features_index.push_str(
         "<p class=\"muted\">Note: The generated unified specification archive lives on GitHub at \
-<a href=\"https://github.com/SharbhDev/sharbh/blob/main/features/unified.md\" rel=\"noopener noreferrer\"><code>features/unified.md</code></a>.</p>\n",
+<a href=\"https://github.com/Tantrh/sharbh/blob/main/features/unified.md\" rel=\"noopener noreferrer\"><code>features/unified.md</code></a>.</p>\n",
     );
     insert(
         &format!("{}/", p.features),
@@ -4365,7 +4365,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <tr><td>Windows (x86_64)</td><td><code>x86_64-pc-windows-msvc</code></td><td><code>zip</code> / MSI</td><td>SHA-256 + SSHSIG</td></tr>\
 </tbody></table></div>\n\
 <h2>Verify Signatures</h2>\n\
-<p class=\"prose\">Download <code>SHA256SUMS</code>, <code>SHA256SUMS.sig</code>, and <a href=\"https://github.com/SharbhDev/sharbh/blob/main/.srx/allowed_signers\"><code>.srx/allowed_signers</code></a>, then run:</p>\n\
+<p class=\"prose\">Download <code>SHA256SUMS</code>, <code>SHA256SUMS.sig</code>, and <a href=\"https://github.com/Tantrh/sharbh/blob/main/.srx/allowed_signers\"><code>.srx/allowed_signers</code></a>, then run:</p>\n\
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
 <pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">sha256sum -c SHA256SUMS</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">ssh-keygen -Y verify -f .srx/allowed_signers -I sarvex@sharbh -n file -s SHA256SUMS.sig &lt; SHA256SUMS</span></span></code></pre></div>\n\
@@ -4404,7 +4404,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
                 "</div>\n<h2>Platform Matrix (All 6 Surfaces)</h2>\n\
 <p class=\"prose\">Sharbh targets native macOS, Linux, and Windows Desktop (GPUI), native iOS and Android (frozen 8-symbol C-ABI), <code>0 B JS</code> Web SSR, SSH TUI, CLI, and read-only TV.</p>\n\
 <h2>Verify Signatures</h2>\n\
-<p class=\"prose\">Download <code>SHA256SUMS</code>, <code>SHA256SUMS.sig</code>, and <a href=\"https://github.com/SharbhDev/sharbh/blob/main/.srx/allowed_signers\"><code>.srx/allowed_signers</code></a>, then run:</p>\n\
+<p class=\"prose\">Download <code>SHA256SUMS</code>, <code>SHA256SUMS.sig</code>, and <a href=\"https://github.com/Tantrh/sharbh/blob/main/.srx/allowed_signers\"><code>.srx/allowed_signers</code></a>, then run:</p>\n\
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
 <pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">sha256sum -c SHA256SUMS</span></span>\n\
 <span class=\"cli-line\"><span class=\"cli-cmd\">ssh-keygen -Y verify -f .srx/allowed_signers -I sarvex@sharbh -n file -s SHA256SUMS.sig &lt; SHA256SUMS</span></span></code></pre></div>\n",
@@ -4447,12 +4447,12 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         "<h1>Sharbh Labs (Act-2 R&amp;D)</h1>\n\
 <p class=\"lead\">Sharbh follows a 90/10 <code>Sharbh Vyuha</code> boundary (Zone-2 taxonomy; Zone-1 <code>/</code> stays plain English): Act-1 <code>Sharbh</code> owns primary delivery, while gated Act-2 submodules stay isolated behind strict stop-loss gates.</p>\n\
 <h2>Act-1 Permanent Pure-Rust Core (<code>Sharbh</code>)</h2>\n\
-<p class=\"prose\">The <code>{ws_crates}</code>-crate <code>SharbhDev/sharbh</code> workspace stays permanently in stable Rust (<code>ADR-0009</code>, <code>P-11</code>). Host security crates (<code>srxd</code>, <code>srx-kernel</code>, <code>srx-sandbox</code>, <code>srx-pty</code>, and <code>srx-mobile</code>) keep zero Cargo edges to Track B, enforced by the blocking CI <code>K-INV-15</code> check.</p>\n\
+<p class=\"prose\">The <code>{ws_crates}</code>-crate <code>Tantrh/sharbh</code> workspace stays permanently in stable Rust (<code>ADR-0009</code>, <code>P-11</code>). Host security crates (<code>srxd</code>, <code>srx-kernel</code>, <code>srx-sandbox</code>, <code>srx-pty</code>, and <code>srx-mobile</code>) keep zero Cargo edges to Track B, enforced by the blocking CI <code>K-INV-15</code> check.</p>\n\
 <h2>Gated Act-2 Submodules</h2>\n\
 <div class=\"grid grid-3\">\n\
-<article class=\"card\"><h3>Prangri (<code>pn</code>)</h3><p class=\"muted\"><code>SharbhDev/prangri</code> &mdash; {prangri_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev {}</a></p></article>\n\
-<article class=\"card\"><h3>Shulni (<code>sn</code> / <code>.sn</code>)</h3><p class=\"muted\"><code>SharbhDev/shulni</code> &mdash; {shulni_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev {}</a></p></article>\n\
-<article class=\"card\"><h3>Mandrh (<code>mn</code>)</h3><p class=\"muted\"><code>SharbhDev/mandrh</code> &mdash; {mandrh_esc} Zero Track A Cargo edges.</p><p class=\"btn-row\"><a class=\"btn\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">mandrh.dev {}</a> <a class=\"btn\" href=\"https://github.com/SharbhDev/mandrh\" rel=\"noopener noreferrer\">GitHub: SharbhDev/mandrh {}</a> <a class=\"btn\" href=\"{}\">ADR-0033 {}</a></p></article>\n
+<article class=\"card\"><h3>Prangri (<code>pn</code>)</h3><p class=\"muted\"><code>Tantrh/prangri</code> &mdash; {prangri_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev {}</a></p></article>\n\
+<article class=\"card\"><h3>Shulni (<code>sn</code> / <code>.sn</code>)</h3><p class=\"muted\"><code>Tantrh/shulni</code> &mdash; {shulni_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev {}</a></p></article>\n\
+<article class=\"card\"><h3>Mandrh (<code>mn</code>)</h3><p class=\"muted\"><code>Tantrh/mandrh</code> &mdash; {mandrh_esc} Zero Track A Cargo edges.</p><p class=\"btn-row\"><a class=\"btn\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">mandrh.dev {}</a> <a class=\"btn\" href=\"https://github.com/Tantrh/mandrh\" rel=\"noopener noreferrer\">GitHub: Tantrh/mandrh {}</a> <a class=\"btn\" href=\"{}\">ADR-0033 {}</a></p></article>\n
 </div>\n\
 <h2>Wave 0 Stop-Loss and Tri-State Gates</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Gate</th><th>Scope</th><th>Strict Runner Command</th><th>Tri-State Output</th></tr></thead><tbody>\
@@ -5003,7 +5003,7 @@ fn render_search_directory(
         let (href, external) = match link_mode {
             DossierLinkMode::GitHub => (
                 format!(
-                    "https://github.com/SharbhDev/sharbh/blob/main/{}",
+                    "https://github.com/Tantrh/sharbh/blob/main/{}",
                     r.dossier_path
                 ),
                 true,
@@ -5435,8 +5435,8 @@ fn render_reference_page(
 <li><a href=\"{}\">AGENTS.md (in-site)</a> — Workspace rules and ASD-STE100 standard.</li>\n\
 <li><a href=\"{}\">Brand Design System (in-site)</a> — {} Vyuha families + HC ({} polarity themes, {} CVD states) and {} community packs.</li>\n\
 {full_links}\
-<li><a href=\"https://github.com/SharbhDev/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">CONTRIBUTING.md</a> — Signed commit policy.</li>\n\
-<li><a href=\"https://github.com/SharbhDev/sharbh/blob/main/SECURITY.md\" rel=\"noopener noreferrer\">SECURITY.md</a> — Disclosure policy.</li>\n\
+<li><a href=\"https://github.com/Tantrh/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">CONTRIBUTING.md</a> — Signed commit policy.</li>\n\
+<li><a href=\"https://github.com/Tantrh/sharbh/blob/main/SECURITY.md\" rel=\"noopener noreferrer\">SECURITY.md</a> — Disclosure policy.</li>\n\
 </ul></section>\n",
         resolver.href(&format!("{}/agents/", p.guides)),
         resolver.href(&format!("{}/design-system/", p.guides)),
@@ -5469,7 +5469,7 @@ fn render_tools_table_indexed(
         let (href, label) = match link_mode {
             DossierLinkMode::GitHub => (
                 format!(
-                    "https://github.com/SharbhDev/sharbh/blob/main/{}",
+                    "https://github.com/Tantrh/sharbh/blob/main/{}",
                     r.dossier_path
                 ),
                 "README",
@@ -5741,7 +5741,7 @@ fn emit_audit_dossiers(
 <span class=\"badge-pill\">{}</span>\
 <span class=\"badge-pill\">{}</span>\
 <span>{} min read</span>\
-<span>Source: <a href=\"https://github.com/SharbhDev/sharbh/blob/main/{}\"><code>{}</code></a></span>\
+<span>Source: <a href=\"https://github.com/Tantrh/sharbh/blob/main/{}\"><code>{}</code></a></span>\
 </div>\n{framework_header}{}\n</article>\n",
             resolver.href("/"),
             resolver.href(&format!("{prefix}/")),
@@ -5807,7 +5807,7 @@ fn json_ld_escape(input: &str) -> String {
 
 fn render_home_json_ld(version: &str, canonical_home: &str, description: &str) -> String {
     format!(
-        "<script type=\"application/ld+json\">{{\"@context\":\"https://schema.org\",\"@type\":\"SoftwareApplication\",\"name\":\"Sharbh\",\"applicationCategory\":\"DeveloperApplication\",\"softwareVersion\":\"{}\",\"license\":\"https://www.apache.org/licenses/LICENSE-2.0\",\"url\":\"{}\",\"codeRepository\":\"https://github.com/SharbhDev/sharbh\",\"author\":{{\"@type\":\"Person\",\"name\":\"Sarvex Jatasra\"}},\"description\":\"{}\"}}</script>\n",
+        "<script type=\"application/ld+json\">{{\"@context\":\"https://schema.org\",\"@type\":\"SoftwareApplication\",\"name\":\"Sharbh\",\"applicationCategory\":\"DeveloperApplication\",\"softwareVersion\":\"{}\",\"license\":\"https://www.apache.org/licenses/LICENSE-2.0\",\"url\":\"{}\",\"codeRepository\":\"https://github.com/Tantrh/sharbh\",\"author\":{{\"@type\":\"Person\",\"name\":\"Sarvex Jatasra\"}},\"description\":\"{}\"}}</script>\n",
         json_ld_escape(version),
         json_ld_escape(canonical_home),
         json_ld_escape(description),
@@ -5865,7 +5865,7 @@ fn render_changelog_rss(changelog_md: &str, resolver: &UrlResolver, version: &st
     }
 
     let site_url = resolver.canonical("/");
-    let changelog_url = "https://github.com/SharbhDev/sharbh/blob/main/CHANGELOG.md";
+    let changelog_url = "https://github.com/Tantrh/sharbh/blob/main/CHANGELOG.md";
     let mut xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 <rss version=\"2.0\">\n\
@@ -6124,7 +6124,7 @@ fn render_investors_page(
 
     if let Some(rel) = data.pitch_release.as_ref() {
         let base_rel = format!(
-            "https://github.com/SharbhDev/sharbh/releases/download/{}",
+            "https://github.com/Tantrh/sharbh/releases/download/{}",
             html_escape(&rel.tag)
         );
         out.push_str(&format!(
@@ -6987,7 +6987,7 @@ fn render_investors_page(
             },
             NxAccordionItem {
                 question: "How can an evaluator verify claims in 90 seconds?",
-                answer: "Clone SharbhDev/sharbh and run cargo xtask docs check, cargo xtask research check, cargo xtask track check, and cargo xtask validate. All checks execute offline with zero Node or Python toolchains.",
+                answer: "Clone Tantrh/sharbh and run cargo xtask docs check, cargo xtask research check, cargo xtask track check, and cargo xtask validate. All checks execute offline with zero Node or Python toolchains.",
                 open: false,
             },
             NxAccordionItem {
@@ -7648,7 +7648,7 @@ fn render_brand_page(
         "<div class=\"carousel-group\">\n{wp_primary}</div>\n<div class=\"carousel-group carousel-group--clone\" aria-hidden=\"true\">\n{wp_clone}</div>\n</div>\n</div>\n<nav class=\"carousel-dots\" aria-label=\"Wallpaper slides\">{wp_dots}</nav>\n</section>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Device</th><th>Resolution</th><th>Artwork</th><th>Download</th></tr></thead><tbody>\n{wp_rows}</tbody></table></div>\n</div>\n\
 <h3 id=\"print-pack\">Print &amp; Sticker Vector Pack</h3>\n\
-<p class=\"muted\">Print-flattened Register A vector masters for personal laptop stickers and free non-profit meetup giveaways under <a href=\"https://github.com/SharbhDev/sharbh/blob/main/TRADEMARKS.md\" rel=\"noopener noreferrer\">TRADEMARKS.md</a>.</p>\n\
+<p class=\"muted\">Print-flattened Register A vector masters for personal laptop stickers and free non-profit meetup giveaways under <a href=\"https://github.com/Tantrh/sharbh/blob/main/TRADEMARKS.md\" rel=\"noopener noreferrer\">TRADEMARKS.md</a>.</p>\n\
 <div class=\"grid-3 print-pack-grid\">\n\
 <figure class=\"gallery-card\"><div class=\"carousel-media carousel-media--square carousel-media--contain print-media--dark\"><span class=\"carousel-badge\">256&times;256 &middot; SVG</span><img src=\"{print_dark_url}\" alt=\"Sharbh dark-substrate print mark\" width=\"256\" height=\"256\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Dark Substrate Mark</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{print_dark_url}\" download=\"sharbh-mark-dark.svg\">Download</a></span></figcaption></figure>\n\
 <figure class=\"gallery-card\"><div class=\"carousel-media carousel-media--square carousel-media--contain print-media--light\"><span class=\"carousel-badge\">256&times;256 &middot; SVG</span><img src=\"{print_light_url}\" alt=\"Sharbh light-substrate print mark\" width=\"256\" height=\"256\" loading=\"lazy\"></div><figcaption class=\"gallery-label\"><span>Light Substrate Mark</span><span class=\"carousel-actions\"><a class=\"carousel-btn\" href=\"{print_light_url}\" download=\"sharbh-mark-light.svg\">Download</a></span></figcaption></figure>\n\
@@ -7729,7 +7729,7 @@ mod canonical_url_tests {
 
     #[test]
     fn gh_pages_duplicate_routes_canonicalize_to_sharbh_dev() {
-        let gh = UrlResolver::new("https://sharbhdev.github.io", "/sharbh");
+        let gh = UrlResolver::new("https://tantrh.github.io", "/sharbh");
         let web = UrlResolver::new("https://sharbh.dev", "/");
         assert_eq!(
             canonical_url(SiteTarget::GhPages, &gh, "/"),
@@ -7741,7 +7741,7 @@ mod canonical_url_tests {
         );
         assert_eq!(
             canonical_url(SiteTarget::GhPages, &gh, "/specs/"),
-            "https://sharbhdev.github.io/sharbh/specs/"
+            "https://tantrh.github.io/sharbh/specs/"
         );
         assert_eq!(
             canonical_url(SiteTarget::Website, &web, "/"),

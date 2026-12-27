@@ -1482,8 +1482,8 @@ flowchart TD
   * **cpu-boot:** Pure-CPU 2D fallback renderer (`vello_cpu`, conditional Phase B2 only).
 * **Sharbh Trika Technical Names (`.srx/ste-glossary.toml`):**
   * **Sharbh (`sr` / `srx`):** Center sovereign ADE pillar (marbled emerald-green and cosmic sapphire-blue winged lion-centaur with `8` upper arms, `8` lion legs, centered silver crescent moon, and `4` winged lion-minotaur guardians).
-  * **Prangri (`pn`):** Left-wing (*Vamacara / Aghora*) Shulni-exclusive (`.sn`) GPU and low-memory GUI toolkit (`ADR-0003`, `https://github.com/SharbhDev/prangri`).
-  * **Shulni (`sn` / `.sn`):** Right-wing (*Dakshinacara*) systems and AI-native programming language (`https://github.com/SharbhDev/shulni`).
+  * **Prangri (`pn`):** Left-wing (*Vamacara / Aghora*) Shulni-exclusive (`.sn`) GPU and low-memory GUI toolkit (`ADR-0003`, `https://github.com/Tantrh/prangri`).
+  * **Shulni (`sn` / `.sn`):** Right-wing (*Dakshinacara*) systems and AI-native programming language (`https://github.com/Tantrh/shulni`).
   * **ThemeFamily / ThemePolarity / ThemeSource / SafetyCapsuleVariant:** Canonical `schema_version = 2` design-system enums (`10` families × `2` polarities + `2` HC baselines = `22` themes / `44` CVD states, `4` hoisted capsules).
 * **PTC / Code Mode Technical Names (`design/ptc.md`, [ADR-0029](../adr/0029-ptc.md)):**
   * **Code Mode / Programmatic Tool Calling (`PTC`):** Pattern where `srx-agent` executes one bounded read-only script inside `srx-wasm` instead of sequential JSON tool round-trips (`FF-039`).
