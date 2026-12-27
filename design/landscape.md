@@ -1092,6 +1092,14 @@
 | **Metal3** (`metal3`) | Open-source, **Apache-2.0** | Go/Ironic bare-metal | `BareMetalHost`, `DCO`, `.zizmor.yml`, 3 LTS lines (`v0.15.0`, `766` stars). | **Interop** | Vault BMC creds; gate wipes (see [metal3](../dossiers/metal3/README.md)). |
 | **osquery** (`osquery`) | Dual, **Apache-2.0 OR GPL-2.0-only** | C++ SQL OS agent | `specs/`, `packs/`, `ASSURANCE.md`, `SECURITY.md` (`5.24.1`, `23,917` stars). | **Interop** | Elect `Apache-2.0`; read-only SQL packs (see [osquery](../dossiers/osquery/README.md)). |
 | **Zeek** (`zeek`) | Open-source, **BSD-3-Clause** | C++/Script NSM | `SECURITY_MODEL.md`, `AI_POLICY.md`, LTS `v8.0.12` (`v9.0.2`, `8,404` stars). | **Interop** | Passive TAP/PCAP only; scrub logs (see [zeek](../dossiers/zeek/README.md)). |
+| **Kueue** (`kueue`) | Open-source, **Apache-2.0** | Go K8s controller | `kubernetes-sigs` job queue, `.openvex/`, `v0.21.2`/`v0.20.11` (`3,302` stars). | **Interop** | Remote K8s batch queue only (see [kueue](../dossiers/kueue/README.md)). |
+| **Volcano** (`volcano`) | Open-source, **Apache-2.0** | Go K8s scheduler | Triple-branch batch/AI scheduler (`v1.16.1`/`v1.15.4`/`v1.14.7`, `6,186` stars). | **Interop** | Remote HPC/AI cluster target (see [volcano](../dossiers/volcano/README.md)). |
+| **Antrea** (`antrea`) | Open-source, **Apache-2.0** | Go + Open vSwitch | CNCF OVS CNI, `multicluster/`, `.trivy.yml`, `v2.8.0` (`1,822` stars). | **Interop** | Remote cluster CNI only (see [antrea](../dossiers/antrea/README.md)). |
+| **Kube-OVN** (`kube-ovn`) | Open-source, **Apache-2.0** | Go + OVN/OVS | SDN CNI (`v1.17.5`/`v1.16.23`/`v1.15.38`, `39` open issues, `2,431` stars). | **Interop** | Remote SDN/Talos cluster only (see [kube-ovn](../dossiers/kube-ovn/README.md)). |
+| **Perses** (`perses`) | Open-source, **Apache-2.0** | Go + TypeScript | Open dashboard spec (`cue/`, `go-sdk/`, `v0.55.2`, `2,612` stars). | **Interop** | Remote GitOps dashboards only (see [perses](../dossiers/perses/README.md)). |
+| **GUAC** (`guac`) | Open-source, **Apache-2.0** | Go GraphQL graph | Supply-chain graph (`v1.1.0`, ~9mo tag gap, `1,599` stars). | **Interop** | Auth-gated remote graph only (see [guac](../dossiers/guac/README.md)). |
+| **step-ca** (`step-ca`) | Open-source, **Apache-2.0** | Go private CA | ACME/SCEP/SSH PKI (`cosign.pub`, `v0.31.0`, `9,190` stars). | **Interop** | External PKI only; no local keys (see [step-ca](../dossiers/step-ca/README.md)). |
+| **SeaweedFS** (`seaweedfs`) | Open-source, **Apache-2.0** | Go (+ Rust work) | S3/file/block store (`4.59`, `seaweed-block/v1.2.0`, `36,778` stars). | **Interop** | Remote auth-gated S3 only (see [seaweedfs](../dossiers/seaweedfs/README.md)). |
 
 ---
 

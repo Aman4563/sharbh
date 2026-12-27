@@ -272,6 +272,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `vmware-tanzu/pinniped` | [pinniped](./pinniped/README.md) | Transferred to `vmware/pinniped` (verified 2026-12-26) |
 | `datawire/ambassador` | [emissary](./emissary/README.md) | Transferred to `emissary-ingress/emissary` (verified 2026-12-26) |
 | `facebook/osquery` | [osquery](./osquery/README.md) | Transferred to `osquery/osquery` (verified 2026-12-26) |
+| `vmware-tanzu/antrea` | [antrea](./antrea/README.md) | Transferred to `antrea-io/antrea` (verified 2026-12-27) |
+| `alauda/kube-ovn` | [kube-ovn](./kube-ovn/README.md) | Transferred to `kubeovn/kube-ovn` (verified 2026-12-27) |
 
 ---
 

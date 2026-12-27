@@ -1122,3 +1122,11 @@
 | Metal3 | [metal3](./metal3/README.md) | Open-source, **Apache-2.0** *(baremetal-operator for K8s)* | **Interop** |
 | osquery | [osquery](./osquery/README.md) | Open-source, **Apache-2.0 OR GPL-2.0-only** *(formerly `facebook/osquery`)* | **Interop** |
 | Zeek | [zeek](./zeek/README.md) | Open-source, **BSD-3-Clause** *(passive network analysis)* | **Interop** |
+| Kueue | [kueue](./kueue/README.md) | Open-source, **Apache-2.0** *(Kubernetes job queueing)* | **Interop** |
+| Volcano | [volcano](./volcano/README.md) | Open-source, **Apache-2.0** *(Kubernetes batch scheduling)* | **Interop** |
+| Antrea | [antrea](./antrea/README.md) | Open-source, **Apache-2.0** *(Open vSwitch Kubernetes CNI)* | **Interop** |
+| Kube-OVN | [kube-ovn](./kube-ovn/README.md) | Open-source, **Apache-2.0** *(OVN virtual-network CNI)* | **Interop** |
+| Perses | [perses](./perses/README.md) | Open-source, **Apache-2.0** *(open dashboard spec)* | **Interop** |
+| GUAC | [guac](./guac/README.md) | Open-source, **Apache-2.0** *(supply-chain metadata graph)* | **Interop** |
+| step-ca | [step-ca](./step-ca/README.md) | Open-source, **Apache-2.0** *(private ACME/SCEP/SSH CA)* | **Interop** |
+| SeaweedFS | [seaweedfs](./seaweedfs/README.md) | Open-source, **Apache-2.0** *(distributed S3/file/block store)* | **Interop** |
