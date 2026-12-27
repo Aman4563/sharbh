@@ -14,10 +14,10 @@ At `origin/main`, the workspace contains `44` member crates across `design/roadm
 
 ## Decision
 
-1. **Five-layer monotonic topology (`L0`–`L4`):** Assign all `44` workspace members to one exact layer (`L0` = `11`, `L1` = `10`, `L2` = `9`, `L3` = `6`, `L4` = `8`) per [design/rings.md](../design/rings.md). Keep Track B (`./shulni`, `./prangri`) and excluded `tools/` crates outside Track A per [ADR-0009](./0009-shulini.md).
+1. **Five-layer monotonic topology (`L0`–`L4`):** Assign all `44` workspace members to one exact layer (`L0` = `11`, `L1` = `10`, `L2` = `8`, `L3` = `5`, `L4` = `10`) per [design/rings.md](../design/rings.md). Wave 6 moves `srx-design` (`L2` to `L4`) and `srx-drive` (`L3` to `L4`) after `srx-ui` migrates to `srx-kernel::design`. Keep Track B (`./shulni`, `./prangri`) and excluded `tools/` crates outside Track A per [ADR-0009](./0009-shulini.md).
 2. **Lean `v0.1.0` reslice (`CUJ 1` only):** Narrow `v0.1.0` to the `21` crates in `L0` and `L1`. Wave 5 places pure headless `srx-editor`, `srx-icons`, and `srx-kit` in `L1` because they carry zero `L2+` or forbidden dependencies. This choice keeps `50k+` lines out of `L0` and avoids IPC latency on interactive TUI frames. Defer `CUJ 2` (`srx-dream`, `srx-oracle`, `pass@k`, `ATIF+`), `CUJ 3` (`srx-room`, `srx-collab`), and `CUJ 4` (`WASI 0.3` extensions) until `v0.1.0` publishes signed receipts.
 3. **Unified `#![no_std]` Unicode guards and `srx-sys` flags:** Place canonical `is_bidi_override`, `is_invisible_format`, and `is_invisible_or_control` in `#![no_std]` `srx-proto::unicode` and migrate all `12` duplicate runtime crates. Export `UNIX_O_NOFOLLOW` and `UNIX_O_NONBLOCK` from `srx-sys` without coupling `srx-sys` to `srx-proto`.
-4. **Ratcheted `cargo xtask arch check` gate:** Enforce `L_i -> L_j` (`j <= i`) over `[dependencies]` and `[target.*.dependencies]` in zero-dependency `crates/srx-xtask/src/arch.rs`. Ratchet the `21` existing baseline upward/excluded edges (`20` workspace upward edges plus `srx-webview -> srx-font`) during Phase 0A; reject any new upward edge, stale ratchet entry, unmapped member, or `L0`/`L1` dependency on `ort`, `aya`, `aya-ebpf`, `biscuit-auth`, `difftastic`, or `librqbit`. Require `cargo xtask arch check --strict` at Phase 1 exit.
+4. **Strict `cargo xtask arch check` gate:** Enforce `L_i -> L_j` (`j <= i`) over `[dependencies]` and `[target.*.dependencies]` in zero-dependency `crates/srx-xtask/src/arch.rs`. Reject any upward edge, stale ratchet entry, unmapped member, or `L0`/`L1` dependency on `ort`, `aya`, `aya-ebpf`, `biscuit-auth`, `difftastic`, or `librqbit`. Wave 6 replaces the `srx-webview -> srx-font` dependency with an inline pure-Rust ASCII SFNT fallback. `LEGACY_UPWARD_RATCHET` is now empty, and `cargo xtask arch check --strict` passes with `0` upward edges.
 5. **Global license and link bans:** Add `biscuit-auth`, `difftastic`, and `aya-ebpf` to `deny.toml` alongside `librqbit`. Keep `ort` out of global `deny.toml` bans because `L4` `srx-onnx` uses it; `arch.rs` blocks `ort` from `L0` and `L1`.
 
 ## Consequences
@@ -26,11 +26,12 @@ At `origin/main`, the workspace contains `44` member crates across `design/roadm
 
 * Every `L0`/`L1` crate compiles against one canonical `#![no_std]` Unicode security table.
 * CI blocks new upward layer edges and unapproved `L0`/`L1` dependencies immediately with zero external tooling.
+* Wave 6 clears all `21` baseline upward edges, so `cargo xtask arch check --strict` passes in CI.
 * Phase 1 runtime work proceeds without waiting on parallel Track H dossier, research, or `tools/` relocation churn.
 
 ### Negative
 
-* `cargo xtask arch check --strict` fails until Phase 1 and Track H sever all `21` ratcheted legacy edges.
+* `srx-webview` embeds a compact ASCII-only SFNT fallback font until `srx-font` moves into `tools/`.
 * `srx-dream`, `srx-oracle`, `srx-room`, and `WASI 0.3` UI Cards wait for `CUJ 1` benchmark receipts before `v0.1.0` exit.
 
 ## Alternatives Considered
@@ -43,8 +44,8 @@ At `origin/main`, the workspace contains `44` member crates across `design/roadm
 
 Revisit this ADR when:
 
-* Phase 1 severs all `L0`/`L1` upward edges and `cargo xtask arch check --strict` passes in CI.
 * Signed `CUJ 1` `ADEMark`, secret-leak, and anti-gaming receipts publish and unlock `v0.2.0` (`L2`–`L4`).
+* Track H moves the `17` excluded `crates/srx-*` crates into `tools/`.
 
 ## Research Evidence Base
 

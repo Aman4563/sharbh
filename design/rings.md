@@ -145,9 +145,9 @@ flowchart TD
         T["tools/ (17 Excluded Crates)"]
         TB["Track B Submodules (shulni and prangri)"]
     end
-    L4["L4: Capability Packs (8 crates)"]
-    L3["L3: Thin Surfaces and Sync (6 crates)"]
-    L2["L2: Rooms, Workbench, Extensions (9 crates)"]
+    L4["L4: Capability Packs and Harness (10 crates)"]
+    L3["L3: Thin Surfaces and Sync (5 crates)"]
+    L2["L2: Rooms, Workbench, Extensions (8 crates)"]
     L1["L1: Core Engine, UI Kit, CLI/TUI (10 crates)"]
     L0["L0: Micro-Kernel (11 crates)"]
 
@@ -168,9 +168,9 @@ flowchart TD
 | :--- | ---: | :--- | :--- |
 | **`L0`** | `11` | `srx-proto-sys`, `srx-proto`, `srx-sys`, `srx-policy`, `srx-sandbox-sys`, `srx-sandbox`, `srx-pty-sys`, `srx-pty`, `srx-kernel`, `srx-store`, `srxd` | **Yes** |
 | **`L1`** | `10` | `srx-vcs`, `srx-llm`, `srx-agent`, `srx-verify`, `srx-lint`, `srx-editor`, `srx-icons`, `srx-kit`, `srx-tui`, `srx` | **Yes** |
-| **`L2`** | `9` | `srx-oracle`, `srx-dream`, `srx-mcp`, `srx-collab`, `srx-index-sys`, `srx-index`, `srx-ui`, `srx-design`, `srx-debug` | No |
-| **`L3`** | `6` | `srx-relay`, `srx-web`, `srx-mobile`, `srx-drive`, `srx-remote`, `srx-telemetry` | No |
-| **`L4`** | `8` | `srx-voice`, `srx-webview`, `srx-bots`, `srx-computer`, `srx-onnx`, `srx-wit`, `srx-wasm`, `srx-cluster` | No |
+| **`L2`** | `8` | `srx-oracle`, `srx-dream`, `srx-mcp`, `srx-collab`, `srx-index-sys`, `srx-index`, `srx-ui`, `srx-debug` | No |
+| **`L3`** | `5` | `srx-relay`, `srx-web`, `srx-mobile`, `srx-remote`, `srx-telemetry` | No |
+| **`L4`** | `10` | `srx-voice`, `srx-webview`, `srx-bots`, `srx-computer`, `srx-onnx`, `srx-wit`, `srx-wasm`, `srx-cluster`, `srx-design`, `srx-drive` | No |
 
 * **`-sys` leaf rule:** Keep all `*-sys` crates separate so core crates stay `unsafe_code = "forbid"`.
 * **Upward edges to sever in Phase 1:**
@@ -398,7 +398,7 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
 
 ## Delivery Ledger
 
-* **Status summary:** Phase 0A, Phase 1 storage and handover, Phase 2A, Phase 2B, and Phase 3 gates are live. Wave 5 achieves zero `L0` and `L1` upward edges and cuts ratcheted edges to 5.
+* **Status summary:** Phase 0A, Phase 1 decoupling, Phase 2A, Phase 2B, and Phase 3 gates are live. Wave 6 clears all `21` upward edges, and `cargo xtask arch check --strict` passes.
 * **Delivered scope:**
   * Phase 0A (`c84f25fab`, `87a1e7412`) lands `srx-proto` Unicode unification, `crates/srx-xtask/src/arch.rs`, and [ADR-0034](../adr/0034-rings.md).
   * Phase 1 storage and handover (`4c03b8bc1`) lands `KERNEL_V13`, `worktree_leases_v13.rs`, OS CoW pre-DDL backup, and `crates/srx-pty/tests/handover.rs`.
@@ -407,6 +407,7 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
   * Wave 3B lifts design modules to `srx-kernel::design` (`srxd->design` severed) and plugin validators to `srx-kernel::plugin` (`srx->mcp` severed, `13` to `12`, zero `srx-mcp` edges left).
   * Wave 4 lifts collab modules to `srx-kernel::collab` and `srx-store::collab`, severs `srxd->collab` and `srx->collab`, and leaves zero `L0` or `srx-collab` upward edges (`12` to `10`).
   * Wave 5 amends [ADR-0034](../adr/0034-rings.md) to place pure headless `srx-icons`, `srx-editor`, and `srx-kit` in `L1` (`L1` = `10`, `L2` = `9`). Wave 5 clears all `5` `L1` upward edges (`10` to `5`) and locks the zero `L0`/`L1` ratchet rule in `arch.rs`.
+  * Wave 6 routes `srx-ui` overlays through `srx-kernel::design` and promotes `srx-design` (`L2` to `L4`) and `srx-drive` (`L3` to `L4`) (`5` to `1` edge). Wave 6 adds an inline pure-Rust ASCII SFNT fallback in `crates/srx-webview/src/font.rs`, drops `srx-font`, empties `LEGACY_UPWARD_RATCHET` (`1` to `0`), and passes `cargo xtask arch check --strict`.
   * Phase 2A (`676a7ae61`, `d0858fff2`, `5bb07b692`) adds `StreamEvent`, `UsageSource`, `FinishReason`, `trace_ctx`, `LlmDiagSink`, `AgentStreamHandle`, `stream_events()`, `srx-agent::decision`, and gates `2-1` and `2-2`.
   * Phase 2B (`cfa6dd153`, `410f69787`) adds CAS todos, bounded subagents, ephemeral keys, SSE `stream_events()`, `srx doctor --bundle --redact`, and onboarding mode flags.
   * Phase 3 adds `srx-verify::antigaming` (`10/10` bypass patches rejected, Gate `3-1`) and `srx-sandbox::byok_guard` (`0` secret bytes exposed, Gate `3-2`).
@@ -415,9 +416,10 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
   * `srx-llm --test llm` passes `37/37` with zero `eprintln!` calls in `local.rs` and zero `srx-telemetry` edge.
   * `srx-agent` passes `decision` `3/3`, `abort` `4/4`, `agent` `14/14`, `agent_runtime` `13/13`, `contract_dispatch` `3/3`, and `phase2b_runtime` `4/4`.
   * `srx-index`, `srx-onnx` (`10/10`), `srx-bots`, and `srx-web` bin (`1/1`) pass tests; `srx-drive` checks clean.
+  * `srx-ui` passes `lib` `77/77` and `gpui-headless` overlay test; `srx-webview` passes `23/23` lib, `3/3` bin, and `28/28` integration tests (`hardening` `7/7`, `pdf_security` `4/4`, `webview` `17/17`).
   * `srx-kernel` passes `111/111` default and `--all-features`, `srx-store` passes `83/83`, and `srx-collab` passes `71/71`. `srx-mcp` passes `61/61`, and `srx-design` passes `20/20` default and `4/4` `--no-default-features`.
   * `srx` passes `bin` `159/159`, `cli` `18/18`, `init_cli` `5/5`, and `rings_p2b_cli` `4/4`. `srx` also passes `bots_cli` `2/2`, `web_cli` `1/1`, `mcp_cli` `4/4`, `plugin_cli` `24/24`, `blob_cli` `2/2`, `identity_cli` `8/8`, and `reference_facts` `1/1`.
   * `srxd` passes `lib` `75/75`, `blob_supervision` `25/25`, `identity_rpc` `10/10`, `llm_relay_backpressure` `3/3`, `live_ipc` `18/18`, `ptc_inbound_mcp` `4/4`, and `sync_rpc_concurrency` `5/5`.
   * `srx-verify --test antigaming` passes `3/3`, and `srx-sandbox` passes `proxy_leak` `4/4` and `sandbox` `12/12`.
-  * `srx-xtask` `arch::tests` passes `4/4`. `cargo xtask arch check` reports `mapped=44`, `upward_ratcheted=5`, `new_violations=0`, and `forbidden=0`, and `cargo deny` reports `bans ok`, `licenses ok`, and `sources ok`.
-* **Planned scope:** The remaining `5` ratcheted upward edges (`L2` to `L4`) and Track H (`tools/` move) remain open.
+  * `srx-xtask` `arch::tests` passes `4/4`. `cargo xtask arch check --strict` reports `mapped=44`, `upward_ratcheted=0`, `new_violations=0`, `forbidden=0`, and `strict=true`. `cargo deny` reports `bans ok`, `licenses ok`, and `sources ok`.
+* **Planned scope:** Track H (`17` excluded `crates/srx-*` crates moved to `tools/`) and signed `CUJ 1` `ADEMark` receipts remain open.
