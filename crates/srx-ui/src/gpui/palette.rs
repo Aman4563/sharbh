@@ -182,10 +182,11 @@ pub fn render_settings(
     let dm = view.effective_density_metrics();
     let shadows_allowed = allows_elevation_shadow_for_intent_ref(theme_id, intent);
     let hc = theme_id.is_high_contrast();
-    let sections: [(SettingsSection, &str); 10] = [
+    let sections: [(SettingsSection, &str); 11] = [
         (SettingsSection::Appearance, "Appearance"),
         (SettingsSection::Editor, "Editor"),
         (SettingsSection::Agent, "Agent"),
+        (SettingsSection::OpenCode, "OpenCode"),
         (SettingsSection::Plugins, "Plugins"),
         (SettingsSection::Keybindings, "Keybindings"),
         (SettingsSection::ProfilesTrust, "Profiles & Trust"),
@@ -2245,6 +2246,10 @@ pub fn render_settings(
                     )
                     .into_any_element()
             }
+            SettingsSection::OpenCode => {
+                render_opencode_settings(view, chrome, border, card_r, chip_r, cx)
+                    .into_any_element()
+            }
             SettingsSection::Report => div()
                 .flex()
                 .flex_col()
@@ -2396,6 +2401,418 @@ pub fn render_settings(
                     ),
                 ),
         )
+}
+
+#[derive(Clone, Copy)]
+struct OcChipStyle<'a> {
+    chrome: &'a srx_icons::theme::ChromeTokens,
+    border: srx_icons::theme::Rgba8,
+    card_r: f32,
+    kiosk: bool,
+}
+
+fn oc_settings_chip(
+    id: &'static str,
+    label: String,
+    style: OcChipStyle<'_>,
+    cx: &mut Context<'_, SharbhDesktopView>,
+    on_click: impl Fn(&mut SharbhDesktopView) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .px_2()
+        .py_1()
+        .rounded(px(style.card_r))
+        .bg(rgba8(style.chrome.bg_elevated))
+        .border_1()
+        .border_color(rgba8(style.border))
+        .text_xs()
+        .text_color(rgba8(if style.kiosk {
+            style.chrome.fg_muted
+        } else {
+            style.chrome.fg_primary
+        }))
+        .when(!style.kiosk, |el| {
+            el.hover(|s| s.bg(rgba8(style.chrome.bg_hover)))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    on_click(this);
+                    cx.notify();
+                }))
+        })
+        .child(label)
+}
+
+fn render_opencode_settings(
+    view: &SharbhDesktopView,
+    chrome: &srx_icons::theme::ChromeTokens,
+    border: srx_icons::theme::Rgba8,
+    card_r: f32,
+    chip_r: f32,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    use crate::opencode_desk::OpenCodeSettingsPage;
+
+    let kiosk = view.shell.is_kiosk_tv();
+    let chip_style = OcChipStyle {
+        chrome,
+        border,
+        card_r,
+        kiosk,
+    };
+    let active_page = view.oc.settings.active_page;
+
+    let mut page_bar = div()
+        .id("oc-settings-pages")
+        .debug_selector(|| "oc-settings-pages".to_owned())
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .gap_1();
+    for page in OpenCodeSettingsPage::ALL {
+        let active = page == active_page;
+        let slug = page.slug();
+        let id = format!("oc-set-page-{slug}");
+        let dbg = id.clone();
+        page_bar = page_bar.child(
+            div()
+                .id(SharedString::from(id))
+                .debug_selector(move || dbg.clone())
+                .px_2()
+                .py_1()
+                .rounded(px(chip_r))
+                .bg(rgba8(if active {
+                    chrome.bg_selection
+                } else {
+                    chrome.bg_elevated
+                }))
+                .border_1()
+                .border_color(rgba8(if active {
+                    chrome.accent_primary
+                } else {
+                    border
+                }))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                .text_xs()
+                .when(active, |el| el.font_weight(FontWeight::SEMIBOLD))
+                .text_color(rgba8(if active {
+                    chrome.accent_primary
+                } else {
+                    chrome.fg_secondary
+                }))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.oc_select_settings_page(page);
+                    cx.notify();
+                }))
+                .child(page.label()),
+        );
+    }
+
+    let header = div()
+        .id("oc-set-header")
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.fg_primary))
+                .child(active_page.label()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .child(active_page.description()),
+        );
+
+    let mut controls = div()
+        .id("oc-set-controls")
+        .debug_selector(|| "oc-set-controls".to_owned())
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .gap_2();
+    match active_page {
+        OpenCodeSettingsPage::General => {
+            controls = controls
+                .child(oc_settings_chip(
+                    "oc-set-agent-mode",
+                    format!("Agent: {}", view.oc.agent_mode),
+                    chip_style,
+                    cx,
+                    |this| this.oc_cycle_agent_mode(),
+                ))
+                .child(oc_settings_chip(
+                    "oc-set-delivery-mode",
+                    format!("Delivery: {:?}", view.oc.delivery_mode),
+                    chip_style,
+                    cx,
+                    |this| {
+                        let _ = this.oc_toggle_delivery_mode();
+                    },
+                ))
+                .child(oc_settings_chip(
+                    "oc-set-sync-srxd",
+                    "Sync srxd".to_owned(),
+                    chip_style,
+                    cx,
+                    |this| this.oc_refresh_all(),
+                ));
+        }
+        OpenCodeSettingsPage::Appearance => {
+            controls = controls
+                .child(oc_settings_chip(
+                    "oc-set-diff-mode",
+                    format!("Diff: {}", view.oc.settings.diff_mode.label()),
+                    chip_style,
+                    cx,
+                    |this| {
+                        let _ = this.oc_toggle_diff_mode();
+                    },
+                ))
+                .child(oc_settings_chip(
+                    "oc-set-cvd-safe",
+                    if view.shell.is_cvd_safe() {
+                        "CVD-Safe: On".to_owned()
+                    } else {
+                        "CVD-Safe: Off".to_owned()
+                    },
+                    chip_style,
+                    cx,
+                    |this| {
+                        this.toggle_cvd_safe();
+                        this.oc.settings.cvd_safe = this.shell.is_cvd_safe();
+                    },
+                ));
+        }
+        OpenCodeSettingsPage::Providers => {
+            controls = controls.child(oc_settings_chip(
+                "oc-set-sync-providers",
+                "Sync Providers".to_owned(),
+                chip_style,
+                cx,
+                |this| this.oc_refresh_all(),
+            ));
+        }
+        OpenCodeSettingsPage::Models => {
+            controls = controls
+                .child(oc_settings_chip(
+                    "oc-set-reasoning",
+                    format!("Reasoning: {}", view.oc.settings.reasoning_effort.label()),
+                    chip_style,
+                    cx,
+                    |this| {
+                        let _ = this.oc_cycle_reasoning_effort();
+                    },
+                ))
+                .child(oc_settings_chip(
+                    "oc-set-compaction",
+                    format!("Compaction: {}%", view.oc.settings.compaction_buffer_pct),
+                    chip_style,
+                    cx,
+                    |this| {
+                        let _ = this.oc_cycle_compaction_buffer();
+                    },
+                ));
+        }
+        OpenCodeSettingsPage::Agents => {
+            controls = controls.child(oc_settings_chip(
+                "oc-set-agent-mode",
+                format!("Agent: {}", view.oc.agent_mode),
+                chip_style,
+                cx,
+                |this| this.oc_cycle_agent_mode(),
+            ));
+        }
+        OpenCodeSettingsPage::Permissions => {
+            controls = controls.child(oc_settings_chip(
+                "oc-set-perm-preset",
+                format!("Preset: {:?}", view.settings_desk.model.preset),
+                chip_style,
+                cx,
+                |this| {
+                    let next = this.settings_desk.cycle_permission_preset();
+                    this.status_message = format!("Permission preset: {next:?}");
+                },
+            ));
+        }
+        OpenCodeSettingsPage::Timeline => {
+            controls = controls
+                .child(oc_settings_chip(
+                    "oc-set-two-phase-revert",
+                    if view.oc.settings.two_phase_revert {
+                        "Two-Phase Revert: On".to_owned()
+                    } else {
+                        "Two-Phase Revert: Off".to_owned()
+                    },
+                    chip_style,
+                    cx,
+                    |this| {
+                        let _ = this.oc_toggle_two_phase_revert();
+                    },
+                ))
+                .child(oc_settings_chip(
+                    "oc-set-show-thinking",
+                    if view.oc.show_thinking {
+                        "Thinking: On".to_owned()
+                    } else {
+                        "Thinking: Off".to_owned()
+                    },
+                    chip_style,
+                    cx,
+                    |this| {
+                        let _ = this.oc_toggle_show_thinking();
+                    },
+                ))
+                .child(oc_settings_chip(
+                    "oc-set-diff-mode",
+                    format!("Diff: {}", view.oc.settings.diff_mode.label()),
+                    chip_style,
+                    cx,
+                    |this| {
+                        let _ = this.oc_toggle_diff_mode();
+                    },
+                ));
+        }
+        OpenCodeSettingsPage::Shortcuts => {
+            controls = controls
+                .child(oc_settings_chip(
+                    "oc-set-send-shortcut",
+                    format!("Send: {}", view.oc.settings.send_shortcut),
+                    chip_style,
+                    cx,
+                    |this| {
+                        let _ = this.oc_toggle_send_shortcut();
+                    },
+                ))
+                .child(oc_settings_chip(
+                    "oc-set-keymap-mode",
+                    format!("Keymap: {:?}", view.oc.keymap_mode),
+                    chip_style,
+                    cx,
+                    |this| {
+                        let _ = this.oc_cycle_keymap_mode();
+                    },
+                ));
+        }
+        OpenCodeSettingsPage::Servers => {
+            controls = controls
+                .child(oc_settings_chip(
+                    "oc-set-sync-servers",
+                    "Sync Machines".to_owned(),
+                    chip_style,
+                    cx,
+                    |this| this.oc_refresh_all(),
+                ))
+                .child(oc_settings_chip(
+                    "oc-set-pair-qr",
+                    "Generate Pair QR".to_owned(),
+                    chip_style,
+                    cx,
+                    |this| this.oc_create_pair_qr(),
+                ));
+        }
+        OpenCodeSettingsPage::Worktrees => {
+            controls = controls.child(oc_settings_chip(
+                "oc-set-sync-worktrees",
+                "Sync Worktrees".to_owned(),
+                chip_style,
+                cx,
+                |this| this.oc_refresh_all(),
+            ));
+        }
+        OpenCodeSettingsPage::Mcp => {
+            controls = controls.child(oc_settings_chip(
+                "oc-set-sync-mcp",
+                "Sync MCP".to_owned(),
+                chip_style,
+                cx,
+                |this| this.oc_refresh_all(),
+            ));
+        }
+        OpenCodeSettingsPage::Notifications => {
+            controls = controls
+                .child(oc_settings_chip(
+                    "oc-set-notifications",
+                    if view.oc.settings.notifications_enabled {
+                        "Notifications: On".to_owned()
+                    } else {
+                        "Notifications: Off".to_owned()
+                    },
+                    chip_style,
+                    cx,
+                    |this| {
+                        let _ = this.oc_toggle_notifications();
+                    },
+                ))
+                .child(oc_settings_chip(
+                    "oc-set-voice-gate",
+                    if view.oc.settings.voice_safety_gate {
+                        "Voice Gate: On".to_owned()
+                    } else {
+                        "Voice Gate: Off".to_owned()
+                    },
+                    chip_style,
+                    cx,
+                    |this| {
+                        let _ = this.oc_toggle_voice_safety_gate();
+                    },
+                ));
+        }
+        OpenCodeSettingsPage::Secrets => {
+            controls = controls.child(oc_settings_chip(
+                "oc-set-sync-secrets",
+                "Sync Auth Refs".to_owned(),
+                chip_style,
+                cx,
+                |this| this.oc_refresh_all(),
+            ));
+        }
+        OpenCodeSettingsPage::About => {
+            controls = controls.child(oc_settings_chip(
+                "oc-set-next-tip",
+                "Next DX Tip".to_owned(),
+                chip_style,
+                cx,
+                |this| {
+                    this.status_message = this.oc.next_dx_tip().to_owned();
+                },
+            ));
+        }
+    }
+
+    let mut rows = div()
+        .id("oc-set-rows")
+        .debug_selector(|| "oc-set-rows".to_owned())
+        .flex()
+        .flex_col()
+        .gap_1();
+    for line in view.oc.settings_detail_rows(active_page) {
+        rows = rows.child(
+            div()
+                .p_2()
+                .rounded(px(chip_r))
+                .bg(rgba8(chrome.bg_elevated))
+                .border_1()
+                .border_color(rgba8(border))
+                .text_xs()
+                .text_color(rgba8(chrome.fg_secondary))
+                .child(line),
+        );
+    }
+
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(page_bar)
+        .child(header)
+        .child(controls)
+        .child(rows)
 }
 
 /// Renders the anchored bottom-right adaptive fidelity popover (`OverlayKind::MorphPopover`).

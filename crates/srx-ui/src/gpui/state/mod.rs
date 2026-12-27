@@ -260,6 +260,7 @@ pub enum SettingsSection {
     Appearance,
     Editor,
     Agent,
+    OpenCode,
     Plugins,
     Keybindings,
     ProfilesTrust,

@@ -1643,3 +1643,169 @@ fn phase3_gpui_view_syncs_shell_viewport_width_1301() {
     assert_eq!(breakpoint, srx_kit::BreakpointClass::Medium);
     assert_eq!(min_touch_pt, 44);
 }
+
+#[test]
+fn wave7_opencode_14_page_settings_hub_and_palette_headless_e2e() {
+    use srx_editor::KeymapMode;
+    use srx_ui::gpui_app::SettingsSection;
+    use srx_ui::opencode_desk::{OpenCodeSettingsPage, ReasoningEffort};
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+
+    // 1. Open palette, search "OpenCode Settings: Timeline", execute index 0.
+    view.update(vcx, |v, cx| {
+        v.open_palette();
+        v.palette_query = "OpenCode Settings: Timeline".to_owned();
+        v.execute_palette_index(0);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let (open, section, page) = view.read_with(vcx, |v, _| {
+        (
+            v.settings_open,
+            v.settings_section,
+            v.oc.settings.active_page,
+        )
+    });
+    assert!(open);
+    assert_eq!(section, SettingsSection::OpenCode);
+    assert_eq!(page, OpenCodeSettingsPage::Timeline);
+
+    // 2. Verify category pill container and all 14 page pill bounds exist.
+    let _ = must_some(vcx.debug_bounds("oc-settings-pages"), "oc-settings-pages");
+    for sel in [
+        "oc-set-page-general",
+        "oc-set-page-appearance",
+        "oc-set-page-providers",
+        "oc-set-page-models",
+        "oc-set-page-agents",
+        "oc-set-page-permissions",
+        "oc-set-page-timeline",
+        "oc-set-page-shortcuts",
+        "oc-set-page-servers",
+        "oc-set-page-worktrees",
+        "oc-set-page-mcp",
+        "oc-set-page-notifications",
+        "oc-set-page-secrets",
+        "oc-set-page-about",
+    ] {
+        let _ = must_some(vcx.debug_bounds(sel), sel);
+    }
+
+    // 3. Toggle Timeline controls.
+    let revert_before = view.read_with(vcx, |v, _| v.oc.settings.two_phase_revert);
+    let thinking_before = view.read_with(vcx, |v, _| v.oc.show_thinking);
+    let revert_btn = must_some(
+        vcx.debug_bounds("oc-set-two-phase-revert"),
+        "oc-set-two-phase-revert",
+    );
+    vcx.simulate_click(bounds_center(revert_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let thinking_btn = must_some(
+        vcx.debug_bounds("oc-set-show-thinking"),
+        "oc-set-show-thinking",
+    );
+    vcx.simulate_click(bounds_center(thinking_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.oc.settings.two_phase_revert),
+        !revert_before
+    );
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.oc.show_thinking),
+        !thinking_before
+    );
+
+    // 4. Switch to Models and cycle compaction buffer (20 -> 30) and reasoning (Medium -> High).
+    let models_pill = must_some(vcx.debug_bounds("oc-set-page-models"), "oc-set-page-models");
+    vcx.simulate_click(bounds_center(models_pill), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.oc.settings.active_page),
+        OpenCodeSettingsPage::Models
+    );
+    let compaction_btn = must_some(vcx.debug_bounds("oc-set-compaction"), "oc-set-compaction");
+    vcx.simulate_click(bounds_center(compaction_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let reasoning_btn = must_some(vcx.debug_bounds("oc-set-reasoning"), "oc-set-reasoning");
+    vcx.simulate_click(bounds_center(reasoning_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.oc.settings.compaction_buffer_pct),
+        30
+    );
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.oc.settings.reasoning_effort),
+        ReasoningEffort::High
+    );
+
+    // 5. Switch to Shortcuts and toggle send shortcut (Mod+Enter -> Enter) and keymap (Cua -> Vim).
+    let shortcuts_pill = must_some(
+        vcx.debug_bounds("oc-set-page-shortcuts"),
+        "oc-set-page-shortcuts",
+    );
+    vcx.simulate_click(bounds_center(shortcuts_pill), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let send_btn = must_some(
+        vcx.debug_bounds("oc-set-send-shortcut"),
+        "oc-set-send-shortcut",
+    );
+    vcx.simulate_click(bounds_center(send_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let keymap_btn = must_some(vcx.debug_bounds("oc-set-keymap-mode"), "oc-set-keymap-mode");
+    vcx.simulate_click(bounds_center(keymap_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.oc.settings.send_shortcut.clone()),
+        "Enter"
+    );
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.oc.keymap_mode),
+        KeymapMode::Vim
+    );
+
+    // 6. Switch to Notifications and toggle voice safety gate (true -> false).
+    let notif_pill = must_some(
+        vcx.debug_bounds("oc-set-page-notifications"),
+        "oc-set-page-notifications",
+    );
+    vcx.simulate_click(bounds_center(notif_pill), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let voice_btn = must_some(vcx.debug_bounds("oc-set-voice-gate"), "oc-set-voice-gate");
+    vcx.simulate_click(bounds_center(voice_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert!(!view.read_with(vcx, |v, _| v.oc.settings.voice_safety_gate));
+
+    // 7. Verify TV kiosk mode renders read-only OpenCode controls that ignore mutator clicks.
+    let mut kcx = TestAppContext::single();
+    let (kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+        v.set_focus_handle(handle.clone());
+        window.focus(&handle, cx);
+        v.open_palette();
+        v.palette_query = "OpenCode Settings: Notifications".to_owned();
+        v.execute_palette_index(0);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    let _ = kvcx.refresh();
+    if let Some(k_voice_btn) = kvcx.debug_bounds("oc-set-voice-gate") {
+        kvcx.simulate_click(bounds_center(k_voice_btn), Modifiers::none());
+        kvcx.run_until_parked();
+    }
+    assert!(kview.read_with(kvcx, |v, _| v.oc.settings.voice_safety_gate));
+}

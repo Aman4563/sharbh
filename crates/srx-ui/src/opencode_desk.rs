@@ -91,6 +91,26 @@ impl OpenCodeSettingsPage {
         Self::About,
     ];
 
+    /// Returns the stable lowercase single-word slug for UI selectors.
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Appearance => "appearance",
+            Self::Providers => "providers",
+            Self::Models => "models",
+            Self::Agents => "agents",
+            Self::Permissions => "permissions",
+            Self::Timeline => "timeline",
+            Self::Shortcuts => "shortcuts",
+            Self::Servers => "servers",
+            Self::Worktrees => "worktrees",
+            Self::Mcp => "mcp",
+            Self::Notifications => "notifications",
+            Self::Secrets => "secrets",
+            Self::About => "about",
+        }
+    }
+
     /// Returns the short ASD-STE100 sidebar label.
     pub const fn label(self) -> &'static str {
         match self {
@@ -1605,10 +1625,15 @@ mod tests {
         assert_eq!(OpenCodeSettingsPage::ALL.len(), 14);
 
         let mut desk = OpenCodeDeskState::default();
+        let mut slugs = BTreeSet::new();
         for page in OpenCodeSettingsPage::ALL {
+            let slug = page.slug();
+            assert!(!slug.is_empty(), "empty slug for {page:?}");
+            assert!(slugs.insert(slug), "duplicate slug {slug} for {page:?}");
             let rows = desk.settings_detail_rows(page);
             assert!(!rows.is_empty(), "empty rows for {page:?}");
         }
+        assert_eq!(slugs.len(), 14);
 
         let hits = OpenCodeDeskState::filter_slash_commands("/comp");
         assert_eq!(hits.len(), 1);

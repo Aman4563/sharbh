@@ -227,10 +227,18 @@ impl SharbhDesktopView {
             ("OpenCode: Archive Active Session", "Session", "alert"),
             ("OpenCode: Generate Mobile Pair QR", "Pairing", "shield"),
             ("OpenCode: Sync srxd State", "Daemon", "refresh"),
+            ("OpenCode Settings: General", "General", "settings"),
+            ("OpenCode Settings: Appearance", "Theme", "settings"),
             ("OpenCode Settings: Providers", "42 Providers", "settings"),
             ("OpenCode Settings: Models", "Models", "settings"),
+            ("OpenCode Settings: Agents", "Modes", "cpu"),
             ("OpenCode Settings: Permissions", "Cedar", "shield"),
+            ("OpenCode Settings: Timeline", "Revert", "undo"),
+            ("OpenCode Settings: Shortcuts", "Keymap", "code"),
             ("OpenCode Settings: Servers", "Machines", "globe"),
+            ("OpenCode Settings: Worktrees", "Git", "git-branch"),
+            ("OpenCode Settings: MCP", "Tools", "layers"),
+            ("OpenCode Settings: Notifications", "Voice", "alert"),
             ("OpenCode Settings: Secrets", "Keyring", "shield"),
             ("OpenCode Settings: About", "Diagnostics", "alert"),
             ("Thread Hub: New Thread", "T3", "chat"),
@@ -828,29 +836,16 @@ impl SharbhDesktopView {
                 self.apply_action_status(res);
             }
             "OpenCode: Toggle Steer / Queue" => {
-                self.oc.delivery_mode = match self.oc.delivery_mode {
-                    srx_proto::InboxDeliveryMode::Steer => srx_proto::InboxDeliveryMode::Queue,
-                    srx_proto::InboxDeliveryMode::Queue => srx_proto::InboxDeliveryMode::Steer,
-                };
-                self.oc_persist_opencode_settings();
-                self.status_message = format!("Delivery mode: {:?}.", self.oc.delivery_mode);
+                self.oc_toggle_delivery_mode();
             }
             "OpenCode: Toggle Diff Unified / Split" => {
-                self.oc.settings.diff_mode = self.oc.settings.diff_mode.toggle();
-                self.oc_persist_opencode_settings();
-                self.status_message = format!("Diff mode: {}.", self.oc.settings.diff_mode.label());
+                self.oc_toggle_diff_mode();
             }
             "OpenCode: Toggle Thinking Blocks" => {
-                self.oc.show_thinking = !self.oc.show_thinking;
-                self.oc_persist_opencode_settings();
-                self.status_message = format!("Thinking blocks: {}.", self.oc.show_thinking);
+                self.oc_toggle_show_thinking();
             }
             "OpenCode: Cycle Reasoning Effort" => {
-                self.oc.settings.reasoning_effort = self.oc.settings.reasoning_effort.cycle();
-                self.status_message = format!(
-                    "Reasoning effort: {}.",
-                    self.oc.settings.reasoning_effort.label()
-                );
+                self.oc_cycle_reasoning_effort();
             }
             "OpenCode: Cycle Agent Mode" => {
                 self.oc_cycle_agent_mode();
@@ -893,31 +888,67 @@ impl SharbhDesktopView {
             "OpenCode: Sync srxd State" => {
                 self.oc_refresh_all();
             }
+            "OpenCode Settings: General" => {
+                self.oc_select_settings_page(crate::opencode_desk::OpenCodeSettingsPage::General);
+                self.open_settings_section(SettingsSection::OpenCode);
+            }
+            "OpenCode Settings: Appearance" => {
+                self.oc_select_settings_page(
+                    crate::opencode_desk::OpenCodeSettingsPage::Appearance,
+                );
+                self.open_settings_section(SettingsSection::OpenCode);
+            }
             "OpenCode Settings: Providers" => {
-                self.oc.settings.active_page =
-                    crate::opencode_desk::OpenCodeSettingsPage::Providers;
-                self.open_settings();
+                self.oc_select_settings_page(crate::opencode_desk::OpenCodeSettingsPage::Providers);
+                self.open_settings_section(SettingsSection::OpenCode);
             }
             "OpenCode Settings: Models" => {
-                self.oc.settings.active_page = crate::opencode_desk::OpenCodeSettingsPage::Models;
-                self.open_settings();
+                self.oc_select_settings_page(crate::opencode_desk::OpenCodeSettingsPage::Models);
+                self.open_settings_section(SettingsSection::OpenCode);
+            }
+            "OpenCode Settings: Agents" => {
+                self.oc_select_settings_page(crate::opencode_desk::OpenCodeSettingsPage::Agents);
+                self.open_settings_section(SettingsSection::OpenCode);
             }
             "OpenCode Settings: Permissions" => {
-                self.oc.settings.active_page =
-                    crate::opencode_desk::OpenCodeSettingsPage::Permissions;
-                self.open_settings();
+                self.oc_select_settings_page(
+                    crate::opencode_desk::OpenCodeSettingsPage::Permissions,
+                );
+                self.open_settings_section(SettingsSection::OpenCode);
+            }
+            "OpenCode Settings: Timeline" => {
+                self.oc_select_settings_page(crate::opencode_desk::OpenCodeSettingsPage::Timeline);
+                self.open_settings_section(SettingsSection::OpenCode);
+            }
+            "OpenCode Settings: Shortcuts" => {
+                self.oc_select_settings_page(crate::opencode_desk::OpenCodeSettingsPage::Shortcuts);
+                self.open_settings_section(SettingsSection::OpenCode);
             }
             "OpenCode Settings: Servers" => {
-                self.oc.settings.active_page = crate::opencode_desk::OpenCodeSettingsPage::Servers;
-                self.open_settings();
+                self.oc_select_settings_page(crate::opencode_desk::OpenCodeSettingsPage::Servers);
+                self.open_settings_section(SettingsSection::OpenCode);
+            }
+            "OpenCode Settings: Worktrees" => {
+                self.oc_select_settings_page(crate::opencode_desk::OpenCodeSettingsPage::Worktrees);
+                self.open_settings_section(SettingsSection::OpenCode);
+            }
+            "OpenCode Settings: MCP" => {
+                self.oc_select_settings_page(crate::opencode_desk::OpenCodeSettingsPage::Mcp);
+                self.open_settings_section(SettingsSection::OpenCode);
+            }
+            "OpenCode Settings: Notifications" => {
+                self.oc_select_settings_page(
+                    crate::opencode_desk::OpenCodeSettingsPage::Notifications,
+                );
+                self.open_settings_section(SettingsSection::OpenCode);
             }
             "OpenCode Settings: Secrets" => {
-                self.oc.settings.active_page = crate::opencode_desk::OpenCodeSettingsPage::Secrets;
-                self.open_settings();
+                self.oc_select_settings_page(crate::opencode_desk::OpenCodeSettingsPage::Secrets);
+                self.open_settings_section(SettingsSection::OpenCode);
             }
             "OpenCode Settings: About" => {
-                self.oc.settings.active_page = crate::opencode_desk::OpenCodeSettingsPage::About;
-                self.open_settings();
+                self.oc_select_settings_page(crate::opencode_desk::OpenCodeSettingsPage::About);
+                self.open_settings_section(SettingsSection::OpenCode);
             }
             "Thread Hub: New Thread" => {
                 let provider = self.settings_desk.model.default_thread_provider.clone();

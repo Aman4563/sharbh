@@ -217,6 +217,94 @@ impl SharbhDesktopView {
         next
     }
 
+    /// Selects the active page inside the 14-category OpenCode Settings hub.
+    pub fn oc_select_settings_page(&mut self, page: crate::opencode_desk::OpenCodeSettingsPage) {
+        self.oc.settings.active_page = page;
+        self.status_message = format!("OpenCode Settings: {}.", page.label());
+    }
+
+    /// Toggles prompt delivery mode (`Steer` <-> `Queue`) and persists settings to `srxd`.
+    pub fn oc_toggle_delivery_mode(&mut self) -> srx_proto::InboxDeliveryMode {
+        self.oc.delivery_mode = match self.oc.delivery_mode {
+            srx_proto::InboxDeliveryMode::Steer => srx_proto::InboxDeliveryMode::Queue,
+            srx_proto::InboxDeliveryMode::Queue => srx_proto::InboxDeliveryMode::Steer,
+        };
+        self.oc_persist_opencode_settings();
+        self.status_message = format!("Delivery mode: {:?}.", self.oc.delivery_mode);
+        self.oc.delivery_mode
+    }
+
+    /// Cycles compaction buffer (`10 -> 15 -> 20 -> 30`) and persists settings to `srxd`.
+    pub fn oc_cycle_compaction_buffer(&mut self) -> u8 {
+        let pct = self.oc.cycle_compaction_buffer();
+        self.oc_persist_opencode_settings();
+        self.status_message = format!("Compaction buffer: {pct}%.");
+        pct
+    }
+
+    /// Toggles thinking block visibility and persists settings to `srxd`.
+    pub fn oc_toggle_show_thinking(&mut self) -> bool {
+        self.oc.show_thinking = !self.oc.show_thinking;
+        self.oc_persist_opencode_settings();
+        self.status_message = format!("Thinking blocks: {}.", self.oc.show_thinking);
+        self.oc.show_thinking
+    }
+
+    /// Toggles two-phase shadow-Git revert and persists settings to `srxd`.
+    pub fn oc_toggle_two_phase_revert(&mut self) -> bool {
+        self.oc.settings.two_phase_revert = !self.oc.settings.two_phase_revert;
+        self.oc_persist_opencode_settings();
+        self.status_message = format!("Two-phase revert: {}.", self.oc.settings.two_phase_revert);
+        self.oc.settings.two_phase_revert
+    }
+
+    /// Toggles the voice safety confirmation gate and persists settings to `srxd`.
+    pub fn oc_toggle_voice_safety_gate(&mut self) -> bool {
+        self.oc.settings.voice_safety_gate = !self.oc.settings.voice_safety_gate;
+        self.oc_persist_opencode_settings();
+        self.status_message = format!("Voice safety gate: {}.", self.oc.settings.voice_safety_gate);
+        self.oc.settings.voice_safety_gate
+    }
+
+    /// Toggles desktop notifications for OpenCode events.
+    pub fn oc_toggle_notifications(&mut self) -> bool {
+        self.oc.settings.notifications_enabled = !self.oc.settings.notifications_enabled;
+        self.status_message = format!(
+            "Desktop notifications: {}.",
+            self.oc.settings.notifications_enabled
+        );
+        self.oc.settings.notifications_enabled
+    }
+
+    /// Toggles the prompt send shortcut between `Mod+Enter` and `Enter`.
+    pub fn oc_toggle_send_shortcut(&mut self) -> String {
+        let next = self.oc.toggle_send_shortcut().to_owned();
+        self.status_message = format!("Send shortcut: {next}.");
+        next
+    }
+
+    /// Cycles reasoning effort across configured levels.
+    pub fn oc_cycle_reasoning_effort(&mut self) -> crate::opencode_desk::ReasoningEffort {
+        self.oc.settings.reasoning_effort = self.oc.settings.reasoning_effort.cycle();
+        self.status_message = format!(
+            "Reasoning effort: {}.",
+            self.oc.settings.reasoning_effort.label()
+        );
+        self.oc.settings.reasoning_effort
+    }
+
+    /// Cycles OpenCode keymap mode (`Cua -> Vim -> Helix -> Cua`) and persists settings to `srxd`.
+    pub fn oc_cycle_keymap_mode(&mut self) -> srx_editor::KeymapMode {
+        self.oc.keymap_mode = match self.oc.keymap_mode {
+            srx_editor::KeymapMode::Cua => srx_editor::KeymapMode::Vim,
+            srx_editor::KeymapMode::Vim => srx_editor::KeymapMode::Helix,
+            srx_editor::KeymapMode::Helix => srx_editor::KeymapMode::Cua,
+        };
+        self.oc_persist_opencode_settings();
+        self.status_message = format!("Keymap mode: {:?}.", self.oc.keymap_mode);
+        self.oc.keymap_mode
+    }
+
     /// Toggles resolved state for one hash-anchored diff comment and syncs to `srxd` when connected.
     pub fn oc_toggle_resolve_diff_comment(&mut self, annotation_id: String) -> bool {
         let resolved = self.oc.toggle_resolve_comment(&annotation_id);
