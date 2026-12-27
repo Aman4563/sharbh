@@ -339,3 +339,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 25 — Full Sharbh Vyuha Narrative Overhaul (Wave L)
 
 45. [x] Unify core concepts, features, `brand/narrative.yaml`, `brand/VOICE.md`, `design/narrative.md`, static sites, `llms.txt`, and `README.md` across all four `Sharbh Vyuha` repositories (`Sharbh`, `Shulni`, `Prangri`, and `Mandrh`), and verify all four live domains in a browser audit.
+
+### Phase 26 — 24 Act-1 Anchors, 4-Triad Cross-Links, and Mandrh Graduated Gate Sync (Wave M)
+
+46. [x] Expand `proofs.rs` to `24` Act-1 build-verified anchors (`c84f25fa`, `b5e63271`, `381e876a`, `a9bb8d4e`), link all four Trika 3D triads across `sharbh.dev`, `shulni.dev`, and `prangri.dev`, sync graduated `MN-0`..`MN-3.1` sub-gates on `/labs/` and `mandrh.dev`, and verify all four live domains.

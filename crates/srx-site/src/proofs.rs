@@ -153,6 +153,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Unified GPUI and srx-web concentric fidelity radii on srx-kit plus Phase-B F5 Optical Dual Kawase and Dormant0Hz purge (b45b98e5).",
         local_cmd: "cargo test -p srx-web --test minimal",
     },
+    Act1ProofAnchor {
+        title: "Five-Layer Monotonic Rings (ADR-0034)",
+        commit_ref: "c84f25fa",
+        anchor_rel: "adr/0034-rings.md",
+        boundary: "Five-layer monotonic crate topology (L0-L4), #![no_std] Unicode unification in srx-proto, srx-sys Unix flags, and cargo xtask arch check ratchet.",
+        local_cmd: "cargo xtask arch check",
+    },
+    Act1ProofAnchor {
+        title: "Native Pure-Rust Phi-3 GGUF",
+        commit_ref: "b5e63271",
+        anchor_rel: "crates/srx-llm/src/gguf_engine.rs",
+        boundary: "Native pure-Rust phi3 GGUF loader, partial RoPE, and Phi-3 chat template support in srx-llm.",
+        local_cmd: "cargo test -p srx-llm",
+    },
+    Act1ProofAnchor {
+        title: "Whiteboard, PDF Sidecar & Datalog",
+        commit_ref: "381e876a",
+        anchor_rel: "crates/srx-web/src/outliner.rs",
+        boundary: "Interactive whiteboard, PDF sidecar, and datalog controls in GPUI and web plus KioskViewer snapshot filtering (199c4255).",
+        local_cmd: "cargo test -p srx-web",
+    },
+    Act1ProofAnchor {
+        title: "Monotonic Anti-Downgrade & Live PQC Proxy E2E",
+        commit_ref: "a9bb8d4e",
+        anchor_rel: "crates/srx-store/src/identity_db.rs",
+        boundary: "Monotonic envelope_ver anti-downgrade, full 5-vault rotation on device revoke, EXT_TAG_TRACE_CTX / SSE quota_revision (49ba241c), and live-linked srx-proxy PQC TLS E2E (f77431f2).",
+        local_cmd: "cargo test -p srx-sandbox --test pqc_tls",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -199,7 +227,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 20);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 24);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -223,6 +251,11 @@ mod tests {
             "0x0818..0x081F",
             "concentric fidelity radii",
             "Dormant0Hz",
+            "ADR-0034",
+            "phi3",
+            "whiteboard",
+            "envelope_ver",
+            "f77431f2",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

@@ -1845,6 +1845,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
     match slug {
         "sharbh" => Some("Guide &middot; Concept Brief"),
         "mandrh" => Some("Guide &middot; Agentic OS Substrate"),
+        "linkedin" => Some("Guide &middot; LinkedIn Presence"),
         "gtm" => Some("Guide &middot; GTM Strategy"),
         "business" => Some("Guide &middot; Business Model"),
         "shop" => Some("Guide &middot; Community Shop"),
@@ -4310,7 +4311,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <tr><td><code>G0</code></td><td><code>Blood</code> ARM64 / Cortex-M33 overhead</td><td><code>cargo xtask sn probe --require-hardware</code></td><td><code>Measured | Blocked_MissingPrereq | Failed</code></td></tr>\
 <tr><td><code>G2</code></td><td>3-arm <code>7B</code>/<code>14B</code> quarterly eval (<code>N &gt;= 3</code>)</td><td><code>cargo xtask sn bench --require-models</code></td><td><code>Measured | Blocked_MissingPrereq | Failed</code></td></tr>\
 <tr><td><code>G14</code></td><td><code>512 MiB</code> Pi Zero 2 W (<code>&lt;= 32 MiB</code> RSS)</td><td><code>cargo xtask sn probe --require-hardware</code></td><td><code>Measured | Blocked_MissingPrereq | Failed</code></td></tr>\
-<tr><td><code>MN-0..MN-3</code></td><td><code>Mandrh</code> Two-Ring ABI (<code>mn-abi-v1</code>), <code>fork_world()</code>, and zero-SSH <code>UKI</code></td><td><code>git submodule update --init mandrh</code></td><td><code>Reserved Wire Hooks &middot; Zero Track A Edge</code></td></tr>\
+<tr><td><code>MN-0..MN-3</code></td><td><code>Mandrh</code> Two-Ring ABI (<code>mn-abi-v1</code>), <code>fork_world()</code>, and zero-SSH <code>UKI</code></td><td><code>git submodule update --init mandrh</code></td><td><code>MN-0, MN-1.1..MN-1.3, MN-2.1, MN-3.1 Measured &middot; Zero Track A Edge</code></td></tr>\
 </tbody></table></div>\n\
 <p class=\"prose\">Two missed quarterly cycles or a failed Wave 0 gate trigger public archival per <code>ADR-0009</code> without affecting Act-1 <code>Sharbh</code>.</p>\n\
 <p class=\"prose\">Enterprise pilot inquiries: <!--email_off--><code>pilots@sharbh.dev</code><!--/email_off--> (plain text; zero trackers, zero forms).</p>\n\

@@ -757,12 +757,24 @@ pub fn render_play_hub(
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Bastion (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/citadel/\" rel=\"noopener noreferrer\">Alloy Citadel (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/beacon/\" rel=\"noopener noreferrer\">Prism Beacon (Prangri) {}</a></p>\n\
 <div class=\"eyebrow\">TRIKA 3D TACTICAL PINBALL TRIAD</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Pinball (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/piston/\" rel=\"noopener noreferrer\">Forge Piston (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/ricochet/\" rel=\"noopener noreferrer\">Prism Ricochet (Prangri) {}</a></p>\n\
+<div class=\"eyebrow\">TRIKA 3D DRIFT RACER TRIAD</div>\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Drift (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/turbo/\" rel=\"noopener noreferrer\">Forge Turbo (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/apex/\" rel=\"noopener noreferrer\">Prism Apex (Prangri) {}</a></p>\
+<div class=\"eyebrow\">TRIKA 3D SPACE RAIL-SHOOTER TRIAD</div>\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Vanguard (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/starforge/\" rel=\"noopener noreferrer\">Forge Nova (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/pulsar/\" rel=\"noopener noreferrer\">Prism Pulsar (Prangri) {}</a></p>\
 </section>\n",
         href("/learn/play/bastion/"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
         href("/learn/play/pinball/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        href("/learn/play/drift/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        href("/learn/play/vanguard/"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
