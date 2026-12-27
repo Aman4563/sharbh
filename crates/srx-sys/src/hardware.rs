@@ -219,6 +219,60 @@ pub fn parse_windows_systeminfo_memory(raw: &str) -> (Option<u64>, Option<u64>) 
     (total, avail)
 }
 
+/// Returns `true` when Linux graphics environment variables force a software rasterizer.
+pub fn classify_linux_gpu_env(
+    libgl_always_software: Option<&str>,
+    gallium_driver: Option<&str>,
+    mesa_loader_override: Option<&str>,
+    vk_icd_filenames: Option<&str>,
+) -> bool {
+    if libgl_always_software
+        .map(str::trim)
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    {
+        return true;
+    }
+    if gallium_driver
+        .map(str::trim)
+        .is_some_and(|v| v.eq_ignore_ascii_case("llvmpipe") || v.eq_ignore_ascii_case("softpipe"))
+    {
+        return true;
+    }
+    if mesa_loader_override.map(str::trim).is_some_and(|v| {
+        v.eq_ignore_ascii_case("swrast")
+            || v.eq_ignore_ascii_case("llvmpipe")
+            || v.eq_ignore_ascii_case("softpipe")
+    }) {
+        return true;
+    }
+    vk_icd_filenames.is_some_and(|v| {
+        let lower = v.to_ascii_lowercase();
+        lower.contains("lvp_icd") || lower.contains("swiftshader")
+    })
+}
+
+/// Classifies a Linux DRM PCI vendor ID hex string (`0x10de`, `1af4`, etc.) without waking `D3cold`.
+pub fn classify_pci_gpu_vendor(vendor_hex: &str) -> RawGpuKind {
+    let trimmed = vendor_hex.trim();
+    let hex = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
+    match hex.to_ascii_lowercase().as_str() {
+        "1af4" | "15ad" | "1234" | "80ee" | "1414" => RawGpuKind::Virtual,
+        "10de" | "1002" | "8086" | "13b5" | "5143" => RawGpuKind::Hardware,
+        _ => RawGpuKind::Unknown,
+    }
+}
+
+/// Maps Linux `/sys/firmware/acpi/platform_profile` contents to [`RawPowerState::LowPower`].
+pub fn parse_linux_platform_profile(raw: &str) -> Option<RawPowerState> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "low-power" | "quiet" => Some(RawPowerState::LowPower),
+        _ => None,
+    }
+}
+
 /// Parses boolean output from macOS `defaults read` (`1`/`0`, `true`/`false`, `YES`/`NO`).
 pub fn parse_macos_defaults_bool(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -531,9 +585,16 @@ pub fn detect_host_probes_fast() -> RawHostProbes {
     let gtk_no_anim = std::env::var("GTK_ENABLE_ANIMATIONS")
         .ok()
         .is_some_and(|v| v.trim() == "0");
-    let force_sw = std::env::var("LIBGL_ALWAYS_SOFTWARE")
-        .ok()
-        .is_some_and(|v| v.trim() == "1" || v.eq_ignore_ascii_case("true"));
+    let libgl_sw = std::env::var("LIBGL_ALWAYS_SOFTWARE").ok();
+    let gallium_drv = std::env::var("GALLIUM_DRIVER").ok();
+    let mesa_override = std::env::var("MESA_LOADER_DRIVER_OVERRIDE").ok();
+    let vk_icd = std::env::var("VK_ICD_FILENAMES").ok();
+    let force_sw = classify_linux_gpu_env(
+        libgl_sw.as_deref(),
+        gallium_drv.as_deref(),
+        mesa_override.as_deref(),
+        vk_icd.as_deref(),
+    );
     let (gpu_kind, gpu_status) = if force_sw {
         (RawGpuKind::Software, RawProbeStatus::Live)
     } else {
@@ -617,15 +678,20 @@ pub fn detect_host_probes() -> RawHostProbes {
         let gtk_no_anim = std::env::var("GTK_ENABLE_ANIMATIONS")
             .ok()
             .is_some_and(|v| v.trim() == "0");
-        let force_sw = std::env::var("LIBGL_ALWAYS_SOFTWARE")
-            .ok()
-            .is_some_and(|v| v.trim() == "1" || v.eq_ignore_ascii_case("true"));
+        let libgl_sw = std::env::var("LIBGL_ALWAYS_SOFTWARE").ok();
+        let gallium_drv = std::env::var("GALLIUM_DRIVER").ok();
+        let mesa_override = std::env::var("MESA_LOADER_DRIVER_OVERRIDE").ok();
+        let vk_icd = std::env::var("VK_ICD_FILENAMES").ok();
+        let force_sw = classify_linux_gpu_env(
+            libgl_sw.as_deref(),
+            gallium_drv.as_deref(),
+            mesa_override.as_deref(),
+            vk_icd.as_deref(),
+        );
         let (gpu_kind, gpu_status) = if force_sw {
             (RawGpuKind::Software, RawProbeStatus::Live)
-        } else if std::path::Path::new("/sys/class/drm/renderD128").exists() {
-            (RawGpuKind::Hardware, RawProbeStatus::Live)
         } else {
-            (RawGpuKind::Unknown, RawProbeStatus::Degraded)
+            probe_linux_drm_gpu()
         };
         let has_disp = display.as_deref().is_some_and(|v| !v.is_empty())
             || wayland_display.as_deref().is_some_and(|v| !v.is_empty());
@@ -887,7 +953,47 @@ pub fn detect_host_probes() -> RawHostProbes {
 const MAX_SYSFS_DIR_ENTRIES: usize = 1_024;
 
 #[cfg(target_os = "linux")]
+fn probe_linux_drm_gpu() -> (RawGpuKind, RawProbeStatus) {
+    let mut saw_virtual = false;
+    if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
+        for entry in entries.flatten().take(MAX_SYSFS_DIR_ENTRIES) {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if !name_str.starts_with("card") || name_str.contains('-') {
+                continue;
+            }
+            let vendor_path = entry.path().join("device/vendor");
+            if let Ok(raw) = crate::memory::read_bounded_proc_text(
+                &vendor_path,
+                crate::memory::MAX_SYSFS_STATE_BYTES,
+            ) {
+                match classify_pci_gpu_vendor(&raw) {
+                    RawGpuKind::Hardware => return (RawGpuKind::Hardware, RawProbeStatus::Live),
+                    RawGpuKind::Virtual => saw_virtual = true,
+                    RawGpuKind::Software => return (RawGpuKind::Software, RawProbeStatus::Live),
+                    RawGpuKind::Unknown => {}
+                }
+            }
+        }
+    }
+    if saw_virtual {
+        (RawGpuKind::Virtual, RawProbeStatus::Live)
+    } else if std::path::Path::new("/sys/class/drm/renderD128").exists() {
+        (RawGpuKind::Hardware, RawProbeStatus::Live)
+    } else {
+        (RawGpuKind::Unknown, RawProbeStatus::Degraded)
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn probe_linux_power() -> (RawPowerState, RawProbeStatus) {
+    if let Ok(profile_raw) = crate::memory::read_bounded_proc_text(
+        std::path::Path::new("/sys/firmware/acpi/platform_profile"),
+        crate::memory::MAX_SYSFS_STATE_BYTES,
+    ) && let Some(RawPowerState::LowPower) = parse_linux_platform_profile(&profile_raw)
+    {
+        return (RawPowerState::LowPower, RawProbeStatus::Live);
+    }
     let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") else {
         return (RawPowerState::Unknown, RawProbeStatus::Unsupported);
     };
@@ -1228,5 +1334,61 @@ Pages purgeable:                                 240.
             parse_windows_systeminfo_memory("no memory fields"),
             (None, None)
         );
+    }
+
+    #[test]
+    fn classify_linux_gpu_env_pci_vendor_and_platform_profile() {
+        assert!(!classify_linux_gpu_env(None, None, None, None));
+        assert!(classify_linux_gpu_env(Some("1"), None, None, None));
+        assert!(classify_linux_gpu_env(Some("true"), None, None, None));
+        assert!(classify_linux_gpu_env(None, Some("llvmpipe"), None, None));
+        assert!(classify_linux_gpu_env(None, Some("softpipe"), None, None));
+        assert!(classify_linux_gpu_env(None, None, Some("swrast"), None));
+        assert!(classify_linux_gpu_env(
+            None,
+            None,
+            None,
+            Some("/usr/share/vulkan/icd.d/lvp_icd.x86_64.json")
+        ));
+        assert!(classify_linux_gpu_env(
+            None,
+            None,
+            None,
+            Some("/opt/swiftshader_icd.json")
+        ));
+        assert!(!classify_linux_gpu_env(
+            Some("0"),
+            Some("radeonsi"),
+            Some("iris"),
+            Some("/usr/share/vulkan/icd.d/nvidia_icd.json")
+        ));
+
+        for (hex, expected) in [
+            ("0x10de\n", RawGpuKind::Hardware),
+            ("0x1002", RawGpuKind::Hardware),
+            ("0x8086", RawGpuKind::Hardware),
+            ("0x13b5", RawGpuKind::Hardware),
+            ("0x5143", RawGpuKind::Hardware),
+            ("0x1af4", RawGpuKind::Virtual),
+            ("0x15AD", RawGpuKind::Virtual),
+            ("1234", RawGpuKind::Virtual),
+            ("0x80ee", RawGpuKind::Virtual),
+            ("0x1414", RawGpuKind::Virtual),
+            ("0x9999", RawGpuKind::Unknown),
+            ("", RawGpuKind::Unknown),
+        ] {
+            assert_eq!(classify_pci_gpu_vendor(hex), expected, "vendor={hex}");
+        }
+
+        assert_eq!(
+            parse_linux_platform_profile("low-power\n"),
+            Some(RawPowerState::LowPower)
+        );
+        assert_eq!(
+            parse_linux_platform_profile("quiet"),
+            Some(RawPowerState::LowPower)
+        );
+        assert_eq!(parse_linux_platform_profile("balanced"), None);
+        assert_eq!(parse_linux_platform_profile("performance"), None);
     }
 }
