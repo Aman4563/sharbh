@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "Isolated out-of-process browser, visual PDF preview, trusted-chrome vault, and @eN accessibility-ref worker."
-# Binary worker depending on excluded srx-font; not published to crates.io.
+# Out-of-process isolated browser and media worker; not published to crates.io.
 publish = false
 
 [lib]
@@ -25,7 +25,6 @@ srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 srx-kit = { workspace = true, features = ["std", "editor"] }
 srx-sandbox.workspace = true
-srx-font.workspace = true
 resvg = { version = "0.49.0", default-features = false, features = ["text"] }
 async-trait.workspace = true
 blake3.workspace = true

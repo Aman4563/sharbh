@@ -10452,7 +10452,6 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
- "srx-font",
  "srx-kit",
  "srx-policy",
  "srx-proto",

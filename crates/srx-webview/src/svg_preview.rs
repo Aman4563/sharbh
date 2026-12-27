@@ -1,7 +1,7 @@
 //! Bounded untrusted SVG preview rasterizer for `srx-webview` (`--mode media`).
 //!
-//! Uses `resvg` with `system-fonts` disabled and a bundled clean-room in-memory `srx-font`
-//! TTF fallback so untrusted SVGs never trigger network requests, local file reads,
+//! Uses `resvg` with `system-fonts` disabled and a clean-room inline ASCII SFNT
+//! fallback so untrusted SVGs never trigger network requests, local file reads,
 //! DTD/entity expansion, scripts, foreignObjects, or system font enumeration.
 
 use crate::image_preview::RasterPreviewOutput;
@@ -39,37 +39,11 @@ static BUNDLED_FONTDB: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
 fn bundled_fontdb() -> Arc<fontdb::Database> {
     Arc::clone(BUNDLED_FONTDB.get_or_init(|| {
         let mut db = fontdb::Database::new();
-        let mut glyphs = vec![srx_font::latin::build_notdef(srx_font::FontWeight::Regular)];
-        glyphs.extend(srx_font::latin::build_latin_and_symbols(
-            srx_font::FontWeight::Regular,
-            srx_font::FontStyle::Upright,
-            srx_font::GlyphMetricMode::Proportional,
-        ));
-        let meta = srx_font::FontMetadata {
-            family: BUNDLED_FONT_FAMILY.to_owned(),
-            subfamily: "Regular".to_owned(),
-            full_name: "Sharbh Sans Regular".to_owned(),
-            postscript_name: "SharbhSans-Regular".to_owned(),
-            unique_id: "SharbhSans-Regular".to_owned(),
-            version_str: "Version 0.001".to_owned(),
-            weight_class: 400,
-            is_italic: false,
-            is_fixed_pitch: false,
-            panose_proportion: 3,
-            copyright: "Sharbh".to_owned(),
-            manufacturer: "Sharbh".to_owned(),
-            designer: "Sharbh".to_owned(),
-            description: "Bundled SVG fallback font".to_owned(),
-            vendor_url: "https://sharbh.dev".to_owned(),
-            license_desc: "Apache-2.0".to_owned(),
-            license_url: "https://www.apache.org/licenses/LICENSE-2.0".to_owned(),
-        };
-        if let Ok(ttf_bytes) = srx_font::build_ttf(&meta, &glyphs, &[], &[]) {
-            db.load_font_data(ttf_bytes);
-            db.set_sans_serif_family(BUNDLED_FONT_FAMILY);
-            db.set_serif_family(BUNDLED_FONT_FAMILY);
-            db.set_monospace_family(BUNDLED_FONT_FAMILY);
-        }
+        let ttf_bytes = crate::font::build_fallback_sans_ttf(BUNDLED_FONT_FAMILY);
+        db.load_font_data(ttf_bytes);
+        db.set_sans_serif_family(BUNDLED_FONT_FAMILY);
+        db.set_serif_family(BUNDLED_FONT_FAMILY);
+        db.set_monospace_family(BUNDLED_FONT_FAMILY);
         Arc::new(db)
     }))
 }

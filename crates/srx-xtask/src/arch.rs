@@ -79,11 +79,10 @@ pub const L0_L1_FORBIDDEN_CRATES: &[&str] = &[
     "librqbit",
 ];
 
-/// Baseline upward or excluded-crate `srx-*` edges ratcheted during Phase 0A.
+/// Legacy upward-edge ratchet — empty since Wave 6 severed all `21` baseline edges.
 ///
-/// Remove entries in the same commit that severs the corresponding `Cargo.toml`
-/// edge. `cargo xtask arch check --strict` rejects all entries below.
-pub const LEGACY_UPWARD_RATCHET: &[(&str, &str)] = &[("srx-webview", "srx-font")];
+/// Any new upward edge fails `cargo xtask arch check` immediately.
+pub const LEGACY_UPWARD_RATCHET: &[(&str, &str)] = &[];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchReport {
@@ -528,15 +527,11 @@ mod tests {
     }
 
     #[test]
-    fn legacy_ratchet_contains_zero_l0_or_l1_sources() {
-        let layers: BTreeMap<&str, u8> = LAYER_MAP.iter().copied().collect();
-        for &(from, to) in LEGACY_UPWARD_RATCHET {
-            let layer = layers.get(from).copied().unwrap_or(u8::MAX);
-            assert!(
-                layer >= 2,
-                "expected zero L0/L1 sources in LEGACY_UPWARD_RATCHET, found {from} (L{layer}) -> {to}"
-            );
-        }
+    fn legacy_ratchet_is_empty() {
+        assert!(
+            LEGACY_UPWARD_RATCHET.is_empty(),
+            "expected empty LEGACY_UPWARD_RATCHET after Wave 6, found {LEGACY_UPWARD_RATCHET:?}"
+        );
     }
 
     #[test]

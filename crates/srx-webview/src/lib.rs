@@ -3,6 +3,7 @@
 
 //! Isolated out-of-process browser, visual PDF preview, trusted-chrome vault, and `@eN` worker.
 
+pub(crate) mod font;
 pub mod image_preview;
 pub mod ipc;
 pub mod pdf;
