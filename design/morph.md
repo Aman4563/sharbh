@@ -93,8 +93,8 @@ Six verified codebase, hardware, and policy gaps block Sharbh from scaling acros
 * **No mid-session `CAMetalLayer.setOpaque()` flips** that trigger WindowServer surface flashes.
 * **No edits to `ui-state.v1.json` or `workbench-layout.v1.json`** (`#[serde(deny_unknown_fields)]`).
 * **No renaming of `WorkspaceMode`** (`ThreadFirst <-> IdeFull` remains `"Workspace Morph"`).
-* **No JavaScript on standard website routes** of `sharbh.dev`, `shulni.dev`, `prangri.dev`, or GitHub Pages mirrors (`script-src 'none'`).
-* **No cross-repo Cargo dependencies** among `srx-site`, `sn-site`, and `pn-site` (`ADR-0009`).
+* **No third-party or inline JavaScript and `0 B` WASM on standard website routes** of `sharbh.dev`, `shulni.dev`, `prangri.dev`, `mandrh.dev`, or GitHub Pages mirrors (`script-src 'self'` with SRI-pinned `assets/prefs.js <= 1,024 B`).
+* **No cross-repo Cargo dependencies** among `srx-site`, `sn-site`, `pn-site`, and `mn-site` (`ADR-0009`).
 
 ---
 
@@ -634,7 +634,7 @@ Stage 0 locks the six-tier pure-visual redistribution while `VERSION` stays `0.0
 
 * **Orthogonal axes and bounds:** Decouple `DisplayColorSpace` (`Srgb`, `DisplayP3`, `HdrEdr`) from RAM and VRAM tiers. Split `SurfaceFidelityBounds` into `renderable` and `auto_range`. Replace ordinal checks (`!= Full`) with `TierCapabilities` flags in `srx-kit::morph`.
 * **Memory, refresh, and Zone-0 guards:** Latch HDR swapchain format at window creation. Pair baked zero-FBO specular LUTs with transient purgeable `F5` modal blur targets purged on `Dormant0Hz`. Keep root swapchains opaque above `144 Hz` with scissor-clipped modal blur. Gate VRAM headroom via `srxd` `ResourceLeaseBroker`. Forbid `D3cold`-waking probes. Enforce APCA `Lc >= 75` without CPU readback. Draw Zone 0 in a final `BlendState::Opaque` pass without backdrop texture bindings.
-* **Two-row popover and cross-surface persistence:** Show the `Auto` toggle and live provenance caption on Row 1. Show the symmetrical six-cell `F0`–`F5` rail on Row 2 (`>= 44 px` touch targets). Every surface defaults to `Auto`. Public websites (`sharbh.dev`, `shulni.dev`, `prangri.dev`) persist `morph`, `theme`, `density`, and `cvd` in `localStorage` via a tiny SRI-pinned `assets/prefs.js` helper (`<= 1,024 B` gzip, `script-src 'self'`, zero network, cookies, or DOM injection). App surfaces persist via server-side session plus shared `~/.config/sharbh/config.toml` (`srx-web`, `srx-ui`, `srx-tui`, `srx`) or native `UserDefaults`/`SharedPreferences` plus `SrxMobileBridge` (`app/apple`, `app/android`).
+* **Two-row popover and cross-surface persistence:** Show the `Auto` toggle and live provenance caption on Row 1. Show the symmetrical six-cell `F0`–`F5` rail on Row 2 (`>= 44 px` touch targets). Every surface defaults to `Auto`. Public websites (`sharbh.dev`, `shulni.dev`, `prangri.dev`, `mandrh.dev`) persist `morph`, `theme`, `density`, and `cvd` in `localStorage` via a tiny SRI-pinned `assets/prefs.js` helper (`<= 1,024 B` gzip, `script-src 'self'`, zero network, cookies, or DOM injection). App surfaces persist via server-side session plus shared `~/.config/sharbh/config.toml` (`srx-web`, `srx-ui`, `srx-tui`, `srx`) or native `UserDefaults`/`SharedPreferences` plus `SrxMobileBridge` (`app/apple`, `app/android`).
 * **Provenance fields:** Emit `effective_profile`, `clamp_reason`, `shader_pass`, `shader_breaker_tripped`, and `offscreen_targets_allocated` from `srx doctor --json` and `SrxCapRing`.
 
 ### Staged Cross-Repo Rollout (`F0`–`F5`)
@@ -645,6 +645,7 @@ Stage 0 locks the six-tier pure-visual redistribution while `VERSION` stays `0.0
 * **Stage 3 (Complete — `SharbhDev/prangri` `aa9dd9d`):** Updated `pn-core::morph`, mirrored `20` YAML + `30` curated vectors, Wave 3 `.sn` `@no_trap` fidelity module, `pn-ffi` pods, `G17`/`G18`, and `pn-site` (`prangri.dev` + GH Pages).
 * **Stage 4 (Complete — `SharbhDev/shulni` `1e25630`):** Verified `srx-sn check`, `emit-c11`, and strict ISO C11 (`-std=c11 -pedantic-errors -Werror`) against Stage 3 `wave3/pn_core/src/fidelity.sn`, and updated `sn-site` (`shulni.dev` + GH Pages).
 * **Stage 5 (Complete — Pin and parity):** Kept `./prangri` at `abf1250` (contains `aa9dd9d`), bumped `./shulni` to `1e25630`, and added a non-Cargo golden-vector byte-parity check in `crates/srx-xtask/src/morph.rs`.
+* **Stage 6 (Complete — Four-site Vyuha parity and Phase-B optical pipeline):** Delivered Phase-B `F5 Optical` software pipelines in `prangri` (`d5b67345`, `dccf3df3`) and `sharbh` (`b45b98e5`, `320f94f6`). Live-verified all four portals: `sharbh.dev` (`2cce570b`), `prangri.dev` (`3c0f0936`), `shulni.dev` (`6186f1b5`), and `mandrh.dev` (`4eab257e`, pinned at `39e9cbc0`).
 
 ---
 
