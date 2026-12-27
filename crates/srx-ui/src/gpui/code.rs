@@ -9,7 +9,7 @@ use crate::gpui::tokens::{
 use crate::gpui_app::{InputTarget, SharbhDesktopView};
 use crate::workspace::GutterMarkKind;
 use gpui::{
-    Context, FontWeight, HighlightStyle, InteractiveElement, IntoElement, ParentElement,
+    Context, FontStyle, FontWeight, HighlightStyle, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, StyledText, div, prelude::FluentBuilder, px,
     uniform_list,
 };
@@ -830,13 +830,24 @@ pub fn render_code_pane(
                         let highlights: Vec<_> = spans
                             .into_iter()
                             .map(|(r, role)| {
-                                (
-                                    r,
-                                    HighlightStyle {
+                                let style = match this.active_sublime_token_style(role, code_bg) {
+                                    Some(tok) => HighlightStyle {
+                                        color: Some(hsla8(srx_icons::theme::Rgba8 {
+                                            r: tok.foreground_rgb[0],
+                                            g: tok.foreground_rgb[1],
+                                            b: tok.foreground_rgb[2],
+                                            a: 255,
+                                        })),
+                                        font_weight: tok.bold.then_some(FontWeight::BOLD),
+                                        font_style: tok.italic.then_some(FontStyle::Italic),
+                                        ..HighlightStyle::default()
+                                    },
+                                    None => HighlightStyle {
                                         color: Some(hsla8(role.color(syn))),
                                         ..HighlightStyle::default()
                                     },
-                                )
+                                };
+                                (r, style)
                             })
                             .collect();
                         rows.push(

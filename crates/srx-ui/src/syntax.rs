@@ -69,6 +69,38 @@ impl SyntaxRole {
         }
     }
 
+    /// Returns ordered TextMate scope selectors for Sublime color-scheme matching.
+    #[must_use]
+    pub const fn textmate_scopes(self) -> &'static [&'static str] {
+        match self {
+            Self::Keyword => &["keyword", "storage.type", "storage.modifier"],
+            Self::KeywordControl => &["keyword.control", "keyword"],
+            Self::Function => &["entity.name.function", "support.function"],
+            Self::TypeName => &["entity.name.type", "support.type", "entity.name.struct"],
+            Self::String => &["string", "string.quoted"],
+            Self::Number => &["constant.numeric", "constant"],
+            Self::Comment => &["comment", "comment.line"],
+            Self::CommentDoc => &[
+                "comment.documentation",
+                "comment.block.documentation",
+                "comment",
+            ],
+            Self::Operator => &["keyword.operator", "punctuation"],
+            Self::Property => &[
+                "variable.other.member",
+                "meta.property-name",
+                "support.type.property-name",
+            ],
+            Self::Attribute => &["entity.other.attribute-name", "meta.attribute"],
+            Self::MacroCall => &[
+                "support.macro",
+                "entity.name.function.macro",
+                "entity.name.function",
+            ],
+            Self::Tag => &["entity.name.tag"],
+        }
+    }
+
     /// Projects this token role onto a compiled [`SyntaxTokens`] palette.
     pub const fn color(self, syn: &SyntaxTokens) -> Rgba8 {
         match self {

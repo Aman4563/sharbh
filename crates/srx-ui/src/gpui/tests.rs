@@ -4911,3 +4911,53 @@ fn desktop_ptc_actions_block_tv_kiosk_and_preserve_offline_state() {
         Err(SurfaceError::Platform(_))
     ));
 }
+
+#[test]
+fn gpui_sublime_wave5f_syntax_rule_roundtrip_and_wcag_token_resolution() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let raw = r##"{
+        "name": "Wave5F Desktop",
+        "globals": { "background": "#101010", "foreground": "#f0f0f0" },
+        "rules": [
+            { "name": "KwCtrl", "scope": "keyword.control", "foreground": "#89b4fa", "font_style": "bold italic" },
+            { "name": "LowComment", "scope": "comment", "foreground": "#222222" }
+        ]
+    }"##;
+    let (scheme, _) = srx_kit::import_sublime_color_scheme_jsonc(raw)
+        .unwrap_or_else(|e| panic!("scheme import: {e}"));
+    let rendered = srx_kit::render_imported_sublime_bundle_toml(
+        &[],
+        &std::collections::BTreeMap::new(),
+        &[],
+        &[scheme],
+    );
+    let _ = view
+        .load_sublime_bundle_toml(&rendered)
+        .unwrap_or_else(|e| panic!("bundle load: {e}"));
+
+    let bg = srx_icons::theme::Rgba8 {
+        r: 0x10,
+        g: 0x10,
+        b: 0x10,
+        a: 255,
+    };
+    assert_eq!(
+        view.active_sublime_token_style(crate::syntax::SyntaxRole::KeywordControl, bg),
+        Some(srx_kit::SublimeResolvedTokenStyle {
+            foreground_rgb: [0x89, 0xB4, 0xFA],
+            bold: true,
+            italic: true,
+        })
+    );
+    assert_eq!(
+        view.active_sublime_token_style(crate::syntax::SyntaxRole::Comment, bg),
+        None
+    );
+
+    view.execute_palette_action("editor: clear sublime color scheme")
+        .unwrap_or_else(|e| panic!("clear scheme: {e}"));
+    assert_eq!(
+        view.active_sublime_token_style(crate::syntax::SyntaxRole::KeywordControl, bg),
+        None
+    );
+}

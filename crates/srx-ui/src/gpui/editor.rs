@@ -488,6 +488,21 @@ impl SharbhDesktopView {
         ))
     }
 
+    /// Resolves WCAG AA-verified Sublime syntax token styling for `role` over `canvas_bg`.
+    #[must_use]
+    pub fn active_sublime_token_style(
+        &self,
+        role: crate::syntax::SyntaxRole,
+        canvas_bg: srx_icons::theme::Rgba8,
+    ) -> Option<srx_kit::SublimeResolvedTokenStyle> {
+        self.imported_sublime_color_scheme
+            .as_ref()?
+            .resolve_scope_style(
+                role.textmate_scopes(),
+                [canvas_bg.r, canvas_bg.g, canvas_bg.b],
+            )
+    }
+
     /// Selects the active non-modal keymap preset (`Cua` or `Sublime`).
     pub fn set_keymap_preset(&mut self, preset: srx_kit::KeymapPreset) {
         self.keymap_preset = preset;

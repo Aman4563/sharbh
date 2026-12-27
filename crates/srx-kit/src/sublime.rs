@@ -489,6 +489,21 @@ pub struct SublimeColorScheme {
     pub wcag_aa_globals_ok: Option<bool>,
 }
 
+/// Resolved WCAG AA-verified syntax token style from a [`SublimeColorScheme`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SublimeResolvedTokenStyle {
+    pub foreground_rgb: [u8; 3],
+    pub bold: bool,
+    pub italic: bool,
+}
+
+fn scope_selector_matches(candidate: &str, selector: &str) -> bool {
+    !selector.is_empty()
+        && (candidate == selector
+            || (candidate.starts_with(selector)
+                && candidate.as_bytes().get(selector.len()) == Some(&b'.')))
+}
+
 impl SublimeColorScheme {
     /// Returns `(foreground_rgb, background_rgb)` only when WCAG AA globals pass (`>= 4.5`).
     #[must_use]
@@ -508,6 +523,61 @@ impl SublimeColorScheme {
             return None;
         }
         Some(([fg.r, fg.g, fg.b], [bg.r, bg.g, bg.b]))
+    }
+
+    /// Resolves the highest-specificity WCAG AA-verified token style for `candidate_scopes`.
+    #[must_use]
+    pub fn resolve_scope_style(
+        &self,
+        candidate_scopes: &[&str],
+        canvas_bg_rgb: [u8; 3],
+    ) -> Option<SublimeResolvedTokenStyle> {
+        let bg = srx_icons::palette::Rgb {
+            r: canvas_bg_rgb[0],
+            g: canvas_bg_rgb[1],
+            b: canvas_bg_rgb[2],
+        };
+        let mut best: Option<(usize, SublimeResolvedTokenStyle)> = None;
+        for rule in &self.rules {
+            let Some(fg_hex) = rule.foreground.as_deref() else {
+                continue;
+            };
+            let Some(fg_rgb) = parse_rgb_triplet(fg_hex) else {
+                continue;
+            };
+            if srx_icons::palette::contrast_ratio(fg_rgb, bg) < 4.5 {
+                continue;
+            }
+            let mut rule_best_len: Option<usize> = None;
+            for selector in rule.scope.split(',').map(str::trim) {
+                if candidate_scopes
+                    .iter()
+                    .any(|cand| scope_selector_matches(cand, selector))
+                {
+                    let len = selector.len();
+                    if rule_best_len.is_none_or(|cur| len > cur) {
+                        rule_best_len = Some(len);
+                    }
+                }
+            }
+            let Some(spec) = rule_best_len else {
+                continue;
+            };
+            if best.is_none_or(|(cur_spec, _)| spec >= cur_spec) {
+                let font_style = rule.font_style.as_deref().unwrap_or("");
+                let bold = font_style.split_whitespace().any(|t| t == "bold");
+                let italic = font_style.split_whitespace().any(|t| t == "italic");
+                best = Some((
+                    spec,
+                    SublimeResolvedTokenStyle {
+                        foreground_rgb: [fg_rgb.r, fg_rgb.g, fg_rgb.b],
+                        bold,
+                        italic,
+                    },
+                ));
+            }
+        }
+        best.map(|(_, style)| style)
     }
 }
 
@@ -687,11 +757,51 @@ pub fn parse_imported_sublime_bundle_toml(
                 },
                 _ => None,
             };
+            let mut rules = Vec::new();
+            if let Some(rule_list) = tbl
+                .get("rules")
+                .and_then(toml_edit::Item::as_array_of_tables)
+            {
+                for rule_tbl in rule_list.iter().take(MAX_SUBLIME_ENTRIES) {
+                    let Some(raw_scope) = rule_tbl.get("scope").and_then(toml_edit::Item::as_str)
+                    else {
+                        continue;
+                    };
+                    let scope = sanitize_metadata_line(raw_scope, 256);
+                    if scope.is_empty() {
+                        continue;
+                    }
+                    let rule_name = rule_tbl
+                        .get("name")
+                        .and_then(toml_edit::Item::as_str)
+                        .map(|s| sanitize_metadata_line(s, 128))
+                        .filter(|s| !s.is_empty());
+                    let foreground = rule_tbl
+                        .get("foreground")
+                        .and_then(toml_edit::Item::as_str)
+                        .and_then(normalize_hex_color);
+                    let background = rule_tbl
+                        .get("background")
+                        .and_then(toml_edit::Item::as_str)
+                        .and_then(normalize_hex_color);
+                    let font_style = rule_tbl
+                        .get("font_style")
+                        .and_then(toml_edit::Item::as_str)
+                        .and_then(sanitize_font_style);
+                    rules.push(SublimeColorRule {
+                        name: rule_name,
+                        scope,
+                        foreground,
+                        background,
+                        font_style,
+                    });
+                }
+            }
             bundle.color_schemes.push(SublimeColorScheme {
                 name,
                 variables: BTreeMap::new(),
                 globals,
-                rules: Vec::new(),
+                rules,
                 wcag_aa_globals_ok,
             });
         }
@@ -1402,6 +1512,24 @@ pub fn render_imported_sublime_bundle_toml(
                 ));
             }
         }
+        for rule in scheme.rules.iter().take(MAX_SUBLIME_ENTRIES) {
+            out.push_str(&format!(
+                "\n[[color_schemes.rules]]\nscope = {}\n",
+                format_toml_basic_string(&rule.scope)
+            ));
+            if let Some(rule_name) = &rule.name {
+                out.push_str(&format!("name = {}\n", format_toml_basic_string(rule_name)));
+            }
+            if let Some(fg) = &rule.foreground {
+                out.push_str(&format!("foreground = {}\n", format_toml_basic_string(fg)));
+            }
+            if let Some(bg) = &rule.background {
+                out.push_str(&format!("background = {}\n", format_toml_basic_string(bg)));
+            }
+            if let Some(fs) = &rule.font_style {
+                out.push_str(&format!("font_style = {}\n", format_toml_basic_string(fs)));
+            }
+        }
     }
     out
 }
@@ -1860,5 +1988,62 @@ command = "editor.add_next_match"
             wcag_aa_globals_ok: Some(true),
         };
         assert_eq!(forged.verified_canvas_rgb(), None);
+    }
+
+    #[test]
+    fn sublime_color_scheme_rules_roundtrip_and_wcag_scope_resolution() {
+        let raw = r##"{
+            "name": "Wave5F",
+            "globals": { "background": "#101010", "foreground": "#f0f0f0" },
+            "rules": [
+                { "name": "Kw", "scope": "keyword", "foreground": "#a6e3a1" },
+                { "name": "KwLater", "scope": "keyword", "foreground": "#f9e2af" },
+                { "name": "KwCtrl", "scope": "keyword.control", "foreground": "#89b4fa", "font_style": "bold italic" },
+                { "name": "BadComment", "scope": "comment", "foreground": "#222222" }
+            ]
+        }"##;
+        let (scheme, _) =
+            import_sublime_color_scheme_jsonc(raw).unwrap_or_else(|e| panic!("scheme import: {e}"));
+        let rendered = render_imported_sublime_bundle_toml(
+            &[],
+            &BTreeMap::new(),
+            &[],
+            std::slice::from_ref(&scheme),
+        );
+        let parsed = parse_imported_sublime_bundle_toml(&rendered)
+            .unwrap_or_else(|e| panic!("bundle parse: {e}"));
+        assert_eq!(parsed.color_schemes.len(), 1);
+        assert_eq!(parsed.color_schemes[0].rules, scheme.rules);
+
+        let rt = &parsed.color_schemes[0];
+        let bg = [0x10, 0x10, 0x10];
+
+        // Longest-prefix wins (`keyword.control` beats `keyword`).
+        let ctrl = rt.resolve_scope_style(&["keyword.control", "keyword"], bg);
+        assert_eq!(
+            ctrl,
+            Some(SublimeResolvedTokenStyle {
+                foreground_rgb: [0x89, 0xB4, 0xFA],
+                bold: true,
+                italic: true,
+            })
+        );
+
+        // Dot boundary matches `keyword.declaration`, later rule wins ties.
+        let decl = rt.resolve_scope_style(&["keyword.declaration"], bg);
+        assert_eq!(
+            decl,
+            Some(SublimeResolvedTokenStyle {
+                foreground_rgb: [0xF9, 0xE2, 0xAF],
+                bold: false,
+                italic: false,
+            })
+        );
+
+        // Non-dot-boundary prefix does not match.
+        assert_eq!(rt.resolve_scope_style(&["keywords"], bg), None);
+
+        // Low-contrast rule rejected by WCAG AA gate.
+        assert_eq!(rt.resolve_scope_style(&["comment"], bg), None);
     }
 }
