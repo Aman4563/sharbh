@@ -5123,4 +5123,295 @@ done\n",
         let _ = fs::remove_dir_all(&state_dir);
         let _ = fs::remove_dir_all(&work_dir);
     }
+
+    #[test]
+    fn live_srxd_quota_pool_apis_ssr_actions_and_kiosk_denial() {
+        let srxd_bin = find_srxd();
+        let state_dir = temp_dir("qstate");
+        let work_dir = temp_dir("qwork");
+
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args([
+                    "--state-dir",
+                    &state_dir.to_string_lossy(),
+                    "--workspace",
+                    &work_dir.to_string_lossy(),
+                    "--egress",
+                    "lan",
+                ])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+        let client_sock = state_dir.join("client.sock");
+        let admin_sock = state_dir.join("admin.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while (!client_sock.exists() || !admin_sock.exists()) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            client_sock.exists() && admin_sock.exists(),
+            "srxd sockets did not appear"
+        );
+
+        let mut admin = LocalRpcClient::connect(&admin_sock, SocketPlane::Admin)
+            .unwrap_or_else(|e| panic!("connect admin.sock: {e}"));
+        let add_body = serde_json::to_vec(&srx_proto::AuthProviderReq {
+            action: "add".to_owned(),
+            provider_id: Some("openai".to_owned()),
+            account_label: Some("work-seat".to_owned()),
+            keyring_ref: Some("keychain:srx-web-e2e-work-seat".to_owned()),
+        })
+        .unwrap_or_else(|e| panic!("encode auth add: {e}"));
+        let _ = admin
+            .call_raw(srx_proto::CMD_AUTH_PROVIDER, add_body)
+            .unwrap_or_else(|e| panic!("CMD_AUTH_PROVIDER add: {e}"));
+
+        let work_id = srx_proto::canonical_account_id("openai", "work-seat");
+        let work_fp = srx_proto::account_fingerprint(work_id);
+        let sync_body = serde_json::to_vec(&json!({
+            "account_id": work_id,
+            "account_fp": work_fp,
+            "provider": "openai",
+            "handle_label": "work-seat",
+            "auth_kind": "oauth",
+            "status": "healthy",
+            "reason_code": null,
+            "consecutive_faults": 0u8,
+            "retry_wall_ms": 0u64,
+            "cooldown_until_ns": null,
+            "weight": 100u32,
+            "trust_ring": "org_zdr",
+            "draining": false,
+            "quota_window": {
+                "window_kind": "rolling_7d",
+                "billing_class": "quota_pack",
+                "trust_ring": "org_zdr",
+                "source": "official_header",
+                "draining": false,
+                "limit_requests": 1000u64,
+                "remaining_requests": 400u64,
+                "limit_tokens": 500_000u64,
+                "remaining_tokens": 120_000u64,
+                "reset_at_ns": null,
+                "pool_epoch": 1u64,
+                "header_parse_fallbacks": 0u32
+            }
+        }))
+        .unwrap_or_else(|e| panic!("encode pool sync: {e}"));
+        let _ = admin
+            .call_raw(srx_proto::rpc_kind::CMD_LLM_POOL_SYNC, sync_body)
+            .unwrap_or_else(|e| panic!("CMD_LLM_POOL_SYNC: {e}"));
+        drop(admin);
+
+        let server = Arc::new(
+            WebServer::bind(WebSecurityConfig {
+                bind: "127.0.0.1:0".to_owned(),
+                root_dir: None,
+                workspace_dir: Some(work_dir.clone()),
+                state_dir: Some(state_dir.clone()),
+                relay_urls: Vec::new(),
+                egress: EgressTier::LanVpnMesh,
+                allow_remote: false,
+                ..WebSecurityConfig::default()
+            })
+            .unwrap_or_else(|e| panic!("bind web server: {e}")),
+        );
+        let addr = server.local_addr();
+
+        // Unauthenticated requests fail closed (401).
+        for route in ["/api/v1/daemon/quota", "/api/v1/daemon/pool"] {
+            let h = spawn_one_shot(Arc::clone(&server));
+            let resp = send_http(addr, "GET", route, &[], "");
+            let _ = h.join();
+            assert_eq!(resp.status, 401, "expected 401 on {route}: {}", resp.body);
+        }
+        let h = spawn_one_shot(Arc::clone(&server));
+        let unauth_action = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/pool/action",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("action=drain&provider=openai&account_fp={work_fp}"),
+        );
+        let _ = h.join();
+        assert_eq!(unauth_action.status, 401, "{}", unauth_action.body);
+        assert!(unauth_action.body.contains("SRX-WEB-E03"));
+
+        // Claim Operator session.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let op_page = send_http(addr, "POST", "/pair/local", &[], "");
+        let _ = h.join();
+        assert_eq!(op_page.status, 200);
+        let op_tok = extract_form_token(&op_page.body);
+        let op_bearer = format!("Bearer {op_tok}");
+
+        // Operator reads quota summary and pool status from live srxd.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let q_resp = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/quota",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(q_resp.status, 200, "{}", q_resp.body);
+        let q_json: Value = serde_json::from_str(&q_resp.body).unwrap_or_default();
+        let q_win = q_json["windows"]
+            .as_array()
+            .and_then(|arr| {
+                arr.iter()
+                    .find(|w| w["account_fp"] == work_fp.as_str() && w["window_kind"] == "rolling_7d")
+            })
+            .unwrap_or_else(|| panic!("missing rolling_7d window for {work_fp}: {}", q_resp.body));
+        assert_eq!(q_win["window_kind"], "rolling_7d");
+        assert_eq!(q_win["source"], "official_header");
+        assert_eq!(q_win["remaining_tokens"], 120_000);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let p_resp = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/pool",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(p_resp.status, 200, "{}", p_resp.body);
+        let p_json: Value = serde_json::from_str(&p_resp.body).unwrap_or_default();
+        let p_acct = p_json["accounts"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|a| a["account_fp"] == work_fp.as_str()))
+            .unwrap_or_else(|| panic!("missing account for {work_fp}: {}", p_resp.body));
+        assert_eq!(p_acct["draining"], false);
+
+        // Operator drains via zero-JS SSR form; HTML stays script-free and inline-style-free.
+        let drain_form = format!(
+            "session_token={op_tok}&action=drain&provider=openai&account_fp={work_fp}"
+        );
+        let h = spawn_one_shot(Arc::clone(&server));
+        let drain_resp = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/pool/action",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &drain_form,
+        );
+        let _ = h.join();
+        assert_eq!(drain_resp.status, 200, "{}", drain_resp.body);
+        assert!(drain_resp.body.contains("Pool action"));
+        assert!(drain_resp.body.contains("drain"));
+        assert!(drain_resp.body.contains(&work_fp));
+        assert!(!drain_resp.body.to_ascii_lowercase().contains("<script"));
+        assert!(!drain_resp.body.to_ascii_lowercase().contains("style=\""));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let p_drained = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/pool",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(p_drained.status, 200);
+        let p_drained_json: Value = serde_json::from_str(&p_drained.body).unwrap_or_default();
+        let drained_flag = p_drained_json["accounts"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|a| a["account_fp"] == work_fp.as_str()))
+            .and_then(|a| a["draining"].as_bool());
+        assert_eq!(drained_flag, Some(true), "{}", p_drained.body);
+
+        // Operator undrains via zero-JS SSR form.
+        let undrain_form = format!(
+            "session_token={op_tok}&action=undrain&provider=openai&account_fp={work_fp}"
+        );
+        let h = spawn_one_shot(Arc::clone(&server));
+        let undrain_resp = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/pool/action",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &undrain_form,
+        );
+        let _ = h.join();
+        assert_eq!(undrain_resp.status, 200, "{}", undrain_resp.body);
+        assert!(undrain_resp.body.contains("undrain"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let p_undrained = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/pool",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(p_undrained.status, 200);
+        let p_undrained_json: Value = serde_json::from_str(&p_undrained.body).unwrap_or_default();
+        let undrained_flag = p_undrained_json["accounts"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|a| a["account_fp"] == work_fp.as_str()))
+            .and_then(|a| a["draining"].as_bool());
+        assert_eq!(undrained_flag, Some(false), "{}", p_undrained.body);
+
+        // KioskViewer cannot mutate pool state (403 SRX-WEB-E05) and draining remains false.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let inv = send_http(
+            addr,
+            "POST",
+            "/api/v1/workspace/invite",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            r#"{"role":"KioskViewer","ttl_secs":60}"#,
+        );
+        let _ = h.join();
+        assert_eq!(inv.status, 200, "{}", inv.body);
+        let iv: Value = serde_json::from_str(&inv.body).unwrap_or_default();
+        let handoff = iv["handoff_path"].as_str().unwrap_or("").to_owned();
+        let h = spawn_one_shot(Arc::clone(&server));
+        let kiosk_page = send_http(addr, "POST", &handoff, &[], "");
+        let _ = h.join();
+        assert_eq!(kiosk_page.status, 200);
+        let kiosk_tok = extract_form_token(&kiosk_page.body);
+
+        let kiosk_drain = format!(
+            "session_token={kiosk_tok}&action=drain&provider=openai&account_fp={work_fp}"
+        );
+        let h = spawn_one_shot(Arc::clone(&server));
+        let kiosk_resp = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/pool/action",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &kiosk_drain,
+        );
+        let _ = h.join();
+        assert_eq!(kiosk_resp.status, 403, "{}", kiosk_resp.body);
+        assert!(kiosk_resp.body.contains("SRX-WEB-E05"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let p_final = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/pool",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(p_final.status, 200);
+        let p_final_json: Value = serde_json::from_str(&p_final.body).unwrap_or_default();
+        let final_flag = p_final_json["accounts"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|a| a["account_fp"] == work_fp.as_str()))
+            .and_then(|a| a["draining"].as_bool());
+        assert_eq!(final_flag, Some(false), "{}", p_final.body);
+
+        drop(_srxd);
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+    }
 }

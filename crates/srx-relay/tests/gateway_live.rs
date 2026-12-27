@@ -1498,4 +1498,253 @@ mod unix_gateway_tests {
         let _ = srv.await;
         let _ = std::fs::remove_dir_all(&state_dir);
     }
+
+    #[tokio::test]
+    async fn live_gateway_files_and_media_range_svg_security_and_symlink_denial() {
+        let state_dir = temp_dir("mf");
+        let wt_dir = temp_dir("mw");
+        let outside_dir = temp_dir("mo");
+
+        std::fs::write(wt_dir.join("README.md"), "hello sharbh files\n")
+            .unwrap_or_else(|e| panic!("write README: {e}"));
+        std::fs::write(wt_dir.join(".env"), "SECRET=hidden-env")
+            .unwrap_or_else(|e| panic!("write .env: {e}"));
+        std::fs::write(wt_dir.join("sample.png"), b"0123456789abcdef")
+            .unwrap_or_else(|e| panic!("write sample.png: {e}"));
+        std::fs::write(
+            wt_dir.join("logo.svg"),
+            br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>"#,
+        )
+        .unwrap_or_else(|e| panic!("write logo.svg: {e}"));
+        std::fs::write(
+            wt_dir.join("xss.svg"),
+            br#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/><script>alert(1)</script></svg>"#,
+        )
+        .unwrap_or_else(|e| panic!("write xss.svg: {e}"));
+        std::fs::write(outside_dir.join("secret.txt"), "OUTSIDE_SECRET_DO_NOT_LEAK")
+            .unwrap_or_else(|e| panic!("write outside secret: {e}"));
+        std::os::unix::fs::symlink(outside_dir.join("secret.txt"), wt_dir.join("escape.txt"))
+            .unwrap_or_else(|e| panic!("symlink escape.txt: {e}"));
+        std::os::unix::fs::symlink(outside_dir.join("secret.txt"), wt_dir.join("escape.png"))
+            .unwrap_or_else(|e| panic!("symlink escape.png: {e}"));
+
+        let wt_list_body = serde_json::to_vec(&vec![srx_proto::WorktreeRecord {
+            id: "wt-1".to_owned(),
+            slug: "wt-1".to_owned(),
+            branch: "main".to_owned(),
+            path: wt_dir.to_string_lossy().into_owned(),
+            base_ref: "main".to_owned(),
+            card_state: srx_proto::WorktreeCardState::InProgress,
+            created_ns: 1,
+            updated_ns: 1,
+        }])
+        .unwrap_or_else(|e| panic!("encode wt list: {e}"));
+
+        let sock_path = state_dir.join("client.sock");
+        let _ = std::fs::remove_file(&sock_path);
+        let uds = std::os::unix::net::UnixListener::bind(&sock_path)
+            .unwrap_or_else(|e| panic!("bind uds: {e}"));
+        std::thread::spawn(move || {
+            for conn in uds.incoming().flatten() {
+                let wt_list_body = wt_list_body.clone();
+                std::thread::spawn(move || {
+                    let mut stream = conn;
+                    let mut recv_seq = StreamSeqTracker::new();
+                    let Ok((_hdr, hello_env)) = read_wire_frame(&mut stream, true, &mut recv_seq)
+                    else {
+                        return;
+                    };
+                    if hello_env.kind != KIND_CLIENT_HELLO {
+                        return;
+                    }
+                    let sh = ServerHello {
+                        negotiated: ProtoVersion::CURRENT,
+                        daemon_nonce: [7u8; 32],
+                        requires_reconnect_mac: false,
+                        session_caps: 0,
+                    };
+                    let Ok(sh_bytes) = postcard::to_allocvec(&sh) else {
+                        return;
+                    };
+                    let sh_env = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: KIND_SERVER_HELLO,
+                        body_bytes: sh_bytes,
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        0,
+                        &sh_env,
+                        true,
+                    )
+                    .is_err()
+                    {
+                        return;
+                    }
+                    if read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                        return;
+                    }
+                    let mut send_seq = 1u64;
+                    while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut recv_seq) {
+                        let body = match env.kind {
+                            CMD_WORKTREE_LIST => wt_list_body.clone(),
+                            _ => b"{}".to_vec(),
+                        };
+                        let resp = RpcEnvelope {
+                            proto_version: ProtoVersion::CURRENT,
+                            kind: env.kind,
+                            body_bytes: body,
+                            ext_bytes: Vec::new(),
+                        };
+                        if write_wire_frame(
+                            &mut stream,
+                            SocketPlane::Client,
+                            FrameFlags::empty(),
+                            send_seq,
+                            &resp,
+                            false,
+                        )
+                        .is_err()
+                        {
+                            break;
+                        }
+                        send_seq = send_seq.saturating_add(1);
+                    }
+                });
+            }
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| panic!("bind http: {e}"));
+        let port = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("addr: {e}"))
+            .port();
+        let mut cfg = GatewayConfig::loopback(state_dir.clone());
+        cfg.listen_addr = format!("127.0.0.1:{port}");
+        cfg.bearer_token = Some("media-tok".to_owned());
+        let shutdown = Arc::new(Notify::new());
+        let srv = tokio::spawn(serve_gateway(cfg, listener, Arc::clone(&shutdown)));
+
+        let list = http_call(
+            port,
+            "GET /api/v1/files HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer media-tok\r\n\r\n",
+        )
+        .await;
+        assert!(list.starts_with("HTTP/1.1 200 OK"), "list={list}");
+        assert!(list.contains("\"is_dir\":true"), "list={list}");
+        assert!(list.contains("README.md"), "list={list}");
+        assert!(!list.contains("\".env\""), "list leaked .env: {list}");
+        assert!(
+            !list.contains("escape.txt"),
+            "list leaked symlink escape.txt: {list}"
+        );
+
+        let readme = http_call(
+            port,
+            "GET /api/v1/files/README.md HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer media-tok\r\n\r\n",
+        )
+        .await;
+        assert!(readme.starts_with("HTTP/1.1 200 OK"), "readme={readme}");
+        assert!(readme.contains("hello sharbh files"), "readme={readme}");
+
+        let sym_file = http_call(
+            port,
+            "GET /api/v1/files/escape.txt HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer media-tok\r\n\r\n",
+        )
+        .await;
+        assert!(
+            sym_file.starts_with("HTTP/1.1 403 Forbidden"),
+            "sym_file={sym_file}"
+        );
+        assert!(!sym_file.contains("OUTSIDE_SECRET_DO_NOT_LEAK"));
+
+        let trav = http_call(
+            port,
+            "GET /api/v1/files/../secret.txt HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer media-tok\r\n\r\n",
+        )
+        .await;
+        assert!(
+            trav.starts_with("HTTP/1.1 400 Bad Request"),
+            "trav={trav}"
+        );
+        assert!(!trav.contains("OUTSIDE_SECRET_DO_NOT_LEAK"));
+
+        let png_range = http_call(
+            port,
+            "GET /api/v1/media/sample.png HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer media-tok\r\nRange: bytes=2-9\r\n\r\n",
+        )
+        .await;
+        assert!(
+            png_range.starts_with("HTTP/1.1 206 Partial Content"),
+            "png_range={png_range}"
+        );
+        assert!(
+            png_range.contains("Content-Range: bytes 2-9/16"),
+            "png_range={png_range}"
+        );
+        assert!(
+            png_range.contains("Content-Type: image/png"),
+            "png_range={png_range}"
+        );
+        assert!(
+            png_range.contains("Content-Security-Policy: default-src 'none'; sandbox"),
+            "png_range={png_range}"
+        );
+        assert!(
+            png_range.contains("X-Content-Type-Options: nosniff"),
+            "png_range={png_range}"
+        );
+        assert!(png_range.ends_with("\r\n\r\n23456789"), "png_range={png_range}");
+
+        let logo_svg = http_call(
+            port,
+            "GET /api/v1/media/logo.svg HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer media-tok\r\nRange: bytes=0-15\r\n\r\n",
+        )
+        .await;
+        assert!(
+            logo_svg.starts_with("HTTP/1.1 206 Partial Content"),
+            "logo_svg={logo_svg}"
+        );
+        assert!(
+            logo_svg.contains("Content-Type: image/svg+xml"),
+            "logo_svg={logo_svg}"
+        );
+        assert!(
+            logo_svg.ends_with("\r\n\r\n<svg xmlns=\"http"),
+            "logo_svg={logo_svg}"
+        );
+
+        let xss_svg = http_call(
+            port,
+            "GET /api/v1/media/xss.svg HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer media-tok\r\nRange: bytes=0-15\r\n\r\n",
+        )
+        .await;
+        assert!(
+            xss_svg.starts_with("HTTP/1.1 415 Unsupported Media Type"),
+            "xss_svg={xss_svg}"
+        );
+        assert!(!xss_svg.contains("<script>"));
+
+        let sym_media = http_call(
+            port,
+            "GET /api/v1/media/escape.png HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer media-tok\r\n\r\n",
+        )
+        .await;
+        assert!(
+            sym_media.starts_with("HTTP/1.1 403 Forbidden"),
+            "sym_media={sym_media}"
+        );
+        assert!(!sym_media.contains("OUTSIDE_SECRET_DO_NOT_LEAK"));
+
+        shutdown.notify_waiters();
+        let _ = srv.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&wt_dir);
+        let _ = std::fs::remove_dir_all(&outside_dir);
+    }
 }
