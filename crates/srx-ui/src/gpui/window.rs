@@ -52,7 +52,14 @@ pub fn resolve_native_window_background(
         profile,
         supports_verified_backdrop_blur,
     ) {
-        WindowBackgroundAppearance::Blurred
+        #[cfg(target_os = "windows")]
+        {
+            WindowBackgroundAppearance::MicaBackdrop
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            WindowBackgroundAppearance::Blurred
+        }
     } else {
         WindowBackgroundAppearance::Opaque
     }
@@ -256,7 +263,7 @@ pub fn run_native_window_with_morph_level(
                 requested_profile,
                 kiosk_tv,
                 theme_id,
-                cfg!(target_os = "macos"),
+                cfg!(any(target_os = "macos", target_os = "windows")),
             );
             let opening = cx.open_window(
                 WindowOptions {
@@ -605,13 +612,14 @@ pub fn run_native_bench(
                 requested_profile,
                 kiosk_tv,
                 theme_id,
-                cfg!(target_os = "macos"),
+                cfg!(any(target_os = "macos", target_os = "windows")),
             );
             let window_background_label = match window_background {
                 WindowBackgroundAppearance::Opaque => "opaque",
                 WindowBackgroundAppearance::Transparent => "transparent",
                 WindowBackgroundAppearance::Blurred => "blurred",
-                _ => "other",
+                WindowBackgroundAppearance::MicaBackdrop => "mica",
+                WindowBackgroundAppearance::MicaAltBackdrop => "mica_alt",
             };
             let opening = cx.open_window(
                 WindowOptions {
@@ -689,4 +697,90 @@ pub fn run_native_bench(
         return Err(err);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_native_window_background_gates_vibrancy_and_safety_floors() {
+        let expected_vibrancy = if cfg!(target_os = "windows") {
+            WindowBackgroundAppearance::MicaBackdrop
+        } else {
+            WindowBackgroundAppearance::Blurred
+        };
+        assert_eq!(
+            resolve_native_window_background(
+                srx_kit::BackdropMode::Auto,
+                120_000,
+                Some(srx_proto::FidelityProfile::Layered),
+                false,
+                ThemeId::SharbhDark,
+                true,
+            ),
+            expected_vibrancy
+        );
+        assert_eq!(
+            resolve_native_window_background(
+                srx_kit::BackdropMode::Auto,
+                120_000,
+                Some(srx_proto::FidelityProfile::Optical),
+                false,
+                ThemeId::SharbhDark,
+                true,
+            ),
+            expected_vibrancy
+        );
+        for (profile, refresh_mhz, kiosk, theme) in [
+            (
+                srx_proto::FidelityProfile::Flat,
+                120_000,
+                false,
+                ThemeId::SharbhDark,
+            ),
+            (
+                srx_proto::FidelityProfile::Balanced,
+                120_000,
+                false,
+                ThemeId::SharbhDark,
+            ),
+            (
+                srx_proto::FidelityProfile::Layered,
+                240_000,
+                false,
+                ThemeId::SharbhDark,
+            ),
+            (
+                srx_proto::FidelityProfile::Layered,
+                120_000,
+                true,
+                ThemeId::SharbhDark,
+            ),
+            (
+                srx_proto::FidelityProfile::Layered,
+                120_000,
+                false,
+                ThemeId::ShunyaDark,
+            ),
+            (
+                srx_proto::FidelityProfile::Layered,
+                120_000,
+                false,
+                ThemeId::HcDark,
+            ),
+        ] {
+            assert_eq!(
+                resolve_native_window_background(
+                    srx_kit::BackdropMode::Auto,
+                    refresh_mhz,
+                    Some(profile),
+                    kiosk,
+                    theme,
+                    true,
+                ),
+                WindowBackgroundAppearance::Opaque
+            );
+        }
+    }
 }

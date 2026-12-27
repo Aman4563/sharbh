@@ -154,6 +154,71 @@ pub struct RawHostProbes {
     pub has_display: bool,
 }
 
+/// Parses a `reg.exe query` output line for `value_name`, returning the trimmed data payload.
+pub fn parse_windows_reg_value<'a>(raw: &'a str, value_name: &str) -> Option<&'a str> {
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        let mut parts = trimmed.splitn(3, |c: char| c.is_ascii_whitespace());
+        let name = parts.next()?.trim();
+        if !name.eq_ignore_ascii_case(value_name) {
+            continue;
+        }
+        let after_name = trimmed.get(name.len()..)?.trim_start();
+        let (reg_type, rest) = after_name.split_once(|c: char| c.is_ascii_whitespace())?;
+        if !reg_type.to_ascii_uppercase().starts_with("REG_") {
+            continue;
+        }
+        let value = rest.trim();
+        return (!value.is_empty()).then_some(value);
+    }
+    None
+}
+
+/// Parses a Windows `REG_DWORD` or numeric `REG_SZ` registry value as a boolean.
+pub fn parse_windows_reg_dword_bool(raw: &str, value_name: &str) -> Option<bool> {
+    let val = parse_windows_reg_value(raw, value_name)?;
+    let parsed = if let Some(hex) = val.strip_prefix("0x").or_else(|| val.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16).ok()?
+    } else {
+        val.parse::<u64>().ok()?
+    };
+    Some(parsed != 0)
+}
+
+fn parse_windows_mem_quantity_bytes(rhs: &str) -> Option<u64> {
+    let trimmed = rhs.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let mult = if lower.ends_with("gib") || lower.ends_with("gb") {
+        1_073_741_824u64
+    } else if lower.ends_with("mib") || lower.ends_with("mb") {
+        1_048_576u64
+    } else if lower.ends_with("kib") || lower.ends_with("kb") {
+        1_024u64
+    } else {
+        return None;
+    };
+    let digits: String = trimmed.chars().filter(char::is_ascii_digit).collect();
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse::<u64>().ok()?.checked_mul(mult)
+}
+
+/// Parses Windows `systeminfo /FO LIST` physical memory lines into `(total_bytes, available_bytes)`.
+pub fn parse_windows_systeminfo_memory(raw: &str) -> (Option<u64>, Option<u64>) {
+    let mut total = None;
+    let mut avail = None;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(rhs) = trimmed.strip_prefix("Total Physical Memory:") {
+            total = parse_windows_mem_quantity_bytes(rhs);
+        } else if let Some(rhs) = trimmed.strip_prefix("Available Physical Memory:") {
+            avail = parse_windows_mem_quantity_bytes(rhs);
+        }
+    }
+    (total, avail)
+}
+
 /// Parses boolean output from macOS `defaults read` (`1`/`0`, `true`/`false`, `YES`/`NO`).
 pub fn parse_macos_defaults_bool(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -193,6 +258,7 @@ pub fn is_software_rasterizer_name(name: &str) -> bool {
         "softpipe",
         "swiftshader",
         "microsoft basic render driver",
+        "microsoft basic display adapter",
         "warp",
     ]
     .iter()
@@ -667,7 +733,101 @@ pub fn detect_host_probes() -> RawHostProbes {
         )
     };
 
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(target_os = "windows")]
+    let (
+        total_ram_bytes,
+        available_ram_bytes,
+        psi_some_avg10_bps,
+        memory_status,
+        power_state,
+        power_status,
+        thermal_state,
+        thermal_status,
+        os_reduced_motion,
+        os_reduced_transparency,
+        accessibility_status,
+        gpu_kind,
+        gpu_status,
+        has_display,
+    ) = {
+        let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
+        let reg_bin = format!(r"{sys_root}\System32\reg.exe");
+        let sysinfo_bin = format!(r"{sys_root}\System32\systeminfo.exe");
+        let timeout = std::time::Duration::from_secs(3);
+        let max_bytes = 256 * 1024;
+        let (total, avail) =
+            run_cmd_stdout_bounded(&sysinfo_bin, &["/FO", "LIST"], timeout, max_bytes)
+                .map(|out| parse_windows_systeminfo_memory(&out))
+                .unwrap_or((None, None));
+        let mem_status = match (total, avail) {
+            (Some(_), Some(_)) => RawProbeStatus::Live,
+            (Some(_), None) | (None, Some(_)) => RawProbeStatus::Degraded,
+            (None, None) => RawProbeStatus::Unsupported,
+        };
+        let transparency = run_cmd_stdout_bounded(
+            &reg_bin,
+            &[
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "/v",
+                "EnableTransparency",
+            ],
+            timeout,
+            max_bytes,
+        )
+        .and_then(|out| parse_windows_reg_dword_bool(&out, "EnableTransparency"));
+        let min_animate = run_cmd_stdout_bounded(
+            &reg_bin,
+            &[
+                "query",
+                r"HKCU\Control Panel\Desktop\WindowMetrics",
+                "/v",
+                "MinAnimate",
+            ],
+            timeout,
+            max_bytes,
+        )
+        .and_then(|out| parse_windows_reg_dword_bool(&out, "MinAnimate"));
+        let reduced_transparency = transparency.map(|enabled| !enabled).unwrap_or(false);
+        let reduced_motion = min_animate.map(|enabled| !enabled).unwrap_or(false);
+        let a11y_status = match (transparency, min_animate) {
+            (Some(_), Some(_)) => RawProbeStatus::Live,
+            (Some(_), None) | (None, Some(_)) => RawProbeStatus::Degraded,
+            (None, None) => RawProbeStatus::Unsupported,
+        };
+        let gpu_desc = run_cmd_stdout_bounded(
+            &reg_bin,
+            &[
+                "query",
+                r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000",
+                "/v",
+                "DriverDesc",
+            ],
+            timeout,
+            max_bytes,
+        )
+        .and_then(|out| parse_windows_reg_value(&out, "DriverDesc").map(str::to_owned));
+        let (gpu_kind, gpu_status) = classify_gpu_probe(gpu_desc.as_deref(), false);
+        let has_disp = !matches!(remote_state, RawRemoteState::Ssh);
+        (
+            total,
+            avail,
+            0,
+            mem_status,
+            RawPowerState::Unknown,
+            RawProbeStatus::Unsupported,
+            RawThermalState::Unknown,
+            RawProbeStatus::Unsupported,
+            reduced_motion,
+            reduced_transparency,
+            a11y_status,
+            gpu_kind,
+            gpu_status,
+            has_disp,
+        )
+    };
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     let (
         total_ram_bytes,
         available_ram_bytes,
@@ -1021,6 +1181,52 @@ Pages purgeable:                                 240.
         assert_eq!(
             classify_gpu_probe(None, false),
             (RawGpuKind::Unknown, RawProbeStatus::Unsupported)
+        );
+    }
+
+    #[test]
+    fn parse_windows_registry_and_memory_probes() {
+        assert!(is_software_rasterizer_name(
+            "Microsoft Basic Display Adapter"
+        ));
+        let reg_gpu = "\r\nHKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000\r\n    DriverDesc    REG_SZ    NVIDIA GeForce RTX 4090\r\n";
+        assert_eq!(
+            parse_windows_reg_value(reg_gpu, "DriverDesc"),
+            Some("NVIDIA GeForce RTX 4090")
+        );
+        assert_eq!(parse_windows_reg_value(reg_gpu, "Missing"), None);
+
+        let reg_trans = "    EnableTransparency    REG_DWORD    0x0\r\n";
+        assert_eq!(
+            parse_windows_reg_dword_bool(reg_trans, "EnableTransparency"),
+            Some(false)
+        );
+        let reg_anim = "    MinAnimate    REG_SZ    1\r\n";
+        assert_eq!(
+            parse_windows_reg_dword_bool(reg_anim, "MinAnimate"),
+            Some(true)
+        );
+        assert_eq!(parse_windows_reg_dword_bool("garbage", "MinAnimate"), None);
+
+        let sysinfo_us = "Host Name: DEV\r\nTotal Physical Memory:     32,596 MB\r\nAvailable Physical Memory: 12,340 MB\r\n";
+        assert_eq!(
+            parse_windows_systeminfo_memory(sysinfo_us),
+            (Some(32_596 * 1_048_576), Some(12_340 * 1_048_576))
+        );
+        let sysinfo_eu =
+            "Total Physical Memory:     64.000 MB\r\nAvailable Physical Memory: 16 000 KB\r\n";
+        assert_eq!(
+            parse_windows_systeminfo_memory(sysinfo_eu),
+            (Some(64_000 * 1_048_576), Some(16_000 * 1_024))
+        );
+        let sysinfo_gb = "Total Physical Memory:     32 GB\r\n";
+        assert_eq!(
+            parse_windows_systeminfo_memory(sysinfo_gb),
+            (Some(32 * 1_073_741_824), None)
+        );
+        assert_eq!(
+            parse_windows_systeminfo_memory("no memory fields"),
+            (None, None)
         );
     }
 }

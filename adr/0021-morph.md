@@ -57,10 +57,10 @@ Pure-Rust Phase-B `F5 Optical` pipeline code and local macOS verification baseli
 | `balanced` | `2560×1440` | `opaque` | `8333` | `14487` | `18982` | `77.9` | `0.0 MiB` |
 | `layered` (`F4`) | `2560×1440` | `blurred` | `8334` | `32085` | `34841` | `79.7` | `+1.9 MiB` |
 | `optical` (`F5`) | `2560×1440` | `blurred` | `8333` | `16094` | `16945` | `77.7` | `-0.2 MiB` |
-| `flat` | `3456×2160` | `opaque` | `8333` | `9561` | `32978` | `83.8` | `+4.8 MiB` |
-| `balanced` | `3020×2160` | `opaque` | `8333` | `12127` | `33342` | `79.0` | `0.0 MiB` |
-| `layered` | `3020×2160` | `blurred` | `8332` | `9219` | `28859` | `79.8` | `+0.8 MiB` |
-| `optical` | `3020×2160` | `blurred` | `8334` | `15860` | `22074` | `79.6` | `+0.6 MiB` |
+| `flat` | `3456×2160` | `opaque` | `8332` | `8787` | `28760` | `79.0` | `+6.3 MiB` |
+| `balanced` | `3020×2160` | `opaque` | `8333` | `8487` | `16113` | `72.8` | `0.0 MiB` |
+| `layered` (`F4`) | `3020×2160` | `blurred` | `8332` | `13541` | `20846` | `73.5` | `+0.8 MiB` |
+| `optical` (`F5`) | `3020×2160` | `blurred` | `8334` | `13368` | `22088` | `79.5` | `+6.7 MiB` |
 
 * **Status:** `Status` stays `Proposed` until Linux Vulkan and Windows DX11 `1440p`/`4K` RSS and VRAM measurements finish. Dedicated VRAM probes and Windows 11 `Mica` latency at `144 Hz` versus `240 Hz` also stay open.
 
