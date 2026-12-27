@@ -843,6 +843,7 @@ fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
             "live_scoped_reverse_proxy_negotiates_x25519mlkem768_and_rejects_tls12_upstream ... ok",
             "live_hub_download_negotiates_x25519mlkem768_and_fails_closed_when_unlinked ... ok",
             "live_oci_pull_negotiates_x25519mlkem768_and_fails_closed_when_unlinked ... ok",
+            "srx_proxy_binary_live_linked_pqc_strict_tls_passes_preflight_in_all_modes ... ok",
         ],
         &["skipping live"],
     )?;

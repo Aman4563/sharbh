@@ -894,3 +894,296 @@ async fn live_oci_pull_negotiates_x25519mlkem768_and_fails_closed_when_unlinked(
     }
     Ok(())
 }
+
+struct TempDirGuard(std::path::PathBuf);
+
+impl TempDirGuard {
+    fn create(prefix: &str) -> Result<Self, String> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("{prefix}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| format!("create temp dir: {e}"))?;
+        Ok(Self(dir))
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct ChildGuard(std::process::Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn ed25519_test_pubkey_hex() -> String {
+    let sk = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+    let pk = sk.verifying_key().to_bytes();
+    let mut out = String::with_capacity(64);
+    for b in pk {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+fn write_proxy_serve_config(path: &std::path::Path, pqc_strict_tls: bool) -> Result<(), String> {
+    use srx_proto::{EgressTier, SessionId};
+    use srx_sandbox::ProxyMode;
+
+    let sid = SessionId([0x33u8; 16]);
+    let cfg = serde_json::json!({
+        "proxy": {
+            "session_id": sid,
+            "mode": ProxyMode::ScopedReverseProxy,
+            "egress_tier": EgressTier::InternetRelay,
+            "allowlist": [],
+            "deny_private_ranges": true,
+            "max_body_bytes": 65536,
+        },
+        "upstream_base_url": "https://api.pqc.invalid",
+        "pqc_strict_tls": pqc_strict_tls,
+    });
+    let bytes = serde_json::to_vec(&cfg).map_err(|e| format!("encode serve cfg: {e}"))?;
+    std::fs::write(path, bytes).map_err(|e| format!("write serve cfg: {e}"))
+}
+
+fn write_hub_fetch_spec(path: &std::path::Path, dest_path: &std::path::Path) -> Result<(), String> {
+    let spec = serde_json::json!({
+        "mode": "artifact",
+        "egress_tier": "internet_relay",
+        "pqc_strict_tls": true,
+        "url": "https://127.0.0.1:443/a",
+        "dest_path": dest_path.to_string_lossy(),
+        "max_bytes": 1024,
+    });
+    let bytes = serde_json::to_vec(&spec).map_err(|e| format!("encode hub spec: {e}"))?;
+    std::fs::write(path, bytes).map_err(|e| format!("write hub spec: {e}"))
+}
+
+#[cfg(feature = "oci-fetch")]
+fn write_oci_pull_spec(path: &std::path::Path, dest_path: &std::path::Path) -> Result<(), String> {
+    let spec = serde_json::json!({
+        "oci_ref": format!("oci://127.0.0.1/sharbhdev/echo@sha256:{}", "a".repeat(64)),
+        "dest_path": dest_path.to_string_lossy(),
+        "egress_tier": srx_proto::EgressTier::InternetRelay,
+        "pqc_strict_tls": true,
+        "max_artifact_bytes": 1024,
+        "allowed_registries": ["127.0.0.1"],
+    });
+    let bytes = serde_json::to_vec(&spec).map_err(|e| format!("encode oci spec: {e}"))?;
+    std::fs::write(path, bytes).map_err(|e| format!("write oci spec: {e}"))
+}
+
+#[test]
+fn srx_proxy_binary_pqc_strict_tls_fails_closed_when_archive_unlinked() -> Result<(), String> {
+    use std::process::Command;
+
+    if srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        return Ok(());
+    }
+
+    let tmp = TempDirGuard::create("srx-proxy-pqc-unlinked")?;
+    let proxy_bin = env!("CARGO_BIN_EXE_srx-proxy");
+    let pubkey_hex = ed25519_test_pubkey_hex();
+
+    // Serve (JSON pqc_strict_tls: true).
+    let serve_json_cfg = tmp.path().join("serve-json.json");
+    write_proxy_serve_config(&serve_json_cfg, true)?;
+    let out = Command::new(proxy_bin)
+        .args(["--receipt-pubkey-hex", &pubkey_hex, "--config-json"])
+        .arg(&serve_json_cfg)
+        .output()
+        .map_err(|e| format!("spawn serve json: {e}"))?;
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("TLS initialization failed"),
+        "expected TLS init failure for Serve JSON, got: {stderr}"
+    );
+
+    // Serve (CLI --pqc-strict-tls with JSON pqc_strict_tls: false).
+    let serve_cli_cfg = tmp.path().join("serve-cli.json");
+    write_proxy_serve_config(&serve_cli_cfg, false)?;
+    let out = Command::new(proxy_bin)
+        .args(["--receipt-pubkey-hex", &pubkey_hex, "--config-json"])
+        .arg(&serve_cli_cfg)
+        .arg("--pqc-strict-tls")
+        .output()
+        .map_err(|e| format!("spawn serve cli: {e}"))?;
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("TLS initialization failed"),
+        "expected TLS init failure for Serve CLI, got: {stderr}"
+    );
+
+    // HubFetch (JSON pqc_strict_tls: true).
+    let hub_spec = tmp.path().join("hub.json");
+    let hub_dest = tmp.path().join("hub.bin");
+    write_hub_fetch_spec(&hub_spec, &hub_dest)?;
+    let out = Command::new(proxy_bin)
+        .arg("--hub-fetch-json")
+        .arg(&hub_spec)
+        .output()
+        .map_err(|e| format!("spawn hub fetch: {e}"))?;
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("PQC TLS initialization failed"),
+        "expected PQC TLS init failure for HubFetch, got: {stderr}"
+    );
+
+    // OciPull (JSON pqc_strict_tls: true).
+    #[cfg(feature = "oci-fetch")]
+    {
+        let oci_spec = tmp.path().join("oci.json");
+        let oci_dest = tmp.path().join("oci.wasm");
+        write_oci_pull_spec(&oci_spec, &oci_dest)?;
+        let out = Command::new(proxy_bin)
+            .arg("--oci-pull-json")
+            .arg(&oci_spec)
+            .output()
+            .map_err(|e| format!("spawn oci pull: {e}"))?;
+        assert!(!out.status.success());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("PQC TLS initialization failed"),
+            "expected PQC TLS init failure for OciPull, got: {stderr}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn srx_proxy_binary_live_linked_pqc_strict_tls_passes_preflight_in_all_modes() -> Result<(), String>
+{
+    use std::io::BufRead;
+    use std::net::{SocketAddr, TcpStream};
+    use std::process::{Command, Stdio};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    if !srx_sandbox_sys::pqc::is_pqc_archive_linked() {
+        eprintln!("skipping live srx-proxy binary PQC TLS E2E: libsrx_pqc_sys.a not linked");
+        return Ok(());
+    }
+
+    let tmp = TempDirGuard::create("srx-proxy-pqc-live")?;
+    let proxy_bin = env!("CARGO_BIN_EXE_srx-proxy");
+    let pubkey_hex = ed25519_test_pubkey_hex();
+
+    // Serve (--pqc-strict-tls + JSON pqc_strict_tls: true).
+    let serve_cfg = tmp.path().join("serve.json");
+    write_proxy_serve_config(&serve_cfg, true)?;
+    let mut child = Command::new(proxy_bin)
+        .args(["--receipt-pubkey-hex", &pubkey_hex, "--config-json"])
+        .arg(&serve_cfg)
+        .arg("--pqc-strict-tls")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn live serve: {e}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "missing srx-proxy stdout".to_owned())?;
+    let _guard = ChildGuard(child);
+
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = std::io::BufReader::new(stdout);
+        let mut line = String::new();
+        let res = reader.read_line(&mut line).map(|_| line);
+        let _ = tx.send(res);
+    });
+    let ready_line = rx
+        .recv_timeout(Duration::from_secs(10))
+        .map_err(|e| format!("timed out waiting for srx-proxy listen_addr: {e}"))?
+        .map_err(|e| format!("read srx-proxy stdout: {e}"))?;
+    let ready_json: serde_json::Value = serde_json::from_str(ready_line.trim())
+        .map_err(|e| format!("invalid readiness JSON '{ready_line}': {e}"))?;
+    let listen_str = ready_json
+        .get("listen_addr")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| format!("missing listen_addr in '{ready_line}'"))?;
+    let listen_addr: SocketAddr = listen_str
+        .parse()
+        .map_err(|e| format!("parse listen_addr '{listen_str}': {e}"))?;
+    assert!(
+        listen_addr.ip().is_loopback(),
+        "expected loopback listen_addr, got {listen_addr}"
+    );
+
+    let mut stream = TcpStream::connect_timeout(&listen_addr, Duration::from_secs(5))
+        .map_err(|e| format!("connect {listen_addr}: {e}"))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|e| format!("set read timeout: {e}"))?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .map_err(|e| format!("set write timeout: {e}"))?;
+    stream
+        .write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .map_err(|e| format!("write request: {e}"))?;
+    let mut resp_buf = [0u8; 256];
+    let n = stream
+        .read(&mut resp_buf)
+        .map_err(|e| format!("read response: {e}"))?;
+    let resp = String::from_utf8_lossy(&resp_buf[..n]);
+    assert!(
+        resp.starts_with("HTTP/1.1 4"),
+        "expected 4xx fail-closed response from live srx-proxy, got: {resp}"
+    );
+    drop(_guard);
+
+    // HubFetch (JSON pqc_strict_tls: true) passes PQC TLS preflight and hits SSRF guard.
+    let hub_spec = tmp.path().join("hub.json");
+    let hub_dest = tmp.path().join("hub.bin");
+    write_hub_fetch_spec(&hub_spec, &hub_dest)?;
+    let out = Command::new(proxy_bin)
+        .arg("--hub-fetch-json")
+        .arg(&hub_spec)
+        .output()
+        .map_err(|e| format!("spawn live hub fetch: {e}"))?;
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !stderr.contains("PQC TLS initialization failed") && stderr.contains("ipv4_loopback"),
+        "expected HubFetch to pass PQC TLS preflight and hit ipv4_loopback, got: {stderr}"
+    );
+
+    // OciPull (JSON pqc_strict_tls: true) passes PQC TLS preflight and hits SSRF guard.
+    #[cfg(feature = "oci-fetch")]
+    {
+        let oci_spec = tmp.path().join("oci.json");
+        let oci_dest = tmp.path().join("oci.wasm");
+        write_oci_pull_spec(&oci_spec, &oci_dest)?;
+        let out = Command::new(proxy_bin)
+            .arg("--oci-pull-json")
+            .arg(&oci_spec)
+            .output()
+            .map_err(|e| format!("spawn live oci pull: {e}"))?;
+        assert!(!out.status.success());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !stderr.contains("PQC TLS initialization failed") && stderr.contains("ipv4_loopback"),
+            "expected OciPull to pass PQC TLS preflight and hit ipv4_loopback, got: {stderr}"
+        );
+    }
+
+    Ok(())
+}
