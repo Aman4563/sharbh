@@ -189,6 +189,24 @@ const K_INV_15_PACKAGES: &[&str] = &[
     "srx-index",
 ];
 
+const K_INV_15_TRACK_B_BANNED: &[&str] = &[
+    "srx-sn",
+    "sn-base",
+    "sn-sys",
+    "pn-core",
+    "pn-diff",
+    "pn-ffi",
+    "pn-layout",
+    "pn-platform",
+    "pn-render",
+    "pn-sbc",
+    "pn-seam",
+    "pn-shell",
+    "pn-web",
+    "pn-widgets",
+    "pn-xtask",
+];
+
 const K_INV_15_GLOBAL_BANNED: &[&str] = &[
     "kube",
     "k8s-openapi",
@@ -218,10 +236,6 @@ const K_INV_15_GLOBAL_BANNED: &[&str] = &[
     "argon2",
     "onig",
     "onig_sys",
-    "srx-sn",
-    "sn-base",
-    "sn-sys",
-    "pn-sbc",
     "srx-pqc-sys",
 ];
 
@@ -388,7 +402,7 @@ fn k_inv_15_package_banned(pkg: &str) -> &'static [&'static str] {
 }
 
 fn check_k_inv_15_tree_bans(pkg: &str, mode: &str, tree: &str, errors: &mut Vec<String>) {
-    for banned in K_INV_15_GLOBAL_BANNED {
+    for banned in K_INV_15_GLOBAL_BANNED.iter().chain(K_INV_15_TRACK_B_BANNED) {
         if crate::tree_contains_crate(tree, banned) {
             errors.push(format!(
                 "K-INV-15: forbidden crate '{banned}' detected in {pkg} ({mode})."
@@ -583,7 +597,7 @@ fn check_k_inv_15_workspace_walls(repo_root: &Path, errors: &mut Vec<String>) {
     for (args, label, banned_list) in feature_walls {
         match crate::capture_cargo_stdout(repo_root, args) {
             Ok(tree) => {
-                for banned in *banned_list {
+                for banned in banned_list.iter().chain(K_INV_15_TRACK_B_BANNED) {
                     if crate::tree_contains_crate(&tree, banned) {
                         errors.push(format!(
                             "K-INV-15: forbidden crate '{banned}' detected in {label}."
@@ -596,7 +610,186 @@ fn check_k_inv_15_workspace_walls(repo_root: &Path, errors: &mut Vec<String>) {
     }
 }
 
+fn is_k_inv_15_dep_section(section: &str) -> bool {
+    section == "dependencies"
+        || section == "dev-dependencies"
+        || section == "build-dependencies"
+        || section == "workspace.dependencies"
+        || section.ends_with(".dependencies")
+        || section.ends_with(".dev-dependencies")
+        || section.ends_with(".build-dependencies")
+        || section == "patch"
+        || section.starts_with("patch.")
+        || section == "replace"
+        || section.starts_with("replace.")
+}
+
+fn k_inv_15_dep_table_crate(section: &str) -> Option<&str> {
+    for marker in [
+        "workspace.dependencies.",
+        ".dev-dependencies.",
+        ".build-dependencies.",
+        ".dependencies.",
+        "dev-dependencies.",
+        "build-dependencies.",
+        "dependencies.",
+    ] {
+        if let Some(rest) = section.strip_prefix(marker) {
+            return Some(rest.trim_matches('"').trim_matches('\''));
+        }
+        if let Some(idx) = section.find(marker) {
+            let rest = &section[idx + marker.len()..];
+            return Some(rest.trim_matches('"').trim_matches('\''));
+        }
+    }
+    None
+}
+
+fn extract_toml_string_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let mut rest = line;
+    while let Some(pos) = rest.find(key) {
+        let before_ok =
+            pos == 0 || matches!(rest.as_bytes()[pos - 1], b' ' | b'\t' | b'{' | b',' | b'\n');
+        let after = rest[pos + key.len()..].trim_start();
+        if before_ok && let Some(eq_rest) = after.strip_prefix('=') {
+            let val = eq_rest.trim_start();
+            if let Some(quoted) = val.strip_prefix('"') {
+                let end = quoted.find('"')?;
+                return Some(&quoted[..end]);
+            }
+            if let Some(quoted) = val.strip_prefix('\'') {
+                let end = quoted.find('\'')?;
+                return Some(&quoted[..end]);
+            }
+        }
+        rest = &rest[pos + key.len()..];
+    }
+    None
+}
+
+fn is_forbidden_track_b_path(raw_path: &str) -> bool {
+    let norm = raw_path.replace('\\', "/");
+    norm == "prangri"
+        || norm == "shulni"
+        || norm.contains("prangri/")
+        || norm.contains("shulni/")
+        || norm.ends_with("/prangri")
+        || norm.ends_with("/shulni")
+}
+
+fn check_k_inv_15_manifest_text(rel: &str, text: &str, errors: &mut Vec<String>) {
+    let mut section = String::new();
+    let mut in_workspace_exclude = false;
+
+    for (idx, raw_line) in text.lines().enumerate() {
+        let line_no = idx + 1;
+        let line = strip_toml_comment(raw_line).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            section = inner.trim().to_owned();
+            in_workspace_exclude = false;
+            if let Some(dep_crate) = k_inv_15_dep_table_crate(&section)
+                && K_INV_15_TRACK_B_BANNED.contains(&dep_crate)
+            {
+                errors.push(format!(
+                    "K-INV-15a: forbidden Track B dependency table '{dep_crate}' in '{rel}:{line_no}'."
+                ));
+            }
+            continue;
+        }
+        if section == "workspace" {
+            if in_workspace_exclude {
+                if line.contains(']') {
+                    in_workspace_exclude = false;
+                }
+                continue;
+            }
+            if line.starts_with("exclude")
+                && let Some(eq_rest) = line.split_once('=').map(|(_, rhs)| rhs.trim_start())
+                && eq_rest.starts_with('[')
+            {
+                if !eq_rest.contains(']') {
+                    in_workspace_exclude = true;
+                }
+                continue;
+            }
+        }
+        let in_dep_section =
+            is_k_inv_15_dep_section(&section) || k_inv_15_dep_table_crate(&section).is_some();
+        if !in_dep_section {
+            continue;
+        }
+        if let Some((lhs, _)) = line.split_once('=') {
+            let key = lhs.trim().trim_matches('"').trim_matches('\'');
+            if K_INV_15_TRACK_B_BANNED.contains(&key) {
+                errors.push(format!(
+                    "K-INV-15a: forbidden Track B dependency '{key}' in '{rel}:{line_no}'."
+                ));
+            }
+        }
+        if let Some(pkg) = extract_toml_string_field(line, "package")
+            && K_INV_15_TRACK_B_BANNED.contains(&pkg)
+        {
+            errors.push(format!(
+                "K-INV-15a: forbidden Track B package '{pkg}' in '{rel}:{line_no}'."
+            ));
+        }
+        if let Some(path_val) = extract_toml_string_field(line, "path")
+            && is_forbidden_track_b_path(path_val)
+        {
+            errors.push(format!(
+                "K-INV-15a: forbidden Track B path edge '{path_val}' in '{rel}:{line_no}'."
+            ));
+        }
+    }
+}
+
+fn check_k_inv_15_manifest_walls(repo_root: &Path, errors: &mut Vec<String>) {
+    let mut manifests = Vec::new();
+    let root_manifest = repo_root.join("Cargo.toml");
+    if let Ok(meta) = fs::symlink_metadata(&root_manifest)
+        && !meta.file_type().is_symlink()
+        && meta.is_file()
+    {
+        manifests.push(root_manifest);
+    }
+    let crates_dir = repo_root.join("crates");
+    if let Ok(entries) = fs::read_dir(&crates_dir) {
+        let mut crate_dirs: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        crate_dirs.sort();
+        for dir in crate_dirs {
+            let Ok(dmeta) = fs::symlink_metadata(&dir) else {
+                continue;
+            };
+            if dmeta.file_type().is_symlink() || !dmeta.is_dir() {
+                continue;
+            }
+            let manifest = dir.join("Cargo.toml");
+            if let Ok(mmeta) = fs::symlink_metadata(&manifest)
+                && !mmeta.file_type().is_symlink()
+                && mmeta.is_file()
+            {
+                manifests.push(manifest);
+            }
+        }
+    }
+    for manifest in manifests {
+        let rel = manifest
+            .strip_prefix(repo_root)
+            .unwrap_or(&manifest)
+            .to_string_lossy()
+            .replace('\\', "/");
+        match crate::dispatch::read_regular_utf8_capped(&manifest, MAX_SOURCE_SCAN_BYTES) {
+            Ok(text) => check_k_inv_15_manifest_text(&rel, &text, errors),
+            Err(e) => errors.push(format!("K-INV-15a: cannot read '{rel}': {e}")),
+        }
+    }
+}
+
 fn check_k_inv_15_source_walls(repo_root: &Path, errors: &mut Vec<String>) {
+    check_k_inv_15_manifest_walls(repo_root, errors);
     let llm_src = repo_root.join("crates/srx-llm/src");
     if llm_src.is_dir() {
         walk_k_inv_15_sources(repo_root, &llm_src, 0, true, errors);
@@ -4605,6 +4798,73 @@ mod validate_hardening_tests {
         let mut errs = Vec::new();
         check_k_inv_15_source_walls(&dir, &mut errs);
         assert!(errs.iter().any(|m| m.contains("OPENAI_API_KEY")));
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn k_inv_15a_rejects_prangri_and_shulni_edges() -> Result<(), Box<dyn std::error::Error>> {
+        let mut tree_errs = Vec::new();
+        for crate_name in [
+            "pn-core",
+            "pn-sbc",
+            "pn-seam",
+            "pn-widgets",
+            "pn-xtask",
+            "srx-sn",
+            "sn-base",
+            "sn-sys",
+        ] {
+            let fake_tree = format!("srx-kit v0.0.1\n└── {crate_name} v0.0.1\n");
+            check_k_inv_15_tree_bans(
+                "srx-kit",
+                "--no-default-features",
+                &fake_tree,
+                &mut tree_errs,
+            );
+            assert!(
+                tree_errs.iter().any(|m| m.contains(crate_name)),
+                "expected tree ban for '{crate_name}', got: {tree_errs:?}"
+            );
+        }
+
+        let dir = make_temp("srx-val-kinv15a")?;
+        fs::create_dir_all(dir.join("crates/fake-ok"))?;
+        fs::write(
+            dir.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/fake-ok\"]\nexclude = [\n    \"shulni\",\n    \"prangri\",\n]\n",
+        )?;
+        fs::write(
+            dir.join("crates/fake-ok/Cargo.toml"),
+            "[package]\nname = \"fake-ok\"\n[dependencies]\n# pn-core is commented out\nserde = \"1\"\n",
+        )?;
+        let mut ok_errs = Vec::new();
+        super::check_k_inv_15_manifest_walls(&dir, &mut ok_errs);
+        assert!(ok_errs.is_empty(), "clean manifests must pass: {ok_errs:?}");
+
+        let bad_dir = dir.join("crates/fake-bad");
+        fs::create_dir_all(&bad_dir)?;
+        fs::write(
+            bad_dir.join("Cargo.toml"),
+            "[package]\nname = \"fake-bad\"\n[dependencies]\npn-core = { path = \"../../prangri/crates/pn-core\" }\npn-sbc = \"0.0.1\"\npn-seam = \"0.0.1\"\nui-alias = { package = \"pn-widgets\", version = \"0.0.1\" }\n[dev-dependencies.srx-sn]\npath = \"../../shulni/crates/srx-sn\"\n",
+        )?;
+        let mut bad_errs = Vec::new();
+        super::check_k_inv_15_manifest_walls(&dir, &mut bad_errs);
+        for needle in [
+            "pn-core",
+            "pn-sbc",
+            "pn-seam",
+            "pn-widgets",
+            "srx-sn",
+            "../../prangri/crates/pn-core",
+            "../../shulni/crates/srx-sn",
+        ] {
+            assert!(
+                bad_errs.iter().any(|m| m.contains(needle)),
+                "expected manifest error containing '{needle}', got: {bad_errs:?}"
+            );
+        }
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
