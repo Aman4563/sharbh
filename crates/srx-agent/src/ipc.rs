@@ -72,17 +72,7 @@ struct OutboundFrame {
     env: RpcEnvelope,
 }
 
-const fn is_bidi_or_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_or_invisible;
 
 fn is_safe_env_dir(val: &std::ffi::OsStr) -> bool {
     if val.is_empty() {

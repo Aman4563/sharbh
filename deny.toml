@@ -108,6 +108,9 @@ deny = [
   { crate = "webauthn-rs-proto", reason = "MPL-2.0 license banned by Sharbh allowlist; use pure-Rust identity core." },
   { crate = "samael", reason = "Links C openssl/xmlsec1/libxml2; SAML 2.0 XML-DSig is excluded." },
   { crate = "librqbit", reason = "Excluded by ADR-0016: pulls aws-lc-rs, MPL-2.0 option-ext, and axum." },
+  { crate = "biscuit-auth", reason = "Excluded by ADR-0034: duplicates Cedar policy engine and pulls prost and rand 0.8." },
+  { crate = "difftastic", reason = "Excluded by ADR-0034: tree-sitter 0.26 native-link conflict with workspace 0.25." },
+  { crate = "aya-ebpf", reason = "Excluded by ADR-0034: requires nightly Rust, unsafe code, and Linux-only gpl_only helpers." },
   { crate = "reqwest", wrappers = ["iroh", "iroh-relay", "n0-dns-resolver"], reason = "Use hyper + rustls + ring; reqwest is banned by P-01 except transitively inside iroh." },
 ]
 

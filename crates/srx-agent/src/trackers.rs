@@ -17,17 +17,7 @@ const MAX_ADF_MARKS_PER_NODE: usize = 8;
 const MAX_ADF_BLOCKS: usize = 2_048;
 const MAX_LINEAR_ID_BYTES: usize = 256;
 
-const fn is_bidi_or_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_or_invisible;
 
 fn strip_invisible_and_nul(s: &str) -> String {
     s.chars()

@@ -7,16 +7,7 @@ use std::path::{Path, PathBuf};
 const MAX_CONFIG_BYTES: usize = 256 * 1024;
 const MAX_VALUE_PREVIEW: usize = 80;
 
-pub(crate) const fn is_bidi_override(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
+pub(crate) use srx_proto::is_invisible_format as is_bidi_override;
 
 /// Severity level for one `.git/config` audit finding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

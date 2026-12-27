@@ -1,6 +1,6 @@
 use srx_xtask::{
-    airgap, arcade, backlog, bench, capture_cargo_stdout, dispatch, enterprise, flagship, gui,
-    hook, island, journeys, learn, morph, package, pqc, release, site, sn, tdd,
+    airgap, arch, arcade, backlog, bench, capture_cargo_stdout, dispatch, enterprise, flagship,
+    gui, hook, island, journeys, learn, morph, package, pqc, release, site, sn, tdd,
     tree_contains_crate, validate,
 };
 use std::env;
@@ -26,6 +26,9 @@ fn print_usage() {
     );
     println!(
         "  airgap <check> [--json]  Verify ADR-0017/0018 dependency wall, deny bans, and frozen schemas"
+    );
+    println!(
+        "  arch <check> [--strict] [--json]  Verify five-layer monotonic crate boundaries (ADR-0034)"
     );
     println!("  arcade <build|check>   Build and budget-check srx-arcade WASM and boot.js");
     println!(
@@ -219,6 +222,7 @@ fn run() -> Result<ExitCode, String> {
         }
         "pitch" => dispatch::run_tool(&repo_root, "srx-pitch", "crates/srx-pitch", rest),
         "airgap" => airgap::run(&repo_root, rest),
+        "arch" => arch::run(&repo_root, rest),
         "arcade" => arcade::run(&repo_root, rest),
         "flagship" => flagship::run(&repo_root, rest),
         "island" => island::run(&repo_root, rest),

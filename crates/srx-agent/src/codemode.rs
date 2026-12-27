@@ -21,17 +21,7 @@ pub const MAX_PTC_RPC_PAYLOAD_BYTES: usize = MAX_FRAME_BYTES;
 /// Default inline `ToolOutputEnvelope` byte cap before `CAS` spill (`4 KiB`).
 pub const DEFAULT_PTC_OUTPUT_BYTES: usize = 4 * 1024;
 
-const fn is_bidi_or_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_or_invisible;
 
 fn check_clean_metadata(field: &str, value: &str) -> Result<(), AgentError> {
     if value

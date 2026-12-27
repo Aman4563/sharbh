@@ -2397,22 +2397,7 @@ impl MlDsa65Verifier for FailClosedMlDsa65Verifier {
 }
 
 fn is_unsafe_pqc_cli_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 #[cfg(any(feature = "pqc-archive", test))]

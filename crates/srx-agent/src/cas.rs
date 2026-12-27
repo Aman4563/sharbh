@@ -17,17 +17,7 @@ pub const MAX_CHECKPOINT_ENTRIES: usize = 4_096;
 /// Maximum byte length allowed for one checkpoint path.
 pub const MAX_CHECKPOINT_PATH_BYTES: usize = 4_096;
 
-const fn is_bidi_or_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_or_invisible;
 
 fn is_valid_checkpoint_path(path: &str) -> bool {
     use std::path::{Component, Path};

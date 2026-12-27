@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Proposed (Path A — Lean `v0.1.0` Cut)
+* **Status:** Accepted (Path A — Lean `v0.1.0` Cut, [ADR-0034](../adr/0034-rings.md))
 * **Date:** 2026-12-27
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Master Architecture](./architecture.md) | [Release Roadmap](./roadmap.md) | [Concept Brief](./sharbh.md) | [Go-to-Market](./gtm.md) | [Business Model](./business.md) | [Landscape](./landscape.md) | [Core Principles](../principles/README.md) | [Normative Specs](../specs/README.md) | [ADR Index](../adr/README.md) | [Feature Freeze](../features/freeze.md) | [Dossier Catalog](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
@@ -36,8 +36,8 @@ Three locked decisions govern this revision (`Path A`, `2026-12-27`):
 This revision applies the Stage 8 Lean Cut from the 5-stage review of commit `75e842b8e` (2026-12-26).
 It intentionally supersedes the `38`-crate `v0.1.0` schedule in [roadmap.md](./roadmap.md) and [AGENTS.md](../AGENTS.md) §6, plus the `srxd` crate edges in [specs/README.md](../specs/README.md).
 `L0` to `L4` replaces the deprecated alias `Ring 0–4` to avoid collision with `ADR-0030` `srx_llm::pool::TrustRing`.
-On `origin/main` (`fca0c4be4`), `ADR-0031` (`federation`), `ADR-0032` (`codemode`), and `FF-227` to `FF-236` exist.
-This design reserves `adr/0033-rings.md` and `FF-237+`, and defers `0034-provenance.md` and `0035-durable.md` to `L2+` RFCs.
+On `origin/main`, `ADR-0031` (`federation`), `ADR-0032` (`codemode`), `ADR-0033` (`mandrh`), and `FF-227` to `FF-236` exist.
+This design is accepted in [adr/0034-rings.md](../adr/0034-rings.md) (`FF-237+`), and defers `0035-provenance.md` and `0036-durable.md` to `L2+` RFCs.
 
 ---
 
@@ -329,8 +329,8 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
 1. `crates/srx-proto/src/unicode.rs` (**Create**), `crates/srx-proto/src/lib.rs` (**Modify**): Add `#![no_std]` `is_bidi_override` and `is_invisible_format` superset (`\u{034F}`, `\u{2028}..=\u{2029}`, `\u{206A}..=\u{206F}`, `\u{3164}`, `\u{E0000}..=\u{E007F}`, `\u{FFF9}..=\u{FFFB}`).
 2. `crates/srx-sys/src/fs.rs` (**Modify**, existing `508` LOC), `crates/srx-sys/src/lib.rs` (**Modify**): Re-export `O_NOFOLLOW`, `O_NONBLOCK`, and symlink-ancestor guards.
 3. Migrate all `12` audited duplicate crates to `srx-proto`: `crates/srx-store/src/ddl.rs`, `crates/srx-pty/src/lib.rs`, `crates/srx-policy/src/lib.rs`, `crates/srx-telemetry/src/lib.rs`, `crates/srx-oracle/src/lib.rs`, `crates/srx-dream/src/lib.rs`, `crates/srx-bots/src/lib.rs`, `crates/srx-agent/src/lib.rs`, `crates/srx-verify/src/{sbom.rs,main.rs}`, `crates/srx-collab/src/{lib.rs,bin/srx-collab-worker.rs}`, `crates/srx-llm/src/{http.rs,local.rs}`, `crates/srx-vcs/src/audit.rs`.
-4. `crates/srx-xtask/src/arch.rs` (**Create**), `crates/srx-xtask/src/dispatch.rs` (**Modify**): Implement zero-dep `cargo xtask arch check` enforcing `L_i` to `L_j` (`j <= i`) over `normal` Cargo edges using the 44-crate table.
-5. `adr/0033-rings.md` (**Create**), `design/rings.md` (**Modify**): Record the 44-crate table, `L0+L1` `18`-crate reslice, and Path A decisions; change status to `Accepted`.
+4. `crates/srx-xtask/src/arch.rs` (**Create**), `crates/srx-xtask/src/lib.rs` and `crates/srx-xtask/src/main.rs` (**Modify**): Implement zero-dep `cargo xtask arch check` enforcing `L_i` to `L_j` (`j <= i`) over `[dependencies]` and `[target.*.dependencies]` using the 44-crate table with a `21`-edge legacy ratchet.
+5. `adr/0034-rings.md` (**Create**), `design/rings.md` (**Modify**): Record the 44-crate table, `L0+L1` `18`-crate reslice, and Path A decisions; change status to `Accepted`.
 6. `deny.toml` (**Modify**): Keep global bans (`librqbit`, `biscuit-auth`, `difftastic`, `aya-ebpf`); enforce `L0`/`L1`-only `ort`/`aya-rs` exclusions inside `arch.rs`.
 
 ### Track H — Parallel Non-Blocking Hygiene (Required Before `v0.1.0` Tag)
@@ -376,7 +376,7 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
 | Gate | Test / Fixture Path | Command | Threshold | Tier |
 | :--- | :--- | :--- | :--- | :--- |
 | `0A-1` | `crates/srx-proto/tests/unicode.rs` | `cargo test -p srx-proto --no-default-features` | `100%` superset match | CI |
-| `0A-2` | `crates/srx-xtask/src/arch.rs` | `cargo xtask arch check --strict` | `0` upward edges | CI |
+| `0A-2` | `crates/srx-xtask/src/arch.rs` | `cargo xtask arch check` (`--strict` at Phase 1 exit) | `0` new upward edges (`21` ratcheted -> `0`) | CI |
 | `0A-3` | Repo docs & license wall | `cargo xtask docs check && cargo deny check` | Exit `0` | CI |
 | `H-1` | Track H move & docs | `rg 'crates/srx-(brand|docgen|xtask|pqc-sys)'` + `cargo xtask design check --strict && cargo xtask research check && cargo xtask version check` | `0` stale hits; exit `0` | PR |
 | `1-1` | `crates/srx-pty/tests/handover.rs` | `cargo test -p srx-pty --test handover` | `0` dropped `seq_id` bytes | CI |

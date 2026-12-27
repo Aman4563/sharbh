@@ -618,12 +618,7 @@ pub const MAX_CARGO_METADATA_BYTES: usize = 32 * 1024 * 1024;
 /// Maximum allowed package components parsed into one SBOM.
 pub const MAX_SBOM_COMPONENTS: usize = 8_192;
 
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_override;
 
 fn validate_purl_segment(val: &str, label: &str) -> Result<(), SupplyChainError> {
     if val.is_empty()

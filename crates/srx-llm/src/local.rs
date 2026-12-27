@@ -40,16 +40,7 @@ const TOOL_ENVELOPE_DELIM: &str = "<<<SRX_TOOL_JSON>>>";
 const MAX_MODEL_PATH_BYTES: usize = 4_096;
 const MAX_ACTIVE_STREAMS: usize = 64;
 
-const fn is_bidi_override(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_override;
 
 fn validate_model_path(raw: &str) -> Result<&Path, String> {
     if raw.trim().is_empty() {

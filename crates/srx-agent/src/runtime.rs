@@ -443,12 +443,7 @@ impl ForgeOriginPolicy {
     }
 }
 
-const fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_override;
 
 fn parse_origin(url: &str) -> Option<(String, String, u16)> {
     if url.is_empty()
@@ -1784,12 +1779,7 @@ fn parse_verify_argv(cmd: &str) -> Result<Vec<String>, AgentError> {
 }
 
 fn strip_ansi_bidi_and_controls(raw: &str) -> String {
-    fn is_bidi_control(ch: char) -> bool {
-        matches!(
-            ch,
-            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        )
-    }
+    use srx_proto::is_invisible_format as is_bidi_control;
 
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();

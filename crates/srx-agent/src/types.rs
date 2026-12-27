@@ -212,18 +212,7 @@ fn is_http_token_byte(b: u8) -> bool {
         )
 }
 
-fn is_bidi_or_tag(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{200E}'
-            | '\u{200F}'
-            | '\u{061C}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_or_tag;
 
 fn sanitize_http_error_snippet(raw: &str, max_bytes: usize) -> String {
     let mut out = String::with_capacity(raw.len().min(max_bytes));

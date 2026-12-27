@@ -93,6 +93,14 @@ pub(crate) fn validate_rel_components(rel_path: &str) -> Result<Vec<String>, Sys
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NativeFs;
 
+/// Unix `O_NOFOLLOW` open flag exported from `rustix::fs::OFlags`.
+#[cfg(unix)]
+pub const UNIX_O_NOFOLLOW: i32 = i32::from_ne_bytes(rustix::fs::OFlags::NOFOLLOW.bits().to_ne_bytes());
+
+/// Unix `O_NONBLOCK` open flag exported from `rustix::fs::OFlags`.
+#[cfg(unix)]
+pub const UNIX_O_NONBLOCK: i32 = i32::from_ne_bytes(rustix::fs::OFlags::NONBLOCK.bits().to_ne_bytes());
+
 #[cfg(unix)]
 mod imp {
     use super::*;

@@ -72,6 +72,8 @@ pub use fs::{
     read_regular_file_capped, remove_regular_file_nofollow, validate_clean_dir_path,
     write_atomic_batch_under,
 };
+#[cfg(unix)]
+pub use fs::{UNIX_O_NOFOLLOW, UNIX_O_NONBLOCK};
 pub use hardware::{
     RawGpuKind, RawHostProbes, RawPowerState, RawProbeStatus, RawRemoteState, RawThermalState,
     classify_gpu_probe, classify_remote_env, detect_host_probes, detect_host_probes_fast,
@@ -205,5 +207,12 @@ mod tests {
         }
         assert!(!is_windows_reserved_name("console.txt"));
         assert!(!is_windows_reserved_name("config.toml"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_nofollow_and_nonblock_flags_are_nonzero() {
+        assert_ne!(UNIX_O_NOFOLLOW, 0);
+        assert_ne!(UNIX_O_NONBLOCK, 0);
     }
 }

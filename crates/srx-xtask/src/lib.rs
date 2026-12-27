@@ -1,4 +1,5 @@
 pub mod airgap;
+pub mod arch;
 pub mod arcade;
 pub mod attest;
 pub mod backlog;

@@ -21,26 +21,7 @@ struct WorkerCli {
     idle_timeout_s: u64,
 }
 
-fn is_invisible_or_control(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
+use srx_proto::is_invisible_or_control;
 
 fn validate_clean_arg(raw: &str, flag: &str) -> Result<(), String> {
     if raw.is_empty() || raw.len() > 2048 || raw.chars().any(is_invisible_or_control) {

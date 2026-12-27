@@ -85,12 +85,7 @@ pub const MAX_WORKER_MODEL_PATH_BYTES: usize = 4_096;
 const MAX_WORKER_ERROR_CODE_BYTES: usize = 128;
 const MAX_WORKER_ERROR_MESSAGE_BYTES: usize = 4_096;
 
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_override;
 
 /// Validates a worker `model_path` against empty, oversized, traversal, control, and BiDi inputs.
 pub fn validate_worker_model_path(model_path: &str) -> Result<(), LlmError> {

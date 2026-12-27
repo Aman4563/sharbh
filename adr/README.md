@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Accepted Records:** 33 | **Version:** `0.0.1`
+* **Accepted Records:** 34 | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -46,6 +46,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0031](./0031-federation.md) | Post-Quantum X-Wing Envelopes, Stateless Federation, and Multi-Profile Isolation | **Accepted** | `X-Wing` `envelope_ver = 2` (`identity-pqc`), stateless `OIDC/JWKS` (`EdDSA`, `ES256`, and `RS256`) and `did:web` federation (`RFC 8628`), `Cedar` `inv-16g`, `srx-identity.db` `v3`, multi-profile isolation, `0x0D7C..=0x0D7F` RPCs, and `FF-226`–`FF-228`. |
 | [ADR-0032](./0032-codemode.md) | Code Mode v0.2.0 Mutations, Encrypted Resume, Trace UI, and BYO MCP | **Accepted** | `v0.2.0` extensions to pure-Rust `srx-ptc` `Code Mode` (`NG-1`–`NG-4`, `design/codemode.md`): sequential in-script mutations with LIFO `CAS` rollback, AEAD `srx-ptc-ckpt-v1` suspend/resume (`CapFlags::PTC_V2 = 1 << 33`, `CMD_PTC_RESUME = 0x0331`, `0x033A..=0x033C`, `KERNEL_V11_DDL` `ptc_checkpoints`), Client-plane operator controls (`CMD_PTC_ROLLBACK = 0x033D`, `CMD_PTC_READ_SPAN = 0x033E`, `srx ptc`, TUI `/ptc`, Web `/api/v1/ptc/*` and Operator forms), headless five-surface `srx-kit::ptc_trace::PtcTraceViewModel`, opt-in inbound BYO MCP (`srxd::ptc_mcp`, `srx mcp serve-ptc`), and syntax-only `ptc-js/v1` Lark grammar (`srx-llm/src/ptc_grammar.lark`). |
 | [ADR-0033](./0033-mandrh.md) | Mandrh Agentic Operating System Substrate and Sharbh Vyuha Boundary | **Accepted** | One-way `mandrh -> sharbh` consumption, `./mandrh` submodule isolation, Two-Ring ABI, two-tier `fork_world()`, hardened zero-SSH Linux `UKI`, `Sharbh Vyuha` Zone-2 taxonomy, `Padmaraga` + `Sphatika` (`345°`) brand anchor, and reserved `srx-proto` wire hooks (`MN-0`–`MN-3`). |
+| [ADR-0034](./0034-rings.md) | Five-Layer Monotonic Architecture and Lean v0.1.0 Reslice | **Accepted** | Five-layer monotonic crate topology (`L0`–`L4`), lean `v0.1.0` `18`-crate core (`CUJ 1`), `#![no_std]` Unicode guard unification in `srx-proto`, `srx-sys` Unix flag exports, `cargo xtask arch check` ratchet, and global `deny.toml` bans for `biscuit-auth`, `difftastic`, and `aya-ebpf`. |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -131,6 +132,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0031](./0031-federation.md) | `srx-pqc-sys` archive needed for `X-Wing`; `EdDSA` only for `OIDC/JWKS` | `enforce_min_envelope_ver`, `inv-16g`, revoke-only `federated_bindings`, strict slug dirs | Opt-in `identity-pqc` + `srx-identity.db` `v3` | `ES256`/`Sigstore`, online `srx-proxy` JWKS refresh, mobile ABI `v2` |
 | [ADR-0032](./0032-codemode.md) | `Promise.all` stays read-only; external mutations cannot auto-rollback | LIFO `CAS` rollback, `HKDF-SHA256`+`AES-256-GCM` `srx-ptc-ckpt-v1`, `E011` drift check, `INV-SURF-10` | `srx-kit::ptc_trace`, `srxd::ptc_crypto`/`ptc_mcp`, `srx-llm/src/ptc_grammar.lark` | `v0.4.0` `wasmtime` AOT durable plugins (`FF-172`) |
 | [ADR-0033](./0033-mandrh.md) | Prebuilt `UKI` waits on post-`MN-1` legal lane; `THEME_COUNT` promotion deferred | One-way `sharbh-binaries.lock`, user-side `mn-xtask` `UKI` recipes, zero `GPL-2.0` in repo | Excluded `./mandrh` (`mn-abi`, `mn-sim`, `mn-vmm`, `mn-init`, `mn-attest`, `mn-site`) | Post-`MN-1` `CCS` mirror, `bhyve` gate, `22 -> 24` theme promotion |
+| [ADR-0034](./0034-rings.md) | `--strict` waits on Phase 1/Track H; `L2`–`L4` deferred past `CUJ 1` | `srx-proto::unicode`, `srx-sys` Unix flags, ratcheted `arch check` (`21` legacy edges) | `srx-proto`, `srx-sys`, `srx-xtask::arch`, `deny.toml` | Phase 1 `--strict` green and signed `CUJ 1` receipts |
 
 ## Dependency Map to Normative Specs
 
@@ -169,6 +171,7 @@ flowchart LR
     ADR31["ADR-0031: X-Wing, Federation & Profiles"] --> S31["X-Wing v2 + OIDC/JWKS + inv-16g + FF-226..228"]
     ADR32["ADR-0032: Code Mode v0.2.0"] --> S32["PTC_V2 + AEAD Resume + 5-Surface Trace + BYO MCP"]
     ADR33["ADR-0033: Mandrh OS Substrate"] --> S33["./mandrh + Two-Ring ABI + 0x0D90..0x0D9F"]
+    ADR34["ADR-0034: Five-Layer ADE & Lean v0.1.0"] --> S34["L0-L4 + srx-proto::unicode + arch check"]
 ```
 
 ## Cross-References

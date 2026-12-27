@@ -26,6 +26,7 @@ pub mod ptc;
 pub mod report;
 pub mod secret;
 pub mod surfaces;
+pub mod unicode;
 pub mod verify;
 pub mod version;
 
@@ -62,5 +63,6 @@ pub use ptc::*;
 pub use report::*;
 pub use secret::SecretDigest;
 pub use surfaces::*;
+pub use unicode::{is_bidi_override, is_invisible_format, is_invisible_or_control};
 pub use verify::*;
 pub use version::*;
