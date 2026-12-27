@@ -471,7 +471,7 @@ impl MultiCursorState {
         let mut norm = self.clone();
         norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
         let len_chars = buf.len_chars();
-        let mut edits = Vec::new();
+        let mut edits: Vec<TextEdit> = Vec::new();
         let mut after_sels = Vec::with_capacity(norm.selections.len());
         let mut delta: i128 = 0;
         let mut prev_del_end = CharOffset(0);
@@ -496,10 +496,16 @@ impl MultiCursorState {
             let new_pos = if del_s.0 < del_e.0 {
                 let sb = buf.char_to_byte(del_s)?;
                 let eb = buf.char_to_byte(del_e)?;
-                edits.push(TextEdit {
-                    range: sb..eb,
-                    replacement: String::new(),
-                });
+                if let Some(prev) = edits.last_mut()
+                    && prev.range.end == sb
+                {
+                    prev.range.end = eb;
+                } else {
+                    edits.push(TextEdit {
+                        range: sb..eb,
+                        replacement: String::new(),
+                    });
+                }
                 let pos = (del_s.0 as i128 + delta).max(0) as u64;
                 delta = delta.saturating_sub(del_e.0.saturating_sub(del_s.0) as i128);
                 prev_del_end = del_e;

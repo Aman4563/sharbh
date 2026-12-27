@@ -5463,7 +5463,8 @@ fn gpui_sublime_wave5h_multicursor_edit_selection_tab_snippet_and_palette() {
         Some(3)
     );
     assert!(view.handle_key_input_full("backspace", None, false, false, false, false));
-    assert_eq!(buf_text(&view), "\n\n");
+    // Line 0 and 1 selections delete their text; the empty caret on trailing line 2 backspaces the second '\n'.
+    assert_eq!(buf_text(&view), "\n");
     assert!(view.handle_key_input_full("z", None, false, true, false, false));
     assert_eq!(buf_text(&view), "z beta z\ngamma alpha\n");
 

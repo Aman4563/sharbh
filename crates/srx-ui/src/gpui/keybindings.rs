@@ -691,6 +691,11 @@ impl SharbhDesktopView {
                         self.status_message = "Inline assistant dismissed.".to_owned();
                         return true;
                     }
+                    if doc.collapse_selections_to_primary() {
+                        self.workspace.sync_active_doc_into_map();
+                        self.status_message = "Collapsed to single cursor.".to_owned();
+                        return true;
+                    }
                     self.active_input = InputTarget::None;
                     return true;
                 }
