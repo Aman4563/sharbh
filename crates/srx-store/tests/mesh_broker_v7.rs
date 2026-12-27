@@ -95,8 +95,11 @@ fn v5_and_v6_migrations_create_pre_v8_bak_and_reject_downgrade() -> Result<(), S
     {
         let _store = KernelStore::open(&db).map_err(|e| e.to_string())?;
         let conn = Connection::open(&db).map_err(|e| e.to_string())?;
-        conn.execute_batch(&format!("PRAGMA user_version = {};", KERNEL_SCHEMA_VERSION + 1))
-            .map_err(|e| e.to_string())?;
+        conn.execute_batch(&format!(
+            "PRAGMA user_version = {};",
+            KERNEL_SCHEMA_VERSION + 1
+        ))
+        .map_err(|e| e.to_string())?;
     }
     assert!(KernelStore::open(&db).is_err());
     let _ = fs::remove_dir_all(&dir);

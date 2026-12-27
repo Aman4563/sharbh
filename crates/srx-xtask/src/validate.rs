@@ -328,7 +328,11 @@ fn check_k_inv_15_tree_bans(pkg: &str, mode: &str, tree: &str, errors: &mut Vec<
             "K-INV-15: forbidden crate 'hyper' detected in {pkg} ({mode})."
         ));
     }
-    if pkg != "srx" && pkg != "srx-tui" && crate::tree_contains_crate(tree, "ratatui") {
+    if pkg != "srx"
+        && pkg != "srx-tui"
+        && pkg != "srx-drive"
+        && crate::tree_contains_crate(tree, "ratatui")
+    {
         errors.push(format!(
             "K-INV-15: forbidden crate 'ratatui' detected in {pkg} ({mode})."
         ));
@@ -374,9 +378,8 @@ fn check_k_inv_15_workspace_walls(repo_root: &Path, errors: &mut Vec<String>) {
 
     for &pkg in K_INV_15_PACKAGES {
         let modes: &[&str] = match pkg {
-            "srxd" | "srx-sandbox" | "srx-ui" | "srx-llm" | "srx-collab" | "srx-wasm" | "srx" => {
-                &["--no-default-features"]
-            }
+            "srxd" | "srx-sandbox" | "srx-ui" | "srx-drive" | "srx-llm" | "srx-collab"
+            | "srx-wasm" | "srx" => &["--no-default-features"],
             _ => &["--no-default-features", "--all-features"],
         };
         for &mode in modes {
@@ -4324,6 +4327,31 @@ mod validate_hardening_tests {
         );
         assert!(errs.iter().any(|m| m.contains("'tokio'")));
         assert!(errs.iter().any(|m| m.contains("'hyper'")));
+    }
+
+    #[test]
+    fn k_inv_15_srx_drive_allows_ratatui_but_keeps_other_bans() {
+        let mut errs = Vec::new();
+        check_k_inv_15_tree_bans(
+            "srx-drive",
+            "--no-default-features",
+            "srx-drive v0.0.1\n└── ratatui v0.29.0\n",
+            &mut errs,
+        );
+        assert!(
+            errs.is_empty(),
+            "srx-drive must allow ratatui in TUI harness: {errs:?}"
+        );
+
+        check_k_inv_15_tree_bans(
+            "srx-drive",
+            "--no-default-features",
+            "srx-drive v0.0.1\n├── rusqlite v0.32.0\n├── tokio v1.40.0\n└── srxd v0.0.1\n",
+            &mut errs,
+        );
+        assert!(errs.iter().any(|m| m.contains("'rusqlite'")));
+        assert!(errs.iter().any(|m| m.contains("'tokio'")));
+        assert!(errs.iter().any(|m| m.contains("'srxd'")));
     }
 
     #[test]

@@ -9,6 +9,7 @@ no-default-features = false
 yanked = "deny"
 ignore = [
   { id = "RUSTSEC-2026-0620", reason = "Sharbh builds on stable Rust without the nightly AVX-512 backend; ed25519-dalek 2.2 pins curve25519-dalek ^4." },
+  { id = "RUSTSEC-2026-0724", reason = "zbus 6.x upgraded to >=6.9.0; transitive zbus 5.19.0 remains pinned by accesskit_unix 0.22 / ashpd 0.13 / atspi 0.13 (gpui_platform_linux) and optional srx-collab proximity-ble until upstream releases zbus 6 support." },
 ]
 
 [licenses]

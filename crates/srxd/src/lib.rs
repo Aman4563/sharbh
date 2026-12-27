@@ -1551,7 +1551,8 @@ impl DaemonRuntime {
     /// `quota.updated` daemon event for `CMD_EVENTS_SUBSCRIBE` (`0x00CE`) subscribers.
     pub fn bump_quota_revision(&self) -> u64 {
         let rev = self.quota_revision.fetch_add(1, Ordering::AcqRel) + 1;
-        let _ = self.publish_daemon_event("quota.updated", format!(r#"{{"quota_revision":{rev}}}"#));
+        let _ =
+            self.publish_daemon_event("quota.updated", format!(r#"{{"quota_revision":{rev}}}"#));
         rev
     }
 

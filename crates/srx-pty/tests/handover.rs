@@ -6,15 +6,15 @@
 
 use serde::{Deserialize, Serialize};
 use srx_proto::RpcEnvelope;
-use srx_pty::{
-    AttachSessionRequest, GridSize, KillGroupResponse, ProtoVersion, ResizeSessionRequest,
-    SessionId,
-};
 #[cfg(unix)]
 use srx_proto::{
     ClientHello, FrameFlags, HandshakeAuth, KIND_CLIENT_HELLO, KIND_READY, KIND_SERVER_HELLO,
     Ready, ReconnectSecret, ServerHello, SocketPlane, StreamSeqTracker, read_wire_frame,
     write_wire_frame,
+};
+use srx_pty::{
+    AttachSessionRequest, GridSize, KillGroupResponse, ProtoVersion, ResizeSessionRequest,
+    SessionId,
 };
 #[cfg(unix)]
 use srx_pty::{
@@ -32,13 +32,12 @@ fn v1_0_postcard_body_bytes_are_frozen() -> TestResult {
         rows: 40,
     };
     let attach_bytes = postcard::to_allocvec(&attach)?;
-    let expected_attach: Vec<u8> = [
-        &[0x11u8; 16][..],
-        &[120, 40][..],
-    ]
-    .concat();
+    let expected_attach: Vec<u8> = [&[0x11u8; 16][..], &[120, 40][..]].concat();
     assert_eq!(attach_bytes, expected_attach);
-    assert_eq!(postcard::from_bytes::<AttachSessionRequest>(&attach_bytes)?, attach);
+    assert_eq!(
+        postcard::from_bytes::<AttachSessionRequest>(&attach_bytes)?,
+        attach
+    );
 
     let resize = ResizeSessionRequest {
         session_id: SessionId([0x22; 16]),
@@ -50,20 +49,22 @@ fn v1_0_postcard_body_bytes_are_frozen() -> TestResult {
         },
     };
     let resize_bytes = postcard::to_allocvec(&resize)?;
-    let expected_resize: Vec<u8> = [
-        &[0x22u8; 16][..],
-        &[80, 24, 8, 16][..],
-    ]
-    .concat();
+    let expected_resize: Vec<u8> = [&[0x22u8; 16][..], &[80, 24, 8, 16][..]].concat();
     assert_eq!(resize_bytes, expected_resize);
-    assert_eq!(postcard::from_bytes::<ResizeSessionRequest>(&resize_bytes)?, resize);
+    assert_eq!(
+        postcard::from_bytes::<ResizeSessionRequest>(&resize_bytes)?,
+        resize
+    );
 
     let kill = KillGroupResponse {
         terminated_sessions: 3,
     };
     let kill_bytes = postcard::to_allocvec(&kill)?;
     assert_eq!(kill_bytes, vec![0x03]);
-    assert_eq!(postcard::from_bytes::<KillGroupResponse>(&kill_bytes)?, kill);
+    assert_eq!(
+        postcard::from_bytes::<KillGroupResponse>(&kill_bytes)?,
+        kill
+    );
     Ok(())
 }
 
@@ -128,7 +129,14 @@ fn perform_handshake(
         body_bytes: postcard::to_allocvec(&hello)?,
         ext_bytes: Vec::new(),
     };
-    write_wire_frame(stream, SocketPlane::Client, FrameFlags::empty(), 0, &hello_env, true)?;
+    write_wire_frame(
+        stream,
+        SocketPlane::Client,
+        FrameFlags::empty(),
+        0,
+        &hello_env,
+        true,
+    )?;
 
     let (_sh_hdr, sh_env) = read_wire_frame(stream, true, rx_seq)?;
     assert_eq!(sh_env.kind, KIND_SERVER_HELLO);
@@ -144,7 +152,14 @@ fn perform_handshake(
         body_bytes: postcard::to_allocvec(&ready)?,
         ext_bytes: Vec::new(),
     };
-    write_wire_frame(stream, SocketPlane::Client, FrameFlags::empty(), 1, &ready_env, true)?;
+    write_wire_frame(
+        stream,
+        SocketPlane::Client,
+        FrameFlags::empty(),
+        1,
+        &ready_env,
+        true,
+    )?;
     Ok(())
 }
 
@@ -185,7 +200,12 @@ fn unix_pty_server_reconnect_handover_preserves_seq_and_fg_pgid_fence() -> TestR
     let seq_after_write = {
         let mut s = UnixStream::connect(&sock_path)?;
         let mut rx_seq = StreamSeqTracker::new();
-        perform_handshake(&mut s, &ReconnectSecret::from_bytes(secret_bytes), [0xA1; 32], &mut rx_seq)?;
+        perform_handshake(
+            &mut s,
+            &ReconnectSecret::from_bytes(secret_bytes),
+            [0xA1; 32],
+            &mut rx_seq,
+        )?;
 
         let attach_env = RpcEnvelope {
             proto_version: ProtoVersion::CURRENT,
@@ -197,7 +217,14 @@ fn unix_pty_server_reconnect_handover_preserves_seq_and_fg_pgid_fence() -> TestR
             })?,
             ext_bytes: Vec::new(),
         };
-        write_wire_frame(&mut s, SocketPlane::Client, FrameFlags::empty(), 2, &attach_env, false)?;
+        write_wire_frame(
+            &mut s,
+            SocketPlane::Client,
+            FrameFlags::empty(),
+            2,
+            &attach_env,
+            false,
+        )?;
         let (_hdr, resp) = read_wire_frame(&mut s, false, &mut rx_seq)?;
         let snap: VtSnapshot = postcard::from_bytes(&resp.body_bytes)?;
 
@@ -214,7 +241,14 @@ fn unix_pty_server_reconnect_handover_preserves_seq_and_fg_pgid_fence() -> TestR
             body_bytes: postcard::to_allocvec(&write_req)?,
             ext_bytes: Vec::new(),
         };
-        write_wire_frame(&mut s, SocketPlane::Client, FrameFlags::empty(), 3, &write_env, false)?;
+        write_wire_frame(
+            &mut s,
+            SocketPlane::Client,
+            FrameFlags::empty(),
+            3,
+            &write_env,
+            false,
+        )?;
         let (_hdr, wresp) = read_wire_frame(&mut s, false, &mut rx_seq)?;
         let outcome: FencedWriteOutcome = serde_json::from_slice(&wresp.body_bytes)?;
         assert_eq!(outcome, FencedWriteOutcome::Written { bytes: 14 });
@@ -225,7 +259,14 @@ fn unix_pty_server_reconnect_handover_preserves_seq_and_fg_pgid_fence() -> TestR
             body_bytes: Vec::new(),
             ext_bytes: Vec::new(),
         };
-        write_wire_frame(&mut s, SocketPlane::Client, FrameFlags::empty(), 4, &list_env, false)?;
+        write_wire_frame(
+            &mut s,
+            SocketPlane::Client,
+            FrameFlags::empty(),
+            4,
+            &list_env,
+            false,
+        )?;
         let (_hdr, lresp) = read_wire_frame(&mut s, false, &mut rx_seq)?;
         let manifests: Vec<SessionManifest> = postcard::from_bytes(&lresp.body_bytes)?;
         assert_eq!(manifests.len(), 1);
@@ -237,7 +278,12 @@ fn unix_pty_server_reconnect_handover_preserves_seq_and_fg_pgid_fence() -> TestR
     {
         let mut s = UnixStream::connect(&sock_path)?;
         let mut rx_seq = StreamSeqTracker::new();
-        perform_handshake(&mut s, &ReconnectSecret::from_bytes(secret_bytes), [0xB2; 32], &mut rx_seq)?;
+        perform_handshake(
+            &mut s,
+            &ReconnectSecret::from_bytes(secret_bytes),
+            [0xB2; 32],
+            &mut rx_seq,
+        )?;
 
         let attach_env = RpcEnvelope {
             proto_version: ProtoVersion::CURRENT,
@@ -249,7 +295,14 @@ fn unix_pty_server_reconnect_handover_preserves_seq_and_fg_pgid_fence() -> TestR
             })?,
             ext_bytes: Vec::new(),
         };
-        write_wire_frame(&mut s, SocketPlane::Client, FrameFlags::empty(), 2, &attach_env, false)?;
+        write_wire_frame(
+            &mut s,
+            SocketPlane::Client,
+            FrameFlags::empty(),
+            2,
+            &attach_env,
+            false,
+        )?;
         let (_hdr, resp) = read_wire_frame(&mut s, false, &mut rx_seq)?;
         let snap: VtSnapshot = postcard::from_bytes(&resp.body_bytes)?;
         assert_eq!(snap.seq_id, seq_after_write);
@@ -267,7 +320,14 @@ fn unix_pty_server_reconnect_handover_preserves_seq_and_fg_pgid_fence() -> TestR
             body_bytes: postcard::to_allocvec(&bad_fence)?,
             ext_bytes: Vec::new(),
         };
-        write_wire_frame(&mut s, SocketPlane::Client, FrameFlags::empty(), 3, &bad_env, false)?;
+        write_wire_frame(
+            &mut s,
+            SocketPlane::Client,
+            FrameFlags::empty(),
+            3,
+            &bad_env,
+            false,
+        )?;
         let (_hdr, bresp) = read_wire_frame(&mut s, false, &mut rx_seq)?;
         let outcome: FencedWriteOutcome = serde_json::from_slice(&bresp.body_bytes)?;
         assert_eq!(

@@ -8,8 +8,8 @@ use crate::ddl::{
     KERNEL_V7_USER_VERSION, KERNEL_V8_DDL, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL,
     KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_USER_VERSION, KERNEL_V11_DDL,
     KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
-    KERNEL_V13_USER_VERSION, apply_pragmas,
-    chmod_sidecars_0600_nofollow, is_invisible_format, open_db_nofollow,
+    KERNEL_V13_USER_VERSION, apply_pragmas, chmod_sidecars_0600_nofollow, is_invisible_format,
+    open_db_nofollow,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
@@ -517,9 +517,7 @@ impl KernelStore {
                 }
                 if !try_cow_clone_pre_ddl_backup(&conn, path, &backup_path) {
                     let backup_str = backup_path.to_str().ok_or_else(|| {
-                        KernelError::Storage(
-                            "migration backup path must be valid UTF-8".to_owned(),
-                        )
+                        KernelError::Storage("migration backup path must be valid UTF-8".to_owned())
                     })?;
                     conn.execute("VACUUM INTO ?1", params![backup_str])
                         .map_err(|e| {
@@ -9591,7 +9589,9 @@ impl KernelStore {
                  WHERE released_ns IS NULL
                  ORDER BY created_ns ASC, lease_id ASC",
             )
-            .map_err(|e| KernelError::Storage(format!("prepare list_active_worktree_leases: {e}")))?;
+            .map_err(|e| {
+                KernelError::Storage(format!("prepare list_active_worktree_leases: {e}"))
+            })?;
         let rows = stmt
             .query_map([], |r| {
                 let id_vec: Vec<u8> = r.get(0)?;
@@ -9613,9 +9613,7 @@ impl KernelStore {
             .map_err(|e| KernelError::Storage(format!("query list_active_worktree_leases: {e}")))?;
         let mut out = Vec::new();
         for row in rows {
-            out.push(
-                row.map_err(|e| KernelError::Storage(format!("decode worktree_lease: {e}")))?,
-            );
+            out.push(row.map_err(|e| KernelError::Storage(format!("decode worktree_lease: {e}")))?);
         }
         Ok(out)
     }
