@@ -793,10 +793,22 @@ fn manikya_commit_1a_validators_and_frontmatter_work() -> Result<(), Box<dyn std
         audit_accent_warn_collision(&manikya, &["sharbh-dark", "sharbh-light"])
     );
 
-    let legacy_washout = audit_diff_washout(&base, &["loha-light"]);
+    let all_24_slugs: Vec<&str> = base.themes.keys().map(String::as_str).collect();
+    assert!(
+        audit_diff_washout(&base, &all_24_slugs).is_empty(),
+        "expected all 24 live themes to pass TOKEN_DIFF_WASHOUT: {:?}",
+        audit_diff_washout(&base, &all_24_slugs)
+    );
+
+    let mut washed_out = base.clone();
+    if let Some(light) = washed_out.themes.get_mut("loha-light") {
+        set_diff(light, "add_bg", 0xDCFCE7);
+        light.diff_alpha.insert("add_bg_alpha".to_owned(), 0.16);
+    }
+    let legacy_washout = audit_diff_washout(&washed_out, &["loha-light"]);
     assert!(
         legacy_washout.iter().any(|d| d.code == "TOKEN_DIFF_WASHOUT"),
-        "expected TOKEN_DIFF_WASHOUT on legacy loha-light"
+        "expected TOKEN_DIFF_WASHOUT on synthetic washed-out loha-light"
     );
 
     let mut collapsed_word = manikya.clone();

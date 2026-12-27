@@ -358,10 +358,7 @@ flowchart LR
 ## Future Improvements
 
 * **Register B art refresh (Phase 4):** If lion body tint shifts later in `hero.jpg`, `face.jpg`, or `trinity-banner.jpg`, keep both wing hues unchanged and run limb-attachment QA.
-* **Submodule PR — `prangri`:** Replace `nalanda` with `loha` in `prangri/brand/tokens.toml` (`shared_trinity_families`); `prangri/brand/DESIGN.md` has no `nalanda` entry.
-* **Submodule PR — `shulni`:** Upgrade `shulni/brand/tokens.toml` `[meta].schema_version` to `2` with `shared_trinity_families`, `upstream_trinity_tokens`, `[anchors.oklch]`, and `emblem.obsidian_frame = "#0D1117"`.
 * **`C8` capsule bank ticket:** Reconcile `bg_canvas_slot = 0` vs `capsule_normal_bank_start = 0` across `sharbh` and `prangri` with `C8_LUT_MAX_ENTRIES = 256` overflow checks.
-* **Remaining `20` themes diff check:** Extend `TOKEN_DIFF_WASHOUT` across `loha` and all other built-in families after retuning `#FFFFFF` light diff alphas.
 * **Deferred refactors:** Keep `ColorToken` `&'static ThemeSpec` API refactor, per-theme `[defaults.diff_alphas]`, 9-family `emit_chrome_block()` normalization, CSS `color-mix()`, `sharbh-light` `RGB565` snapping, and archived `nalanda` row out of Phase 1.
 * **Shulni gemstone label & Phase 3 API:** Align `Marakata (emerald)` prose if approved across all three repositories, and automate Phase 3 upload if GitHub adds an official API.
 
@@ -499,6 +496,8 @@ Upload `brand/assets/social-preview.png` at `https://github.com/Tantrh/sharbh/se
 | `Commit 1A` | `0a5de6848c204442ae044619b821bfc6daae9179` | Added `emit_core_token_css()`, scoped validators, `quantize_rgb565` telemetry, `PREFS_JS` alias (`fam-nalanda` to `theme-parchment`), and `srx-brand` parity tests with zero visual delta. |
 | `Commit 1B` | `5d238691c850b0e44485e658b6cb958502c807f9` | Applied Manikya palette, `loha` fallback, updated SVGs, and `12` Foundry rasters (`TOKENS_SCHEMA_SHA256 = ba3cb83e8b1195a1c7b756b073630eb4b44e340153bc5a7d4ddedace2f6db803`, `master_sha256 = 1381eb586b322ff23232c4721b33c6303b998335e29e80af16f68e0dcb9aa630`). Rebased onto `mandrh` (`11` families, `24` themes, `48` states) with `mandrh-light` at `#F6E5F0` and `mandrh-dark` at `#181021` to clear RGB8 and RGB565 canvas checks. |
 | `Phase 3` | GitHub & `sharbh.dev` | Uploaded `social-preview.png` (`769188` B) on `Tantrh/sharbh` settings and confirmed reload persistence. Verified live `sharbh.dev` and `sharbh.dev/brand/` render `#180C10`, `#FFF3F7`, `#DC820A`, `Loha`, `Mandrh`, and `.register-b-frame` with zero `#0D1117` or `#EA580C` values. |
+| `Submodules` | `0f24f89`, `709327d`, `3c148a462` | Aligned `prangri` (`loha` + Manikya `pn-sbc` swatches + `THEME_SCRIM_MIN_BPS` oracle) and `shulni` (`schema_version = 2` + OKLCH anchors + `loha`/`mandrh`), then bumped both gitlinks in `sharbh`. |
+| `Washout` | All `24` themes | Extended `TOKEN_DIFF_WASHOUT` in `srx-docgen` across all `24` themes (`POLARITY_THEMES` + `HC_BASELINES`) and retuned diff fills and alphas in the remaining `11` theme files. |
 
 ---
 

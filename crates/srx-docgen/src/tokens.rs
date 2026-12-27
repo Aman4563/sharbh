@@ -3900,7 +3900,12 @@ fn run_audits(tokens: &BrandTokens) -> Vec<TokenDiagnostic> {
         }
     }
 
-    diags.extend(audit_diff_washout(tokens, &["sharbh-dark", "sharbh-light"]));
+    let all_slugs: Vec<&str> = POLARITY_THEMES
+        .iter()
+        .chain(HC_BASELINES.iter())
+        .copied()
+        .collect();
+    diags.extend(audit_diff_washout(tokens, &all_slugs));
     diags.extend(audit_accent_warn_collision(
         tokens,
         &["sharbh-dark", "sharbh-light"],
