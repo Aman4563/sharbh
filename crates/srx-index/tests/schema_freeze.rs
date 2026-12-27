@@ -1,8 +1,8 @@
 //! Frozen schema snapshot test for `srx-index.db` (`t-v10-schema-wire-freeze`).
 
 use rusqlite::{Connection, OpenFlags};
+use srx_index::OfflineEmbedder;
 use srx_index::{INDEX_SCHEMA_VERSION, SqliteSearchIndex};
-use srx_onnx::OfflineEmbedder;
 use std::collections::BTreeSet;
 use std::fs;
 use std::sync::Arc;

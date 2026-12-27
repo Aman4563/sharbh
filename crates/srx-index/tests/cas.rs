@@ -1,9 +1,9 @@
 use proptest::prelude::*;
+use srx_index::OfflineEmbedder;
 use srx_index::{
     CasSpanStore, CodeGraphQueryKind, CodeGraphRequest, CodemapNode, GraphCompleteness, IndexError,
     MAX_CAS_BLOB_BYTES, SearchIndex, SqliteSearchIndex,
 };
-use srx_onnx::OfflineEmbedder;
 use srx_proto::{ContentDigest, Oid, RepoHashAlgo};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};

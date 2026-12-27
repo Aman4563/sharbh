@@ -248,8 +248,8 @@ pub fn compute_force_layout(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::OfflineEmbedder;
     use crate::graph::index_vault_text;
-    use srx_onnx::OfflineEmbedder;
     use srx_proto::TrustRank;
     use std::sync::Arc;
 

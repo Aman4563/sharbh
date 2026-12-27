@@ -1,13 +1,13 @@
 #![forbid(unsafe_code)]
 #![deny(rust_2018_idioms)]
 
+use srx_index::OfflineEmbedder;
 use srx_index::{
     AiVaultSearchHit, CodeGraphRequest, DefaultLspPool, LspPool, ScipDocument, SearchHit,
     SearchIndex, SqliteSearchIndex, VaultImportResult, WorktreeOverlayManager,
     is_excluded_index_path, parse_external_conversation_bytes, scan_workspace_scip_documents,
     validate_external_import_path,
 };
-use srx_onnx::OfflineEmbedder;
 use srx_proto::{Oid, RepoHashAlgo, TrustRank};
 use std::path::PathBuf;
 use std::process::Command;

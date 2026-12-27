@@ -1,11 +1,11 @@
 #![forbid(unsafe_code)]
 #![deny(rust_2018_idioms)]
 
+use srx_index::OfflineEmbedder;
 use srx_index::{
     CodeGraphQueryKind, CodeGraphRequest, GitignoreMatcher, GraphCompleteness, SearchIndex,
     SqliteSearchIndex,
 };
-use srx_onnx::OfflineEmbedder;
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{MapRpcNode, MapRpcResponse, Oid, RepoHashAlgo, TrustRank};
 use std::collections::BTreeSet;

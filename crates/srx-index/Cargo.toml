@@ -24,7 +24,6 @@ srx-policy = { workspace = true }
 srx-editor = { workspace = true }
 srx-sys = { workspace = true }
 srx-index-sys = { workspace = true }
-srx-onnx = { workspace = true }
 rusqlite = { workspace = true, features = ["hooks"] }
 async-trait = { workspace = true }
 blake3 = { workspace = true }

@@ -1,9 +1,9 @@
+use srx_index::OfflineEmbedder;
 use srx_index::{
     CODE_GRAPH_MAX_INLINE_TOKENS, CodeGraphQueryKind, CodeGraphRequest, DEFAULT_LSP_BUDGET_BYTES,
     DefaultLspPool, GraphCompleteness, IndexError, LspPool, SearchIndex, SqliteSearchIndex,
     TranscriptImportRecord,
 };
-use srx_onnx::OfflineEmbedder;
 use srx_proto::{Oid, RepoHashAlgo, TrustRank};
 use std::sync::Arc;
 

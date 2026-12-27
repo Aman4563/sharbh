@@ -9,7 +9,7 @@ use srx_index::{
     SearchIndex, SqliteSearchIndex, TranscriptImportRecord, WorktreeOverlayManager,
     is_excluded_index_path, read_file_skeleton_first,
 };
-use srx_onnx::{EmbeddingProvider, OfflineEmbedder};
+use srx_index::{EmbeddingProvider, OfflineEmbedder};
 use srx_proto::{Oid, RepoHashAlgo, TrustRank};
 use std::path::PathBuf;
 use std::sync::Arc;

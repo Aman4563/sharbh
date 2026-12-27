@@ -1101,7 +1101,7 @@ fn storage_err(e: rusqlite::Error) -> IndexError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use srx_onnx::OfflineEmbedder;
+    use crate::OfflineEmbedder;
     use std::sync::Arc;
 
     fn test_idx() -> SqliteSearchIndex {

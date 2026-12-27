@@ -1,5 +1,6 @@
 //! Single-writer SQLite FTS5 + vector RRF store (`srx-index.db`, `specs/agent.md` §3.1).
 
+use crate::embed::{EmbedError, EmbeddingProvider};
 use crate::scip::{
     ScipDocument, ScipGraphSummary, resolve_cross_file_edges, scan_workspace_scip_documents,
 };
@@ -20,7 +21,6 @@ use sha2::{Digest, Sha256};
 use srx_index_sys::{
     SQLITE_VEC_VERSION, cosine_similarity, decode_f32_le, encode_f32_le, ensure_vec_registered,
 };
-use srx_onnx::{EmbeddingProvider, OnnxError};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{ContentDigest, Oid, RepoHashAlgo, TrustRank};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -602,8 +602,8 @@ impl SqliteSearchIndex {
                 params![
                     INDEX_SCHEMA_VERSION,
                     SQLITE_VEC_VERSION,
-                    embedder.model_kind().model_id(),
-                    embedder.model_kind().license(),
+                    embedder.model_id(),
+                    embedder.model_license(),
                     embed_dim,
                     &zero_root[..],
                 ],
@@ -678,7 +678,7 @@ impl SqliteSearchIndex {
             .optional()
             .map_err(storage_err)?;
         let expected_dim = i64::try_from(self.embedder.embedding_dim()).unwrap_or(-1);
-        let expected_model = self.embedder.model_kind().model_id();
+        let expected_model = self.embedder.model_id();
         Ok(matches!(
             row,
             Some((ver, vec_ver, model, dim))
@@ -1272,7 +1272,7 @@ impl SearchIndex for SqliteSearchIndex {
                 Some(encode_f32_le(&v))
             }
             // Gracefully degrade to FTS5-only when model weights are absent.
-            Err(OnnxError::WeightsMissing { .. }) => None,
+            Err(EmbedError::WeightsMissing { .. }) => None,
             Err(other) => {
                 return Err(IndexError::Storage {
                     detail: other.to_string(),
@@ -1606,8 +1606,8 @@ impl SearchIndex for SqliteSearchIndex {
             params![
                 INDEX_SCHEMA_VERSION,
                 SQLITE_VEC_VERSION,
-                self.embedder.model_kind().model_id(),
-                self.embedder.model_kind().license(),
+                self.embedder.model_id(),
+                self.embedder.model_license(),
                 embed_dim,
                 &zero_root[..],
             ],

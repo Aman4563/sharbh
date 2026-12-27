@@ -7424,10 +7424,10 @@ foreground = "#333333"
     }
 
     pub fn run_ver_surf_87(&self) -> Result<VerSurf87Report, DriveError> {
+        use srx_index::OfflineEmbedder;
         use srx_index::graph::{graph_backlinks, index_vault_text};
         use srx_index::query::execute_flat_query;
         use srx_index::store::SqliteSearchIndex;
-        use srx_onnx::OfflineEmbedder;
         use std::sync::Arc;
 
         let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
@@ -7511,9 +7511,9 @@ foreground = "#333333"
     }
 
     pub fn run_ver_surf_88(&self) -> Result<VerSurf88Report, DriveError> {
+        use srx_index::OfflineEmbedder;
         use srx_index::graph::index_vault_file;
         use srx_index::store::SqliteSearchIndex;
-        use srx_onnx::OfflineEmbedder;
         use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
         use std::sync::Arc;
         use std::sync::atomic::{AtomicU64, Ordering};
@@ -7873,7 +7873,7 @@ foreground = "#333333"
 
     pub fn run_ver_surf_94(&self) -> Result<VerSurf94Report, DriveError> {
         let idx = srx_index::SqliteSearchIndex::open_in_memory(std::sync::Arc::new(
-            srx_onnx::OfflineEmbedder::unavailable(),
+            srx_index::OfflineEmbedder::unavailable(),
         ))
         .map_err(|e| DriveError::Surface(e.to_string()))?;
         let vault_id = *blake3::hash(b"vs94-vault").as_bytes();
@@ -7945,7 +7945,7 @@ foreground = "#333333"
         let again = srx_index::sm2_transition(1_350, 10, 2, 0, srx_proto::SrsRating::Again, now);
         let easy = srx_index::sm2_transition(3_450, 35_000, 10, 0, srx_proto::SrsRating::Easy, now);
         let idx = srx_index::SqliteSearchIndex::open_in_memory(std::sync::Arc::new(
-            srx_onnx::OfflineEmbedder::unavailable(),
+            srx_index::OfflineEmbedder::unavailable(),
         ))
         .map_err(|e| DriveError::Surface(e.to_string()))?;
         let vault_a = [0x11u8; 32];

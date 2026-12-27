@@ -1,10 +1,10 @@
+use srx_index::OfflineEmbedder;
 use srx_index::{
     CasSpanStore, CodeGraphQueryKind, CodeGraphRequest, GraphCompleteness, MAX_VAULT_SNIPPET_BYTES,
     SUPPORTED_AI_VAULT_CLIS, SearchIndex, SqliteSearchIndex, extract_scip_document,
     parse_external_conversation_bytes, resolve_cross_file_edges, scrub_vault_text,
     validate_external_import_path,
 };
-use srx_onnx::OfflineEmbedder;
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{Oid, RepoHashAlgo, TrustRank};
 use std::fs;

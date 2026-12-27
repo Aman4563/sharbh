@@ -929,8 +929,8 @@ pub fn execute_datalog_query(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::OfflineEmbedder;
     use crate::graph::index_vault_text;
-    use srx_onnx::OfflineEmbedder;
     use srx_proto::TrustRank;
     use std::sync::Arc;
 
