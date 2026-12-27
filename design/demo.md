@@ -367,3 +367,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 32 — 48 Act-1 Anchors, 972-Dossier Full Budget, and Vyuha Wave S Sync (Wave S)
 
 52. [x] Expand `proofs.rs` to `48` Act-1 build-verified anchors (`226d0236c`, `1629287b3`, `90c75ae80`, `e88f126a9`), bump `GH_PAGES_FULL_MAX_BYTES` to `96 MB` for `972` dossiers, fix Prangri `23`-gate ledger assertions, and sync all five live Tantrh domains.
+
+### Phase 33 — 52 Act-1 Anchors, PBR v2 Flagship Fix, and Vyuha Wave T Sync (Wave T)
+
+53. [x] Expand `proofs.rs` to `52` Act-1 build-verified anchors (`fe2631f4e`, `46cb60b57`, `96c4341e5`, `92612b527`), fix Prangri `pn-flagship` `bowl.rs` `ParticleDraw::streak`, and sync all five live Tantrh domains.

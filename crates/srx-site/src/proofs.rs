@@ -349,6 +349,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Ships 4-commit srx-flow hardening (e88f126a9..ee40fb531: multi-commit landing, grandchild-pipe timeout, fail-closed cleanup/archive, changelog fragment lint), Wave 91 972 dossiers (956e64315), and Path 1 golden-vector parity spec (955e20ec7).",
         local_cmd: "cargo test -p srx-flow",
     },
+    Act1ProofAnchor {
+        title: "hayro Pure-Rust PDF Rasterization & Live GPUI Media Canvas",
+        commit_ref: "fe2631f4e",
+        anchor_rel: "crates/srx-webview/src/lib.rs",
+        boundary: "Adds hayro pure-Rust PDF rasterization in srx-webview --mode media and srxd, plus live GPUI media pixel canvas, settings toggles, and DesktopDaemonClient Roam fixes (6d22c2dfa).",
+        local_cmd: "cargo test -p srx-webview",
+    },
+    Act1ProofAnchor {
+        title: "Live .worktreeinclude, CoW Secret Fix & Zero-JS Web Inbox",
+        commit_ref: "46cb60b57",
+        anchor_rel: "crates/srx-web/src/roam.rs",
+        boundary: "Wires live .worktreeinclude, fixes CoW secret leak and inbox ask, adds zero-JS web inbox reader, Roam canvas/PRG fixes (9a03abd06), and Zed prediction keybindings (91dd1f4de).",
+        local_cmd: "cargo test -p srx-web",
+    },
+    Act1ProofAnchor {
+        title: "Strict Five-Layer Arch Gate & Publish Order Hardening",
+        commit_ref: "96c4341e5",
+        anchor_rel: "crates/srx-xtask/src/arch.rs",
+        boundary: "Enforces the strict five-layer arch gate in CI, validate, and pre-commit (0621a9600), and restores srx-webview publishability with srx-sandbox ordering (b5b474fc4).",
+        local_cmd: "cargo xtask arch check",
+    },
+    Act1ProofAnchor {
+        title: "Cyber Rink 3D Air Hockey, PBR v2 Shaders & 10-Kata Hub",
+        commit_ref: "92612b527",
+        anchor_rel: "crates/srx-flagship/src/lib.rs",
+        boundary: "Ships Cyber Rink 3D air hockey and the 44-game Vyuha directory, PBR v2 shaders/sculpted meshes/volumetric VFX (26f571300), and 10 katas with 4 cookbooks (ebe775e80).",
+        local_cmd: "cargo test --manifest-path crates/srx-flagship/Cargo.toml",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -395,7 +423,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 48);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 52);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -450,6 +478,10 @@ mod tests {
             "cas_inputs",
             "sliding-window KV",
             "972 dossiers",
+            "hayro pure-Rust PDF",
+            ".worktreeinclude",
+            "five-layer arch gate",
+            "Cyber Rink",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
