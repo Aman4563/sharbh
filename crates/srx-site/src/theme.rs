@@ -257,7 +257,7 @@ pub fn base64_encode(input: &[u8]) -> String {
     out
 }
 
-/// Canonical 11-family Sharbh Trinity registry:
+/// Canonical 11-family Sharbh Vyuha + HC registry (`24` built-in themes, `48` base + CVD states):
 /// `(radio_id, family_slug, display_name, subtitle, dark_slug, light_slug)`.
 pub const THEME_FAMILIES: &[(&str, &str, &str, &str, &str, &str)] = &[
     (

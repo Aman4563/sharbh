@@ -24,7 +24,7 @@ pub use generated::{
 };
 
 impl ThemeResolver {
-    /// Resolves a `ThemeRef` across built-in (`22`) and community themes using 3-axis precedence.
+    /// Resolves a `ThemeRef` across built-in (`24`, `48` base + CVD states) and community themes using 3-axis precedence.
     #[must_use]
     pub fn resolve_ref(input: ResolveInput<'_>) -> ResolvedThemeRef {
         crate::community::resolve_ref(input)
@@ -189,7 +189,7 @@ pub const fn rgba8_to_rgb(c: Rgba8) -> crate::palette::Rgb {
     crate::palette::Rgb::new(c.r, c.g, c.b)
 }
 
-/// Exact combined static `.rodata` size in bytes of the materialized 22-theme tables.
+/// Exact combined static `.rodata` size in bytes of the materialized 24-theme (`48`-state) tables.
 pub const fn static_table_bytes() -> usize {
     STATIC_TABLE_BYTES
 }

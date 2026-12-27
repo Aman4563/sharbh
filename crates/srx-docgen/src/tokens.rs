@@ -2988,7 +2988,7 @@ pub fn parse_brand_tokens(
         }
     }
 
-    // Verify 10 x 2 + 2 = 22 symmetry
+    // Verify FAMILY_COUNT x 2 + 2 = THEME_COUNT symmetry
     for fam in families.values() {
         if !themes.contains_key(&fam.dark) {
             errors.push(ferr(
@@ -4473,7 +4473,7 @@ impl ThemeSource {
     }
 }
 
-/// Built-in theme identifier (`10` symmetric families × `2` + `2` HC baselines = `22`).
+/// Built-in theme identifier (`11` symmetric families × `2` + `2` HC baselines = `24`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ThemeId {
@@ -5014,7 +5014,7 @@ pub const STATIC_TABLE_BYTES: usize = core::mem::size_of::<[ChromeTokens; THEME_
     + core::mem::size_of::<[AnsiTokens; THEME_COUNT]>()
     + core::mem::size_of::<[SyntaxTokens; THEME_COUNT]>()
     + core::mem::size_of::<[ThemeSpec; THEME_COUNT * 2]>()
-    + core::mem::size_of::<[[u8; 2]; 22]>();
+    + core::mem::size_of::<[[u8; 2]; THEME_COUNT]>();
 
 /// Headless, zero-I/O 3-axis theme resolver.
 pub struct ThemeResolver;
@@ -5339,8 +5339,11 @@ pub struct ThemeResolver;
         }
         out.push_str("];\n\n");
 
-        // 2. CHROME: [ChromeTokens; 44] (base at 2*i, cvd at 2*i+1)
-        out.push_str("/// Materialized ChromeTokens for all 22 themes (base + CVD).\n");
+        // 2. CHROME: [ChromeTokens; THEME_COUNT * 2] (base at 2*i, cvd at 2*i+1)
+        let _ = writeln!(
+            out,
+            "/// Materialized ChromeTokens for all {THEME_COUNT} themes (base + CVD)."
+        );
         out.push_str("pub static CHROME: [ChromeTokens; THEME_COUNT * 2] = [\n");
         for slug in POLARITY_THEMES {
             let Some(t) = self.themes.get(*slug) else {
@@ -5397,8 +5400,11 @@ pub struct ThemeResolver;
         }
         out.push_str("];\n\n");
 
-        // 3. DIFF: [DiffTokens; 44] (base at 2*i, cvd at 2*i+1)
-        out.push_str("/// Materialized DiffTokens for all 22 themes (base + CVD).\n");
+        // 3. DIFF: [DiffTokens; THEME_COUNT * 2] (base at 2*i, cvd at 2*i+1)
+        let _ = writeln!(
+            out,
+            "/// Materialized DiffTokens for all {THEME_COUNT} themes (base + CVD)."
+        );
         out.push_str("pub static DIFF: [DiffTokens; THEME_COUNT * 2] = [\n");
         for slug in POLARITY_THEMES {
             let Some(t) = self.themes.get(*slug) else {
@@ -5508,8 +5514,11 @@ pub struct ThemeResolver;
         }
         out.push_str("];\n\n");
 
-        // 4. ANSI: [AnsiTokens; 22]
-        out.push_str("/// Materialized AnsiTokens for all 22 themes.\n");
+        // 4. ANSI: [AnsiTokens; THEME_COUNT]
+        let _ = writeln!(
+            out,
+            "/// Materialized AnsiTokens for all {THEME_COUNT} themes."
+        );
         out.push_str("pub static ANSI: [AnsiTokens; THEME_COUNT] = [\n");
         for slug in POLARITY_THEMES {
             let Some(t) = self.themes.get(*slug) else {
@@ -5556,8 +5565,11 @@ pub struct ThemeResolver;
         }
         out.push_str("];\n\n");
 
-        // 5. SYNTAX: [SyntaxTokens; 22]
-        out.push_str("/// Materialized 20-role SyntaxTokens for all 22 themes.\n");
+        // 5. SYNTAX: [SyntaxTokens; THEME_COUNT]
+        let _ = writeln!(
+            out,
+            "/// Materialized 20-role SyntaxTokens for all {THEME_COUNT} themes."
+        );
         out.push_str("pub static SYNTAX: [SyntaxTokens; THEME_COUNT] = [\n");
         for slug in POLARITY_THEMES {
             let Some(t) = self.themes.get(*slug) else {
@@ -5582,7 +5594,7 @@ pub struct ThemeResolver;
         }
         out.push_str("];\n\n");
 
-        // 6. SPECS: [ThemeSpec; 44]
+        // 6. SPECS: [ThemeSpec; THEME_COUNT * 2]
         out.push_str("/// Materialized compact ThemeSpec entries (base at 2*i, CVD at 2*i+1).\n");
         out.push_str("pub static SPECS: [ThemeSpec; THEME_COUNT * 2] = [\n");
         for (i, slug) in POLARITY_THEMES.iter().enumerate() {
@@ -5610,7 +5622,7 @@ pub struct ThemeResolver;
         }
         out.push_str("];\n\n");
 
-        // 7. THEMES: [[u8; 2]; 22]
+        // 7. THEMES: [[u8; 2]; THEME_COUNT]
         out.push_str("/// Zero-relocation `[theme_id][cvd_safe]` index table into `SPECS`.\n");
         out.push_str("pub static THEMES: [[u8; 2]; THEME_COUNT] = [\n");
         for i in 0..POLARITY_THEMES.len() {

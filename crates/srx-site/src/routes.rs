@@ -3221,7 +3221,7 @@ fn build_website(
     if trinity_cards_html.is_empty() {
         trinity_cards_html = format!(
             "<div class=\"card card--active\"><div><div class=\"eyebrow\">ACT-1 PRODUCT &middot; sr / srx (Primary Focus)</div><h3>Sharbh</h3><p class=\"muted\">{}</p></div><span class=\"card-foot\">sharbh.dev</span></div>\n\
-<a class=\"card-link\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B GUI TOOLKIT &middot; pn</div><h3>Prangri</h3><p class=\"muted\">Prangri builds security-hardened Apache-2.0 UI in Shulni with F0-F5 Optical adaptive fidelity, 44-state contrast audits, and Safety Capsules behind StranglerSeam.</p></div><span class=\"card-foot\">prangri.dev {}</span></a>\n\
+<a class=\"card-link\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B GUI TOOLKIT &middot; pn</div><h3>Prangri</h3><p class=\"muted\">Prangri builds security-hardened Apache-2.0 UI in Shulni with F0-F5 Optical adaptive fidelity, 48-state contrast audits, and Safety Capsules behind StranglerSeam.</p></div><span class=\"card-foot\">prangri.dev {}</span></a>\n\
 <a class=\"card-link\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B SYSTEMS LANGUAGE &middot; sn / .sn</div><h3>Shulni</h3><p class=\"muted\">Shulni compiles explicit effects, lexical arenas, opaque secrets, and contracts to strict ISO C11 and WASI 0.3 for constrained boards, MCUs, Prangri UIs, and local AI.</p></div><span class=\"card-foot\">shulni.dev {}</span></a>\n\
 <a class=\"card-link\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">ACT-2 OS SUBSTRATE &middot; mn</div><h3>Mandrh</h3><p class=\"muted\">Mandrh isolates autonomous agents in hardware-verified compartments with a 12-op capability ABI, sealed Tier A/B fork_world(), zero-SSH hardened Linux UKI, and channel-bound attestation (ADR-0033).</p></div><span class=\"card-foot\">mandrh.dev {}</span></a>\n",
             html_escape(&nar.positioning.tagline),
@@ -3761,7 +3761,7 @@ fn build_website(
 <h2>14 Settings Categories</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Category</th><th>Scope</th></tr></thead><tbody>\
 <tr><td><strong>General</strong></td><td>Locale, startup mode, and safe workspace defaults.</td></tr>\
-<tr><td><strong>Appearance</strong></td><td>11 Trika families, 22 light/dark themes (44 CVD-safe states), and compact layout.</td></tr>\
+<tr><td><strong>Appearance</strong></td><td>11 Vyuha families + HC, 24 light/dark themes (48 CVD-safe states), and compact layout.</td></tr>\
 <tr><td><strong>Providers</strong></td><td>42 offline providers with <code>keychain://</code> credential references.</td></tr>\
 <tr><td><strong>Models</strong></td><td>Favorites, recents, reasoning effort, and 20% compaction buffer.</td></tr>\
 <tr><td><strong>Agents</strong></td><td><code>Build</code>, <code>Plan</code>, <code>General</code>, and <code>Explore</code> modes.</td></tr>\
@@ -5420,20 +5420,23 @@ fn render_reference_page(
     }
     s.push_str("</tbody></table></div></section>\n<!--/email_off-->\n");
 
+    let vyuha_family_count = THEME_FAMILIES.iter().filter(|f| f.1 != "hc").count();
+    let theme_count = THEME_FAMILIES.len() * 2;
+    let state_count = theme_count * 2;
     s.push_str(&format!(
         "<section id=\"governance\"><h2>Repository Reference and Governance</h2>\n<ul>\n\
 {learn_link}\
 <li><a href=\"{}\">AGENTS.md (in-site)</a> — Workspace rules and ASD-STE100 standard.</li>\n\
-<li><a href=\"{}\">Brand Design System (in-site)</a> — {} Trika families ({} polarity themes, {} CVD states) and {} community packs.</li>\n\
+<li><a href=\"{}\">Brand Design System (in-site)</a> — {} Vyuha families + HC ({} polarity themes, {} CVD states) and {} community packs.</li>\n\
 {full_links}\
 <li><a href=\"https://github.com/SharbhDev/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">CONTRIBUTING.md</a> — Signed commit policy.</li>\n\
 <li><a href=\"https://github.com/SharbhDev/sharbh/blob/main/SECURITY.md\" rel=\"noopener noreferrer\">SECURITY.md</a> — Disclosure policy.</li>\n\
 </ul></section>\n",
         resolver.href(&format!("{}/agents/", p.guides)),
         resolver.href(&format!("{}/design-system/", p.guides)),
-        THEME_FAMILIES.len(),
-        THEME_FAMILIES.len() * 2,
-        THEME_FAMILIES.len() * 4,
+        vyuha_family_count,
+        theme_count,
+        state_count,
         data.community_themes.len(),
     ));
     s.push_str(render_trika_cross_links());
@@ -7039,7 +7042,7 @@ fn render_investors_page(
 <div class=\"pitch-trinity-grid\">\n\
 <article class=\"card card--active\"><div class=\"eyebrow\">90% ACT-1 CORE</div><h3>Sharbh (sr / srx)</h3><p class=\"muted\">Local-first pure-Rust runtime, Cedar policy proxy, and enterprise containment wedge.</p><a class=\"btn btn-sm\" href=\"#vision\">Viewing Active Deck</a></article>\n\
 <article class=\"card\"><div class=\"eyebrow\">10% ACT-2 LABS</div><h3>Shulni</h3><p class=\"muted\">Explicit-effect systems programming language emitting strict ISO C11 and WASI 0.3 for constrained boards and local AI.</p><a class=\"btn btn-sm\" href=\"https://shulni.dev/investors/\" rel=\"noopener noreferrer\">Open Shulni Brief {arrow}</a></article>\n\
-<article class=\"card\"><div class=\"eyebrow\">10% ACT-2 LABS</div><h3>Prangri (pn UI)</h3><p class=\"muted\">Zero-bloat UI toolkit with 44-state contrast audits targeting 512 MiB SBCs and 120 Hz displays.</p><a class=\"btn btn-sm\" href=\"https://prangri.dev/investors/\" rel=\"noopener noreferrer\">Open Prangri Brief {arrow}</a></article>\n\
+<article class=\"card\"><div class=\"eyebrow\">10% ACT-2 LABS</div><h3>Prangri (pn UI)</h3><p class=\"muted\">Zero-bloat UI toolkit with 48-state contrast audits targeting 512 MiB SBCs and 120 Hz displays.</p><a class=\"btn btn-sm\" href=\"https://prangri.dev/investors/\" rel=\"noopener noreferrer\">Open Prangri Brief {arrow}</a></article>\n\
 <article class=\"card\"><div class=\"eyebrow\">ACT-2 SUBSTRATE</div><h3>Mandrh (mn OS)</h3><p class=\"muted\">Capability-isolated Agentic OS substrate with two-ring ABI, sealed fork_world(), and zero-SSH Linux UKI.</p><a class=\"btn btn-sm\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">Open Mandrh Portal {arrow}</a></article>\n\
 </div>\n</section>\n\
 <section class=\"pitch-section nx-section\" aria-label=\"Diligence Questions\">\n\
@@ -7085,7 +7088,7 @@ fn render_zed_delta_page(resolver: &UrlResolver, p: &DocPrefix, mode: BuildMode)
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Dimension</th><th>Zed (<code>v1.33.0</code>)</th><th>Zed Delta (<code>delta.dev</code>)</th><th>Sharbh (Clean-Room <code>Apache-2.0</code>/<code>MIT</code>)</th></tr></thead><tbody>\
 <tr><td><strong>Views</strong></td><td>GPUI editor, splits, docks, palette</td><td>Thread-first rooms, virtual worktrees</td><td>GPUI <code>Thread</code> &amp; <code>IDE</code> modes, compact Multiplayer Thread pill, <code>srx-tui</code> SSH TUI, <code>srx-web /delta</code>, TV kiosk</td></tr>\
 <tr><td><strong>Workflows</strong></td><td>Tasks, DAP (<code>F4</code>), REPL, LSP, Git hunks</td><td>Live threads, Agent Blame, inline comments</td><td>Trust-gated tasks &amp; DAP, snippet expand, Inline Assistant, Edit Prediction, <code>DeltaLog</code>, Multiplayer Threads</td></tr>\
-<tr><td><strong>UI &amp; Styles</strong></td><td><code>ThemeFamily</code>, <code>players</code>, relative line numbers</td><td>GPU thread feed, embedded preview tab</td><td>22 Trika + HC themes, Git gutter bars, EOL Agent Blame, peer cursors, <code>Rel#</code></td></tr>\
+<tr><td><strong>UI &amp; Styles</strong></td><td><code>ThemeFamily</code>, <code>players</code>, relative line numbers</td><td>GPU thread feed, embedded preview tab</td><td>24 Vyuha + HC themes, Git gutter bars, EOL Agent Blame, peer cursors, <code>Rel#</code></td></tr>\
 <tr><td><strong>UX &amp; Settings</strong></td><td><code>settings.json</code>, <code>keymap.json</code>, <code>debug.json</code></td><td>BYOK &amp; hosted model routing</td><td>Passive JSONC importers, tighten-only merge, Settings UI modal, status bar pills</td></tr>\
 <tr><td><strong>CLI DX</strong></td><td><code>zed [path:line:col]</code>, <code>--diff</code>, <code>--wait</code></td><td><code>delta-claude</code> (<code>AGPL-3.0</code>)</td><td><code>srx [path:line:col]</code>, <code>srx zed import|audit</code>, <code>srx delta record|worktrees|comments|status|log|blame|fork|switch|rewind|comment|audit|share</code>, <code>srx collab join|leave|follow|voice|cursors</code></td></tr>\
 <tr><td><strong>Provenance</strong></td><td>Buffer CRDT history</td><td>Closed proprietary <code>DeltaDB</code></td><td><code>DeltaLog</code> keyed by <code>ChangeId</code>, <code>patch_hash</code>, keyed prompt digests, <code>CMD_COLLAB_*</code> (<code>0x00D0..=0x00D4</code>, <code>COLLAB_LIVE_V1 = 1 &lt;&lt; 31</code>)</td></tr>\

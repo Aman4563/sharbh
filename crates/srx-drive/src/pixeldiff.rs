@@ -1,10 +1,10 @@
-//! Deterministic RGBA8 pixel comparison and 22-theme swatch sheets (`VER-SURF-66`).
+//! Deterministic RGBA8 pixel comparison and 24-theme swatch sheets (`VER-SURF-66`).
 
 use crate::protocol::DriveError;
 use srx_icons::theme::{THEME_COUNT, ThemeId, ThemeSpec};
 use srx_ui::RgbaFrame;
 
-/// All 22 curated Sharbh Trinity schema v2 themes audited by `srx-drive` (`VER-SURF-66`).
+/// All 24 built-in schema v2 themes (`48` base + CVD states) audited by `srx-drive` (`VER-SURF-66`).
 pub const ALL_THEME_IDS: [ThemeId; THEME_COUNT] = ThemeId::ALL;
 
 /// Width in pixels of each swatch column inside a rendered theme sheet.

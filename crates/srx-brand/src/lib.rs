@@ -19,6 +19,7 @@ pub enum PillarKind {
     Sharbh,
     Prangri,
     Shulni,
+    Mandrh,
 }
 
 impl PillarKind {
@@ -27,8 +28,9 @@ impl PillarKind {
             "sharbh" => Ok(Self::Sharbh),
             "prangri" => Ok(Self::Prangri),
             "shulni" => Ok(Self::Shulni),
+            "mandrh" => Ok(Self::Mandrh),
             other => Err(format!(
-                "Unknown pillar '{other}'. Use sharbh, prangri, or shulni."
+                "Unknown pillar '{other}'. Use sharbh, prangri, shulni, or mandrh."
             )),
         }
     }
@@ -51,6 +53,12 @@ impl PillarKind {
                 slug: "shulni",
                 canvas: (5, 19, 13),
                 rim: (52, 211, 153),
+                has_trinity_header: false,
+            },
+            Self::Mandrh => PillarSpec {
+                slug: "mandrh",
+                canvas: (11, 13, 20),
+                rim: (244, 114, 182),
                 has_trinity_header: false,
             },
         }
@@ -903,6 +911,18 @@ mod tests {
         let spec = PillarKind::Sharbh.spec();
         let expected = format!("#{:02X}{:02X}{:02X}", spec.canvas.0, spec.canvas.1, spec.canvas.2);
         assert_eq!(expected, hex, "PillarKind::Sharbh.canvas drifted from sharbh-dark bg_recessed");
+        Ok(())
+    }
+
+    #[test]
+    fn mandrh_pillar_parse_and_spec_match_contract() -> Result<(), String> {
+        let pillar = PillarKind::parse("mandrh")?;
+        assert_eq!(pillar, PillarKind::Mandrh);
+        let spec = pillar.spec();
+        assert_eq!(spec.slug, "mandrh");
+        assert_eq!(spec.canvas, (11, 13, 20));
+        assert_eq!(spec.rim, (244, 114, 182));
+        assert!(!spec.has_trinity_header);
         Ok(())
     }
 }

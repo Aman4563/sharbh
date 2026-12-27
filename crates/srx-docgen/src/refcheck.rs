@@ -17,7 +17,7 @@ const MAX_FACTS_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_REF_DOC_BYTES: u64 = 4 * 1024 * 1024;
 const ALLOWED_REQUIRES: &[&str] = &["SRX_SN_BIN", "c11", "cvc5"];
 const WRAPPER_BINARIES: &[&str] = &["env", "sh", "bash", "zsh", "xargs", "timeout", "eval"];
-const TRIKA_BINARIES: &[&str] = &["srx", "srxd", "srx-sn", "srx-gui", "srx-sbc"];
+const TRIKA_BINARIES: &[&str] = &["srx", "srxd", "srx-sn", "srx-gui", "srx-sbc", "mn-cli"];
 const DIAG_PREFIXES: &[&str] = &["STE-", "DEF-"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]

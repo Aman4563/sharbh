@@ -538,6 +538,11 @@ pub fn ingest_repo(
     attack_proof_path: Option<&Path>,
 ) -> Result<SiteData, SiteError> {
     let facts = scan_repo(root)?;
+    if let Some(Err(err)) = &facts.narrative {
+        return Err(SiteError::InvalidManifest(format!(
+            "Invalid brand/narrative.yaml: {err:?}"
+        )));
+    }
     let ledger =
         Ledger::load_from_path(&root.join(LEDGER_REL_PATH)).map_err(SiteError::ParityMismatch)?;
 
@@ -962,25 +967,47 @@ fn load_trinity_messaging(root: &Path) -> Result<Option<TrinityMessaging>, SiteE
             ));
         }
         let raw = read_regular_utf8_capped(&narrative_path, MAX_SITE_TEXT_FILE_BYTES)?;
-        if let Ok(ledger) = srx_docgen::narrative::parse_narrative_yaml(&raw)
-            && let (Some(sharbh), Some(shulni), Some(prangri)) = (
-                ledger.trinity.sharbh.filter(|s| !s.trim().is_empty()),
-                ledger.trinity.shulni.filter(|s| !s.trim().is_empty()),
-                ledger.trinity.prangri.filter(|s| !s.trim().is_empty()),
-            )
-        {
-            return Ok(Some(TrinityMessaging {
-                sharbh: sharbh.trim().to_owned(),
-                shulni: shulni.trim().to_owned(),
-                prangri: prangri.trim().to_owned(),
-                mandrh: ledger
-                    .trinity
-                    .mandrh
-                    .filter(|s| !s.trim().is_empty())
-                    .map(|s| s.trim().to_owned())
-                    .unwrap_or_else(|| DEFAULT_MANDRH_BLURB.to_owned()),
-            }));
-        }
+        let ledger = srx_docgen::narrative::parse_narrative_yaml(&raw).map_err(|e| {
+            SiteError::InvalidManifest(format!("Invalid brand/narrative.yaml: {e:?}"))
+        })?;
+        let sharbh = ledger
+            .trinity
+            .sharbh
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                SiteError::InvalidManifest(
+                    "brand/narrative.yaml is missing non-empty trinity.sharbh.".to_owned(),
+                )
+            })?;
+        let shulni = ledger
+            .trinity
+            .shulni
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                SiteError::InvalidManifest(
+                    "brand/narrative.yaml is missing non-empty trinity.shulni.".to_owned(),
+                )
+            })?;
+        let prangri = ledger
+            .trinity
+            .prangri
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                SiteError::InvalidManifest(
+                    "brand/narrative.yaml is missing non-empty trinity.prangri.".to_owned(),
+                )
+            })?;
+        return Ok(Some(TrinityMessaging {
+            sharbh: sharbh.trim().to_owned(),
+            shulni: shulni.trim().to_owned(),
+            prangri: prangri.trim().to_owned(),
+            mandrh: ledger
+                .trinity
+                .mandrh
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_else(|| DEFAULT_MANDRH_BLURB.to_owned()),
+        }));
     }
 
     let path = root.join("brand/messaging.yaml");
@@ -3536,6 +3563,29 @@ lint_rules:
             from_narrative,
             Ok(Some(ref m)) if m.sharbh == "Nar S" && m.shulni == "Nar L" && m.prangri == "Nar P"
         ));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn load_trinity_messaging_fails_closed_on_malformed_narrative_yaml() {
+        let base = std::env::temp_dir().join(format!(
+            "srx-site-trinity-bad-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let brand = base.join("brand");
+        assert!(std::fs::create_dir_all(&brand).is_ok());
+
+        let legacy =
+            "trinity:\n  sharbh: \"Legacy S\"\n  shulni: \"Legacy L\"\n  prangri: \"Legacy P\"\n";
+        assert!(std::fs::write(brand.join("messaging.yaml"), legacy).is_ok());
+        assert!(std::fs::write(brand.join("narrative.yaml"), "not: [valid: yaml").is_ok());
+
+        assert!(super::load_trinity_messaging(&base).is_err());
 
         let _ = std::fs::remove_dir_all(&base);
     }

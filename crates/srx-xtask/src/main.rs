@@ -9,7 +9,7 @@ use std::process::ExitCode;
 fn print_usage() {
     println!("Usage: cargo xtask <command> [args...]");
     println!("Commands:");
-    println!("  docs <sync|check|stats|deferred-check|install-hooks> [args...]");
+    println!("  docs <sync|check|sbc-check|stats|deferred-check|install-hooks> [args...]");
     println!(
         "  learn <list|next|start|check|reset> [args...]  Run offline onboarding katas in .srx/learn-scratch/ (not an OS sandbox)"
     );
@@ -93,7 +93,9 @@ fn print_usage() {
     println!(
         "  hook <name> [args...]  Run Git hook (pre-commit, commit-msg, pre-push, reference-transaction)"
     );
-    println!("  validate [--k-inv-15|--all]  Check layout, TOML, WiX, SVGs, hooks, and walls");
+    println!(
+        "  validate [--strict] [--k-inv-15|--all]  Check layout, TOML, WiX, SVGs, hooks, walls, and submodule parity"
+    );
     println!("  tdd verify-range --base <sha> [--offline]  Run trusted Red-First replay judge");
     println!("  check [--offline] --base <sha>  Run local lint, tests, and offline TDD replay");
     println!("  install-hooks          Set core.hooksPath=.githooks");

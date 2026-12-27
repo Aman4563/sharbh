@@ -319,6 +319,32 @@ fn check_brand_tokens(root: &Path, facts: &RepoFacts, out: &mut Vec<Violation>) 
         });
     }
 
+    match crate::tokens::audit_sbc_quantized_tokens(tokens) {
+        Ok(report) => {
+            for diag in report
+                .rgb565_diagnostics
+                .iter()
+                .chain(report.c8_diagnostics.iter())
+            {
+                if diag.severity == Severity::Error {
+                    out.push(Violation {
+                        file: diag.file.clone(),
+                        line: diag.line,
+                        severity: diag.severity,
+                        code: diag.code,
+                        message: diag.message.clone(),
+                    });
+                }
+            }
+        }
+        Err(msg) => out.push(Violation::error(
+            "brand/tokens.toml".to_owned(),
+            1,
+            "SBC_QUANT_AUDIT",
+            msg,
+        )),
+    }
+
     // Check brand/generated/tokens.rs parity.
     let gen_rs_path = root.join("brand/generated/tokens.rs");
     let expected_rs = tokens.render_tokens_rs();

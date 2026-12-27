@@ -313,7 +313,7 @@ pub struct MorphStabilityReport {
     pub webviews: usize,
 }
 
-/// Result after the runner renders and compares swatch sheets for all 22 themes (`VER-SURF-66`).
+/// Result after the runner renders and compares swatch sheets for all 24 themes (`VER-SURF-66`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SwatchAuditReport {
     pub theme_count: usize,
@@ -378,12 +378,12 @@ impl DriveRunner {
         })
     }
 
-    /// Renders swatch sheets for all 22 Trinity schema v2 themes (`cvd_safe = false`).
+    /// Renders swatch sheets for all 24 built-in schema v2 themes (`cvd_safe = false`, `48` base + CVD states).
     pub fn run_swatch_audit(&self) -> Result<SwatchAuditReport, DriveError> {
         self.run_swatch_audit_cvd(false)
     }
 
-    /// Renders swatch sheets for all 22 Trinity schema v2 themes with optional CVD-safe tokens.
+    /// Renders swatch sheets for all 24 built-in schema v2 themes with optional CVD-safe tokens (`48` states).
     pub fn run_swatch_audit_cvd(&self, cvd_safe: bool) -> Result<SwatchAuditReport, DriveError> {
         let mut sheets = Vec::with_capacity(ALL_THEME_IDS.len());
         let mut slugs = Vec::with_capacity(ALL_THEME_IDS.len());

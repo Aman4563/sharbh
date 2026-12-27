@@ -2,6 +2,10 @@ use std::fs;
 use std::path::Path;
 
 pub fn run(repo_root: &Path) -> Result<(), String> {
+    run_with_options(repo_root, false)
+}
+
+pub fn run_with_options(repo_root: &Path, strict: bool) -> Result<(), String> {
     let mut errors = Vec::new();
     check_no_shell_scripts(repo_root, &mut errors);
     check_github_script_policy(repo_root, &mut errors);
@@ -17,10 +21,7 @@ pub fn run(repo_root: &Path) -> Result<(), String> {
     check_codeowners(repo_root, &mut errors);
     check_gitmodules_allowlist(repo_root, &mut errors);
     check_zero_entitlement_boundary(repo_root, &mut errors);
-    check_trinity_nx_parity(repo_root, &mut errors);
-    check_trinity_icon_ir_parity(repo_root, &mut errors);
-    check_trinity_og_card_parity(repo_root, &mut errors);
-    check_trinity_http_parity(repo_root, &mut errors);
+    check_submodule_file_parity(repo_root, strict, &mut errors);
     check_website_propagation_triggers(repo_root, &mut errors);
     check_clippy_profiles(repo_root, &mut errors);
     check_k_inv_15_source_walls(repo_root, &mut errors);
@@ -58,21 +59,38 @@ pub fn run_k_inv_15(repo_root: &Path) -> Result<(), String> {
 }
 
 pub fn run_cli(repo_root: &Path, args: &[String]) -> Result<(), String> {
-    match args {
-        [] => run(repo_root),
-        [flag] if flag == "--k-inv-15" || flag == "k-inv-15" => run_k_inv_15(repo_root),
-        [flag] if flag == "--all" => {
-            run(repo_root)?;
-            run_k_inv_15(repo_root)
+    let mut strict = false;
+    let mut run_main = false;
+    let mut run_k = false;
+    for arg in args {
+        match arg.as_str() {
+            "--strict" => strict = true,
+            "--k-inv-15" | "k-inv-15" => run_k = true,
+            "--all" => {
+                run_main = true;
+                run_k = true;
+            }
+            "-h" | "--help" | "help" => {
+                println!("Usage: cargo xtask validate [--strict] [--k-inv-15|--all]");
+                return Ok(());
+            }
+            other => {
+                return Err(format!(
+                    "Unknown validate argument '{other}'. Use --strict, --k-inv-15, or --all."
+                ));
+            }
         }
-        [flag] if flag == "-h" || flag == "--help" || flag == "help" => {
-            println!("Usage: cargo xtask validate [--k-inv-15|--all]");
-            Ok(())
-        }
-        [other, ..] => Err(format!(
-            "Unknown validate argument '{other}'. Use --k-inv-15 or --all."
-        )),
     }
+    if !run_main && !run_k {
+        run_main = true;
+    }
+    if run_main {
+        run_with_options(repo_root, strict)?;
+    }
+    if run_k {
+        run_k_inv_15(repo_root)?;
+    }
+    Ok(())
 }
 
 const MAX_SOURCE_SCAN_BYTES: u64 = 4 * 1024 * 1024;
@@ -695,7 +713,7 @@ fn check_clippy_profiles(repo_root: &Path, errors: &mut Vec<String>) {
         Err(_) => errors.push("Missing required .srx/lint-baseline.yaml (ADR-0028).".to_owned()),
     }
 
-    for sub in ["prangri", "shulni"] {
+    for sub in ["prangri", "shulni", "mandrh"] {
         let manifest = repo_root.join(sub).join("Cargo.toml");
         if !manifest.is_file() {
             println!(
@@ -1936,7 +1954,7 @@ fn unquote_yaml_scalar(raw: &str) -> &str {
 }
 
 fn contains_forbidden_shop_prefix(title: &str) -> Option<&'static str> {
-    const FORBIDDEN: &[&str] = &["srx", "srxd", "sn", "pn", "prx", "pg"];
+    const FORBIDDEN: &[&str] = &["srx", "srxd", "sn", "pn", "prx", "pg", "mn", "mnx"];
     for token in title.split(|c: char| !c.is_ascii_alphanumeric()) {
         if token.is_empty() {
             continue;
@@ -1980,7 +1998,7 @@ fn validate_shop_sku(
             "brand/shop/catalog.yaml SKU '{}' is missing pillar.",
             sku.id
         ));
-    } else if matches!(sku.pillar.as_str(), "shulni" | "prangri")
+    } else if matches!(sku.pillar.as_str(), "shulni" | "prangri" | "mandrh")
         && pillar_statuses.get(&sku.pillar).map(String::as_str) == Some("gated_m4")
     {
         errors.push(format!(
@@ -2812,6 +2830,77 @@ fn walk_zero_entitlement_rs(
                 errors.push(format!(
                     "Prohibited commercial entitlement token '{token}' in {display}."
                 ));
+            }
+        }
+    }
+}
+
+fn check_submodule_file_parity(repo_root: &Path, strict: bool, errors: &mut Vec<String>) {
+    for &(sub, _url) in ALLOWED_SUBMODULES {
+        let sub_dir = repo_root.join(sub);
+        let initialized = sub_dir.join(".git").exists();
+        if !initialized {
+            if strict {
+                errors.push(format!(
+                    "Uninitialized submodule '{sub}' under --strict parity check."
+                ));
+            } else {
+                println!("NOTE: Skipped_UninitializedSubmodule({sub})");
+            }
+        }
+    }
+
+    check_trinity_nx_parity(repo_root, errors);
+    check_trinity_icon_ir_parity(repo_root, errors);
+    check_trinity_og_card_parity(repo_root, errors);
+    check_trinity_http_parity(repo_root, errors);
+
+    const THEME_PARITY: &[(&str, &str, &str)] = &[
+        (
+            "shulni/Cargo.toml",
+            "brand/themes/shulni.toml",
+            "shulni/brand/themes/shulni.toml",
+        ),
+        (
+            "prangri/Cargo.toml",
+            "brand/themes/prangri.toml",
+            "prangri/brand/themes/prangri.toml",
+        ),
+        (
+            "mandrh/Cargo.toml",
+            "brand/themes/mandrh.toml",
+            "mandrh/brand/themes/mandrh.toml",
+        ),
+    ];
+    for &(sentinel, canon_rel, sub_rel) in THEME_PARITY {
+        if !repo_root.join(sentinel).is_file() {
+            continue;
+        }
+        let Ok(canon_bytes) = fs::read(repo_root.join(canon_rel)) else {
+            continue;
+        };
+        let sub_path = repo_root.join(sub_rel);
+        let result = match fs::symlink_metadata(&sub_path) {
+            Ok(meta) if meta.file_type().is_symlink() => Err(format!(
+                "Cross-Vyuha theme mirror '{sub_rel}' cannot be a symlink."
+            )),
+            Ok(_) => match fs::read(&sub_path) {
+                Ok(bytes) if bytes == canon_bytes => Ok(()),
+                Ok(_) => Err(format!(
+                    "Cross-Vyuha theme drift: '{sub_rel}' differs from '{canon_rel}'."
+                )),
+                Err(e) => Err(format!("Cannot read '{sub_rel}': {e}")),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!(
+                "Cross-Vyuha theme missing: '{sub_rel}' is required under --strict."
+            )),
+            Err(e) => Err(format!("Cannot inspect '{sub_rel}': {e}")),
+        };
+        if let Err(msg) = result {
+            if strict {
+                errors.push(msg);
+            } else {
+                println!("NOTE: {msg} (deferred to Wave 4 / --strict)");
             }
         }
     }
@@ -4444,6 +4533,62 @@ mod validate_hardening_tests {
         let mut errs = Vec::new();
         check_clippy_profiles(&dir, &mut errs);
         assert!(errs.is_empty(), "expected clean clippy profiles: {errs:?}");
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn strict_submodule_parity_rejects_uninitialized_and_theme_drift()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-submod-strict")?;
+        let mut errs = Vec::new();
+        super::check_submodule_file_parity(&dir, true, &mut errs);
+        assert!(
+            errs.iter().any(|m| m.contains("Uninitialized submodule 'mandrh'")),
+            "expected uninitialized mandrh error: {errs:?}"
+        );
+
+        let canon_dir = dir.join("brand/themes");
+        let mandrh_themes = dir.join("mandrh/brand/themes");
+        fs::create_dir_all(&canon_dir)?;
+        fs::create_dir_all(&mandrh_themes)?;
+        fs::write(dir.join("mandrh/Cargo.toml"), "[package]\nname = \"mn\"\n")?;
+        fs::write(canon_dir.join("mandrh.toml"), "bg_canvas = \"#181021\"\n")?;
+        fs::write(mandrh_themes.join("mandrh.toml"), "bg_canvas = \"#18101E\"\n")?;
+
+        let mut non_strict_errs = Vec::new();
+        super::check_submodule_file_parity(&dir, false, &mut non_strict_errs);
+        assert!(
+            non_strict_errs.is_empty(),
+            "wave 1 default mode must defer theme parity: {non_strict_errs:?}"
+        );
+
+        let mut strict_errs = Vec::new();
+        super::check_submodule_file_parity(&dir, true, &mut strict_errs);
+        assert!(
+            strict_errs.iter().any(|m| m.contains("Cross-Vyuha theme drift")),
+            "strict mode must reject drifted mandrh.toml: {strict_errs:?}"
+        );
+
+        assert_eq!(super::contains_forbidden_shop_prefix("mn hoodie"), Some("mn"));
+        assert_eq!(super::contains_forbidden_shop_prefix("mnx mug"), Some("mnx"));
+        let mut sku_errs = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut statuses = std::collections::BTreeMap::new();
+        statuses.insert("mandrh".to_owned(), "gated_m4".to_owned());
+        let sku = super::ShopSku {
+            id: "mandrh-tee".to_owned(),
+            pillar: "mandrh".to_owned(),
+            title: "Mandrh Tee".to_owned(),
+            register: "Register A".to_owned(),
+            master_svg: "brand/print/mark-dark.svg".to_owned(),
+        };
+        super::validate_shop_sku(&dir, &sku, &mut seen, &statuses, &mut sku_errs);
+        assert!(
+            sku_errs.iter().any(|m| m.contains("gated_m4")),
+            "expected gated_m4 error for mandrh: {sku_errs:?}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())

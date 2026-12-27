@@ -209,7 +209,7 @@ impl ThemeSource {
     }
 }
 
-/// Built-in theme identifier (`10` symmetric families × `2` + `2` HC baselines = `22`).
+/// Built-in theme identifier (`11` symmetric families × `2` + `2` HC baselines = `24`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ThemeId {
@@ -750,7 +750,7 @@ pub const STATIC_TABLE_BYTES: usize = core::mem::size_of::<[ChromeTokens; THEME_
     + core::mem::size_of::<[AnsiTokens; THEME_COUNT]>()
     + core::mem::size_of::<[SyntaxTokens; THEME_COUNT]>()
     + core::mem::size_of::<[ThemeSpec; THEME_COUNT * 2]>()
-    + core::mem::size_of::<[[u8; 2]; 22]>();
+    + core::mem::size_of::<[[u8; 2]; THEME_COUNT]>();
 
 /// Headless, zero-I/O 3-axis theme resolver.
 pub struct ThemeResolver;
@@ -1091,7 +1091,7 @@ pub static SAFETY_CAPSULES: [SafetyCapsuleSet; SAFETY_CAPSULE_COUNT] = [
     },
 ];
 
-/// Materialized ChromeTokens for all 22 themes (base + CVD).
+/// Materialized ChromeTokens for all 24 themes (base + CVD).
 pub static CHROME: [ChromeTokens; THEME_COUNT * 2] = [
     ChromeTokens {
         bg_canvas: Rgba8::rgb(24, 12, 16),
@@ -2391,7 +2391,7 @@ pub static CHROME: [ChromeTokens; THEME_COUNT * 2] = [
     },
 ];
 
-/// Materialized DiffTokens for all 22 themes (base + CVD).
+/// Materialized DiffTokens for all 24 themes (base + CVD).
 pub static DIFF: [DiffTokens; THEME_COUNT * 2] = [
     DiffTokens {
         add_bg: Rgba8::rgba(22, 163, 74, 66),
@@ -3355,7 +3355,7 @@ pub static DIFF: [DiffTokens; THEME_COUNT * 2] = [
     },
 ];
 
-/// Materialized AnsiTokens for all 22 themes.
+/// Materialized AnsiTokens for all 24 themes.
 pub static ANSI: [AnsiTokens; THEME_COUNT] = [
     AnsiTokens {
         palette16: [
@@ -4271,7 +4271,7 @@ pub static ANSI: [AnsiTokens; THEME_COUNT] = [
     },
 ];
 
-/// Materialized 20-role SyntaxTokens for all 22 themes.
+/// Materialized 20-role SyntaxTokens for all 24 themes.
 pub static SYNTAX: [SyntaxTokens; THEME_COUNT] = [
     SyntaxTokens {
         keyword: Rgba8::rgb(233, 213, 255),

@@ -681,7 +681,10 @@ pub fn verify_site_all(
         let narrative_path = repo_root.join("brand/narrative.yaml");
         if narrative_path.is_file() {
             let raw = fs::read_to_string(&narrative_path)?;
-            if let Ok(nar) = srx_docgen::narrative::parse_narrative_yaml(&raw) {
+            let nar = srx_docgen::narrative::parse_narrative_yaml(&raw).map_err(|e| {
+                SiteError::InvalidManifest(format!("Invalid brand/narrative.yaml: {e:?}"))
+            })?;
+            {
                 let index_html = fs::read_to_string(out_dir.join("index.html"))?;
                 if !index_html.contains(&nar.positioning.headline) {
                     return Err(SiteError::InvalidManifest(
