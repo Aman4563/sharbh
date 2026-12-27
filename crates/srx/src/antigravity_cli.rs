@@ -325,6 +325,155 @@ pub enum MediaAction {
     },
 }
 
+const MAX_MEDIA_REL_PATH_BYTES: usize = 1024;
+const MAX_MEDIA_WORKTREE_BYTES: usize = 256;
+const MAX_MEDIA_PREVIEW_DIM: u32 = 2048;
+const MAX_MEDIA_PREVIEW_PAGE: usize = 4096;
+
+fn is_unsafe_media_char(ch: char) -> bool {
+    ch.is_control()
+        || matches!(
+            ch,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+fn validate_media_rel_path(rel_path: &str) -> Result<(), String> {
+    if rel_path.is_empty()
+        || rel_path.len() > MAX_MEDIA_REL_PATH_BYTES
+        || rel_path.trim() != rel_path
+        || rel_path.chars().any(is_unsafe_media_char)
+        || rel_path.starts_with('/')
+        || rel_path.contains('\\')
+        || rel_path.contains(':')
+    {
+        return Err("invalid media rel_path".to_owned());
+    }
+    let lower = rel_path.to_ascii_lowercase();
+    if lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") {
+        return Err("percent-encoded path traversal is forbidden in media rel_path".to_owned());
+    }
+    if rel_path
+        .split('/')
+        .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+    {
+        return Err("media rel_path contains invalid path segment".to_owned());
+    }
+    Ok(())
+}
+
+fn validate_media_worktree(worktree: &str) -> Result<(), String> {
+    if worktree.is_empty() {
+        return Ok(());
+    }
+    if worktree.len() > MAX_MEDIA_WORKTREE_BYTES
+        || worktree.trim() != worktree
+        || worktree.chars().any(is_unsafe_media_char)
+    {
+        return Err("invalid media worktree identifier".to_owned());
+    }
+    Ok(())
+}
+
+fn validate_media_preview_bounds(
+    max_width: u32,
+    max_height: u32,
+    page: usize,
+) -> Result<(), String> {
+    if !(1..=MAX_MEDIA_PREVIEW_DIM).contains(&max_width)
+        || !(1..=MAX_MEDIA_PREVIEW_DIM).contains(&max_height)
+    {
+        return Err(format!(
+            "media preview bounds must be in 1..={MAX_MEDIA_PREVIEW_DIM}"
+        ));
+    }
+    if page > MAX_MEDIA_PREVIEW_PAGE {
+        return Err(format!(
+            "media preview page must be in 0..={MAX_MEDIA_PREVIEW_PAGE}"
+        ));
+    }
+    Ok(())
+}
+
+fn sanitize_media_terminal_field(raw: &str, max_chars: usize) -> String {
+    let bytes = raw.as_bytes();
+    let mut stripped = String::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b {
+            match bytes.get(i + 1).copied() {
+                Some(b'[') => {
+                    i += 2;
+                    while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                        i += 1;
+                    }
+                    if i < bytes.len() {
+                        i += 1;
+                    }
+                    continue;
+                }
+                Some(b']') => {
+                    i += 2;
+                    while i < bytes.len() {
+                        if bytes[i] == 0x07 {
+                            i += 1;
+                            break;
+                        }
+                        if bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'\\') {
+                            i += 2;
+                            break;
+                        }
+                        i += 1;
+                    }
+                    continue;
+                }
+                _ => {
+                    i += 1;
+                    continue;
+                }
+            }
+        }
+        let Some(ch) = raw[i..].chars().next() else {
+            break;
+        };
+        i += ch.len_utf8();
+        if is_unsafe_media_char(ch) {
+            continue;
+        }
+        stripped.push(ch);
+    }
+    stripped.chars().take(max_chars).collect()
+}
+
+fn format_media_stat_line(resp: &MediaStatRangeResp) -> String {
+    format!(
+        "Media {}: mime={} size={}B inline={} os_handoff={}",
+        sanitize_media_terminal_field(&resp.rel_path, 256),
+        sanitize_media_terminal_field(&resp.mime_type, 128),
+        resp.size_bytes,
+        resp.inline_preview_allowed,
+        resp.os_handoff_required
+    )
+}
+
+fn format_media_preview_line(resp: &MediaRenderPreviewResp) -> String {
+    let prefix = sanitize_media_terminal_field(&resp.blake3_hex, 16);
+    format!(
+        "Preview {}: format={} {}x{} png={}B blake3={prefix} os_handoff={}",
+        sanitize_media_terminal_field(&resp.rel_path, 256),
+        sanitize_media_terminal_field(&resp.format, 32),
+        resp.width,
+        resp.height,
+        resp.png_bytes,
+        resp.os_handoff_required
+    )
+}
+
 /// Handles `srx media <action>`.
 pub fn cmd_media(action: MediaAction) -> Result<(), String> {
     match action {
@@ -334,6 +483,8 @@ pub fn cmd_media(action: MediaAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            validate_media_rel_path(&rel_path)?;
+            validate_media_worktree(&worktree)?;
             let dir = resolve_state_dir(state_dir);
             let req = MediaStatRangeReq {
                 worktree_id: worktree,
@@ -347,14 +498,7 @@ pub fn cmd_media(action: MediaAction) -> Result<(), String> {
                     serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
                 );
             } else {
-                println!(
-                    "Media {}: mime={} size={}B inline={} os_handoff={}",
-                    resp.rel_path,
-                    resp.mime_type,
-                    resp.size_bytes,
-                    resp.inline_preview_allowed,
-                    resp.os_handoff_required
-                );
+                println!("{}", format_media_stat_line(&resp));
             }
             Ok(())
         }
@@ -367,6 +511,9 @@ pub fn cmd_media(action: MediaAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
+            validate_media_rel_path(&rel_path)?;
+            validate_media_worktree(&worktree)?;
+            validate_media_preview_bounds(max_width, max_height, page)?;
             let dir = resolve_state_dir(state_dir);
             let req = MediaRenderPreviewReq {
                 worktree_id: worktree,
@@ -383,16 +530,7 @@ pub fn cmd_media(action: MediaAction) -> Result<(), String> {
                     serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
                 );
             } else {
-                let prefix = &resp.blake3_hex[..resp.blake3_hex.len().min(16)];
-                println!(
-                    "Preview {}: format={} {}x{} png={}B blake3={prefix} os_handoff={}",
-                    resp.rel_path,
-                    resp.format,
-                    resp.width,
-                    resp.height,
-                    resp.png_bytes,
-                    resp.os_handoff_required
-                );
+                println!("{}", format_media_preview_line(&resp));
             }
             Ok(())
         }
@@ -1636,5 +1774,48 @@ mod tests {
             } if rel_path == "assets/logo.svg"
         ));
         Ok(())
+    }
+
+    #[test]
+    fn media_cli_validates_inputs_and_sanitizes_terminal_output_without_utf8_panic() {
+        assert!(validate_media_rel_path("assets/logo.svg").is_ok());
+        for bad in [
+            "",
+            "../a",
+            "a/../b",
+            "/etc/passwd",
+            "a\\b",
+            "%2e%2e/x",
+            "a/\u{202E}b.png",
+        ] {
+            assert!(
+                validate_media_rel_path(bad).is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
+        assert!(validate_media_worktree("").is_ok());
+        assert!(validate_media_worktree("wt-1").is_ok());
+        assert!(validate_media_worktree("wt\u{202E}1").is_err());
+        assert!(validate_media_preview_bounds(64, 64, 0).is_ok());
+        assert!(validate_media_preview_bounds(0, 64, 0).is_err());
+        assert!(validate_media_preview_bounds(2049, 64, 0).is_err());
+        assert!(validate_media_preview_bounds(64, 64, 4097).is_err());
+
+        let resp = MediaRenderPreviewResp {
+            rel_path: "a\x1b[31m\u{202E}.svg".to_owned(),
+            format: "svg\x1b]0;title\x07".to_owned(),
+            width: 8,
+            height: 8,
+            png_bytes: 10,
+            png_base64: None,
+            blake3_hex: "😀".repeat(10),
+            os_handoff_required: false,
+        };
+        let line = format_media_preview_line(&resp);
+        assert!(!line.contains('\x1b'));
+        assert!(!line.contains('\u{202E}'));
+        assert!(!line.contains("[31m"));
+        assert!(!line.contains("title"));
+        assert!(line.contains("blake3="));
     }
 }
