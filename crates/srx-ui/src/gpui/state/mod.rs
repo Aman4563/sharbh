@@ -1,6 +1,8 @@
 //! View state types, bounded text/diff helpers, and workbench layout persistence
 //! for [`SharbhDesktopView`] (`design/reliability.md` Phase 3).
 
+mod focus;
+
 use crate::gpui_app::SharbhDesktopView;
 use crate::state::{
     DEFAULT_INSPECTOR_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_SPLIT_RATIO, MAX_INSPECTOR_WIDTH_PX,
