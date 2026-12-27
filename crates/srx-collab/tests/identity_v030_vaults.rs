@@ -366,3 +366,51 @@ fn vault3_old_recovery_key_cannot_decrypt_post_rotation_epoch()
     assert_eq!(plain, b"{\"provider\":\"openai\"}");
     Ok(())
 }
+
+#[test]
+fn byok_and_rotation_checklist_reject_recovery_kit_and_oversized_providers() {
+    use srx_collab::build_recovery_rotation_checklist;
+
+    for (provider, key_label, secret_utf8) in [
+        ("openai", "primary", "SRX-RK1-SECRET"),
+        ("openai", "primary", "srx-rk1-secret"),
+        ("SRX-RK1-prov", "primary", "sk-placeholder-1234"),
+        ("openai", "sRx-Rk1-label", "sk-placeholder-1234"),
+    ] {
+        let entry = ByokSecretEntry {
+            provider: provider.to_owned(),
+            key_label: key_label.to_owned(),
+            kind: ByokSecretKind::StaticApiKey,
+            secret_utf8: secret_utf8.to_owned(),
+        };
+        assert!(
+            matches!(
+                validate_byok_secret_entry(&entry),
+                Err(IdentityError::InvalidInput(_))
+            ),
+            "expected rejection for ({provider}, {key_label}, {secret_utf8})"
+        );
+    }
+
+    let mut providers = vec![
+        "SRX-RK1-LEAK".to_owned(),
+        "srx-rk1-leak".to_owned(),
+        "openai`x".to_owned(),
+        "a".repeat(65),
+        "bad\u{E0001}tag".to_owned(),
+        "bad\u{00AD}shy".to_owned(),
+        "  ".to_owned(),
+    ];
+    for idx in 0..80 {
+        providers.push(format!("provider-{idx:02}"));
+    }
+    let checklist = build_recovery_rotation_checklist(&providers);
+    assert_eq!(checklist.len(), 64);
+    assert!(
+        checklist
+            .iter()
+            .all(|line| !line.to_ascii_lowercase().contains("srx-rk1-")
+                && !line.contains('\u{E0001}')
+                && !line.contains('\u{00AD}'))
+    );
+}

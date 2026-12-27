@@ -62,12 +62,20 @@ pub const VAULT_HISTORY_CHUNK_DOMAIN: &[u8] = b"srx:vault:history:chunk:v1\0";
 pub const VAULT_PURGE_CHUNK_DOMAIN: &[u8] = b"SRX-VAULT-PURGE-CHUNK-V1\0";
 /// Maximum plaintext size in bytes for a single static BYOK secret inside Vault `3`.
 pub const MAX_BYOK_SECRET_BYTES: usize = 4_096;
+/// Maximum UTF-8 byte length for a BYOK provider identifier.
+const MAX_BYOK_PROVIDER_BYTES: usize = 64;
+/// Maximum unique provider entries emitted in a recovery rotation checklist.
+const MAX_ROTATION_PROVIDERS: usize = 64;
 
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const RECOVERY_KIT_BASE32_LEN: usize = 58;
 
 fn is_unsafe_identity_char(c: char) -> bool {
     c.is_control() || crate::is_invisible_format(c)
+}
+
+fn contains_recovery_kit_prefix(value: &str) -> bool {
+    value.to_ascii_lowercase().contains("srx-rk1-")
 }
 
 fn validate_identity_text(
@@ -89,6 +97,11 @@ fn validate_identity_text(
     if value.chars().any(is_unsafe_identity_char) {
         return Err(IdentityError::InvalidInput(format!(
             "{field} contains forbidden control or BiDi characters"
+        )));
+    }
+    if contains_recovery_kit_prefix(value) {
+        return Err(IdentityError::InvalidInput(format!(
+            "{field} must not contain recovery kit material"
         )));
     }
     Ok(())
@@ -1052,7 +1065,7 @@ pub fn validate_byok_secret_entry(entry: &ByokSecretEntry) -> Result<(), Identit
         ));
     }
     if entry.provider.trim().is_empty()
-        || entry.provider.len() > 64
+        || entry.provider.len() > MAX_BYOK_PROVIDER_BYTES
         || entry.provider.chars().any(is_unsafe_identity_char)
     {
         return Err(IdentityError::InvalidInput(
@@ -1070,6 +1083,14 @@ pub fn validate_byok_secret_entry(entry: &ByokSecretEntry) -> Result<(), Identit
     if entry.secret_utf8.is_empty() || entry.secret_utf8.len() > MAX_BYOK_SECRET_BYTES {
         return Err(IdentityError::InvalidInput(
             "BYOK secret must be between 1 and 4096 bytes".to_owned(),
+        ));
+    }
+    if contains_recovery_kit_prefix(&entry.provider)
+        || contains_recovery_kit_prefix(&entry.key_label)
+        || contains_recovery_kit_prefix(&entry.secret_utf8)
+    {
+        return Err(IdentityError::InvalidInput(
+            "Vault 3 rejects SRX-RK1- recovery kit material".to_owned(),
         ));
     }
     let lower = entry.secret_utf8.to_ascii_lowercase();
@@ -1110,11 +1131,20 @@ pub fn build_recovery_rotation_checklist(active_secret_providers: &[String]) -> 
     let mut unique = BTreeSet::new();
     for raw in active_secret_providers {
         let trimmed = raw.trim();
-        if !trimmed.is_empty() && !trimmed.chars().any(is_unsafe_identity_char) {
-            unique.insert(format!(
-                "Rotate BYOK static API key for provider `{trimmed}`"
-            ));
+        if trimmed.is_empty()
+            || trimmed.len() > MAX_BYOK_PROVIDER_BYTES
+            || trimmed.contains('`')
+            || contains_recovery_kit_prefix(trimmed)
+            || trimmed.chars().any(is_unsafe_identity_char)
+        {
+            continue;
         }
+        if unique.len() >= MAX_ROTATION_PROVIDERS {
+            break;
+        }
+        unique.insert(format!(
+            "Rotate BYOK static API key for provider `{trimmed}`"
+        ));
     }
     unique.into_iter().collect()
 }

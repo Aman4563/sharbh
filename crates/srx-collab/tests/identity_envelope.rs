@@ -948,3 +948,67 @@ fn envelope_binds_writer_node_id_in_aad_and_rejects_zero_or_truncated_inputs()
     assert!(open_vault_snapshot(&zero_epoch, &cert_a, [2u8; 32], &dev_key, 0).is_err());
     Ok(())
 }
+
+#[test]
+fn idlog_rejects_recovery_kit_material_in_labels_and_reasons() -> Result<(), IdentityError> {
+    let root_sk = SigningKey::from_bytes(&derive_root_ed25519_seed(&[0x41u8; 32]));
+    let peer_sk = SigningKey::from_bytes(&[0x42u8; 32]);
+    let root_pk = root_sk.verifying_key().to_bytes();
+    let srx_id = derive_srx_id(&root_pk);
+
+    let genesis = sign_id_log_entry(
+        &root_sk,
+        Vec::new(),
+        IdLogKind::Genesis,
+        SignerRole::OfflineRoot,
+        serde_json::json!({ "srx_id": format_srx_id(&srx_id), "version": 1 }).to_string(),
+    )?;
+
+    let bad_add_payload = serde_json::to_string(&DeviceAddPayload {
+        node_id_hex: peer_sk
+            .verifying_key()
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+        device_label: "Laptop sRx-Rk1-SECRET".to_owned(),
+        surface_kind: SurfaceKind::DesktopGui,
+        vault_mask: VAULT_MASK_ALL_V020,
+        role: SignerRole::Operational,
+    })
+    .map_err(|e| IdentityError::InvalidInput(e.to_string()))?;
+    let bad_add = sign_id_log_entry(
+        &root_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::DeviceAdd,
+        SignerRole::OfflineRoot,
+        bad_add_payload,
+    )?;
+    assert!(matches!(
+        merge_id_log_dag(&[genesis.clone(), bad_add]),
+        Err(IdentityError::InvalidInput(_))
+    ));
+
+    let bad_rev_payload = serde_json::to_string(&DeviceRevokePayload {
+        node_id_hex: peer_sk
+            .verifying_key()
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+        reason: Some("leaked srx-rk1-token".to_owned()),
+    })
+    .map_err(|e| IdentityError::InvalidInput(e.to_string()))?;
+    let bad_rev = sign_id_log_entry(
+        &root_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::DeviceRevoke,
+        SignerRole::OfflineRoot,
+        bad_rev_payload,
+    )?;
+    assert!(matches!(
+        merge_id_log_dag(&[genesis, bad_rev]),
+        Err(IdentityError::InvalidInput(_))
+    ));
+    Ok(())
+}
