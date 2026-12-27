@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Implemented (Phases 3-21 merged; Wave H complete)
+* **Status:** Implemented (Phases 3-22 merged; Wave I complete)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -323,3 +323,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 21 — Prangri Header Overlap Fix, 14 Act-1 Anchors, and Trika Pinball Triad (Wave H)
 
 41. [x] Fold `Density` into `#morph-popover` on `prangri.dev` (on top of `b52e959`), expand `proofs.rs` to `14` Act-1 build-verified anchors, add `Trika 3D Tactical Pinball Triad` cross-links across `sharbh.dev`, `shulni.dev`, and `prangri.dev`, cite `9a5ce633`/`55b08ced`/`34d7387f`/`ec352b1f`, and run the live Wave H browser audit.
+
+### Phase 22 — Trika README Parity and 16-Anchor Proof Milestone (Wave I)
+
+42. [x] Sync `shulni/README.md` and `prangri/README.md` with Waves F–I milestones, cite `ed5a300c` on `shulni.dev` and `2e856298` on `prangri.dev`, expand `proofs.rs` to `16` Act-1 build-verified anchors (`9d25e2df`, `fca0c4be`), sync `README.md`, and run the live Wave I browser audit.

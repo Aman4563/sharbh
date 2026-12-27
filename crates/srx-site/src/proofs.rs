@@ -111,6 +111,20 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Sandboxed resvg untrusted SVG preview and srxd media supervisor isolation.",
         local_cmd: "cargo test -p srx-webview",
     },
+    Act1ProofAnchor {
+        title: "Bounded WASM Outliner & PTC CLI",
+        commit_ref: "9d25e2df",
+        anchor_rel: "crates/srx-wasm/src/module.rs",
+        boundary: "Bounded outliner plugin patches, BiDi/ESC rejection, constant-time CAS check, and srx ptc input hardening (cb54a5ab).",
+        local_cmd: "cargo test -p srx-wasm",
+    },
+    Act1ProofAnchor {
+        title: "Wave 9 Font Crispness & Delta Guards",
+        commit_ref: "fca0c4be",
+        anchor_rel: "crates/srx-font/src/devanagari.rs",
+        boundary: "Wave 9 Phase 3 Devanagari, Box Drawing, Powerline, Greek/Math crispness plus unified delta relay/secret hardening (f615ce80).",
+        local_cmd: "cargo test -p srx-font",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -172,6 +186,8 @@ mod tests {
             "ES256",
             "/ptc",
             "resvg",
+            "srx-wasm",
+            "Devanagari",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

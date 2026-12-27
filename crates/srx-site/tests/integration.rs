@@ -6243,6 +6243,8 @@ fn benchmarks_cagebench_v003_and_receipt_panel() {
         "ES256",
         "/ptc",
         "resvg",
+        "srx-wasm",
+        "Devanagari",
         "cagebench_signers",
     ] {
         assert!(
