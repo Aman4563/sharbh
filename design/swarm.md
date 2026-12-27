@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra
 * **Version:** `0.0.1`
 * **Date:** 2026-12-21
-* **Status:** Resolved (Audited with `/egm-review` and `/egm-resolve`; Ready for Phase 1)
+* **Status:** Implemented
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Cross-References:** [Workspace Rules](../AGENTS.md) | [Canonical Agents](../.agents/README.md) | [Orchestration Feature Specification](../features/orchestration.md) | [Plan Feature Specification](../features/plan.md) | [Feature Freeze](../features/freeze.md) | [Agent Specification](../specs/agent.md) | [Kernel Specification](../specs/kernel.md) | [Sandbox Specification](../specs/sandbox.md) | [Proto Specification](../specs/proto.md) | [OmO Dossier](../dossiers/omo/README.md) | [Workflows](./workflows.md)
 
@@ -547,6 +547,18 @@ Scope covers **Phase 1 (`v0.0.1`)** and **Phase 2 (`v0.1.0`)** only. `v0.2.0` in
   * **`V-SWM-04`** (`crates/srx-agent/src/runtime.rs`, `crates/srx-index/src/store.rs`): under `AirgapLocal`, `/map` returns `CodeGraphResponse` offline (`GraphCompleteness::Partial`) and `/hyperplan` sets `availability_hold = 1` without `SystemicFaultStreak` increase. Planted fault: offline skip increases `SystemicFaultStreak`.
   * **`V-SWM-05`** (`crates/srx-kernel/src/plan.rs`, `crates/srx-kernel/src/dag.rs`): `PlanProposalBatch` rejects cyclic DAGs, enforces `released_ns` single-active leases, rejects glob overlap, and runs checks again after `select` or `edit`. Planted fault: 2-node cycle or stale `bundle_blake3`.
   * **`V-SWM-06`** (`crates/srx-kernel/src/config.rs`, `crates/srx-policy/src/engine.rs`): `SecretMatcher` (`K-INV-12`) scrubs Lane-C output, requires `DeclassificationReceipt`, and blocks private context on External Scouts. `ConfigLoader` rejects repo-scoped `[aliases]` or `[presets]` (`ConfigWeakenDenied`) and privilege flags in aliases. Planted fault: `.srx/config.toml` `[aliases]` or `--sandbox` alias flag.
+
+---
+
+## Delivery Ledger
+
+Phase 1 (`FF-132`), Phase 2 (`FF-133`, `FF-134`), and the `v0.2.0` extensions (`FF-135`, `FF-136`) landed on `origin/main`. All verification detectors pass.
+
+| Phase | Commits | Summary |
+| :--- | :--- | :--- |
+| **Phase 1 (`FF-132`)** | `238ffd81` | Added `/hyperplan`, `/brainstorm`, and `/map` doors, `disable-model-invocation: true`, `.srx/runs/` ignore rule, and synced `agent_doors_summary` (`FLW-SWM-01`). |
+| **Phase 2 (`FF-133`, `FF-134`)** | `a37f249c`, `4b7b736e` | Built `6+2` functional roles, blind `/hyperplan` runtime, `PlanProposalBatch` (`0x0133`), `Cedar` `inv-9b`, offline `/map` (`0x0800`), and live IPC review (`V-SWM-01` to `V-SWM-06`). |
+| **`v0.2.0` Extensions (`FF-135`, `FF-136`)** | `5ceb8270`, `8c9184f2`, `b957d8d6` | Added `/work` DAG fan-out, `/loop` guards, `file_edit_intents` (`user_version = 2`), `--council` Debate-to-Artifact Firewall, `Observer`, `UserGlobal` `[presets]` and `[aliases]`, and live IPC wiring. |
 
 ---
 
