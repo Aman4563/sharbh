@@ -601,7 +601,10 @@ fn libexec_sibling_candidate(bin_dir: &Path, fname: &str) -> Option<PathBuf> {
     is_regular_non_symlink_file(&candidate).then_some(candidate)
 }
 
-fn resolve_sibling_bin(stem: &str, bin_dir: Option<&Path>) -> Result<Option<PathBuf>, String> {
+pub(crate) fn resolve_sibling_bin(
+    stem: &str,
+    bin_dir: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
     let fname = bin_name(stem);
     if let Some(dir) = bin_dir {
         if is_unsafe_path(dir) {

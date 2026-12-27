@@ -34,6 +34,8 @@ const GIT_SHOW_TIMEOUT: Duration = Duration::from_secs(15);
 const OCI_PULL_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_OCI_PULL_STDOUT_BYTES: usize = 1024 * 1024;
 const MAX_SUBPROCESS_STDERR_BYTES: usize = 64 * 1024;
+const WASM_VERIFY_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_WASM_VERIFY_STDOUT_BYTES: usize = 256 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 struct BoundedCommandOutput {
@@ -706,6 +708,17 @@ pub enum PluginAction {
     VerifyWasi {
         /// Path to the `WasiCapabilityProof` JSON file.
         proof: PathBuf,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify a Hub `WasiPlugin` spec out-of-process via sibling `srx-wasm` (`FF-172`).
+    VerifyHubWasi {
+        /// Path to the Hub WASI plugin verification spec JSON file.
+        spec: PathBuf,
+        /// Optional directory containing the sibling `srx-wasm` binary.
+        #[arg(long)]
+        bin_dir: Option<PathBuf>,
         /// Emit machine-readable JSON output.
         #[arg(long)]
         json: bool,
@@ -3366,6 +3379,53 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     caps.len(),
                     parsed_proof.max_fuel_budget,
                     parsed_proof.max_linear_memory_bytes
+                );
+            }
+            Ok(())
+        }
+        PluginAction::VerifyHubWasi {
+            spec,
+            bin_dir,
+            json,
+        } => {
+            let _ = crate::hub::read_regular_bounded(&spec, 1024 * 1024, "hub-verify-spec.json")?;
+            let spec_str = spec
+                .to_str()
+                .ok_or_else(|| "hub-verify-spec path must be valid UTF-8".to_owned())?;
+            let wasm_bin = crate::drill::resolve_sibling_bin("srx-wasm", bin_dir.as_deref())?
+                .ok_or_else(|| {
+                    "missing sibling binary 'srx-wasm' (build with: cargo build -p srx-wasm --bin srx-wasm)"
+                        .to_owned()
+                })?;
+            let mut cmd = Command::new(&wasm_bin);
+            cmd.env_clear()
+                .args(["--verify-hub-plugin", spec_str, "--json"]);
+            let out = run_command_bounded(
+                &mut cmd,
+                WASM_VERIFY_TIMEOUT,
+                MAX_WASM_VERIFY_STDOUT_BYTES,
+                MAX_SUBPROCESS_STDERR_BYTES,
+            )?;
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+                return Err(format!("srx-wasm rejected Hub WASI plugin: {stderr}"));
+            }
+            if out.stdout_truncated {
+                return Err("srx-wasm verification output exceeded 256 KiB cap".to_owned());
+            }
+            let parsed: serde_json::Value = serde_json::from_slice(&out.stdout)
+                .map_err(|e| format!("invalid JSON from srx-wasm --verify-hub-plugin: {e}"))?;
+            if parsed["verified"] != serde_json::Value::Bool(true) {
+                return Err("srx-wasm did not confirm verified=true".to_owned());
+            }
+            if json {
+                emit_json(&parsed)?;
+            } else {
+                println!(
+                    "OK: verified Hub WASI plugin id={} world={} aot_enabled={}",
+                    parsed["plugin_id"].as_str().unwrap_or(""),
+                    parsed["world"].as_str().unwrap_or(""),
+                    parsed["aot_enabled"].as_bool().unwrap_or(false)
                 );
             }
             Ok(())
