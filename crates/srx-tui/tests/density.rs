@@ -472,7 +472,7 @@ fn tab_context_local_shift_tab_safe_mode_palette_help_and_theme_picker_swatches(
     assert!(theme_screen.contains("Dark"));
     assert!(theme_screen.contains("Light"));
     assert!(theme_screen.contains("24 Vyuha + 40 OSS"));
-    assert!(theme_screen.contains("Trinity"));
+    assert!(theme_screen.contains("Dark · Vyuha"));
 
     // Legacy TUI alias and community OSS theme resolve directly via ThemeRef.
     assert_eq!(

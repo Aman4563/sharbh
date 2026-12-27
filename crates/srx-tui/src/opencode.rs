@@ -155,7 +155,7 @@ impl PickerModal {
                     let chrome = palette.chrome();
                     let pol = if palette.is_dark() { "Dark" } else { "Light" };
                     let kind = match theme_ref {
-                        srx_icons::community::ThemeRef::Builtin(_) => "Trinity",
+                        srx_icons::community::ThemeRef::Builtin(_) => "Vyuha",
                         srx_icons::community::ThemeRef::Community(_) => "OSS",
                     };
                     let slug = theme_ref.slug();
@@ -476,7 +476,7 @@ mod tests {
         assert!(
             p.items
                 .iter()
-                .any(|it| it.id == "sharbh-dark" && it.detail.contains("Trinity"))
+                .any(|it| it.id == "sharbh-dark" && it.detail.contains("Vyuha"))
         );
         assert!(
             p.items
