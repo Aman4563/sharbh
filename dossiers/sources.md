@@ -280,6 +280,10 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `weaveworks/flagger` | [flagger](./flagger/README.md) | Transferred to `fluxcd/flagger` (verified 2026-12-27) |
 | `kubernetes-incubator/kubespray` | [kubespray](./kubespray/README.md) | Transferred to `kubernetes-sigs/kubespray` (verified 2026-12-27) |
 | `ray-project/kuberay` | [kuberay](./kuberay/README.md) | Transferred to `kuberay-project/kuberay` (verified 2026-12-27) |
+| `alibaba/openyurt` | [openyurt](./openyurt/README.md) | Transferred to `openyurtio/openyurt` (verified 2026-12-27) |
+| `accuknox/KubeArmor` | [kubearmor](./kubearmor/README.md) | Transferred to `kubearmor/KubeArmor` (verified 2026-12-27) |
+| `loft-sh/devspace` | [devspace](./devspace/README.md) | Transferred to `devspace-sh/devspace` (verified 2026-12-27) |
+| `devspace-cloud/devspace` | [devspace](./devspace/README.md) | Transferred to `devspace-sh/devspace` (verified 2026-12-27) |
 
 ---
 

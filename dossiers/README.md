@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 940 (7 manual source-level audits + 933 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 481 | `Disqualified`: 120
+* **Total Tool Dossiers:** 948 (7 manual source-level audits + 941 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 489 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 34 ADRs | 20 feature docs (16 subsystem) | 434 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1149,3 +1149,11 @@
 | Kubespray | [kubespray](./kubespray/README.md) | Open-source, **Apache-2.0** *(Ansible Kubernetes deployment)* | **Interop** |
 | KubeRay | [kuberay](./kuberay/README.md) | Open-source, **Apache-2.0** *(Kubernetes Ray operator)* | **Interop** |
 | KubeEdge | [kubeedge](./kubeedge/README.md) | Open-source, **Apache-2.0** *(cloud-to-edge Kubernetes runtime)* | **Interop** |
+| Kubeflow Pipelines | [kubeflow-pipelines](./kubeflow-pipelines/README.md) | Open-source, **Apache-2.0** *(Kubernetes ML pipelines)* | **Interop** |
+| OpenYurt | [openyurt](./openyurt/README.md) | Open-source, **Apache-2.0** *(native edge Kubernetes)* | **Interop** |
+| Fluid | [fluid](./fluid/README.md) | Open-source, **Apache-2.0** *(Kubernetes dataset cache)* | **Interop** |
+| KubeArmor | [kubearmor](./kubearmor/README.md) | Open-source, **Apache-2.0** *(LSM-BPF runtime enforcement)* | **Interop** |
+| kube-bench | [kube-bench](./kube-bench/README.md) | Open-source, **Apache-2.0** *(CIS Kubernetes benchmark)* | **Interop** |
+| DevSpace | [devspace](./devspace/README.md) | Open-source, **Apache-2.0** *(Kubernetes inner-loop CLI)* | **Interop** |
+| Liqo | [liqo](./liqo/README.md) | Open-source, **Apache-2.0** *(multi-cluster peering)* | **Interop** |
+| Skupper | [skupper](./skupper/README.md) | Open-source, **Apache-2.0** *(L7 virtual app network)* | **Interop** |

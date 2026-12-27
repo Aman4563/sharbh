@@ -1118,6 +1118,14 @@
 | **Kubespray** (`kubespray`) | Open-source, **Apache-2.0** | Ansible + YAML | Bare-metal/cloud K8s (`v2.32.0`, `104` issues, `18,909` stars). | **Interop** | Remote Ansible cluster lifecycle (see [kubespray](../dossiers/kubespray/README.md)). |
 | **KubeRay** (`kuberay`) | Open-source, **Apache-2.0** | Go operator + CLI | Ray on K8s (`v1.8.0`/`v1.7.3`, `547` issues, `2,807` stars). | **Interop** | Remote K8s Ray cluster control (see [kuberay](../dossiers/kuberay/README.md)). |
 | **KubeEdge** (`kubeedge`) | Open-source, **Apache-2.0** | Go cloud/edge | Edge K8s (`v1.23.1`, no `SECURITY.md`, ~5mo gap, `7,659` stars). | **Interop** | Remote edge node runtime only (see [kubeedge](../dossiers/kubeedge/README.md)). |
+| **Kubeflow Pipelines** (`kubeflow-pipelines`) | Open-source, **Apache-2.0** | Go / Python / React | ML DAG pipelines (`2.18.3`/`sdk-2.18.3`, `351` issues, `4,302` stars). | **Interop** | Remote SSO-gated ML cluster only (see [kubeflow-pipelines](../dossiers/kubeflow-pipelines/README.md)). |
+| **OpenYurt** (`openyurt`) | Open-source, **Apache-2.0** | Go K8s edge | Native edge K8s (`v1.7.0`, ~7mo gap, `34` issues, `2,012` stars). | **Interop** | Remote edge node pools only (see [openyurt](../dossiers/openyurt/README.md)). |
+| **Fluid** (`fluid`) | Open-source, **Apache-2.0** | Go operator + CSI | K8s dataset cache (`v1.0.8`, ~14mo gap, `1,272` forks, `2,003` stars). | **Interop** | Remote AI storage cache only (see [fluid](../dossiers/fluid/README.md)). |
+| **KubeArmor** (`kubearmor`) | Open-source, **Apache-2.0** | Go / eBPF / LSM | Runtime enforcement (`v1.7.8`/`v1.7.9-rc3`, `2,666` stars). | **Interop** | Remote node LSM hardening only (see [kubearmor](../dossiers/kubearmor/README.md)). |
+| **kube-bench** (`kube-bench`) | Open-source, **Apache-2.0** | Go CLI + Jobs | CIS K8s audit (`v0.17.0`, no `SECURITY.md`, `73` issues, `8,322` stars). | **Interop** | Remote ephemeral CIS Job only (see [kube-bench](../dossiers/kube-bench/README.md)). |
+| **DevSpace** (`devspace`) | Open-source, **Apache-2.0** | Go CLI + UI | K8s dev loop (`v6.3.19`, ~8mo gap, `25` issues, `5,258` stars). | **Interop** | Optional sandbox K8s dev CLI (see [devspace](../dossiers/devspace/README.md)). |
+| **Liqo** (`liqo`) | Open-source, **Apache-2.0** | Go ctrl + CLI | Virtual-node peering (`v1.3.0`, `68` issues, `1,509` stars). | **Interop** | Remote multi-cluster peering only (see [liqo](../dossiers/liqo/README.md)). |
+| **Skupper** (`skupper`) | Open-source, **Apache-2.0** | Go L7 VAN | App service network (`2.2.5`/`2.3.0`, no `SECURITY.md`, `710` stars). | **Interop** | Remote NS-scoped L7 VAN only (see [skupper](../dossiers/skupper/README.md)). |
 
 ---
 
