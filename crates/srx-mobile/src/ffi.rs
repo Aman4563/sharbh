@@ -207,6 +207,7 @@ struct MobileSession {
     surface: crate::SurfaceKind,
     appearance: crate::MobileAppearanceState,
     quota_pool: crate::MobileQuotaPoolSnapshot,
+    last_notified_quota_rev: u64,
     bg_tasks: crate::MobileBgTasksSummary,
     media_meta: Option<crate::MobileMediaMeta>,
     worker_health: crate::MobileWorkerHealth,
@@ -242,6 +243,7 @@ impl MobileSession {
             surface: crate::SurfaceKind::Mobile,
             appearance: crate::MobileAppearanceState::default(),
             quota_pool: crate::MobileQuotaPoolSnapshot::default(),
+            last_notified_quota_rev: 0,
             bg_tasks: crate::MobileBgTasksSummary::default(),
             media_meta: None,
             worker_health: crate::MobileWorkerHealth {
@@ -428,6 +430,39 @@ fn ingest_sse_chunk_into_session(
                             session_id,
                             rows: vec![row],
                         });
+                    }
+                    "quota" | "quota.updated" => {
+                        let parsed = serde_json::from_str::<serde_json::Value>(&frame.data).ok();
+                        let revision = parsed
+                            .as_ref()
+                            .and_then(|v| v.get("quota_revision"))
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or_else(|| {
+                                frame.id.unwrap_or_else(|| session.sse_parser.last_seq())
+                            });
+                        let alert_active = parsed
+                            .as_ref()
+                            .and_then(|v| v.get("alert_active"))
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or_else(|| {
+                                parsed.as_ref().is_some_and(|v| {
+                                    v.get("quarantined_accounts")
+                                        .and_then(serde_json::Value::as_u64)
+                                        .is_some_and(|n| n > 0)
+                                        || v.get("draining_accounts")
+                                            .and_then(serde_json::Value::as_u64)
+                                            .is_some_and(|n| n > 0)
+                                })
+                            });
+                        if revision > session.quota_pool.quota_revision
+                            && revision > session.last_notified_quota_rev
+                        {
+                            session.last_notified_quota_rev = revision;
+                            session.push_event(MobileEvent::QuotaRevisionChanged {
+                                revision,
+                                alert_active,
+                            });
+                        }
                     }
                     _ => {}
                 }
@@ -927,6 +962,7 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                     let alert_active =
                         clean.quarantined_accounts > 0 || clean.draining_accounts > 0;
                     session.quota_pool = clean;
+                    session.last_notified_quota_rev = session.last_notified_quota_rev.max(rev);
                     let cur = session.next_sync_cursor;
                     session.next_sync_cursor = session.next_sync_cursor.saturating_add(1);
                     if session.sync_log.len() >= MAX_SYNC_LOG_ENTRIES {
@@ -3038,5 +3074,66 @@ mod tests {
                 lines: Vec::new(),
             },
         }));
+    }
+
+    #[test]
+    fn ffi_sse_v2_quota_updated_emits_deduped_event_and_allows_sync_quota_pool()
+    -> Result<(), String> {
+        let mut session = MobileSession::new();
+        let _ = ingest_sse_chunk_into_session(
+            &mut session,
+            b"id: 1\nevent: quota.updated\ndata: {\"quota_revision\":5}\n\n",
+        )
+        .map_err(|e| e.to_string())?;
+        assert_eq!(
+            session.pop_event(),
+            Some(MobileEvent::QuotaRevisionChanged {
+                revision: 5,
+                alert_active: false,
+            })
+        );
+
+        let _ = ingest_sse_chunk_into_session(
+            &mut session,
+            b"id: 2\nevent: quota.updated\ndata: {\"quota_revision\":5}\n\n",
+        )
+        .map_err(|e| e.to_string())?;
+        assert_eq!(session.pop_event(), None);
+
+        let handle = srx_mobile_create();
+        let _ = send_roundtrip(
+            handle,
+            &MobileRequest::IngestSseChunk {
+                chunk: b"id: 1\nevent: quota.updated\ndata: {\"quota_revision\":5}\n\n".to_vec(),
+            },
+        )?;
+        let resp = send_roundtrip(
+            handle,
+            &MobileRequest::SyncQuotaPool {
+                snapshot: crate::MobileQuotaPoolSnapshot {
+                    quota_revision: 5,
+                    ..crate::MobileQuotaPoolSnapshot::default()
+                },
+            },
+        )?;
+        assert!(matches!(
+            resp,
+            MobileResponse::QuotaPoolUpdated { revision: 5, .. }
+        ));
+        assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
+
+        let _ = ingest_sse_chunk_into_session(
+            &mut session,
+            b"id: 3\nevent: quota\ndata: {\"quota_revision\":6,\"quarantined_accounts\":1}\n\n",
+        )
+        .map_err(|e| e.to_string())?;
+        assert_eq!(
+            session.pop_event(),
+            Some(MobileEvent::QuotaRevisionChanged {
+                revision: 6,
+                alert_active: true,
+            })
+        );
+        Ok(())
     }
 }

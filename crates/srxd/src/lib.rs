@@ -1547,9 +1547,12 @@ impl DaemonRuntime {
         })
     }
 
-    /// Increments and returns the monotonic `quota_revision` counter.
+    /// Increments and returns the monotonic `quota_revision` counter and publishes a zero-PII
+    /// `quota.updated` daemon event for `CMD_EVENTS_SUBSCRIBE` (`0x00CE`) subscribers.
     pub fn bump_quota_revision(&self) -> u64 {
-        self.quota_revision.fetch_add(1, Ordering::AcqRel) + 1
+        let rev = self.quota_revision.fetch_add(1, Ordering::AcqRel) + 1;
+        let _ = self.publish_daemon_event("quota.updated", format!(r#"{{"quota_revision":{rev}}}"#));
+        rev
     }
 
     /// Publishes one event into the `256`-event ring and broadcast hub for `CMD_EVENTS_SUBSCRIBE` (`0x00CE`).

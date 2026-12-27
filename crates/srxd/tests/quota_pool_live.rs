@@ -488,3 +488,110 @@ async fn live_uds_header_fallback_and_reconciled_quota_sync_updates_summary_and_
     let _ = std::fs::remove_dir_all(&state_dir);
     let _ = std::fs::remove_dir_all(&work_dir);
 }
+
+#[tokio::test]
+async fn live_uds_bump_quota_revision_pushes_quota_updated_over_events_subscribe() {
+    use srx_proto::{CMD_EVENTS_SUBSCRIBE, DaemonEventFrame, EventsSubscribeReq};
+
+    let state_dir = temp_dir("qe");
+    let work_dir = temp_dir("qw2");
+    let rt = Arc::new(
+        DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))
+        .unwrap_or_else(|e| panic!("open runtime: {e}")),
+    );
+    let client_sock = rt.client_sock.clone();
+    let admin_sock = rt.admin_sock.clone();
+    let shutdown = Arc::new(Notify::new());
+    let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+    for _ in 0..40 {
+        if client_sock.exists() && admin_sock.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let client_sock_t = client_sock.clone();
+    let admin_sock_t = admin_sock.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut sub = LocalRpcClient::connect(&client_sock_t, SocketPlane::Client)
+            .unwrap_or_else(|e| panic!("connect sub: {e}"));
+        sub.set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap_or_else(|e| panic!("set timeout: {e}"));
+        let sub_req = serde_json::to_vec(&EventsSubscribeReq {
+            last_seq: 0,
+            topics: vec!["quota.updated".to_owned()],
+        })
+        .unwrap_or_else(|e| panic!("encode sub: {e}"));
+        let _ = sub
+            .call_raw(CMD_EVENTS_SUBSCRIBE, sub_req)
+            .unwrap_or_else(|e| panic!("subscribe: {e}"));
+
+        let mut admin = LocalRpcClient::connect(&admin_sock_t, SocketPlane::Admin)
+            .unwrap_or_else(|e| panic!("connect admin: {e}"));
+        let acct_id = canonical_account_id("local", "push-check");
+        let acct_fp = account_fingerprint(acct_id);
+        let sync_body = serde_json::to_vec(&serde_json::json!({
+            "account_id": acct_id,
+            "account_fp": acct_fp,
+            "provider": "local",
+            "handle_label": "push-check",
+            "auth_kind": "static_api_key",
+            "status": "healthy",
+            "reason_code": null,
+            "consecutive_faults": 0u8,
+            "retry_wall_ms": 0u64,
+            "cooldown_until_ns": null,
+            "weight": 1u32,
+            "trust_ring": "local",
+            "draining": false,
+            "quota_window": {
+                "window_kind": "rolling_5h",
+                "billing_class": "local_free",
+                "trust_ring": "local",
+                "source": "local_ledger",
+                "draining": false,
+                "limit_requests": null,
+                "remaining_requests": null,
+                "limit_tokens": 1000u64,
+                "remaining_tokens": 900u64,
+                "reset_at_ns": null,
+                "pool_epoch": 1u64,
+                "header_parse_fallbacks": 0u32
+            }
+        }))
+        .unwrap_or_else(|e| panic!("encode sync: {e}"));
+        let _ = admin
+            .call_raw(CMD_LLM_POOL_SYNC, sync_body)
+            .unwrap_or_else(|e| panic!("CMD_LLM_POOL_SYNC: {e}"));
+
+        let mut saw_event = None;
+        for _ in 0..6 {
+            if let Ok(Some((_hdr, env))) = sub.try_recv_push()
+                && env.kind == CMD_EVENTS_SUBSCRIBE
+            {
+                let frame: DaemonEventFrame = serde_json::from_slice(&env.body_bytes)
+                    .unwrap_or_else(|e| panic!("decode push frame: {e}"));
+                saw_event = Some(frame);
+                break;
+            }
+        }
+        let frame = saw_event.unwrap_or_else(|| panic!("expected quota.updated push frame"));
+        assert_eq!(frame.topic, "quota.updated");
+        let parsed: serde_json::Value = serde_json::from_str(&frame.payload_json)
+            .unwrap_or_else(|e| panic!("decode payload_json: {e}"));
+        assert!(parsed["quota_revision"].as_u64().is_some_and(|r| r >= 2));
+        assert!(!frame.payload_json.contains('@'));
+
+        let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
+    })
+    .await
+    .unwrap_or_else(|e| panic!("blocking task panicked: {e}"));
+
+    let _ = tokio::time::timeout(Duration::from_secs(5), server_task).await;
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&work_dir);
+}

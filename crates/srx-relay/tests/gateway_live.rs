@@ -2117,4 +2117,173 @@ mod unix_gateway_tests {
         let _ = srv.await;
         let _ = std::fs::remove_dir_all(&state_dir);
     }
+
+    #[tokio::test]
+    async fn live_gateway_sse_v2_streams_quota_updated_push_from_events_subscribe() {
+        use srx_proto::{CMD_EVENTS_SUBSCRIBE, DaemonEventFrame};
+
+        let state_dir = temp_dir("q2");
+        let sock_path = state_dir.join("client.sock");
+        let _ = std::fs::remove_file(&sock_path);
+        let uds = std::os::unix::net::UnixListener::bind(&sock_path)
+            .unwrap_or_else(|e| panic!("bind uds: {e}"));
+        std::thread::spawn(move || {
+            for conn in uds.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut stream = conn;
+                    let mut recv_seq = StreamSeqTracker::new();
+                    let Ok((_hdr, hello_env)) = read_wire_frame(&mut stream, true, &mut recv_seq)
+                    else {
+                        return;
+                    };
+                    if hello_env.kind != KIND_CLIENT_HELLO {
+                        return;
+                    }
+                    let sh = ServerHello {
+                        negotiated: ProtoVersion::CURRENT,
+                        daemon_nonce: [8u8; 32],
+                        requires_reconnect_mac: false,
+                        session_caps: 0,
+                    };
+                    let Ok(sh_bytes) = postcard::to_allocvec(&sh) else {
+                        return;
+                    };
+                    let sh_env = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: KIND_SERVER_HELLO,
+                        body_bytes: sh_bytes,
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        0,
+                        &sh_env,
+                        true,
+                    )
+                    .is_err()
+                    {
+                        return;
+                    }
+                    if read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                        return;
+                    }
+                    let mut send_seq = 1u64;
+                    while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut recv_seq) {
+                        let ack_body = if env.kind == CMD_EVENTS_SUBSCRIBE {
+                            br#"{"subscribed":true,"resync_required":false}"#.to_vec()
+                        } else {
+                            b"{}".to_vec()
+                        };
+                        let ack = RpcEnvelope {
+                            proto_version: ProtoVersion::CURRENT,
+                            kind: env.kind,
+                            body_bytes: ack_body,
+                            ext_bytes: Vec::new(),
+                        };
+                        if write_wire_frame(
+                            &mut stream,
+                            SocketPlane::Client,
+                            FrameFlags::empty(),
+                            send_seq,
+                            &ack,
+                            false,
+                        )
+                        .is_err()
+                        {
+                            break;
+                        }
+                        send_seq = send_seq.saturating_add(1);
+                        if env.kind == CMD_EVENTS_SUBSCRIBE {
+                            let ev = DaemonEventFrame {
+                                seq: 11,
+                                topic: "quota.updated".to_owned(),
+                                payload_json: r#"{"quota_revision":9}"#.to_owned(),
+                            };
+                            let Ok(ev_bytes) = serde_json::to_vec(&ev) else {
+                                break;
+                            };
+                            let push = RpcEnvelope {
+                                proto_version: ProtoVersion::CURRENT,
+                                kind: CMD_EVENTS_SUBSCRIBE,
+                                body_bytes: ev_bytes,
+                                ext_bytes: Vec::new(),
+                            };
+                            if write_wire_frame(
+                                &mut stream,
+                                SocketPlane::Client,
+                                FrameFlags::empty(),
+                                send_seq,
+                                &push,
+                                false,
+                            )
+                            .is_err()
+                            {
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_secs(4));
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| panic!("bind http: {e}"));
+        let port = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("addr: {e}"))
+            .port();
+        let mut cfg = GatewayConfig::loopback(state_dir.clone());
+        cfg.listen_addr = format!("127.0.0.1:{port}");
+        cfg.bearer_token = Some("v2-tok".to_owned());
+        let shutdown = Arc::new(Notify::new());
+        let _guard = ShutdownGuard(Arc::clone(&shutdown));
+        let srv = tokio::spawn(serve_gateway(cfg, listener, Arc::clone(&shutdown)));
+
+        // Brief pause so DaemonEventBroker finishes its initial UDS subscribe + push ingest.
+        tokio::time::sleep(Duration::from_millis(120)).await;
+
+        let mut client = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap_or_else(|e| panic!("connect sse v2: {e}"));
+        client
+            .write_all(
+                b"GET /api/v1/events/sse?protocol=v2 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer v2-tok\r\n\r\n",
+            )
+            .await
+            .unwrap_or_else(|e| panic!("write sse v2 req: {e}"));
+
+        let mut buf = String::new();
+        let mut tmp = [0u8; 4096];
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        while tokio::time::Instant::now() < deadline {
+            match tokio::time::timeout(Duration::from_millis(250), client.read(&mut tmp)).await {
+                Ok(Ok(n)) if n > 0 => {
+                    buf.push_str(&String::from_utf8_lossy(&tmp[..n]));
+                    if buf.contains("id: 11")
+                        && buf.contains("event: quota.updated")
+                        && buf.contains(r#"data: {"quota_revision":9}"#)
+                    {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            buf.contains("id: 11")
+                && buf.contains("event: quota.updated")
+                && buf.contains(r#"data: {"quota_revision":9}"#),
+            "expected SSE v2 quota.updated event, got: {buf}"
+        );
+
+        shutdown.notify_waiters();
+        drop(client);
+        let _ = srv.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+    }
 }
