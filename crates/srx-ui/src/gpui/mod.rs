@@ -1,5 +1,6 @@
 //! Modular GPUI desktop presenters (`design/workbench.md`, `gpui-native` or `gpui-headless`).
 
+pub mod actions;
 pub mod assets;
 pub mod capsule;
 pub mod chrome;
