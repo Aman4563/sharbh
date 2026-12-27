@@ -1076,6 +1076,14 @@ fn gpui_view_uses_gpui_surface_backend_and_flushes_part_render_guard() {
     assert_eq!(summary.backend, "gpui-native");
     assert_eq!(summary.tick_hz_idle, 0);
 
+    // `smoke_summary` renders a frame whose viewport width differs from initial 1440px,
+    // dirtying visible parts via `update_viewport_width`; flush that resize pass first.
+    let initial = match view.flush_render_parts() {
+        Ok(r) => r,
+        Err(err) => panic!("initial flush_render_parts failed: {err}"),
+    };
+    assert!(initial.painted_count > 0);
+
     view.mark_region_dirty(PartRegion::MainStage);
     view.mark_region_dirty(PartRegion::StatusBar);
     let report = match view.flush_render_parts() {
