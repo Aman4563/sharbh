@@ -1501,6 +1501,31 @@ impl DesktopShell {
         }
     }
 
+    /// Updates `layout.width_px`, refreshes visible regions/focus, and relocates hidden pane focus (`#1301`, `#984`).
+    pub fn update_viewport_width(&mut self, width_px: u32) -> bool {
+        let next = width_px.max(1);
+        if self.layout.width_px == next {
+            return false;
+        }
+        self.layout.width_px = next;
+        self.parts.sync_visibility(&self.layout, self.kiosk_tv);
+        self.focus_ring.sync_visible(self.parts.visible_regions());
+        if let Some(focused_id) = self.layout.focused_pane
+            && self
+                .layout
+                .panes
+                .iter()
+                .any(|p| p.id == focused_id && !p.visible)
+            && let Some(first_visible) = self.layout.panes.iter().find(|p| p.visible)
+        {
+            self.layout.focused_pane = Some(first_visible.id);
+        }
+        for region in self.parts.visible_regions() {
+            self.parts.mark_dirty(region);
+        }
+        true
+    }
+
     /// Records a pane paint and asserts the active [`RenderBudget`].
     pub fn record_pane_paint(
         &mut self,
@@ -1666,8 +1691,13 @@ impl DesktopShell {
     /// Renders one frame via the active [`SurfaceBackend`].
     pub fn render_frame(&mut self, frame_index: u64) -> Result<RgbaFrame, SurfaceError> {
         let theme = self.active_theme();
-        self.backend
-            .render_frame(frame_index, theme, self.layout.mode)
+        let frame = self
+            .backend
+            .render_frame(frame_index, theme, self.layout.mode)?;
+        if frame.width >= 320 {
+            let _ = self.update_viewport_width(frame.width);
+        }
+        Ok(frame)
     }
 
     /// Returns the idle or active tick rate in Hz reported by the backend (`VER-SURF-28`).

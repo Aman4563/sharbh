@@ -2014,3 +2014,32 @@ fn srx_ui_headless_bench_json_reports_percentiles_and_fidelity() {
         );
     }
 }
+
+#[test]
+fn desktop_shell_tracks_viewport_width_and_medium_breakpoint_1301() {
+    use srx_kit::{BreakpointClass, LayoutTree};
+
+    let control = LayoutTree::new(900).metrics();
+    assert_eq!(control.breakpoint, BreakpointClass::Medium);
+    assert_eq!(control.min_touch_target_pt, 44);
+
+    let backend = HeadlessDesktopBackend::new(900, 600, GpuBackend::Metal);
+    let mut shell = DesktopShell::new(Box::new(backend), false, ThemeId::SharbhDark);
+    assert!(shell.render_frame(0).is_ok());
+    let _ = shell.morph_workspace();
+    shell.sync_layout_mode(WorkspaceMode::ThreadFirst);
+
+    let m = shell.layout.metrics();
+    assert_eq!(shell.layout.width_px, 900);
+    assert_eq!(m.breakpoint, BreakpointClass::Medium);
+    assert_eq!(m.min_touch_target_pt, 44);
+
+    assert!(shell.update_viewport_width(500));
+    assert_eq!(shell.layout.metrics().breakpoint, BreakpointClass::Compact);
+    assert!(
+        shell
+            .focus_ring()
+            .current()
+            .is_some_and(|cur| shell.parts().visible_regions().contains(&cur))
+    );
+}

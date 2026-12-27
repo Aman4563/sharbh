@@ -1626,3 +1626,20 @@ fn wave6_inspector_diff_mode_and_hash_anchored_comments_headless_e2e() {
     });
     assert!(!resolved_2 && !set_2);
 }
+
+#[test]
+fn phase3_gpui_view_syncs_shell_viewport_width_1301() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(900.0), px(600.0)));
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    let (width_px, breakpoint, min_touch_pt) = view.read_with(vcx, |v, _| {
+        let m = v.shell.layout.metrics();
+        (v.shell.layout.width_px, m.breakpoint, m.min_touch_target_pt)
+    });
+    assert_eq!(width_px, 900);
+    assert_eq!(breakpoint, srx_kit::BreakpointClass::Medium);
+    assert_eq!(min_touch_pt, 44);
+}

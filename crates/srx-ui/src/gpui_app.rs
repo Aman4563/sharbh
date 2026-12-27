@@ -1153,6 +1153,9 @@ impl Render for SharbhDesktopView {
 
         let viewport_w_f32 = f32::from(window.bounds().size.width);
         let viewport_w_u32 = viewport_w_f32.max(0.0).round() as u32;
+        if viewport_w_u32 >= 320 {
+            let _ = self.shell.update_viewport_width(viewport_w_u32);
+        }
         let clamped_docks = srx_kit::clamp_dock_widths(
             viewport_w_u32,
             !self.sidebar_collapsed,
