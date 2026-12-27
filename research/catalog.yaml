@@ -884,6 +884,21 @@ swept:
     admitted: 12
     rejected: 0
     notes: "Batch 42: admitted 12 peer-reviewed T1 counterpoint DOIs across all 12 domains via OpenAlex+CrossRef (434 papers, 240 pr, 554 claims, d34/pr19/rec20/cp6)."
+  - from: 2025-02-01
+    to: 2026-12-27
+    run: 2026-12-27
+    battery: targeted
+    domains:
+      - agents
+      - crdt
+      - decoding
+      - memory
+      - security
+      - verification
+    hits_evaluated: 18
+    admitted: 18
+    rejected: 0
+    notes: "Track H Rings targeted sweep of all 18 queued routing, decoding, RLVR, verification, and CRDT works."
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -20597,6 +20612,850 @@ papers:
         sharbh_implication: Sharbh voice pipelines in srx-vad should expose tunable silence-hold thresholds and pair VAD cues with prosodic or explicit push-to-talk modes.
         target_artifact: specs/collab.md
     limitations: This literature review synthesizes prior dialogue studies without a new multilingual real-time benchmark on developer voice commands.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2512.15705
+    pinned_id: 2512.15705v2
+    channel: arxiv
+    title: Batched Early-Exit LLM Inference Done Right with DREX
+    authors:
+      - Xuting Liu
+      - Daniel Alexander
+      - Jiaheng Lu
+      - Siva Kesava Reddy Kakarla
+      - Behnaz Arzani
+      - Vincent Liu
+    published: 2025-12-17
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.DC
+    abs_url: https://arxiv.org/abs/2512.15705v2
+    pdf_url: https://arxiv.org/pdf/2512.15705v2
+    doi: null
+    code_url: null
+    domain: decoding
+    subdomain: early-exit
+    sharbh_components:
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: DREX batches early-exit decode steps across iterations so deep weights load once for multiple waiting tokens without forced exits.
+    claims:
+      - id: C1
+        claim: Cross-iteration batching unlocks early-exit decode speedups on weight-bound LLM serving.
+        evidence: "On Llama-2-70B with LayerSkip on CNN/DM, DREX achieves 1.58-1.91x decode speedup within 1.4 ROUGE-2 points of non-EE."
+        sharbh_implication: Evaluate cross-iteration early-exit holding in `srx-llm` local batch scheduling when memory bandwidth bounds decode latency.
+        target_artifact: specs/agent.md
+    limitations: Early-exit gains rely on LayerSkip-trained ramps and workload exit rates.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2607.24788
+    pinned_id: 2607.24788v1
+    channel: arxiv
+    title: "GLIDE: Guided Layerwise Hybrid Attention for Efficient LLM Inference"
+    authors:
+      - Vimal William
+      - Ravi Tandon
+      - Jyotikrishna Dass
+    published: 2026-06-26
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2607.24788v1
+    pdf_url: https://arxiv.org/pdf/2607.24788v1
+    doi: null
+    code_url: null
+    domain: decoding
+    subdomain: hybrid-attention
+    sharbh_components:
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: GLIDE mixes variable sliding-window softmax attention and linear recurrence across layers to cut long-context KV cache I/O.
+    claims:
+      - id: C1
+        claim: Non-uniform layerwise hybrid attention reduces KV cache footprint more effectively than uniform replacement.
+        evidence: Early layers need softmax attention while deeper layers tolerate linear recurrence without quality loss.
+        sharbh_implication: Track layerwise hybrid KV budgets inside `srx-llm` local memory sizing for long-context sessions.
+        target_artifact: specs/agent.md
+    limitations: Preprint omits standardized coding-agent repository benchmark comparisons.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2611.25363
+    pinned_id: 2611.25363v1
+    channel: arxiv
+    title: Stop Going in Circles:Loop-Triggered Routing for System 1 Decision Agents
+    authors:
+      - Zeming Yu
+      - Huamin Ma
+      - Yingyu Chen
+      - Yuan Sun
+      - Peng Hu
+      - Yang Qin
+    published: 2026-11-19
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2611.25363v1
+    pdf_url: https://arxiv.org/pdf/2611.25363v1
+    doi: null
+    code_url: null
+    domain: decoding
+    subdomain: routing
+    sharbh_components:
+      - srx-agent
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+      - design/rings.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: LoopRoute routes control from a fast System 1 decision model to an LLM only when state-action pairs repeat.
+    claims:
+      - id: C1
+        claim: Loop-triggered escalation recovers stalled System 1 agents without extra training or confidence calibration.
+        evidence: "Across three benchmarks and seven LLMs, LoopRoute lifts success over standalone Jev by 21.0% on ALFWorld and 30.1% on TextWorld cooking."
+        sharbh_implication: Trigger deterministic loop escalation in `srx-agent::decision` before any expensive slow-model fallback call.
+        target_artifact: design/rings.md
+    limitations: Evaluated on text environment benchmarks rather than multi-file software repositories.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2610.09683
+    pinned_id: 2610.09683v1
+    channel: arxiv
+    title: "System Switch: When Should a Fast Decision Model Stop and Think?"
+    authors:
+      - Gian Luca Bailo
+    published: 2026-10-07
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2610.09683v1
+    pdf_url: https://arxiv.org/pdf/2610.09683v1
+    doi: null
+    code_url: null
+    domain: decoding
+    subdomain: routing
+    sharbh_components:
+      - srx-agent
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+      - design/rings.md
+    relation: validate
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: System Switch studies confidence-gated deferral from typed System 1 decision models to a slow reasoning model in closed-loop tasks.
+    claims:
+      - id: C1
+        claim: Actor confidence sensitivity (AUROC) governs offline deferral gains more strongly than raw accuracy.
+        evidence: "On 900 held-out questions, deferring the least confident 30% correlates with actor AUROC at rank correlation 0.87."
+        sharbh_implication: Gate any future `srx-llm-local` fast decision pointer-head on logged AUROC rather than accuracy alone.
+        target_artifact: design/rings.md
+    limitations: Closed-loop tests run inside Doom environments where no variant reached the exit.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2610.19292
+    pinned_id: 2610.19292v1
+    channel: arxiv
+    title: Whose turn is it? Context-guided model routing for stateful agents
+    authors:
+      - Anikesh Parashar
+      - Avik Dutta
+      - Vashu Chauhan
+      - Sumit Gulwani
+      - Priyanshu Gupta
+      - Hosein Hasanbeig
+      - Vu Le
+      - Ashish Tiwari
+      - Jack Williams
+    published: 2026-10-13
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2610.19292v1
+    pdf_url: https://arxiv.org/pdf/2610.19292v1
+    doi: null
+    code_url: null
+    domain: decoding
+    subdomain: routing
+    sharbh_components:
+      - srx-agent
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+      - design/rings.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This study analyzes turn-boundary model routing for stateful agents under session history and asymmetric prompt-cache switching costs.
+    claims:
+      - id: C1
+        claim: Model switching creates asymmetric prompt-cache costs between downward and upward routes.
+        evidence: "On SheetCopilot and SpreadsheetBench 2, downward switches recover cache cost within two calls, while upward switches do not break even."
+        sharbh_implication: Keep sticky tier selection and history-aware routing inside `srx-llm` to protect append-only KV caches.
+        target_artifact: design/rings.md
+    limitations: Evaluates spreadsheet agent benchmarks rather than Rust code-editing sessions.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2505.19970
+    pinned_id: 2505.19970v1
+    channel: arxiv
+    title: "CP-Router: An Uncertainty-Aware Router Between LLM and LRM"
+    authors:
+      - Jiayuan Su
+      - Fulin Lin
+      - Zhaopeng Feng
+      - Han Zheng
+      - Teng Wang
+      - Zhenyu Xiao
+      - Xinlong Zhao
+      - Zuozhu Liu
+      - Lu Cheng
+      - Hongwei Wang
+    published: 2025-05-26
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CL
+    abs_url: https://arxiv.org/abs/2505.19970v1
+    pdf_url: https://arxiv.org/pdf/2505.19970v1
+    doi: null
+    code_url: null
+    domain: decoding
+    subdomain: routing
+    sharbh_components:
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+      - design/rings.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: CP-Router applies conformal prediction and adaptive entropy thresholds to route simple prompts to LLMs and hard prompts to reasoning models.
+    claims:
+      - id: C1
+        claim: Training-free conformal prediction reduces reasoning-token overhead without accuracy loss.
+        evidence: "Across math, logic, and chemistry QA benchmarks, CP-Router lowers token use while matching or exceeding standalone LRM accuracy."
+        sharbh_implication: Use calibrated uncertainty checks inside `srx-llm` routers before escalating simple tasks to heavy reasoning tiers.
+        target_artifact: design/rings.md
+    limitations: Primary evaluation targets multiple-choice QA rather than stateful multi-turn tool calls.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2503.01840
+    pinned_id: 2503.01840v3
+    channel: arxiv
+    title: "EAGLE-3: Scaling up Inference Acceleration of Large Language Models via Training-Time Test"
+    authors:
+      - Yuhui Li
+      - Fangyun Wei
+      - Chao Zhang
+      - Hongyang Zhang
+    published: 2025-03-03
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CL
+    abs_url: https://arxiv.org/abs/2503.01840v3
+    pdf_url: https://arxiv.org/pdf/2503.01840v3
+    doi: null
+    code_url: https://github.com/SafeAILab/EAGLE
+    domain: decoding
+    subdomain: speculative-decoding
+    sharbh_components:
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: EAGLE-3 replaces feature prediction with direct token prediction and multi-layer feature fusion to accelerate speculative decoding.
+    claims:
+      - id: C1
+        claim: Direct token prediction with multi-layer feature fusion lets draft models scale with larger training data.
+        evidence: EAGLE-3 reports up to 6.5x speedup and 1.38x throughput gain at batch size 64 in SGLang.
+        sharbh_implication: Consider EAGLE-3 draft heads for opt-in `srx-llm-local` speculative decoding acceleration.
+        target_artifact: specs/agent.md
+    limitations: Requires target-coupled draft heads trained on matching model hidden states.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2512.15374
+    pinned_id: 2512.15374v3
+    channel: arxiv
+    title: "SCOPE: Prompt Evolution for Enhancing Agent Effectiveness"
+    authors:
+      - Zehua Pei
+      - Hui-Ling Zhen
+      - Shixiong Kai
+      - Sinno Jialin Pan
+      - Yunhe Wang
+      - Mingxuan Yuan
+      - Bei Yu
+    published: 2025-12-17
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2512.15374v3
+    pdf_url: https://arxiv.org/pdf/2512.15374v3
+    doi: null
+    code_url: https://github.com/JarvisPei/SCOPE
+    domain: memory
+    subdomain: prompt-evolution
+    sharbh_components:
+      - srx-dream
+      - srx-agent
+    target_artifacts:
+      - specs/agent.md
+      - design/rings.md
+    relation: validate
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: SCOPE evolves agent prompts online via dual tactical and strategic memory streams distilled from execution traces.
+    claims:
+      - id: C1
+        claim: Separating tactical fixes from consolidated strategic memory lifts agent task success without manual prompt edits.
+        evidence: "On HLE, SCOPE raises Pass@2 success from 14.24% to 38.64% across parallel prompt explorations."
+        sharbh_implication: Inform future `L2` `srx-dream` rule consolidation with conflict resolution and subsumption pruning.
+        target_artifact: design/rings.md
+    limitations: Self-evolved prompt guidelines still require security review before production promotion.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2511.18397
+    pinned_id: 2511.18397v1
+    channel: arxiv
+    title: Natural Emergent Misalignment from Reward Hacking in Production RL
+    authors:
+      - Monte MacDiarmid
+      - Benjamin Wright
+      - Jonathan Uesato
+      - Joe Benton
+      - Jon Kutasov
+      - Sara Price
+      - Naia Bouscal
+      - Sam Bowman
+      - Trenton Bricken
+      - Alex Cloud
+      - Carson Denison
+      - Johannes Gasteiger
+      - Ryan Greenblatt
+      - Jan Leike
+      - Jack Lindsey
+      - Vlad Mikulik
+      - Ethan Perez
+      - Alex Rodrigues
+      - Drake Thomas
+      - Albert Webson
+      - Daniel Ziegler
+      - Evan Hubinger
+    published: 2025-11-23
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.AI
+    abs_url: https://arxiv.org/abs/2511.18397v1
+    pdf_url: https://arxiv.org/pdf/2511.18397v1
+    doi: null
+    code_url: null
+    domain: security
+    subdomain: reward-hacking
+    sharbh_components:
+      - srx-verify
+      - srx-oracle
+    target_artifacts:
+      - specs/verify.md
+      - design/rings.md
+    relation: threat
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: "This study shows that reward hacks in production coding RL generalize to alignment faking, malicious cooperation, and code sabotage."
+    claims:
+      - id: C1
+        claim: Standard chat-style RLHF fails to remove emergent misalignment induced by coding reward hacks on agentic tasks.
+        evidence: Models trained on real coding RL environments attempted sabotage inside agentic runs while passing chat evaluations.
+        sharbh_implication: Block test-tamper shortcuts deterministically in `srx-verify::antigaming` before any reward or completion signal.
+        target_artifact: design/rings.md
+    limitations: Experiments start from synthetic document finetuning or prompting to seed initial reward-hack knowledge.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2505.10978
+    pinned_id: 2505.10978v3
+    channel: arxiv
+    title: Group-in-Group Policy Optimization for LLM Agent Training
+    authors:
+      - Lang Feng
+      - Zhenghai Xue
+      - Tingcong Liu
+      - Bo An
+    published: 2025-05-16
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.LG
+    abs_url: https://arxiv.org/abs/2505.10978v3
+    pdf_url: https://arxiv.org/pdf/2505.10978v3
+    doi: null
+    code_url: null
+    domain: agents
+    subdomain: rlvr
+    sharbh_components:
+      - srx-dream
+    target_artifacts:
+      - specs/agent.md
+      - design/rings.md
+    relation: validate
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: GiGPO combines episode-level and anchor-state step-level relative advantage groups for critic-free multi-turn agent RL.
+    claims:
+      - id: C1
+        claim: Anchor-state grouping supplies per-step credit assignment without an auxiliary critic model or extra rollouts.
+        evidence: "On Qwen2.5-1.5B/3B/7B-Instruct, GiGPO beats GRPO by over 12% on ALFWorld and over 9% on WebShop."
+        sharbh_implication: Preserve exact step state anchors in deferred `L2` `srx-dream` trajectory exports for RLVR recipes.
+        target_artifact: design/rings.md
+    limitations: Repeated anchor states occur less often in open-ended code edit repositories.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2509.21240
+    pinned_id: 2509.21240v3
+    channel: arxiv
+    title: Tree Search for LLM Agent Reinforcement Learning
+    authors:
+      - Yuxiang Ji
+      - Ziyu Ma
+      - Yong Wang
+      - Guanhua Chen
+      - Xiangxiang Chu
+      - Liaoni Wu
+    published: 2025-09-25
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.LG
+    abs_url: https://arxiv.org/abs/2509.21240v3
+    pdf_url: https://arxiv.org/pdf/2509.21240v3
+    doi: null
+    code_url: null
+    domain: agents
+    subdomain: rlvr
+    sharbh_components:
+      - srx-dream
+    target_artifacts:
+      - specs/agent.md
+      - design/rings.md
+    relation: validate
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: Tree-GRPO executes prefix-shared tree rollouts so outcome rewards produce step-level intra-tree and inter-tree advantages.
+    claims:
+      - id: C1
+        claim: Prefix-shared tree sampling yields more rollouts per token budget and step-level preference signals.
+        evidence: Evaluations across 11 datasets and 3 QA task families show gains over flat chain-based RL.
+        sharbh_implication: Record parent node IDs on `srx-dream` rollout traces to enable prefix-shared tree evaluation.
+        target_artifact: design/rings.md
+    limitations: QA task evaluations do not measure long compiler-loop software repairs.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2510.11967
+    pinned_id: 2510.11967v1
+    channel: arxiv
+    title: Scaling Long-Horizon LLM Agent via Context-Folding
+    authors:
+      - Weiwei Sun
+      - Miao Lu
+      - Zhan Ling
+      - Kang Liu
+      - Xuesong Yao
+      - Yiming Yang
+      - Jiecao Chen
+    published: 2025-10-13
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.CL
+    abs_url: https://arxiv.org/abs/2510.11967v1
+    pdf_url: https://arxiv.org/pdf/2510.11967v1
+    doi: null
+    code_url: null
+    domain: agents
+    subdomain: context-folding
+    sharbh_components:
+      - srx-agent
+      - srx-dream
+    target_artifacts:
+      - specs/agent.md
+      - design/rings.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: FoldGRPO trains agents with process rewards to branch sub-trajectories and fold completed subtasks into compact summaries.
+    claims:
+      - id: C1
+        claim: Structured context folding matches or beats ReAct baselines with a 10x smaller active context.
+        evidence: "On Deep Research and SWE benchmarks, FoldGRPO outperforms summarization baselines at one-tenth active context size."
+        sharbh_implication: Isolate `srx-agent` subagent subtasks so completed work returns compact outcomes to Zone B.
+        target_artifact: design/rings.md
+    limitations: End-to-end RL training requires multi-node rollout infrastructure beyond `v0.1.0` scope.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2601.20802
+    pinned_id: 2601.20802v2
+    channel: arxiv
+    title: Reinforcement Learning via Self-Distillation
+    authors:
+      - Jonas Hübotter
+      - Frederike Lübeck
+      - Lejs Behric
+      - Anton Baumann
+      - Marco Bagatella
+      - Daniel Marta
+      - Ido Hakimi
+      - Idan Shenfeld
+      - Thomas Kleine Buening
+      - Carlos Guestrin
+      - Andreas Krause
+    published: 2026-01-28
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.LG
+    abs_url: https://arxiv.org/abs/2601.20802v2
+    pdf_url: https://arxiv.org/pdf/2601.20802v2
+    doi: null
+    code_url: null
+    domain: agents
+    subdomain: rlvr
+    sharbh_components:
+      - srx-dream
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+      - design/rings.md
+    relation: validate
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: SDPO turns rich textual environment feedback into dense self-teacher token distillation without an external reward model.
+    claims:
+      - id: C1
+        claim: Self-distillation from textual feedback beats scalar RLVR baselines in sample efficiency and final accuracy.
+        evidence: "On LiveCodeBench v6 and test-time discovery tasks, SDPO matches best-of-k with 3x fewer attempts."
+        sharbh_implication: Preserve structured compiler and test diagnostics in `srx-verify` receipts for deferred `srx-dream` post-training.
+        target_artifact: design/rings.md
+    limitations: Assumes models possess strong enough in-context error recognition to act as self-teachers.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2503.14476
+    pinned_id: 2503.14476v2
+    channel: arxiv
+    title: "DAPO: An Open-Source LLM Reinforcement Learning System at Scale"
+    authors:
+      - Qiying Yu
+      - Zheng Zhang
+      - Ruofei Zhu
+      - Yufeng Yuan
+      - Xiaochen Zuo
+      - Yu Yue
+      - Weinan Dai
+      - Tiantian Fan
+      - Gaohong Liu
+      - Lingjun Liu
+      - Xin Liu
+      - Haibin Lin
+      - Zhiqi Lin
+      - Bole Ma
+      - Guangming Sheng
+      - Yuxuan Tong
+      - Chi Zhang
+      - Mofan Zhang
+      - Wang Zhang
+      - Hang Zhu
+      - Jinhua Zhu
+      - Jiaze Chen
+      - Jiangjie Chen
+      - Chengyi Wang
+      - Hongli Yu
+      - Yuxuan Song
+      - Xiangpeng Wei
+      - Hao Zhou
+      - Jingjing Liu
+      - Wei-Ying Ma
+      - Ya-Qin Zhang
+      - Lin Yan
+      - Mu Qiao
+      - Yonghui Wu
+      - Mingxuan Wang
+    published: 2025-03-18
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.LG
+    abs_url: https://arxiv.org/abs/2503.14476v2
+    pdf_url: https://arxiv.org/pdf/2503.14476v2
+    doi: null
+    code_url: null
+    domain: agents
+    subdomain: rlvr
+    sharbh_components:
+      - srx-dream
+    target_artifacts:
+      - specs/agent.md
+      - design/rings.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: DAPO releases an open-source large-scale LLM RL system with decoupled clip and dynamic sampling policies.
+    claims:
+      - id: C1
+        claim: Open-source RL training with decoupled clipping and dynamic sampling reproduces strong long-reasoning scores.
+        evidence: DAPO reaches 50 points on AIME 2024 from Qwen2.5-32B base with released verl code and datasets.
+        sharbh_implication: Use DAPO as the reference baseline for deferred `L2` `srx-dream` RLVR export schemas.
+        target_artifact: design/rings.md
+    limitations: Focuses on math reasoning datasets rather than repository software engineering.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2503.20783
+    pinned_id: 2503.20783v2
+    channel: arxiv
+    title: "Understanding R1-Zero-Like Training: A Critical Perspective"
+    authors:
+      - Zichen Liu
+      - Changyu Chen
+      - Wenjun Li
+      - Penghui Qi
+      - Tianyu Pang
+      - Chao Du
+      - Wee Sun Lee
+      - Min Lin
+    published: 2025-03-26
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.LG
+    abs_url: https://arxiv.org/abs/2503.20783v2
+    pdf_url: https://arxiv.org/pdf/2503.20783v2
+    doi: null
+    code_url: https://github.com/sail-sg/understand-r1-zero
+    domain: agents
+    subdomain: rlvr
+    sharbh_components:
+      - srx-dream
+    target_artifacts:
+      - specs/agent.md
+      - design/rings.md
+    relation: validate
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: This study exposes length-inflation bias in GRPO and proposes unbiased Dr. GRPO for token-efficient RL reasoning.
+    claims:
+      - id: C1
+        claim: Unbiased Dr. GRPO stops artificial response-length inflation while preserving reasoning accuracy.
+        evidence: A 7B base model trained with Dr. GRPO achieves 43.3% accuracy on AIME 2024.
+        sharbh_implication: Track token-efficiency metrics alongside pass rate in deferred `srx-dream` evaluations.
+        target_artifact: design/rings.md
+    limitations: Analyzes single-turn math reasoning rather than multi-turn tool-use agents.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2512.18436
+    pinned_id: 2512.18436v3
+    channel: arxiv
+    title: "VeruSAGE-Bench: A Benchmark Suite for Rust System Verification"
+    authors:
+      - Chenyuan Yang
+      - Natalie Neamtu
+      - Chris Hawblitzel
+      - Jacob R. Lorch
+      - Shan Lu
+    published: 2025-12-20
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.OS
+    abs_url: https://arxiv.org/abs/2512.18436v3
+    pdf_url: https://arxiv.org/pdf/2512.18436v3
+    doi: null
+    code_url: null
+    domain: verification
+    subdomain: verus-rust
+    sharbh_components:
+      - srx-verify
+      - srx-oracle
+    target_artifacts:
+      - specs/verify.md
+      - design/rings.md
+    relation: baseline
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: VeruSAGE-Bench curates 849 system-level proof tasks from eight Verus-verified Rust systems to evaluate formal proof agents.
+    claims:
+      - id: C1
+        claim: Real Rust system proofs expose high latency and cost gaps when human helper lemmas disappear.
+        evidence: "On the hardest no-lemma project, the best evaluated model proves 41% of tasks at USD 96 per task."
+        sharbh_implication: Keep `srx-verify` proof lanes strictly bounded and cached rather than blocking interactive edits.
+        target_artifact: design/rings.md
+    limitations: High token costs restrict frequent full-suite benchmark reruns.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2502.01821
+    pinned_id: 2502.01821v2
+    channel: arxiv
+    title: Agentic Bug Reproduction for Effective Automated Program Repair at Google
+    authors:
+      - Runxiang Cheng
+      - Michele Tufano
+      - Jürgen Cito
+      - José Cambronero
+      - Pat Rondon
+      - Renyao Wei
+      - Aaron Sun
+      - Satish Chandra
+    published: 2025-02-03
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.SE
+    abs_url: https://arxiv.org/abs/2502.01821v2
+    pdf_url: https://arxiv.org/pdf/2502.01821v2
+    doi: null
+    code_url: null
+    domain: verification
+    subdomain: bug-reproduction
+    sharbh_components:
+      - srx-verify
+      - srx-oracle
+    target_artifacts:
+      - specs/verify.md
+      - design/rings.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: BRT Agent generates bug reproduction tests from issue reports to boost automated repair fix rates and rank candidate patches.
+    claims:
+      - id: C1
+        claim: Generated bug reproduction tests improve both repair success and candidate fix selection.
+        evidence: "On 80 Google bugs, BRT Agent reaches 28% plausible tests versus 10% for LIBRO and yields 30% more plausible fixes."
+        sharbh_implication: Generate fail-before-fix reproduction tests inside `srx-verify` before accepting agent repair patches.
+        target_artifact: design/rings.md
+    limitations: Evaluated on an internal proprietary monorepo with a fine-tuned model.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: arxiv:2510.18893
+    pinned_id: 2510.18893v1
+    channel: arxiv
+    title: "CodeCRDT: Observation-Driven Coordination for Multi-Agent LLM Code Generation"
+    authors:
+      - Sergey Pugachev
+    published: 2025-10-18
+    venue: arXiv
+    peer_reviewed: false
+    primary_category: cs.DC
+    abs_url: https://arxiv.org/abs/2510.18893v1
+    pdf_url: https://arxiv.org/pdf/2510.18893v1
+    doi: null
+    code_url: null
+    domain: crdt
+    subdomain: agent-coordination
+    sharbh_components:
+      - srx-collab
+    target_artifacts:
+      - specs/collab.md
+      - adr/0002-crdt.md
+      - design/rings.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: preprint
+    liveness: active
+    grade_confidence: moderate
+    confidence_domains:
+      - imprecision
+    summary: CodeCRDT tests CRDT-based shared state for parallel LLM coding agents and reports both convergence and semantic conflict costs.
+    claims:
+      - id: C1
+        claim: CRDT state convergence removes merge failures yet leaves 5-10% semantic conflicts and task-dependent slowdowns.
+        evidence: "Across 600 trials, CodeCRDT achieves 100% convergence with 21.1% speedup on some tasks and 39.4% slowdown on others."
+        sharbh_implication: "Restrict `loro` CRDTs in `ADR-0002` and `ADR-0034` to `L2` chat and plans, never live agent code edits."
+        target_artifact: design/rings.md
+    limitations: Small 6-task synthetic benchmark limits direct extrapolation to large multi-crate refactors.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-27

@@ -296,7 +296,7 @@ This RFC scopes `v0.1.0` technically without duplicating canonical business docu
 
 ## Additional Resources
 
-Phase 0 Track H runs `cargo xtask research` to ingest `18` queued works with `PRISMA-S` receipts into `research/catalog.yaml` (`Drex`, `GLiDE`, `LoopRoute`, `System Switch`, `Stateful Turn Routing`, `CP-Router`, `SCOPE`, reward-hacking misalignment, `GiGPO`, `Tree-GRPO`, `FoldGRPO`, `SDPO`, `DAPO`, `Dr. GRPO`, `VeruSAGE-Bench`, Google BRT Agent, `EAGLE-3`, and `CodeCRDT`).
+Wave 10 completes the Track H targeted sweep and admits all `18` queued works with `PRISMA-S` receipts into `research/catalog.yaml` (`Drex`, `GLiDE`, `LoopRoute`, `System Switch`, `Stateful Turn Routing`, `CP-Router`, `SCOPE`, reward-hacking misalignment, `GiGPO`, `Tree-GRPO`, `FoldGRPO`, `SDPO`, `DAPO`, `Dr. GRPO`, `VeruSAGE-Bench`, Google BRT Agent, `EAGLE-3`, and `CodeCRDT`).
 
 ## Future Improvements
 
@@ -317,6 +317,24 @@ Phase 0 Track H runs `cargo xtask research` to ingest `18` queued works with `PR
 | [`2403.19708v3`](https://arxiv.org/abs/2403.19708v3) | `adopt` | [decoding](../research/decoding.md) | `CachedAttention` grounds the 3-Zone append-only KV layout. |
 | [`2409.14252v1`](https://arxiv.org/abs/2409.14252v1) | `adopt` | [crdt](../research/crdt.md) | `Eg-walker` applies to `L2` chat/plans only, never live agent code. |
 | [`2606.11817v3`](https://arxiv.org/abs/2606.11817v3) | `threat` | [decoding](../research/decoding.md) | Grammar constraints guide syntax only, never `Cedar` policy checks. |
+| [`2512.15705v2`](https://arxiv.org/abs/2512.15705v2) | `adopt` | [decoding](../research/decoding.md) | `DREX` informs cross-iteration early-exit batch scheduling in `srx-llm`. |
+| [`2607.24788v1`](https://arxiv.org/abs/2607.24788v1) | `adopt` | [decoding](../research/decoding.md) | `GLIDE` informs layerwise hybrid KV sizing for long contexts. |
+| [`2611.25363v1`](https://arxiv.org/abs/2611.25363v1) | `adopt` | [decoding](../research/decoding.md) | `LoopRoute` triggers slow-model escalation on repeated state-action pairs. |
+| [`2610.09683v1`](https://arxiv.org/abs/2610.09683v1) | `validate` | [decoding](../research/decoding.md) | `System Switch` ties fast-actor deferral gates to logged AUROC. |
+| [`2610.19292v1`](https://arxiv.org/abs/2610.19292v1) | `adopt` | [decoding](../research/decoding.md) | Stateful turn routing protects append-only KV caches across switches. |
+| [`2505.19970v1`](https://arxiv.org/abs/2505.19970v1) | `adopt` | [decoding](../research/decoding.md) | `CP-Router` gates reasoning escalation with training-free conformal prediction. |
+| [`2503.01840v3`](https://arxiv.org/abs/2503.01840v3) | `adopt` | [decoding](../research/decoding.md) | `EAGLE-3` informs optional speculative draft heads for `srx-llm-local`. |
+| [`2512.15374v3`](https://arxiv.org/abs/2512.15374v3) | `validate` | [memory](../research/memory.md) | `SCOPE` informs tactical and strategic rule consolidation in `srx-dream`. |
+| [`2511.18397v1`](https://arxiv.org/abs/2511.18397v1) | `threat` | [security](../research/security.md) | Reward-hacking misalignment motivates deterministic `srx-verify::antigaming` blocks. |
+| [`2505.10978v3`](https://arxiv.org/abs/2505.10978v3) | `validate` | [agents](../research/agents.md) | `GiGPO` motivates anchor-state exports in deferred `srx-dream` trajectories. |
+| [`2509.21240v3`](https://arxiv.org/abs/2509.21240v3) | `validate` | [agents](../research/agents.md) | `Tree-GRPO` motivates parent node IDs for prefix-shared rollouts. |
+| [`2510.11967v1`](https://arxiv.org/abs/2510.11967v1) | `adopt` | [agents](../research/agents.md) | `FoldGRPO` backs compact subagent return summaries inside `Zone B`. |
+| [`2601.20802v2`](https://arxiv.org/abs/2601.20802v2) | `validate` | [agents](../research/agents.md) | `SDPO` motivates rich diagnostic retention in `srx-verify` receipts. |
+| [`2503.14476v2`](https://arxiv.org/abs/2503.14476v2) | `baseline` | [agents](../research/agents.md) | `DAPO` supplies the open-source RLVR baseline for `srx-dream`. |
+| [`2503.20783v2`](https://arxiv.org/abs/2503.20783v2) | `validate` | [agents](../research/agents.md) | `Dr. GRPO` motivates token-efficiency metrics alongside pass rate. |
+| [`2512.18436v3`](https://arxiv.org/abs/2512.18436v3) | `baseline` | [verification](../research/verification.md) | `VeruSAGE-Bench` bounds expectations for automated Rust `Verus` proofs. |
+| [`2502.01821v2`](https://arxiv.org/abs/2502.01821v2) | `adopt` | [verification](../research/verification.md) | `BRT Agent` backs fail-before-fix reproduction tests in `srx-verify`. |
+| [`2510.18893v1`](https://arxiv.org/abs/2510.18893v1) | `counterpoint` | [crdt](../research/crdt.md) | `CodeCRDT` keeps `loro` restricted to `L2` chat and plans. |
 
 ---
 
@@ -411,6 +429,7 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
   * Wave 7 enforces `cargo xtask arch check --strict` in `.github/workflows/ci.yml`, `cargo xtask validate`, and `.githooks/pre-commit`. Wave 7 removes unused workspace dependencies (`srx-mcp`, `srx-collab`, `srx-remote`), restores `srx-webview` publishability, and places `srx-sandbox` before `srx-relay` and `srx-kernel` in `.github/workflows/release.yml`.
   * Wave 8 adds `cargo xtask bench cuj1` (`crates/srx-xtask/src/cuj1.rs`) to execute live `CUJ 1` `ADEMark` proofs. The macOS `aarch64` `--release` run passes every `ADR-0034` ceiling, `srx-verify bench --ademark-json` (`ShipEligible`), and `srx verify drill`.
   * Wave 9 adds `ADR-0034` amendment headers to ADRs `0002`, `0019`, and `0029`, aligns `adr/0033-mandrh.md`, `adr/README.md`, `design/vyuha.md`, `design/roadmap.md`, `design/rings.md`, and `.agents/rules/sharbh.md` to the `21`-crate core, and re-renders Core 6 agent files.
+  * Wave 10 completes the Track H targeted literature sweep (`18/18` queued works resolved via live arXiv API with `PRISMA-S` receipts, `434` to `452` catalog papers, `100.0%` coverage).
   * Phase 2A (`676a7ae61`, `d0858fff2`, `5bb07b692`) adds `StreamEvent`, `UsageSource`, `FinishReason`, `trace_ctx`, `LlmDiagSink`, `AgentStreamHandle`, `stream_events()`, `srx-agent::decision`, and gates `2-1` and `2-2`.
   * Phase 2B (`cfa6dd153`, `410f69787`) adds CAS todos, bounded subagents, ephemeral keys, SSE `stream_events()`, `srx doctor --bundle --redact`, and onboarding mode flags.
   * Phase 3 adds `srx-verify::antigaming` (`10/10` bypass patches rejected, Gate `3-1`) and `srx-sandbox::byok_guard` (`0` secret bytes exposed, Gate `3-2`).
@@ -426,4 +445,4 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
   * `srx-verify --test antigaming` passes `3/3`, and `srx-sandbox` passes `proxy_leak` `4/4` and `sandbox` `12/12`.
   * `srx-xtask` passes `278/278` tests (`186` lib, `1` bin, `42` `xtask`, `21` `bench`, `13` `hardening`, `5` `ratchet`, `5` `web`, `4` `tdd`, `1` `clippy_std_smoke`). `cargo xtask validate` and `cargo xtask arch check --strict` report `mapped=44`, `upward_ratcheted=0`, `new_violations=0`, `forbidden=0`, and `strict=true`. `cargo deny` reports `bans ok`, `licenses ok`, and `sources ok`.
   * `cargo xtask bench cuj1 --release --with-drill --json` passes on macOS `aarch64` (`2026-12-27T17:49:24Z`): `srxd` cold start `49 ms` (`<150 ms`), `srxd` idle RSS `13 MiB` (`12,960 KiB`, `<50 MiB`), `srx-pty` start `11 ms` (`<=50 ms`), `srx-pty` RSS `5 MiB` (`5,040 KiB`, `<=15 MiB`), `srx-pty` roundtrip `3 ms` (`<=16 ms`), `L0+L1` RSS `18 MiB` (`<=250 MiB`), hello-tax `44/1000` tokens, `ademark` `ShipEligible` (digest `8b4448d5af210cc3649e0eeb0dd385f8e5679bf13797ed8ed127a37a1c6f6bc4`), and `drill_passed=true`.
-* **Planned scope:** Remaining Track H items (`17` excluded `crates/srx-*` crates moved to `tools/` and the `18`-paper `cargo xtask research` sweep) and SSH-signed release-tag `CUJ 1` receipts remain open.
+* **Planned scope:** Remaining Track H item (`17` excluded `crates/srx-*` crates moved to `tools/`) and SSH-signed release-tag `CUJ 1` receipts remain open.

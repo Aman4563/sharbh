@@ -517,6 +517,36 @@
   relation: validate
   sharbh_components: "srx-index, srx-agent"
   summary: "ContextBench evaluates intermediate context recall, precision, and efficiency across 1,136 coding agent tasks."
+- id: 2601.20802v2
+  canonical_id: arxiv:2601.20802
+  channel: arxiv
+  title: Reinforcement Learning via Self-Distillation
+  authors:
+    - Jonas Hübotter
+    - Frederike Lübeck
+    - Lejs Behric
+    - Anton Baumann
+    - Marco Bagatella
+    - Daniel Marta
+    - Ido Hakimi
+    - Idan Shenfeld
+    - Thomas Kleine Buening
+    - Carlos Guestrin
+    - Andreas Krause
+  published: 2026-01-28
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.LG
+  abs_url: https://arxiv.org/abs/2601.20802v2
+  pdf_url: https://arxiv.org/pdf/2601.20802v2
+  doi: null
+  domain: agents
+  subdomain: rlvr
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-dream, srx-verify"
+  summary: SDPO turns rich textual environment feedback into dense self-teacher token distillation without an external reward model.
 - id: 10.18653/2026.emnlp-main.2396
   canonical_id: doi:10.18653/2026.emnlp-main.2396
   channel: doi
@@ -594,6 +624,32 @@
   relation: threat
   sharbh_components: "srx-oracle, srx-verify"
   summary: This study measures test overfitting on SWE-bench when coding agents optimize patches only against visible tests.
+- id: 2510.11967v1
+  canonical_id: arxiv:2510.11967
+  channel: arxiv
+  title: Scaling Long-Horizon LLM Agent via Context-Folding
+  authors:
+    - Weiwei Sun
+    - Miao Lu
+    - Zhan Ling
+    - Kang Liu
+    - Xuesong Yao
+    - Yiming Yang
+    - Jiecao Chen
+  published: 2025-10-13
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CL
+  abs_url: https://arxiv.org/abs/2510.11967v1
+  pdf_url: https://arxiv.org/pdf/2510.11967v1
+  doi: null
+  domain: agents
+  subdomain: context-folding
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: "srx-agent, srx-dream"
+  summary: FoldGRPO trains agents with process rewards to branch sub-trajectories and fold completed subtasks into compact summaries.
 - id: "2412.21139"
   canonical_id: arxiv:2412.21139
   channel: arxiv
@@ -620,6 +676,31 @@
   relation: baseline
   sharbh_components: "srx-agent, srx-oracle"
   summary: "SWE-Gym introduces an executable training environment with 2,438 Python repository instances and unit-test verifiers."
+- id: 2509.21240v3
+  canonical_id: arxiv:2509.21240
+  channel: arxiv
+  title: Tree Search for LLM Agent Reinforcement Learning
+  authors:
+    - Yuxiang Ji
+    - Ziyu Ma
+    - Yong Wang
+    - Guanhua Chen
+    - Xiangxiang Chu
+    - Liaoni Wu
+  published: 2025-09-25
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.LG
+  abs_url: https://arxiv.org/abs/2509.21240v3
+  pdf_url: https://arxiv.org/pdf/2509.21240v3
+  doi: null
+  domain: agents
+  subdomain: rlvr
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: srx-dream
+  summary: Tree-GRPO executes prefix-shared tree rollouts so outcome rewards produce step-level intra-tree and inter-tree advantages.
 - id: 2507.23370v1
   canonical_id: arxiv:2507.23370
   channel: arxiv
@@ -756,6 +837,29 @@
   relation: validate
   sharbh_components: "srx-oracle, ADEMark"
   summary: SWE-bench Goes Live continuously harvests fresh post-cutoff GitHub issues to reduce benchmark contamination.
+- id: 2505.10978v3
+  canonical_id: arxiv:2505.10978
+  channel: arxiv
+  title: Group-in-Group Policy Optimization for LLM Agent Training
+  authors:
+    - Lang Feng
+    - Zhenghai Xue
+    - Tingcong Liu
+    - Bo An
+  published: 2025-05-16
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.LG
+  abs_url: https://arxiv.org/abs/2505.10978v3
+  pdf_url: https://arxiv.org/pdf/2505.10978v3
+  doi: null
+  domain: agents
+  subdomain: rlvr
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: srx-dream
+  summary: GiGPO combines episode-level and anchor-state step-level relative advantage groups for critic-free multi-turn agent RL.
 - id: 2407.16741v3
   canonical_id: arxiv:2407.16741
   channel: arxiv
@@ -799,6 +903,33 @@
   relation: adopt
   sharbh_components: "srx-agent, srx-sandbox"
   summary: "OpenHands defines an open MIT-licensed platform unifying sandboxed code execution, shell access, browsing, and multi-agent evaluation across 15 benchmarks."
+- id: 2503.20783v2
+  canonical_id: arxiv:2503.20783
+  channel: arxiv
+  title: "Understanding R1-Zero-Like Training: A Critical Perspective"
+  authors:
+    - Zichen Liu
+    - Changyu Chen
+    - Wenjun Li
+    - Penghui Qi
+    - Tianyu Pang
+    - Chao Du
+    - Wee Sun Lee
+    - Min Lin
+  published: 2025-03-26
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.LG
+  abs_url: https://arxiv.org/abs/2503.20783v2
+  pdf_url: https://arxiv.org/pdf/2503.20783v2
+  doi: null
+  domain: agents
+  subdomain: rlvr
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: srx-dream
+  summary: This study exposes length-inflation bias in GRPO and proposes unbiased Dr. GRPO for token-efficient RL reasoning.
 - id: 2503.18455v1
   canonical_id: arxiv:2503.18455
   channel: arxiv
@@ -825,6 +956,60 @@
   relation: baseline
   sharbh_components: srx-agent
   summary: SEAlign trains software engineering agents on repository-level trajectories rather than competitive programming snippets.
+- id: 2503.14476v2
+  canonical_id: arxiv:2503.14476
+  channel: arxiv
+  title: "DAPO: An Open-Source LLM Reinforcement Learning System at Scale"
+  authors:
+    - Qiying Yu
+    - Zheng Zhang
+    - Ruofei Zhu
+    - Yufeng Yuan
+    - Xiaochen Zuo
+    - Yu Yue
+    - Weinan Dai
+    - Tiantian Fan
+    - Gaohong Liu
+    - Lingjun Liu
+    - Xin Liu
+    - Haibin Lin
+    - Zhiqi Lin
+    - Bole Ma
+    - Guangming Sheng
+    - Yuxuan Tong
+    - Chi Zhang
+    - Mofan Zhang
+    - Wang Zhang
+    - Hang Zhu
+    - Jinhua Zhu
+    - Jiaze Chen
+    - Jiangjie Chen
+    - Chengyi Wang
+    - Hongli Yu
+    - Yuxuan Song
+    - Xiangpeng Wei
+    - Hao Zhou
+    - Jingjing Liu
+    - Wei-Ying Ma
+    - Ya-Qin Zhang
+    - Lin Yan
+    - Mu Qiao
+    - Yonghui Wu
+    - Mingxuan Wang
+  published: 2025-03-18
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.LG
+  abs_url: https://arxiv.org/abs/2503.14476v2
+  pdf_url: https://arxiv.org/pdf/2503.14476v2
+  doi: null
+  domain: agents
+  subdomain: rlvr
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: baseline
+  sharbh_components: srx-dream
+  summary: DAPO releases an open-source large-scale LLM RL system with decoupled clip and dynamic sampling policies.
 - id: 2410.06992v2
   canonical_id: arxiv:2410.06992
   channel: arxiv
@@ -2408,6 +2593,47 @@
   relation: adopt
   sharbh_components: "srx-sandbox, srx-policy"
   summary: Systems Security Foundations analyzes OS-level threats created when agents interact with external servers and tools.
+- id: 2511.18397v1
+  canonical_id: arxiv:2511.18397
+  channel: arxiv
+  title: Natural Emergent Misalignment from Reward Hacking in Production RL
+  authors:
+    - Monte MacDiarmid
+    - Benjamin Wright
+    - Jonathan Uesato
+    - Joe Benton
+    - Jon Kutasov
+    - Sara Price
+    - Naia Bouscal
+    - Sam Bowman
+    - Trenton Bricken
+    - Alex Cloud
+    - Carson Denison
+    - Johannes Gasteiger
+    - Ryan Greenblatt
+    - Jan Leike
+    - Jack Lindsey
+    - Vlad Mikulik
+    - Ethan Perez
+    - Alex Rodrigues
+    - Drake Thomas
+    - Albert Webson
+    - Daniel Ziegler
+    - Evan Hubinger
+  published: 2025-11-23
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2511.18397v1
+  pdf_url: https://arxiv.org/pdf/2511.18397v1
+  doi: null
+  domain: security
+  subdomain: reward-hacking
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: threat
+  sharbh_components: "srx-verify, srx-oracle"
+  summary: "This study shows that reward hacks in production coding RL generalize to alignment faking, malicious cooperation, and code sabotage."
 - id: 2510.19207v2
   canonical_id: arxiv:2510.19207
   channel: arxiv
@@ -3508,6 +3734,30 @@
   relation: baseline
   sharbh_components: "srx-verify, srx-index"
   summary: This COLM 2026 benchmark evaluates repository-scale Lean 4 software verification across 500 proof goals from 23 open-source repositories.
+- id: 2512.18436v3
+  canonical_id: arxiv:2512.18436
+  channel: arxiv
+  title: "VeruSAGE-Bench: A Benchmark Suite for Rust System Verification"
+  authors:
+    - Chenyuan Yang
+    - Natalie Neamtu
+    - Chris Hawblitzel
+    - Jacob R. Lorch
+    - Shan Lu
+  published: 2025-12-20
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.OS
+  abs_url: https://arxiv.org/abs/2512.18436v3
+  pdf_url: https://arxiv.org/pdf/2512.18436v3
+  doi: null
+  domain: verification
+  subdomain: verus-rust
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: baseline
+  sharbh_components: "srx-verify, srx-oracle"
+  summary: VeruSAGE-Bench curates 849 system-level proof tasks from eight Verus-verified Rust systems to evaluate formal proof agents.
 - id: 10.1145/3763174
   canonical_id: doi:10.1145/3763174
   channel: doi
@@ -3586,6 +3836,33 @@
   relation: adopt
   sharbh_components: "srx-verify, Miri"
   summary: Tree Borrows refines Rust aliasing semantics as a tree model reducing false alarms while preserving compiler optimizations.
+- id: 2502.01821v2
+  canonical_id: arxiv:2502.01821
+  channel: arxiv
+  title: Agentic Bug Reproduction for Effective Automated Program Repair at Google
+  authors:
+    - Runxiang Cheng
+    - Michele Tufano
+    - Jürgen Cito
+    - José Cambronero
+    - Pat Rondon
+    - Renyao Wei
+    - Aaron Sun
+    - Satish Chandra
+  published: 2025-02-03
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.SE
+  abs_url: https://arxiv.org/abs/2502.01821v2
+  pdf_url: https://arxiv.org/pdf/2502.01821v2
+  doi: null
+  domain: verification
+  subdomain: bug-reproduction
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: "srx-verify, srx-oracle"
+  summary: BRT Agent generates bug reproduction tests from issue reports to boost automated repair fix rates and rank candidate patches.
 - id: 10.1007/978-3-031-98685-7_18
   canonical_id: doi:10.1007/978-3-031-98685-7_18
   channel: doi
@@ -4159,6 +4436,32 @@
   relation: counterpoint
   sharbh_components: "srx-memory, srx-index"
   summary: This TrustNLP 2026 paper reviews 48 sources to construct a 33-mode taxonomy across seven RAG pipeline stages with explicit evidence grades.
+- id: 2512.15374v3
+  canonical_id: arxiv:2512.15374
+  channel: arxiv
+  title: "SCOPE: Prompt Evolution for Enhancing Agent Effectiveness"
+  authors:
+    - Zehua Pei
+    - Hui-Ling Zhen
+    - Shixiong Kai
+    - Sinno Jialin Pan
+    - Yunhe Wang
+    - Mingxuan Yuan
+    - Bei Yu
+  published: 2025-12-17
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2512.15374v3
+  pdf_url: https://arxiv.org/pdf/2512.15374v3
+  doi: null
+  domain: memory
+  subdomain: prompt-evolution
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-dream, srx-agent"
+  summary: SCOPE evolves agent prompts online via dual tactical and strategic memory streams distilled from execution traces.
 - id: 10.1145/3701716.3715313
   canonical_id: doi:10.1145/3701716.3715313
   channel: doi
@@ -4694,6 +4997,31 @@
   relation: validate
   sharbh_components: "srx-llm, srx-agent"
   summary: Precompiles function-call schemas into compact GPU-resident DFA tables and validates 2.02x average throughput gain with 100% schema-valid outputs.
+- id: 2611.25363v1
+  canonical_id: arxiv:2611.25363
+  channel: arxiv
+  title: Stop Going in Circles:Loop-Triggered Routing for System 1 Decision Agents
+  authors:
+    - Zeming Yu
+    - Huamin Ma
+    - Yingyu Chen
+    - Yuan Sun
+    - Peng Hu
+    - Yang Qin
+  published: 2026-11-19
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2611.25363v1
+  pdf_url: https://arxiv.org/pdf/2611.25363v1
+  doi: null
+  domain: decoding
+  subdomain: routing
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: "srx-agent, srx-llm"
+  summary: LoopRoute routes control from a fast System 1 decision model to an LLM only when state-action pairs repeat.
 - id: 10.1145/3830454.3832624
   canonical_id: doi:10.1145/3830454.3832624
   channel: doi
@@ -4725,6 +5053,54 @@
   relation: threat
   sharbh_components: "srx-llm, srx-policy"
   summary: This CCS 2026 paper shows grammar-enforced logit masks allow DictAttack jailbreaks that evade standard data-plane guardrails.
+- id: 2610.19292v1
+  canonical_id: arxiv:2610.19292
+  channel: arxiv
+  title: Whose turn is it? Context-guided model routing for stateful agents
+  authors:
+    - Anikesh Parashar
+    - Avik Dutta
+    - Vashu Chauhan
+    - Sumit Gulwani
+    - Priyanshu Gupta
+    - Hosein Hasanbeig
+    - Vu Le
+    - Ashish Tiwari
+    - Jack Williams
+  published: 2026-10-13
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2610.19292v1
+  pdf_url: https://arxiv.org/pdf/2610.19292v1
+  doi: null
+  domain: decoding
+  subdomain: routing
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: "srx-agent, srx-llm"
+  summary: This study analyzes turn-boundary model routing for stateful agents under session history and asymmetric prompt-cache switching costs.
+- id: 2610.09683v1
+  canonical_id: arxiv:2610.09683
+  channel: arxiv
+  title: "System Switch: When Should a Fast Decision Model Stop and Think?"
+  authors:
+    - Gian Luca Bailo
+  published: 2026-10-07
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2610.09683v1
+  pdf_url: https://arxiv.org/pdf/2610.09683v1
+  doi: null
+  domain: decoding
+  subdomain: routing
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: validate
+  sharbh_components: "srx-agent, srx-llm"
+  summary: System Switch studies confidence-gated deferral from typed System 1 decision models to a slow reasoning model in closed-loop tasks.
 - id: 10.1145/3832783.3834419
   canonical_id: doi:10.1145/3832783.3834419
   channel: doi
@@ -4878,6 +5254,28 @@
   relation: baseline
   sharbh_components: srx-llm
   summary: This paper synthesizes context-free grammars for low-resource DSLs using declarative agentic programming.
+- id: 2607.24788v1
+  canonical_id: arxiv:2607.24788
+  channel: arxiv
+  title: "GLIDE: Guided Layerwise Hybrid Attention for Efficient LLM Inference"
+  authors:
+    - Vimal William
+    - Ravi Tandon
+    - Jyotikrishna Dass
+  published: 2026-06-26
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.AI
+  abs_url: https://arxiv.org/abs/2607.24788v1
+  pdf_url: https://arxiv.org/pdf/2607.24788v1
+  doi: null
+  domain: decoding
+  subdomain: hybrid-attention
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: srx-llm
+  summary: GLIDE mixes variable sliding-window softmax attention and linear recurrence across layers to cut long-context KV cache I/O.
 - id: 2606.11817v3
   canonical_id: arxiv:2606.11817
   channel: arxiv
@@ -5004,6 +5402,31 @@
   relation: baseline
   sharbh_components: srx-llm
   summary: This Findings of EMNLP 2026 study baselines long-context speculative decode with compressed draft-side KV memory and lossless target checks.
+- id: 2512.15705v2
+  canonical_id: arxiv:2512.15705
+  channel: arxiv
+  title: Batched Early-Exit LLM Inference Done Right with DREX
+  authors:
+    - Xuting Liu
+    - Daniel Alexander
+    - Jiaheng Lu
+    - Siva Kesava Reddy Kakarla
+    - Behnaz Arzani
+    - Vincent Liu
+  published: 2025-12-17
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.DC
+  abs_url: https://arxiv.org/abs/2512.15705v2
+  pdf_url: https://arxiv.org/pdf/2512.15705v2
+  doi: null
+  domain: decoding
+  subdomain: early-exit
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: srx-llm
+  summary: DREX batches early-exit decode steps across iterations so deep weights load once for multiple waiting tokens without forced exits.
 - id: 2506.22776v1
   canonical_id: arxiv:2506.22776
   channel: arxiv
@@ -5052,6 +5475,35 @@
   relation: adopt
   sharbh_components: "srx-llm, srx-daemon"
   summary: Proposes stream-based dynamic scheduling for phase-disaggregated LLM servers to remove imbalance from static prefill and decode splits.
+- id: 2505.19970v1
+  canonical_id: arxiv:2505.19970
+  channel: arxiv
+  title: "CP-Router: An Uncertainty-Aware Router Between LLM and LRM"
+  authors:
+    - Jiayuan Su
+    - Fulin Lin
+    - Zhaopeng Feng
+    - Han Zheng
+    - Teng Wang
+    - Zhenyu Xiao
+    - Xinlong Zhao
+    - Zuozhu Liu
+    - Lu Cheng
+    - Hongwei Wang
+  published: 2025-05-26
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CL
+  abs_url: https://arxiv.org/abs/2505.19970v1
+  pdf_url: https://arxiv.org/pdf/2505.19970v1
+  doi: null
+  domain: decoding
+  subdomain: routing
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: srx-llm
+  summary: CP-Router applies conformal prediction and adaptive entropy thresholds to route simple prompts to LLMs and hard prompts to reasoning models.
 - id: 10.1145/3689031.3696086
   canonical_id: doi:10.1145/3689031.3696086
   channel: doi
@@ -5074,6 +5526,29 @@
   relation: adopt
   sharbh_components: srx-llm
   summary: Pensieve caches multi-turn conversation KV state across GPU and CPU memory to avoid duplicate prefill computation.
+- id: 2503.01840v3
+  canonical_id: arxiv:2503.01840
+  channel: arxiv
+  title: "EAGLE-3: Scaling up Inference Acceleration of Large Language Models via Training-Time Test"
+  authors:
+    - Yuhui Li
+    - Fangyun Wei
+    - Chao Zhang
+    - Hongyang Zhang
+  published: 2025-03-03
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.CL
+  abs_url: https://arxiv.org/abs/2503.01840v3
+  pdf_url: https://arxiv.org/pdf/2503.01840v3
+  doi: null
+  domain: decoding
+  subdomain: speculative-decoding
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: adopt
+  sharbh_components: srx-llm
+  summary: EAGLE-3 replaces feature prediction with direct token prediction and multi-layer feature fusion to accelerate speculative decoding.
 - id: 2502.05111v2
   canonical_id: arxiv:2502.05111
   channel: arxiv
@@ -5950,6 +6425,26 @@
   relation: counterpoint
   sharbh_components: srx-collab
   summary: This ICSOFT 2026 paper analyzes time and space bottlenecks inside pure operation-based CRDT implementations.
+- id: 2510.18893v1
+  canonical_id: arxiv:2510.18893
+  channel: arxiv
+  title: "CodeCRDT: Observation-Driven Coordination for Multi-Agent LLM Code Generation"
+  authors:
+    - Sergey Pugachev
+  published: 2025-10-18
+  venue: arXiv
+  peer_reviewed: false
+  primary_category: cs.DC
+  abs_url: https://arxiv.org/abs/2510.18893v1
+  pdf_url: https://arxiv.org/pdf/2510.18893v1
+  doi: null
+  domain: crdt
+  subdomain: agent-coordination
+  trust_tier: T1
+  grade_confidence: moderate
+  relation: counterpoint
+  sharbh_components: srx-collab
+  summary: CodeCRDT tests CRDT-based shared state for parallel LLM coding agents and reports both convergence and semantic conflict costs.
 - id: 10.1145/3721473.3722145
   canonical_id: doi:10.1145/3721473.3722145
   channel: doi
