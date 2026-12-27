@@ -487,8 +487,12 @@ pub fn verify_site_all(
                 "{rel_out}: cannot read emitted SVG as UTF-8: {e}"
             ))
         })?;
+        check_no_legacy_org_urls(&rel_out, &svg_text)?;
         verify_emitted_svg(&rel_out, svg_path, &svg_text)?;
     }
+
+    // Fail-closed legacy GitHub org URL scan on emitted .xml and .txt artifacts.
+    check_legacy_org_in_text_files(out_dir, out_dir)?;
 
     let mut broken = 0usize;
     let redirect_sources = load_redirect_sources(out_dir)?;
@@ -531,6 +535,7 @@ pub fn verify_site_all(
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
+        check_no_legacy_org_urls_html(&rel_out, &html)?;
 
         if allow_arcade && is_arcade_route(&rel_out) {
             verify_arcade_script_tag(
@@ -1246,7 +1251,8 @@ fn verify_flagship_script_tag(
     wasm_rel: Option<&str>,
     wasm_sri: Option<&str>,
 ) -> Result<(), SiteError> {
-    let cleaned = strip_exact_prefs_script_tag(html);
+    let cleaned = strip_and_verify_json_ld(Path::new(rel_out), html)?;
+    let cleaned = strip_exact_prefs_script_tag(&cleaned);
     let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     if lower.matches("<script").count() != 1 {
@@ -1383,7 +1389,8 @@ fn verify_island_script_tag(
     wasm_rel: Option<&str>,
     wasm_sri: Option<&str>,
 ) -> Result<(), SiteError> {
-    let cleaned = strip_exact_prefs_script_tag(html);
+    let cleaned = strip_and_verify_json_ld(Path::new(rel_out), html)?;
+    let cleaned = strip_exact_prefs_script_tag(&cleaned);
     let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     let count = lower.matches("<script").count();
@@ -1465,7 +1472,8 @@ fn verify_replay_script_tag(
     html: &str,
     replay_sri: Option<&str>,
 ) -> Result<(), SiteError> {
-    let cleaned = strip_exact_prefs_script_tag(html);
+    let cleaned = strip_and_verify_json_ld(Path::new(rel_out), html)?;
+    let cleaned = strip_exact_prefs_script_tag(&cleaned);
     let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     let count = lower.matches("<script").count();
@@ -1518,7 +1526,8 @@ fn verify_arcade_script_tag(
     boot_sri: Option<&str>,
     wasm_sri: Option<&str>,
 ) -> Result<(), SiteError> {
-    let cleaned = strip_exact_prefs_script_tag(html);
+    let cleaned = strip_and_verify_json_ld(Path::new(rel_out), html)?;
+    let cleaned = strip_exact_prefs_script_tag(&cleaned);
     let html = cleaned.as_str();
     let lower = html.to_ascii_lowercase();
     let count = lower.matches("<script").count();
@@ -2503,11 +2512,176 @@ fn contains_standalone_consumer_srx(html: &str) -> bool {
     false
 }
 
+fn check_no_legacy_org_urls(rel_out: &str, content: &str) -> Result<(), SiteError> {
+    let lower = content.to_ascii_lowercase();
+    for legacy in ["sharbhdev.github.io", "github.com/sharbhdev"] {
+        if lower.contains(legacy) {
+            return Err(SiteError::SecurityViolation(format!(
+                "{rel_out}: forbidden legacy org URL '{legacy}' detected."
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Fail-closed check for legacy org URLs across emitted HTML chrome, canonical/og:url/JSON-LD,
+/// and homepage (Markdown-derived doc titles/descriptions and immutable ADR/dossier bodies
+/// are handled separately so historical records stay intact).
+fn check_no_legacy_org_urls_html(rel_out: &str, html: &str) -> Result<(), SiteError> {
+    if rel_out == "index.html" {
+        return check_no_legacy_org_urls(rel_out, html);
+    }
+    let is_doc_page = [
+        "docs/",
+        "tools/",
+        "audit/",
+        "adr/",
+        "specs/",
+        "features/",
+        "research/",
+        "principles/",
+        "guides/",
+        "learn/",
+    ]
+    .iter()
+    .any(|p| rel_out.starts_with(p));
+    if !is_doc_page {
+        if let (Some(ms), Some(me)) = (html.find("<main"), html.rfind("</main>"))
+            && ms < me
+        {
+            check_no_legacy_org_urls(rel_out, &html[..ms])?;
+            return check_no_legacy_org_urls(rel_out, &html[me + "</main>".len()..]);
+        }
+        return check_no_legacy_org_urls(rel_out, html);
+    }
+    // On Markdown-rendered doc/ADR/dossier pages, still enforce strictly on header/footer/nav chrome
+    // and canonical/og:url/JSON-LD tags.
+    for tag_prefix in [
+        "<link rel=\"canonical\"",
+        "<meta property=\"og:url\"",
+        "<script type=\"application/ld+json\">",
+    ] {
+        if let Some(s) = html.find(tag_prefix)
+            && let Some(e_rel) = html[s..].find('>')
+        {
+            check_no_legacy_org_urls(rel_out, &html[s..=s + e_rel])?;
+        }
+    }
+    if let (Some(hs), Some(ms)) = (html.find("<header"), html.find("<main"))
+        && hs < ms
+    {
+        check_no_legacy_org_urls(rel_out, &html[hs..ms])?;
+    }
+    if let Some(me) = html.rfind("</main>") {
+        check_no_legacy_org_urls(rel_out, &html[me + "</main>".len()..])?;
+    }
+    Ok(())
+}
+
+fn check_legacy_org_in_text_files(root: &Path, dir: &Path) -> Result<(), SiteError> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let ft = entry.file_type()?;
+        if ft.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if ft.is_dir() {
+            check_legacy_org_in_text_files(root, &path)?;
+        } else if ft.is_file() {
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(ext.as_str(), "xml" | "txt") {
+                let rel_out = path
+                    .strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if rel_out == "llms-full.txt" {
+                    continue;
+                }
+                if let Ok(content) = fs::read_to_string(&path) {
+                    check_no_legacy_org_urls(&rel_out, &content)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Strip and validate all inert `<script type="application/ld+json">` blocks strictly inside `<head>`.
+pub fn strip_and_verify_json_ld(path: &Path, html: &str) -> Result<String, SiteError> {
+    const OPEN: &str = "<script type=\"application/ld+json\">";
+    const CLOSE: &str = "</script>";
+    let lower = html.to_ascii_lowercase();
+    let head_end = lower.find("</head>");
+    let mut out = String::with_capacity(html.len());
+    let mut offset = 0usize;
+    while let Some(rel) = lower[offset..].find("<script") {
+        let start = offset + rel;
+        let rest_raw = &html[start..];
+        let rest_low = &lower[start..];
+        if !rest_raw.starts_with(OPEN) {
+            let Some(open_end) = rest_raw.find('>') else {
+                out.push_str(&html[offset..]);
+                return Ok(out);
+            };
+            let next_pos = start + open_end + 1;
+            out.push_str(&html[offset..next_pos]);
+            offset = next_pos;
+            continue;
+        }
+        if let Some(end_of_head) = head_end
+            && start >= end_of_head
+        {
+            return Err(SiteError::SecurityViolation(format!(
+                "{}: application/ld+json <script> tag must be inside <head>.",
+                path.display()
+            )));
+        }
+        let body_start = OPEN.len();
+        let Some(close_rel) = rest_low[body_start..].find(CLOSE) else {
+            return Err(SiteError::SecurityViolation(format!(
+                "{}: unclosed application/ld+json <script> tag.",
+                path.display()
+            )));
+        };
+        let body = rest_raw[body_start..body_start + close_rel].trim();
+        let body_low = body.to_ascii_lowercase();
+        let parsed = srx_track::json::JsonValue::parse(body).ok();
+        let has_schema_org_ctx = parsed
+            .as_ref()
+            .and_then(|v| v.get_str("@context"))
+            .is_some_and(|ctx| ctx == "https://schema.org");
+        if body.is_empty()
+            || body.contains('<')
+            || body.contains('\u{2028}')
+            || body.contains('\u{2029}')
+            || !has_schema_org_ctx
+            || body_low.contains("javascript:")
+            || body_low.contains("vbscript:")
+            || body_low.contains("data:text/html")
+        {
+            return Err(SiteError::SecurityViolation(format!(
+                "{}: invalid application/ld+json payload.",
+                path.display()
+            )));
+        }
+        out.push_str(&html[offset..start]);
+        offset = start + body_start + close_rel + CLOSE.len();
+    }
+    out.push_str(&html[offset..]);
+    Ok(out)
+}
+
 /// Permit `<script>` on Tier-1 routes strictly when it is an inert `application/ld+json` block
 /// or the exact SRI-pinned `assets/prefs.js` persistence helper.
 pub fn verify_tier1_no_executable_scripts(path: &Path, html: &str) -> Result<(), SiteError> {
-    const OPEN: &str = "<script type=\"application/ld+json\">";
     const CLOSE: &str = "</script>";
+    let html = strip_and_verify_json_ld(path, html)?;
     let expected_sri = crate::theme::prefs_js_sri();
     let lower = html.to_ascii_lowercase();
     let mut offset = 0usize;
@@ -2515,38 +2689,6 @@ pub fn verify_tier1_no_executable_scripts(path: &Path, html: &str) -> Result<(),
         let start = offset + rel;
         let rest_raw = &html[start..];
         let rest_low = &lower[start..];
-        if rest_raw.starts_with(OPEN) {
-            let body_start = OPEN.len();
-            let Some(close_rel) = rest_low[body_start..].find(CLOSE) else {
-                return Err(SiteError::SecurityViolation(format!(
-                    "{}: unclosed application/ld+json <script> tag.",
-                    path.display()
-                )));
-            };
-            let body = rest_raw[body_start..body_start + close_rel].trim();
-            let body_low = body.to_ascii_lowercase();
-            let parsed = srx_track::json::JsonValue::parse(body).ok();
-            let has_schema_org_ctx = parsed
-                .as_ref()
-                .and_then(|v| v.get_str("@context"))
-                .is_some_and(|ctx| ctx == "https://schema.org");
-            if body.is_empty()
-                || body.contains('<')
-                || body.contains('\u{2028}')
-                || body.contains('\u{2029}')
-                || !has_schema_org_ctx
-                || body_low.contains("javascript:")
-                || body_low.contains("vbscript:")
-                || body_low.contains("data:text/html")
-            {
-                return Err(SiteError::SecurityViolation(format!(
-                    "{}: invalid application/ld+json payload.",
-                    path.display()
-                )));
-            }
-            offset = start + body_start + close_rel + CLOSE.len();
-            continue;
-        }
         let Some(open_end) = rest_raw.find('>') else {
             return Err(SiteError::SecurityViolation(format!(
                 "{}: unclosed <script> open tag.",

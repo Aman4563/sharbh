@@ -518,7 +518,7 @@ fn drill_score_banner_follows_round_cards_in_dom() {
 
     let css = fs::read_to_string(out.join("assets/site.css"))
         .unwrap_or_else(|e| panic!("read site.css failed: {e}"));
-    assert!(css.contains("order: -1"));
+    assert!(css.contains("order:-1"));
     assert!(css.contains(".nowrap"));
     assert!(css.contains(".hud-pip"));
 
@@ -699,37 +699,37 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         "@counter-style srx-match-label",
         "srx-tok",
         "--srx-syn-kw",
-        "@media (prefers-color-scheme: light)",
+        "@media (prefers-color-scheme:light)",
         ":root:has(#theme-auto:checked)",
         ":root:not(:has(.theme-radio))",
         ".mode-switch",
         ".tools-stage",
         ".tools-stage:has(.filter-input[name=\"v\"]:not(#v-all):checked) .az-strip",
-        "--srx-header-bg: #180C10;",
-        "--srx-header-bg: #FFF3F7;",
+        "--srx-header-bg:#180C10;",
+        "--srx-header-bg:#FFF3F7;",
         ".hero-mark",
         ".hero-badge",
         ".audit-rows",
         ".stack-pills",
-        ".a11y-baseline-bar",
         ".gallery-img--mono",
     ] {
         assert!(css.contains(needle), "site.css missing '{needle}'");
     }
     let html_rule = css
         .lines()
-        .find(|line| line.trim_start().starts_with("html {"))
+        .find(|line| line.trim_start().starts_with("html{"))
         .unwrap_or_else(|| panic!("site.css missing html root rule"));
     assert!(
-        !html_rule.contains("scroll-behavior: smooth"),
+        !html_rule.contains("scroll-behavior:smooth"),
         "html root rule should not use smooth scrolling (breaks long /tools/#letter-* anchor jumps)"
     );
     assert!(
-        css.contains(".carousel-viewport { scroll-behavior: auto; }"),
+        css.contains(".carousel-viewport{scroll-behavior:auto}"),
         "site.css reduced-motion block must override carousel smooth scrolling"
     );
     for needle in [
         "cvd-safe",
+        ".a11y-baseline-bar",
         ":root:has(#fam-shulni:checked)",
         ":root:has(#fam-shulni:checked):has(#theme-light:checked)",
         ":root:has(#fam-prangri:checked)",
@@ -737,7 +737,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         assert!(studio_css.contains(needle), "studio.css missing '{needle}'");
     }
     let auto_pos = css
-        .rfind("@media (prefers-color-scheme: light)")
+        .rfind("@media (prefers-color-scheme:light)")
         .unwrap_or_else(|| panic!("missing auto-light @media block in site.css"));
     let auto_slice = &css[auto_pos..];
     assert!(
@@ -909,8 +909,8 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
     assert!(css.contains("#180C10"));
     assert!(css.contains("#DC820A"));
     assert!(css.contains("#F8FAFC"));
-    assert!(css.contains("--srx-font-sans: \"SF Pro Display\""));
-    assert!(css.contains("font-variant-ligatures: none"));
+    assert!(css.contains("--srx-font-sans:\"SF Pro Display\""));
+    assert!(css.contains("font-variant-ligatures:none"));
     assert!(css.contains(".font-specimen-sans"));
     assert!(css.contains(".font-specimen-mono"));
 
@@ -3352,7 +3352,7 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
     }
     let web_css = fs::read_to_string(web_out.join("assets/site.css"))
         .unwrap_or_else(|e| panic!("read site.css: {e}"));
-    assert!(web_css.contains("grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)"));
+    assert!(web_css.contains("grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)"));
     for band in 1..=5 {
         assert!(
             web_home.contains(&format!("data-band=\"{band}\"")),
@@ -3370,11 +3370,11 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
         5,
         "website index.html must contain exactly 5 top-level home-band <section> elements"
     );
-    assert!(web_css.contains("border: 1px dashed var(--srx-border-strong)"));
-    assert!(web_css.contains("--srx-r-sm: 2px"));
-    assert!(web_css.contains("color-mix(in srgb, var(--srx-panel) 84%, transparent)"));
+    assert!(web_css.contains("border:1px dashed var(--srx-border-strong)"));
+    assert!(web_css.contains("--srx-r-sm:2px"));
+    assert!(web_css.contains("color-mix(in srgb,var(--srx-panel) 84%,transparent)"));
     assert!(web_css.contains("#morph-f5:checked"));
-    assert!(web_css.contains("animation: orbit-beam 280ms ease-out 1"));
+    assert!(web_css.contains("animation:orbit-beam 280ms ease-out 1"));
     assert!(!web_css.contains("orbit-beam 5.5s linear infinite"));
     assert!(!web_home.contains("role=\"radiogroup\""));
     let web_showcase = fs::read_to_string(web_out.join("showcase/index.html"))
@@ -4321,11 +4321,7 @@ fn ide_parity_page_builds_cleanly_for_both_targets() {
     let root = repo_root();
     for (target, origin, base_path) in [
         (SiteTarget::Website, "https://sharbh.dev", "/"),
-        (
-            SiteTarget::GhPages,
-            "https://tantrh.github.io",
-            "/sharbh",
-        ),
+        (SiteTarget::GhPages, "https://tantrh.github.io", "/sharbh"),
     ] {
         let out = temp_dir(match target {
             SiteTarget::Website => "ide-web",
@@ -4808,11 +4804,7 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
     let root = repo_root();
     for (target, origin, base_path) in [
         (SiteTarget::Website, "https://sharbh.dev", "/"),
-        (
-            SiteTarget::GhPages,
-            "https://tantrh.github.io",
-            "/sharbh",
-        ),
+        (SiteTarget::GhPages, "https://tantrh.github.io", "/sharbh"),
     ] {
         let out = temp_dir(&format!("wave3-site-{}", target.as_str()));
         build_site(&BuildOptions {
@@ -4854,7 +4846,7 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
         assert!(site_css.contains("@font-face"));
         assert!(site_css.contains("#fl-st-med:checked ~ .font-lab-stage"));
         assert!(site_css.contains(".font-w500"));
-        assert!(site_css.contains("--srx-font-mono: \"Sharbh Mono Nerd Font\""));
+        assert!(site_css.contains("--srx-font-mono:\"Sharbh Mono Nerd Font\""));
         assert!(site_css.contains("format('woff')"));
         assert!(site_css.contains("url('./fonts/SharbhMonoNerdFont-Regular-latin-"));
 
@@ -5219,9 +5211,15 @@ fn home_migrate_and_readme_surface_capabilities_and_block_stale_drift() {
     if let Some((_, nav_rest)) = home.split_once("<nav")
         && let Some((nav_body, _)) = nav_rest.split_once("</nav>")
     {
+        for req in ["Docs", "Tools", "Matrix", "Learn", "Contain"] {
+            assert!(
+                nav_body.contains(&format!(">{req}</a>")),
+                "top nav missing pure-product link '{req}'"
+            );
+        }
         assert!(
-            nav_body.contains("href=\"https://market.sharbh.dev/\""),
-            "top nav must emit clickable market.sharbh.dev link"
+            !nav_body.contains("href=\"https://market.sharbh.dev/\""),
+            "top nav must hold 5 pure-product links without market.sharbh.dev"
         );
         assert!(
             !nav_body.contains("href=\"https://app.sharbh.dev/\""),
@@ -5506,7 +5504,6 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
         ("index", &def_home),
         ("brand", &def_brand),
         ("showcase", &def_showcase),
-        ("play", &def_play),
         ("llms.txt", &def_llms),
     ] {
         assert!(content.contains("Trika"), "{name} missing Trika branding");
@@ -5515,6 +5512,10 @@ fn phase6_unified_funnel_bridge_preserves_isolation_and_links() {
             "{name} contains stale Sharbh Trinity label"
         );
     }
+    assert!(
+        def_play.contains("Tantrh"),
+        "play missing Zone-1 Tantrh footer heading"
+    );
     assert!(def_home.contains("Sharbh Trika"));
     assert!(def_home.contains("trinity-lockup-dark.svg"));
     assert!(def_home.contains("trinity-lockup-light.svg"));
@@ -6228,14 +6229,14 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
         assert!(css.contains(":root:has(#density-comfortable:checked)"));
         assert!(css.contains("--srx-pad-card"));
         assert!(css.contains("--srx-pad-card-sm"));
-        assert!(css.contains("--srx-sp-1: 0.25rem"));
-        assert!(css.contains("--srx-sp-5: 1.5rem"));
-        assert!(css.contains("--nx-pad-card: var(--srx-pad-card)"));
+        assert!(css.contains("--srx-sp-1:0.25rem"));
+        assert!(css.contains("--srx-sp-5:1.5rem"));
+        assert!(css.contains("--nx-pad-card:var(--srx-pad-card)"));
         assert!(css.contains(".section-head + *"));
-        assert!(css.contains("--srx-r-ctrl: 10px"));
-        assert!(css.contains("--srx-r-pill: 999px"));
+        assert!(css.contains("--srx-r-ctrl:10px"));
+        assert!(css.contains("--srx-r-pill:999px"));
         assert!(css.contains(".hero-lanes"));
-        assert!(css.contains("forced-colors: active"));
+        assert!(css.contains("forced-colors:active"));
         let _ = fs::remove_dir_all(&out);
     }
 }

@@ -8,10 +8,47 @@ use std::fs;
 use std::path::Path;
 
 pub const SITE_CSS: &str = include_str!("../assets/tokens.css");
+pub const STUDIO_CSS: &str = include_str!("../assets/studio.css");
 pub const NX_CSS: &str = include_str!("../assets/nx.css");
 pub const ARCADE_CSS: &str = include_str!("../assets/arcade.css");
 pub const FLAGSHIP_CSS: &str = include_str!("../assets/flagship.css");
 pub const PITCH_CSS: &str = include_str!("../assets/pitch.css");
+
+const HERO_GRID_DARK_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" fill="none">
+<defs>
+<pattern id="g" width="64" height="64" patternUnits="userSpaceOnUse">
+<path d="M64 0H0V64" stroke="#94A3B8" stroke-opacity="0.09" stroke-width="1"/>
+</pattern>
+<radialGradient id="r" cx="50%" cy="22%" r="68%">
+<stop offset="0%" stop-color="#F59E0B" stop-opacity="0.16"/>
+<stop offset="55%" stop-color="#1E1318" stop-opacity="0.06"/>
+<stop offset="100%" stop-color="#0D080A" stop-opacity="0"/>
+</radialGradient>
+</defs>
+<rect width="1280" height="720" fill="url(#g)"/>
+<rect width="1280" height="720" fill="url(#r)"/>
+<circle cx="640" cy="210" r="240" stroke="#FDE68A" stroke-opacity="0.08" stroke-width="1"/>
+<circle cx="640" cy="210" r="380" stroke="#94A3B8" stroke-opacity="0.06" stroke-width="1" stroke-dasharray="6 10"/>
+<path d="M640 0V720M0 210H1280" stroke="#F59E0B" stroke-opacity="0.07" stroke-width="1"/>
+</svg>"##;
+
+const HERO_GRID_LIGHT_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" fill="none">
+<defs>
+<pattern id="g" width="64" height="64" patternUnits="userSpaceOnUse">
+<path d="M64 0H0V64" stroke="#0F172A" stroke-opacity="0.06" stroke-width="1"/>
+</pattern>
+<radialGradient id="r" cx="50%" cy="22%" r="68%">
+<stop offset="0%" stop-color="#B45309" stop-opacity="0.08"/>
+<stop offset="55%" stop-color="#94A3B8" stop-opacity="0.03"/>
+<stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+</radialGradient>
+</defs>
+<rect width="1280" height="720" fill="url(#g)"/>
+<rect width="1280" height="720" fill="url(#r)"/>
+<circle cx="640" cy="210" r="240" stroke="#92400E" stroke-opacity="0.08" stroke-width="1"/>
+<circle cx="640" cy="210" r="380" stroke="#334155" stroke-opacity="0.05" stroke-width="1" stroke-dasharray="6 10"/>
+<path d="M640 0V720M0 210H1280" stroke="#B45309" stroke-opacity="0.06" stroke-width="1"/>
+</svg>"##;
 pub const PREFS_JS_REL: &str = "assets/prefs.js";
 pub const PREFS_JS: &str = "(()=>{try{const s=localStorage,g=[[\"srx-morph\",\"srx_morph\"],[\"srx-theme\",\"srx_theme\"],[\"srx-density\",\"srx_density\"]];g.forEach(([n,k])=>{const r=s.getItem(k),v=k===\"srx_theme\"&&r===\"fam-nalanda\"?\"theme-parchment\":r,e=v&&document.getElementById(v);if(e&&e.name===n)e.checked=true;});const c=document.getElementById(\"cvd-safe\");if(c&&s.getItem(\"srx_cvd\")===\"1\")c.checked=true;document.addEventListener(\"change\",ev=>{const t=ev.target;if(!t||!t.id)return;for(const[n,k]of g){if(t.name===n&&t.checked){s.setItem(k,t.id);return;}}if(t.id===\"cvd-safe\")s.setItem(\"srx_cvd\",t.checked?\"1\":\"0\");});}catch(_){}})();";
 
@@ -381,6 +418,8 @@ pub fn write_theme_and_assets(
     let mut studio_css = String::from(
         "/* --- /brand/ 11-Family Theme Studio + High Contrast + 48 CVD States --- */\n",
     );
+    studio_css.push_str(STUDIO_CSS);
+    studio_css.push('\n');
     let bt = tokens.ok_or_else(|| {
         SiteError::InvalidManifest(
             "write_theme_and_assets requires parsed BrandTokens (fail-closed).".to_owned(),
@@ -392,8 +431,9 @@ pub fn write_theme_and_assets(
     studio_css.push('\n');
     studio_css.push_str(STUDIO_ROUTE_CSS);
     let compacted = strip_css_comments_and_blank_lines(&core_css);
+    let studio_compacted = strip_css_comments_and_blank_lines(&studio_css);
     fs::write(assets_dir.join("site.css"), compacted)?;
-    fs::write(assets_dir.join("studio.css"), studio_css)?;
+    fs::write(assets_dir.join("studio.css"), studio_compacted)?;
     fs::write(assets_dir.join("prefs.js"), PREFS_JS)?;
     if target == SiteTarget::Website {
         fs::write(assets_dir.join("pitch.css"), PITCH_CSS)?;
@@ -454,6 +494,14 @@ pub fn write_theme_and_assets(
     let brand_src = repo_root.join("brand/assets");
     let brand_dst = assets_dir.join("brand");
     fs::create_dir_all(&brand_dst)?;
+    write_site_file_nofollow(
+        &brand_dst.join("hero-grid-dark.svg"),
+        HERO_GRID_DARK_SVG.as_bytes(),
+    )?;
+    write_site_file_nofollow(
+        &brand_dst.join("hero-grid-light.svg"),
+        HERO_GRID_LIGHT_SVG.as_bytes(),
+    )?;
     if brand_src.is_dir() {
         let mut entries: Vec<_> = fs::read_dir(&brand_src)?.filter_map(Result::ok).collect();
         entries.sort_by_key(|e| e.file_name());
@@ -563,7 +611,8 @@ pub fn write_theme_and_assets(
     Ok(arcade_integrity)
 }
 
-/// Removes files in `out_dir/assets/brand` not referenced by any HTML or `assets/site.css`.
+/// Removes files in `out_dir/assets/brand` not referenced by any HTML (`assets/brand/<name>`)
+/// or `assets/*.css` (`brand/<name>`).
 pub fn prune_unreferenced_brand_assets(out_dir: &Path) -> Result<(), SiteError> {
     let brand_dir = out_dir.join("assets/brand");
     if !brand_dir.is_dir() {
@@ -585,35 +634,48 @@ pub fn prune_unreferenced_brand_assets(out_dir: &Path) -> Result<(), SiteError> 
         return Ok(());
     }
 
-    let mut scan_files = Vec::new();
-    collect_html_files(out_dir, &mut scan_files)?;
+    let mut scan_files: Vec<(std::path::PathBuf, bool)> = Vec::new();
+    let mut html_files = Vec::new();
+    collect_html_files(out_dir, &mut html_files)?;
+    for p in html_files {
+        scan_files.push((p, false));
+    }
     for css_name in [
         "assets/site.css",
         "assets/studio.css",
         "assets/arcade.css",
         "assets/flagship.css",
+        "assets/pitch.css",
     ] {
         let css_path = out_dir.join(css_name);
         if css_path.is_file() {
-            scan_files.push(css_path);
+            scan_files.push((css_path, true));
         }
     }
 
     let mut referenced = HashSet::new();
-    let mut remaining: Vec<(&str, String)> = candidates
+    let mut remaining: Vec<(&str, String, String)> = candidates
         .iter()
-        .map(|(name, _)| (name.as_str(), format!("assets/brand/{name}")))
+        .map(|(name, _)| {
+            (
+                name.as_str(),
+                format!("assets/brand/{name}"),
+                format!("brand/{name}"),
+            )
+        })
         .collect();
 
-    for path in scan_files {
+    for (path, is_css) in scan_files {
         if remaining.is_empty() {
             break;
         }
         let Ok(content) = fs::read_to_string(&path) else {
             continue;
         };
-        remaining.retain(|(name, needle)| {
-            if content.contains(needle.as_str()) {
+        remaining.retain(|(name, html_needle, css_needle)| {
+            let hit = content.contains(html_needle.as_str())
+                || (is_css && content.contains(css_needle.as_str()));
+            if hit {
                 referenced.insert((*name).to_owned());
                 false
             } else {
@@ -1141,32 +1203,19 @@ fn strip_css_comments_and_blank_lines(input: &str) -> String {
         stripped.push(ch);
     }
 
-    let lines: Vec<&str> = stripped
-        .split('\n')
-        .map(|line| line.trim_matches(|c: char| c.is_ascii_whitespace()))
-        .filter(|trimmed| !trimmed.is_empty())
-        .collect();
-
-    let mut joined = String::with_capacity(stripped.len());
-    for (idx, trimmed) in lines.iter().enumerate() {
-        joined.push_str(trimmed);
-        if let Some(next) = lines.get(idx + 1) {
-            if trimmed.ends_with('}') {
-                if trimmed.starts_with("html {") || next.starts_with("html {") {
-                    joined.push('\n');
-                }
-            } else {
-                joined.push(' ');
-            }
-        }
-    }
-
-    let mut out = String::with_capacity(joined.len());
-    let mut chars = joined.chars().peekable();
+    let mut out = String::with_capacity(stripped.len());
     let mut quote: Option<char> = None;
     let mut escaped = false;
-    while let Some(ch) = chars.next() {
+    let mut pending_space = false;
+    let chars: Vec<char> = stripped.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let ch = chars[i];
         if let Some(q) = quote {
+            if pending_space {
+                out.push(' ');
+                pending_space = false;
+            }
             out.push(ch);
             if escaped {
                 escaped = false;
@@ -1175,43 +1224,52 @@ fn strip_css_comments_and_blank_lines(input: &str) -> String {
             } else if ch == q {
                 quote = None;
             }
+            i += 1;
             continue;
         }
         if ch == '"' || ch == '\'' {
+            if pending_space {
+                let prev = out.chars().last();
+                if !matches!(prev, Some('{' | '}' | ';' | ',' | ':' | '(')) {
+                    out.push(' ');
+                }
+                pending_space = false;
+            }
             quote = Some(ch);
             out.push(ch);
-            continue;
-        }
-        if ch == '\n' {
-            while out.ends_with(' ') {
-                out.pop();
-            }
-            out.push('\n');
+            i += 1;
             continue;
         }
         if ch.is_ascii_whitespace() {
-            while chars
-                .peek()
-                .is_some_and(|c| c.is_ascii_whitespace() && *c != '\n')
-            {
-                let _ = chars.next();
+            if !out.is_empty() {
+                pending_space = true;
             }
-            if chars.peek() == Some(&';') {
-                continue;
-            }
-            if out.ends_with(';') && chars.peek() != Some(&'}') {
-                continue;
-            }
-            if !out.ends_with(' ') && !out.ends_with('\n') {
-                out.push(' ');
-            }
+            i += 1;
             continue;
         }
+        if matches!(ch, '{' | '}' | ';' | ',') {
+            // Drop trailing space before punctuation and collapse redundant ';' before '}'.
+            pending_space = false;
+            if ch == '}' && out.ends_with(';') {
+                out.pop();
+            }
+            out.push(ch);
+            if ch == '}' {
+                out.push('\n');
+            }
+            i += 1;
+            continue;
+        }
+        if pending_space {
+            let prev = out.chars().last();
+            let drop = matches!(prev, Some('{' | '}' | ';' | ',' | ':' | '\n'));
+            if !drop {
+                out.push(' ');
+            }
+            pending_space = false;
+        }
         out.push(ch);
-    }
-
-    while out.ends_with(' ') {
-        out.pop();
+        i += 1;
     }
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
@@ -1355,10 +1413,10 @@ mod tests {
         assert!(!out.contains("banner comment"));
         assert!(!out.contains("multiline"));
         assert!(!out.contains("inline"));
-        assert!(out.contains("url(\"data:image/svg+xml,/*keep*/\");color: blue;padding: 0; }"));
-        assert!(out.contains("html { color: red; }\n"));
-        assert!(out.contains("--srx-header-bg: #0D1117;"));
-        assert!(out.contains(".carousel-viewport { scroll-behavior: auto; }"));
+        assert!(out.contains("url(\"data:image/svg+xml,/*keep*/\")"));
+        assert!(out.contains("html{color:red}"));
+        assert!(out.contains("--srx-header-bg:#0D1117;"));
+        assert!(out.contains(".carousel-viewport{scroll-behavior:auto}"));
         assert!(!out.contains("\n\n"));
         assert!(out.ends_with('\n'));
     }

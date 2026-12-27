@@ -38,33 +38,120 @@ fn is_pre_ga(data: &SiteData) -> bool {
             .is_some_and(|n| n.maturity.stage == "pre_ga")
 }
 
-fn is_gh_pages_duplicate_route(route: &str) -> bool {
-    route == "/"
-        || route.starts_with("/learn/")
-        || route.starts_with("/contain/")
-        || route.starts_with("/brand/")
-        || route.starts_with("/showcase/")
+fn gh_pages_mirror_canonical_path(route: &str) -> String {
+    let normalized = if route.starts_with('/') {
+        route.to_owned()
+    } else {
+        format!("/{route}")
+    };
+    for prefix in [
+        "/specs/",
+        "/adr/",
+        "/features/",
+        "/research/",
+        "/principles/",
+        "/guides/",
+    ] {
+        if normalized.starts_with(prefix) {
+            return format!("/docs{normalized}");
+        }
+    }
+    if normalized == "/audit/" {
+        return "/tools/".to_owned();
+    }
+    if let Some(rest) = normalized.strip_prefix("/audit/") {
+        return format!("/tools/{rest}");
+    }
+    normalized
 }
 
-fn gh_pages_robots_meta(target: SiteTarget, route: &str) -> &'static str {
-    if target == SiteTarget::GhPages && is_gh_pages_duplicate_route(route) {
-        "<meta name=\"robots\" content=\"noindex\">\n"
-    } else {
-        ""
+fn robots_meta(target: SiteTarget) -> &'static str {
+    match target {
+        SiteTarget::GhPages => "<meta name=\"robots\" content=\"noindex,follow\">\n",
+        SiteTarget::Website => {
+            "<meta name=\"robots\" content=\"index,follow,max-image-preview:large,max-snippet:-1\">\n"
+        }
     }
 }
 
 fn canonical_url(target: SiteTarget, resolver: &UrlResolver, route: &str) -> String {
-    if target == SiteTarget::GhPages && is_gh_pages_duplicate_route(route) {
-        let normalized = if route.starts_with('/') {
-            route.to_owned()
-        } else {
-            format!("/{route}")
-        };
-        format!("https://sharbh.dev{normalized}")
+    if target == SiteTarget::GhPages {
+        format!(
+            "https://sharbh.dev{}",
+            gh_pages_mirror_canonical_path(route)
+        )
     } else {
         resolver.canonical(route)
     }
+}
+
+fn unix_secs_to_iso_date(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}-{m:02}-{d:02}")
+}
+
+fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b[..4].iter().all(u8::is_ascii_digit)
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[8..10].iter().all(u8::is_ascii_digit)
+}
+
+fn latest_changelog_iso_date(changelog_md: &str) -> Option<String> {
+    let mut best: Option<&str> = None;
+    let bytes = changelog_md.as_bytes();
+    if bytes.len() < 10 {
+        return None;
+    }
+    for i in 0..=bytes.len() - 10 {
+        if let Ok(slice) = std::str::from_utf8(&bytes[i..i + 10])
+            && is_iso_date(slice)
+            && best.is_none_or(|b| slice > b)
+        {
+            best = Some(slice);
+        }
+    }
+    best.map(str::to_owned)
+}
+
+/// Deterministic O(1) sitemap `<lastmod>`: `SOURCE_DATE_EPOCH` -> `git show -s --format=%cs HEAD` -> latest `CHANGELOG.md` date.
+fn resolve_sitemap_lastmod(repo_root: &Path, changelog_md: &str) -> Option<String> {
+    if let Ok(raw) = std::env::var("SOURCE_DATE_EPOCH")
+        && let Ok(secs) = raw.trim().parse::<u64>()
+    {
+        return Some(unix_secs_to_iso_date(secs));
+    }
+    let mut cmd = std::process::Command::new("git");
+    cmd.args(["show", "-s", "--format=%cs", "HEAD"])
+        .current_dir(repo_root);
+    if let Ok(out) = crate::run_command_bounded(
+        &mut cmd,
+        None,
+        std::time::Duration::from_secs(5),
+        4096,
+        4096,
+    ) && out.status.success()
+        && let Ok(text) = std::str::from_utf8(&out.stdout)
+    {
+        let trimmed = text.trim();
+        if is_iso_date(trimmed) {
+            return Some(trimmed.to_owned());
+        }
+    }
+    latest_changelog_iso_date(changelog_md)
 }
 
 fn render_website_headers(
@@ -334,21 +421,30 @@ pub fn emit_site(
     }
 
     sitemap_urls.sort();
+    let lastmod = resolve_sitemap_lastmod(&data.repo_root, &data.changelog_md);
     let mut sitemap = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
     );
     for u in &sitemap_urls {
-        sitemap.push_str(&format!("  <url><loc>{}</loc></url>\n", html_escape(u)));
+        if let Some(ref lm) = lastmod {
+            sitemap.push_str(&format!(
+                "  <url><loc>{}</loc><lastmod>{lm}</lastmod></url>\n",
+                html_escape(u)
+            ));
+        } else {
+            sitemap.push_str(&format!("  <url><loc>{}</loc></url>\n", html_escape(u)));
+        }
     }
     sitemap.push_str("</urlset>\n");
     static_files.insert("sitemap.xml".to_owned(), sitemap);
-    static_files.insert(
-        "robots.txt".to_owned(),
-        format!(
+    let robots_txt = match target {
+        SiteTarget::Website => format!(
             "User-agent: *\nAllow: /\nSitemap: {}\n",
             resolver.canonical("/sitemap.xml")
         ),
-    );
+        SiteTarget::GhPages => "User-agent: *\nAllow: /\n".to_owned(),
+    };
+    static_files.insert("robots.txt".to_owned(), robots_txt);
 
     for (rel, content) in &static_files {
         let dest = out_dir.join(rel);
@@ -440,8 +536,7 @@ fn page_shell_with_meta(
             ("/tools/", "Tools"),
             ("/matrix/", "Matrix"),
             ("/learn/", "Learn"),
-            ("/brand/", "Brand"),
-            ("/investors/", "Investors"),
+            ("/contain/", "Contain"),
         ],
         SiteTarget::GhPages => &[
             ("/docs/", "Docs"),
@@ -482,22 +577,20 @@ fn page_shell_with_meta(
     }
     let pre_ga = is_pre_ga(data);
     if target == SiteTarget::Website {
-        nav_links.push_str(
-            "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>",
-        );
-        mobile_links.push_str(
-            "<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
+        mobile_links.push_str(&format!(
+            "<a href=\"{}\">Brand</a>\
+<a href=\"{}\">Investors</a>\
+<a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
 <a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Hub</a>",
-        );
+            html_escape(&resolver.href("/brand/")),
+            html_escape(&resolver.href("/investors/")),
+        ));
         if !pre_ga {
             mobile_links.push_str(
                 "<a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh App</a>",
             );
         }
     } else {
-        nav_links.push_str(
-            "<a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a>",
-        );
         mobile_links.push_str(
             "<a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a>",
         );
@@ -514,10 +607,10 @@ fn page_shell_with_meta(
     let csp_meta = if target == SiteTarget::GhPages {
         format!(
             "<meta http-equiv=\"Content-Security-Policy\" content=\"{GH_PAGES_CSP}\">\n{}",
-            gh_pages_robots_meta(target, route)
+            robots_meta(target)
         )
     } else {
-        String::new()
+        robots_meta(target).to_owned()
     };
     let studio_css_link = if matches!(route, "/brand/" | "/learn/studio/") {
         format!(
@@ -765,7 +858,9 @@ fn page_shell_with_meta(
 <li><a href=\"{footer_brand}\">Brand &amp; Tokens</a></li>\
 <li><a href=\"{footer_downloads}\">Downloads</a></li>\
 </ul></div>\
-<div class=\"footer-col\"><h4>Sharbh Trika</h4><ul>\
+<div class=\"footer-col\"><h4>Tantrh</h4><ul>\
+<li><a href=\"https://tantrh.com/\" rel=\"noopener noreferrer\">Built by Tantrh</a></li>\
+<li><a href=\"https://tantrh.com/security/\" rel=\"noopener noreferrer\">Security &amp; Trust</a></li>\
 {footer_labs_li}\
 {footer_investors_li}\
 <li><a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Hub</a></li>\
@@ -804,10 +899,16 @@ fn page_shell_with_meta(
 <div class=\"mobile-mode-row\" role=\"group\" aria-label=\"Color mode\">\
 <label class=\"mode-opt\" for=\"theme-light\">{}<span>Light</span></label>\
 <label class=\"mode-opt\" for=\"theme-auto\">{}<span>Auto</span></label>\
-<label class=\"mode-opt\" for=\"theme-obsidian\">{}<span>Dark</span></label>\
-</div>\
-<label class=\"cvd-toggle mobile-cvd-btn\" for=\"cvd-safe\">{}<span>Colorblind-safe (CVD)</span></label>\
-</nav>\n",
+<label class=\"mode-opt\" for=\"theme-obsidian\">{}<span>Dark</span></label></div>\
+<div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Effects</div>\
+<div class=\"morph-slider\" role=\"group\" aria-label=\"Effects level\"><span class=\"morph-thumb\" aria-hidden=\"true\"></span>\
+<label class=\"morph-opt\" for=\"morph-auto\">A</label><label class=\"morph-opt\" for=\"morph-f0\">F0</label><label class=\"morph-opt\" for=\"morph-f1\">F1</label><label class=\"morph-opt\" for=\"morph-f2\">F2</label><label class=\"morph-opt\" for=\"morph-f3\">F3</label><label class=\"morph-opt\" for=\"morph-f4\">F4</label><label class=\"morph-opt\" for=\"morph-f5\">F5</label></div></div>\
+<div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Spacing</div>\
+<div class=\"density-slider\" role=\"group\" aria-label=\"Spacing density\">\
+<label class=\"density-opt\" for=\"density-compact\">Compact</label>\
+<label class=\"density-opt\" for=\"density-normal\">Normal</label>\
+<label class=\"density-opt\" for=\"density-comfortable\">Comfortable</label></div></div>\
+<label class=\"cvd-toggle mobile-cvd-btn\" for=\"cvd-safe\" aria-label=\"Color vision palette\">{}<span>Vision</span></label></nav>\n",
         icon("sun"),
         icon("sun-moon"),
         icon("moon"),
@@ -825,8 +926,18 @@ fn page_shell_with_meta(
         resolver.origin,
         resolver.asset(meta.og_image.unwrap_or("brand/social-preview.png"))
     ));
+    let og_title_val = html_escape(meta.og_title.unwrap_or(&page_title));
+    let og_desc_val = html_escape(meta.og_description.unwrap_or(description));
     let og_alt = html_escape(meta.og_title.unwrap_or(&page_title));
     let rss_href = html_escape(&resolver.href("/rss.xml"));
+    let hero_preload_link = if route == "/" {
+        format!(
+            "<link rel=\"preload\" as=\"image\" href=\"{}\" media=\"(min-width: 720px) and (prefers-color-scheme: dark)\">\n",
+            html_escape(&resolver.asset("brand/foundry-hero.jpg"))
+        )
+    } else {
+        String::new()
+    };
     let extra_head = meta.extra_head.unwrap_or("");
     let prefs_script_tag = format!(
         "<script src=\"{}\" integrity=\"{}\" crossorigin=\"anonymous\"></script>\n",
@@ -843,8 +954,9 @@ fn page_shell_with_meta(
 <meta name=\"description\" content=\"{}\">\n\
 <link rel=\"canonical\" href=\"{}\">\n\
 <meta property=\"og:site_name\" content=\"Sharbh\">\n\
-<meta property=\"og:title\" content=\"{}\">\n\
-<meta property=\"og:description\" content=\"{}\">\n\
+<meta property=\"og:locale\" content=\"en_US\">\n\
+<meta property=\"og:title\" content=\"{og_title_val}\">\n\
+<meta property=\"og:description\" content=\"{og_desc_val}\">\n\
 <meta property=\"og:url\" content=\"{}\">\n\
 <meta property=\"og:type\" content=\"website\">\n\
 <meta property=\"og:image\" content=\"{og_image_url}\">\n\
@@ -852,13 +964,15 @@ fn page_shell_with_meta(
 <meta property=\"og:image:height\" content=\"{og_h}\">\n\
 <meta property=\"og:image:alt\" content=\"{og_alt}\">\n\
 <meta name=\"twitter:card\" content=\"summary_large_image\">\n\
+<meta name=\"twitter:title\" content=\"{og_title_val}\">\n\
+<meta name=\"twitter:description\" content=\"{og_desc_val}\">\n\
 <meta name=\"twitter:image\" content=\"{og_image_url}\">\n\
 <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Sharbh Changelog\" href=\"{rss_href}\">\n\
 <link rel=\"icon\" href=\"{}\" sizes=\"32x32\">\n\
 <link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\n\
 <link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"{}\">\n\
 <link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"{}\">\n\
-<link rel=\"stylesheet\" href=\"{}\">\n\
+{hero_preload_link}<link rel=\"stylesheet\" href=\"{}\">\n\
 {studio_css_link}{pitch_css_link}{arcade_css_link}{flagship_css_link}{extra_head}</head>\n\
 <body class=\"{body_cls}\">\n\
 <a class=\"skip-link\" href=\"#content\">Skip to content</a>\n\
@@ -869,48 +983,51 @@ fn page_shell_with_meta(
 <a class=\"brand-link\" href=\"{}\"><img src=\"{}\" alt=\"\" width=\"30\" height=\"30\"><span>SHARBH</span><span class=\"{pill_class}\">{}</span></a>\n\
 <nav class=\"nav-primary\" aria-label=\"Primary\">{nav_links}</nav>\n\
 <div class=\"nav-actions\">\n\
-<button type=\"button\" class=\"morph-trigger\" popovertarget=\"morph-popover\" aria-label=\"Morph fidelity level\"><span class=\"morph-trigger-dot\" aria-hidden=\"true\"></span><span>FX</span><span class=\"morph-trigger-val\" aria-hidden=\"true\"></span></button>\n\
+<button type=\"button\" class=\"morph-trigger\" popovertarget=\"morph-popover\" aria-label=\"Effects level\"><span class=\"morph-trigger-dot\" aria-hidden=\"true\"></span><span>FX</span><span class=\"morph-trigger-val\" aria-hidden=\"true\"></span></button>\n\
+<button type=\"button\" class=\"density-trigger\" popovertarget=\"density-popover\" aria-label=\"Spacing density\"><span>Density</span></button>\n\
 <div class=\"mode-switch\" role=\"group\" aria-label=\"Color mode\">\
 <label class=\"mode-opt\" for=\"theme-light\" title=\"Light mode (page preview)\">{}<span class=\"sr-only\">Light</span></label>\
 <label class=\"mode-opt\" for=\"theme-auto\" title=\"Follow OS color mode\">{}<span class=\"sr-only\">Auto</span></label>\
 <label class=\"mode-opt\" for=\"theme-obsidian\" title=\"Dark mode (page preview)\">{}<span class=\"sr-only\">Dark</span></label>\
 </div>\n\
-<label class=\"cvd-toggle\" for=\"cvd-safe\" title=\"Colorblind-safe palette (page preview)\">{}<span>CVD</span></label>\n\
+<label class=\"cvd-toggle\" for=\"cvd-safe\" title=\"Color vision palette (page preview)\" aria-label=\"Color vision palette\">{}<span>Vision</span></label>\n\
 <a class=\"nav-icon-btn\" href=\"https://github.com/Tantrh/sharbh\" rel=\"noopener noreferrer\" aria-label=\"GitHub Repository\">{}</a>\n\
 <button type=\"button\" class=\"mobile-menu-btn\" popovertarget=\"mobile-nav\" aria-label=\"Open menu\">Menu</button>\n\
 </div></div><div class=\"read-progress\" aria-hidden=\"true\"></div></header>\n\
 {mobile_nav}\
-<div id=\"morph-popover\" class=\"morph-popover\" popover=\"auto\" aria-label=\"Morph fidelity level\">\n\
-<div class=\"pop-head\"><strong>Morph Fidelity</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"morph-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
+<div id=\"morph-popover\" class=\"morph-popover\" popover=\"auto\" aria-label=\"Effects level\">\n\
+<div class=\"pop-head\"><strong>Effects</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"morph-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
 <div class=\"morph-auto-row\">\n\
 <label class=\"morph-auto-pill\" for=\"morph-auto\" title=\"Auto adaptive fidelity\">Auto</label>\n\
 <span class=\"morph-auto-meta\">Active: <strong class=\"morph-trigger-val\"></strong></span>\n\
 </div>\n\
-<div class=\"morph-slider\" role=\"group\" aria-label=\"Morph fidelity level\">\n\
+<div class=\"morph-slider\" role=\"group\" aria-label=\"Effects level\">\n\
 <span class=\"morph-thumb\" aria-hidden=\"true\"></span>\n\
 <label class=\"morph-opt\" for=\"morph-f0\" title=\"F0 Plain\">F0</label>\n\
 <label class=\"morph-opt\" for=\"morph-f1\" title=\"F1 Solid\">F1</label>\n\
-<label class=\"morph-opt\" for=\"morph-f2\" title=\"F2 Flat\">F2</label>\n\
+<label class=\"morph-opt\" for=\"morph-f2\" title=\"F2 Flat\">F2</label>\
 <label class=\"morph-opt\" for=\"morph-f3\" title=\"F3 Balanced\">F3</label>\n\
 <label class=\"morph-opt\" for=\"morph-f4\" title=\"F4 Layered\">F4</label>\n\
 <label class=\"morph-opt\" for=\"morph-f5\" title=\"F5 Optical\">F5</label>\n\
 </div>\n\
-<p class=\"morph-caption\">\n\
-<span class=\"morph-cap morph-cap--auto\">Auto (default) adapts to system motion, contrast, color gamut, and display capabilities.</span>\n\
-<span class=\"morph-cap morph-cap--f0\">F0 Plain uses monospace wireframe with 0 px corners, dashed borders, and zero motion.</span>\n\
-<span class=\"morph-cap morph-cap--f1\">F1 Solid uses static flat recessed panels with zero backdrop blur.</span>\n\
-<span class=\"morph-cap morph-cap--f2\">F2 Flat uses calm solid surfaces, 1 px hairlines, zero blur, and zero shadows.</span>\n\
-<span class=\"morph-cap morph-cap--f3\">F3 Balanced adds subtle depth and light header frosting with static borders.</span>\n\
-<span class=\"morph-cap morph-cap--f4\">F4 Layered enables Display-P3 border tint, frosted glass cards, and layered elevation.</span>\n\
-<span class=\"morph-cap morph-cap--f5\">F5 Optical unlocks deep frosted glass, specular rim highlights, radiant auras, and a finite 280 ms settle pass.</span>\n\
-</p>\n\
-<div class=\"theme-divider\"><div class=\"theme-section-lbl\">Density</div>\
-<div class=\"density-slider\" role=\"group\" aria-label=\"UI density mode\">\
-<label class=\"density-opt\" for=\"density-compact\">Compact</label>\
-<label class=\"density-opt\" for=\"density-normal\">Normal</label>\
-<label class=\"density-opt\" for=\"density-comfortable\">Comfortable</label>\
-</div></div>\n\
+<p class=\"morph-caption\">\
+<span class=\"morph-cap morph-cap--auto\">Auto adapts to OS settings.</span>\
+<span class=\"morph-cap morph-cap--f0\">F0 Plain: wireframe, no motion.</span>\
+<span class=\"morph-cap morph-cap--f1\">F1 Solid: flat panels, no blur.</span>\
+<span class=\"morph-cap morph-cap--f2\">F2 Flat: hairlines, no shadows.</span>\
+<span class=\"morph-cap morph-cap--f3\">F3 Balanced: light depth and frost.</span>\
+<span class=\"morph-cap morph-cap--f4\">F4 Layered: Display-P3 glass cards.</span>\
+<span class=\"morph-cap morph-cap--f5\">F5 Optical: deep frost and rim glow.</span>\
+</p>\
 <a class=\"morph-pop-link\" href=\"{}\">Open Interactive Showcase &rarr;</a>\n\
+</div>\n\
+<div id=\"density-popover\" class=\"density-popover\" popover=\"auto\" aria-label=\"Spacing density\">\n\
+<div class=\"pop-head\"><strong>Spacing</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"density-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
+<div class=\"density-slider\" role=\"group\" aria-label=\"Spacing density\">\n\
+<label class=\"density-opt\" for=\"density-compact\">Compact</label>\n\
+<label class=\"density-opt\" for=\"density-normal\">Normal</label>\n\
+<label class=\"density-opt\" for=\"density-comfortable\">Comfortable</label>\n\
+</div>\n\
 </div>\n\
 <main id=\"content\"><div class=\"container\">\n\
 {body_html}\n\
@@ -921,8 +1038,6 @@ fn page_shell_with_meta(
         html_escape(&page_title),
         html_escape(description),
         html_escape(&canonical),
-        html_escape(meta.og_title.unwrap_or(&page_title)),
-        html_escape(meta.og_description.unwrap_or(description)),
         html_escape(&canonical),
         html_escape(&resolver.href("/favicon.ico")),
         html_escape(&resolver.asset("brand/mark.svg")),
@@ -2254,6 +2369,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         llms.push_str(
             "\n## Sharbh Trika Websites\n\
 - [Sharbh (sharbh.dev)](https://sharbh.dev/)\n\
+- [Tantrh Company Hub](https://tantrh.com/llms.txt)\n\
 - [Sharbh Hub (hub.sharbh.dev)](https://hub.sharbh.dev/)\n\
 - [Sharbh Marketplace (market.sharbh.dev)](https://market.sharbh.dev/)\n\
 - [Shulni (shulni.dev)](https://shulni.dev/)\n\
@@ -2268,6 +2384,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         llms.push_str(
             "\n## Sharbh Trika Websites\n\
 - [Sharbh (sharbh.dev)](https://sharbh.dev/)\n\
+- [Tantrh Company Hub](https://tantrh.com/llms.txt)\n\
 - [Sharbh Hub (hub.sharbh.dev)](https://hub.sharbh.dev/)\n\
 - [Sharbh Marketplace (market.sharbh.dev)](https://market.sharbh.dev/)\n\
 - [Sharbh App (app.sharbh.dev)](https://app.sharbh.dev/)\n\
@@ -3266,6 +3383,7 @@ fn build_website(
 
     let home = format!(
         "<section class=\"home-band\" data-band=\"1\">\n\
+<div class=\"hero-band\"><div class=\"hero-bg\" aria-hidden=\"true\"></div>\n\
 <div class=\"apple-hero\">\n\
 <img class=\"hero-mark\" src=\"{}\" alt=\"\" width=\"64\" height=\"64\">\
 {stage_badge}\
@@ -3300,6 +3418,7 @@ fn build_website(
 <div class=\"ade-pane ade-pane-2\">{}</div>\
 <div class=\"ade-pane ade-pane-3\">{}</div>\
 </div></div></div>\n\
+</div>\n\
 </div>\n\
 <div class=\"telemetry-rail\"><div class=\"rail-grid\">\
 <div class=\"rail-cell\"><span class=\"rail-num\">{}</span><span class=\"rail-lbl\">Workspace Crates</span></div>\
@@ -5813,7 +5932,7 @@ fn json_ld_escape(input: &str) -> String {
 
 fn render_home_json_ld(version: &str, canonical_home: &str, description: &str) -> String {
     format!(
-        "<script type=\"application/ld+json\">{{\"@context\":\"https://schema.org\",\"@type\":\"SoftwareApplication\",\"name\":\"Sharbh\",\"applicationCategory\":\"DeveloperApplication\",\"softwareVersion\":\"{}\",\"license\":\"https://www.apache.org/licenses/LICENSE-2.0\",\"url\":\"{}\",\"codeRepository\":\"https://github.com/Tantrh/sharbh\",\"author\":{{\"@type\":\"Person\",\"name\":\"Sarvex Jatasra\"}},\"description\":\"{}\"}}</script>\n",
+        "<script type=\"application/ld+json\">{{\"@context\":\"https://schema.org\",\"@type\":\"SoftwareApplication\",\"name\":\"Sharbh\",\"applicationCategory\":\"DeveloperApplication\",\"softwareVersion\":\"{}\",\"license\":\"https://www.apache.org/licenses/LICENSE-2.0\",\"url\":\"{}\",\"codeRepository\":\"https://github.com/Tantrh/sharbh\",\"publisher\":{{\"@type\":\"Organization\",\"@id\":\"https://tantrh.com/#org\",\"name\":\"Tantrh\",\"url\":\"https://tantrh.com/\"}},\"author\":{{\"@type\":\"Person\",\"name\":\"Sarvex Jatasra\"}},\"description\":\"{}\"}}</script>\n",
         json_ld_escape(version),
         json_ld_escape(canonical_home),
         json_ld_escape(description),
@@ -7734,7 +7853,7 @@ mod canonical_url_tests {
     use super::{SiteTarget, UrlResolver, canonical_url};
 
     #[test]
-    fn gh_pages_duplicate_routes_canonicalize_to_sharbh_dev() {
+    fn gh_pages_mirror_routes_canonicalize_to_sharbh_dev() {
         let gh = UrlResolver::new("https://tantrh.github.io", "/sharbh");
         let web = UrlResolver::new("https://sharbh.dev", "/");
         assert_eq!(
@@ -7747,7 +7866,11 @@ mod canonical_url_tests {
         );
         assert_eq!(
             canonical_url(SiteTarget::GhPages, &gh, "/specs/"),
-            "https://tantrh.github.io/sharbh/specs/"
+            "https://sharbh.dev/docs/specs/"
+        );
+        assert_eq!(
+            canonical_url(SiteTarget::GhPages, &gh, "/audit/alacritty/"),
+            "https://sharbh.dev/tools/alacritty/"
         );
         assert_eq!(
             canonical_url(SiteTarget::Website, &web, "/"),
