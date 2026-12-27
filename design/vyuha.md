@@ -3,7 +3,7 @@
 * **Author:** Sarvex Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-27
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Implemented
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Master Architecture](./architecture.md) | [Release Roadmap](./roadmap.md) | [Five-Layer Rings](./rings.md) | [LinkedIn Presence](./linkedin.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [Brand Design System](../brand/DESIGN.md) | [Workspace Rules](../AGENTS.md)
 
@@ -26,7 +26,7 @@ This design fixes concrete codegen and validator defects in `sharbh`. It removes
 | `prangri` | Pillar (`Act-2`) | Security-hardened UI toolkit for Shulni (`.sn`) | `prangri.dev` |
 | `mandrh` | Pillar (`Act-2`) | Capability-isolated Agentic OS substrate (`ADR-0033`) | `mandrh.dev` |
 | `hub` | Platform | Signed plugin and release hub (`Apache-2.0`) | `hub.sharbh.dev` |
-| `catalog` | Platform | Signed catalog metadata (`snapshot_version: 1`) | Static JSON |
+| `catalog` | Platform | Signed catalog metadata (`snapshot_version: 5`) | Static JSON |
 | `gateway` | Platform | Hosted API gateway (`Apache-2.0`) | `srx-gateway` |
 | `.github` | Org Meta | Org profile README and daily parity audit workflow | `github.com/Tantrh` |
 
@@ -64,7 +64,7 @@ Code, design documents, brand tokens, GitHub metadata, and websites across the e
 * **G1 — Canonical `sharbh` truth and `Tantrh` Zone-1 alignment:** Align code validators, brand assets, `srx-site`, and non-Track-H docs to `ADR-0033` and `ADR-0034`. Keep `Tantrh` (`/company/tantrh`) in Zone-1 and `Sharbh Vyuha` in Zone-2.
 * **G2 — Numerically verified brand parity:** Propagate `sharbh/brand/themes/mandrh.toml` (`#181021` / `#F6E5F0`) one-way into `mandrh`. Fix `STATIC_TABLE_BYTES` (`THEME_COUNT`) and stale docstrings. Wire `G13` `Severity::Error` checks into `docs check`.
 * **G3 — Clean sibling repositories:** Branch Wave 2 from fetched `origin/main` in `shulni`, `prangri`, and `mandrh`. Remove duplicate `sharbh` internals, fix `pn-sbc` and `mn-site`, strip duplicate `palette:` hexes from `mandrh/brand/narrative.yaml` while preserving its `vyuha:` key, and regenerate `AGENTS.md` from `.agents/rules/*.md`.
-* **G4 — Accurate platform and org metadata:** Fix `Apache-2.0` descriptions on `hub` and `gateway`, remove `unspoofable` from `prangri`, update `.github/profile/README.md`, replace `hub`'s inline `python3` helper with pure Rust, and keep `catalog` at `snapshot_version: 1`.
+* **G4 — Accurate platform and org metadata:** Fix `Apache-2.0` descriptions on `hub` and `gateway`, remove `unspoofable` from `prangri`, update `.github/profile/README.md`, replace `hub`'s inline `python3` helper with pure Rust, and keep `catalog` at `snapshot_version: 5`.
 * **G5 — Fail-closed local and org checks:** Fail closed on malformed `brand/narrative.yaml` in `srx-site`. Consolidate `validate.rs` into one table-driven `check_submodule_file_parity` helper gated on `--strict` until Wave 4. Upgrade `.github/workflows/org-parity-audit.yml` to one read-only batched GraphQL query with three states (`PASS | DRIFT | INFRA_ERR`).
 * **G6 — Verified portals and synced submodules:** Verify `srx-site`, `sn-site`, `pn-site`, and `mn-site` locally. Push SSH-signed DCO commits from dedicated worktrees and advance all six `sharbh` submodule pointers in Wave 4.
 
@@ -72,7 +72,7 @@ Code, design documents, brand tokens, GitHub metadata, and websites across the e
 
 * **NG1 — No new cross-repo manifest format:** Do not add `vyuha-manifest.yaml` across sibling repositories.
 * **NG2 — No `narrative.yaml` schema rewrite:** Keep `schema_version: 1` across all four pillar repositories. Preserve `trinity:` in `sharbh`, `shulni`, and `prangri`, and preserve `vyuha:` in `mandrh`.
-* **NG3 — No premature live `mandrh` Hub/Catalog cutover:** Do not bump `catalog` `snapshot_version` (`1`) or deploy `mandrh-{hub,market,app}` Pages projects before `MN-1`.
+* **NG3 — No premature live `mandrh` Hub/Catalog cutover:** Do not bump `catalog` `snapshot_version` (`5`) or deploy `mandrh-{hub,market,app}` Pages projects before `MN-1`.
 * **NG4 — No Track H duplication:** Do not edit `design/roadmap.md`, `design/architecture.md`, `design/sharbh.md`, `design/gtm.md`, `design/business.md`, `scan.rs`, `render.rs`, `release.rs`, or move `crates/` to `tools/`. [design/rings.md](./rings.md) Track H owns those files.
 * **NG5 — No ceremony ADRs or over-broad linters:** Do not add three sibling ceremony ADRs, a bidirectional ADR header linter, or full-tree `STALE_TARGETS` widening. Do not expand `audit_diff_washout` or `audit_accent_warn_collision` to all `24` themes yet.
 * **NG6 — No write PATs or remote checks in `validate.rs`:** Do not place write tokens in `.github/workflows/org-parity-audit.yml`. Keep `validate.rs` pure local filesystem Rust.
@@ -332,7 +332,7 @@ All edits run in dedicated worktrees under `~/Knowledge/worktrees/<repo>-vyuha` 
 
 17. **`gateway/README.md` (`Modify`):** Align `Apache-2.0` and four-pillar links.
 18. **`hub/src/{ops.rs,main.rs}`, `hub/.github/workflows/pages.yml`, and `hub/README.md` (`Modify`):** Add pure-Rust key unpacker reading `SRX_HUB_KEYS_JSON` from env or stdin, writing `0o600` atomically with zero secret logging, and unit tests. Replace inline `python3` in `pages.yml`. Update `pages.yml:340` to `grep -qE "Sharbh (Trinity|Vyuha)"`. Update `hub/README.md` origin count to `8`.
-19. **`catalog/README.md` (`Modify`):** Document `themes/nalanda` `yanked`-only policy and post-`MN-1` `mandrh.json` staging. Keep `snapshot_version: 1`.
+19. **`catalog/README.md` (`Modify`):** Document `themes/nalanda` `yanked`-only policy and post-`MN-1` `mandrh.json` staging. Keep `snapshot_version: 5`.
 
 ### Wave 4: `sharbh` Submodule Convergence
 
@@ -351,7 +351,7 @@ All edits run in dedicated worktrees under `~/Knowledge/worktrees/<repo>-vyuha` 
 
 * **Wave 1 (`sharbh`):** `cargo test` on `srx-docgen`, `srx-xtask`, `srx-brand`, `srx-site`; `cargo xtask docs check && cargo xtask docs sbc-check && cargo xtask arch check && cargo xtask validate && cargo xtask site check`.
 * **Wave 2 (`shulni`, `prangri`, `mandrh`):** `cargo test --workspace`, `*-xtask` checks, `agents check`, and `sn-site check` / `pn-site check` / `mn-site build`. Verify SHA-256 parity of `brand/themes/<pillar>.toml` against `sharbh`.
-* **Wave 3 (`gateway`, `hub`, `catalog`):** `cargo test --workspace` on `gateway`, `cargo test` and zero `python3` in `pages.yml` on `hub`, and `snapshot_version: 1` preserved in `catalog`.
+* **Wave 3 (`gateway`, `hub`, `catalog`):** `cargo test --workspace` on `gateway`, `cargo test` and zero `python3` in `pages.yml` on `hub`, and `snapshot_version: 5` preserved in `catalog`.
 * **Wave 4 (`sharbh`):** `git submodule status` shows zero `-` or `+` entries; `cargo xtask validate --strict && cargo xtask docs check && cargo xtask docs sbc-check && cargo xtask arch check && cargo xtask site check`.
 * **Wave 5 (`.github`):** `gh repo list Tantrh` confirms descriptions; `gh workflow run org-parity-audit.yml --repo Tantrh/.github` exits `0` across all eight repositories.
 
@@ -364,3 +364,15 @@ All edits run in dedicated worktrees under `~/Knowledge/worktrees/<repo>-vyuha` 
 | [`10.1109/proc.1975.9939`](https://doi.org/10.1109/proc.1975.9939) | `baseline` | [security](../research/security.md) | Fail-safe defaults ground fail-closed `srx-site` narrative checks, `validate --strict`, and read-only GraphQL audit permissions. |
 | [`W2967772953`](https://openalex.org/W2967772953) | `adopt` | [security](../research/security.md) | Supply-chain provenance grounds byte-identical theme TOML verification and human SSH-signed DCO commits. |
 | [`10.1145/224056.224075`](https://doi.org/10.1145/224056.224075) | `adopt` | [orchestration](../research/orchestration.md) | Minimal core isolation grounds delegating `ADR-0034` `21`-crate `L0`–`L1` reslice work to Track H. |
+
+--------------------------------------------------------------------------------
+
+## Completion Record
+
+All waves completed on 2026-12-27 with SSH-signed DCO commits across the `Tantrh` organization:
+
+* **Org parity expanded to 12 first-party repositories:** `Tantrh/.github` commit `99682d6` checks `sharbh`, `shulni`, `prangri`, `mandrh`, `hub`, `catalog`, `gateway`, `.github`, `tantrh`, `cagebench`, `homebrew-tap`, and `scoop-bucket`. Workflow run `52146696260` passed all 12 repositories with zero drift.
+* **Submodules converged:** `Tantrh/sharbh` commit `1dfd228e9` converged all six submodules (`catalog`, `gateway`, `hub`, `mandrh`, `prangri`, `shulni`) with `Tantrh` URLs and synced `774f2eba4` theme tokens. `cargo xtask validate --strict` passed with zero drift.
+* **Sovereignty and metadata closed:** `Tantrh/tantrh` commit `1d0757a` added `LICENSES/Apache-2.0.txt`, `.github/CODEOWNERS`, and `.github/dependabot.yml`. `Tantrh/hub` and `Tantrh/gateway` descriptions state `Apache-2.0`.
+* **Platform and benchmark repositories migrated:** `Tantrh/gateway` (`87fc548`, `61ce198`), `Tantrh/hub` (`bac1299`, `b1e6e81`, `1067d97`), `Tantrh/catalog` (`00f4b1b`, `cf0415b`), and `Tantrh/cagebench` use `Tantrh` URLs and workflows.
+* **Pillar repositories aligned:** `Tantrh/shulni` (`81bcf24`, `4faf3ec`), `Tantrh/prangri` (`7d8fa38`, `c573cdf`, `105e2e7`, `2e8189a`, `18cded2`), and `Tantrh/mandrh` (`055ff3f`, `e700e26`, `1d3f238`) match the 24-theme, 48-state baseline.

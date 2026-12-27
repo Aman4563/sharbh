@@ -53,7 +53,7 @@ Three facts define the cross-repository UI boundary today:
    * `crates/srx-mobile/Cargo.toml` depends on `srx-kit` and `srx-icons`, so `K-INV-15a` cannot forbid `pn-*` in `srx-mobile`.
    * `crates/srx-font/src/lib.rs` compiles `srx-icons` vector files through `#[path]`, so Stage 2C deletion breaks `srx-font`.
    * `brand/generated/tokens.rs` (from `srx-docgen`) redefines `Rgba8`, `ThemeSpec`, `SafetyCapsuleStyle`, and `OutputCapability`; `ColorToken` holds Sharbh hex values.
-   * `pn-widgets` paints directly into `SrxDisplayList`, and `pn-seam` embeds `pn-sbc` framebuffer types under [`prangri/adr/0007`](https://github.com/SharbhDev/prangri/blob/main/adr/0007-airgap-proximity.md).
+   * `pn-widgets` paints directly into `SrxDisplayList`, and `pn-seam` embeds `pn-sbc` framebuffer types under [`prangri/adr/0007`](https://github.com/Tantrh/prangri/blob/main/adr/0007-airgap-proximity.md).
    * Premature coupling breaks the `G14` stop-loss escape hatch in [ADR-0009](../adr/0009-shulini.md) and [ADR-0020](../adr/0020-commercial.md).
 
 ---
@@ -96,13 +96,13 @@ None for Act-1 golden-vector parity. If all four post-`G14` exit triggers pass, 
 
 ### CUJ 2: Build Track A Sharbh Without Submodule Initialization
 
-* **Given:** A contributor clones `SharbhDev/sharbh` with `./prangri`, `./shulni`, `./gateway`, `./hub`, and `./catalog` uninitialized.
+* **Given:** A contributor clones `Tantrh/sharbh` with `./prangri`, `./shulni`, `./gateway`, `./hub`, and `./catalog` uninitialized.
 * **When:** The contributor runs `cargo test --workspace`, `cargo deny check`, `cargo xtask validate`, and `cargo xtask gui wall`.
 * **Then:** Every Track A workspace crate builds and passes tests with zero `./prangri/` or `./shulni/` edges and zero Refinery gitlink conflicts.
 
 ### CUJ 3: Verify Standalone Prangri Hygiene and Parity
 
-* **Given:** A contributor clones `SharbhDev/prangri` alone without `sharbh`, `gpui`, or `vendor/` patches.
+* **Given:** A contributor clones `Tantrh/prangri` alone without `sharbh`, `gpui`, or `vendor/` patches.
 * **When:** The contributor runs `cargo test --workspace`, `cargo deny check`, `cargo run -p pn-shell --bin srx-gui -- gates --json`, and `pn-xtask sbom --check`.
 * **Then:** `prangri/Cargo.lock` lists zero external `crates.io` packages, `prangri/deny.toml` passes, and all `20/20` gates plus seeded differential tests pass.
 
@@ -227,7 +227,7 @@ Do not open a live Track A to `./prangri/` Cargo-dependency ADR until all four c
 ### Alternative A: Full Adapter Migration into `./prangri/` (`pn-gpui`, `pn-tui`, `pn-web-dom`, `pn-mobile-abi`)
 
 * **Pros:** Places all UI adapters in one repository.
-* **Cons:** Breaks `prangri/deny.toml` (`all-features = true`, zero `Unicode-3.0`, `Zlib`, or `cbindgen` exceptions). Duplicates `vendor/gpui_platform_apple` and `vendor/zed-font-kit`. Violates [`prangri/adr/0007`](https://github.com/SharbhDev/prangri/blob/main/adr/0007-airgap-proximity.md) on `srx-mobile`, adds indirection to `0 B` JS `srx-web`, and delays `#1282`–`#1292`.
+* **Cons:** Breaks `prangri/deny.toml` (`all-features = true`, zero `Unicode-3.0`, `Zlib`, or `cbindgen` exceptions). Duplicates `vendor/gpui_platform_apple` and `vendor/zed-font-kit`. Violates [`prangri/adr/0007`](https://github.com/Tantrh/prangri/blob/main/adr/0007-airgap-proximity.md) on `srx-mobile`, adds indirection to `0 B` JS `srx-web`, and delays `#1282`–`#1292`.
 * **Reason for Rejection:** Full adapter migration destroys standalone `prangri` zero-dependency invariants for a single consumer.
 
 ### Alternative B: Immediate Five-Crate Rust Host SDK (`pn-core`, `pn-theme`, `pn-vector`, `pn-layout`, `pn-widgets`)
@@ -269,15 +269,15 @@ Do not open a live Track A to `./prangri/` Cargo-dependency ADR until all four c
 
 * **Sharbh designs:** [UI Reliability](./reliability.md), [GUI Audit Pointer](./gui.md), [Brand Design System](../brand/DESIGN.md).
 * **Sharbh principles and ADRs:** [P-12](../principles/toolkit.md), [ADR-0001](../adr/0001-ui.md), [ADR-0009](../adr/0009-shulini.md), [ADR-0020](../adr/0020-commercial.md), [ADR-0021](../adr/0021-morph.md), [ADR-0026](../adr/0026-tdd.md), [ADR-0028](../adr/0028-testing.md).
-* **Prangri ADRs:** [`0001-toolkit`](https://github.com/SharbhDev/prangri/blob/main/adr/0001-toolkit.md), [`0002-sbc-architecture`](https://github.com/SharbhDev/prangri/blob/main/adr/0002-sbc-architecture.md), [`0003-shulni-exclusive`](https://github.com/SharbhDev/prangri/blob/main/adr/0003-shulni-exclusive.md), [`0004-shulni-evolution`](https://github.com/SharbhDev/prangri/blob/main/adr/0004-shulni-evolution.md), [`0005-namespace-and-governance`](https://github.com/SharbhDev/prangri/blob/main/adr/0005-namespace-and-governance.md), [`0006-os-leaf-ime-dpi-a11y`](https://github.com/SharbhDev/prangri/blob/main/adr/0006-os-leaf-ime-dpi-a11y.md), [`0007-airgap-proximity`](https://github.com/SharbhDev/prangri/blob/main/adr/0007-airgap-proximity.md).
-* **Tracked Act-1 issues:** [`#1282` through `#1292`](./reliability.md) on [`SharbhDev/sharbh`](https://github.com/SharbhDev/sharbh/issues).
+* **Prangri ADRs:** [`0001-toolkit`](https://github.com/Tantrh/prangri/blob/main/adr/0001-toolkit.md), [`0002-sbc-architecture`](https://github.com/Tantrh/prangri/blob/main/adr/0002-sbc-architecture.md), [`0003-shulni-exclusive`](https://github.com/Tantrh/prangri/blob/main/adr/0003-shulni-exclusive.md), [`0004-shulni-evolution`](https://github.com/Tantrh/prangri/blob/main/adr/0004-shulni-evolution.md), [`0005-namespace-and-governance`](https://github.com/Tantrh/prangri/blob/main/adr/0005-namespace-and-governance.md), [`0006-os-leaf-ime-dpi-a11y`](https://github.com/Tantrh/prangri/blob/main/adr/0006-os-leaf-ime-dpi-a11y.md), [`0007-airgap-proximity`](https://github.com/Tantrh/prangri/blob/main/adr/0007-airgap-proximity.md).
+* **Tracked Act-1 issues:** [`#1282` through `#1292`](./reliability.md) on [`Tantrh/sharbh`](https://github.com/Tantrh/sharbh/issues).
 
 ---
 
 ## Future Improvements
 
 * **Post-`G14` two-crate extraction:** Open a dedicated ADR if all four triggers in Section 4 pass.
-* **Desktop renderer graduation:** Evaluate `pn-render` behind `StranglerSeam` only after `P-12` Hard Fail triggers and [`prangri/adr/0006-os-leaf-ime-dpi-a11y`](https://github.com/SharbhDev/prangri/blob/main/adr/0006-os-leaf-ime-dpi-a11y.md) gates pass.
+* **Desktop renderer graduation:** Evaluate `pn-render` behind `StranglerSeam` only after `P-12` Hard Fail triggers and [`prangri/adr/0006-os-leaf-ime-dpi-a11y`](https://github.com/Tantrh/prangri/blob/main/adr/0006-os-leaf-ime-dpi-a11y.md) gates pass.
 * **Optional adapter sub-workspace:** Create `prangri/adapters/` only if a second external `gpui` or `ratatui` consumer appears.
 
 ---
