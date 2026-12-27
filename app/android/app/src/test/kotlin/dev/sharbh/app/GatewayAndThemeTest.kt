@@ -1003,6 +1003,10 @@ class GatewayAndThemeTest {
             kiosk.bindIdentityFederation("a.b.c", "{}", "https://idp.example.com", "sharbh-cli")
         }
         assertThrows(IllegalStateException::class.java) { kiosk.revokeIdentityFederation("aa") }
+        assertThrows(IllegalStateException::class.java) { kiosk.identityDevices() }
+        assertThrows(IllegalStateException::class.java) { kiosk.exportIdentityRecovery() }
+        assertThrows(IllegalStateException::class.java) { kiosk.listIdentityFederation() }
+        assertThrows(IllegalStateException::class.java) { kiosk.listIdentityProfiles() }
     }
 
     @Test

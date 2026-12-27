@@ -1135,10 +1135,10 @@ public final class SharbhStore: ObservableObject {
         do { identityStatus = try await client.identityStatus() } catch {
             statusBanner = "Identity status unavailable: \(error.localizedDescription)"
         }
-        do { identityDevices = try await client.identityDevices().devices } catch {
-            statusBanner = "Identity devices unavailable: \(error.localizedDescription)"
-        }
         if !client.tvKiosk {
+            do { identityDevices = try await client.identityDevices().devices } catch {
+                statusBanner = "Identity devices unavailable: \(error.localizedDescription)"
+            }
             if let fed = try? await client.listIdentityFederation() {
                 identityFederationBindings = fed.bindings
             }
@@ -1146,6 +1146,8 @@ public final class SharbhStore: ObservableObject {
                 identityProfiles = prof.profiles
             }
         } else {
+            identityDevices = []
+            identityRecoverySummary = nil
             identityFederationBindings = []
             identityProfiles = []
             identityRotationChecklist = []
@@ -1207,6 +1209,7 @@ public final class SharbhStore: ObservableObject {
     }
 
     public func exportIdentityRecovery() async {
+        guard !client.tvKiosk else { return }
         do {
             identityRecoverySummary = try await client.exportIdentityRecovery()
         } catch {

@@ -3837,11 +3837,13 @@ private fun AdeScreen(
     }
     fun refreshIdentity() {
         runCatching { client.identityStatus() }.onSuccess { identityStatus = it }
-        runCatching { client.identityDevices().devices }.onSuccess { identityDevices = it }
         if (!client.tvKiosk) {
+            runCatching { client.identityDevices().devices }.onSuccess { identityDevices = it }
             runCatching { client.listIdentityFederation().bindings }.onSuccess { identityFederationBindings = it }
             runCatching { client.listIdentityProfiles().profiles }.onSuccess { identityProfiles = it }
         } else {
+            identityDevices = emptyList()
+            identityRecoverySummary = null
             identityFederationBindings = emptyList()
             identityProfiles = emptyList()
             identityRotationChecklist = emptyList()
@@ -4347,33 +4349,33 @@ private fun AdeScreen(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    identityDevices.forEach { dev ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                "${dev.deviceLabel} · ${dev.surfaceDisplayName} · ${dev.roleDisplayName}${if (dev.revoked) " · revoked" else ""}",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            if (!client.tvKiosk && !dev.revoked) {
-                                OutlinedButton(onClick = {
-                                    coroutineScope.launch(Dispatchers.IO) {
-                                        val res = runCatching { client.revokeIdentityDevice(dev.nodeIdHex) }
-                                        mainHandler.post {
-                                            res.onSuccess { coroutineScope.launch(Dispatchers.IO) { refreshIdentity() } }
-                                                .onFailure { status = it.message ?: "device revoke failed" }
+                    if (!client.tvKiosk) {
+                        identityDevices.forEach { dev ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    "${dev.deviceLabel} · ${dev.surfaceDisplayName} · ${dev.roleDisplayName}${if (dev.revoked) " · revoked" else ""}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                if (!dev.revoked) {
+                                    OutlinedButton(onClick = {
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            val res = runCatching { client.revokeIdentityDevice(dev.nodeIdHex) }
+                                            mainHandler.post {
+                                                res.onSuccess { coroutineScope.launch(Dispatchers.IO) { refreshIdentity() } }
+                                                    .onFailure { status = it.message ?: "device revoke failed" }
+                                            }
                                         }
-                                    }
-                                }) { Text("Revoke") }
+                                    }) { Text("Revoke") }
+                                }
                             }
                         }
-                    }
-                    identityRecoverySummary?.let { rec ->
-                        Text(
-                            "Recovery prefix: ${rec.keyPrefix} (min v${rec.minEnvelopeVer})",
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    if (!client.tvKiosk) {
+                        identityRecoverySummary?.let { rec ->
+                            Text(
+                                "Recovery prefix: ${rec.keyPrefix} (min v${rec.minEnvelopeVer})",
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = {
                                 coroutineScope.launch(Dispatchers.IO) {

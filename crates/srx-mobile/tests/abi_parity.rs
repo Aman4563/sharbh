@@ -1606,3 +1606,107 @@ fn mobile_theme_picker_preserves_community_slugs_and_concentric_radii() {
         "GatewayAndThemeTest.kt must assert 24 Vyuha themes"
     );
 }
+
+#[test]
+fn native_shells_guard_kiosk_restricted_identity_reads() {
+    let root = repo_root();
+    let swift_gw =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Gateway.swift"))
+            .unwrap_or_else(|e| panic!("read Gateway.swift: {e}"));
+    let kt_gw = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/GatewayClient.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read GatewayClient.kt: {e}"));
+    let store_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))
+            .unwrap_or_else(|e| panic!("read Store.swift: {e}"));
+    let sharbh_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read SharbhApp.kt: {e}"));
+
+    for (label, src, sigs) in [
+        (
+            "Gateway.swift",
+            swift_gw.as_str(),
+            [
+                ("func identityDevices", "/api/v1/identity/devices"),
+                (
+                    "func exportIdentityRecovery",
+                    "/api/v1/identity/recovery/export",
+                ),
+                (
+                    "func listIdentityFederation",
+                    "/api/v1/identity/federation/list",
+                ),
+                ("func listIdentityProfiles", "/api/v1/identity/profiles"),
+            ],
+        ),
+        (
+            "GatewayClient.kt",
+            kt_gw.as_str(),
+            [
+                ("fun identityDevices", "/api/v1/identity/devices"),
+                (
+                    "fun exportIdentityRecovery",
+                    "/api/v1/identity/recovery/export",
+                ),
+                (
+                    "fun listIdentityFederation",
+                    "/api/v1/identity/federation/list",
+                ),
+                ("fun listIdentityProfiles", "/api/v1/identity/profiles"),
+            ],
+        ),
+    ] {
+        for (sig, route) in sigs {
+            let start = src
+                .find(sig)
+                .unwrap_or_else(|| panic!("{label} missing {sig}"));
+            let window = &src[start..src.len().min(start + 320)];
+            let guard_pos = window
+                .find("ensureWritable()")
+                .unwrap_or_else(|| panic!("{label} {sig} missing ensureWritable() guard"));
+            let route_pos = window
+                .find(route)
+                .unwrap_or_else(|| panic!("{label} {sig} missing route {route}"));
+            assert!(
+                guard_pos < route_pos,
+                "{label} {sig} must call ensureWritable() before {route}"
+            );
+        }
+    }
+
+    let swift_refresh_start = store_swift
+        .find("func refreshIdentity()")
+        .unwrap_or_else(|| panic!("Store.swift missing refreshIdentity()"));
+    let swift_refresh =
+        &store_swift[swift_refresh_start..store_swift.len().min(swift_refresh_start + 900)];
+    let swift_else = swift_refresh
+        .find("} else {")
+        .unwrap_or_else(|| panic!("Store.swift refreshIdentity() missing kiosk else branch"));
+    assert!(
+        swift_refresh[swift_else..].contains("identityDevices = []"),
+        "Store.swift refreshIdentity() must clear identityDevices in kiosk mode"
+    );
+    assert!(
+        swift_refresh[swift_else..].contains("identityRecoverySummary = nil"),
+        "Store.swift refreshIdentity() must clear identityRecoverySummary in kiosk mode"
+    );
+
+    let kt_refresh_start = sharbh_kt
+        .find("fun refreshIdentity()")
+        .unwrap_or_else(|| panic!("SharbhApp.kt missing refreshIdentity()"));
+    let kt_refresh = &sharbh_kt[kt_refresh_start..sharbh_kt.len().min(kt_refresh_start + 900)];
+    let kt_else = kt_refresh
+        .find("} else {")
+        .unwrap_or_else(|| panic!("SharbhApp.kt refreshIdentity() missing kiosk else branch"));
+    assert!(
+        kt_refresh[kt_else..].contains("identityDevices = emptyList()"),
+        "SharbhApp.kt refreshIdentity() must clear identityDevices in kiosk mode"
+    );
+    assert!(
+        kt_refresh[kt_else..].contains("identityRecoverySummary = null"),
+        "SharbhApp.kt refreshIdentity() must clear identityRecoverySummary in kiosk mode"
+    );
+}

@@ -1188,6 +1188,30 @@ final class SrxMobileKitTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
         }
+        do {
+            _ = try await kiosk.identityDevices()
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.exportIdentityRecovery()
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.listIdentityFederation()
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await kiosk.listIdentityProfiles()
+            XCTFail("Expected readOnlyTvKiosk error")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
     }
 
     func testAppearanceBridgeRoundTripDensityTvLockAndThemeCatalog() throws {

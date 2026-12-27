@@ -2414,23 +2414,23 @@ struct AdeScreen: View {
                                     .font(.caption2.monospaced())
                             }
                         }
-                        ForEach(store.identityDevices) { dev in
-                            HStack(spacing: 8) {
-                                Text("\(dev.deviceLabel) · \(dev.surfaceDisplayName) · \(dev.roleDisplayName)\(dev.revoked ? " · revoked" : "")")
-                                    .font(.caption.monospaced())
-                                if !store.client.tvKiosk && !dev.revoked {
-                                    Button("Revoke") {
-                                        Task { await store.revokeIdentityDevice(nodeIdHex: dev.nodeIdHex) }
+                        if !store.client.tvKiosk {
+                            ForEach(store.identityDevices) { dev in
+                                HStack(spacing: 8) {
+                                    Text("\(dev.deviceLabel) · \(dev.surfaceDisplayName) · \(dev.roleDisplayName)\(dev.revoked ? " · revoked" : "")")
+                                        .font(.caption.monospaced())
+                                    if !dev.revoked {
+                                        Button("Revoke") {
+                                            Task { await store.revokeIdentityDevice(nodeIdHex: dev.nodeIdHex) }
+                                        }
+                                        .buttonStyle(.bordered)
                                     }
-                                    .buttonStyle(.bordered)
                                 }
                             }
-                        }
-                        if let rec = store.identityRecoverySummary {
-                            Text("Recovery prefix: \(rec.keyPrefix) (min v\(rec.minEnvelopeVer))")
-                                .font(.caption2.monospaced())
-                        }
-                        if !store.client.tvKiosk {
+                            if let rec = store.identityRecoverySummary {
+                                Text("Recovery prefix: \(rec.keyPrefix) (min v\(rec.minEnvelopeVer))")
+                                    .font(.caption2.monospaced())
+                            }
                             HStack(spacing: 8) {
                                 Button("Init Identity") {
                                     Task { await store.initIdentity() }

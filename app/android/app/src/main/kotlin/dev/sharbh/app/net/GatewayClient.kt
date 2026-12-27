@@ -1226,8 +1226,10 @@ class GatewayClient(
         return IdentityUnlinkResponse.fromJson(JSONObject(postRaw("/api/v1/identity/unlink", JSONObject())))
     }
 
-    fun identityDevices(): IdentityDeviceListResponse =
-        IdentityDeviceListResponse.fromJson(JSONObject(getRaw("/api/v1/identity/devices")))
+    fun identityDevices(): IdentityDeviceListResponse {
+        ensureWritable()
+        return IdentityDeviceListResponse.fromJson(JSONObject(getRaw("/api/v1/identity/devices")))
+    }
 
     fun addIdentityDevice(
         nodeIdHex: String,
@@ -1268,8 +1270,10 @@ class GatewayClient(
         return IdentityLinkTvResponse.fromJson(JSONObject(postRaw("/api/v1/identity/link-tv", body)))
     }
 
-    fun exportIdentityRecovery(): IdentityRecoveryExportResponse =
-        IdentityRecoveryExportResponse.fromJson(JSONObject(getRaw("/api/v1/identity/recovery/export")))
+    fun exportIdentityRecovery(): IdentityRecoveryExportResponse {
+        ensureWritable()
+        return IdentityRecoveryExportResponse.fromJson(JSONObject(getRaw("/api/v1/identity/recovery/export")))
+    }
 
     fun syncIdentityVaults(
         vaultId: IdentityVaultId? = null,
@@ -1354,10 +1358,12 @@ class GatewayClient(
         )
     }
 
-    fun listIdentityFederation(): IdentityFederationListResponse =
-        IdentityFederationListResponse.fromJson(
+    fun listIdentityFederation(): IdentityFederationListResponse {
+        ensureWritable()
+        return IdentityFederationListResponse.fromJson(
             JSONObject(getRaw("/api/v1/identity/federation/list")),
         )
+    }
 
     fun revokeIdentityFederation(attestationIdHex: String): IdentityFederationRevokeResponse {
         ensureWritable()
@@ -1367,10 +1373,12 @@ class GatewayClient(
         )
     }
 
-    fun listIdentityProfiles(): IdentityProfileListResponse =
-        IdentityProfileListResponse.fromJson(
+    fun listIdentityProfiles(): IdentityProfileListResponse {
+        ensureWritable()
+        return IdentityProfileListResponse.fromJson(
             JSONObject(getRaw("/api/v1/identity/profiles")),
         )
+    }
 
     fun enablePlugin(id: String): PluginActionResponse =
         PluginActionResponse.fromJson(JSONObject(postRaw("/api/v1/plugins/enable", JSONObject().put("plugin_id", id))))

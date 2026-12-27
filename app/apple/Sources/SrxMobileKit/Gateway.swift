@@ -1650,7 +1650,8 @@ public final class GatewayClient: @unchecked Sendable {
     }
 
     public func identityDevices() async throws -> IdentityDeviceListResponse {
-        try decoder.decode(IdentityDeviceListResponse.self, from: await getData("/api/v1/identity/devices"))
+        try ensureWritable()
+        return try decoder.decode(IdentityDeviceListResponse.self, from: await getData("/api/v1/identity/devices"))
     }
 
     public static func identityDeviceAddBody(
@@ -1723,7 +1724,8 @@ public final class GatewayClient: @unchecked Sendable {
     }
 
     public func exportIdentityRecovery() async throws -> IdentityRecoveryExportResponse {
-        try decoder.decode(
+        try ensureWritable()
+        return try decoder.decode(
             IdentityRecoveryExportResponse.self,
             from: await getData("/api/v1/identity/recovery/export")
         )
@@ -1852,7 +1854,8 @@ public final class GatewayClient: @unchecked Sendable {
     }
 
     public func listIdentityFederation() async throws -> IdentityFederationListResponse {
-        try decoder.decode(
+        try ensureWritable()
+        return try decoder.decode(
             IdentityFederationListResponse.self,
             from: await getData("/api/v1/identity/federation/list")
         )
@@ -1868,7 +1871,8 @@ public final class GatewayClient: @unchecked Sendable {
     }
 
     public func listIdentityProfiles() async throws -> IdentityProfileListResponse {
-        try decoder.decode(
+        try ensureWritable()
+        return try decoder.decode(
             IdentityProfileListResponse.self,
             from: await getData("/api/v1/identity/profiles")
         )
