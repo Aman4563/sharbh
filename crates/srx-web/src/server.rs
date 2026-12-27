@@ -4,13 +4,15 @@ use crate::daemon::{
     DaemonSnapshot, MAX_PTY_WRITE_BYTES, MAX_SWARM_EVENTS, add_daemon_diff_comment,
     add_daemon_identity_device, apply_daemon_learn, approve_daemon_pair, approve_daemon_plugin,
     archive_daemon_thread, auth_daemon_provider, bind_daemon_identity_federation,
-    blame_daemon_delta, browser_daemon_act, browser_daemon_add_to_chat, browser_daemon_logs,
-    browser_daemon_navigate, browser_daemon_open, browser_daemon_snapshot, call_daemon_mcp_tool,
+    blame_daemon_delta, browser_daemon_act, browser_daemon_add_to_chat, browser_daemon_close,
+    browser_daemon_history, browser_daemon_input, browser_daemon_logs, browser_daemon_navigate,
+    browser_daemon_open, browser_daemon_resize, browser_daemon_snapshot, call_daemon_mcp_tool,
     cancel_daemon_chat_inbox, check_daemon_mailbox, comment_daemon_delta, commit_daemon_worktree,
     compact_daemon_chat, create_daemon_chat_session, create_daemon_gate, create_daemon_pair,
     create_daemon_run, create_daemon_schedule, create_daemon_task, create_daemon_thread,
     create_daemon_thread_checkpoint, create_daemon_worktree, decide_daemon_approval,
-    delete_daemon_chat, delete_daemon_schedule, disable_daemon_plugin, disable_daemon_proximity,
+    delete_daemon_chat, delete_daemon_schedule, design_daemon_overlay_state,
+    design_daemon_sourcemap_resolve, disable_daemon_plugin, disable_daemon_proximity,
     dispatch_daemon_mesh_intent, dispatch_daemon_work, draft_daemon_learn,
     draft_daemon_worktree_pr, enable_daemon_plugin, enable_daemon_proximity,
     explain_daemon_blob_target, explain_daemon_plugin, export_daemon_chat,
@@ -33,7 +35,7 @@ use crate::daemon::{
     query_daemon_mcp_grants, query_daemon_mcp_status, query_daemon_mesh_banner,
     query_daemon_proximity_view, query_daemon_snapshot, query_daemon_swarm_events,
     read_daemon_session, record_daemon_delta_op, remove_daemon_plugin, remove_daemon_worktree,
-    resolve_daemon_diff_comment, resolve_daemon_gate, restart_daemon_webview, revert_daemon_chat,
+    render_daemon_media_preview, resolve_daemon_diff_comment, resolve_daemon_gate, restart_daemon_webview, revert_daemon_chat,
     revert_daemon_thread_checkpoint, revoke_daemon_identity_device,
     revoke_daemon_identity_federation, revoke_daemon_mcp_tool, revoke_daemon_pair,
     revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe, run_daemon_pool_action,
@@ -79,10 +81,12 @@ use srx_policy::{
 };
 use srx_proto::{
     ActionRisk, AgentMode, AntigravitySettingsUpdateReq, ApprovalDecideReq, AutonomyMode,
-    BrowserActReq, BrowserAddToChatReq, BrowserLogsReq, BrowserNavigateReq, BrowserOpenReq,
-    BrowserSnapshotReq, ChatCompactReq, ChatInboxCancelReq, ChatPromptReq, ChatRevertReq,
-    ChatSessionCreateReq, ChatSessionExportResp, ChatSessionIdReq, ChatSessionMoveReq,
-    ChatSessionUpdateReq, DiffCommentAddReq, DiffCommentListReq, DiffCommentResolveReq, EgressTier,
+    BrowserActReq, BrowserAddToChatReq, BrowserCloseReq, BrowserHistoryReq, BrowserInputReq,
+    BrowserLogsReq, BrowserNavigateReq, BrowserOpenReq, BrowserResizeReq, BrowserSnapshotReq,
+    ChatCompactReq, ChatInboxCancelReq, ChatPromptReq, ChatRevertReq, ChatSessionCreateReq,
+    ChatSessionExportResp, ChatSessionIdReq, ChatSessionMoveReq, ChatSessionUpdateReq,
+    DesignOverlayToggleReq, DesignSourcemapResolveReq, DiffCommentAddReq, DiffCommentListReq,
+    DiffCommentResolveReq, EgressTier,
     GateCreateReq, GateResolveReq, InboxDeliveryMode, LearnApplyReq, LearnDraftReq, LoopConfigDto,
     LoopStartRequest, MachineManageReq, MailboxCheckReq, MailboxSendReq, McpCallReq, McpGrantReq,
     McpGrantsListReq, McpProbeReq, McpRevokeReq, OrchTaskStatus, PairApproveReq, PairCreateReq,
@@ -9848,6 +9852,203 @@ fn dispatch(
                 }
             }
         }
+        ("POST", "/api/v1/media/preview") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "media_preview",
+                    &session.role,
+                    "tv_kiosk_blocked",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "TV kiosk mode is strictly read-only (INV-SURF-10).".to_owned(),
+                ));
+            }
+            let parsed: Result<srx_proto::MediaRenderPreviewReq, WebError> =
+                serde_json::from_slice(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid media preview JSON: {e}")));
+            let res = parsed.and_then(|body| {
+                let rel_ok = !body.rel_path.is_empty()
+                    && body.rel_path.len() <= 4096
+                    && body.rel_path.trim() == body.rel_path
+                    && !body.rel_path.starts_with(['/', '\\'])
+                    && !body.rel_path.contains(':')
+                    && !body.rel_path.chars().any(is_unsafe_drawer_char)
+                    && body.rel_path.split(['/', '\\']).all(|seg| seg != "..");
+                let wt_ok = body.worktree_id.len() <= 128
+                    && body.worktree_id.trim() == body.worktree_id
+                    && body.worktree_id != ".."
+                    && !body.worktree_id.contains(['/', '\\'])
+                    && !body.worktree_id.chars().any(is_unsafe_drawer_char);
+                if !rel_ok || !wt_ok {
+                    return Err(WebError::BadRequest("Invalid media rel_path.".to_owned()));
+                }
+                let sd = cfg.state_dir.as_deref().ok_or_else(|| {
+                    WebError::BadRequest("Daemon state_dir not configured.".to_owned())
+                })?;
+                render_daemon_media_preview(sd, &body)
+            });
+            match res {
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "media_preview",
+                        &session.role,
+                        &resp.rel_path,
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(resp))
+                }
+                Err(err) => {
+                    record_audit(auth, now_ns, "media_preview", &session.role, "api", "DENY");
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("POST", "/api/v1/browser/resize")
+        | ("POST", "/api/v1/browser/input")
+        | ("POST", "/api/v1/browser/history")
+        | ("POST", "/api/v1/browser/close")
+        | ("POST", "/api/v1/design/overlay")
+        | ("POST", "/api/v1/design/sourcemap") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    req.path.as_str(),
+                    &session.role,
+                    "tv_kiosk_blocked",
+                    "DENY",
+                );
+                return HttpResponse::err_json(&WebError::Forbidden(
+                    "TV kiosk mode is strictly read-only (INV-SURF-10).".to_owned(),
+                ));
+            }
+            let res: Result<serde_json::Value, WebError> = match req.path.as_str() {
+                "/api/v1/browser/resize" => serde_json::from_slice::<BrowserResizeReq>(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid browser resize JSON: {e}")))
+                    .and_then(|body| {
+                        let sd = cfg.state_dir.as_deref().ok_or_else(|| {
+                            WebError::BadRequest("Daemon state_dir not configured.".to_owned())
+                        })?;
+                        browser_daemon_resize(sd, &body).map(|r| json!(r))
+                    }),
+                "/api/v1/browser/input" => serde_json::from_slice::<BrowserInputReq>(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid browser input JSON: {e}")))
+                    .and_then(|body| {
+                        let sd = cfg.state_dir.as_deref().ok_or_else(|| {
+                            WebError::BadRequest("Daemon state_dir not configured.".to_owned())
+                        })?;
+                        browser_daemon_input(sd, &body).map(|r| json!(r))
+                    }),
+                "/api/v1/browser/history" => serde_json::from_slice::<BrowserHistoryReq>(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid browser history JSON: {e}")))
+                    .and_then(|body| {
+                        let sd = cfg.state_dir.as_deref().ok_or_else(|| {
+                            WebError::BadRequest("Daemon state_dir not configured.".to_owned())
+                        })?;
+                        browser_daemon_history(sd, &body).map(|r| json!(r))
+                    }),
+                "/api/v1/browser/close" => serde_json::from_slice::<BrowserCloseReq>(&req.body)
+                    .map_err(|e| WebError::BadRequest(format!("Invalid browser close JSON: {e}")))
+                    .and_then(|body| {
+                        let sd = cfg.state_dir.as_deref().ok_or_else(|| {
+                            WebError::BadRequest("Daemon state_dir not configured.".to_owned())
+                        })?;
+                        browser_daemon_close(sd, &body).map(|r| json!(r))
+                    }),
+                "/api/v1/design/overlay" => {
+                    serde_json::from_slice::<DesignOverlayToggleReq>(&req.body)
+                        .map_err(|e| {
+                            WebError::BadRequest(format!("Invalid design overlay JSON: {e}"))
+                        })
+                        .and_then(|body| {
+                            let sd = cfg.state_dir.as_deref().ok_or_else(|| {
+                                WebError::BadRequest("Daemon state_dir not configured.".to_owned())
+                            })?;
+                            design_daemon_overlay_state(sd, &body).map(|r| json!(r))
+                        })
+                }
+                "/api/v1/design/sourcemap" => {
+                    serde_json::from_slice::<DesignSourcemapResolveReq>(&req.body)
+                        .map_err(|e| {
+                            WebError::BadRequest(format!("Invalid design sourcemap JSON: {e}"))
+                        })
+                        .and_then(|body| {
+                            let rel_ok = !body.map_rel_path.is_empty()
+                                && body.map_rel_path.len() <= 4096
+                                && body.map_rel_path.trim() == body.map_rel_path
+                                && !body.map_rel_path.starts_with(['/', '\\'])
+                                && !body.map_rel_path.contains(':')
+                                && !body.map_rel_path.chars().any(is_unsafe_drawer_char)
+                                && body.map_rel_path.split(['/', '\\']).all(|seg| seg != "..");
+                            let wt_ok = body.worktree_id.len() <= 128
+                                && body.worktree_id.trim() == body.worktree_id
+                                && body.worktree_id != ".."
+                                && !body.worktree_id.contains(['/', '\\'])
+                                && !body.worktree_id.chars().any(is_unsafe_drawer_char);
+                            if !rel_ok || !wt_ok {
+                                return Err(WebError::BadRequest(
+                                    "Invalid map_rel_path.".to_owned(),
+                                ));
+                            }
+                            let sd = cfg.state_dir.as_deref().ok_or_else(|| {
+                                WebError::BadRequest("Daemon state_dir not configured.".to_owned())
+                            })?;
+                            design_daemon_sourcemap_resolve(sd, &body).map(|r| json!(r))
+                        })
+                }
+                _ => Err(WebError::BadRequest("Unknown endpoint.".to_owned())),
+            };
+            match res {
+                Ok(val) => {
+                    record_audit(auth, now_ns, req.path.as_str(), &session.role, "api", "OK");
+                    HttpResponse::json(200, val)
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        req.path.as_str(),
+                        &session.role,
+                        "api",
+                        "DENY",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
         ("POST", "/api/v1/plugins/slot-action") => {
             let Some(token) = bearer_token(&req.headers) else {
                 return HttpResponse::err_json(&WebError::Unauthorized(
@@ -16586,6 +16787,12 @@ fn dispatch(
         | ("POST", "/workspace/daemon/browser/act")
         | ("POST", "/workspace/daemon/browser/add-to-chat")
         | ("POST", "/workspace/daemon/browser/logs")
+        | ("POST", "/workspace/daemon/browser/history")
+        | ("POST", "/workspace/daemon/browser/close")
+        | ("POST", "/workspace/daemon/browser/resize")
+        | ("POST", "/workspace/daemon/browser/input")
+        | ("POST", "/workspace/daemon/design/overlay")
+        | ("POST", "/workspace/daemon/design/sourcemap")
         | ("POST", "/workspace/daemon/fork")
         | ("POST", "/workspace/daemon/question/answer")
         | ("POST", "/workspace/daemon/settings")
@@ -17302,6 +17509,186 @@ fn dispatch(
                             Err(e) => ("alert-bad", e.to_string()),
                         }
                     }
+                    "/workspace/daemon/browser/history" => {
+                        let profile = form
+                            .get("profile")
+                            .cloned()
+                            .unwrap_or_else(|| "default".to_owned());
+                        let action = form
+                            .get("action")
+                            .cloned()
+                            .unwrap_or_else(|| "reload".to_owned());
+                        match browser_daemon_history(sd, &BrowserHistoryReq { profile, action }) {
+                            Ok(resp) => (
+                                "alert-ok",
+                                format!(
+                                    "Browser history: index={} entries={} epoch={}.",
+                                    resp.index,
+                                    resp.entries.len(),
+                                    resp.frame_epoch
+                                ),
+                            ),
+                            Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
+                    "/workspace/daemon/browser/close" => {
+                        let profile = form
+                            .get("profile")
+                            .cloned()
+                            .unwrap_or_else(|| "default".to_owned());
+                        match browser_daemon_close(sd, &BrowserCloseReq { profile }) {
+                            Ok(resp) => (
+                                "alert-ok",
+                                format!(
+                                    "Browser profile '{}' closed={}.",
+                                    resp.profile, resp.closed
+                                ),
+                            ),
+                            Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
+                    "/workspace/daemon/browser/resize" => {
+                        let profile = form
+                            .get("profile")
+                            .cloned()
+                            .unwrap_or_else(|| "default".to_owned());
+                        let width = form
+                            .get("width")
+                            .and_then(|v| v.trim().parse::<u32>().ok())
+                            .unwrap_or(1280);
+                        let height = form
+                            .get("height")
+                            .and_then(|v| v.trim().parse::<u32>().ok())
+                            .unwrap_or(720);
+                        match browser_daemon_resize(
+                            sd,
+                            &BrowserResizeReq {
+                                profile,
+                                width,
+                                height,
+                            },
+                        ) {
+                            Ok(resp) => (
+                                "alert-ok",
+                                format!(
+                                    "Browser viewport resized: {}x{} (epoch {}).",
+                                    resp.width, resp.height, resp.frame_epoch
+                                ),
+                            ),
+                            Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
+                    "/workspace/daemon/browser/input" => {
+                        let profile = form
+                            .get("profile")
+                            .cloned()
+                            .unwrap_or_else(|| "default".to_owned());
+                        let frame_epoch = form
+                            .get("frame_epoch")
+                            .and_then(|v| v.trim().parse::<u64>().ok())
+                            .unwrap_or(0);
+                        let kind = form
+                            .get("kind")
+                            .cloned()
+                            .unwrap_or_else(|| "click".to_owned());
+                        let payload_json = form
+                            .get("payload_json")
+                            .cloned()
+                            .unwrap_or_else(|| "{}".to_owned());
+                        match browser_daemon_input(
+                            sd,
+                            &BrowserInputReq {
+                                profile,
+                                frame_epoch,
+                                kind,
+                                payload_json,
+                            },
+                        ) {
+                            Ok(resp) => (
+                                "alert-ok",
+                                format!(
+                                    "Browser input accepted={} (epoch {}): {}.",
+                                    resp.accepted, resp.frame_epoch, resp.detail
+                                ),
+                            ),
+                            Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
+                    "/workspace/daemon/design/overlay" => {
+                        let toggle_modes = form
+                            .get("toggle_key")
+                            .map(|k| k.trim().to_owned())
+                            .filter(|k| !k.is_empty())
+                            .into_iter()
+                            .collect::<Vec<_>>();
+                        let reset = form.get("reset").is_some_and(|v| v == "1" || v == "true");
+                        let grid_columns = form
+                            .get("grid_columns")
+                            .and_then(|v| v.trim().parse::<u16>().ok());
+                        match design_daemon_overlay_state(
+                            sd,
+                            &DesignOverlayToggleReq {
+                                toggle_modes,
+                                reset,
+                                grid_columns,
+                                ..DesignOverlayToggleReq::default()
+                            },
+                        ) {
+                            Ok(resp) => (
+                                "alert-ok",
+                                format!(
+                                    "Design overlays: A={} G={} D={} ({} col).",
+                                    resp.alignment, resp.grid, resp.dimensions, resp.grid_columns
+                                ),
+                            ),
+                            Err(e) => ("alert-bad", e.to_string()),
+                        }
+                    }
+                    "/workspace/daemon/design/sourcemap" => {
+                        let map_rel_path = form
+                            .get("map_rel_path")
+                            .map(|s| s.trim().to_owned())
+                            .unwrap_or_default();
+                        let rel_ok = !map_rel_path.is_empty()
+                            && map_rel_path.len() <= 4096
+                            && !map_rel_path.starts_with(['/', '\\'])
+                            && !map_rel_path.contains(':')
+                            && !map_rel_path.chars().any(is_unsafe_drawer_char)
+                            && map_rel_path.split(['/', '\\']).all(|seg| seg != "..");
+                        if !rel_ok {
+                            ("alert-bad", "Invalid map_rel_path.".to_owned())
+                        } else {
+                            let generated_line = form
+                                .get("generated_line")
+                                .and_then(|v| v.trim().parse::<u32>().ok())
+                                .unwrap_or(0);
+                            let generated_column = form
+                                .get("generated_column")
+                                .and_then(|v| v.trim().parse::<u32>().ok())
+                                .unwrap_or(0);
+                            match design_daemon_sourcemap_resolve(
+                                sd,
+                                &DesignSourcemapResolveReq {
+                                    worktree_id: String::new(),
+                                    map_rel_path,
+                                    generated_line,
+                                    generated_column,
+                                },
+                            ) {
+                                Ok(resp) if resp.found => (
+                                    "alert-ok",
+                                    format!(
+                                        "Sourcemap: {}:{}:{}.",
+                                        resp.relative_path.unwrap_or_default(),
+                                        resp.line.unwrap_or(0),
+                                        resp.column.unwrap_or(0)
+                                    ),
+                                ),
+                                Ok(_) => ("alert-ok", "Sourcemap: no mapping found.".to_owned()),
+                                Err(e) => ("alert-bad", e.to_string()),
+                            }
+                        }
+                    }
                     "/workspace/daemon/fork" => {
                         let session_id = form
                             .get("session_id")
@@ -17498,6 +17885,8 @@ fn dispatch(
                             keymap_mode: form.get("keymap_mode").filter(|s| !s.is_empty()).cloned(),
                             two_phase_revert: parse_opt_bool("two_phase_revert"),
                             voice_safety_gate: parse_opt_bool("voice_safety_gate"),
+                            work_mode: form.get("work_mode").filter(|s| !s.is_empty()).cloned(),
+                            browser_tab_muted: parse_opt_bool("browser_tab_muted"),
                             project_scoped,
                             trusted_workspace: !project_scoped,
                             ..AntigravitySettingsUpdateReq::default()
@@ -20197,5 +20586,61 @@ mod editor_web_tests {
             dispatch(&bad_param_req, peer, &cfg, &auth, b"", b"").status,
             400
         );
+    }
+
+    #[test]
+    fn batch4_browser_media_design_routes_block_kiosk_and_traversal() {
+        let cfg = WebSecurityConfig {
+            egress: EgressTier::AirgapLocal,
+            workspace_dir: None,
+            state_dir: None,
+            ..WebSecurityConfig::default()
+        };
+        let auth = Mutex::new(WebAuthState::new());
+        let kiosk_token = auth
+            .lock()
+            .unwrap_or_else(|e| panic!("{e}"))
+            .insert_test_kiosk_session(system_now_ns());
+        let op_token = auth
+            .lock()
+            .unwrap_or_else(|e| panic!("{e}"))
+            .insert_test_operator_session(system_now_ns());
+        let peer: std::net::SocketAddr =
+            "127.0.0.1:40001".parse().unwrap_or_else(|e| panic!("{e}"));
+
+        for path in [
+            "/api/v1/media/preview",
+            "/api/v1/browser/resize",
+            "/api/v1/browser/input",
+            "/api/v1/browser/history",
+            "/api/v1/browser/close",
+            "/api/v1/design/overlay",
+            "/api/v1/design/sourcemap",
+        ] {
+            let mut headers = BTreeMap::new();
+            headers.insert("authorization".to_owned(), format!("Bearer {kiosk_token}"));
+            let req = HttpRequest {
+                method: "POST".to_owned(),
+                path: path.to_owned(),
+                query: BTreeMap::new(),
+                headers,
+                body: b"{}".to_vec(),
+            };
+            let resp = dispatch(&req, peer, &cfg, &auth, b"", b"");
+            assert_eq!(resp.status, 403, "KioskViewer must be forbidden on {path}");
+        }
+
+        let mut op_headers = BTreeMap::new();
+        op_headers.insert("authorization".to_owned(), format!("Bearer {op_token}"));
+        let bad_sm = HttpRequest {
+            method: "POST".to_owned(),
+            path: "/api/v1/design/sourcemap".to_owned(),
+            query: BTreeMap::new(),
+            headers: op_headers,
+            body: br#"{"map_rel_path":"../secret.map","generated_line":1,"generated_column":2}"#
+                .to_vec(),
+        };
+        let resp = dispatch(&bad_sm, peer, &cfg, &auth, b"", b"");
+        assert_eq!(resp.status, 400);
     }
 }

@@ -5384,7 +5384,16 @@ pub fn render_antigravity_workbench_html(
         custom.mcp_servers.len(),
     );
 
-    let (files_mode, net_mode, thinking_mode, notif_on, keep_awake_on, browser_allow_csv) = daemon
+    let (
+        files_mode,
+        net_mode,
+        thinking_mode,
+        notif_on,
+        keep_awake_on,
+        browser_allow_csv,
+        work_mode,
+        browser_tab_muted,
+    ) = daemon
         .antigravity_settings
         .as_ref()
         .map(|s| {
@@ -5395,9 +5404,20 @@ pub fn render_antigravity_workbench_html(
                 s.notifications_enabled,
                 s.keep_awake,
                 s.browser_allowlist.join(", "),
+                s.work_mode.as_str(),
+                s.browser_tab_muted,
             )
         })
-        .unwrap_or(("ask", "ask", "high", true, false, String::new()));
+        .unwrap_or((
+            "ask",
+            "ask",
+            "high",
+            true,
+            false,
+            String::new(),
+            "software_engineering",
+            false,
+        ));
 
     let usage_badges = if let Some(u) = daemon.usage_summary.as_ref() {
         format!(
@@ -5467,7 +5487,38 @@ pub fn render_antigravity_workbench_html(
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
 <input type=\"text\" name=\"profile\" value=\"default\" placeholder=\"profile\">\
-<button class=\"btn\" type=\"submit\">Browser Logs</button></form></div>\
+<button class=\"btn\" type=\"submit\">Browser Logs</button></form>\
+<form method=\"post\" action=\"/workspace/daemon/browser/history\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"text\" name=\"profile\" value=\"default\" placeholder=\"profile\">\
+<select name=\"action\"><option value=\"back\">Back</option><option value=\"forward\">Forward</option><option value=\"reload\">Reload</option></select>\
+<button class=\"btn\" type=\"submit\">History</button></form>\
+<form method=\"post\" action=\"/workspace/daemon/browser/resize\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"text\" name=\"profile\" value=\"default\" placeholder=\"profile\">\
+<input type=\"number\" name=\"width\" value=\"1280\" min=\"1\" placeholder=\"width\">\
+<input type=\"number\" name=\"height\" value=\"720\" min=\"1\" placeholder=\"height\">\
+<button class=\"btn\" type=\"submit\">Resize</button></form>\
+<form method=\"post\" action=\"/workspace/daemon/browser/close\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"text\" name=\"profile\" value=\"default\" placeholder=\"profile\">\
+<button class=\"btn\" type=\"submit\">Close Profile</button></form>\
+<h4>Design Mode (A/G/D)</h4>\
+<form method=\"post\" action=\"/workspace/daemon/design/overlay\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<select name=\"toggle_key\"><option value=\"A\">A (Anatomy)</option><option value=\"G\">G (Grid)</option><option value=\"D\">D (Diff)</option></select>\
+<button class=\"btn\" type=\"submit\">Toggle Overlay</button></form>\
+<form method=\"post\" action=\"/workspace/daemon/design/sourcemap\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"text\" name=\"map_rel_path\" placeholder=\"dist/app.js.map\">\
+<input type=\"number\" name=\"generated_line\" value=\"0\" min=\"0\" placeholder=\"line\">\
+<input type=\"number\" name=\"generated_column\" value=\"0\" min=\"0\" placeholder=\"col\">\
+<button class=\"btn\" type=\"submit\">Resolve Map</button></form></div>\
 </div>\
 <div class=\"grid grid-2 card-spacer\">\
 <div><h4>Spawn Subagent</h4>\
@@ -5518,6 +5569,9 @@ pub fn render_antigravity_workbench_html(
 <label><input type=\"checkbox\" name=\"notifications_enabled\" value=\"1\"{}> Notifications</label>\
 <input type=\"hidden\" name=\"keep_awake\" value=\"0\">\
 <label><input type=\"checkbox\" name=\"keep_awake\" value=\"1\"{}> Keep Awake</label>\
+<select name=\"work_mode\"><option value=\"software_engineering\"{}>software_engineering</option><option value=\"knowledge_work\"{}>knowledge_work</option></select>\
+<input type=\"hidden\" name=\"browser_tab_muted\" value=\"0\">\
+<label><input type=\"checkbox\" name=\"browser_tab_muted\" value=\"1\"{}> Mute Browser Tabs</label>\
 <label><input type=\"checkbox\" name=\"project_scoped\" value=\"1\"> Project-scoped</label>\
 <button class=\"btn btn-primary\" type=\"submit\">Save ADE Settings</button></form></div>\
 </div>",
@@ -5541,6 +5595,9 @@ pub fn render_antigravity_workbench_html(
             checked(daemon.sandbox_enabled),
             checked(notif_on),
             checked(keep_awake_on),
+            selected(work_mode, "software_engineering"),
+            selected(work_mode, "knowledge_work"),
+            checked(browser_tab_muted),
         )
     } else {
         "<p class=\"badge\">Observer mode: read-only Antigravity ADE view.</p>".to_owned()
@@ -8585,6 +8642,11 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(html.contains("@e1"));
         assert!(html.contains("action=\"/workspace/daemon/browser/act\""));
         assert!(html.contains("action=\"/workspace/daemon/browser/add-to-chat\""));
+        assert!(html.contains("action=\"/workspace/daemon/browser/history\""));
+        assert!(html.contains("action=\"/workspace/daemon/browser/close\""));
+        assert!(html.contains("action=\"/workspace/daemon/design/overlay\""));
+        assert!(html.contains("name=\"work_mode\""));
+        assert!(html.contains("name=\"browser_tab_muted\""));
         assert!(!html.contains("<script"));
         assert!(!html.contains("localStorage"));
         assert!(!html.contains("sessionStorage"));
