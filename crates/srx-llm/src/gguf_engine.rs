@@ -43,7 +43,7 @@ const INSTRUCT_EOT_TOKENS: &[&str] = &[
 fn is_supported_gguf_arch(arch: &str) -> bool {
     matches!(
         arch,
-        "llama" | "mistral" | "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe"
+        "llama" | "mistral" | "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe" | "phi3"
     )
 }
 
@@ -230,6 +230,7 @@ impl QuantizedModel {
 enum ChatTemplateStyle {
     ChatMl,
     Llama3,
+    Phi3,
     Raw,
 }
 
@@ -1079,7 +1080,7 @@ fn collect_stop_tokens(
     (stops, eot)
 }
 
-/// Detects `ChatML`, `Llama-3`, or raw prompt style from embedded tokenizer special tokens.
+/// Detects `ChatML`, `Llama-3`, `Phi3`, or raw prompt style from embedded tokenizer special tokens.
 fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateStyle, bool) {
     let has_tok = |t: &str| tokenizer.token_to_id(t).is_some_and(|id| id < vocab_u32);
     let has_think = has_tok("<think>") && has_tok("</think>");
@@ -1090,6 +1091,8 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         && has_tok("<|eot_id|>")
     {
         (ChatTemplateStyle::Llama3, has_think)
+    } else if has_tok("<|user|>") && has_tok("<|assistant|>") && has_tok("<|end|>") {
+        (ChatTemplateStyle::Phi3, has_think)
     } else {
         (ChatTemplateStyle::Raw, has_think)
     }
@@ -1128,6 +1131,13 @@ fn format_instruct_prompt<'a>(
                 std::borrow::Cow::Owned(format!(
                     "<|start_header_id|>user<|end_header_id|>\n\n{prompt}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
                 ))
+            }
+        }
+        ChatTemplateStyle::Phi3 => {
+            if prompt.contains("<|user|>") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else {
+                std::borrow::Cow::Owned(format!("<|user|>\n{prompt}<|end|>\n<|assistant|>\n"))
             }
         }
     }
@@ -1353,6 +1363,7 @@ fn load_weights_on_device(
         "qwen3" => Some("qwen3"),
         "qwen2moe" => Some("qwen2moe"),
         "qwen3moe" => Some("qwen3moe"),
+        "phi3" => Some("phi3"),
         _ => None,
     };
     let n_expert = prefix
@@ -1360,7 +1371,9 @@ fn load_weights_on_device(
         .and_then(gguf_meta_to_u32)
         .unwrap_or(0);
     if prefix.is_some()
-        && (backend == KvBackend::Native || matches!(arch, "qwen2moe" | "qwen3moe") || n_expert > 1)
+        && (backend == KvBackend::Native
+            || matches!(arch, "phi3" | "qwen2moe" | "qwen3moe")
+            || n_expert > 1)
     {
         let model = GqaModel::from_gguf(arch, &ct, file, device).map_err(|e| {
             LlmError::TransportFailed {
@@ -1796,7 +1809,7 @@ mod tests {
     }
 
     #[test]
-    fn detect_chat_template_chatml_llama3_and_raw() {
+    fn detect_chat_template_chatml_llama3_phi3_and_raw() {
         let mut chatml_vocab = Vocab::default();
         chatml_vocab.insert("<|im_start|>".to_owned(), 0u32);
         chatml_vocab.insert("<|im_end|>".to_owned(), 1u32);
@@ -1816,6 +1829,16 @@ mod tests {
         assert_eq!(
             detect_chat_template(&llama_tok, 3),
             (ChatTemplateStyle::Llama3, false)
+        );
+
+        let mut phi3_vocab = Vocab::default();
+        phi3_vocab.insert("<|user|>".to_owned(), 0u32);
+        phi3_vocab.insert("<|assistant|>".to_owned(), 1u32);
+        phi3_vocab.insert("<|end|>".to_owned(), 2u32);
+        let phi3_tok = Tokenizer::new(BPE::new(phi3_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&phi3_tok, 3),
+            (ChatTemplateStyle::Phi3, false)
         );
 
         let mut raw_vocab = Vocab::default();
@@ -1899,6 +1922,36 @@ mod tests {
                 &wrapped_l3
             ),
             wrapped_l3
+        );
+
+        // Phi3 wrapping, EditPredict raw preservation, and idempotency.
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Phi3,
+                false,
+                ModelIntent::EditPredict,
+                &json_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_phi3 = format_instruct_prompt(
+            ChatTemplateStyle::Phi3,
+            false,
+            ModelIntent::Quick,
+            &json_g,
+            "hi",
+        );
+        assert_eq!(wrapped_phi3, "<|user|>\nhi<|end|>\n<|assistant|>\n");
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Phi3,
+                false,
+                ModelIntent::Quick,
+                &json_g,
+                &wrapped_phi3
+            ),
+            wrapped_phi3
         );
     }
 

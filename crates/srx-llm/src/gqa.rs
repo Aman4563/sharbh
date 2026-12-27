@@ -43,6 +43,7 @@ pub struct ArchSpec {
     pub head_count: usize,
     pub head_count_kv: usize,
     pub head_dim: usize,
+    pub rope_dim: usize,
     pub context_length: usize,
     pub rms_norm_eps: f64,
     pub rope_freq_base: f64,
@@ -53,16 +54,23 @@ pub struct ArchSpec {
     pub norm_topk_prob: bool,
 }
 
+fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
+    match arch {
+        "llama" | "mistral" => Some("llama"),
+        "qwen2" => Some("qwen2"),
+        "qwen3" => Some("qwen3"),
+        "qwen2moe" => Some("qwen2moe"),
+        "qwen3moe" => Some("qwen3moe"),
+        "phi3" => Some("phi3"),
+        _ => None,
+    }
+}
+
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
-        let prefix = match arch {
-            "llama" | "mistral" => "llama",
-            "qwen2" => "qwen2",
-            "qwen3" => "qwen3",
-            "qwen2moe" => "qwen2moe",
-            "qwen3moe" => "qwen3moe",
-            other => candle_core::bail!("native gqa unsupported architecture: {other}"),
+        let Some(prefix) = arch_meta_prefix(arch) else {
+            candle_core::bail!("native gqa unsupported architecture: {arch}");
         };
 
         let raw_expert_count =
@@ -135,12 +143,11 @@ impl ArchSpec {
             candle_core::bail!("attention output dimension overflow");
         }
 
-        if let Some(rope_dim) = meta_u32(ct, &format!("{prefix}.rope.dimension_count"))
-            && rope_dim as usize != head_dim
-        {
-            candle_core::bail!(
-                "partial RoPE unsupported (rope_dim={rope_dim}, head_dim={head_dim})"
-            );
+        let rope_dim = meta_u32(ct, &format!("{prefix}.rope.dimension_count"))
+            .map(|v| v as usize)
+            .unwrap_or(head_dim);
+        if rope_dim == 0 || rope_dim > head_dim || !rope_dim.is_multiple_of(2) {
+            candle_core::bail!("invalid rope_dim={rope_dim} (2..={head_dim}, even)");
         }
 
         let context_length = meta_u32(ct, &format!("{prefix}.context_length"))
@@ -159,7 +166,7 @@ impl ArchSpec {
         if !rope_freq_base.is_finite() || rope_freq_base <= 0.0 {
             candle_core::bail!("invalid rope_freq_base={rope_freq_base}");
         }
-        let rope_is_neox = matches!(arch, "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe");
+        let rope_is_neox = matches!(arch, "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe" | "phi3");
         let sliding_window = meta_u32(ct, &format!("{prefix}.attention.sliding_window"))
             .and_then(|v| (v > 0).then_some(v as usize));
 
@@ -170,6 +177,7 @@ impl ArchSpec {
             head_count,
             head_count_kv,
             head_dim,
+            rope_dim,
             context_length,
             rms_norm_eps,
             rope_freq_base,
@@ -501,7 +509,7 @@ impl GqaModel {
             SLOT_FG_MAX_CAP_TOKENS + ROPE_HEADROOM_TOKENS,
         );
         let (cos, sin) =
-            precompute_rope_tables(spec.head_dim, spec.rope_freq_base, max_rope_len, device)?;
+            precompute_rope_tables(spec.rope_dim, spec.rope_freq_base, max_rope_len, device)?;
         let (cos_f16, sin_f16) = if device.is_metal() {
             (
                 Some(cos.to_dtype(DType::F16)?.contiguous()?),
@@ -1069,7 +1077,7 @@ impl GqaStage {
             SLOT_FG_MAX_CAP_TOKENS + ROPE_HEADROOM_TOKENS,
         );
         let (cos, sin) =
-            precompute_rope_tables(spec.head_dim, spec.rope_freq_base, max_rope_len, device)?;
+            precompute_rope_tables(spec.rope_dim, spec.rope_freq_base, max_rope_len, device)?;
         let (cos_f16, sin_f16) = if device.is_metal() {
             (
                 Some(cos.to_dtype(DType::F16)?.contiguous()?),
@@ -1848,9 +1856,31 @@ fn load_gqa_layers<R: Read + Seek>(
     end_layer: usize,
     device: &Device,
 ) -> candle_core::Result<Vec<GqaLayer>> {
+    let arch_prefix = arch_meta_prefix(&spec.arch).ok_or_else(|| {
+        candle_core::Error::Msg(format!(
+            "native gqa unsupported architecture: {}",
+            spec.arch
+        ))
+    })?;
+    let expected_q_dim = spec
+        .head_count
+        .checked_mul(spec.head_dim)
+        .ok_or_else(|| candle_core::Error::Msg("attention q_dim overflow".to_owned()))?;
+    let expected_kv_dim = spec
+        .head_count_kv
+        .checked_mul(spec.head_dim)
+        .ok_or_else(|| candle_core::Error::Msg("attention kv_dim overflow".to_owned()))?;
+    let expected_qkv_rows = expected_kv_dim
+        .checked_mul(2)
+        .and_then(|v| expected_q_dim.checked_add(v))
+        .ok_or_else(|| candle_core::Error::Msg("attention qkv row count overflow".to_owned()))?;
+    let meta_ffn_len =
+        meta_u32(ct, &format!("{arch_prefix}.feed_forward_length")).map(|v| v as usize);
+
     let mut layers = Vec::with_capacity(end_layer.saturating_sub(start_layer));
     for layer_idx in start_layer..end_layer {
         let pfx = format!("blk.{layer_idx}");
+        let fused_qkv_name = format!("{pfx}.attn_qkv.weight");
         let q_name = format!("{pfx}.attn_q.weight");
         let k_name = format!("{pfx}.attn_k.weight");
         let v_name = format!("{pfx}.attn_v.weight");
@@ -1860,55 +1890,81 @@ fn load_gqa_layers<R: Read + Seek>(
             device,
         )?)?;
 
-        let bq = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_q.bias"), device)?;
-        let bk = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_k.bias"), device)?;
-        let bv = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_v.bias"), device)?;
-
-        let qkv = if bq.is_some() == bk.is_some()
-            && bk.is_some() == bv.is_some()
-            && let Some((wqkv, row_lens)) =
-                try_load_fused_2d_qmatmul(ct, reader, &[&q_name, &k_name, &v_name], device)?
-        {
-            let bqkv = match (bq, bk, bv) {
-                (Some(ref q), Some(ref k), Some(ref v)) => {
-                    Some(Tensor::cat(&[q, k, v], 2)?.contiguous()?)
-                }
-                _ => None,
-            };
+        let qkv = if let Some(qkv_info) = ct.tensor_infos.get(&fused_qkv_name) {
+            let dims = qkv_info.shape.dims();
+            if dims != [expected_qkv_rows, spec.embedding_length] {
+                candle_core::bail!(
+                    "{fused_qkv_name} shape mismatch: expected [{expected_qkv_rows}, {}], got {dims:?}",
+                    spec.embedding_length
+                );
+            }
+            let wqkv = QMatMul::from_qtensor(ct.tensor(reader, &fused_qkv_name, device)?)?;
+            let bqkv = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_qkv.bias"), device)?;
+            if let Some(ref b) = bqkv
+                && b.dims() != [1, 1, expected_qkv_rows]
+            {
+                candle_core::bail!(
+                    "{pfx}.attn_qkv.bias shape mismatch: expected [1, 1, {expected_qkv_rows}], got {:?}",
+                    b.dims()
+                );
+            }
             QkvProj::FusedQkv {
                 wqkv,
                 bqkv,
-                q_dim: row_lens[0],
-                kv_dim: row_lens[1],
-            }
-        } else if bq.is_some() == bk.is_some()
-            && let Some((wqk, row_lens)) =
-                try_load_fused_2d_qmatmul(ct, reader, &[&q_name, &k_name], device)?
-        {
-            let bqk = match (bq, bk) {
-                (Some(ref q), Some(ref k)) => Some(Tensor::cat(&[q, k], 2)?.contiguous()?),
-                _ => None,
-            };
-            let wv = QMatMul::from_qtensor(ct.tensor(reader, &v_name, device)?)?;
-            QkvProj::FusedQk {
-                wqk,
-                bqk,
-                wv,
-                bv,
-                q_dim: row_lens[0],
-                kv_dim: row_lens[1],
+                q_dim: expected_q_dim,
+                kv_dim: expected_kv_dim,
             }
         } else {
-            let wq = QMatMul::from_qtensor(ct.tensor(reader, &q_name, device)?)?;
-            let wk = QMatMul::from_qtensor(ct.tensor(reader, &k_name, device)?)?;
-            let wv = QMatMul::from_qtensor(ct.tensor(reader, &v_name, device)?)?;
-            QkvProj::Split {
-                wq,
-                wk,
-                wv,
-                bq,
-                bk,
-                bv,
+            let bq = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_q.bias"), device)?;
+            let bk = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_k.bias"), device)?;
+            let bv = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_v.bias"), device)?;
+
+            if bq.is_some() == bk.is_some()
+                && bk.is_some() == bv.is_some()
+                && let Some((wqkv, row_lens)) =
+                    try_load_fused_2d_qmatmul(ct, reader, &[&q_name, &k_name, &v_name], device)?
+            {
+                let bqkv = match (bq, bk, bv) {
+                    (Some(ref q), Some(ref k), Some(ref v)) => {
+                        Some(Tensor::cat(&[q, k, v], 2)?.contiguous()?)
+                    }
+                    _ => None,
+                };
+                QkvProj::FusedQkv {
+                    wqkv,
+                    bqkv,
+                    q_dim: row_lens[0],
+                    kv_dim: row_lens[1],
+                }
+            } else if bq.is_some() == bk.is_some()
+                && let Some((wqk, row_lens)) =
+                    try_load_fused_2d_qmatmul(ct, reader, &[&q_name, &k_name], device)?
+            {
+                let bqk = match (bq, bk) {
+                    (Some(ref q), Some(ref k)) => Some(Tensor::cat(&[q, k], 2)?.contiguous()?),
+                    _ => None,
+                };
+                let wv = QMatMul::from_qtensor(ct.tensor(reader, &v_name, device)?)?;
+                QkvProj::FusedQk {
+                    wqk,
+                    bqk,
+                    wv,
+                    bv,
+                    q_dim: row_lens[0],
+                    kv_dim: row_lens[1],
+                }
+            } else {
+                let wq = QMatMul::from_qtensor(ct.tensor(reader, &q_name, device)?)?;
+                let wk = QMatMul::from_qtensor(ct.tensor(reader, &k_name, device)?)?;
+                let wv = QMatMul::from_qtensor(ct.tensor(reader, &v_name, device)?)?;
+                QkvProj::Split {
+                    wq,
+                    wk,
+                    wv,
+                    bq,
+                    bk,
+                    bv,
+                }
             }
         };
 
@@ -2042,7 +2098,33 @@ fn load_gqa_layers<R: Read + Seek>(
         } else {
             let gate_name = format!("{pfx}.ffn_gate.weight");
             let up_name = format!("{pfx}.ffn_up.weight");
-            let gate_up = load_gate_up_proj(ct, reader, &gate_name, &up_name, device)?;
+            let gate_up = if !ct.tensor_infos.contains_key(&gate_name)
+                && let Some(up_info) = ct.tensor_infos.get(&up_name)
+            {
+                let dims = up_info.shape.dims();
+                if dims.len() != 2
+                    || dims[0] == 0
+                    || !dims[0].is_multiple_of(2)
+                    || dims[1] != spec.embedding_length
+                {
+                    candle_core::bail!(
+                        "fused {up_name} shape mismatch: expected [2*inter, {}], got {dims:?}",
+                        spec.embedding_length
+                    );
+                }
+                let inter = dims[0] / 2;
+                if let Some(expected_inter) = meta_ffn_len
+                    && expected_inter != inter
+                {
+                    candle_core::bail!(
+                        "fused {up_name} inter mismatch: metadata {arch_prefix}.feed_forward_length={expected_inter}, tensor inter={inter}"
+                    );
+                }
+                let gate_up = QMatMul::from_qtensor(ct.tensor(reader, &up_name, device)?)?;
+                GateUpProj::Fused { gate_up, inter }
+            } else {
+                load_gate_up_proj(ct, reader, &gate_name, &up_name, device)?
+            };
             let down = QMatMul::from_qtensor(ct.tensor(
                 reader,
                 &format!("{pfx}.ffn_down.weight"),
@@ -2208,7 +2290,7 @@ fn run_gqa_layers(
                         1,
                         head_dim,
                     ))?;
-                    let qk_rope = apply_rope(&qk_f16, c16, s16, spec.rope_is_neox)?;
+                    let qk_rope = apply_rope(&qk_f16, c16, s16, spec.rope_dim, spec.rope_is_neox)?;
                     let q_sdpa = qk_rope.narrow(1, 0, n_head)?;
                     let k_kv = qk_rope.narrow(1, n_head, n_kv_head)?;
                     let v_kv = qkv_f16
@@ -2230,7 +2312,7 @@ fn run_gqa_layers(
                         qk.to_dtype(DType::F16)?
                             .reshape((1, n_head + n_kv_head, 1, head_dim))?;
                     let _ = (q_dim, kv_dim);
-                    let qk_rope = apply_rope(&qk_f16, c16, s16, spec.rope_is_neox)?;
+                    let qk_rope = apply_rope(&qk_f16, c16, s16, spec.rope_dim, spec.rope_is_neox)?;
                     let q_sdpa = qk_rope.narrow(1, 0, n_head)?;
                     let k_kv = qk_rope.narrow(1, n_head, n_kv_head)?;
                     let v_kv = v
@@ -2333,8 +2415,8 @@ fn run_gqa_layers(
                     .reshape((1, n_kv_head, seq_len, head_dim))?;
             }
 
-            let q = apply_rope(&q, &cos, &sin, spec.rope_is_neox)?;
-            let k = apply_rope(&k, &cos, &sin, spec.rope_is_neox)?;
+            let q = apply_rope(&q, &cos, &sin, spec.rope_dim, spec.rope_is_neox)?;
+            let k = apply_rope(&k, &cos, &sin, spec.rope_dim, spec.rope_is_neox)?;
 
             let k_kv = if k.dtype() != kv_dtype {
                 k.to_dtype(kv_dtype)?
@@ -2442,13 +2524,25 @@ fn apply_rope(
     x: &Tensor,
     cos: &Tensor,
     sin: &Tensor,
+    rope_dim: usize,
     is_neox: bool,
 ) -> candle_core::Result<Tensor> {
-    if is_neox {
-        candle_nn::rotary_emb::rope(x, cos, sin)
-    } else {
-        candle_nn::rotary_emb::rope_i(x, cos, sin)
+    let (_b, _h, _seq, head_dim) = x.dims4()?;
+    if rope_dim == head_dim {
+        return if is_neox {
+            candle_nn::rotary_emb::rope(x, cos, sin)
+        } else {
+            candle_nn::rotary_emb::rope_i(x, cos, sin)
+        };
     }
+    let x_rot = x.narrow(3, 0, rope_dim)?.contiguous()?;
+    let x_pass = x.narrow(3, rope_dim, head_dim - rope_dim)?.contiguous()?;
+    let rotated = if is_neox {
+        candle_nn::rotary_emb::rope(&x_rot, cos, sin)?
+    } else {
+        candle_nn::rotary_emb::rope_i(&x_rot, cos, sin)?
+    };
+    Tensor::cat(&[&rotated, &x_pass], 3)
 }
 
 fn repeat_kv(x: &Tensor, n_rep: usize) -> candle_core::Result<Tensor> {

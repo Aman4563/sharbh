@@ -174,6 +174,7 @@ fn gqa_stage_validates_bounds_and_quantized_handoff_shape() -> Result<(), Box<dy
         head_count: 4,
         head_count_kv: 2,
         head_dim: 16,
+        rope_dim: 16,
         context_length: 1024,
         rms_norm_eps: 1e-5,
         rope_freq_base: 10_000.0,

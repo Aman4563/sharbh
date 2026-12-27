@@ -2080,3 +2080,306 @@ fn gqa_verify_ngram_draft_greedy_matches_token_by_token_greedy_and_kv_prefix() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[allow(clippy::too_many_arguments)]
+fn write_synthetic_phi3_gguf(
+    path: &Path,
+    head_dim: usize,
+    rope_dim: usize,
+    freq_base: f32,
+    sliding_window: Option<u32>,
+    with_qkv_bias: bool,
+    tied_output: bool,
+) {
+    const VOCAB: usize = 64;
+    const HEADS: usize = 2;
+    const KV_HEADS: usize = 1;
+    let hidden = HEADS * head_dim;
+    let q_dim = HEADS * head_dim;
+    let kv_dim = KV_HEADS * head_dim;
+    let qkv_rows = q_dim + 2 * kv_dim;
+    let inter = 128usize;
+
+    let (vocab_vals, token_types) = tiny_vocab_values(VOCAB);
+    let mut metadata: Vec<(String, gguf_file::Value)> = vec![
+        (
+            "general.architecture".to_owned(),
+            gguf_file::Value::String("phi3".to_owned()),
+        ),
+        (
+            "phi3.attention.head_count".to_owned(),
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "phi3.attention.head_count_kv".to_owned(),
+            gguf_file::Value::U32(KV_HEADS as u32),
+        ),
+        ("phi3.block_count".to_owned(), gguf_file::Value::U32(1)),
+        (
+            "phi3.embedding_length".to_owned(),
+            gguf_file::Value::U32(hidden as u32),
+        ),
+        (
+            "phi3.feed_forward_length".to_owned(),
+            gguf_file::Value::U32(inter as u32),
+        ),
+        ("phi3.context_length".to_owned(), gguf_file::Value::U32(256)),
+        (
+            "phi3.attention.layer_norm_rms_epsilon".to_owned(),
+            gguf_file::Value::F32(1e-5),
+        ),
+        (
+            "phi3.rope.dimension_count".to_owned(),
+            gguf_file::Value::U32(rope_dim as u32),
+        ),
+        (
+            "phi3.rope.freq_base".to_owned(),
+            gguf_file::Value::F32(freq_base),
+        ),
+        (
+            "tokenizer.ggml.model".to_owned(),
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.pre".to_owned(),
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.tokens".to_owned(),
+            gguf_file::Value::Array(vocab_vals),
+        ),
+        (
+            "tokenizer.ggml.merges".to_owned(),
+            gguf_file::Value::Array(Vec::new()),
+        ),
+        (
+            "tokenizer.ggml.token_type".to_owned(),
+            gguf_file::Value::Array(token_types),
+        ),
+        (
+            "tokenizer.ggml.bos_token_id".to_owned(),
+            gguf_file::Value::U32(0),
+        ),
+        (
+            "tokenizer.ggml.eos_token_id".to_owned(),
+            gguf_file::Value::U32(1),
+        ),
+    ];
+    if let Some(w) = sliding_window {
+        metadata.push((
+            "phi3.attention.sliding_window".to_owned(),
+            gguf_file::Value::U32(w),
+        ));
+    }
+    let metadata_refs: Vec<(&str, &gguf_file::Value)> =
+        metadata.iter().map(|(k, v)| (k.as_str(), v)).collect();
+
+    let mut named: Vec<(&str, QTensor)> = vec![
+        ("token_embd.weight", det_q8(VOCAB, hidden, 0.12)),
+        ("output_norm.weight", norm_f32(hidden, 0.22)),
+        ("blk.0.attn_norm.weight", norm_f32(hidden, 0.32)),
+        ("blk.0.ffn_norm.weight", norm_f32(hidden, 0.42)),
+        ("blk.0.attn_qkv.weight", det_q8(qkv_rows, hidden, 0.52)),
+        ("blk.0.attn_output.weight", det_q8(hidden, q_dim, 0.62)),
+        ("blk.0.ffn_up.weight", det_q8(2 * inter, hidden, 0.72)),
+        ("blk.0.ffn_down.weight", det_q8(hidden, inter, 0.82)),
+    ];
+    if with_qkv_bias {
+        named.push(("blk.0.attn_qkv.bias", bias_f32(qkv_rows, 1.3)));
+    }
+    if !tied_output {
+        named.push(("output.weight", det_q8(VOCAB, hidden, 0.17)));
+    }
+    let tensor_refs: Vec<(&str, &QTensor)> = named.iter().map(|(k, v)| (*k, v)).collect();
+    let mut file =
+        std::fs::File::create(path).unwrap_or_else(|e| panic!("create {}: {e}", path.display()));
+    gguf_file::write(&mut file, &metadata_refs, &tensor_refs)
+        .unwrap_or_else(|e| panic!("write phi3 gguf {}: {e}", path.display()));
+}
+
+#[test]
+fn gqa_phi3_native_matches_candle_quantized_phi3_across_prefill_and_decode() {
+    use candle_transformers::models::quantized_phi3;
+    use srx_llm::gqa::GqaModel;
+
+    let dir = temp_dir("phi3-parity");
+    let gguf_path = dir.join("phi3.gguf");
+    // quantized_phi3 hardcodes freq_base = 10_000.0 and requires explicit output.weight.
+    write_synthetic_phi3_gguf(&gguf_path, 32, 32, 10_000.0, None, false, false);
+
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+
+    let mut f_ref = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open ref: {e}"));
+    let ct_ref = gguf_file::Content::read(&mut f_ref).unwrap_or_else(|e| panic!("read ref: {e}"));
+    let mut leg = quantized_phi3::ModelWeights::from_gguf(false, ct_ref, &mut f_ref, &device)
+        .unwrap_or_else(|e| panic!("load quantized_phi3: {e}"));
+
+    let mut f_nat = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open nat: {e}"));
+    let ct_nat = gguf_file::Content::read(&mut f_nat).unwrap_or_else(|e| panic!("read nat: {e}"));
+    let nat = GqaModel::from_gguf("phi3", &ct_nat, &mut f_nat, &device)
+        .unwrap_or_else(|e| panic!("load native phi3: {e}"));
+    assert_eq!(nat.spec().arch, "phi3");
+    assert_eq!(nat.spec().rope_dim, 32);
+    assert!(nat.spec().rope_is_neox);
+
+    let mut arena = nat.create_kv_arena(64, 64);
+    let slot = arena.slot_mut(1);
+    let prompt = [2u32, 3, 4, 5, 6];
+
+    let x_prefill = Tensor::new(&prompt[..], &device)
+        .and_then(|t| t.unsqueeze(0))
+        .unwrap_or_else(|e| panic!("prefill tensor: {e}"));
+    let ref_prefill = leg
+        .forward(&x_prefill, 0)
+        .and_then(|t| t.squeeze(0))
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("ref prefill: {e}"));
+    let nat_prefill = nat
+        .forward_last_logits(slot, &prompt, 0)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("nat prefill: {e}"));
+
+    let tol = if device.is_metal() { 5e-3 } else { 1e-3 };
+    let p_diff = max_abs_diff(&nat_prefill, &ref_prefill);
+    assert!(p_diff < tol, "phi3 prefill diff {p_diff} >= tol {tol}");
+    assert_eq!(argmax_slice(&nat_prefill), argmax_slice(&ref_prefill));
+
+    for (step, pos) in (0..4usize).zip(prompt.len()..) {
+        let tok = (7 + step) as u32;
+        let x_step = Tensor::new(&[tok][..], &device)
+            .and_then(|t| t.unsqueeze(0))
+            .unwrap_or_else(|e| panic!("decode tensor: {e}"));
+        let ref_dec = leg
+            .forward(&x_step, pos)
+            .and_then(|t| t.squeeze(0))
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("ref decode {step}: {e}"));
+        let nat_dec = nat
+            .forward_last_logits(slot, &[tok], pos)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("nat decode {step}: {e}"));
+        let d_diff = max_abs_diff(&nat_dec, &ref_dec);
+        assert!(
+            d_diff < tol,
+            "phi3 decode step {step} diff {d_diff} >= tol {tol}"
+        );
+        assert_eq!(argmax_slice(&nat_dec), argmax_slice(&ref_dec));
+    }
+
+    // LoadedGgufModel routes phi3 to the native backend even if Legacy is requested.
+    let loaded = LoadedGgufModel::load_with_backend(&gguf_path, KvBackend::Native)
+        .unwrap_or_else(|e| panic!("LoadedGgufModel phi3 native: {e}"));
+    assert_eq!(loaded.arch, "phi3");
+    let loaded_legacy_req = LoadedGgufModel::load_with_backend(&gguf_path, KvBackend::Legacy)
+        .unwrap_or_else(|e| panic!("LoadedGgufModel phi3 legacy fallback: {e}"));
+    assert_eq!(loaded_legacy_req.arch, "phi3");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gqa_phi3_partial_rope_and_sliding_window_match_single_and_chunked() {
+    use srx_llm::gqa::{ArchSpec, GqaModel};
+
+    let dir = temp_dir("phi3-partial-rope");
+    let gguf_path = dir.join("phi4-mini-synth.gguf");
+    write_synthetic_phi3_gguf(&gguf_path, 64, 48, 500_000.0, Some(4), true, true);
+
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+
+    let mut f = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open: {e}"));
+    let ct = gguf_file::Content::read(&mut f).unwrap_or_else(|e| panic!("read: {e}"));
+    let nat = GqaModel::from_gguf("phi3", &ct, &mut f, &device)
+        .unwrap_or_else(|e| panic!("load partial rope phi3: {e}"));
+    assert_eq!(nat.spec().head_dim, 64);
+    assert_eq!(nat.spec().rope_dim, 48);
+    assert_eq!(nat.spec().sliding_window, Some(4));
+
+    let tokens = [2u32, 3, 4, 5, 6, 7, 8, 9];
+    for (label, quant, tol) in [
+        (
+            "uncompressed",
+            KvQuant::Uncompressed,
+            if device.is_metal() { 5e-3 } else { 1e-3 },
+        ),
+        (
+            "q8_0",
+            KvQuant::Q8_0,
+            if device.is_metal() { 3e-2 } else { 2e-2 },
+        ),
+    ] {
+        let mut arena_single = nat.create_kv_arena_with_quant(64, 64, quant);
+        let slot_single = arena_single.slot_mut(1);
+        let mut last_single = Vec::new();
+        for (pos, &tok) in tokens.iter().enumerate() {
+            last_single = nat
+                .forward_last_logits(slot_single, &[tok], pos)
+                .and_then(|t| t.to_dtype(DType::F32))
+                .and_then(|t| t.to_vec1::<f32>())
+                .unwrap_or_else(|e| panic!("{label} single {pos}: {e}"));
+        }
+
+        let mut arena_chunk = nat.create_kv_arena_with_quant(64, 64, quant);
+        let slot_chunk = arena_chunk.slot_mut(1);
+        nat.forward_prefill_chunk(slot_chunk, &tokens[..5], 0)
+            .unwrap_or_else(|e| panic!("{label} chunk prefill: {e}"));
+        let last_chunk = nat
+            .forward_last_logits(slot_chunk, &tokens[5..], 5)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("{label} chunk tail: {e}"));
+
+        let diff = max_abs_diff(&last_chunk, &last_single);
+        assert!(diff < tol, "{label} partial RoPE diff {diff} >= tol {tol}");
+        if quant == KvQuant::Uncompressed {
+            assert_eq!(argmax_slice(&last_chunk), argmax_slice(&last_single));
+        }
+    }
+
+    // Reject invalid rope_dim values: 0, odd (49), and > head_dim (80).
+    for bad_rope_dim in [0u32, 49, 80] {
+        let bad_path = dir.join(format!("bad-rope-{bad_rope_dim}.gguf"));
+        let meta = [
+            (
+                "general.architecture",
+                gguf_file::Value::String("phi3".to_owned()),
+            ),
+            ("phi3.block_count", gguf_file::Value::U32(1)),
+            ("phi3.attention.head_count", gguf_file::Value::U32(2)),
+            ("phi3.embedding_length", gguf_file::Value::U32(128)),
+            (
+                "phi3.rope.dimension_count",
+                gguf_file::Value::U32(bad_rope_dim),
+            ),
+        ];
+        let meta_refs: Vec<(&str, &gguf_file::Value)> = meta.iter().map(|(k, v)| (*k, v)).collect();
+        let mut out = std::fs::File::create(&bad_path)
+            .unwrap_or_else(|e| panic!("create {}: {e}", bad_path.display()));
+        gguf_file::write(&mut out, &meta_refs, &[])
+            .unwrap_or_else(|e| panic!("write {}: {e}", bad_path.display()));
+        let mut r = std::fs::File::open(&bad_path)
+            .unwrap_or_else(|e| panic!("open {}: {e}", bad_path.display()));
+        let bad_ct = gguf_file::Content::read(&mut r)
+            .unwrap_or_else(|e| panic!("read {}: {e}", bad_path.display()));
+        let err = match ArchSpec::from_gguf("phi3", &bad_ct) {
+            Ok(s) => panic!("expected invalid rope_dim={bad_rope_dim} error, got {s:?}"),
+            Err(e) => e,
+        };
+        assert!(
+            err.to_string().contains("invalid rope_dim="),
+            "unexpected error for rope_dim={bad_rope_dim}: {err}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
