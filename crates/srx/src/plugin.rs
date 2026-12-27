@@ -3,13 +3,13 @@
 use clap::{Subcommand, ValueEnum};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use srx_kit::{PluginApprovalBuckets, PluginApprovalPrompt, plan_plugin_approval_for_surface};
 use srx_kernel::plugin::{
     DEFAULT_AGE_GATE_SECS, ForeignImportReport, ForeignVendor, PluginLockfile, WitnessAgeGateInput,
     build_plugin_lock_entry, compute_bundle_merkle_blake3, evaluate_witness_age_gate,
     import_foreign_bundle, parse_plugin_toml, parse_plugins_lock, parse_repo_plugins_toml,
     serialize_plugins_lock, validate_plugin_id,
 };
+use srx_kit::{PluginApprovalBuckets, PluginApprovalPrompt, plan_plugin_approval_for_surface};
 use srx_policy::{
     CedarPolicyEngine, PluginEntityAttrs, PolicyContext, PolicyRequest, PolicyVerdict,
 };
@@ -1216,7 +1216,9 @@ fn emit_dev_watch_err(json: bool, event: &str, reload_count: u32, err: &str) -> 
         .map_err(|e| format!("flush stdout failed: {e}"))
 }
 
-fn load_and_verify_bundle(path: &Path) -> Result<(srx_kernel::plugin::ParsedPluginManifest, String), String> {
+fn load_and_verify_bundle(
+    path: &Path,
+) -> Result<(srx_kernel::plugin::ParsedPluginManifest, String), String> {
     let toml_path = path.join("plugin.toml");
     let json_path = path.join("plugin.json");
     let known = BTreeSet::new();
@@ -1235,8 +1237,9 @@ fn load_and_verify_bundle(path: &Path) -> Result<(srx_kernel::plugin::ParsedPlug
             srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES,
             "plugin.json",
         )?;
-        let legacy: srx_kernel::plugin::PluginBundleManifest = serde_json::from_slice(&raw_bytes)
-            .map_err(|e| format!("invalid legacy plugin.json: {e}"))?;
+        let legacy: srx_kernel::plugin::PluginBundleManifest =
+            serde_json::from_slice(&raw_bytes)
+                .map_err(|e| format!("invalid legacy plugin.json: {e}"))?;
         srx_kernel::plugin::from_legacy_plugin_json(&legacy, "legacy", "Apache-2.0", &known)
             .map_err(|e| format!("invalid legacy plugin.json: {e}"))?
     } else {
@@ -1250,13 +1253,16 @@ fn load_and_verify_bundle(path: &Path) -> Result<(srx_kernel::plugin::ParsedPlug
         parse_plugin_toml(&raw, &known, false).map_err(|e| format!("invalid plugin.toml: {e}"))?
     };
     if !parsed.manifest.languages.is_empty() {
-        srx_kernel::plugin::validate_language_plugin_bundle(path, &parsed).map_err(|e| format!("{e}"))?;
+        srx_kernel::plugin::validate_language_plugin_bundle(path, &parsed)
+            .map_err(|e| format!("{e}"))?;
     }
     if !parsed.manifest.themes.is_empty() {
-        srx_kernel::plugin::validate_theme_plugin_bundle(path, &parsed).map_err(|e| format!("{e}"))?;
+        srx_kernel::plugin::validate_theme_plugin_bundle(path, &parsed)
+            .map_err(|e| format!("{e}"))?;
     }
     if !parsed.manifest.wasm_components.is_empty() {
-        srx_kernel::plugin::validate_wasm_components_bundle(path, &parsed).map_err(|e| format!("{e}"))?;
+        srx_kernel::plugin::validate_wasm_components_bundle(path, &parsed)
+            .map_err(|e| format!("{e}"))?;
     }
     srx_kernel::plugin::validate_declarative_plugin_assets_bundle(path, &parsed)
         .map_err(|e| format!("{e}"))?;
@@ -1523,7 +1529,9 @@ fn load_repo_plugins_toml_trusted(
                 stderr.trim()
             ));
         }
-        if output.stdout_truncated || output.stdout.len() > srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES {
+        if output.stdout_truncated
+            || output.stdout.len() > srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES
+        {
             return Err(format!(
                 "HEAD:.srx/plugins.toml exceeds {} bytes",
                 srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES
@@ -3249,8 +3257,9 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     crate::hub::read_regular_bounded(&envelope, 256 * 1024, "crl-envelope.json")?;
                 let raw_str = String::from_utf8(raw_bytes)
                     .map_err(|e| format!("CRL gossip envelope is not valid UTF-8: {e}"))?;
-                let env: srx_kernel::collab::PluginCrlGossipEnvelope = serde_json::from_str(&raw_str)
-                    .map_err(|e| format!("invalid CRL gossip envelope JSON: {e}"))?;
+                let env: srx_kernel::collab::PluginCrlGossipEnvelope =
+                    serde_json::from_str(&raw_str)
+                        .map_err(|e| format!("invalid CRL gossip envelope JSON: {e}"))?;
                 let pubkey = decode_hex_32(&pubkey_hex)?;
                 let ts = now_ns.unwrap_or_else(now_unix_ns);
                 srx_kernel::collab::verify_plugin_crl_gossip(&env, &pubkey, ts)
@@ -3364,7 +3373,8 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             }
         },
         PluginAction::ParseOci { uri, json } => {
-            let parsed = srx_kernel::plugin::parse_oci_plugin_ref(&uri).map_err(|e| format!("{e}"))?;
+            let parsed =
+                srx_kernel::plugin::parse_oci_plugin_ref(&uri).map_err(|e| format!("{e}"))?;
             if json {
                 emit_json(&serde_json::json!({
                     "registry": parsed.registry,
@@ -3463,12 +3473,20 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             let spec_str = spec
                 .to_str()
                 .ok_or_else(|| "hub-verify-spec path must be valid UTF-8".to_owned())?;
+            if spec_str.starts_with('-') || spec_str.chars().any(is_unsafe_hub_wasi_char) {
+                return Err("hub-verify-spec path contains forbidden characters".to_owned());
+            }
             if export.is_empty()
                 || export.len() > 128
                 || export.trim() != export
-                || export.chars().any(char::is_control)
+                || export
+                    .chars()
+                    .any(|c| c.is_whitespace() || is_unsafe_hub_wasi_char(c))
             {
-                return Err("export name must be 1..=128 trimmed non-control bytes".to_owned());
+                return Err(
+                    "export name must be 1..=128 trimmed non-whitespace non-control bytes"
+                        .to_owned(),
+                );
             }
             if args_json.len() > 4 * 1024 {
                 return Err("args-json exceeds 4 KiB cap".to_owned());
@@ -3480,18 +3498,8 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             }
             let cache_str = match cwasm_cache_dir.as_deref() {
                 Some(dir) => {
-                    let meta = fs::symlink_metadata(dir).map_err(|e| {
-                        format!("cannot stat --cwasm-cache-dir '{}': {e}", dir.display())
-                    })?;
-                    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                        return Err(
-                            "--cwasm-cache-dir must be a real non-symlink directory".to_owned()
-                        );
-                    }
-                    Some(
-                        dir.to_str()
-                            .ok_or_else(|| "cwasm-cache-dir must be valid UTF-8".to_owned())?,
-                    )
+                    let s = validate_cwasm_cache_dir_arg(dir)?;
+                    Some(s)
                 }
                 None => None,
             };
@@ -3536,8 +3544,8 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             } else {
                 println!(
                     "OK: invoked Hub WASI plugin id={} export={} values={} fuel_used={}",
-                    parsed["plugin_id"].as_str().unwrap_or(""),
-                    parsed["export"].as_str().unwrap_or(""),
+                    sanitize_hub_wasi_display(parsed["plugin_id"].as_str().unwrap_or("")),
+                    sanitize_hub_wasi_display(parsed["export"].as_str().unwrap_or("")),
                     parsed["values"],
                     parsed["fuel_used"]
                 );
@@ -4216,6 +4224,50 @@ fn stage_hub_coordinate_bundle(
     })
 }
 
+fn is_unsafe_hub_wasi_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+fn sanitize_hub_wasi_display(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| !is_unsafe_hub_wasi_char(c))
+        .collect()
+}
+
+fn validate_cwasm_cache_dir_arg(dir: &Path) -> Result<&str, String> {
+    let s = dir
+        .to_str()
+        .ok_or_else(|| "cwasm-cache-dir must be valid UTF-8".to_owned())?;
+    if s.is_empty()
+        || s.trim() != s
+        || s.starts_with('-')
+        || s.chars().any(is_unsafe_hub_wasi_char)
+        || dir
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("--cwasm-cache-dir contains unsafe path components or characters".to_owned());
+    }
+    let meta = fs::symlink_metadata(dir)
+        .map_err(|e| format!("cannot stat --cwasm-cache-dir '{}': {e}", dir.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Err("--cwasm-cache-dir must be a real non-symlink directory".to_owned());
+    }
+    Ok(s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -4293,5 +4345,21 @@ mod tests {
             Ok(tuf_pin)
         );
         assert!(resolve_crl_tap_trust_root(Some(&pk1), &pk2).is_err());
+    }
+
+    #[test]
+    fn hub_wasi_cli_helpers_reject_unsafe_paths_and_sanitize_display() {
+        use super::{sanitize_hub_wasi_display, validate_cwasm_cache_dir_arg};
+        use std::path::Path;
+        assert_eq!(
+            sanitize_hub_wasi_display("plug\n\u{202E}\u{3164}id"),
+            "plugid"
+        );
+        for bad in ["-flag", " /tmp", "/tmp/../x", "/tmp/a\u{202E}b"] {
+            assert!(
+                validate_cwasm_cache_dir_arg(Path::new(bad)).is_err(),
+                "expected reject: {bad:?}"
+            );
+        }
     }
 }

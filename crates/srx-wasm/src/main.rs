@@ -122,9 +122,11 @@ fn is_unsafe_path_str(path: &str) -> bool {
                     '\u{00AD}'
                         | '\u{061C}'
                         | '\u{200B}'..='\u{200F}'
-                        | '\u{202A}'..='\u{202E}'
-                        | '\u{2060}'..='\u{2069}'
+                        | '\u{2028}'..='\u{202E}'
+                        | '\u{2060}'..='\u{206F}'
+                        | '\u{3164}'
                         | '\u{FEFF}'
+                        | '\u{FFF9}'..='\u{FFFB}'
                         | '\u{E0000}'..='\u{E007F}'
                 )
         })
@@ -343,9 +345,8 @@ return { tool: res.tool, len: res.tool.length };
         }
     }
 
-    let v2_engine = Arc::new(
-        srx_policy::CedarPolicyEngine::new([0x21u8; 32]).map_err(|e| e.to_string())?,
-    );
+    let v2_engine =
+        Arc::new(srx_policy::CedarPolicyEngine::new([0x21u8; 32]).map_err(|e| e.to_string())?);
     let v2_attrs = srx_policy::PluginEntityAttrs {
         plugin_id: "selftest-v2".to_owned(),
         cas_digest: "aa".repeat(32),
@@ -406,7 +407,9 @@ return { tool: res.tool, len: res.tool.length };
         .events()
         .first()
         .ok_or_else(|| "expected one self-test event".to_owned())?;
-    if ev.redacted_hits == 0 || ev.payload_json.contains("ghp_") || ev.payload_json.contains('\u{202E}')
+    if ev.redacted_hits == 0
+        || ev.payload_json.contains("ghp_")
+        || ev.payload_json.contains('\u{202E}')
     {
         return Err("expected InvocationEventLog sanitize-before-redact scrub".to_owned());
     }
@@ -535,10 +538,13 @@ fn read_regular_file_nofollow(path: &Path, max_bytes: u64, label: &str) -> Resul
     if is_unsafe_path_str(&path.to_string_lossy()) {
         return Err(format!("unsafe or empty {label} path rejected"));
     }
-    let meta =
-        fs::symlink_metadata(path).map_err(|e| format!("cannot stat {label} '{}': {e}", path.display()))?;
+    let meta = fs::symlink_metadata(path)
+        .map_err(|e| format!("cannot stat {label} '{}': {e}", path.display()))?;
     if meta.file_type().is_symlink() {
-        return Err(format!("symlink rejected for {label}: '{}'", path.display()));
+        return Err(format!(
+            "symlink rejected for {label}: '{}'",
+            path.display()
+        ));
     }
     if !meta.file_type().is_file() {
         return Err(format!(
@@ -638,8 +644,34 @@ struct HubPluginVerifySpec {
     outliner_targets: Vec<HubOutlinerTargetSpec>,
 }
 
+fn sanitize_terminal_text(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| {
+            !c.is_control()
+                && !matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{2028}'..='\u{202E}'
+                        | '\u{2060}'..='\u{206F}'
+                        | '\u{3164}'
+                        | '\u{FEFF}'
+                        | '\u{FFF9}'..='\u{FFFB}'
+                        | '\u{E0000}'..='\u{E007F}'
+                )
+        })
+        .collect()
+}
+
 fn validate_cwasm_cache_dir(dir: &Path) -> Result<(), String> {
-    if is_unsafe_path_str(&dir.to_string_lossy()) {
+    let raw = dir.to_string_lossy();
+    if is_unsafe_path_str(&raw)
+        || raw.trim() != raw.as_ref()
+        || dir
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
         return Err("unsafe or empty cwasm cache dir path rejected".to_owned());
     }
     let meta = fs::symlink_metadata(dir)
@@ -842,6 +874,9 @@ fn parse_invoke_hub_plugin_args<'a>(args: &'a [&'a str]) -> Result<InvokeHubCliA
     let Some((&spec_path, rest)) = args.split_first() else {
         return Err("missing <spec.json> path for --invoke-hub-plugin".to_owned());
     };
+    if spec_path.starts_with('-') || is_unsafe_path_str(spec_path) {
+        return Err("invalid <spec.json> path for --invoke-hub-plugin".to_owned());
+    }
     let mut export_name: Option<&'a str> = None;
     let mut args_json: Option<&'a str> = None;
     let mut cwasm_cache_dir: Option<&'a str> = None;
@@ -880,6 +915,9 @@ fn parse_invoke_hub_plugin_args<'a>(args: &'a [&'a str]) -> Result<InvokeHubCliA
                 idx += 2;
             }
             "--json" => {
+                if json_output {
+                    return Err("duplicate --json flag".to_owned());
+                }
                 json_output = true;
                 idx += 1;
             }
@@ -890,6 +928,14 @@ fn parse_invoke_hub_plugin_args<'a>(args: &'a [&'a str]) -> Result<InvokeHubCliA
     }
     let export_name =
         export_name.ok_or_else(|| "missing required --export <name> flag".to_owned())?;
+    if export_name.is_empty()
+        || export_name.len() > 128
+        || export_name.trim() != export_name
+        || export_name.chars().any(char::is_whitespace)
+        || is_unsafe_path_str(export_name)
+    {
+        return Err("invalid export name".to_owned());
+    }
     Ok(InvokeHubCliArgs {
         spec_path,
         export_name,
@@ -909,6 +955,7 @@ fn run_invoke_hub_plugin(
     if export_name.is_empty()
         || export_name.len() > 128
         || export_name.trim() != export_name
+        || export_name.chars().any(char::is_whitespace)
         || is_unsafe_path_str(export_name)
     {
         return Err("invalid export name".to_owned());
@@ -919,8 +966,25 @@ fn run_invoke_hub_plugin(
             "args-json exceeds max size ({MAX_INVOKE_ARGS_JSON_BYTES} bytes)"
         ));
     }
-    let i32_args: Vec<i32> =
-        serde_json::from_str(raw_args).map_err(|e| format!("invalid --args-json i32 array: {e}"))?;
+    if raw_args.chars().any(|c| {
+        (c.is_control() && !matches!(c, ' ' | '\t' | '\r' | '\n'))
+            || matches!(
+                c,
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{2028}'..='\u{202E}'
+                    | '\u{2060}'..='\u{206F}'
+                    | '\u{3164}'
+                    | '\u{FEFF}'
+                    | '\u{FFF9}'..='\u{FFFB}'
+                    | '\u{E0000}'..='\u{E007F}'
+            )
+    }) {
+        return Err("args-json contains forbidden control or invisible chars".to_owned());
+    }
+    let i32_args: Vec<i32> = serde_json::from_str(raw_args)
+        .map_err(|e| format!("invalid --args-json i32 array: {e}"))?;
     if i32_args.len() > MAX_INVOKE_I32_ARGS {
         return Err(format!(
             "args-json count exceeds {MAX_INVOKE_I32_ARGS} i32 items"
@@ -956,7 +1020,9 @@ fn run_invoke_hub_plugin(
         limits: act.effective_limits.clone(),
         pin: plugin_manifest.sigstore_pin,
     };
-    let out_bytes = host.invoke_v2_ctx(&call, &mut ctx).map_err(|e| e.to_string())?;
+    let out_bytes = host
+        .invoke_v2_ctx(&call, &mut ctx)
+        .map_err(|e| e.to_string())?;
     let exec_val: serde_json::Value =
         serde_json::from_slice(&out_bytes).map_err(|e| format!("decode invoke output: {e}"))?;
     let outliner_proposals: Vec<serde_json::Value> = ctx
@@ -997,8 +1063,9 @@ fn run_invoke_hub_plugin(
         println!("{rendered}");
     } else {
         println!(
-            "OK: hub wasi plugin invoked id={} export={export_name} values={} fuel_used={} aot_enabled={}",
-            act.plugin_id,
+            "OK: hub wasi plugin invoked id={} export={} values={} fuel_used={} aot_enabled={}",
+            sanitize_terminal_text(&act.plugin_id),
+            sanitize_terminal_text(export_name),
             exec_val["values"],
             exec_val["fuel_used"],
             host.aot_enabled()
@@ -1782,5 +1849,35 @@ mod tests {
         let truncated = sanitize_cancel_reason(&long_raw);
         assert!(truncated.len() <= MAX_PTC_CANCEL_REASON_BYTES);
         assert!(!truncated.is_empty());
+    }
+
+    #[test]
+    fn invoke_hub_plugin_args_cache_dir_and_invisible_char_hardening() {
+        use super::{is_unsafe_path_str, parse_invoke_hub_plugin_args, validate_cwasm_cache_dir};
+        for bad in ["/tmp/a\u{2028}b", "/tmp/a\u{3164}b", "/tmp/a\u{FFF9}b"] {
+            assert!(is_unsafe_path_str(bad), "expected unsafe: {bad:?}");
+        }
+        assert!(parse_invoke_hub_plugin_args(&["--evil", "--export", "run"]).is_err());
+        assert!(
+            parse_invoke_hub_plugin_args(&["spec.json", "--export", "run", "--json", "--json"])
+                .is_err()
+        );
+        assert!(parse_invoke_hub_plugin_args(&["spec.json", "--export", "bad name"]).is_err());
+        assert!(validate_cwasm_cache_dir(Path::new("/tmp/../cache")).is_err());
+        assert!(validate_cwasm_cache_dir(Path::new(" /tmp/cache")).is_err());
+        assert!(validate_cwasm_cache_dir(Path::new("/tmp/a\u{3164}b")).is_err());
+        #[cfg(unix)]
+        {
+            let base =
+                std::env::temp_dir().join(format!("srx-wasm-cwasm-h-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&base);
+            let real = base.join("real");
+            let link = base.join("link");
+            fs::create_dir_all(&real).unwrap_or_else(|e| panic!("mkdir: {e}"));
+            std::os::unix::fs::symlink(&real, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+            assert!(validate_cwasm_cache_dir(&real).is_ok());
+            assert!(validate_cwasm_cache_dir(&link).is_err());
+            let _ = fs::remove_dir_all(&base);
+        }
     }
 }
