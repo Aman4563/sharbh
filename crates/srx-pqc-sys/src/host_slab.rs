@@ -233,6 +233,14 @@ impl HostOsSlab {
         if secret.is_empty() || secret.len() > HOST_SLAB_SLOT_BYTES {
             return Err(HostSlabError::InvalidSecretLength);
         }
+        if crate::ranges_overlap(
+            self.base.cast_const(),
+            self.total_bytes,
+            secret.as_ptr(),
+            secret.len(),
+        ) {
+            return Err(HostSlabError::InvalidSecretLength);
+        }
         let Some(idx) = self
             .slots
             .iter()

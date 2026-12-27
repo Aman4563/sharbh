@@ -116,7 +116,7 @@ fn ptr_range_valid(ptr: *const u8, len: usize) -> bool {
     len <= isize::MAX as usize && (ptr as usize).checked_add(len).is_some()
 }
 
-fn ranges_overlap(a: *const u8, a_len: usize, b: *const u8, b_len: usize) -> bool {
+pub(crate) fn ranges_overlap(a: *const u8, a_len: usize, b: *const u8, b_len: usize) -> bool {
     let a_start = a as usize;
     let Some(a_end) = a_start.checked_add(a_len) else {
         return true;
@@ -474,6 +474,8 @@ pub unsafe extern "C" fn srx_pqc_mldsa65_sign(
         || (ctx.is_null() && ctx_len > 0)
         || (msg_len > 0 && !ptr_range_valid(msg, msg_len))
         || (ctx_len > 0 && !ptr_range_valid(ctx, ctx_len))
+        || (msg_len > 0 && ranges_overlap(msg, msg_len, sig_out, MLDSA65_SIG_BYTES))
+        || (ctx_len > 0 && ranges_overlap(ctx, ctx_len, sig_out, MLDSA65_SIG_BYTES))
         || ctx_len > MLDSA65_MAX_CTX_BYTES
     {
         return 0;
@@ -857,6 +859,8 @@ pub unsafe extern "C" fn srx_pqc_compsig_sign(
         || (ctx_len > 0 && ctx.is_null())
         || (msg_len > 0 && !ptr_range_valid(msg, msg_len))
         || (ctx_len > 0 && !ptr_range_valid(ctx, ctx_len))
+        || (msg_len > 0 && ranges_overlap(msg, msg_len, sig_out, COMPSIG_SIG_BYTES))
+        || (ctx_len > 0 && ranges_overlap(ctx, ctx_len, sig_out, COMPSIG_SIG_BYTES))
         || ctx_len > MLDSA65_MAX_CTX_BYTES
     {
         return 0;

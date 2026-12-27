@@ -4,15 +4,16 @@ use core::mem::size_of;
 use core::ptr;
 use srx_pqc_sys::{
     COMPSIG_KEYGEN_SEED_BYTES, COMPSIG_SIG_BYTES, COMPSIG_SIGN_RAND_BYTES, COMPSIG_SK_BYTES,
-    COMPSIG_VK_BYTES, MLDSA65_KEYGEN_SEED_BYTES, MLDSA65_SIGN_RAND_BYTES, MLDSA65_SK_BYTES,
-    MLDSA65_VK_BYTES, MLKEM768_CT_BYTES, MLKEM768_DK_BYTES, MLKEM768_EK_BYTES,
-    MLKEM768_ENCAP_SEED_BYTES, MLKEM768_KEYGEN_SEED_BYTES, MLKEM768_SS_BYTES, McuArch,
-    McuStaticVault, SrxPqcSlab, SrxPqcSuiteMeta, compsig_keypair, compsig_sign, mldsa65_keypair,
-    mlkem768_keypair, srx_pqc_compsig_keypair, srx_pqc_ct_eq, srx_pqc_mldsa65_keypair,
+    COMPSIG_VK_BYTES, MCU_ARCH_CORTEX_M33_THUMB2, MLDSA65_KEYGEN_SEED_BYTES, MLDSA65_SIG_BYTES,
+    MLDSA65_SIGN_RAND_BYTES, MLDSA65_SK_BYTES, MLDSA65_VK_BYTES, MLKEM768_CT_BYTES,
+    MLKEM768_DK_BYTES, MLKEM768_EK_BYTES, MLKEM768_ENCAP_SEED_BYTES, MLKEM768_KEYGEN_SEED_BYTES,
+    MLKEM768_SS_BYTES, McuArch, McuStaticVault, SrxPqcSlab, SrxPqcSuiteMeta, compsig_keypair,
+    compsig_sign, mldsa65_keypair, mlkem768_keypair, srx_pqc_compsig_keypair, srx_pqc_compsig_sign,
+    srx_pqc_ct_eq, srx_pqc_mcu_vault_alloc, srx_pqc_mcu_vault_init, srx_pqc_mldsa65_keypair,
     srx_pqc_mldsa65_sign, srx_pqc_mldsa65_verify, srx_pqc_mlkem768_encapsulate,
-    srx_pqc_mlkem768_keypair, srx_pqc_slab_alloc, srx_pqc_slab_ct_eq, srx_pqc_slab_destroy,
-    srx_pqc_slab_reap_task, srx_pqc_slab_revoke_and_zeroize, srx_pqc_suite_metadata,
-    srx_pqc_zeroize,
+    srx_pqc_mlkem768_keypair, srx_pqc_slab_alloc, srx_pqc_slab_create, srx_pqc_slab_ct_eq,
+    srx_pqc_slab_destroy, srx_pqc_slab_reap_task, srx_pqc_slab_revoke_and_zeroize,
+    srx_pqc_suite_metadata, srx_pqc_zeroize,
 };
 
 #[allow(unsafe_code)]
@@ -329,5 +330,157 @@ fn c_abi_slhdsa_rejects_null_and_oversized_bounds() {
             ),
             0
         );
+    }
+}
+
+struct SlabGuard(*mut SrxPqcSlab);
+
+impl Drop for SlabGuard {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: Pointer came once from `srx_pqc_slab_create`.
+            unsafe {
+                srx_pqc_slab_destroy(self.0);
+            }
+        }
+    }
+}
+
+#[allow(unsafe_code)]
+#[test]
+fn c_abi_rejects_overlapping_sign_and_vault_alloc_pointers() {
+    let seed32 = [0x15u8; MLDSA65_KEYGEN_SEED_BYTES];
+    let rand32 = [0x26u8; MLDSA65_SIGN_RAND_BYTES];
+    let (_vk, sk) = mldsa65_keypair(seed32);
+    let mut mldsa_buf = [0x41u8; MLDSA65_SIG_BYTES];
+    let ctx = b"ctx";
+    let msg = b"msg";
+
+    // SAFETY: Overlapping pointers are checked before forming slices or copying output.
+    unsafe {
+        assert_eq!(
+            srx_pqc_mldsa65_sign(
+                sk.as_ptr(),
+                mldsa_buf.as_ptr(),
+                16,
+                ctx.as_ptr(),
+                ctx.len(),
+                rand32.as_ptr(),
+                mldsa_buf.as_mut_ptr(),
+            ),
+            0
+        );
+        assert_eq!(
+            srx_pqc_mldsa65_sign(
+                sk.as_ptr(),
+                msg.as_ptr(),
+                msg.len(),
+                mldsa_buf.as_ptr(),
+                8,
+                rand32.as_ptr(),
+                mldsa_buf.as_mut_ptr(),
+            ),
+            0
+        );
+        assert_eq!(
+            srx_pqc_mldsa65_sign(
+                sk.as_ptr(),
+                msg.as_ptr(),
+                msg.len(),
+                ctx.as_ptr(),
+                ctx.len(),
+                rand32.as_ptr(),
+                mldsa_buf.as_mut_ptr(),
+            ),
+            1
+        );
+    }
+
+    let seed64 = [0x37u8; COMPSIG_KEYGEN_SEED_BYTES];
+    let rand64 = [0x48u8; COMPSIG_SIGN_RAND_BYTES];
+    let Some((_cvk, csk)) = compsig_keypair(seed64) else {
+        panic!("expected valid composite keypair");
+    };
+    let mut comp_buf = [0x42u8; COMPSIG_SIG_BYTES];
+
+    // SAFETY: Overlapping pointers are checked before forming slices or copying output.
+    unsafe {
+        assert_eq!(
+            srx_pqc_compsig_sign(
+                csk.as_ptr(),
+                comp_buf.as_ptr(),
+                16,
+                ctx.as_ptr(),
+                ctx.len(),
+                rand64.as_ptr(),
+                comp_buf.as_mut_ptr(),
+            ),
+            0
+        );
+        assert_eq!(
+            srx_pqc_compsig_sign(
+                csk.as_ptr(),
+                msg.as_ptr(),
+                msg.len(),
+                comp_buf.as_ptr(),
+                8,
+                rand64.as_ptr(),
+                comp_buf.as_mut_ptr(),
+            ),
+            0
+        );
+        assert_eq!(
+            srx_pqc_compsig_sign(
+                csk.as_ptr(),
+                msg.as_ptr(),
+                msg.len(),
+                ctx.as_ptr(),
+                ctx.len(),
+                rand64.as_ptr(),
+                comp_buf.as_mut_ptr(),
+            ),
+            1
+        );
+    }
+
+    // HostOsSlab rejects secret overlapping SrxPqcSlab struct; accepts disjoint secret.
+    let slab_ptr = srx_pqc_slab_create(1);
+    assert!(!slab_ptr.is_null());
+    let slab_guard = SlabGuard(slab_ptr);
+    let secret = [0x5Au8; 16];
+    // SAFETY: `slab_guard.0` is non-null and valid; overlap check runs before creating references.
+    unsafe {
+        assert_eq!(
+            srx_pqc_slab_alloc(slab_guard.0, 1, slab_guard.0.cast::<u8>(), 8),
+            0
+        );
+        assert_ne!(
+            srx_pqc_slab_alloc(slab_guard.0, 1, secret.as_ptr(), secret.len()),
+            0
+        );
+    }
+    drop(slab_guard);
+
+    // McuStaticVault rejects secret overlapping metadata or slot storage; accepts disjoint secret.
+    let mut vault_slot = core::mem::MaybeUninit::<McuStaticVault>::uninit();
+    // SAFETY: `vault_slot` is aligned and writable for `McuStaticVault`.
+    unsafe {
+        assert_eq!(
+            srx_pqc_mcu_vault_init(vault_slot.as_mut_ptr(), MCU_ARCH_CORTEX_M33_THUMB2, 1),
+            1
+        );
+        let vault_ptr = vault_slot.as_mut_ptr();
+        assert_eq!(
+            srx_pqc_mcu_vault_alloc(vault_ptr, 1, vault_ptr.cast::<u8>(), 8),
+            0
+        );
+        let slot_ptr = core::ptr::addr_of!((*vault_ptr).slots).cast::<u8>();
+        assert_eq!(srx_pqc_mcu_vault_alloc(vault_ptr, 1, slot_ptr, 16), 0);
+        assert_ne!(
+            srx_pqc_mcu_vault_alloc(vault_ptr, 1, secret.as_ptr(), secret.len()),
+            0
+        );
+        vault_slot.assume_init_drop();
     }
 }
