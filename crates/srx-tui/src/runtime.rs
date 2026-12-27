@@ -4434,7 +4434,24 @@ pub fn dispatch_submitted_line(
                 };
                 let kitty = crate::app::detect_kitty_graphics_support();
                 match crate::app::inspect_tui_media_preview(root, rel, kitty) {
-                    Ok(summary) => {
+                    Ok(mut summary) => {
+                        let supports_worker =
+                            matches!(summary.format.as_str(), "PNG" | "JPEG" | "WebP" | "PDF")
+                                || summary.rel_path.to_ascii_lowercase().ends_with(".svg");
+                        if supports_worker && let Some(b) = bridge {
+                            let req = srx_proto::MediaRenderPreviewReq {
+                                worktree_id: String::new(),
+                                rel_path: summary.rel_path.clone(),
+                                max_width: 512,
+                                max_height: 512,
+                                page_index: 0,
+                            };
+                            if let Ok(resp) = b.media_render_preview(&req) {
+                                summary.dimensions = Some((resp.width, resp.height));
+                                summary.daemon_png_bytes = Some(resp.png_bytes);
+                                summary.daemon_blake3 = Some(resp.blake3_hex);
+                            }
+                        }
                         let dims = match summary.dimensions {
                             Some((w, h)) => format!("{w}x{h}"),
                             None => "n/a".to_owned(),
@@ -4444,8 +4461,12 @@ pub fn dispatch_submitted_line(
                         } else {
                             "exif-metadata-only"
                         };
+                        let worker_note = match summary.daemon_png_bytes {
+                            Some(n) => format!(", worker={n}B"),
+                            None => String::new(),
+                        };
                         app.push_chat_line(&format!(
-                            "[media] {} ({} {dims}, {} B, EXIF: {}, {mode})",
+                            "[media] {} ({} {dims}, {} B, EXIF: {}, {mode}{worker_note})",
                             summary.rel_path, summary.format, summary.byte_len, summary.exif_note
                         ));
                         app.media_preview = Some(summary);

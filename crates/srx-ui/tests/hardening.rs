@@ -510,3 +510,29 @@ fn gpui_app_inline_collab_and_bgtasks_handlers_use_bg_ipc() {
         "synchronous IPC call found outside dispatch_bg_ipc in gpui_app.rs: {violations:?}"
     );
 }
+
+#[test]
+fn gpui_app_media_render_preview_uses_bg_ipc() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gpui/state/focus.rs");
+    let text =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    assert!(
+        text.contains("pub fn render_workspace_media_async"),
+        "gpui/state/focus.rs must define render_workspace_media_async"
+    );
+    let lines: Vec<&str> = text.lines().collect();
+    let mut violations = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if line.contains("media_render_preview(") {
+            let start = idx.saturating_sub(6);
+            let window = lines[start..=idx].join("\n");
+            if !window.contains("dispatch_bg_ipc") {
+                violations.push((idx + 1, (*line).trim().to_owned()));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "synchronous media_render_preview IPC found outside dispatch_bg_ipc: {violations:?}"
+    );
+}

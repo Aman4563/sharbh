@@ -1077,6 +1077,10 @@ pub struct MediaPreviewSummary {
     pub byte_len: u64,
     pub exif_note: String,
     pub kitty_supported: bool,
+    #[serde(default)]
+    pub daemon_png_bytes: Option<u32>,
+    #[serde(default)]
+    pub daemon_blake3: Option<String>,
 }
 
 /// Maximum bytes allowed for `srx-tui` media preview inspection (`10 MiB`).
@@ -1211,6 +1215,8 @@ pub fn inspect_tui_media_preview(
         byte_len,
         exif_note,
         kitty_supported,
+        daemon_png_bytes: None,
+        daemon_blake3: None,
     })
 }
 

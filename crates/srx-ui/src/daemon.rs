@@ -1000,6 +1000,18 @@ impl UiDaemonBridge {
         self.call_json_rpc(srx_proto::CMD_MEDIA_STAT_RANGE, req, "CMD_MEDIA_STAT_RANGE")
     }
 
+    /// Requests out-of-process SVG/raster/PDF preview rasterization (`CMD_MEDIA_RENDER_PREVIEW`, `0x00D8`).
+    pub fn media_render_preview(
+        &self,
+        req: &srx_proto::MediaRenderPreviewReq,
+    ) -> Result<srx_proto::MediaRenderPreviewResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_MEDIA_RENDER_PREVIEW,
+            req,
+            "CMD_MEDIA_RENDER_PREVIEW",
+        )
+    }
+
     /// Fetches unified background-task rollup (`CMD_BG_TASKS_SUMMARY`, `0x00CB`).
     pub fn bg_tasks_summary(
         &self,

@@ -228,6 +228,7 @@ pub struct SharbhDesktopView {
     pub active_drawer_tool: srx_kit::ToolId,
     pub last_bg_tasks: Option<srx_proto::BgTasksSummaryResp>,
     pub last_media_stat: Option<srx_proto::MediaStatRangeResp>,
+    pub last_media_preview: Option<srx_proto::MediaRenderPreviewResp>,
     pub last_webview_health: Option<srx_proto::WebviewHealthResp>,
     #[allow(dead_code)]
     pub(crate) platform_subscriptions: Vec<Subscription>,
@@ -634,6 +635,7 @@ impl SharbhDesktopView {
             active_drawer_tool: srx_kit::ToolId::Review,
             last_bg_tasks: None,
             last_media_stat: None,
+            last_media_preview: None,
             last_webview_health: None,
             platform_subscriptions: Vec::new(),
         };

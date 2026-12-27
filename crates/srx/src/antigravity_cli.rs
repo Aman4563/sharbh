@@ -8,13 +8,15 @@ use srx_proto::{
     BrowserSelectionPayload, BrowserSnapshotPayload, BrowserSnapshotReq, CMD_BROWSER_ACT,
     CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN,
     CMD_BROWSER_SNAPSHOT, CMD_CUSTOMIZATION_LIST, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
-    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
-    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE,
-    CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN,
-    CMD_USAGE_SUMMARY, CustomizationListResp, LearnApplyReq, LearnApplyResp, LearnDraftReq,
-    LearnDraftResp, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord, ScheduleToggleReq,
-    SessionForkReq, SessionForkResp, SocketPlane, SubagentDto, SubagentKillReq, SubagentKillResp,
-    SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq, UsageSummaryResp,
+    CMD_MEDIA_RENDER_PREVIEW, CMD_MEDIA_STAT_RANGE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
+    CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
+    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
+    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_USAGE_SUMMARY, CustomizationListResp,
+    LearnApplyReq, LearnApplyResp, LearnDraftReq, LearnDraftResp, MediaRenderPreviewReq,
+    MediaRenderPreviewResp, MediaStatRangeReq, MediaStatRangeResp, ScheduleCreateReq,
+    ScheduleIdReq, ScheduleRecord, ScheduleToggleReq, SessionForkReq, SessionForkResp, SocketPlane,
+    SubagentDto, SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp,
+    SubagentSpawnReq, UsageSummaryResp,
 };
 use std::path::{Path, PathBuf};
 
@@ -286,6 +288,111 @@ pub fn cmd_schedule(action: ScheduleAction) -> Result<(), String> {
                 );
             } else {
                 println!("Triggered schedule {}", rec.automation_id);
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Subcommands for `srx media`.
+#[derive(Debug, Subcommand)]
+pub enum MediaAction {
+    /// Inspect confined workspace media MIME classification and handoff posture.
+    Stat {
+        rel_path: String,
+        #[arg(long, default_value = "")]
+        worktree: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Render an out-of-process SVG, raster, or PDF preview via `srx-webview --mode media`.
+    Preview {
+        rel_path: String,
+        #[arg(long, default_value = "")]
+        worktree: String,
+        #[arg(long, default_value_t = 512)]
+        max_width: u32,
+        #[arg(long, default_value_t = 512)]
+        max_height: u32,
+        #[arg(long, default_value_t = 0)]
+        page: usize,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Handles `srx media <action>`.
+pub fn cmd_media(action: MediaAction) -> Result<(), String> {
+    match action {
+        MediaAction::Stat {
+            rel_path,
+            worktree,
+            state_dir,
+            json,
+        } => {
+            let dir = resolve_state_dir(state_dir);
+            let req = MediaStatRangeReq {
+                worktree_id: worktree,
+                rel_path,
+            };
+            let resp: MediaStatRangeResp =
+                client::rpc_call(&dir, SocketPlane::Client, CMD_MEDIA_STAT_RANGE, &req)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                );
+            } else {
+                println!(
+                    "Media {}: mime={} size={}B inline={} os_handoff={}",
+                    resp.rel_path,
+                    resp.mime_type,
+                    resp.size_bytes,
+                    resp.inline_preview_allowed,
+                    resp.os_handoff_required
+                );
+            }
+            Ok(())
+        }
+        MediaAction::Preview {
+            rel_path,
+            worktree,
+            max_width,
+            max_height,
+            page,
+            state_dir,
+            json,
+        } => {
+            let dir = resolve_state_dir(state_dir);
+            let req = MediaRenderPreviewReq {
+                worktree_id: worktree,
+                rel_path,
+                max_width,
+                max_height,
+                page_index: page,
+            };
+            let resp: MediaRenderPreviewResp =
+                client::rpc_call(&dir, SocketPlane::Client, CMD_MEDIA_RENDER_PREVIEW, &req)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                );
+            } else {
+                let prefix = &resp.blake3_hex[..resp.blake3_hex.len().min(16)];
+                println!(
+                    "Preview {}: format={} {}x{} png={}B blake3={prefix} os_handoff={}",
+                    resp.rel_path,
+                    resp.format,
+                    resp.width,
+                    resp.height,
+                    resp.png_bytes,
+                    resp.os_handoff_required
+                );
             }
             Ok(())
         }
@@ -1421,6 +1528,51 @@ mod tests {
             assert!(read_regular_bounded(&link).is_err());
         }
         let _ = std::fs::remove_dir_all(&base);
+        Ok(())
+    }
+
+    #[test]
+    fn media_cli_subcommands_parse_stat_and_preview() -> Result<(), String> {
+        use clap::Parser;
+
+        #[derive(Debug, Parser)]
+        struct Wrap {
+            #[command(subcommand)]
+            action: MediaAction,
+        }
+
+        let stat = Wrap::try_parse_from(["media", "stat", "assets/logo.svg", "--json"])
+            .map_err(|e| e.to_string())?;
+        assert!(matches!(
+            stat.action,
+            MediaAction::Stat {
+                rel_path,
+                json: true,
+                ..
+            } if rel_path == "assets/logo.svg"
+        ));
+
+        let prev = Wrap::try_parse_from([
+            "media",
+            "preview",
+            "assets/logo.svg",
+            "--max-width",
+            "64",
+            "--max-height",
+            "64",
+            "--json",
+        ])
+        .map_err(|e| e.to_string())?;
+        assert!(matches!(
+            prev.action,
+            MediaAction::Preview {
+                rel_path,
+                max_width: 64,
+                max_height: 64,
+                json: true,
+                ..
+            } if rel_path == "assets/logo.svg"
+        ));
         Ok(())
     }
 }

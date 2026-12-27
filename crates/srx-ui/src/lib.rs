@@ -63,7 +63,8 @@ pub use media::{
     DecodedRasterImage, MAX_MEDIA_CHUNK_BYTES, MAX_MEDIA_FILE_BYTES, MAX_RASTER_CACHE_BYTES,
     MAX_RASTER_DECODED_BYTES, MAX_RASTER_DECODED_DIM, MAX_RASTER_INPUT_BYTES, MediaByteRange,
     MediaCapabilityToken, MediaRangeResponse, MediaStreamError, MediaStreamRegistry,
-    RasterLruCache, decode_local_raster_bounded, parse_range_header, sanitize_svg_strict,
+    RasterLruCache, decode_base64_std, decode_daemon_media_preview_png,
+    decode_local_raster_bounded, parse_range_header, sanitize_svg_strict,
 };
 pub use opencode_desk::{
     CANONICAL_PROVIDERS, CachedReviewSummary, CachedSessionSnapshot, DiffViewMode,

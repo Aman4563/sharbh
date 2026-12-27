@@ -150,6 +150,87 @@ impl SharbhDesktopView {
         Ok(resp)
     }
 
+    /// Requests out-of-process SVG/raster/PDF preview rasterization off the UI thread (`CMD_MEDIA_RENDER_PREVIEW`, `0x00D8`).
+    pub fn render_workspace_media_async(
+        &mut self,
+        worktree_id: impl Into<String>,
+        rel_path: impl Into<String>,
+        max_width: u32,
+        max_height: u32,
+    ) -> bool {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            self.status_message = "Media preview unavailable: daemon not attached.".to_owned();
+            return false;
+        };
+        let worktree_id = worktree_id.into();
+        let rel_path = rel_path.into();
+        let dir = dir.to_path_buf();
+        self.dispatch_bg_ipc(move || {
+            let wt_for_key = worktree_id.clone();
+            let path_for_key = rel_path.clone();
+            let result = crate::daemon::UiDaemonBridge::new(dir).media_render_preview(
+                &srx_proto::MediaRenderPreviewReq {
+                    worktree_id,
+                    rel_path,
+                    max_width,
+                    max_height,
+                    page_index: 0,
+                },
+            );
+            let decoded = match &result {
+                Ok(resp) if !resp.os_handoff_required && resp.png_base64.is_some() => {
+                    Some(crate::media::decode_daemon_media_preview_png(resp))
+                }
+                _ => None,
+            };
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        if resp.os_handoff_required {
+                            view.status_message =
+                                format!("Media '{}' requires OS Open in Viewer.", resp.rel_path);
+                        } else {
+                            match decoded {
+                                Some(Ok(img)) => {
+                                    let key = format!("media:{wt_for_key}:{path_for_key}");
+                                    let _ = view.raster_cache.insert(key, img);
+                                    view.status_message = format!(
+                                        "Media '{}' ({}, {}x{}, {} B).",
+                                        resp.rel_path,
+                                        resp.format,
+                                        resp.width,
+                                        resp.height,
+                                        resp.png_bytes
+                                    );
+                                }
+                                Some(Err(err)) => {
+                                    view.status_message =
+                                        format!("Media '{}' decode blocked: {err}", resp.rel_path);
+                                }
+                                None => {
+                                    view.status_message = format!(
+                                        "Media '{}' ({}, {}x{}, {} B).",
+                                        resp.rel_path,
+                                        resp.format,
+                                        resp.width,
+                                        resp.height,
+                                        resp.png_bytes
+                                    );
+                                }
+                            }
+                        }
+                        view.last_media_preview = Some(resp);
+                    }
+                    Err(err) => {
+                        view.status_message = format!("Media preview failed: {err}");
+                    }
+                }
+                view.mark_region_dirty(PartRegion::MainStage);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
     /// Opens a canonical Wave 3 [`srx_kit::ToolId`] in its orthogonal mount region.
     pub fn open_tool(&mut self, tool: srx_kit::ToolId) -> Result<(), SurfaceError> {
         if self.shell.is_kiosk_tv() {

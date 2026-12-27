@@ -192,6 +192,90 @@ pub fn decode_local_raster_bounded(
     })
 }
 
+/// Decodes standard padded RFC 4648 base64 into raw bytes with strict validation.
+pub fn decode_base64_std(input: &str) -> Result<Vec<u8>, MediaStreamError> {
+    let bytes = input.as_bytes();
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: "invalid base64 length".to_owned(),
+        });
+    }
+    let val = |b: u8| -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
+    let (chunks, _) = bytes.as_chunks::<4>();
+    for (idx, chunk) in chunks.iter().enumerate() {
+        let is_last = idx + 1 == chunks.len();
+        let pad_count = chunk.iter().rev().take_while(|&&b| b == b'=').count();
+        if pad_count > 2 || (pad_count > 0 && !is_last) {
+            return Err(MediaStreamError::RasterDecodeFailed {
+                detail: "invalid base64 padding".to_owned(),
+            });
+        }
+        let v0 = val(chunk[0]).ok_or_else(|| MediaStreamError::RasterDecodeFailed {
+            detail: "invalid base64 character".to_owned(),
+        })?;
+        let v1 = val(chunk[1]).ok_or_else(|| MediaStreamError::RasterDecodeFailed {
+            detail: "invalid base64 character".to_owned(),
+        })?;
+        out.push((v0 << 2) | (v1 >> 4));
+        if pad_count < 2 {
+            let v2 = val(chunk[2]).ok_or_else(|| MediaStreamError::RasterDecodeFailed {
+                detail: "invalid base64 character".to_owned(),
+            })?;
+            out.push((v1 << 4) | (v2 >> 2));
+            if pad_count == 0 {
+                let v3 = val(chunk[3]).ok_or_else(|| MediaStreamError::RasterDecodeFailed {
+                    detail: "invalid base64 character".to_owned(),
+                })?;
+                out.push((v2 << 6) | v3);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Verifies length + BLAKE3 digest and decodes a `CMD_MEDIA_RENDER_PREVIEW` inline PNG response.
+pub fn decode_daemon_media_preview_png(
+    resp: &srx_proto::MediaRenderPreviewResp,
+) -> Result<DecodedRasterImage, MediaStreamError> {
+    if resp.os_handoff_required {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: "media requires OS handoff".to_owned(),
+        });
+    }
+    let Some(b64) = resp.png_base64.as_deref() else {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: "daemon omitted inline png_base64 payload".to_owned(),
+        });
+    };
+    let png_bytes = decode_base64_std(b64)?;
+    if png_bytes.len() != resp.png_bytes as usize {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: format!(
+                "PNG byte length mismatch: expected {}, got {}",
+                resp.png_bytes,
+                png_bytes.len()
+            ),
+        });
+    }
+    let actual_hex = blake3::hash(&png_bytes).to_hex().to_string();
+    if actual_hex != resp.blake3_hex {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: "PNG BLAKE3 digest mismatch".to_owned(),
+        });
+    }
+    decode_local_raster_bounded(&png_bytes)
+}
+
 /// Shared LRU cache for decoded local rasters capped at [`MAX_RASTER_CACHE_BYTES`] (`32 MiB`).
 #[derive(Debug, Clone)]
 pub struct RasterLruCache {
@@ -1005,5 +1089,77 @@ mod tests {
         cache.clear();
         assert!(cache.is_empty());
         assert_eq!(cache.total_bytes(), 0);
+    }
+
+    #[test]
+    fn decode_daemon_media_preview_png_validates_base64_length_and_blake3() {
+        let b64_encode = |input: &[u8]| -> String {
+            const TBL: &[u8; 64] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let mut out = String::new();
+            let (chunks, rem) = input.as_chunks::<3>();
+            for c in chunks {
+                let n = (u32::from(c[0]) << 16) | (u32::from(c[1]) << 8) | u32::from(c[2]);
+                out.push(TBL[((n >> 18) & 0x3F) as usize] as char);
+                out.push(TBL[((n >> 12) & 0x3F) as usize] as char);
+                out.push(TBL[((n >> 6) & 0x3F) as usize] as char);
+                out.push(TBL[(n & 0x3F) as usize] as char);
+            }
+            match rem.len() {
+                1 => {
+                    let n = u32::from(rem[0]) << 16;
+                    out.push(TBL[((n >> 18) & 0x3F) as usize] as char);
+                    out.push(TBL[((n >> 12) & 0x3F) as usize] as char);
+                    out.push_str("==");
+                }
+                2 => {
+                    let n = (u32::from(rem[0]) << 16) | (u32::from(rem[1]) << 8);
+                    out.push(TBL[((n >> 18) & 0x3F) as usize] as char);
+                    out.push(TBL[((n >> 12) & 0x3F) as usize] as char);
+                    out.push(TBL[((n >> 6) & 0x3F) as usize] as char);
+                    out.push('=');
+                }
+                _ => {}
+            }
+            out
+        };
+
+        let png = encode_test_image(4, 4, image::ImageFormat::Png);
+        let digest = blake3::hash(&png).to_hex().to_string();
+        let valid_resp = srx_proto::MediaRenderPreviewResp {
+            rel_path: "logo.svg".to_owned(),
+            format: "svg".to_owned(),
+            width: 4,
+            height: 4,
+            png_bytes: png.len() as u32,
+            png_base64: Some(b64_encode(&png)),
+            blake3_hex: digest,
+            os_handoff_required: false,
+        };
+        let decoded = decode_daemon_media_preview_png(&valid_resp)
+            .unwrap_or_else(|e| panic!("decode valid daemon PNG: {e}"));
+        assert_eq!((decoded.width, decoded.height), (4, 4));
+        let mut cache = RasterLruCache::new();
+        assert!(cache.insert("media::logo.svg".to_owned(), decoded));
+
+        // Bad base64 rejected.
+        assert!(decode_base64_std("abc").is_err());
+        assert!(decode_base64_std("****").is_err());
+        assert!(decode_base64_std("").is_err());
+
+        // Length mismatch rejected.
+        let mut bad_len = valid_resp.clone();
+        bad_len.png_bytes += 1;
+        assert!(decode_daemon_media_preview_png(&bad_len).is_err());
+
+        // Digest mismatch rejected.
+        let mut bad_digest = valid_resp.clone();
+        bad_digest.blake3_hex = "ff".repeat(32);
+        assert!(decode_daemon_media_preview_png(&bad_digest).is_err());
+
+        // OS handoff rejected.
+        let mut handoff = valid_resp;
+        handoff.os_handoff_required = true;
+        assert!(decode_daemon_media_preview_png(&handoff).is_err());
     }
 }

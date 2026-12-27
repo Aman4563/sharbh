@@ -1939,16 +1939,25 @@ pub fn render_media_preview_lines(app: &TuiApp) -> Vec<String> {
     } else {
         "exif-metadata-only"
     };
-    vec![
+    let mut lines = vec![
         format!("Media: {} ({})", m.rel_path, m.format),
         format!(
             "  Size: {} B  Dims: {}  EXIF: {}  Mode: {}",
             m.byte_len, dims, m.exif_note, kitty
         ),
-    ]
-    .into_iter()
-    .map(|l| crate::app::sanitize_terminal_text(&l))
-    .collect()
+    ];
+    if let Some(ref hex) = m.daemon_blake3 {
+        let prefix = &hex[..hex.len().min(16)];
+        lines.push(format!(
+            "  Worker: {} B  BLAKE3: {}",
+            m.daemon_png_bytes.unwrap_or(0),
+            prefix
+        ));
+    }
+    lines
+        .into_iter()
+        .map(|l| crate::app::sanitize_terminal_text(&l))
+        .collect()
 }
 
 /// Renders sanitized five-bucket `Alt+A` plugin approval lines for `srx-tui` (`FF-169`).
@@ -2116,13 +2125,20 @@ mod plugin_render_tests {
                 summary,
                 Ok(ref s) if s.format == "PNG" && s.dimensions == Some((640, 480)) && s.kitty_supported
             ));
-            if let Ok(s) = summary {
+            if let Ok(mut s) = summary {
+                s.daemon_png_bytes = Some(256);
+                s.daemon_blake3 = Some("ab".repeat(32));
                 app.media_preview = Some(s);
                 let media_lines = render_media_preview_lines(&app);
                 assert!(
                     media_lines
                         .iter()
                         .any(|l| l.contains("kitty-graphics: ready"))
+                );
+                assert!(
+                    media_lines
+                        .iter()
+                        .any(|l| l.contains("Worker: 256 B") && l.contains("BLAKE3: abababab"))
                 );
             }
             assert!(crate::app::inspect_tui_media_preview(&tmp, "../escape.png", false).is_err());

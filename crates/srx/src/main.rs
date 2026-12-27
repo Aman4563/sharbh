@@ -606,6 +606,11 @@ enum OpsCommands {
         #[command(subcommand)]
         action: Box<antigravity_cli::BrowserAction>,
     },
+    /// Inspect or rasterize workspace media previews via `srx-webview --mode media`.
+    Media {
+        #[command(subcommand)]
+        action: Box<antigravity_cli::MediaAction>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -2301,6 +2306,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
             OpsCommands::Browser { action } => {
                 antigravity_cli::cmd_browser(*action)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            OpsCommands::Media { action } => {
+                antigravity_cli::cmd_media(*action)?;
                 Ok(ExitCode::SUCCESS)
             }
         },

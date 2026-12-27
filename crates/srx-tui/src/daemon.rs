@@ -3719,6 +3719,32 @@ fn sanitize_chat_excerpt(raw: &str, max_bytes: usize) -> String {
 }
 
 impl DaemonBridge {
+    /// Rasterizes a confined workspace media preview via `srxd` (`CMD_MEDIA_RENDER_PREVIEW`, `0x00D8`).
+    #[cfg(unix)]
+    pub fn media_render_preview(
+        &self,
+        req: &srx_proto::MediaRenderPreviewReq,
+    ) -> Result<srx_proto::MediaRenderPreviewResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
+            .map_err(|e| format!("cannot connect to srxd: {e}"))?;
+        let payload = serde_json::to_vec(req).map_err(|e| format!("encode request failed: {e}"))?;
+        let bytes = client
+            .call_raw(srx_proto::CMD_MEDIA_RENDER_PREVIEW, payload)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes)
+            .map_err(|e| format!("invalid CMD_MEDIA_RENDER_PREVIEW JSON: {e}"))
+    }
+
+    /// Returns an explicit error when Unix IPC is unavailable.
+    #[cfg(not(unix))]
+    pub fn media_render_preview(
+        &self,
+        _req: &srx_proto::MediaRenderPreviewReq,
+    ) -> Result<srx_proto::MediaRenderPreviewResp, String> {
+        Err("daemon IPC unavailable on this platform".to_owned())
+    }
+
     /// Lists installed plugins over `srxd` IPC (`0x0F01`, `FF-169`).
     #[cfg(unix)]
     pub fn list_plugins(&self) -> Result<srx_proto::PluginListResp, String> {
