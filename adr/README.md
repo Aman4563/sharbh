@@ -95,7 +95,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0031](./0031-federation.md) | Post-Quantum X-Wing Envelopes, Stateless Federation, and Multi-Profile Isolation | **Accepted** | `X-Wing` `v2` (`identity-pqc`), stateless `OIDC/JWKS` + `did:web`, `Cedar` `inv-16g`, `srx-identity.db` `v3`, multi-profile isolation | `Apache-2.0` | [design/identity.md](../design/identity.md) |
 | [ADR-0032](./0032-codemode.md) | Code Mode v0.2.0 Mutations, Encrypted Resume, Trace UI, and BYO MCP | **Accepted** | `CapFlags::PTC_V2 = 1 << 33`, `0x0331`/`0x033A..=0x033C`, `KERNEL_V11` `ptc_checkpoints`, 5-surface `PtcTraceViewModel`, `srxd::ptc_mcp`, `ptc_grammar.lark` | `Apache-2.0` | [design/codemode.md](../design/codemode.md) |
 | [ADR-0033](./0033-mandrh.md) | Mandrh Agentic Operating System Substrate and Sharbh Vyuha Boundary | **Accepted** | Excluded `./mandrh` submodule, Two-Ring ABI, two-tier `fork_world()`, hardened `UKI`, `Sharbh Vyuha`, `CapFlags::MANDRH_HOST_V1`, `0x0D90..=0x0D9F` | `Apache-2.0` | [design/mandrh.md](../design/mandrh.md) |
-| [ADR-0034](./0034-rings.md) | Five-Layer Monotonic Architecture and Lean v0.1.0 Reslice | **Accepted** | `L0`–`L4` monotonic topology, `18`-crate `v0.1.0`, `srx-proto::unicode`, `srx-sys` flags, `arch check` ratchet | `Apache-2.0` | [design/rings.md](../design/rings.md) |
+| [ADR-0034](./0034-rings.md) | Five-Layer Monotonic Architecture and Lean v0.1.0 Reslice | **Accepted** | `L0`–`L4` monotonic topology, `21`-crate `v0.1.0`, `srx-proto::unicode`, `srx-sys` flags, strict `arch check` | `Apache-2.0` | [design/rings.md](../design/rings.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 

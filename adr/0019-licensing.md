@@ -6,7 +6,10 @@
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** `2026-12-23`
 * **Amends:** [ADR-0009](./0009-shulini.md), [ADR-0012](./0012-font.md), [ADR-0013](./0013-arcade.md), [ADR-0014](./0014-platforms.md), [ADR-0015](./0015-plugin.md)
+* **Amended by:** [ADR-0034](./0034-rings.md)
 * **Scope:** Sole `Apache-2.0` licensing across all `Tantrh` OSS repositories (`44` workspace crates + `14` excluded crates), `sn-base` `LLVM-exception`, DCO-only contributions, explicit `REUSE.toml`, `6`-submodule HTTPS allowlist, and provenance notes.
+
+> **Amendment Notice (`2026-12-27`):** [ADR-0034](./0034-rings.md) adds global `deny.toml` bans for `biscuit-auth`, `difftastic`, and `aya-ebpf` and enforces `L0`/`L1` `ort` exclusion in `arch.rs`. The historical record body below remains unchanged.
 
 ## Context
 

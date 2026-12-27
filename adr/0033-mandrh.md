@@ -9,7 +9,7 @@
 * **Amended by:** [ADR-0034](./0034-rings.md)
 * **Scope:** One-way `mandrh -> sharbh` consumption, `./mandrh` submodule isolation, Two-Ring ABI, two-tier `fork_world()`, hardened zero-SSH Linux `UKI`, `Sharbh Vyuha` Zone-2 taxonomy, `Padmaraga` + `Sphatika` (`345°`) brand anchor, and reserved `srx-proto` wire hooks (`MN-0`–`MN-3`).
 
-> **Amendment Notice (`2026-12-27`):** [ADR-0034](./0034-rings.md) reslices the `v0.1.0` core target from `38` crates (`0A`–`0J`) to `18` `L0`–`L1` crates (`CUJ 1`). The historical record body below remains unchanged.
+> **Amendment Notice (`2026-12-27`):** [ADR-0034](./0034-rings.md) reslices the `v0.1.0` core target from `38` crates (`0A`–`0J`) to `21` `L0`–`L1` crates (`CUJ 1`). The historical record body below remains unchanged.
 
 ## Context
 
