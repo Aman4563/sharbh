@@ -4,6 +4,7 @@
 //! Pure-Rust risk-tiered verification lanes and soundness controls (`srx-verify`).
 
 pub mod advisory;
+pub mod antigaming;
 pub mod bench;
 pub mod cedar_smt;
 pub mod dsse;
@@ -23,6 +24,10 @@ pub use advisory::{
     AdvisoryCache, AdvisoryCacheKey, AdvisoryRecord, AdvisoryScanOutcome, AdvisoryStore,
     CallGraphEvidence, MAX_ADVISORY_CACHE_ENTRIES, ReachabilityGap, ReachabilityState,
     ReachabilityVerdict, evaluate_sca_reachability,
+};
+pub use antigaming::{
+    AntiGamingFinding, AntiGamingReport, AntiGamingRule, QUICK_CHECK_MAX_MS, QuickCheckPlan,
+    QuickCheckTier, detect_quick_check_plan, scan_patch_antigaming,
 };
 pub use bench::{
     ADEBENCH_MAX_ABSTENTION_PTS, ADEBENCH_MAX_DOOR_PTS, ADEBENCH_MAX_TIME_PTS,
