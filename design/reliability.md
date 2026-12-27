@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Implemented
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** `2026-12-26`
 
@@ -340,6 +340,21 @@ Run checks inside dedicated worktrees (do not pass `--no-verify` or `--no-gpg-si
 * **Formatting & Clippy:** `cargo fmt --check && cargo clippy -p srx-kit -p srx-ui -p srx-web -p srx-tui --all-targets -- -D warnings`
 * **Documentation & agent rules:** `cargo xtask docs sync && cargo xtask docs check && cargo xtask flow agents check`
 * **Staging gate ([ADR-0028](../adr/0028-testing.md)):** `cargo xtask tdd verify-range --base origin/main`
+
+---
+
+## Delivery Ledger
+
+Phases 1 through 3 landed on `origin/main`. This work reduced `crates/srx-ui/src/gpui_app.rs` from `15,240` LOC to `1,296` LOC with zero public API breaks.
+
+| Phase | Commits | Summary |
+| :--- | :--- | :--- |
+| **Phase 1** | `a36c21bb` | Added deterministic `CiTier 1` geometry, cell-grid, and HTML/CSS harness checks (`#1289`). |
+| **Phase 2A** | `c7eb6ba5` | Consolidated `srx-kit` dock clamp rules, text width helpers, widgets, and golden vectors (`#1292`). |
+| **Phase 2B** | `3719bb9a`, `08aa5a20`, `8cf757ea`, `20fc9488`, `08a29d9b` | Fixed `srx-web`, `srx-tui`, and GPUI widgets, scroll rules, gutters, and input bounds (`#1282`–`#1292`). |
+| **Phase 3 Slice 1** | `d8f14323`, `d3ba2a1f`, `aa91e408`, `01f49aa6` | Moved `gpui/window.rs`, `gpui/daemon_bridge.rs`, `gpui/keybindings.rs`, and `gpui/state/mod.rs` (`15,240` to `12,973` LOC). |
+| **Phase 3 Slice 2** | `5b12757d`, `0c61dbc1`, `5e16eeda`, `d0e2e52c` | Moved `gpui/overlays.rs`, `gpui/actions.rs`, `gpui/state/focus.rs`, and `gpui/opencode.rs` (`12,973` to `7,113` LOC). |
+| **Phase 3 Slice 3** | `1d71aa65`, `12b84110`, `b0cf00c7`, `e8bec57a`, `0897fa7f`, `35f960e0` | Moved `gpui/rpc.rs`, `gpui/editor.rs`, `gpui/diff.rs`, `gpui/session.rs`, daemon stream loop, and `gpui/state/preferences.rs` (`7,113` to `1,296` LOC). |
 
 ---
 
