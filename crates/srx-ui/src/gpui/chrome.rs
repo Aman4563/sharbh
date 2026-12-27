@@ -3,8 +3,8 @@
 use crate::gpui::assets::{icon, icon_id_styled, resolve_icon_id};
 use crate::gpui::tokens::{
     MACOS_TRAFFIC_LIGHT_INSET, STATUSBAR_H, TITLEBAR_H, cedar_capsule_palette, chrome_border_ref,
-    morph_chip_radius_px, morph_chrome_bg_palette, morph_control_radius_px, rgba8,
-    tv_capsule_palette, zone1_accent_border_ref,
+    morph_chip_radius_px, morph_chrome_bg_palette, morph_control_radius_px, morph_inner_radius_px,
+    rgba8, tv_capsule_palette, zone1_accent_border_ref,
 };
 use crate::gpui_app::{InspectorTab, SettingsSection, SharbhDesktopView, native_backend_label};
 use gpui::{
@@ -32,6 +32,7 @@ pub fn render_titlebar(
     let border = chrome_border_ref(theme_id, chrome);
     let intent = view.shell.active_effect_intent();
     let chip_r = morph_chip_radius_px(intent);
+    let inner_r = morph_inner_radius_px(intent);
     let pill_r = morph_control_radius_px(intent);
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
@@ -232,7 +233,7 @@ pub fn render_titlebar(
                             .flex()
                             .flex_row()
                             .items_center()
-                            .p(px(2.0))
+                            .p(px(3.0))
                             .rounded(px(pill_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .border_1()
@@ -243,7 +244,7 @@ pub fn render_titlebar(
                                     .debug_selector(|| "btn-mode-thread".to_owned())
                                     .px_2()
                                     .py(px(2.0))
-                                    .rounded(px(chip_r))
+                                    .rounded(px(inner_r))
                                     .bg(rgba8(if thread_active {
                                         chrome.bg_selection
                                     } else {
@@ -270,7 +271,7 @@ pub fn render_titlebar(
                                     .debug_selector(|| "btn-mode-ide".to_owned())
                                     .px_2()
                                     .py(px(2.0))
-                                    .rounded(px(chip_r))
+                                    .rounded(px(inner_r))
                                     .bg(rgba8(if ide_active {
                                         chrome.bg_selection
                                     } else {
@@ -298,7 +299,7 @@ pub fn render_titlebar(
                                 .flex()
                                 .flex_row()
                                 .items_center()
-                                .p(px(2.0))
+                                .p(px(3.0))
                                 .rounded(px(pill_r))
                                 .bg(rgba8(chrome.bg_elevated))
                                 .border_1()
@@ -308,7 +309,7 @@ pub fn render_titlebar(
                                     "Terminal",
                                     view.terminal_drawer_open
                                         && view.active_stage_overlay.is_none(),
-                                    chip_r,
+                                    inner_r,
                                     chrome,
                                     cx.listener(|this, _, _, cx| {
                                         this.toggle_terminal_drawer_pill();
@@ -319,7 +320,7 @@ pub fn render_titlebar(
                                     "btn-tool-review",
                                     "Review",
                                     view.inspector_open && view.inspector_tab == InspectorTab::Diff,
-                                    chip_r,
+                                    inner_r,
                                     chrome,
                                     cx.listener(|this, _, _, cx| {
                                         let _ = this.open_tool(srx_kit::ToolId::Review);
@@ -331,7 +332,7 @@ pub fn render_titlebar(
                                     "Files",
                                     view.active_stage_overlay.is_none()
                                         && view.shell.layout.mode == WorkspaceMode::IdeFull,
-                                    chip_r,
+                                    inner_r,
                                     chrome,
                                     cx.listener(|this, _, _, cx| {
                                         this.set_workspace_mode(WorkspaceMode::IdeFull);
@@ -426,7 +427,7 @@ pub fn render_titlebar(
                                         div()
                                             .id("mp-pill-follow")
                                             .px_1()
-                                            .rounded(px(chip_r))
+                                            .rounded(px(inner_r))
                                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                             .text_color(rgba8(if following {
                                                 chrome.accent_primary
@@ -447,7 +448,7 @@ pub fn render_titlebar(
                                         div()
                                             .id("mp-pill-mute")
                                             .px_1()
-                                            .rounded(px(chip_r))
+                                            .rounded(px(inner_r))
                                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                             .text_color(rgba8(if muted {
                                                 chrome.status_warn
@@ -467,7 +468,7 @@ pub fn render_titlebar(
                                         div()
                                             .id("mp-pill-deafen")
                                             .px_1()
-                                            .rounded(px(chip_r))
+                                            .rounded(px(inner_r))
                                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                             .text_color(rgba8(if deafened {
                                                 chrome.status_warn
@@ -488,7 +489,7 @@ pub fn render_titlebar(
                                         div()
                                             .id("mp-pill-leave")
                                             .px_1()
-                                            .rounded(px(chip_r))
+                                            .rounded(px(inner_r))
                                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                             .text_color(rgba8(chrome.status_fail))
                                             .on_click(cx.listener(|this, _, _, cx| {
