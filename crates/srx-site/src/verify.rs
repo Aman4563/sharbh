@@ -558,7 +558,8 @@ pub fn verify_site_all(
                 || rel_out == "learn/play/vault/index.html"
                 || rel_out == "learn/play/breaker/index.html"
                 || rel_out == "learn/play/bastion/index.html"
-                || rel_out == "learn/play/pinball/index.html")
+                || rel_out == "learn/play/pinball/index.html"
+                || rel_out == "learn/play/drift/index.html")
         {
             if lower.contains("<noscript") {
                 return Err(SiteError::SecurityViolation(format!(
@@ -978,6 +979,7 @@ fn verify_website_headers_all(
             "/learn/play/breaker/*",
             "/learn/play/bastion/*",
             "/learn/play/pinball/*",
+            "/learn/play/drift/*",
         ] {
             let sec = sections.get(pat).ok_or_else(|| {
                 SiteError::SecurityViolation(format!("_headers missing '{pat}' section."))
@@ -1024,6 +1026,7 @@ fn verify_website_headers_all(
             "/learn/play/breaker/*",
             "/learn/play/bastion/*",
             "/learn/play/pinball/*",
+            "/learn/play/drift/*",
         ] {
             if sections.contains_key(pat) {
                 return Err(SiteError::SecurityViolation(format!(
@@ -1217,7 +1220,9 @@ fn verify_flagship_script_tag(
             )));
         }
     }
-    let want_gid = if rel_out.contains("/pinball/") {
+    let want_gid = if rel_out.contains("/drift/") {
+        "data-game-id=\"6\""
+    } else if rel_out.contains("/pinball/") {
         "data-game-id=\"5\""
     } else if rel_out.contains("/bastion/") {
         "data-game-id=\"4\""
@@ -2554,7 +2559,7 @@ mod tests {
         let csp = "  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
         let metro_only = format!("{base}\n/learn/play/metro/*\n{csp}");
         let valid_flagship = format!(
-            "{metro_only}\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}\n/learn/play/bastion/*\n{csp}\n/learn/play/pinball/*\n{csp}"
+            "{metro_only}\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}\n/learn/play/bastion/*\n{csp}\n/learn/play/pinball/*\n{csp}\n/learn/play/drift/*\n{csp}"
         );
 
         assert!(verify_website_headers_all(&valid_flagship, false, false, false, true).is_ok());
@@ -2571,7 +2576,7 @@ mod tests {
             "Referrer-Policy:",
         ] {
             let poisoned = format!(
-                "{metro_only}  {bad_tok} bad\n\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}\n/learn/play/bastion/*\n{csp}\n/learn/play/pinball/*\n{csp}"
+                "{metro_only}  {bad_tok} bad\n\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}\n/learn/play/bastion/*\n{csp}\n/learn/play/pinball/*\n{csp}\n/learn/play/drift/*\n{csp}"
             );
             assert!(
                 verify_website_headers_all(&poisoned, false, false, false, true).is_err(),

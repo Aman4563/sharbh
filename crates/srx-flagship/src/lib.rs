@@ -478,4 +478,64 @@ mod tests {
         assert!(!frame.refractive.is_empty());
         assert!(emit_boot_js().contains("gid===5"));
     }
+
+    #[test]
+    fn drift_throttle_steer_drift_lap_mutator_and_render() {
+        use crate::core::drift::DriftGame;
+        use crate::core::protocol::{GAME_ID_DRIFT, IN_BOARD, IN_JUMP, IN_LEFT, IN_SWAP};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_DRIFT, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("drift init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok());
+        assert!(eng.last_draw_calls() <= 40);
+
+        let mut g = DriftGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        // Accelerate and drift left to build speed, nitro, and score.
+        let n0 = g.nitro();
+        for _ in 0..40 {
+            g.tick(
+                1.0 / 60.0,
+                InputState {
+                    actions: IN_JUMP,
+                    ..InputState::default()
+                },
+                &mut aud,
+            );
+        }
+        assert!(g.speed() > 8.0);
+        for _ in 0..45 {
+            g.tick(
+                1.0 / 60.0,
+                InputState {
+                    actions: IN_JUMP | IN_LEFT | IN_SWAP,
+                    ..InputState::default()
+                },
+                &mut aud,
+            );
+        }
+        assert!(g.nitro() > n0);
+        assert!(g.score() > 0);
+        assert!(g.lateral_offset().abs() <= 2.30);
+
+        // Fire Nitro boost.
+        let pre_boost = g.nitro();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_JUMP | IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.nitro() < pre_boost);
+
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(!frame.refractive.is_empty());
+        assert!(emit_boot_js().contains("gid===6"));
+    }
 }

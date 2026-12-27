@@ -11,13 +11,13 @@
 
 ## Overview
 
-The Tier-2 Flagship Arcade adds fifteen clean-room 3D browser games beside the 18 live Stage-8 corridor games across the Sharbh Trinity. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn}-flagship` and `crates/{srx,sn,pn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
+The Tier-2 Flagship Arcade adds eighteen clean-room 3D browser games beside the 18 live Stage-8 corridor games across the Sharbh Trinity. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn}-flagship` and `crates/{srx,sn,pn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
 
-Each repository ships five genres with distinct mechanical rules:
+Each repository ships six genres with distinct mechanical rules:
 
-* **`sharbh` (`sharbh.dev/learn/play/`):** `metro` (runner), `vault` (Match-3), `breaker` (Brick-Breaker), `bastion` (Tower Defense), and `pinball` (Cyber Pinball with Cedar Lock multiball).
-* **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge` (runner), `crucible` (Match-3), `anvil` (Brick-Breaker), `citadel` (Tower Defense), and `piston` (Forge Piston with Molten Overdrive).
-* **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail` (runner), `prism` (9×9 Match-3), `shatter` (Brick-Breaker), `beacon` (Tower Defense), and `ricochet` (Prism Ricochet with Chromatic Split).
+* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, and `drift` (Cyber Drift with Slipstream apex gates).
+* **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, and `turbo` (Forge Turbo with Thermal Nitro).
+* **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, and `apex` (Prism Apex with Chromatic GhostSplit).
 
 The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile. A pure-Rust `sim` / `scene` / `webgl2` trait boundary lets future Prangri native hosts drive the same simulation core.
 
@@ -160,7 +160,7 @@ flowchart LR
 * **`crates/{srx,sn,pn}-flagship-sys` (`unsafe_code = "deny"`, `<= 200` SLOC):** Minimal C-ABI `cdylib` leaf crate exposing `flagship_init`, `flagship_resize`, `flagship_step`, `flagship_render`, `flagship_cmd_ptr`, and `flagship_cmd_len`. Registered inside `UNSAFE_DENY_ALLOWLIST` in `crates/srx-xtask/src/validate.rs`.
 * **Standalone Cross-Repo Sync:** Each repository compiles with zero `../../` Cargo path dependencies. A pure-Rust `cargo xtask flagship sync --check` subcommand computes SHA-256 digests across `src/core/` and fails CI on drift (mirroring `check_trinity_nx_parity` in `crates/srx-xtask/src/validate.rs`).
 
-### Fifteen Clean-Room Titles and Mechanical Mutators
+### Eighteen Clean-Room Titles and Mechanical Mutators
 
 Each title implements a distinct rule hook inside `WorldPack` rather than a palette swap:
 
@@ -171,16 +171,19 @@ Each title implements a distinct rule hook inside `WorldPack` rather than a pale
 | `sharbh` | `breaker` | Brick-Breaker (3D) | Obsidian steel and laser rails | Sliding security gates + twin laser bolts |
 | `sharbh` | `bastion` | Tower Defense (3D) | Obsidian plateau and EMP relays | Cedar Firewall EMP lockdown pulse + armor strip |
 | `sharbh` | `pinball` | Pinball (3D) | Obsidian cabinet and neon rails | Cedar Lock Vault 3-ball multiball (2×) |
+| `sharbh` | `drift` | Drift Racer (3D) | Dark asphalt and cyan curbs | Slipstream apex gates (+35% Nitro, 1×–3× chain) |
 | `shulni` | `forge` | Endless Runner | Molten brass and slate foundry | Thermal updraft jump-chains + swinging crane ladles |
 | `shulni` | `crucible` | Match-3 (8×8) | Cut metal, sapphire, and amber | Shifting brass conveyor row + alloy ingot drops |
 | `shulni` | `anvil` | Brick-Breaker (3D) | Molten brass and slate anvil | Molten slag armored brick regeneration |
 | `shulni` | `citadel` | Tower Defense (3D) | Molten foundry and slag moat | Heated slag moat burn DPS + kill bursts |
 | `shulni` | `piston` | Pinball (3D) | Brass foundry and ember rails | Magma Boost 6 s overdrive (+45% bumper score) |
+| `shulni` | `turbo` | Drift Racer (3D) | Slate track and brass curbs | Thermal Nitro afterburner (+28% top speed) |
 | `prangri` | `skyrail` | Endless Runner | Sunlit/dusk glass and concrete | Shattering glass sky-panels + dual-deck skyway |
 | `prangri` | `prism` | Match-3 (9×9) | Frosted acrylic and optical glass | Chromatic mirror beam splitters across grid cells |
 | `prangri` | `shatter` | Brick-Breaker (3D) | Frosted acrylic and crystal | Refractive crystal ball split on impact |
 | `prangri` | `beacon` | Tower Defense (3D) | Frosted acrylic and prism spires | Refracted Prism Spire beam chaining across enemies |
 | `prangri` | `ricochet` | Pinball (3D) | Frosted acrylic and crystal core | Chromatic Split twin optical balls (up to 3) |
+| `prangri` | `apex` | Drift Racer (3D) | Frosted ribbon and prism gates | Ghost Split chromatic rival lead bonus |
 
 ### Mobile-Safe 4-Pass WebGL2 GPU Pipeline
 

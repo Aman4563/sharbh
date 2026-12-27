@@ -1,7 +1,8 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
 use crate::core::sim::{
-    BreakerMutator, Match3Mutator, PinballMutator, RunnerMutator, TowerMutator, WorldPack,
+    BreakerMutator, DriftMutator, Match3Mutator, PinballMutator, RunnerMutator, TowerMutator,
+    WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -29,6 +30,10 @@ impl WorldPack for SharbhWorld {
         "CYBER PINBALL"
     }
 
+    fn drift_title(self) -> &'static str {
+        "CYBER DRIFT"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -47,6 +52,10 @@ impl WorldPack for SharbhWorld {
 
     fn pinball_mutator(self) -> PinballMutator {
         PinballMutator::CedarLock
+    }
+
+    fn drift_mutator(self) -> DriftMutator {
+        DriftMutator::SlipstreamGate
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -138,6 +147,10 @@ impl WorldPack for SharbhWorld {
 
     fn pinball_caption_start(self) -> &'static str {
         "Space/Down launches plunger. Left/Right (A/D or Z//) flip; B nudges."
+    }
+
+    fn drift_caption_start(self) -> &'static str {
+        "Up/W accelerates, Left/Right steer, Space drifts, B fires Nitro."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {
