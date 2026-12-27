@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Proposed (Post-Review Revision)
+* **Status:** Implemented
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9
 * **Target Release:** `v0.3.0+` ([ADR-0018](../adr/0018-proximity.md); paired with `v0.2.0` [airgap.md](./airgap.md) / [ADR-0017](../adr/0017-airgap.md))
@@ -48,7 +48,7 @@ Four verified platform, license, and architecture barriers block naive Bluetooth
   * Default to `Disabled` with session-scoped TTL (`--ttl 4h`, bounded, checked against monotonic and wall-clock time after sleep/wake). State plainly that stopping `srx-proximity` stops listeners only, not OS Bluetooth controller power.
 * **Zero-GPL, `44`-crate cap, and zero default-build bleed:**
   * Host `srx-proximity` behind `--features proximity-ble` inside existing `crates/srx-collab` (`0 MiB` idle RSS when disabled).
-  * Add `deny.toml` bans for `btleplug`, `bluer`, and `libdbus-sys`, and verify optional deps with `cargo deny check --all-features`.
+  * Add `deny.toml` bans for `btleplug`, `bluer`, and `libdbus-sys`, and verify optional deps with `cargo deny --all-features check`.
   * Register background BLE transfer I/O under `ResourcePriority::BackgroundIo` from accepted [ADR-0016](../adr/0016-blobs.md) / [blobs.md](./blobs.md).
   * Flush periodic aggregated counters to `srx-audit.db` instead of per-packet reject rows.
 
@@ -86,8 +86,8 @@ Four verified platform, license, and architecture barriers block naive Bluetooth
 
 ## Open Questions
 
-* **macOS and Windows `unsafe` isolation seam (`Phase 0` gate):** Root `Cargo.toml:79-80` enforces `unsafe_code = "forbid"`, and `crates/srx-collab/src/lib.rs:1` declares `#![forbid(unsafe_code)]`. Linux uses pure-safe `zbus` (`MIT`) to host `BlueZ` (`Interop`, zero `AF_BLUETOOTH`). Before macOS (`objc2-core-bluetooth`) and Windows (`windows-sys` WinRT) code lands, a Phase 0 spike must confirm either pure-safe wrappers or a compliant isolated seam outside `srx-collab` without adding a 45th workspace crate.
-* **Sequential ADR slot and `CapFlags`:** Confirm `adr/0018-proximity.md` after `adr/0017-airgap.md` and `CapFlags::PROXIMITY_V1 = 1 << 22` after `version.rs` resolves `1 << 19` (`BLOB_SWARM_V1` vs. `MARKET_V1`).
+* **macOS and Windows `unsafe` isolation seam (Resolved):** `srx-collab` keeps `#![forbid(unsafe_code)]`. Linux uses pure-safe `zbus` (`MIT`). macOS and Windows `#[allow(unsafe_code)]` leaf adapters live behind `srx-sandbox-sys --features proximity-os`.
+* **Sequential ADR slot and `CapFlags` (Resolved):** Accepted as [ADR-0018](../adr/0018-proximity.md) with `CapFlags::PROXIMITY_V1 = 1 << 22` in [version.rs](../crates/srx-proto/src/version.rs).
 
 ---
 
@@ -162,7 +162,7 @@ Use one enum `ProximityPosture::{Disabled = 0, PairedTeamDtn = 1}` (reserve `Car
 | **macOS** | Chunked GATT (`MTU 23..512`, `<= 256 KiB`) | `objc2-core-bluetooth` (`MIT` / `Apache-2.0` selected) | Requires `Info.plist` `NSBluetoothAlwaysUsageDescription` to avoid `SIGABRT`; never link into `srxd` or `srx-ui`. |
 | **Windows** | Chunked GATT (`MTU 23..512`, `<= 256 KiB`) | `windows-sys` / WinRT GATT client and server | `GattServiceProvider` caps attribute writes at `512 B`; no peripheral MTU negotiation; `2–60 KiB/s` typical. |
 
-Add explicit `deny.toml` bans for `btleplug`, `bluer`, and `libdbus-sys`. Run `cargo deny check --all-features` because default `deny.toml` sets `all-features = false`.
+Add explicit `deny.toml` bans for `btleplug`, `bluer`, and `libdbus-sys`. Run `cargo deny --all-features check` because default `deny.toml` sets `all-features = false`.
 
 ---
 
@@ -305,6 +305,19 @@ Per [ADR-0009](../adr/0009-shulini.md) and [ADR-0018](../adr/0018-proximity.md),
 
 ---
 
+## Delivery Ledger
+
+Phases 0 through 4 and follow-up hardening waves (`FF-200`–`FF-202`) landed on `origin/main`. `SRX_MOBILE_ABI_VERSION = 1` (`8` symbols) stays frozen.
+
+| Phase | Commits | Summary |
+| :--- | :--- | :--- |
+| **Phase 0 & Phase 1 (`FF-200`, `FF-201`)** | `c0a76e565` | Added `deny.toml` BLE bans, `CapFlags::PROXIMITY_V1`, `rpc_kind` `0x0A09..=0x0A0E`, `SpanBucket::ProximityRadio`, `ProximityPosture`, `Cedar` `inv-14a`, `ProximityConfig`, and `AuditCategory::ProximityDtn`. |
+| **Phase 2 (`FF-200`, `FF-202`)** | `83a4fddeb`, `b8b278b21` | Built `srx-collab --features proximity-ble`, `dtn.rs`, `srx-proximity` worker, `bao-tree` `1–4 KiB` SACK resume, and Linux `zbus` `BlueZ` `Profile1` adapter. |
+| **Phase 3 & Phase 4 (`FF-200`–`FF-202`)** | `e0ac12efd`, `20eace6b7`, `ac2bee5b1` | Wired `srxd` `ProximitySupervisor`, `srx proximity` CLI, `srx-sandbox-sys --features proximity-os`, TUI/GUI posture badges, specs, and `FF-200`–`FF-202`. |
+| **Hardening & Extensions** | `74c40975c`, `4623a9403`, `8f1fa543a`, `454f6cbbb`, `ab6ee3e3b`, `e85537c3e`, `75d88ad45`, `d1e8040af` | Added `X-Wing` sealed DTN mailboxes, compression, preemption, `K_disc` beacons, tombstones, L2CAP transport flag, `probe`/`unpair`, HTTP API, live multi-process E2E, and `airgap check` mobile ABI wall. |
+
+---
+
 ## Research Evidence Base
 
 | Paper | Relation | Domain | Grounding in This Design |
@@ -316,7 +329,7 @@ Per [ADR-0009](../adr/0009-shulini.md) and [ADR-0018](../adr/0018-proximity.md),
 
 ## Additional Resources
 
-* [Zero-RF Air-Gap Operation](./airgap.md) (`v0.2.0`, proposed `adr/0017-airgap.md`)
+* [Zero-RF Air-Gap Operation](./airgap.md) (`v0.2.0`, accepted [ADR-0017](../adr/0017-airgap.md))
 * [Content-Verified Blob Distribution](./blobs.md) (`ADR-0016`, `ResourcePriority::BackgroundIo`)
 * [ADR-0002: CRDT Engine](../adr/0002-crdt.md)
 * [ADR-0010: Track A PQC Trust Plane](../adr/0010-pqc.md)
@@ -338,7 +351,7 @@ Per [ADR-0009](../adr/0009-shulini.md) and [ADR-0018](../adr/0018-proximity.md),
 
 1. **`deny.toml` and `Cargo.toml` (`Modify`):**
    * Add explicit `deny.toml` bans for `btleplug`, `bluer`, and `libdbus-sys`.
-   * Confirm desktop `zbus` (`MIT`, Linux), `objc2-core-bluetooth` (`MIT` / `Apache-2.0`, macOS), and `windows-sys` (already in `Cargo.toml:154`, Windows) pass `cargo deny check --all-features`.
+   * Confirm desktop `zbus` (`MIT`, Linux), `objc2-core-bluetooth` (`MIT` / `Apache-2.0`, macOS), and `windows-sys` (already in `Cargo.toml:154`, Windows) pass `cargo deny --all-features check`.
    * Phase 0 `unsafe` seam decision: keep `srx-collab` strictly `#![forbid(unsafe_code)]`; host Linux `BlueZ` via pure-safe `zbus` (`MIT`); isolate future macOS (`objc2-core-bluetooth`) and Windows (`windows-sys` WinRT GATT) `#[allow(unsafe_code)]` leaf adapters inside existing `unsafe_code = "deny"` `srx-sandbox-sys` behind non-default `--features proximity-os` (`44`-crate cap intact; zero BLE code in `srxd` or `srx-ui`).
 
 ### Phase 1: Wire Types, Policy, Config, and Audit Arms
@@ -389,7 +402,7 @@ Per [ADR-0009](../adr/0009-shulini.md) and [ADR-0018](../adr/0018-proximity.md),
 
 * `cargo tree -p srxd` and `cargo tree -p srx-ui` (without `--no-default-features`; confirm zero `zbus`, `objc2-core-bluetooth`, `windows-sys` BLE, or `libdbus-sys`)
 * `cargo tree -p srx-collab --no-default-features` (confirm default build excludes BLE deps)
-* `cargo deny check --all-features` (confirm `btleplug`, `bluer`, `libdbus-sys`, and `openmls` stay blocked)
+* `cargo deny --all-features check` (confirm `btleplug`, `bluer`, `libdbus-sys`, and `openmls` stay blocked)
 * Confirm `srx-mobile` exports the exact `8` symbols and `SRX_MOBILE_ABI_VERSION == 1`
 * `cargo test -p srx-policy --test proximity_cedar`
 * `cargo test -p srx-collab --features proximity-ble --test proximity_dtn`

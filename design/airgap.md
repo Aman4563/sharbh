@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Proposed (Post-Review Revision)
+* **Status:** Implemented
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9
 * **Target Release:** `v0.2.0` ([ADR-0017](../adr/0017-airgap.md); paired with `v0.3.0+` [proximity.md](./proximity.md) / [ADR-0018](../adr/0018-proximity.md))
@@ -93,7 +93,7 @@ Five live repository gaps block safe air-gapped operation today:
 ## Open Questions
 
 * **ADR slot order (Resolved):** Accepted records land in order as [ADR-0017](../adr/0017-airgap.md), [ADR-0018](../adr/0018-proximity.md), [ADR-0019](../adr/0019-licensing.md), and [ADR-0020](../adr/0020-commercial.md).
-* **`CapFlags` bit `19`:** Both [blobs.md](./blobs.md) (`BLOB_SWARM_V1`) and [marketplace.md](./marketplace.md) (`MARKET_V1`) claim `1 << 19` while live [version.rs](../crates/srx-proto/src/version.rs) ends at `PLUGIN_V1 = 1 << 18`. This design tentatively proposes `1 << 21` for `AIRGAP_BUNDLE_V1` pending `version.rs` reconciliation.
+* **`CapFlags` bit `19` (Resolved):** `CapFlags::BLOB_SWARM_V1 = 1 << 19`, `CapFlags::MARKET_V1 = 1 << 20`, `CapFlags::AIRGAP_BUNDLE_V1 = 1 << 21`, and `CapFlags::PROXIMITY_V1 = 1 << 22` landed in [version.rs](../crates/srx-proto/src/version.rs).
 
 ---
 
@@ -384,6 +384,19 @@ Per [ADR-0009](../adr/0009-shulini.md) and [ADR-0017](../adr/0017-airgap.md), Tr
 
 ---
 
+## Delivery Ledger
+
+Phases 1 through 5 and follow-up hardening waves (`FF-195`–`FF-199`) landed on `origin/main` and pass `cargo xtask airgap check`.
+
+| Phase | Commits | Summary |
+| :--- | :--- | :--- |
+| **Phase 1 (`FF-195`, `FF-197`)** | `122aae331` | Added `IpEgress`, `CapFlags::AIRGAP_BUNDLE_V1`, `rpc_kind` `0x0A02..=0x0A08`, `SpanBucket::OfflineTransferIo`, `Cedar` `inv-13a`–`inv-13d`, `AuditCategory::OfflineTransfer`, and `KERNEL_V6_USER_VERSION = 6`. |
+| **Phase 2 (`FF-196`, `FF-198`)** | `a61da9898` | Fixed `HostSandboxProbe` paths, added `HostRadioProbe`, shipped `srx-sys --features depot`, decoupled streaming ONNX hashes, and hardened `HardenedGitRunner`. |
+| **Phase 3 (`FF-196`, `FF-198`, `FF-199`)** | `2955f9949`, `79389052b`, `a76d47588` | Shipped `srx bundle`, `srx depot sync`, `srx doctor --airgap`, `--change`, and fail-closed `G17.5` `srx-sandbox-sys/pqc-compsig`. |
+| **Phases 4–5 & Hardening** | `0673701f8`, `708f55b03`, `b2cd7d719`, `b44e2f9d7`, `f1071e19c`, `d1e8040af`, `bafd8f06d` | Updated specs and `FF-195`–`FF-199`, added orphan GC, `StranglerSeam` views, multi-slice streams, Base45 QR optical `SyncFrontier`, and `cargo xtask airgap check`. |
+
+---
+
 ## Research Evidence Base
 
 | Paper | Relation | Domain | Grounding in This Design |
@@ -395,7 +408,7 @@ Per [ADR-0009](../adr/0009-shulini.md) and [ADR-0017](../adr/0017-airgap.md), Tr
 
 ## Additional Resources
 
-* [Orthogonal BLE 5 Proximity Mesh](./proximity.md) (`v0.3.0+`, proposed `adr/0018-proximity.md`)
+* [Orthogonal BLE 5 Proximity Mesh](./proximity.md) (`v0.3.0+`, accepted [ADR-0018](../adr/0018-proximity.md))
 * [Content-Verified Blob Distribution](./blobs.md) (`ADR-0016`)
 * [Unified Plugin Ecosystem](./plugins.md) (`ADR-0015`)
 * [ADR-0010: Track A PQC Trust Plane](../adr/0010-pqc.md)

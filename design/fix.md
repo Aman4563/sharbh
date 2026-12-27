@@ -2,10 +2,10 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Implemented
 * **Date:** 2026-12-24
 * **Standard:** ASD-STE100 Issue 9
-* **Cross-References:** [workflows.md](./workflows.md) | [testing.md](./testing.md) | [0019-licensing.md](../adr/0019-licensing.md) | [AGENTS.md](../AGENTS.md)
+* **Cross-References:** [workflows.md](./workflows.md) | [testing.md](./testing.md) | [0019-licensing.md](../adr/0019-licensing.md) | [0024-fix.md](../adr/0024-fix.md) | [AGENTS.md](../AGENTS.md)
 
 ---
 
@@ -402,8 +402,8 @@ Rows evaluate top-to-bottom on open issues.
 
 ## Open Questions
 
-* **Question 1 (Org Pre-Flight):** Confirm via `gh api /orgs/SharbhDev/issue-types` that `Bug` and `Feature` exist for `sharbh`, `prangri`, and `shulni` before Phase 1.
-* **Question 2 (Sequential ADR Slot):** Confirm whether parked TDD ADR lands before this fix ADR on `origin/main` (which currently ends at `ADR-0023`), locking the exact path `adr/0024-fix.md` or `adr/0025-fix.md` before Phase 1 commit.
+* **Question 1 (Org Pre-Flight):** Resolved. Native `Bug` and `Feature` Issue Types and workflow labels (`claimed`, `verifying`, `clarify`, `blocked`) operate across `sharbh`, `prangri`, and `shulni`.
+* **Question 2 (Sequential ADR Slot):** Resolved. Accepted as [ADR-0024](../adr/0024-fix.md) and registered in [adr/README.md](../adr/README.md).
 
 ---
 
@@ -598,6 +598,19 @@ Rows evaluate top-to-bottom on open issues.
   * Run `cargo xtask flow doctor` in all three repositories.
   * Run `cargo xtask flow issue fetch --json` and `cargo xtask flow issue validate-intake --file crates/srx-flow/tests/fixtures/valid_bug.json --profile <repo>` across all three profiles.
   * Run `cargo xtask flow pr inspect <n> --diff --json` on an open PR and confirm `git status --porcelain` stays empty.
+
+---
+
+## Delivery Ledger
+
+Phases 1 through 4 landed on `origin/main` across all three repositories. The `/onboard` door later raised total canonical doors from `12` to `13`.
+
+| Phase | Commits | Summary |
+| :--- | :--- | :--- |
+| **Phase 1 (`sharbh`)** | `251afd0ab`, `8408ec7fb`, `ab89b5479`, `7703fbad2`, `86724ec8f` | Fixed `issue.rs` bugs, added read-only `pr inspect` and `pr review`, parameterized `doors.rs` and `worktree.rs`, enforced `.github/` script policy, aligned templates, and accepted `ADR-0024`. |
+| **Phase 2 (`prangri`)** | `b42d08f` (`SharbhDev/prangri`) | Added `pn-xtask/src/flow.rs`, delegated `agents`, aligned Issue Forms and PR template, and upgraded `/fix`, `/triage`, `/review`, and `/land`. |
+| **Phase 3 (`shulni`)** | `824fa5f`, `23ef745` (`SharbhDev/shulni`) | Added `sn-xtask/src/flow.rs`, delegated `agents`, added Issue Forms and PR template, and upgraded the four maintenance doors. |
+| **Phase 4 (`sharbh` submodules)** | `67c57f485` | Advanced `prangri` and `shulni` submodule gitlinks on `origin/main`. |
 
 ---
 
