@@ -928,6 +928,10 @@ struct ApprovalsScreen: View {
     @State private var orcaInjectPrompt = ""
     @State private var orcaRecipient = "@all"
     @State private var orcaMessage = ""
+    @State private var orcaCowSlug = ""
+    @State private var orcaDispatchId = ""
+    @State private var orcaOutcome = "completed"
+    @State private var orcaSummary = ""
 
     var body: some View {
         NavigationStack {
@@ -1003,6 +1007,15 @@ struct ApprovalsScreen: View {
                 }
                 if !store.client.tvKiosk {
                     Section("Orca Orchestration") {
+                        HStack {
+                            TextField("CoW worktree slug", text: $orcaCowSlug)
+                            Button("Create CoW Worktree") {
+                                Task {
+                                    await store.createWorktreeCow(slug: orcaCowSlug)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
                         TextField("Run ID", text: $orcaRunId)
                         TextField("Task ID", text: $orcaTaskId)
                         TextField("Agent (claude)", text: $orcaAgent)
@@ -1022,6 +1035,24 @@ struct ApprovalsScreen: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
+                        TextField("Dispatch ID", text: $orcaDispatchId)
+                        Picker("Outcome", selection: $orcaOutcome) {
+                            Text("completed").tag("completed")
+                            Text("failed").tag("failed")
+                            Text("blocked").tag("blocked")
+                        }
+                        TextField("Settlement summary (optional)", text: $orcaSummary)
+                        Button("Settle Worker") {
+                            Task {
+                                await store.finishOrcaWorker(
+                                    taskId: orcaTaskId,
+                                    dispatchId: orcaDispatchId,
+                                    outcome: orcaOutcome,
+                                    summary: orcaSummary
+                                )
+                            }
+                        }
+                        .buttonStyle(.bordered)
                         TextField("Recipient (@all, @idle, @worktree:id)", text: $orcaRecipient)
                         TextField("Mailbox message", text: $orcaMessage)
                         HStack {

@@ -271,6 +271,9 @@ impl SharbhDesktopView {
             ("Delta: Add Review Comment", "Delta", "chat"),
             ("Delta: Share Self-Hosted Thread Link", "Delta", "globe"),
             ("Delta: Toggle Embedded Preview", "Delta", "globe"),
+            ("Orca: Create CoW Worktree", "Orca", "layers"),
+            ("Orca: Check Selected Run Inbox", "Orca", "chat"),
+            ("Orca: Preview Passive orca.yaml Import", "Orca", "refresh"),
         ];
         let mut out = Vec::new();
         for &(label, hint, glyph) in commands {
@@ -1092,6 +1095,18 @@ impl SharbhDesktopView {
             }
             "Delta: Toggle Embedded Preview" => {
                 let res = self.execute_palette_action("delta: toggle preview");
+                self.apply_action_status(res);
+            }
+            "Orca: Create CoW Worktree" => {
+                let res = self.execute_palette_action("orca: new cow worktree");
+                self.apply_action_status(res);
+            }
+            "Orca: Check Selected Run Inbox" => {
+                let res = self.execute_palette_action("orca: check inbox");
+                self.apply_action_status(res);
+            }
+            "Orca: Preview Passive orca.yaml Import" => {
+                let res = self.execute_palette_action("orca: preview orca.yaml");
                 self.apply_action_status(res);
             }
             _ => {}
@@ -2340,6 +2355,23 @@ impl SharbhDesktopView {
                     "Markdown scroll sync {}.",
                     if md.enabled { "enabled" } else { "disabled" }
                 );
+            }
+            "orca: new cow worktree" => {
+                self.create_quick_worktree_cow()?;
+            }
+            "orca: check inbox" => {
+                if let Some(run_id) = self.selected_run.clone() {
+                    let _ = self.check_orca_mailbox(run_id, "@all".to_owned(), false)?;
+                } else {
+                    self.status_message = "Select a run to check its Orca inbox.".to_owned();
+                }
+            }
+            "orca: preview orca.yaml" => {
+                let _ = self
+                    .preview_orca_yaml_import(
+                        "theme: sharbh-dark\nfont_size: 14\nhooks: blocked-by-sharbh\n",
+                    )
+                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
             }
             _ => {
                 return Err(SurfaceError::Platform(format!(

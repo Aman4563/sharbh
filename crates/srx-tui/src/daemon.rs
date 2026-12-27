@@ -4228,7 +4228,7 @@ pub const TUI_BUILTIN_SKILL_TOPICS: &[(&str, &str)] = &[
 ];
 
 /// Parses `/wt-create <slug> [branch] [base_ref] [--cow]`.
-pub(crate) fn parse_wt_create_slash_args(rest: &str) -> Result<WorktreeCreateReq, String> {
+pub fn parse_wt_create_slash_args(rest: &str) -> Result<WorktreeCreateReq, String> {
     let usage = "usage: /wt-create <slug> [branch] [base_ref] [--cow]";
     let mut cow_seed = false;
     let mut positional: Vec<&str> = Vec::new();
@@ -4255,7 +4255,7 @@ pub(crate) fn parse_wt_create_slash_args(rest: &str) -> Result<WorktreeCreateReq
 }
 
 /// Parses `/worker-done <task_id> <dispatch_id> <completed|failed|blocked> [summary...]`.
-pub(crate) fn parse_worker_done_slash_args(rest: &str) -> Result<WorkerDoneReq, String> {
+pub fn parse_worker_done_slash_args(rest: &str) -> Result<WorkerDoneReq, String> {
     let usage =
         "usage: /worker-done <task_id> <dispatch_id> <completed|failed|blocked> [summary...]";
     let mut it = rest.splitn(4, char::is_whitespace);

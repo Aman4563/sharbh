@@ -5056,4 +5056,38 @@ fn orca_gpui_methods_enforce_tv_kiosk_readonly_and_preview_import_fail_closed() 
         ),
         Err(SurfaceError::Platform(_))
     ));
+
+    // Command palette exposes all 3 Orca entries and enforces kiosk + fail-closed preview.
+    desk.palette_query = "orca:".to_owned();
+    let entries = desk.filtered_palette_entries();
+    assert!(
+        entries
+            .iter()
+            .any(|(label, _, _)| label == "Orca: Create CoW Worktree")
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|(label, _, _)| label == "Orca: Check Selected Run Inbox")
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|(label, _, _)| label == "Orca: Preview Passive orca.yaml Import")
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("orca: new cow worktree"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        desk.execute_palette_action("orca: preview orca.yaml"),
+        Ok(())
+    );
+    assert!(
+        desk.shell
+            .last_orca_import_preview()
+            .is_some_and(|p| p.auto_run_denied)
+    );
+    assert_eq!(desk.execute_palette_action("orca: check inbox"), Ok(()));
+    assert!(desk.status_message.contains("Select a run"));
 }

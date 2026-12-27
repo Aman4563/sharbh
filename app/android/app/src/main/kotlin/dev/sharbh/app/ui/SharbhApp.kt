@@ -1984,12 +1984,34 @@ private fun ApprovalsScreen(
                 var orcaInjectPrompt by remember { mutableStateOf("") }
                 var orcaRecipient by remember { mutableStateOf("@all") }
                 var orcaMessage by remember { mutableStateOf("") }
+                var orcaCowSlug by remember { mutableStateOf("") }
+                var orcaDispatchId by remember { mutableStateOf("") }
+                var orcaOutcome by remember { mutableStateOf("completed") }
+                var orcaSummary by remember { mutableStateOf("") }
                 var orcaStatus by remember { mutableStateOf<String?>(null) }
                 var orcaInboxPreview by remember { mutableStateOf("") }
 
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Orca Orchestration", style = MaterialTheme.typography.titleMedium)
+                        OutlinedTextField(value = orcaCowSlug, onValueChange = { orcaCowSlug = it }, label = { Text("CoW Worktree Slug") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedButton(
+                            onClick = {
+                                coroutineScope.launch(Dispatchers.IO) {
+                                    val res = runCatching {
+                                        client.createWorktree(orcaCowSlug.trim(), cowSeed = true)
+                                    }
+                                    mainHandler.post {
+                                        res
+                                            .onSuccess {
+                                                orcaStatus = "Created CoW worktree ${it.slug}"
+                                                onRefresh()
+                                            }
+                                            .onFailure { orcaStatus = it.message ?: "CoW worktree failed" }
+                                    }
+                                }
+                            },
+                        ) { Text("Create CoW Worktree") }
                         OutlinedTextField(value = orcaRunId, onValueChange = { orcaRunId = it }, label = { Text("Run ID") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = orcaTaskId, onValueChange = { orcaTaskId = it }, label = { Text("Task ID") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = orcaAgent, onValueChange = { orcaAgent = it }, label = { Text("Agent") }, modifier = Modifier.fillMaxWidth())
@@ -2014,6 +2036,31 @@ private fun ApprovalsScreen(
                                 }
                             },
                         ) { Text("Start Worker") }
+                        OutlinedTextField(value = orcaDispatchId, onValueChange = { orcaDispatchId = it }, label = { Text("Dispatch ID") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = orcaOutcome, onValueChange = { orcaOutcome = it }, label = { Text("Outcome (completed|failed|blocked)") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = orcaSummary, onValueChange = { orcaSummary = it }, label = { Text("Summary (optional)") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedButton(
+                            onClick = {
+                                coroutineScope.launch(Dispatchers.IO) {
+                                    val res = runCatching {
+                                        client.finishWorker(
+                                            orcaTaskId.trim(),
+                                            orcaDispatchId.trim(),
+                                            orcaOutcome.trim(),
+                                            orcaSummary.trim(),
+                                        )
+                                    }
+                                    mainHandler.post {
+                                        res
+                                            .onSuccess {
+                                                orcaStatus = "Worker ${it.optString("dispatch_id", orcaDispatchId.trim())} settled (${it.optString("status", orcaOutcome.trim())})"
+                                                onRefresh()
+                                            }
+                                            .onFailure { orcaStatus = it.message ?: "Worker settle failed" }
+                                    }
+                                }
+                            },
+                        ) { Text("Settle Worker") }
                         OutlinedTextField(value = orcaRecipient, onValueChange = { orcaRecipient = it }, label = { Text("Recipient (@all, @idle, @worktree:id)") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = orcaMessage, onValueChange = { orcaMessage = it }, label = { Text("Mailbox message") }, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1508,6 +1508,30 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
+    public func finishOrcaWorker(
+        taskId: String,
+        dispatchId: String,
+        outcome: String,
+        summary: String = ""
+    ) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let resp = try await client.finishWorker(
+                taskId: taskId,
+                dispatchId: dispatchId,
+                outcome: outcome,
+                summary: summary
+            )
+            let dispId = (resp["dispatch_id"] as? String) ?? dispatchId
+            let status = (resp["status"] as? String) ?? outcome
+            orcaNotice = "Worker \(dispId) settled (\(status))"
+            await refresh()
+        } catch {
+            orcaNotice = error.localizedDescription
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
     public func sendOrcaInbox(runId: String, recipient: String, body: String, sender: String = "apple-operator") async {
         guard !client.tvKiosk else { return }
         do {

@@ -1667,7 +1667,8 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
         .is_err()
     );
 
-    // 2. Desktop (Wave O3): passive orca.yaml preview drops unsafe keys and denies auto-run.
+    // 2. Desktop (Wave O3/O7/O9): passive orca.yaml preview drops unsafe keys, denies auto-run,
+    // and DesktopShell caches preview without allocating lazy IDE/subsystem state.
     let preview = srx_ui::preview_orca_yaml_import(
         "theme: sharbh-dark\nfont_size: 13\nhooks: curl bad\ncommand: rm -rf /\n",
     )
@@ -1677,21 +1678,41 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert_eq!(preview.font_size, Some(13));
     assert!(preview.ignored_unsafe_keys.iter().any(|k| k == "hooks"));
     assert!(preview.ignored_unsafe_keys.iter().any(|k| k == "command"));
+    let mut shell = srx_ui::DesktopShell::new(
+        Box::new(srx_ui::HeadlessDesktopBackend::default()),
+        false,
+        ThemeId::SharbhDark,
+    );
+    let cached = shell
+        .preview_orca_yaml(
+            "theme: sharbh-dark\nfont_size: 13\nhooks: curl bad\ncommand: rm -rf /\n",
+        )
+        .unwrap_or_else(|e| panic!("DesktopShell::preview_orca_yaml: {e}"));
+    assert!(cached.auto_run_denied);
+    assert_eq!(shell.last_orca_import_preview(), Some(&cached));
+    assert!(!shell.is_ide_allocated());
 
-    // 3. TUI (Wave O3): /worker-start parser and built-in /skills resolver reject traversal.
+    // 3. TUI (Wave O3/O8/O9): /worker-start, /wt-create --cow, /worker-done, and /skills resolver.
     let parsed_ws = srx_tui::daemon::parse_worker_start_slash_args(
         "r1 t1 claude --on prod --inject verify build",
     )
     .unwrap_or_else(|e| panic!("parse_worker_start_slash_args: {e}"));
     assert_eq!(parsed_ws.target_server.as_deref(), Some("prod"));
     assert_eq!(parsed_ws.inject_prompt.as_deref(), Some("verify build"));
+    let parsed_wt = srx_tui::daemon::parse_wt_create_slash_args("--cow feat-1 task/feat-1")
+        .unwrap_or_else(|e| panic!("parse_wt_create_slash_args: {e}"));
+    assert!(parsed_wt.cow_seed);
+    assert_eq!(parsed_wt.slug, "feat-1");
+    let parsed_done = srx_tui::daemon::parse_worker_done_slash_args("t1 d1 completed ok")
+        .unwrap_or_else(|e| panic!("parse_worker_done_slash_args: {e}"));
+    assert_eq!(parsed_done.outcome, srx_proto::OrchTaskStatus::Completed);
     let (src, body) = srx_tui::daemon::resolve_tui_skill_topic("orchestration", None)
         .unwrap_or_else(|e| panic!("resolve_tui_skill_topic: {e}"));
     assert_eq!(src, "builtin");
     assert!(body.contains("srx worker start"));
     assert!(srx_tui::daemon::resolve_tui_skill_topic("../etc/passwd", None).is_err());
 
-    // 4. Web (Wave O2): 0 B JS SSR Orca Parity summary strip with zero <script tags.
+    // 4. Web (Wave O2/O5/O8/O9): 0 B JS SSR Orca summary + all 5 Operator forms; Kiosk omits them.
     let session = srx_web::WebSessionSummary {
         session_token: "tok".to_owned(),
         sas_code: "123-456".to_owned(),
@@ -1705,7 +1726,10 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
         morph_profile: "f2".to_owned(),
     };
     let board = srx_web::WorkspacePlanBoard::default();
-    let daemon = srx_web::DaemonSnapshot::default();
+    let daemon = srx_web::DaemonSnapshot {
+        connected: true,
+        ..srx_web::DaemonSnapshot::default()
+    };
     let probe = srx_web::ui::PolicyProbeInput::default();
     let html = srx_web::ui::render_workspace_page(&srx_web::ui::WorkspaceView {
         egress: srx_proto::EgressTier::AirgapLocal,
@@ -1734,5 +1758,56 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert!(html.contains("Orca Parity"));
     assert!(html.contains("srx worktree create"));
     assert!(html.contains("srx import orca"));
+    assert!(html.contains("name=\"cow_seed\""));
+    for action in [
+        "/workspace/daemon/task/create",
+        "/workspace/daemon/worker/start",
+        "/workspace/daemon/worker/done",
+        "/workspace/daemon/inbox/send",
+        "/workspace/daemon/gate/create",
+    ] {
+        assert!(html.contains(action), "missing Operator form {action}");
+    }
     assert!(!html.to_ascii_lowercase().contains("<script"));
+
+    let kiosk_session = srx_web::WebSessionSummary {
+        role: "KioskViewer".to_owned(),
+        ..session
+    };
+    let kiosk_html = srx_web::ui::render_workspace_page(&srx_web::ui::WorkspaceView {
+        egress: srx_proto::EgressTier::AirgapLocal,
+        session: &kiosk_session,
+        active_sessions: 1,
+        workspace_label: "sharbh",
+        current_dir: "",
+        entries: &[],
+        open_file: None,
+        highlight_line: None,
+        diff_view: None,
+        search_query: "",
+        search_scope_dir: false,
+        search_hits: &[],
+        plan_board: &board,
+        daemon: &daemon,
+        active_session_output: None,
+        worktree_diff: None,
+        audit_events: &[],
+        probe_form: &probe,
+        decision: None,
+        minted_invite: None,
+        notice: None,
+        browser_snapshot: None,
+    });
+    for action in [
+        "/workspace/daemon/task/create",
+        "/workspace/daemon/worker/start",
+        "/workspace/daemon/worker/done",
+        "/workspace/daemon/inbox/send",
+        "/workspace/daemon/gate/create",
+    ] {
+        assert!(
+            !kiosk_html.contains(action),
+            "KioskViewer HTML leaked mutating form {action}"
+        );
+    }
 }
