@@ -335,3 +335,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 24 — 20 Act-1 Anchors, Pure-Rust Deploy Receipts, and Mandrh Build-Verified Site (Wave K)
 
 44. [x] Expand `proofs.rs` to `20` Act-1 build-verified anchors (`24ddf7de`, `bb42bb66`, `bdfa27e7`), add pure-Rust `rustls` deploy and `G18` `F5` receipts on `shulni.dev` and `prangri.dev`, add a 6-crate build-verified table and `website.yml` manifest fix on `SharbhDev/mandrh`, and run the live Wave K browser audit.
+
+### Phase 25 — Full Sharbh Vyuha Narrative Overhaul (Wave L)
+
+45. [x] Unify core concepts, features, `brand/narrative.yaml`, `brand/VOICE.md`, `design/narrative.md`, static sites, `llms.txt`, and `README.md` across all four `Sharbh Vyuha` repositories (`Sharbh`, `Shulni`, `Prangri`, and `Mandrh`), and verify all four live domains in a browser audit.

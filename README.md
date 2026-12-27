@@ -9,7 +9,7 @@
 <!-- srx:sync:start:narrative_hero -->
 <p align="center">
   <strong>Run agents locally. Keep secrets contained.</strong><br />
-  Pronounced <strong><code>SHAHRB</code></strong> (<code>/ʃɑːrb/</code>). One immutable pure-Rust kernel governs six native surfaces, eight lazy worker domains, and fail-closed Cedar policies.<br />
+  Pronounced <strong><code>SHAHRB</code></strong> (<code>/ʃɑːrb/</code>). One immutable pure-Rust kernel in five monotonic layers runs six native surfaces with CoW worktrees, secret-injecting srx-proxy, and fail-closed Cedar policies.<br />
   Zero Docker · Zero leaked secrets · Zero telemetry by default.
 </p>
 <!-- srx:sync:end:narrative_hero -->
@@ -259,14 +259,14 @@ flowchart TD
 ### Sharbh Trika and Two-Track Architecture
 
 <!-- srx:sync:start:narrative_trinity -->
-Sharbh (Track A) builds and ships in pure Rust with zero dependency on Track B research repositories (ADR-0009).
+Sharbh (Track A, 90% Act-1 focus) ships in pure Rust. It holds zero dependency on Track B wings or Mandrh (ADR-0009, ADR-0033).
 
 | Track / Wing | Repository | Role |
 | :--- | :--- | :--- |
-| **ACT-1 PRODUCT** (`sr / srx`) | [SharbhDev/sharbh](https://github.com/SharbhDev/sharbh) | Local-first pure-Rust runtime that isolates code agents with OS sandboxes, Cedar policies, and instant /undo rollback. |
-| **SHARBH LABS · ACT-2 R&D** (`pn`) | [SharbhDev/prangri](https://github.com/SharbhDev/prangri) | Security-hardened Apache-2.0 Shulni (.sn) UI toolkit for 512 MiB boards, mobile, tablet, desktop, web, and TV with Safety Capsules. |
-| **SHARBH LABS · ACT-2 R&D** (`sn / .sn`) | [SharbhDev/shulni](https://github.com/SharbhDev/shulni) | Independent systems language that compiles explicit effects to strict ISO C11 for constrained hardware. |
-| **SHARBH LABS · ACT-2 R&D** (`mn`) | [SharbhDev/mandrh](https://github.com/SharbhDev/mandrh) | Capability-isolated Agentic OS substrate with 12-op mn-abi-v1, sealed fork_world() branches, and zero-SSH Linux UKI. |
+| **ACT-1 PRODUCT** (`sr / srx`) | [SharbhDev/sharbh](https://github.com/SharbhDev/sharbh) | Sharbh runs local code agents across six native surfaces in five monotonic Rust layers with CoW worktrees, secret-injecting srx-proxy, Cedar policies, and instant /undo rollback. |
+| **SHARBH LABS · ACT-2 R&D** (`pn`) | [SharbhDev/prangri](https://github.com/SharbhDev/prangri) | Prangri builds security-hardened Apache-2.0 UI in Shulni (.sn) with F0-F5 Optical adaptive fidelity, 44-state contrast audits, and Safety Capsules behind StranglerSeam. |
+| **SHARBH LABS · ACT-2 R&D** (`sn / .sn`) | [SharbhDev/shulni](https://github.com/SharbhDev/shulni) | Shulni compiles explicit effects, lexical arenas, opaque secrets, and contracts to strict ISO C11 and WASI 0.3 for constrained boards, MCUs, Prangri UIs, and local AI. |
+| **SHARBH LABS · ACT-2 OS SUBSTRATE** (`mn`) | [SharbhDev/mandrh](https://github.com/SharbhDev/mandrh) | Mandrh isolates autonomous agents in hardware-verified compartments with a 12-op capability ABI, sealed Tier A/B fork_world(), zero-SSH hardened Linux UKI, and channel-bound attestation (ADR-0033). |
 <!-- srx:sync:end:narrative_trinity -->
 
 <details>
@@ -458,7 +458,7 @@ In classical Indian iconography, **Sharabha** is an eight-armed winged guardian 
   <img src="./brand/assets/social-preview.png" alt="Sharbh (srx) social preview card: Run agents locally. Keep secrets contained. Hybrid Wave 5 + Cobra 3D foundry emblem and matching squircle icon on obsidian grid canvas." width="100%" />
 </p>
 
-The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, center) with two wing repositories: [**Shulni**](https://shulni.dev/) ([GitHub](https://github.com/SharbhDev/shulni), `sn` / `.sn`, left wing), a systems and UI language emitting strict ISO C11 and `WASI 0.3`, and [**Prangri**](https://prangri.dev/) ([GitHub](https://github.com/SharbhDev/prangri), `pn`, right wing), a security-hardened Apache-2.0 Shulni (`.sn`) UI toolkit for every screen per `ADR-0003`. See [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) for asset standards and [brand/social/README.md](./brand/social/README.md) for platform brand kits.
+The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, center) with two wing repositories: [**Shulni**](https://shulni.dev/) ([GitHub](https://github.com/SharbhDev/shulni), `sn` / `.sn`, left wing), a systems and UI language emitting strict ISO C11 and `WASI 0.3`, and [**Prangri**](https://prangri.dev/) ([GitHub](https://github.com/SharbhDev/prangri), `pn`, right wing), a security-hardened Apache-2.0 Shulni (`.sn`) UI toolkit for every screen per `ADR-0003`. Together with [**Mandrh**](https://mandrh.dev/) ([GitHub](https://github.com/SharbhDev/mandrh), `mn`, capability-isolated Agentic OS substrate per `ADR-0033`), all four repositories form the **Sharbh Vyuha**. See [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) for asset standards and [brand/social/README.md](./brand/social/README.md) for platform brand kits.
 
 ---
 

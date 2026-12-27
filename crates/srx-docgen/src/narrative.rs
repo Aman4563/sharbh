@@ -93,6 +93,7 @@ pub struct TrinityConfig {
     pub sharbh: Option<String>,
     pub shulni: Option<String>,
     pub prangri: Option<String>,
+    pub mandrh: Option<String>,
     pub wings: Vec<TrinityWing>,
 }
 
@@ -160,6 +161,7 @@ impl Default for NarrativeLedger {
                 sharbh: None,
                 shulni: None,
                 prangri: None,
+                mandrh: None,
                 wings: Vec::new(),
             },
             lint_rules: LintRules {
@@ -354,6 +356,7 @@ pub fn parse_narrative_yaml(raw: &str) -> Result<NarrativeLedger, Vec<NarrativeE
     let mut trinity_sharbh: Option<String> = None;
     let mut trinity_shulni: Option<String> = None;
     let mut trinity_prangri: Option<String> = None;
+    let mut trinity_mandrh: Option<String> = None;
     let mut wings: Vec<RawWing> = Vec::new();
     let mut banned_hype_terms: Vec<String> = Vec::new();
     let mut banned_stale_claims: Vec<String> = Vec::new();
@@ -563,6 +566,13 @@ pub fn parse_narrative_yaml(raw: &str) -> Result<NarrativeLedger, Vec<NarrativeE
                             let val = unquote(v, line_no, &mut errs);
                             if !val.is_empty() {
                                 trinity_prangri = Some(val);
+                            }
+                            sub = "";
+                        }
+                        "mandrh" => {
+                            let val = unquote(v, line_no, &mut errs);
+                            if !val.is_empty() {
+                                trinity_mandrh = Some(val);
                             }
                             sub = "";
                         }
@@ -880,6 +890,7 @@ pub fn parse_narrative_yaml(raw: &str) -> Result<NarrativeLedger, Vec<NarrativeE
             sharbh: trinity_sharbh,
             shulni: trinity_shulni,
             prangri: trinity_prangri,
+            mandrh: trinity_mandrh,
             wings: wings
                 .into_iter()
                 .map(|w| TrinityWing {

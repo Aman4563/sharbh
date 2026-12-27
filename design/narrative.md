@@ -22,9 +22,11 @@
 
 ## Overview
 
-This document defines narrative architecture for the Sharbh Trika: **Sharbh** (`sr` / `srx`), **Shulni** (`sn` / `.sn`), and **Prangri** (`pn`). It owns four areas that do not overlap with [design/voice.md](./voice.md): the `90/10` Trika stop-loss arc, Eight Flight Rules, four-audience `/learn/` ladder, and visual register rules.
+This document defines narrative architecture for the four-pillar **Sharbh Vyuha** (`VYOO-hah`): **Sharbh** (`sr` / `srx`, Act-1 core), **Shulni** (`sn` / `.sn`, systems language), **Prangri** (`pn`, UI toolkit), and **Mandrh** (`mn`, capability-isolated Agentic OS substrate per [ADR-0033](../adr/0033-mandrh.md)). It owns four areas that do not overlap with [design/voice.md](./voice.md): the `90/10` stop-loss arc, Eight Flight Rules, four-audience `/learn/` ladder, and visual register rules.
 
-Locked taglines, phonetics (`SHAHRB`, `SHOOL-nee`, `PRAHN-gree`), `Apache-2.0` license text, social character limits, and copy atoms live in [design/voice.md](./voice.md) ([brand/VOICE.md](../brand/VOICE.md)). All three Trika repositories use sole `Apache-2.0` per [ADR-0019](../adr/0019-licensing.md). Shulni's core runtime library (`sn-base`) adds `LLVM-exception`.
+Sharbh itself follows the five monotonic layers and lean `v0.1.0` `CUJ 1` cut documented in [design/rings.md](./rings.md): CoW worktrees, secret-injecting `srx-proxy`, deterministic checks, and sub-`50 ms` steers. `Mandrh` keeps a strict one-way `mandrh -> sharbh` dependency rule and owns `Padmaraga` + `Sphatika` (`345°` Alpenglow Rose) in Zone-2 taxonomy while Zone-1 front doors stay plain English.
+
+Locked taglines, phonetics (`SHAHRB`, `SHOOL-nee`, `PRAHN-gree`, `MAHN-dr`), `Apache-2.0` license text, social character limits, and copy atoms live in [design/voice.md](./voice.md) ([brand/VOICE.md](../brand/VOICE.md)). All four Vyuha repositories use sole `Apache-2.0` per [ADR-0019](../adr/0019-licensing.md) and [ADR-0033](../adr/0033-mandrh.md). Shulni's core runtime library (`sn-base`) adds `LLVM-exception`.
 
 ### Strategic Document Ownership
 
@@ -63,7 +65,7 @@ Snapshot `2955f994` exhibits five remaining narrative and front-screen defects:
 
 * **Single verbal source:** Delegate locked headlines, phonetics, `Apache-2.0` text, and bounded copy atoms to [design/voice.md](./voice.md).
 * **Four concentric audiences:** Route everyday developers, builders/students, general readers/press, and security leaders through a 3-Rung Zoom Ladder.
-* **`90/10` stop-loss arc:** Keep Sharbh as the `90%` Act-1 core. Keep Shulni and Prangri optional under [ADR-0009](../adr/0009-shulini.md).
+* **`90/10` stop-loss arc:** Keep Sharbh as the `90%` Act-1 core (`design/rings.md`). Keep Shulni, Prangri, and Mandrh optional under [ADR-0009](../adr/0009-shulini.md) and [ADR-0033](../adr/0033-mandrh.md).
 * **Cultural airlock:** Keep front screens free of Sanskrit and deity words; place the short origin story in one optional section.
 * **Evidence discipline:** Route readers to verifiable `0.0.1` outputs today while labels mark `v0.1.0` budgets as unmeasured targets.
 * **Visual register split:** Enforce Register A geometric marks on defaults and restrict Register B oil art to framed origin-story and arcade lanes.
@@ -116,7 +118,7 @@ Snapshot `2955f994` exhibits five remaining narrative and front-screen defects:
 
 ### 1. Narrative Ownership, Cultural Airlock, and Terminology Boundary
 
-All locked taglines, phonetics (`SHAHRB`, `SHOOL-nee`, `PRAHN-gree`), and bounded copy atoms delegate to [design/voice.md](./voice.md). A **3-Stage Cultural Airlock** protects clarity while it retains heritage:
+All locked taglines, phonetics (`SHAHRB`, `SHOOL-nee`, `PRAHN-gree`, `MAHN-dr`), and bounded copy atoms delegate to [design/voice.md](./voice.md). A **3-Stage Cultural Airlock** protects clarity while it retains heritage (Zone-1 front doors keep plain English; Zone-2 taxonomy uses `Sharbh Vyuha`, `Manikya`, `Marakata`, `Indranila`, and `Padmaraga` + `Sphatika`):
 
 * **Stage 1 (first screen):** Show plain-English role, pronunciation, and `Apache-2.0`. Include zero Sanskrit or deity terms.
 * **Stage 2 (one paragraph — origin section):** Tell the universal *Linga Purana* origin story. *One ancient story tells of a winged form called Sharabha. It gave calm counsel first and restrained unchecked fury only to stop harm. Sharbh applies that rule to AI code agents: fast parallel workers under one predictable kernel.*

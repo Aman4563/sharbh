@@ -756,7 +756,7 @@ fn page_shell_with_meta(
 <li><a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Marketplace</a></li>\
 <li><a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri</a></li>\
 <li><a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni</a></li>\
-<li><a href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">Mandrh</a></li>\
+<li><a href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">Mandrh (OS)</a></li>\
 <li><a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a></li>\
 <li><a href=\"{}\">llms.txt</a></li>\
 <li><a href=\"{}\">RSS Changelog</a></li>\
@@ -1895,7 +1895,6 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "testing" => Some("Guide &middot; Trika TDD"),
         "reliability" => Some("Guide &middot; UI Reliability"),
         "architecture" => Some("Guide &middot; Master Architecture"),
-        "mandrh" => Some("Guide &middot; Mandrh OS Substrate"),
         "rings" => Some("Guide &middot; Five-Layer Rings"),
         "renderer" => Some("Guide &middot; GUI Renderer"),
         "workflows" => Some("Guide &middot; Parallel Workflows"),
@@ -2218,7 +2217,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
 - [Prangri (prangri.dev)](https://prangri.dev/)\n\
 - [Prangri Hub (hub.prangri.dev)](https://hub.prangri.dev/)\n\
 - [Prangri Marketplace (market.prangri.dev)](https://market.prangri.dev/)\n\
-- [Mandrh (mandrh.dev)](https://mandrh.dev/)\n",
+- [Mandrh (mandrh.dev)](https://mandrh.dev/) — Capability-isolated Agentic OS substrate (`mn`, Apache-2.0, 0 B JS/WASM).\n",
         );
     } else {
         llms.push_str(
@@ -3170,9 +3169,9 @@ fn build_website(
     if trinity_cards_html.is_empty() {
         trinity_cards_html = format!(
             "<div class=\"card card--active\"><div><div class=\"eyebrow\">ACT-1 PRODUCT &middot; sr / srx (Primary Focus)</div><h3>Sharbh</h3><p class=\"muted\">{}</p></div><span class=\"card-foot\">sharbh.dev</span></div>\n\
-<a class=\"card-link\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B GUI TOOLKIT &middot; pn</div><h3>Prangri</h3><p class=\"muted\">Security-hardened Apache-2.0 Shulni (.sn) UI toolkit for 512 MiB ARM boards, mobile, tablet, 120 Hz desktops, web, and TV.</p></div><span class=\"card-foot\">prangri.dev {}</span></a>\n\
-<a class=\"card-link\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B SYSTEMS LANGUAGE &middot; sn / .sn</div><h3>Shulni</h3><p class=\"muted\">Independent systems language that compiles explicit effects to strict ISO C11 for constrained hardware.</p></div><span class=\"card-foot\">shulni.dev {}</span></a>\n\
-<a class=\"card-link\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">ACT-2 AGENTIC OS &middot; mn</div><h3>Mandrh</h3><p class=\"muted\">Capability-isolated Agentic OS substrate with 12-op mn-abi-v1, sealed fork_world() branches, and zero-SSH Linux UKI.</p></div><span class=\"card-foot\">mandrh.dev {}</span></a>\n",
+<a class=\"card-link\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B GUI TOOLKIT &middot; pn</div><h3>Prangri</h3><p class=\"muted\">Prangri builds security-hardened Apache-2.0 UI in Shulni (.sn) with F0-F5 Optical adaptive fidelity, 44-state contrast audits, and Safety Capsules behind StranglerSeam.</p></div><span class=\"card-foot\">prangri.dev {}</span></a>\n\
+<a class=\"card-link\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B SYSTEMS LANGUAGE &middot; sn / .sn</div><h3>Shulni</h3><p class=\"muted\">Shulni compiles explicit effects, lexical arenas, opaque secrets, and contracts to strict ISO C11 and WASI 0.3 for constrained boards, MCUs, Prangri UIs, and local AI.</p></div><span class=\"card-foot\">shulni.dev {}</span></a>\n\
+<a class=\"card-link\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">ACT-2 OS SUBSTRATE &middot; mn</div><h3>Mandrh</h3><p class=\"muted\">Mandrh isolates autonomous agents in hardware-verified compartments with a 12-op capability ABI, sealed Tier A/B fork_world(), zero-SSH hardened Linux UKI, and channel-bound attestation (ADR-0033).</p></div><span class=\"card-foot\">mandrh.dev {}</span></a>\n",
             html_escape(&nar.positioning.tagline),
             icon("arrow-right"),
             icon("arrow-right"),
@@ -4283,7 +4282,13 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         .trinity_messaging
         .as_ref()
         .map(|m| m.shulni.as_str())
-        .unwrap_or("Shulni compiles explicit effects and lexical arenas to strict ISO C11 and WASI 0.3. It powers Prangri UIs, constrained boards, MCUs, and local AI workflows.");
+        .unwrap_or("Shulni compiles explicit effects, lexical arenas, opaque secrets, and contracts to strict ISO C11 and WASI 0.3 for constrained boards, MCUs, Prangri UIs, and local AI.");
+    let mandrh_blurb = data
+        .trinity_messaging
+        .as_ref()
+        .map(|m| m.mandrh.as_str())
+        .unwrap_or("Mandrh isolates autonomous agents in hardware-verified compartments with a 12-op capability ABI, sealed Tier A/B fork_world(), zero-SSH hardened Linux UKI, and channel-bound attestation (ADR-0033).");
+    let mandrh_esc = html_escape(mandrh_blurb);
     let labs_body = format!(
         "<h1>Sharbh Labs (Act-2 R&amp;D)</h1>\n\
 <p class=\"lead\">Sharbh follows a 90/10 <code>Sharbh Vyuha</code> boundary (Zone-2 taxonomy; Zone-1 <code>/</code> stays plain English): Act-1 <code>Sharbh</code> owns primary delivery, while gated Act-2 submodules stay isolated behind strict stop-loss gates.</p>\n\
@@ -4293,7 +4298,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <div class=\"grid grid-3\">\n\
 <article class=\"card\"><h3>Prangri (<code>pn</code>)</h3><p class=\"muted\"><code>SharbhDev/prangri</code> &mdash; {prangri_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev {}</a></p></article>\n\
 <article class=\"card\"><h3>Shulni (<code>sn</code> / <code>.sn</code>)</h3><p class=\"muted\"><code>SharbhDev/shulni</code> &mdash; {shulni_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev {}</a></p></article>\n\
-<article class=\"card\"><h3>Mandrh (<code>mn</code>)</h3><p class=\"muted\"><code>SharbhDev/mandrh</code> &mdash; Optional capability-isolated Agentic OS substrate (<code>ADR-0033</code>), one-way <code>mandrh -&gt; sharbh</code> consumption, Two-Ring ABI (<code>mn-abi-v1</code>), two-tier <code>fork_world()</code>, and hardened zero-SSH Linux <code>UKI</code>. Zero Track A Cargo edges.</p><p class=\"btn-row\"><a class=\"btn\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">mandrh.dev {}</a> <a class=\"btn\" href=\"https://github.com/SharbhDev/mandrh\" rel=\"noopener noreferrer\">GitHub {}</a> <a class=\"btn\" href=\"{}\">ADR-0033 {}</a></p></article>\n\
+<article class=\"card\"><h3>Mandrh (<code>mn</code>)</h3><p class=\"muted\"><code>SharbhDev/mandrh</code> &mdash; {mandrh_esc} Zero Track A Cargo edges.</p><p class=\"btn-row\"><a class=\"btn\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">mandrh.dev {}</a> <a class=\"btn\" href=\"https://github.com/SharbhDev/mandrh\" rel=\"noopener noreferrer\">GitHub: SharbhDev/mandrh {}</a> <a class=\"btn\" href=\"{}\">ADR-0033 {}</a></p></article>\n
 </div>\n\
 <h2>Wave 0 Stop-Loss and Tri-State Gates</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Gate</th><th>Scope</th><th>Strict Runner Command</th><th>Tri-State Output</th></tr></thead><tbody>\
@@ -6848,12 +6853,13 @@ fn render_investors_page(
     out.push_str(&format!(
         "<section class=\"pitch-section nx-section\" aria-label=\"Developer Proof Studio\">\n{island_cta}\n</section>\n\
 <section id=\"trinity-briefs\" class=\"pitch-section\" aria-label=\"Sharbh Trika Investor Briefs\">\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA &middot; CROSS-SITE BRIEFS</div><h2>Inspect All Three Investor Pages</h2></div></div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH TRIKA &middot; CROSS-SITE BRIEFS</div><h2>Inspect All Four Vyuha Portals</h2></div></div>\n\
 {trinity_flow}\n\
 <div class=\"pitch-trinity-grid\">\n\
 <article class=\"card card--active\"><div class=\"eyebrow\">90% ACT-1 CORE</div><h3>Sharbh (sr / srx)</h3><p class=\"muted\">Local-first pure-Rust runtime, Cedar policy proxy, and enterprise containment wedge.</p><a class=\"btn btn-sm\" href=\"#vision\">Viewing Active Deck</a></article>\n\
 <article class=\"card\"><div class=\"eyebrow\">10% ACT-2 LABS</div><h3>Shulni (.sn)</h3><p class=\"muted\">Explicit-effect systems language emitting strict ISO C11 and WASI 0.3 for constrained boards and local AI.</p><a class=\"btn btn-sm\" href=\"https://shulni.dev/investors/\" rel=\"noopener noreferrer\">Open Shulni Brief {arrow}</a></article>\n\
 <article class=\"card\"><div class=\"eyebrow\">10% ACT-2 LABS</div><h3>Prangri (pn UI)</h3><p class=\"muted\">Zero-bloat UI toolkit with 44-state contrast audits targeting 512 MiB SBCs and 120 Hz displays.</p><a class=\"btn btn-sm\" href=\"https://prangri.dev/investors/\" rel=\"noopener noreferrer\">Open Prangri Brief {arrow}</a></article>\n\
+<article class=\"card\"><div class=\"eyebrow\">ACT-2 SUBSTRATE</div><h3>Mandrh (mn OS)</h3><p class=\"muted\">Capability-isolated Agentic OS substrate with two-ring ABI, sealed fork_world(), and zero-SSH Linux UKI.</p><a class=\"btn btn-sm\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">Open Mandrh Portal {arrow}</a></article>\n\
 </div>\n</section>\n\
 <section class=\"pitch-section nx-section\" aria-label=\"Diligence Questions\">\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">DILIGENCE Q&amp;A</div><h2>Common Technical &amp; Governance Questions</h2></div></div>\n\
@@ -7471,7 +7477,7 @@ fn render_brand_page(
 </div>\n\
 <h2 id=\"origin\">Why the Name Sharbh?</h2>\n\
 <div class=\"card prose\"><p>In classical Indian iconography, <strong>Sharabha</strong> (<em>Sharabheshwara</em>) is an eight-armed winged guardian that calms unchecked force. In the Sharbh Trika, Sharbh governs parallel workers through one calm, fail-closed Rust kernel.</p>\
-<p class=\"muted\">Brand kits: <a href=\"https://shulni.dev/brand/\" rel=\"noopener noreferrer\">shulni.dev/brand/</a> &middot; <a href=\"https://prangri.dev/brand/\" rel=\"noopener noreferrer\">prangri.dev/brand/</a> &middot; <a href=\"https://mandrh.dev/brand/\" rel=\"noopener noreferrer\">mandrh.dev/brand/</a>. Exploration drafts and social media packs are excluded from public site builds.</p></div>\n"
+<p class=\"muted\">Trika brand kits: <a href=\"https://shulni.dev/brand/\" rel=\"noopener noreferrer\">shulni.dev/brand/</a> &middot; <a href=\"https://prangri.dev/brand/\" rel=\"noopener noreferrer\">prangri.dev/brand/</a> &middot; <a href=\"https://mandrh.dev/brand/\" rel=\"noopener noreferrer\">mandrh.dev/brand/</a>. Exploration drafts and social media packs are excluded from public site builds.</p></div>\n"
     ));
     if !data.community_themes.is_empty() {
         let mut rows = String::new();

@@ -24,18 +24,19 @@
 * **Prerelease space:** `bio_x` plus a `24`-char `t.co` URL measures `117/160` at `v0.1.0-alpha.10`.
 * **Deferred channels:** `Instagram`, `Threads`, and `YouTube` wait until those accounts publish posts.
 
-## Cross-Trika Summary (`90/10` Act 1 and Act 2)
+## Sharbh Vyuha Summary (`90/10` Act 1 and Act 2)
 
-SharbhDev builds Sharbh as its main local-first Rust runtime for isolated code agents (Act 1, 90 percent focus). Two optional Act-2 Labs projects use Apache-2.0 behind public stop-loss gates. Shulni is a systems language with strict ISO C11 output. Prangri is a UI toolkit for Shulni (`.sn`) across desktop, web, TV, and ARM.
+SharbhDev builds Sharbh as its main local-first Rust runtime for isolated code agents in five monotonic layers (Act 1, 90 percent focus). Three optional Act-2 Labs repositories use Apache-2.0 behind public stop-loss gates per `ADR-0009` and `ADR-0033`. Shulni is an explicit-effect systems language with strict ISO C11 and WASI 0.3 output. Prangri is a security-hardened UI toolkit for Shulni (`.sn`) with `F0`–`F5` adaptive fidelity across desktop, web, TV, and ARM. Mandrh is a capability-isolated Agentic OS substrate with a 12-op ABI, sealed `fork_world()`, zero-SSH hardened Linux UKI, and channel-bound attestation.
 
 * **Shulni Voice Kit:** [https://github.com/SharbhDev/shulni/blob/main/brand/VOICE.md](https://github.com/SharbhDev/shulni/blob/main/brand/VOICE.md)
 * **Prangri Voice Kit:** [https://github.com/SharbhDev/prangri/blob/main/brand/VOICE.md](https://github.com/SharbhDev/prangri/blob/main/brand/VOICE.md)
+* **Mandrh Voice Kit:** [https://github.com/SharbhDev/mandrh/blob/main/brand/VOICE.md](https://github.com/SharbhDev/mandrh/blob/main/brand/VOICE.md)
 
 ## Pronunciation, Spelling, Jargon, and Guardrails
 
-* **Pronunciation:** `SHAHRB` (`/ʃɑːrb/`).
-* **Spelling:** Write `Sharbh`, `Shulni` (not `Shulini` or `Shoolini`), and `Prangri`.
-* **Prefixes:** Keep `srx`, `sn`, and `pn` out of brand-layer copy. Follow [TRADEMARKS.md](../TRADEMARKS.md) for the `prx` ban. `pg` is retired; use `pn` instead.
+* **Pronunciation:** `SHAHRB` (`/ʃɑːrb/`), `SHOOL-nee` (`/ˈʃuːlniː/`), `PRAHN-gree` (`/ˈprɑːŋɡriː/`), `MAHN-dr` (`/ˈmɑːndr/`), and Zone-2 collective `Sharbh Vyuha` (`VYOO-hah`).
+* **Spelling:** Write `Sharbh`, `Shulni` (not `Shulini` or `Shoolini`), `Prangri`, and `Mandrh` (not `Mandr`, `Mandri`, or `Mandru`).
+* **Prefixes:** Keep `srx`, `sn`, `pn`, and `mn` out of brand-layer copy. Follow [TRADEMARKS.md](../TRADEMARKS.md) for the `prx` and `mnx` bans. `pg` is retired; use `pn` instead.
 * **Author string:** Use plain ASCII `Sarvex Jatasra` in public, legal, and brand docs. Keep `Sarvex ☠ Jatasra` for Git commits only.
 * **Origin notes:** Archival imagery rules stay in [Iconography](./ICONOGRAPHY.md) and [Sovereignty](../design/sovereignty.md) (`OQ-S3(b)`).
 * **Canonical jargon map:** Reuse the `Mass Plain-English Translation Table` in [Narrative Playbook](../design/narrative.md) §5. Verbal-kit additions: `bootstrap oracle crates` -> `bootstrap test crates`, `CVD-safe` -> `colorblind-safe`, `zero lifetimes` -> `no manual lifetime annotations`, and `StranglerSeam` -> `renderer interface`.

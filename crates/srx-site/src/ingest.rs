@@ -326,7 +326,10 @@ pub struct TrinityMessaging {
     pub sharbh: String,
     pub shulni: String,
     pub prangri: String,
+    pub mandrh: String,
 }
+
+const DEFAULT_MANDRH_BLURB: &str = "Mandrh isolates autonomous agents in hardware-verified compartments with a 12-op capability ABI, sealed Tier A/B fork_world(), zero-SSH hardened Linux UKI, and channel-bound attestation (ADR-0033).";
 
 /// Design documents intentionally excluded from single-page HTML emission (e.g., if oversized).
 pub const OVERSIZED_DESIGN_DOCS: &[&str] = &[];
@@ -970,6 +973,12 @@ fn load_trinity_messaging(root: &Path) -> Result<Option<TrinityMessaging>, SiteE
                 sharbh: sharbh.trim().to_owned(),
                 shulni: shulni.trim().to_owned(),
                 prangri: prangri.trim().to_owned(),
+                mandrh: ledger
+                    .trinity
+                    .mandrh
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.trim().to_owned())
+                    .unwrap_or_else(|| DEFAULT_MANDRH_BLURB.to_owned()),
             }));
         }
     }
@@ -993,6 +1002,12 @@ fn load_trinity_messaging(root: &Path) -> Result<Option<TrinityMessaging>, SiteE
     let sharbh = trinity.get_str("sharbh").unwrap_or("").trim().to_owned();
     let shulni = trinity.get_str("shulni").unwrap_or("").trim().to_owned();
     let prangri = trinity.get_str("prangri").unwrap_or("").trim().to_owned();
+    let mandrh_raw = trinity.get_str("mandrh").unwrap_or("").trim();
+    let mandrh = if mandrh_raw.is_empty() {
+        DEFAULT_MANDRH_BLURB.to_owned()
+    } else {
+        mandrh_raw.to_owned()
+    };
     if sharbh.is_empty() || shulni.is_empty() || prangri.is_empty() {
         return Ok(None);
     }
@@ -1000,6 +1015,7 @@ fn load_trinity_messaging(root: &Path) -> Result<Option<TrinityMessaging>, SiteE
         sharbh,
         shulni,
         prangri,
+        mandrh,
     }))
 }
 
