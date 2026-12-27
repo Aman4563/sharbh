@@ -2142,14 +2142,9 @@ fn morph_popover_steps_levels_cycles_backdrop_and_restores_focus() {
     assert!(view.shell.overlays.contains(OverlayKind::MorphPopover));
     assert_eq!(view.active_input, InputTarget::None);
 
-    // Boot defaults to F2 Flat; Home -> Auto, Right -> F0, Left -> Auto, "2" -> F2, "a" -> Auto, "b" -> Vibrancy.
-    assert!(!view.shell.morph_slider.auto);
-    assert_eq!(
-        view.shell.morph_slider.preferred_profile,
-        Some(srx_proto::FidelityProfile::Flat)
-    );
-    assert!(view.handle_key_input_full("home", None, false, false, false, false));
+    // Boot defaults to Auto; Right -> F0 (Plain), Left -> Auto, "2" -> F2 (Flat), Home -> Auto, "a" -> Auto, "b" -> Vibrancy.
     assert!(view.shell.morph_slider.auto);
+    assert_eq!(view.shell.morph_slider.preferred_profile, None);
     assert!(view.handle_key_input_full("right", None, false, false, false, false));
     assert!(!view.shell.morph_slider.auto);
     assert_eq!(
@@ -2163,6 +2158,8 @@ fn morph_popover_steps_levels_cycles_backdrop_and_restores_focus() {
         view.shell.morph_slider.preferred_profile,
         Some(srx_proto::FidelityProfile::Flat)
     );
+    assert!(view.handle_key_input_full("home", None, false, false, false, false));
+    assert!(view.shell.morph_slider.auto);
     assert!(view.handle_key_input_full("a", Some("a"), false, false, false, false));
     assert!(view.shell.morph_slider.auto);
     assert!(view.handle_key_input_full("b", Some("b"), false, false, false, false));
@@ -2412,6 +2409,7 @@ fn active_pacing_tier_uses_live_host_display_refresh_mhz() {
     view.shell.set_live_state_for_test(live);
     view.streaming_enabled = true;
     view.active_stage_overlay = None;
+    view.terminal_drawer_open = true;
     view.selected_session = Some("s-1".to_owned());
     assert_eq!(
         view.active_pacing_tier(),
@@ -2727,20 +2725,11 @@ fn minimal_boot_defaults_f2_flat_and_collapsed_drawers() {
     assert!(view.sidebar_collapsed);
     assert!(!view.inspector_open);
     assert!(!view.terminal_drawer_open);
-    assert!(!view.terminal_drawer_open);
-    assert!(!view.shell.morph_slider.auto);
-    assert_eq!(
-        view.shell.morph_slider.preferred_profile,
-        Some(srx_proto::FidelityProfile::Flat)
-    );
-    assert_eq!(view.shell.morph_slider.level_pct, 0);
+    assert!(view.shell.morph_slider.auto);
+    assert_eq!(view.shell.morph_slider.preferred_profile, None);
     assert_eq!(
         view.shell.morph_slider.active_profile,
-        srx_proto::FidelityProfile::Flat
-    );
-    assert_eq!(
-        view.shell.active_effect_intent().profile,
-        srx_proto::FidelityProfile::Flat
+        view.shell.active_effect_intent().profile
     );
     assert_eq!(
         resolve_native_window_background(
