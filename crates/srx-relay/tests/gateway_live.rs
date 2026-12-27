@@ -1668,10 +1668,7 @@ mod unix_gateway_tests {
             "GET /api/v1/files/../secret.txt HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer media-tok\r\n\r\n",
         )
         .await;
-        assert!(
-            trav.starts_with("HTTP/1.1 400 Bad Request"),
-            "trav={trav}"
-        );
+        assert!(trav.starts_with("HTTP/1.1 400 Bad Request"), "trav={trav}");
         assert!(!trav.contains("OUTSIDE_SECRET_DO_NOT_LEAK"));
 
         let png_range = http_call(
@@ -1699,7 +1696,10 @@ mod unix_gateway_tests {
             png_range.contains("X-Content-Type-Options: nosniff"),
             "png_range={png_range}"
         );
-        assert!(png_range.ends_with("\r\n\r\n23456789"), "png_range={png_range}");
+        assert!(
+            png_range.ends_with("\r\n\r\n23456789"),
+            "png_range={png_range}"
+        );
 
         let logo_svg = http_call(
             port,
@@ -1905,27 +1905,33 @@ mod unix_gateway_tests {
         assert_eq!(calls[0].0, CMD_QUOTA_SUMMARY);
         let e1 = decode_ext_tlv(&calls[0].1, &[EXT_TAG_TRACE_CTX])
             .unwrap_or_else(|e| panic!("decode tlv1: {e}"));
-        let tc1 = TraceContext::from_ext_bytes(&e1[0].value)
-            .unwrap_or_else(|| panic!("missing tc1"));
+        let tc1 =
+            TraceContext::from_ext_bytes(&e1[0].value).unwrap_or_else(|| panic!("missing tc1"));
         assert_eq!(
             tc1.trace_id.0,
             [
-                0x4b, 0xf9, 0x2f, 0x35, 0x77, 0xb3, 0x4d, 0xa6, 0xa3, 0xce, 0x92, 0x9d, 0x0e,
-                0x0e, 0x47, 0x36
+                0x4b, 0xf9, 0x2f, 0x35, 0x77, 0xb3, 0x4d, 0xa6, 0xa3, 0xce, 0x92, 0x9d, 0x0e, 0x0e,
+                0x47, 0x36
             ]
         );
-        assert_eq!(tc1.span_id.0, [0x00, 0xf0, 0x67, 0xaa, 0x0b, 0xa9, 0x02, 0xb7]);
+        assert_eq!(
+            tc1.span_id.0,
+            [0x00, 0xf0, 0x67, 0xaa, 0x0b, 0xa9, 0x02, 0xb7]
+        );
 
         assert_eq!(calls[1].0, CMD_POOL_STATUS);
         let e2 = decode_ext_tlv(&calls[1].1, &[EXT_TAG_TRACE_CTX])
             .unwrap_or_else(|e| panic!("decode tlv2: {e}"));
-        let tc2 = TraceContext::from_ext_bytes(&e2[0].value)
-            .unwrap_or_else(|| panic!("missing tc2"));
+        let tc2 =
+            TraceContext::from_ext_bytes(&e2[0].value).unwrap_or_else(|| panic!("missing tc2"));
         assert_eq!(tc2.trace_id.0, tc1.trace_id.0);
         assert_ne!(tc2.span_id.0, [0u8; 8]);
 
         assert_eq!(calls[2].0, CMD_QUOTA_SUMMARY);
-        assert!(calls[2].1.is_empty(), "expected empty ext_bytes for invalid trace headers");
+        assert!(
+            calls[2].1.is_empty(),
+            "expected empty ext_bytes for invalid trace headers"
+        );
 
         shutdown.notify_waiters();
         let _ = srv.await;

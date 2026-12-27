@@ -409,16 +409,18 @@ pub fn render_thread_stage(
         .border_1()
         .border_color(rgba8(zone1_accent_border_ref(theme_id, chrome, intent)))
         .text_xs()
-        .child(div().text_color(rgba8(chrome.fg_secondary)).child(
-            thread_header_badge(
-                view.zed_collab.peers().len(),
-                view.zed_collab.in_call,
-                view.zed_collab.active_room_id.as_deref(),
-                &view.zed_delta.active_worktree_id,
-                view.zed_delta.ops().len(),
-                open_comments.len(),
-            ),
-        ))
+        .child(
+            div()
+                .text_color(rgba8(chrome.fg_secondary))
+                .child(thread_header_badge(
+                    view.zed_collab.peers().len(),
+                    view.zed_collab.in_call,
+                    view.zed_collab.active_room_id.as_deref(),
+                    &view.zed_delta.active_worktree_id,
+                    view.zed_delta.ops().len(),
+                    open_comments.len(),
+                )),
+        )
         .child(
             div()
                 .flex()

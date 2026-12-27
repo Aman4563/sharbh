@@ -5318,8 +5318,9 @@ done\n",
         let q_win = q_json["windows"]
             .as_array()
             .and_then(|arr| {
-                arr.iter()
-                    .find(|w| w["account_fp"] == work_fp.as_str() && w["window_kind"] == "rolling_7d")
+                arr.iter().find(|w| {
+                    w["account_fp"] == work_fp.as_str() && w["window_kind"] == "rolling_7d"
+                })
             })
             .unwrap_or_else(|| panic!("missing rolling_7d window for {work_fp}: {}", q_resp.body));
         assert_eq!(q_win["window_kind"], "rolling_7d");
@@ -5344,9 +5345,8 @@ done\n",
         assert_eq!(p_acct["draining"], false);
 
         // Operator drains via zero-JS SSR form; HTML stays script-free and inline-style-free.
-        let drain_form = format!(
-            "session_token={op_tok}&action=drain&provider=openai&account_fp={work_fp}"
-        );
+        let drain_form =
+            format!("session_token={op_tok}&action=drain&provider=openai&account_fp={work_fp}");
         let h = spawn_one_shot(Arc::clone(&server));
         let drain_resp = send_http(
             addr,
@@ -5381,9 +5381,8 @@ done\n",
         assert_eq!(drained_flag, Some(true), "{}", p_drained.body);
 
         // Operator undrains via zero-JS SSR form.
-        let undrain_form = format!(
-            "session_token={op_tok}&action=undrain&provider=openai&account_fp={work_fp}"
-        );
+        let undrain_form =
+            format!("session_token={op_tok}&action=undrain&provider=openai&account_fp={work_fp}");
         let h = spawn_one_shot(Arc::clone(&server));
         let undrain_resp = send_http(
             addr,
@@ -5435,9 +5434,8 @@ done\n",
         assert_eq!(kiosk_page.status, 200);
         let kiosk_tok = extract_form_token(&kiosk_page.body);
 
-        let kiosk_drain = format!(
-            "session_token={kiosk_tok}&action=drain&provider=openai&account_fp={work_fp}"
-        );
+        let kiosk_drain =
+            format!("session_token={kiosk_tok}&action=drain&provider=openai&account_fp={work_fp}");
         let h = spawn_one_shot(Arc::clone(&server));
         let kiosk_resp = send_http(
             addr,

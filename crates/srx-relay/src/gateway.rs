@@ -3071,11 +3071,7 @@ async fn write_all_timeout(stream: &mut TcpStream, bytes: &[u8]) -> Result<(), R
 }
 
 #[cfg(not(unix))]
-async fn daemon_rpc(
-    state_dir: PathBuf,
-    kind: u16,
-    body: Vec<u8>,
-) -> Result<Vec<u8>, RelayError> {
+async fn daemon_rpc(state_dir: PathBuf, kind: u16, body: Vec<u8>) -> Result<Vec<u8>, RelayError> {
     daemon_rpc_with_ext(state_dir, kind, body, Vec::new()).await
 }
 
