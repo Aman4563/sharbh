@@ -1166,6 +1166,14 @@
 | **Kanister** (`kanister`) | Open-source, **Apache-2.0** | Go controller | App-level backup hooks (`0.121.0`, `secure_defaults.md`, `887` stars). | **Interop** | Remote data-protection controller (see [kanister](../dossiers/kanister/README.md)). |
 | **HAProxy Kubernetes Ingress Controller** (`haproxy-ingress`) | Open-source, **Apache-2.0** | Go controller | HAProxy K8s ingress (`v3.4.4`, `v3.2.23`, `107` issues, `874` stars). | **Interop** | Remote cluster ingress only (see [haproxy-ingress](../dossiers/haproxy-ingress/README.md)). |
 | **CSI external-snapshotter** (`external-snapshotter`) | Open-source, **Apache-2.0** | Go CSI sidecar | VolumeSnapshot CRDs (`v8.7.1`, `SECURITY_CONTACTS`, `455` forks, `650` stars). | **Interop** | Remote CSI snapshot sidecar only (see [external-snapshotter](../dossiers/external-snapshotter/README.md)). |
+| **crane (go-containerregistry)** (`crane`) | Open-source, **Apache-2.0** | Go CLI + SDK | OCI image ops (`v0.22.1`, `vendor/`, `4,199` stars). | **Interop** | External OCI registry CLI/SDK only (see [crane](../dossiers/crane/README.md)). |
+| **ORAS** (`oras`) | Open-source, **Apache-2.0** | Go CLI | Generic OCI artifacts (`v1.5.0`, `KEYS`, `18` issues, `2,545` stars). | **Interop** | External OCI artifact CLI only (see [oras](../dossiers/oras/README.md)). |
+| **kubecolor** (`kubecolor`) | Open-source, **MIT** | Go CLI wrapper | Colorized `kubectl` (`v0.9.0`, no `SECURITY.md`, `9` issues, `1,496` stars). | **Interop** | Optional CLI wrapper only (see [kubecolor](../dossiers/kubecolor/README.md)). |
+| **Nova** (`nova`) | Open-source, **Apache-2.0** | Go CLI/job | Outdated Helm charts (`v3.13.1`, no `SECURITY.md`, `10` issues, `881` stars). | **Interop** | Remote/CI Helm auditor only (see [nova](../dossiers/nova/README.md)). |
+| **VictoriaMetrics Operator** (`victoriametrics-operator`) | Open-source, **Apache-2.0** | Go operator | VM K8s operator (`v0.76.0`, no root `SECURITY.md`, `250` forks, `607` stars). | **Interop** | Remote metrics operator only (see [victoriametrics-operator](../dossiers/victoriametrics-operator/README.md)). |
+| **cloud-provider-kind** (`cloud-provider-kind`) | Open-source, **Apache-2.0** | Go host CLI | `kind` LoadBalancer (`v0.12.0`, `4` issues, `518` stars). | **Interop** | Ephemeral dev/CI test helper only (see [cloud-provider-kind](../dossiers/cloud-provider-kind/README.md)). |
+| **Carvel kapp-controller** (`kapp-controller`) | Open-source, **Apache-2.0** | Go controller + `cli/` | K8s CD & packaging (`v0.61.2`, `vendor/`, `148` issues, `327` stars). | **Interop** | Remote cluster CD controller only (see [kapp-controller](../dossiers/kapp-controller/README.md)). |
+| **Carvel imgpkg** (`imgpkg`) | Open-source, **Apache-2.0** | Go CLI | OCI config bundles (`v0.49.2`, `vendor/`, `283` stars). | **Interop** | External OCI bundle CLI only (see [imgpkg](../dossiers/imgpkg/README.md)). |
 
 ---
 

@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 988 (7 manual source-level audits + 981 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 529 | `Disqualified`: 120
+* **Total Tool Dossiers:** 996 (7 manual source-level audits + 989 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 537 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 35 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1197,3 +1197,11 @@
 | Kanister | [kanister](./kanister/README.md) | Open-source, **Apache-2.0** *(app-level K8s data management)* | **Interop** |
 | HAProxy Kubernetes Ingress Controller | [haproxy-ingress](./haproxy-ingress/README.md) | Open-source, **Apache-2.0** *(HAProxy Kubernetes ingress controller)* | **Interop** |
 | CSI external-snapshotter | [external-snapshotter](./external-snapshotter/README.md) | Open-source, **Apache-2.0** *(CSI VolumeSnapshot sidecar)* | **Interop** |
+| crane (go-containerregistry) | [crane](./crane/README.md) | Open-source, **Apache-2.0** *(daemonless OCI registry CLI & SDK)* | **Interop** |
+| ORAS | [oras](./oras/README.md) | Open-source, **Apache-2.0** *(generic OCI artifact registry client)* | **Interop** |
+| kubecolor | [kubecolor](./kubecolor/README.md) | Open-source, **MIT** *(colorized kubectl output wrapper)* | **Interop** |
+| Nova | [nova](./nova/README.md) | Open-source, **Apache-2.0** *(outdated Helm chart scanner)* | **Interop** |
+| VictoriaMetrics Operator | [victoriametrics-operator](./victoriametrics-operator/README.md) | Open-source, **Apache-2.0** *(VictoriaMetrics Kubernetes operator)* | **Interop** |
+| cloud-provider-kind | [cloud-provider-kind](./cloud-provider-kind/README.md) | Open-source, **Apache-2.0** *(kind LoadBalancer controller)* | **Interop** |
+| Carvel kapp-controller | [kapp-controller](./kapp-controller/README.md) | Open-source, **Apache-2.0** *(Kubernetes CD & package controller)* | **Interop** |
+| Carvel imgpkg | [imgpkg](./imgpkg/README.md) | Open-source, **Apache-2.0** *(OCI config bundle CLI)* | **Interop** |
