@@ -667,6 +667,7 @@ fn page_shell_with_meta(
         "/learn/play/vanguard/" => Some(7u32),
         "/learn/play/green/" => Some(8u32),
         "/learn/play/billiards/" => Some(9u32),
+        "/learn/play/bowling/" => Some(10u32),
         _ => None,
     };
     let (flagship_css_link, flagship_script_tag) = if target == SiteTarget::Website
@@ -2339,6 +2340,10 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         (
             "/learn/play/billiards/",
             "Cyber Cue — 3D Containment Lab (WebGL2 PBR)",
+        ),
+        (
+            "/learn/play/bowling/",
+            "Cyber Bowl — 3D Containment Lab (WebGL2 PBR)",
         ),
         ("/config/", "Settings & DX Reference"),
         ("/migrate/opencode/", "OpenCode Migration Guide"),
