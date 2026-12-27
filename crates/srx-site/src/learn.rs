@@ -733,8 +733,14 @@ pub fn render_play_hub(
 <h2>Trika 3D Tower Defense Triad</h2>\n\
 <p class=\"muted\">Explore the three clean-room WebGL2 Tower Defense trainers across Sharbh, Shulni, and Prangri. Each game runs behind its own route-scoped CSP airlock.</p>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Bastion (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/citadel/\" rel=\"noopener noreferrer\">Alloy Citadel (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/beacon/\" rel=\"noopener noreferrer\">Prism Beacon (Prangri) {}</a></p>\n\
+<div class=\"eyebrow\">TRIKA 3D TACTICAL PINBALL TRIAD</div>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Pinball (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/piston/\" rel=\"noopener noreferrer\">Forge Piston (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/ricochet/\" rel=\"noopener noreferrer\">Prism Ricochet (Prangri) {}</a></p>\n\
 </section>\n",
         href("/learn/play/bastion/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        href("/learn/play/pinball/"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),

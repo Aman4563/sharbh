@@ -83,6 +83,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Split --mode media/browser webview roles with 0x01/0x02 tagged binary IPC framing.",
         local_cmd: "cargo test -p srx-webview",
     },
+    Act1ProofAnchor {
+        title: "Live srxd Identity Control E2E",
+        commit_ref: "116aaaf4",
+        anchor_rel: "crates/srx-tui/tests/live_control_e2e.rs",
+        boundary: "Live srxd E2E tests for Desktop, TUI, and Web identity controls across surfaces.",
+        local_cmd: "cargo test -p srx-tui --test live_control_e2e",
+    },
+    Act1ProofAnchor {
+        title: "Stateless ES256 OIDC/JWKS",
+        commit_ref: "680bb6d3",
+        anchor_rel: "crates/srx-collab/src/identity.rs",
+        boundary: "Stateless ES256 (P-256) OIDC and JWKS token verification behind identity-sync.",
+        local_cmd: "cargo test -p srx-collab --features identity-sync",
+    },
+    Act1ProofAnchor {
+        title: "TUI /ptc & Web Operator PTC",
+        commit_ref: "0396fea7",
+        anchor_rel: "adr/0032-codemode.md",
+        boundary: "TUI /ptc controls, Operator-only web PTC forms, and Code Mode v0.2.0 closeout.",
+        local_cmd: "cargo test -p srx-web",
+    },
+    Act1ProofAnchor {
+        title: "Untrusted SVG Preview (resvg)",
+        commit_ref: "a1428ae5",
+        anchor_rel: "crates/srx-webview/src/lib.rs",
+        boundary: "Sandboxed resvg untrusted SVG preview and srxd media supervisor isolation.",
+        local_cmd: "cargo test -p srx-webview",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -140,6 +168,10 @@ mod tests {
             "srx-web",
             "O(1) incremental decoder",
             "srx-webview",
+            "live_control_e2e",
+            "ES256",
+            "/ptc",
+            "resvg",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

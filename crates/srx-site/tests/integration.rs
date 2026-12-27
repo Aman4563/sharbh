@@ -6239,6 +6239,10 @@ fn benchmarks_cagebench_v003_and_receipt_panel() {
         "srx-web",
         "O(1) incremental decoder",
         "srx-webview",
+        "live_control_e2e",
+        "ES256",
+        "/ptc",
+        "resvg",
         "cagebench_signers",
     ] {
         assert!(
@@ -6251,6 +6255,9 @@ fn benchmarks_cagebench_v003_and_receipt_panel() {
     assert!(play_html.contains("Trika 3D Tower Defense Triad"));
     assert!(play_html.contains("https://shulni.dev/learn/citadel/"));
     assert!(play_html.contains("https://prangri.dev/play/beacon/"));
+    assert!(play_html.contains("TRIKA 3D TACTICAL PINBALL TRIAD"));
+    assert!(play_html.contains("https://shulni.dev/learn/piston/"));
+    assert!(play_html.contains("https://prangri.dev/play/ricochet/"));
     let learn_html = fs::read_to_string(out_default.join("learn/index.html"))
         .unwrap_or_else(|e| panic!("read learn: {e}"));
     assert!(learn_html.contains("FOUR-TAB DEVELOPER PROOF STUDIO"));
