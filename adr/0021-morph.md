@@ -62,7 +62,16 @@ Pure-Rust Phase-B `F5 Optical` pipeline code and local macOS verification baseli
 | `layered` (`F4`) | `3020×2160` | `blurred` | `8332` | `13541` | `20846` | `73.5` | `+0.8 MiB` |
 | `optical` (`F5`) | `3020×2160` | `blurred` | `8334` | `13368` | `22088` | `79.5` | `+6.7 MiB` |
 
-* **Status:** `Status` stays `Proposed` until Linux Vulkan and Windows DX11 `1440p`/`4K` RSS and VRAM measurements finish. Dedicated VRAM probes and Windows 11 `Mica` latency at `144 Hz` versus `240 Hz` also stay open.
+* **Three-OS CI headless benchmark (`morph-bench.yml`, `60` frames per tier, `webviews = 0`):** GitHub Actions verified `ubuntu-latest` and `windows-latest` on run `52123318933` plus `macos-latest` on run `52105960341`. Each runner passed `srx-sys` hardware probe unit tests and uploaded JSON benchmark artifacts.
+
+| Runner | Run | `probe_health` (live) | `clamp_reason` | `p50` (`us`) | `p95` (`us`) | `p99` (`us`) | RSS (`MiB`) |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
+| `ubuntu-latest` | `52123318933` | `gpu`, `memory`, `remote` | `remote_session` | `7` | `7` | `7–23` | `6.1–6.2` |
+| `windows-latest` | `52123318933` | `display`, `gpu`, `memory`, `remote`, `accessibility` | `reduced_motion` | `32` | `33–34` | `34–41` | `5.6–6.1` |
+| `macos-latest` | `52105960341` | `display`, `gpu`, `memory`, `power`, `remote`, `accessibility` | `reduced_motion` | `6–20` | `6–41` | `11–105` | `3.8` |
+
+* **Non-`D3cold` pure-Rust VRAM probes (`srx-sys`, `srx-ui`, `srx doctor --json`):** Linux reads DRM `device/mem_info_vram_total` and `device/mem_info_vram_used`. macOS computes Apple Silicon unified memory budget from `iogpu.wired_limit_mb` and `hw.memsize`. Windows reads `HardwareInformation.qwMemorySize` or `HardwareInformation.MemorySize` from the display-class registry key.
+* **Status:** `Status` stays `Proposed` until physical Linux Vulkan and Windows DX11 `1440p`/`4K` native RSS and VRAM deltas finish. Windows 11 `Mica` latency at `144 Hz` versus `240 Hz` also stays open.
 
 ## Consequences
 

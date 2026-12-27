@@ -4220,6 +4220,8 @@ fn cmd_doctor(
                 supports_verified_backdrop_blur,
                 total_ram_bytes: hw_probes.total_ram_bytes,
                 available_ram_bytes: hw_probes.available_ram_bytes,
+                vram_budget_bytes: hw_probes.vram_budget_bytes,
+                vram_usage_bytes: hw_probes.vram_usage_bytes,
                 power_source: match hw_probes.power_state {
                     srx_sys::RawPowerState::Ac => srx_kit::PowerSource::Ac,
                     srx_sys::RawPowerState::Battery => srx_kit::PowerSource::Battery,
@@ -4285,6 +4287,8 @@ fn cmd_doctor(
                     "cpu_cores": hw_probes.cpu_cores,
                     "total_ram_bytes": hw_probes.total_ram_bytes,
                     "available_ram_bytes": hw_probes.available_ram_bytes,
+                    "vram_budget_bytes": hw_probes.vram_budget_bytes,
+                    "vram_usage_bytes": hw_probes.vram_usage_bytes,
                     "power_state": raw_power_state_str(hw_probes.power_state),
                     "thermal_state": raw_thermal_state_str(hw_probes.thermal_state),
                     "term_dumb": hw_probes.term_dumb,

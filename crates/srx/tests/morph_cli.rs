@@ -35,6 +35,8 @@ fn doctor_json_reports_adaptive_fidelity_flags_and_env_override() -> Result<(), 
     assert_eq!(af["offscreen_targets_allocated"], 0);
     assert_eq!(af["backdrop_mode"], "opaque");
     assert!(af["cpu_cores"].as_u64().is_some_and(|c| c >= 1));
+    assert!(af.get("vram_budget_bytes").is_some());
+    assert!(af.get("vram_usage_bytes").is_some());
     assert!(af["power_state"].is_string());
     assert!(af["thermal_state"].is_string());
     for key in [
@@ -60,6 +62,7 @@ fn doctor_json_reports_adaptive_fidelity_flags_and_env_override() -> Result<(), 
         assert_eq!(af["probe_health"]["gpu"], "live");
         assert_eq!(af["probe_health"]["memory"], "live");
         assert_eq!(af["probe_health"]["accessibility"], "live");
+        assert!(af["vram_budget_bytes"].as_u64().is_some_and(|b| b > 0));
     }
 
     let env_out = Command::new(SRX_BIN)

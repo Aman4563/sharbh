@@ -149,6 +149,8 @@ pub struct RawHostProbes {
     pub accessibility_status: RawProbeStatus,
     pub gpu_kind: RawGpuKind,
     pub gpu_status: RawProbeStatus,
+    pub vram_budget_bytes: Option<u64>,
+    pub vram_usage_bytes: Option<u64>,
     pub term_dumb: bool,
     pub no_color: bool,
     pub has_display: bool,
@@ -217,6 +219,81 @@ pub fn parse_windows_systeminfo_memory(raw: &str) -> (Option<u64>, Option<u64>) 
         }
     }
     (total, avail)
+}
+
+/// Parses a positive decimal byte count from Linux sysfs output.
+pub fn parse_sysfs_u64_bytes(raw: &str) -> Option<u64> {
+    let val = raw.trim().parse::<u64>().ok()?;
+    (val > 0).then_some(val)
+}
+
+/// Computes an Apple Silicon unified-memory GPU working-set budget from total RAM and optional `iogpu.wired_limit_mb`.
+pub fn compute_apple_silicon_vram_budget_bytes(
+    total_ram_bytes: u64,
+    wired_limit_mb: Option<u64>,
+) -> Option<u64> {
+    if total_ram_bytes == 0 {
+        return None;
+    }
+    if let Some(mb) = wired_limit_mb
+        && mb > 0
+    {
+        return mb
+            .checked_mul(1_048_576)
+            .map(|bytes| bytes.min(total_ram_bytes));
+    }
+    let default_bytes = if total_ram_bytes >= 16 * 1_073_741_824 {
+        (total_ram_bytes / 4).saturating_mul(3)
+    } else {
+        (total_ram_bytes / 3).saturating_mul(2)
+    };
+    Some(default_bytes)
+}
+
+/// Parses Windows `reg.exe query` VRAM bytes from `REG_QWORD`, `REG_DWORD`, or 4/8-byte LE `REG_BINARY`.
+pub fn parse_windows_reg_vram_bytes(raw: &str, value_name: &str) -> Option<u64> {
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        let mut parts = trimmed.splitn(3, |c: char| c.is_ascii_whitespace());
+        let name = parts.next()?.trim();
+        if !name.eq_ignore_ascii_case(value_name) {
+            continue;
+        }
+        let after_name = trimmed.get(name.len()..)?.trim_start();
+        let (reg_type, rest) = after_name.split_once(|c: char| c.is_ascii_whitespace())?;
+        let val = rest.trim();
+        if val.is_empty() {
+            return None;
+        }
+        let reg_upper = reg_type.to_ascii_uppercase();
+        if reg_upper == "REG_QWORD" || reg_upper == "REG_DWORD" {
+            let parsed = if let Some(hex) = val.strip_prefix("0x").or_else(|| val.strip_prefix("0X"))
+            {
+                u64::from_str_radix(hex, 16).ok()?
+            } else {
+                val.parse::<u64>().ok()?
+            };
+            return (parsed > 0).then_some(parsed);
+        }
+        if reg_upper == "REG_BINARY" {
+            if val.len() != 8 && val.len() != 16 {
+                return None;
+            }
+            let (pairs, rem) = val.as_bytes().as_chunks::<2>();
+            if !rem.is_empty() {
+                return None;
+            }
+            let mut out = 0u64;
+            for (idx, pair) in pairs.iter().enumerate() {
+                let hex_pair = std::str::from_utf8(pair).ok()?;
+                let byte = u8::from_str_radix(hex_pair, 16).ok()?;
+                out |= u64::from(byte) << (idx * 8);
+            }
+            return (out > 0).then_some(out);
+        }
+        return None;
+    }
+    None
 }
 
 /// Returns `true` when Linux graphics environment variables force a software rasterizer.
@@ -621,6 +698,8 @@ pub fn detect_host_probes_fast() -> RawHostProbes {
         },
         gpu_kind,
         gpu_status,
+        vram_budget_bytes: None,
+        vram_usage_bytes: None,
         term_dumb,
         no_color,
         has_display,
@@ -661,6 +740,8 @@ pub fn detect_host_probes() -> RawHostProbes {
         accessibility_status,
         gpu_kind,
         gpu_status,
+        vram_budget_bytes,
+        vram_usage_bytes,
         has_display,
     ) = {
         use crate::memory::MemoryPressureProbe;
@@ -693,6 +774,7 @@ pub fn detect_host_probes() -> RawHostProbes {
         } else {
             probe_linux_drm_gpu()
         };
+        let (vram_budget_bytes, vram_usage_bytes) = probe_linux_drm_vram();
         let has_disp = display.as_deref().is_some_and(|v| !v.is_empty())
             || wayland_display.as_deref().is_some_and(|v| !v.is_empty());
         (
@@ -713,6 +795,8 @@ pub fn detect_host_probes() -> RawHostProbes {
             },
             gpu_kind,
             gpu_status,
+            vram_budget_bytes,
+            vram_usage_bytes,
             has_disp,
         )
     };
@@ -732,6 +816,8 @@ pub fn detect_host_probes() -> RawHostProbes {
         accessibility_status,
         gpu_kind,
         gpu_status,
+        vram_budget_bytes,
+        vram_usage_bytes,
         has_display,
     ) = {
         let total = run_macos_probe_stdout("/usr/sbin/sysctl", &["-n", "hw.memsize"])
@@ -781,6 +867,20 @@ pub fn detect_host_probes() -> RawHostProbes {
             Some(_) if has_disp => (RawGpuKind::Hardware, RawProbeStatus::Degraded),
             _ => classify_gpu_probe(chip_brand.as_deref(), false),
         };
+        let (vram_budget_bytes, vram_usage_bytes) =
+            if chip_brand.as_deref().is_some_and(|b| b.contains("Apple"))
+                && let Some(total_ram) = total
+            {
+                let wired_limit_mb =
+                    run_macos_probe_stdout("/usr/sbin/sysctl", &["-n", "iogpu.wired_limit_mb"])
+                        .and_then(|out| out.trim().parse::<u64>().ok());
+                (
+                    compute_apple_silicon_vram_budget_bytes(total_ram, wired_limit_mb),
+                    None,
+                )
+            } else {
+                (None, None)
+            };
         (
             total,
             avail,
@@ -795,6 +895,8 @@ pub fn detect_host_probes() -> RawHostProbes {
             a11y_status,
             gpu_kind,
             gpu_status,
+            vram_budget_bytes,
+            vram_usage_bytes,
             has_disp,
         )
     };
@@ -814,6 +916,8 @@ pub fn detect_host_probes() -> RawHostProbes {
         accessibility_status,
         gpu_kind,
         gpu_status,
+        vram_budget_bytes,
+        vram_usage_bytes,
         has_display,
     ) = {
         let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
@@ -874,6 +978,33 @@ pub fn detect_host_probes() -> RawHostProbes {
         )
         .and_then(|out| parse_windows_reg_value(&out, "DriverDesc").map(str::to_owned));
         let (gpu_kind, gpu_status) = classify_gpu_probe(gpu_desc.as_deref(), false);
+        let vram_budget_bytes = run_cmd_stdout_bounded(
+            &reg_bin,
+            &[
+                "query",
+                r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000",
+                "/v",
+                "HardwareInformation.qwMemorySize",
+            ],
+            timeout,
+            max_bytes,
+        )
+        .and_then(|out| parse_windows_reg_vram_bytes(&out, "HardwareInformation.qwMemorySize"))
+        .or_else(|| {
+            run_cmd_stdout_bounded(
+                &reg_bin,
+                &[
+                    "query",
+                    r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000",
+                    "/v",
+                    "HardwareInformation.MemorySize",
+                ],
+                timeout,
+                max_bytes,
+            )
+            .and_then(|out| parse_windows_reg_vram_bytes(&out, "HardwareInformation.MemorySize"))
+        });
+        let vram_usage_bytes = None;
         let has_disp = !matches!(remote_state, RawRemoteState::Ssh);
         (
             total,
@@ -889,6 +1020,8 @@ pub fn detect_host_probes() -> RawHostProbes {
             a11y_status,
             gpu_kind,
             gpu_status,
+            vram_budget_bytes,
+            vram_usage_bytes,
             has_disp,
         )
     };
@@ -908,6 +1041,8 @@ pub fn detect_host_probes() -> RawHostProbes {
         accessibility_status,
         gpu_kind,
         gpu_status,
+        vram_budget_bytes,
+        vram_usage_bytes,
         has_display,
     ) = (
         None,
@@ -923,6 +1058,8 @@ pub fn detect_host_probes() -> RawHostProbes {
         RawProbeStatus::Unsupported,
         RawGpuKind::Unknown,
         RawProbeStatus::Unsupported,
+        None,
+        None,
         !matches!(remote_state, RawRemoteState::Ssh),
     );
 
@@ -943,6 +1080,8 @@ pub fn detect_host_probes() -> RawHostProbes {
         accessibility_status,
         gpu_kind,
         gpu_status,
+        vram_budget_bytes,
+        vram_usage_bytes,
         term_dumb,
         no_color,
         has_display,
@@ -982,6 +1121,45 @@ fn probe_linux_drm_gpu() -> (RawGpuKind, RawProbeStatus) {
         (RawGpuKind::Hardware, RawProbeStatus::Live)
     } else {
         (RawGpuKind::Unknown, RawProbeStatus::Degraded)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn probe_linux_drm_vram() -> (Option<u64>, Option<u64>) {
+    let mut best: Option<(u64, Option<u64>)> = None;
+    let Ok(entries) = std::fs::read_dir("/sys/class/drm") else {
+        return (None, None);
+    };
+    for entry in entries.flatten().take(MAX_SYSFS_DIR_ENTRIES) {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if !name_str.starts_with("card") || name_str.contains('-') {
+            continue;
+        }
+        let total_path = entry.path().join("device/mem_info_vram_total");
+        let Ok(total_raw) = crate::memory::read_bounded_proc_text(
+            &total_path,
+            crate::memory::MAX_SYSFS_STATE_BYTES,
+        ) else {
+            continue;
+        };
+        let Some(total) = parse_sysfs_u64_bytes(&total_raw) else {
+            continue;
+        };
+        let used_path = entry.path().join("device/mem_info_vram_used");
+        let used = crate::memory::read_bounded_proc_text(
+            &used_path,
+            crate::memory::MAX_SYSFS_STATE_BYTES,
+        )
+        .ok()
+        .and_then(|raw| parse_sysfs_u64_bytes(&raw));
+        if best.is_none_or(|(prev_total, _)| total > prev_total) {
+            best = Some((total, used));
+        }
+    }
+    match best {
+        Some((total, used)) => (Some(total), used),
+        None => (None, None),
     }
 }
 
@@ -1390,5 +1568,79 @@ Pages purgeable:                                 240.
         );
         assert_eq!(parse_linux_platform_profile("balanced"), None);
         assert_eq!(parse_linux_platform_profile("performance"), None);
+    }
+
+    #[test]
+    fn parse_sysfs_u64_bytes_handles_valid_zero_and_invalid() {
+        assert_eq!(parse_sysfs_u64_bytes("8589934592\n"), Some(8_589_934_592));
+        assert_eq!(parse_sysfs_u64_bytes(" 4096 "), Some(4_096));
+        assert_eq!(parse_sysfs_u64_bytes("0\n"), None);
+        assert_eq!(parse_sysfs_u64_bytes(""), None);
+        assert_eq!(parse_sysfs_u64_bytes("not-a-number"), None);
+    }
+
+    #[test]
+    fn compute_apple_silicon_vram_budget_bytes_handles_defaults_and_override() {
+        let gib = 1_073_741_824u64;
+        assert_eq!(compute_apple_silicon_vram_budget_bytes(0, None), None);
+        assert_eq!(
+            compute_apple_silicon_vram_budget_bytes(8 * gib, None),
+            Some((8 * gib / 3) * 2)
+        );
+        assert_eq!(
+            compute_apple_silicon_vram_budget_bytes(16 * gib, None),
+            Some(12 * gib)
+        );
+        assert_eq!(
+            compute_apple_silicon_vram_budget_bytes(32 * gib, Some(0)),
+            Some(24 * gib)
+        );
+        assert_eq!(
+            compute_apple_silicon_vram_budget_bytes(32 * gib, Some(20_480)),
+            Some(20 * gib)
+        );
+        assert_eq!(
+            compute_apple_silicon_vram_budget_bytes(16 * gib, Some(32_768)),
+            Some(16 * gib)
+        );
+    }
+
+    #[test]
+    fn parse_windows_reg_vram_bytes_handles_qword_dword_and_little_endian_binary() {
+        let qword = "HKEY_LOCAL_MACHINE\\...\\0000\n    HardwareInformation.qwMemorySize    REG_QWORD    0x200000000\n";
+        assert_eq!(
+            parse_windows_reg_vram_bytes(qword, "HardwareInformation.qwMemorySize"),
+            Some(0x2_0000_0000)
+        );
+        let dword = "    HardwareInformation.MemorySize    REG_DWORD    0x80000000\n";
+        assert_eq!(
+            parse_windows_reg_vram_bytes(dword, "HardwareInformation.MemorySize"),
+            Some(0x8000_0000)
+        );
+        let bin4 = "    HardwareInformation.MemorySize    REG_BINARY    00000080\n";
+        assert_eq!(
+            parse_windows_reg_vram_bytes(bin4, "HardwareInformation.MemorySize"),
+            Some(0x8000_0000)
+        );
+        let bin8 = "    HardwareInformation.MemorySize    REG_BINARY    0000000004000000\n";
+        assert_eq!(
+            parse_windows_reg_vram_bytes(bin8, "HardwareInformation.MemorySize"),
+            Some(0x0000_0004_0000_0000)
+        );
+        let zero_qword = "    HardwareInformation.qwMemorySize    REG_QWORD    0x0\n";
+        assert_eq!(
+            parse_windows_reg_vram_bytes(zero_qword, "HardwareInformation.qwMemorySize"),
+            None
+        );
+        let bad_bin_len = "    HardwareInformation.MemorySize    REG_BINARY    001122\n";
+        assert_eq!(
+            parse_windows_reg_vram_bytes(bad_bin_len, "HardwareInformation.MemorySize"),
+            None
+        );
+        let bad_bin_hex = "    HardwareInformation.MemorySize    REG_BINARY    000000ZZ\n";
+        assert_eq!(
+            parse_windows_reg_vram_bytes(bad_bin_hex, "HardwareInformation.MemorySize"),
+            None
+        );
     }
 }
