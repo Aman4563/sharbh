@@ -1146,6 +1146,16 @@ fn strip_css_comments_and_blank_lines(input: &str) -> String {
             continue;
         }
         out.push_str(trimmed);
+        if trimmed.ends_with('}') {
+            out.push('\n');
+        } else {
+            out.push(' ');
+        }
+    }
+    if out.ends_with(' ') {
+        out.pop();
+    }
+    if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
     out

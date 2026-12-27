@@ -2143,12 +2143,11 @@ main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 .round-card, .a11y-baseline-bar, [popover] { padding: var(--srx-pad-card); }
 .stage-card, .ms-row { padding: 0.72rem var(--srx-sp-3); }
 .container .nx-section { margin-block: 1rem; }
-.container .nx-stepper, .container .nx-compare { gap: 0.7rem; }
-.container .nx-step-pane, .container .nx-cmp-row { padding-top: var(--nx-sp-2, 0.5rem); }
-.container .nx-cmp-rows { gap: 0.7rem; }
-.container .nx-acc-sum { padding: 0.68rem var(--nx-sp-3, 1rem); }
-.container .nx-acc-body { padding: 0 var(--nx-sp-3, 1rem) 0.72rem; }
-.container .nx-island-stage { padding: 0.75rem var(--nx-sp-3, 1rem); }
+.container :is(.nx-stepper, .nx-compare, .nx-cmp-rows) { gap: 0.7rem; }
+.container :is(.nx-step-pane, .nx-cmp-row) { padding-top: var(--nx-sp-2); }
+.container .nx-acc-sum { padding: 0.68rem var(--nx-sp-3); }
+.container .nx-acc-body { padding: 0 var(--nx-sp-3) 0.72rem; }
+.container .nx-island-stage { padding: 0.75rem var(--nx-sp-3); }
 .showcase-zones { gap: var(--srx-gap-grid); }
 .hero-pills, .axis-row, .zone-swatches, .stack-pills { gap: var(--srx-sp-2); }
 :is(.card, .card-link, .game-card, .gallery-card, .stage-card, .ade-stage, .micro-pg, .verdict-card, .console-stage, .round-card, .contain-stage, .contain-lane, .contain-result-card, .replay-panel, .alert, .guardrail-card, .brand-preview-box, .font-lab, .press-strip, .doc-sidebar, .doc-toc, [popover]) > :first-child { margin-top: 0; }
