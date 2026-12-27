@@ -8,21 +8,6 @@ use std::sync::Mutex;
 const MAX_LOCK_PATH_BYTES: usize = 4_096;
 const MAX_HELD_LOCKS: usize = 4_096;
 
-fn is_extended_invisible(ch: char) -> bool {
-    crate::is_bidi_or_invisible(ch)
-        || matches!(
-            ch,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{3164}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
-
 #[cfg(unix)]
 type HeldLock = std::os::fd::OwnedFd;
 #[cfg(not(unix))]
@@ -83,7 +68,7 @@ impl FileLock for AdvisoryFileLock {
             || path.trim() != path
             || path
                 .chars()
-                .any(|c| c.is_control() || is_extended_invisible(c))
+                .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
         {
             return Err(SysError::PathTraversal(
                 "lock path is empty, untrimmed, oversized, or contains control/BiDi/invisible chars"
@@ -113,13 +98,8 @@ impl FileLock for AdvisoryFileLock {
 
         if let Some(parent) = key.parent()
             && !parent.as_os_str().is_empty()
-            && let Ok(meta) = std::fs::symlink_metadata(parent)
-            && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
         {
-            return Err(SysError::PathTraversal(format!(
-                "lock parent directory must be a real non-symlink directory: {}",
-                parent.display()
-            )));
+            crate::fs::check_ancestors_no_symlink(parent)?;
         }
         if let Ok(meta) = std::fs::symlink_metadata(&key)
             && (meta.file_type().is_symlink() || !meta.file_type().is_file())
@@ -132,15 +112,32 @@ impl FileLock for AdvisoryFileLock {
         #[cfg(unix)]
         {
             use rustix::fs::{FileType, FlockOperation, Mode, OFlags, flock, fstat, openat};
-            if let Some(parent) = key.parent()
-                && !parent.as_os_str().is_empty()
-            {
+            let parent = key
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| std::path::Path::new("."));
+            if parent != std::path::Path::new(".") {
                 std::fs::create_dir_all(parent)
                     .map_err(|e| SysError::Io(format!("create lock dir failed: {e}")))?;
             }
-            let fd = openat(
+            let name = key.file_name().ok_or_else(|| {
+                SysError::PathTraversal(format!("missing lock file name: {path}"))
+            })?;
+            let dir_fd = openat(
                 rustix::fs::CWD,
-                key.as_path(),
+                parent,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(|e| {
+                SysError::PathTraversal(format!(
+                    "open lock parent `{}` failed: {e}",
+                    parent.display()
+                ))
+            })?;
+            let fd = openat(
+                &dir_fd,
+                name,
                 OFlags::RDWR
                     | OFlags::CREATE
                     | OFlags::NOFOLLOW

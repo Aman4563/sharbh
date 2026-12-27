@@ -102,7 +102,7 @@ pub fn is_denied_ro_path(rel_path: &str) -> bool {
         if raw_seg.chars().all(|c| c == '.' || c == ' ') {
             return true;
         }
-        let seg = raw_seg.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+        let seg = raw_seg.trim().trim_end_matches('.').to_ascii_lowercase();
         if seg.is_empty() {
             return true;
         }

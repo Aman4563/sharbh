@@ -62,17 +62,11 @@ impl TarArchive for DeterministicTarArchive {
         tar_bytes.resize(tar_bytes.len() + 1024, 0);
 
         let dst_path = Path::new(dst);
+        crate::validate_clean_dir_path(dst_path, "tar destination")?;
         if let Some(parent) = dst_path.parent()
             && !parent.as_os_str().is_empty()
         {
-            if let Ok(meta) = fs::symlink_metadata(parent)
-                && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
-            {
-                return Err(SysError::PathTraversal(format!(
-                    "tar parent directory is a symlink or non-directory: {}",
-                    parent.display()
-                )));
-            }
+            crate::fs::check_ancestors_no_symlink(parent)?;
             fs::create_dir_all(parent)
                 .map_err(|e| SysError::Io(format!("create tar parent failed: {e}")))?;
         }
@@ -108,9 +102,28 @@ fn open_tar_dst(dst_path: &Path, dst: &str) -> Result<File, SysError> {
     #[cfg(unix)]
     {
         use rustix::fs::{Mode, OFlags, openat};
-        match openat(
+        let parent = dst_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let name = dst_path
+            .file_name()
+            .ok_or_else(|| SysError::PathTraversal(format!("missing tar file name: {dst}")))?;
+        let dir_fd = openat(
             rustix::fs::CWD,
-            dst_path,
+            parent,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| {
+            SysError::PathTraversal(format!(
+                "open tar parent `{}` failed: {e}",
+                parent.display()
+            ))
+        })?;
+        match openat(
+            &dir_fd,
+            name,
             OFlags::WRONLY
                 | OFlags::CREATE
                 | OFlags::TRUNC
@@ -450,41 +463,6 @@ fn validate_extract_rel_path(raw: &str) -> Result<String, SysError> {
     Ok(parts.join("/"))
 }
 
-#[cfg(target_os = "macos")]
-fn is_system_root_symlink(path: &Path) -> bool {
-    matches!(path.to_str(), Some("/var" | "/tmp" | "/etc"))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn is_system_root_symlink(_path: &Path) -> bool {
-    false
-}
-
-fn check_dst_ancestors_no_symlink(dst_dir: &Path) -> Result<(), SysError> {
-    for anc in dst_dir.ancestors() {
-        if anc.as_os_str().is_empty() || is_system_root_symlink(anc) {
-            continue;
-        }
-        match fs::symlink_metadata(anc) {
-            Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
-                return Err(SysError::PathTraversal(format!(
-                    "extract destination ancestor is a symlink or non-directory: {}",
-                    anc.display()
-                )));
-            }
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(SysError::Io(format!(
-                    "stat extract destination {}: {e}",
-                    anc.display()
-                )));
-            }
-        }
-    }
-    Ok(())
-}
-
 fn create_dir_under_confined(confined: &ConfinedDir, rel: &str) -> Result<(), SysError> {
     #[cfg(unix)]
     {
@@ -723,7 +701,8 @@ impl DeterministicTarArchive {
         dst_dir: &Path,
         require_deterministic: bool,
     ) -> Result<TarExtractReport, SysError> {
-        check_dst_ancestors_no_symlink(dst_dir)?;
+        crate::validate_clean_dir_path(dst_dir, "extract destination")?;
+        crate::fs::check_ancestors_no_symlink(dst_dir)?;
         fs::create_dir_all(dst_dir)
             .map_err(|e| SysError::Io(format!("create extract dst dir failed: {e}")))?;
         let confined = ConfinedDir::open(dst_dir)?;

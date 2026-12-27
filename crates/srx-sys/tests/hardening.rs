@@ -410,3 +410,188 @@ fn deep_sys_libexec_fs_tar_lock_and_coalesce_hardening() {
     }
     assert_eq!(flushed.len(), MAX_COALESCE_PENDING_PATHS);
 }
+
+#[test]
+fn sys_pass2_ancestors_openat_libexec_desktop_tar_and_lock_hardening() {
+    use srx_sys::{
+        ensure_clean_dir, is_denied_ro_path, is_safe_helper_file, open_new_private_file,
+    };
+    use std::path::Path;
+
+    // 1. ensure_clean_dir rejects creating nested dirs through a symlinked ancestor.
+    #[cfg(unix)]
+    {
+        let root = unique_dir("ens-sym");
+        let real_outside = root.join("outside");
+        let sym_mid = root.join("sym-mid");
+        fs::create_dir_all(&real_outside).unwrap_or_else(|e| panic!("mkdir outside: {e}"));
+        std::os::unix::fs::symlink(&real_outside, &sym_mid)
+            .unwrap_or_else(|e| panic!("symlink sym-mid: {e}"));
+        let escape_dir = sym_mid.join("nested").join("child");
+        assert!(matches!(
+            ensure_clean_dir(&escape_dir, "nested"),
+            Err(SysError::PathTraversal(_))
+        ));
+        assert!(!real_outside.join("nested").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // 2. open_new_private_file creates 0600 file, rejects existing file and symlink parent.
+    let priv_dir = unique_dir("priv-openat");
+    let priv_file = priv_dir.join("secret.bin");
+    let created =
+        open_new_private_file(&priv_file, "secret").unwrap_or_else(|e| panic!("create priv: {e}"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = created
+            .metadata()
+            .unwrap_or_else(|e| panic!("stat priv: {e}"))
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    drop(created);
+    assert!(open_new_private_file(&priv_file, "secret").is_err());
+    #[cfg(unix)]
+    {
+        let sym_parent = priv_dir.join("sym-parent");
+        let target_dir = priv_dir.join("real-parent");
+        fs::create_dir_all(&target_dir).unwrap_or_else(|e| panic!("mkdir target: {e}"));
+        std::os::unix::fs::symlink(&target_dir, &sym_parent)
+            .unwrap_or_else(|e| panic!("symlink parent: {e}"));
+        assert!(matches!(
+            open_new_private_file(&sym_parent.join("new.bin"), "secret"),
+            Err(SysError::PathTraversal(_))
+        ));
+        assert!(!target_dir.join("new.bin").exists());
+    }
+    let _ = fs::remove_dir_all(&priv_dir);
+
+    // 3. is_safe_helper_file rejects traversal, U+3164/U+FFF9, and world-writable parent dir.
+    let helper_root = unique_dir("helper-safe");
+    assert!(!is_safe_helper_file(Path::new("../srxd")));
+    assert!(!is_safe_helper_file(Path::new("srx\u{3164}d")));
+    assert!(!is_safe_helper_file(Path::new("srx\u{FFF9}d")));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let ww_dir = helper_root.join("ww");
+        fs::create_dir_all(&ww_dir).unwrap_or_else(|e| panic!("mkdir ww: {e}"));
+        let bin = ww_dir.join("srxd");
+        fs::write(&bin, b"#!/bin/sh\n").unwrap_or_else(|e| panic!("write bin: {e}"));
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|e| panic!("chmod bin: {e}"));
+        fs::set_permissions(&ww_dir, fs::Permissions::from_mode(0o777))
+            .unwrap_or_else(|e| panic!("chmod ww: {e}"));
+        assert!(!is_safe_helper_file(&bin));
+    }
+    let _ = fs::remove_dir_all(&helper_root);
+
+    // 4. AdvisoryFileLock rejects U+FFF9 and symlinked grandparent ancestor.
+    let locker = AdvisoryFileLock::new();
+    assert!(matches!(
+        locker.try_lock_exclusive("bad\u{FFF9}.lock"),
+        Err(SysError::PathTraversal(_))
+    ));
+    #[cfg(unix)]
+    {
+        let lroot = unique_dir("lock-anc");
+        let outside = lroot.join("outside");
+        let sym = lroot.join("sym");
+        fs::create_dir_all(&outside).unwrap_or_else(|e| panic!("mkdir outside: {e}"));
+        std::os::unix::fs::symlink(&outside, &sym).unwrap_or_else(|e| panic!("symlink: {e}"));
+        let deep_lock = sym.join("sub").join("a.lock");
+        assert!(matches!(
+            locker.try_lock_exclusive(&deep_lock.to_string_lossy()),
+            Err(SysError::PathTraversal(_))
+        ));
+        assert!(!outside.join("sub").exists());
+        let _ = fs::remove_dir_all(&lroot);
+    }
+
+    // 5. Tar write/extract reject traversal and invisible chars without creating dst.
+    let src_dir = unique_dir("tar-src");
+    fs::write(src_dir.join("ok.txt"), b"ok").unwrap_or_else(|e| panic!("write ok: {e}"));
+    for bad_dst in ["../escape.tar", "bad\u{3164}.tar"] {
+        assert!(matches!(
+            DeterministicTarArchive.write_deterministic(&src_dir.to_string_lossy(), bad_dst),
+            Err(SysError::PathTraversal(_))
+        ));
+    }
+    let bad_extract = src_dir.join("bad\u{202E}dir");
+    assert!(matches!(
+        DeterministicTarArchive::extract_safe_bytes(&[0u8; 1024], &bad_extract),
+        Err(SysError::PathTraversal(_))
+    ));
+    assert!(!bad_extract.exists());
+    assert!(matches!(
+        DeterministicTarArchive::extract_safe_bytes(&[0u8; 1024], Path::new("../tar-escape")),
+        Err(SysError::PathTraversal(_))
+    ));
+    let _ = fs::remove_dir_all(&src_dir);
+
+    // 6. is_denied_ro_path rejects leading-whitespace secret names.
+    for bad in [" .env", " .git/config", " .ssh/id_rsa"] {
+        assert!(is_denied_ro_path(bad), "expected denied: {bad:?}");
+    }
+}
+
+#[cfg(feature = "desktop")]
+#[test]
+fn desktop_pass2_reserved_names_symlink_root_sensitive_paths_and_browser_urls() {
+    use srx_sys::desktop::ExternalLauncher;
+
+    let root = unique_dir("desktop-pass2");
+    for bad_rel in [
+        "src/CONIN$.txt",
+        "src/CONOUT$.txt",
+        " src/a.rs",
+        "src/ a.rs",
+        ".envrc",
+        ".pgpass",
+        "credentials.json",
+        "auth.p8",
+        "login.keychain-db",
+        ".env.",
+        " .env",
+    ] {
+        assert!(
+            ExternalLauncher::editor_command("zed", &root, bad_rel).is_err(),
+            "expected editor_command denial for {bad_rel:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        let sym_root = root.join("sym-ws");
+        let real_ws = root.join("real-ws");
+        fs::create_dir_all(&real_ws).unwrap_or_else(|e| panic!("mkdir real-ws: {e}"));
+        std::os::unix::fs::symlink(&real_ws, &sym_root)
+            .unwrap_or_else(|e| panic!("symlink sym-ws: {e}"));
+        assert!(matches!(
+            ExternalLauncher::editor_command("zed", &sym_root, "src/lib.rs"),
+            Err(SysError::PathTraversal(_))
+        ));
+    }
+    let _ = fs::remove_dir_all(&root);
+
+    let long_label = format!("http://{}.localhost/", "a".repeat(64));
+    for bad_url in [
+        "http://localhost:08080",
+        "http://[::1]:05000",
+        "http://localhost/\u{00A0}x",
+        "http://localhost/%00",
+        long_label.as_str(),
+    ] {
+        assert!(
+            ExternalLauncher::system_browser_command(bad_url, true).is_err(),
+            "expected system_browser_command airgap denial for {bad_url:?}"
+        );
+        assert!(
+            ExternalLauncher::system_browser_command(bad_url, false).is_err(),
+            "expected system_browser_command denial for {bad_url:?}"
+        );
+    }
+}

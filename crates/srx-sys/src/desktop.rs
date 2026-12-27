@@ -57,36 +57,6 @@ impl DesktopNotifier {
     }
 }
 
-const WINDOWS_RESERVED_NAMES: &[&str] = &[
-    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-];
-
-const fn is_invisible_format(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{FFF9}'..='\u{FFFB}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
-fn is_windows_reserved_name(segment: &str) -> bool {
-    let base = segment.split('.').next().unwrap_or(segment).trim();
-    WINDOWS_RESERVED_NAMES.contains(&base.to_ascii_lowercase().as_str())
-}
-
 fn sanitize_notice_text(input: &str, max_bytes: usize) -> String {
     let mut out = String::new();
     let mut chars = input.chars().peekable();
@@ -141,7 +111,7 @@ fn sanitize_notice_text(input: &str, max_bytes: usize) -> String {
                 }
             }
             _ => {
-                if (ch.is_control() && ch != ' ') || is_invisible_format(ch) {
+                if (ch.is_control() && ch != ' ') || crate::is_bidi_or_invisible(ch) {
                     continue;
                 }
                 if out.len().saturating_add(ch.len_utf8()) > max_bytes {
@@ -276,7 +246,8 @@ pub fn is_sensitive_launch_path(rel_path: &str) -> bool {
     let normalized = rel_path.replace('\\', "/").to_ascii_lowercase();
     let segs: Vec<&str> = normalized
         .split('/')
-        .filter(|s| !s.is_empty() && *s != ".")
+        .map(|s| s.trim().trim_end_matches('.'))
+        .filter(|s| !s.is_empty())
         .collect();
     if segs
         .windows(2)
@@ -287,18 +258,35 @@ pub fn is_sensitive_launch_path(rel_path: &str) -> bool {
     segs.iter().any(|seg| {
         *seg == ".env"
             || seg.starts_with(".env.")
+            || seg.starts_with("secrets.")
+            || seg.ends_with(".env")
+            || seg.ends_with(".secrets")
             || matches!(
                 *seg,
-                ".ssh"
+                ".envrc"
+                    | ".ssh"
                     | ".aws"
+                    | ".azure"
+                    | ".gcp"
                     | ".gnupg"
                     | ".kube"
                     | ".docker"
                     | ".srx"
+                    | ".pgpass"
+                    | ".my.cnf"
+                    | ".vault-token"
+                    | ".htpasswd"
+                    | ".secret"
+                    | ".secrets"
                     | ".git-credentials"
                     | ".netrc"
                     | ".npmrc"
                     | ".pypirc"
+                    | "authorized_keys"
+                    | "known_hosts"
+                    | "credentials.json"
+                    | "service-account.json"
+                    | "application_default_credentials.json"
                     | "id_rsa"
                     | "id_ed25519"
                     | "id_ecdsa"
@@ -308,11 +296,16 @@ pub fn is_sensitive_launch_path(rel_path: &str) -> bool {
             )
             || seg.ends_with(".pem")
             || seg.ends_with(".key")
+            || seg.ends_with(".p8")
             || seg.ends_with(".p12")
             || seg.ends_with(".pfx")
             || seg.ends_with(".jks")
+            || seg.ends_with(".jwk")
+            || seg.ends_with(".kdb")
             || seg.ends_with(".kdbx")
             || seg.ends_with(".ppk")
+            || seg.ends_with(".keychain")
+            || seg.ends_with(".keychain-db")
     })
 }
 
@@ -326,7 +319,7 @@ fn is_safe_launcher_bin(bin: &str) -> bool {
                 || c == '\0'
                 || c.is_control()
                 || c.is_whitespace()
-                || is_invisible_format(c)
+                || crate::is_bidi_or_invisible(c)
                 || matches!(
                     c,
                     ':' | ';' | '&' | '|' | '$' | '`' | '"' | '\'' | '<' | '>'
@@ -424,10 +417,11 @@ impl ExternalLauncher {
             || url.len() > 2048
             || url != url.trim()
             || url.starts_with('-')
+            || url.contains("%00")
             || url.chars().any(|c| {
-                c.is_ascii_whitespace()
+                c.is_whitespace()
                     || c.is_control()
-                    || is_invisible_format(c)
+                    || crate::is_bidi_or_invisible(c)
                     || matches!(c, '\\' | '"' | '<' | '>' | '`' | '{' | '}' | '|')
             })
         {
@@ -458,6 +452,7 @@ impl ExternalLauncher {
             if !tail.is_empty()
                 && !tail.strip_prefix(':').is_some_and(|p| {
                     !p.is_empty()
+                        && !p.starts_with('0')
                         && p.bytes().all(|b| b.is_ascii_digit())
                         && p.parse::<u16>().is_ok_and(|port| port > 0)
                 })
@@ -477,6 +472,7 @@ impl ExternalLauncher {
             match authority.rsplit_once(':') {
                 Some((h, port))
                     if !port.is_empty()
+                        && !port.starts_with('0')
                         && port.bytes().all(|b| b.is_ascii_digit())
                         && port.parse::<u16>().is_ok_and(|p| p > 0) =>
                 {
@@ -498,15 +494,16 @@ impl ExternalLauncher {
         let is_loopback = if let Ok(v6) = host.parse::<std::net::Ipv6Addr>() {
             v6.is_loopback()
         } else {
-            if host.starts_with('.')
+            if host.len() > 253
+                || host.starts_with('.')
                 || host.ends_with('.')
                 || host.contains("..")
                 || !host
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
-                || host
-                    .split('.')
-                    .any(|lbl| lbl.is_empty() || lbl.starts_with('-') || lbl.ends_with('-'))
+                || host.split('.').any(|lbl| {
+                    lbl.is_empty() || lbl.len() > 63 || lbl.starts_with('-') || lbl.ends_with('-')
+                })
             {
                 return Err(SysError::Unsupported(
                     "invalid host in system browser URL".to_owned(),
@@ -545,7 +542,7 @@ fn confine_target(workspace_root: &Path, rel_path: &str) -> Result<PathBuf, SysE
         || root_str.starts_with('-')
         || root_str
             .chars()
-            .any(|c| c == '\0' || c.is_control() || is_invisible_format(c))
+            .any(|c| c == '\0' || c.is_control() || crate::is_bidi_or_invisible(c))
         || workspace_root
             .components()
             .any(|c| matches!(c, Component::ParentDir))
@@ -555,16 +552,26 @@ fn confine_target(workspace_root: &Path, rel_path: &str) -> Result<PathBuf, SysE
             workspace_root.display()
         )));
     }
+    if let Ok(root_meta) = std::fs::symlink_metadata(workspace_root)
+        && (root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir())
+    {
+        return Err(SysError::PathTraversal(format!(
+            "workspace_root is a symlink or not a directory: '{}'",
+            workspace_root.display()
+        )));
+    }
     if rel_path.trim().is_empty()
+        || rel_path.trim() != rel_path
         || rel_path.contains('\0')
         || rel_path.contains('\\')
         || rel_path.contains(':')
         || rel_path
             .chars()
-            .any(|c| c.is_control() || is_invisible_format(c))
+            .any(|c| c.is_control() || crate::is_bidi_or_invisible(c))
     {
         return Err(SysError::PathTraversal(
-            "empty, backslash, drive-prefixed, or control/invisible target path".to_owned(),
+            "empty, untrimmed, backslash, drive-prefixed, or control/invisible target path"
+                .to_owned(),
         ));
     }
     let rel = Path::new(rel_path);
@@ -577,8 +584,9 @@ fn confine_target(workspace_root: &Path, rel_path: &str) -> Result<PathBuf, SysE
         match comp {
             Component::Normal(seg) => {
                 let seg_str = seg.to_string_lossy();
-                if is_windows_reserved_name(&seg_str)
+                if crate::is_windows_reserved_name(&seg_str)
                     || seg_str.ends_with('.')
+                    || seg_str.starts_with(' ')
                     || seg_str.ends_with(' ')
                 {
                     return Err(SysError::PathTraversal(rel_path.to_owned()));

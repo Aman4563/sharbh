@@ -549,51 +549,124 @@ pub fn read_regular_file_capped(
     Ok(out)
 }
 
+#[cfg(target_os = "macos")]
+fn is_system_root_symlink(path: &Path) -> bool {
+    matches!(path.to_str(), Some("/var" | "/tmp" | "/etc"))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_system_root_symlink(_path: &Path) -> bool {
+    false
+}
+
+pub(crate) fn check_ancestors_no_symlink(path: &Path) -> Result<(), SysError> {
+    for anc in path.ancestors() {
+        if anc.as_os_str().is_empty() || is_system_root_symlink(anc) {
+            continue;
+        }
+        match std::fs::symlink_metadata(anc) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
+                return Err(SysError::PathTraversal(format!(
+                    "ancestor is a symlink or non-directory: {}",
+                    anc.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(SysError::Io(format!(
+                    "stat ancestor `{}` failed: {e}",
+                    anc.display()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Atomically creates a new non-symlink `0600` regular file (`O_CREAT | O_EXCL | O_NOFOLLOW`).
 pub fn open_new_private_file(path: &Path, label: &str) -> Result<std::fs::File, SysError> {
     validate_clean_dir_path(path, label)?;
     #[cfg(unix)]
-    check_parent_dir_not_symlink(path)?;
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        let flags = (rustix::fs::OFlags::NOFOLLOW
-            | rustix::fs::OFlags::NONBLOCK
-            | rustix::fs::OFlags::CLOEXEC)
-            .bits() as i32;
-        opts.custom_flags(flags).mode(0o600);
-    }
-    // `srx-sys` primitive: creates a new 0600 file with O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC.
-    #[allow(clippy::disallowed_methods)]
-    let file = opts
-        .open(path)
-        .map_err(|e| SysError::Io(format!("create `{label}` failed: {e}")))?;
-    let fmeta = file
-        .metadata()
-        .map_err(|e| SysError::Io(format!("fstat `{label}` failed: {e}")))?;
-    if !fmeta.is_file() {
-        return Err(SysError::PathTraversal(format!(
-            "target `{label}` is not a regular file"
-        )));
-    }
-    #[cfg(unix)]
-    {
+        use rustix::fs::{AtFlags, Mode, OFlags, openat, unlinkat};
         use std::os::unix::fs::PermissionsExt;
+        let parent = check_parent_dir_not_symlink(path)?;
+        let name = path.file_name().ok_or_else(|| {
+            SysError::PathTraversal(format!("missing file name for {label}: {}", path.display()))
+        })?;
+        let dir_fd = openat(
+            rustix::fs::CWD,
+            parent,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| {
+            SysError::PathTraversal(format!(
+                "open parent `{}` for {label} failed: {e}",
+                parent.display()
+            ))
+        })?;
+        let fd = openat(
+            &dir_fd,
+            name,
+            OFlags::WRONLY
+                | OFlags::CREATE
+                | OFlags::EXCL
+                | OFlags::NOFOLLOW
+                | OFlags::NONBLOCK
+                | OFlags::CLOEXEC,
+            Mode::from_bits_truncate(0o600),
+        )
+        .map_err(|e| SysError::Io(format!("create `{label}` failed: {e}")))?;
+        let file = std::fs::File::from(fd);
+        let fmeta = match file.metadata() {
+            Ok(meta) => meta,
+            Err(e) => {
+                drop(file);
+                let _ = unlinkat(&dir_fd, name, AtFlags::empty());
+                return Err(SysError::Io(format!("fstat `{label}` failed: {e}")));
+            }
+        };
+        if !fmeta.is_file() {
+            drop(file);
+            let _ = unlinkat(&dir_fd, name, AtFlags::empty());
+            return Err(SysError::PathTraversal(format!(
+                "target `{label}` is not a regular file"
+            )));
+        }
         #[allow(clippy::disallowed_methods)]
         if let Err(e) = file.set_permissions(std::fs::Permissions::from_mode(0o600)) {
             drop(file);
-            let _ = std::fs::remove_file(path);
+            let _ = unlinkat(&dir_fd, name, AtFlags::empty());
             return Err(SysError::Io(format!("chmod 0600 `{label}` failed: {e}")));
         }
+        Ok(file)
     }
-    Ok(file)
+    #[cfg(not(unix))]
+    {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[allow(clippy::disallowed_methods)]
+        let file = opts
+            .open(path)
+            .map_err(|e| SysError::Io(format!("create `{label}` failed: {e}")))?;
+        let fmeta = file
+            .metadata()
+            .map_err(|e| SysError::Io(format!("fstat `{label}` failed: {e}")))?;
+        if !fmeta.is_file() {
+            return Err(SysError::PathTraversal(format!(
+                "target `{label}` is not a regular file"
+            )));
+        }
+        Ok(file)
+    }
 }
 
 /// Ensures a non-symlink directory exists after validating against traversal and invisible chars.
 pub fn ensure_clean_dir(path: &Path, label: &str) -> Result<ConfinedDir, SysError> {
     validate_clean_dir_path(path, label)?;
+    check_ancestors_no_symlink(path)?;
     match std::fs::symlink_metadata(path) {
         Ok(meta) => {
             if meta.file_type().is_symlink() || !meta.file_type().is_dir() {

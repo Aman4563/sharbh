@@ -63,29 +63,35 @@ fn is_not_world_writable(meta: &fs::Metadata) -> bool {
 /// Verifies that `path` is a regular non-symlink executable (not world-writable on Unix).
 #[must_use]
 pub fn is_safe_helper_file(path: &Path) -> bool {
+    if has_unsafe_path_chars_or_parent_dir(path) {
+        return false;
+    }
     let Ok(meta) = fs::symlink_metadata(path) else {
         return false;
     };
-    !meta.file_type().is_symlink() && meta.file_type().is_file() && is_safe_executable_meta(&meta)
+    if meta.file_type().is_symlink()
+        || !meta.file_type().is_file()
+        || !is_safe_executable_meta(&meta)
+    {
+        return false;
+    }
+    #[cfg(unix)]
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty())
+        && let Ok(pmeta) = fs::symlink_metadata(parent)
+        && !is_not_world_writable(&pmeta)
+    {
+        return false;
+    }
+    true
 }
 
 fn has_unsafe_path_chars_or_parent_dir(path: &Path) -> bool {
     path.components()
         .any(|c| matches!(c, std::path::Component::ParentDir))
-        || path.to_string_lossy().chars().any(|c| {
-            c.is_control()
-                || matches!(
-                    c,
-                    '\u{00AD}'
-                        | '\u{034F}'
-                        | '\u{061C}'
-                        | '\u{200B}'..='\u{200F}'
-                        | '\u{2028}'..='\u{202E}'
-                        | '\u{2060}'..='\u{206F}'
-                        | '\u{FEFF}'
-                        | '\u{E0000}'..='\u{E007F}'
-                )
-        })
+        || path
+            .to_string_lossy()
+            .chars()
+            .any(crate::is_invisible_format)
 }
 
 /// Verifies that `path` resolves to a regular executable (following `PATH`/Homebrew symlinks).
