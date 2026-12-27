@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Records:** 34 (32 Accepted, 2 Proposed) | **Version:** `0.0.1`
+* **Records:** 35 (33 Accepted, 2 Proposed) | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -47,6 +47,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0032](./0032-codemode.md) | Code Mode v0.2.0 Mutations, Encrypted Resume, Trace UI, and BYO MCP | **Accepted** | `v0.2.0` extensions to pure-Rust `srx-ptc` `Code Mode` (`NG-1`–`NG-4`, `design/codemode.md`): sequential in-script mutations with LIFO `CAS` rollback, AEAD `srx-ptc-ckpt-v1` suspend/resume (`CapFlags::PTC_V2 = 1 << 33`, `CMD_PTC_RESUME = 0x0331`, `0x033A..=0x033C`, `KERNEL_V11_DDL` `ptc_checkpoints`), Client-plane operator controls (`CMD_PTC_ROLLBACK = 0x033D`, `CMD_PTC_READ_SPAN = 0x033E`, `srx ptc`, TUI `/ptc`, Web `/api/v1/ptc/*` and Operator forms), headless five-surface `srx-kit::ptc_trace::PtcTraceViewModel`, opt-in inbound BYO MCP (`srxd::ptc_mcp`, `srx mcp serve-ptc`), and syntax-only `ptc-js/v1` Lark grammar (`srx-llm/src/ptc_grammar.lark`). |
 | [ADR-0033](./0033-mandrh.md) | Mandrh Agentic Operating System Substrate and Sharbh Vyuha Boundary | **Accepted** | One-way `mandrh -> sharbh` consumption, `./mandrh` submodule isolation, Two-Ring ABI, two-tier `fork_world()`, hardened zero-SSH Linux `UKI`, `Sharbh Vyuha` Zone-2 taxonomy, `Padmaraga` + `Sphatika` (`345°`) brand anchor, and reserved `srx-proto` wire hooks (`MN-0`–`MN-3`). |
 | [ADR-0034](./0034-rings.md) | Five-Layer Monotonic Architecture and Lean v0.1.0 Reslice | **Accepted** | Five-layer monotonic crate topology (`L0`–`L4`), lean `v0.1.0` `21`-crate core (`CUJ 1`), `#![no_std]` Unicode guard unification in `srx-proto`, `srx-sys` Unix flag exports, `cargo xtask arch check` ratchet, and global `deny.toml` bans for `biscuit-auth`, `difftastic`, and `aya-ebpf`. |
+| [ADR-0035](./0035-protocols.md) | Live Multi-Protocol Runtime, Crate Walls, and Wave Staging | **Accepted** | `CapFlags::PROTOCOL_WAVE1_V1` (`1 << 39`), `CapFlags::PROTOCOL_WAVE2_V1` (`1 << 40`), disjoint `rpc_kind` protocol ranges, `SandboxProvider::spawn_piped`, clean-room `srx-mcp` (retiring `rmcp`), `srx-proxy` sole TLS/OAuth/OTLP egress wall, unified `srx-llm` `WireProtocol`, pure-Rust OTLP/HTTP JSON, `agent-client-protocol-schema` and `lsp-types` gated on `cargo deny check`, and Wave 0/1A/1B/2A/2B staging under `ADR-0034`. |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy

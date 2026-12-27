@@ -6,7 +6,7 @@
 * **Status:** Normative (Pre-Code Freeze)
 * **Standard:** ASD-STE100 Issue 9
 * **Owned Crates:** `srx-remote`, `srx-cluster`, `srx-telemetry`, `srx-mcp`
-* **Frozen ADRs:** [ADR-0006 (`transport.md`)](../adr/0006-transport.md), [ADR-0007 (`sandbox.md`)](../adr/0007-sandbox.md)
+* **Frozen ADRs:** [ADR-0006 (`transport.md`)](../adr/0006-transport.md), [ADR-0007 (`sandbox.md`)](../adr/0007-sandbox.md), [ADR-0035 (`protocols.md`)](../adr/0035-protocols.md)
 * **Cross-References:** [Proto Spec](./proto.md) | [Kernel Spec](./kernel.md) | [Sandbox Spec](./sandbox.md) | [Verify Spec](./verify.md) | [Compute Feature Spec](../features/compute.md) | [Defaults](../features/defaults.md) | [Security](../features/security.md) | [Workloads](../features/workloads.md) | [Feature Matrix](../features/matrix.md) | [Sharbh Brief](../design/sharbh.md) | [Landscape Matrix](../design/landscape.md) | [`kagent`](../dossiers/kagent/README.md) | [`kube-rs`](../dossiers/kube-rs/README.md) | [`async-nats`](../dossiers/async-nats/README.md) | [`spiffe-spire`](../dossiers/spiffe-spire/README.md) | [`opentelemetry-genai`](../dossiers/opentelemetry-genai/README.md) | [`duckdb`](../dossiers/duckdb/README.md) | [`cedar-policy`](../dossiers/cedar-policy/README.md) | [`opa`](../dossiers/opa/README.md) | [`sigstore`](../dossiers/sigstore/README.md) | [`dolt-doltgresql`](../dossiers/dolt-doltgresql/README.md) | [`neon`](../dossiers/neon/README.md) | [`argo-workflows-tekton`](../dossiers/argo-workflows-tekton/README.md) | [`wasmcloud`](../dossiers/wasmcloud/README.md) | [Workspace Rules](../AGENTS.md)
 
 This document defines the normative contracts for `srx-remote`, `srx-cluster`, `srx-telemetry`, and `srx-mcp`. All four crates follow Rust Edition `2024`, Cargo resolver `3`, stable `1.100.x`, and rolling MSRV `1.92.0+`. Sharbh keeps core code under `Apache-2.0` and allows only allowlisted Cargo licenses per [AGENTS.md](../AGENTS.md). No code, prompts, or schemas come from incompatible, source-available, copyleft, or proprietary repositories (including omo).
@@ -661,7 +661,7 @@ The sum `llm_ms + remote_compute_ms + queue_ms + human_wait_ms + local_tool_ms` 
 | `cedar-policy` | `Apache-2.0` | `srx-cluster` local `PolicyEngine` | Deny-wins plus `@advice` check. |
 | `kube` / `k8s-openapi` | `Apache-2.0` | `srx-cluster` (`v0.4.0` `K8sJobTarget`) | `default-features = false`, `rustls-tls`, `ring`; pin `v1_32`. |
 | `async-nats` / `spiffe` | `Apache-2.0` | Deferred post-`v1.0.0` | Keep zero cluster deps in core crates via `cargo tree`. |
-| `opentelemetry-otlp` | `Apache-2.0` | `srx-telemetry` opt-in (`0.33.1`) | `grpc-tonic`, `tls-ring`, `tls-native-roots`; never `reqwest-client`. |
+| `OTLP/HTTP JSON` | `Apache-2.0` | `srx-telemetry` opt-in (`ADR-0035`) | Pure-Rust JSON batch export routed through loopback `srx-proxy`; zero `opentelemetry-otlp`, `grpc-tonic`, or `reqwest-client`. |
 
 ---
 
@@ -709,7 +709,7 @@ All tests run automatically in CI with zero live cloud credentials required. Rem
 * **Hardened `srx-remote` (`v0.4.0`):** Use `russh 0.65.4` (`ring`) with short-lived `srx-remote-opener` acting strictly as a `Signer` over a `socketpair`. Ship scale-to-zero warm sidecars, CAS Merkle delta sync, and dual `TransferCaps`. Add `srx compute @arm`, zero-TOFU `srx compute add-ssh`, and offline price catalogs. Include Cost & TTL Preview Cards, `--forward` into `PreviewProxy`, and `exit 75` Hold Cards. Enforce zero-IAM/zero-IMDS cloud VMs and `up_cmd`/`down_cmd` hooks.
 * **Slim `srx-cluster` (`v0.4.0`):** Ship one hardened `K8sJobTarget` (`automountServiceAccountToken: false`, `PodSecurity: restricted`, `RuntimeClass`, default-deny `NetworkPolicy`, `ResourceQuota`, `activeDeadlineSeconds`, exact-ID SPIFFE pinning, 4-state Offline FSM). Defer `async-nats`, `Argo`, `Tekton`, `kagent`, `Dolt`/`DoltgreSQL`, and `Neon` post-`v1.0.0`.
 * **Pure-Rust Two-Class `srx-telemetry` (`v0.4.0`):** Split Class A (lossless -> `srx-audit.db`) from Class B (`4096`-ring -> rotating JSONL + 1-min micro-rollups). Ship `srx diag top` (`<10 ms`, `<5 MB`), pointer-by-digest `srx.cas.ref`, and typed `W-11` `IncidentSummary`. Cut default C++ `libduckdb-sys` and `OpenInference`.
-* **`srx-mcp` trim:** Remove `DbIntrospect` from `srx-mcp` (use external DB MCPs). Set `rmcp` to `reqwest-tls-no-provider` + `ring`.
+* **`srx-mcp` pure-Rust alignment (`ADR-0035`):** Retire `rmcp` and `reqwest-tls-no-provider`. Use clean-room pure-Rust `srx-mcp` (`default = []`, `MCP 2025-11-25` with `2025-03-26` fallback) and keep `DbIntrospect` read-only under `CMP-20`.
 
 ### 5.2 Property-Based and Determinism Targets
 
