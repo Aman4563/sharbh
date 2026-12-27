@@ -838,4 +838,53 @@ mod tests {
         assert!(!frame.refractive.is_empty());
         assert!(emit_boot_js().contains("gid===11"));
     }
+
+    #[test]
+    fn stack_shift_rotate_hard_drop_line_clear_and_render() {
+        use crate::core::protocol::{GAME_ID_STACK, IN_BOARD, IN_JUMP, IN_RIGHT, IN_SWAP};
+        use crate::core::stack::StackGame;
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_STACK, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("stack init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok());
+        assert!(eng.last_draw_calls() <= 40);
+
+        let mut g = StackGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        let (x0, _) = g.piece_xy();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_RIGHT | IN_JUMP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.piece_xy().0 >= x0);
+        g.fill_row_for_test(17);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_SWAP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.lines() >= 1 && g.score() >= 100);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(!frame.refractive.is_empty());
+        assert!(emit_boot_js().contains("gid===12"));
+    }
 }

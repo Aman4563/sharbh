@@ -11,14 +11,14 @@
 
 ## Overview
 
-The Tier-2 Flagship Arcade adds forty-four clean-room 3D browser games beside the 24 live Stage-8 corridor games across the Sharbh Vyuha. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn,mn}-flagship` and `crates/{srx,sn,pn,mn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
+The Tier-2 Flagship Arcade adds forty-eight clean-room 3D browser games beside the 24 live Stage-8 corridor games across the Sharbh Vyuha. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn,mn}-flagship` and `crates/{srx,sn,pn,mn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
 
-Each Vyuha repository ships eleven genres with distinct mechanical rules:
+Each Vyuha repository ships twelve genres with distinct mechanical rules:
 
-* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, `green`, `billiards`, `bowling`, and `hockey` (Cyber Rink with Laser Dash).
-* **Active Pointer — Shulni ([Tantrh/shulni](https://github.com/Tantrh/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, `slagputt`, `slagcue`, `slagbowl`, and `slaghockey` (Forge Rink with Molten Slapshot).
-* **Active Pointer — Prangri ([Tantrh/prangri](https://github.com/Tantrh/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, `prismputt`, `prismcue`, `prismbowl`, and `prismrink` (Prism Rink with Refract Split).
-* **Active Pointer — Mandrh ([Tantrh/mandrh](https://github.com/Tantrh/mandrh), `mandrh.dev/play/`):** `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, `cue`, `bowl`, and `rink` (Summit Rink with Capability Dash and Fork-Undo).
+* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, `green`, `billiards`, `bowling`, `hockey`, and `stack` (Cyber Stack with Cedar Lock purge).
+* **Active Pointer — Shulni ([Tantrh/shulni](https://github.com/Tantrh/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, `slagputt`, `slagcue`, `slagbowl`, `slaghockey`, and `slagstack` (Forge Stack with Molten Row).
+* **Active Pointer — Prangri ([Tantrh/prangri](https://github.com/Tantrh/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, `prismputt`, `prismcue`, `prismbowl`, `prismrink`, and `prismstack` (Prism Stack with Chromatic Cascade).
+* **Active Pointer — Mandrh ([Tantrh/mandrh](https://github.com/Tantrh/mandrh), `mandrh.dev/play/`):** `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, `cue`, `bowl`, `rink`, and `stack` (Summit Stack with Hold, Row Purge, and Fork-Undo).
 
 The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile. A pure-Rust `sim` / `scene` / `webgl2` trait boundary lets future Prangri native hosts drive the same simulation core.
 
@@ -27,7 +27,7 @@ The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile.
 | Term | Definition |
 | :--- | :--- |
 | **Stage-8 Arcade** | Existing 24 corridor triage games across `crates/{srx,sn,pn,mn}-arcade` (`<= 2,500` SLOC, `<= 4,096 B` gz `boot.js`). |
-| **Tier-2 Flagship** | Excluded multi-genre WebGL2 PBR engine (`*-flagship` and `*-flagship-sys`) that runs 44 titles across 11 genres and 4 Vyuha repos. |
+| **Tier-2 Flagship** | Excluded multi-genre WebGL2 PBR engine (`*-flagship` and `*-flagship-sys`) that runs 48 titles across 12 genres and 4 Vyuha repos. |
 | **Stylized Hyper-Tactile PBR** | Physically based lighting over beveled industrial geometry, armored courier rigs, and optical polyhedra (no bare-human faces). |
 | **`WorldPack`** | Repo-owned `src/world.rs` trait supplying biome materials, mechanical mutators, captions, and subtle easter eggs. |
 | **`src/core/`** | Byte-identical shared engine source synced across all three standalone repos via SHA-256 verification. |
@@ -178,6 +178,7 @@ Each title implements a distinct rule hook inside `WorldPack` rather than a pale
 | `sharbh` | `billiards` | Billiards (3D) | Obsidian table and cyan rails | Laser Sight bank aim |
 | `sharbh` | `bowling` | Bowling (3D) | Maple lane and cyan gutters | Laser Pin lane guide |
 | `sharbh` | `hockey` | Air Hockey (3D) | Iced slab and cyan rails | Laser Dash burst and bank guide |
+| `sharbh` | `stack` | Stacker (3D) | Brushed-steel well and lacquer blocks | Cedar Lock bottom-row purge |
 | `shulni` | `forge` | Endless Runner | Molten brass and slate foundry | Thermal updraft jump-chains + swinging crane ladles |
 | `shulni` | `crucible` | Match-3 (8×8) | Cut metal, sapphire, and amber | Shifting brass conveyor row + alloy ingot drops |
 | `shulni` | `anvil` | Brick-Breaker (3D) | Molten brass and slate anvil | Molten slag armored brick regeneration |
@@ -432,16 +433,16 @@ All changes run in phased order (Phase 0 -> Phase 1 in `sharbh` first, then Phas
 
 ---
 
-## Vyuha 44-Game Delivery Ledger
+## Vyuha 48-Game Delivery Ledger
 
-All four Vyuha repositories ship eleven clean-room 3D genres on excluded pure-Rust crates under `Apache-2.0` with zero external dependencies.
+All four Vyuha repositories ship twelve clean-room 3D genres on excluded pure-Rust crates under `Apache-2.0` with zero external dependencies.
 
 | Repo | Excluded Crate Pair | Live Play Hub | Genres Shipped | Key Airlock and Bundle Evidence |
 | :--- | :--- | :--- | :--- | :--- |
-| `sharbh` | `srx-flagship` + `srx-flagship-sys` | `sharbh.dev/learn/play/` | `11` (`metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, `green`, `billiards`, `bowling`, `hockey`) | Zero-JS hub, scoped flagship CSP, 44-game Vyuha directory. |
-| `shulni` | `sn-flagship` + `sn-flagship-sys` | `shulni.dev/learn/` | `11` (`forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, `slagputt`, `slagcue`, `slagbowl`, `slaghockey`) | Zero-JS hub, scoped flagship CSP, 44-game Vyuha directory. |
-| `prangri` | `pn-flagship` + `pn-flagship-sys` | `prangri.dev/play/` | `11` (`skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, `prismputt`, `prismcue`, `prismbowl`, `prismrink`) | Zero-JS hub, scoped flagship CSP, 44-game Vyuha directory. |
-| `mandrh` | `mn-flagship` + `mn-flagship-sys` | `mandrh.dev/play/` | `11` (`ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, `cue`, `bowl`, `rink`) | `18` detached CSP airlocks (`1` studio + `11` flagship + `6` arcade), 44-game Vyuha directory. |
+| `sharbh` | `srx-flagship` + `srx-flagship-sys` | `sharbh.dev/learn/play/` | `12` (`metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, `green`, `billiards`, `bowling`, `hockey`, `stack`) | Zero-JS hub, scoped flagship CSP, 48-game Vyuha directory. |
+| `shulni` | `sn-flagship` + `sn-flagship-sys` | `shulni.dev/learn/` | `12` (`forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, `slagputt`, `slagcue`, `slagbowl`, `slaghockey`, `slagstack`) | Zero-JS hub, scoped flagship CSP, 48-game Vyuha directory. |
+| `prangri` | `pn-flagship` + `pn-flagship-sys` | `prangri.dev/play/` | `12` (`skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, `prismputt`, `prismcue`, `prismbowl`, `prismrink`, `prismstack`) | Zero-JS hub, scoped flagship CSP, 48-game Vyuha directory. |
+| `mandrh` | `mn-flagship` + `mn-flagship-sys` | `mandrh.dev/play/` | `12` (`ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, `cue`, `bowl`, `rink`, `stack`) | `19` detached CSP airlocks (`1` studio + `12` flagship + `6` arcade), 48-game Vyuha directory. |
 
 ---
 

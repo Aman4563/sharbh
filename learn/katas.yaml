@@ -20,3 +20,7 @@ kata: 09-unicode-spoof|developer|intermediate|rustc_test|main.rs|flags_invisible
 hint: 09-unicode-spoof|Check c.is_control() plus U+061C, U+200B..=U+200F, U+202A..=U+202E, U+2066..=U+2069, and U+E0000..=U+E007F.
 kata: 10-airgap-route|architect|intermediate|rustc_test|main.rs|blocks_egress_in_airgap_and_allows_local_loopback|Enforce AirgapLocal Egress Block|Allow only loopback hosts when AirgapLocal mode is active and reject empty hosts.
 hint: 10-airgap-route|Return false for empty hosts; when airgap_local is true, match only 127.0.0.1, localhost, or ::1.
+kata: 11-wasi-arg-guard|developer|beginner|rustc_test|main.rs|rejects_empty_or_control_wasi_plugin_args|Guard WASI Plugin Arguments|Reject empty args, NUL/control characters, and parent-dir traversal in WASI plugin args.
+hint: 11-wasi-arg-guard|Return false when arg is empty, contains control chars, or contains "..".
+kata: 12-sri-pin-check|architect|intermediate|rustc_test|main.rs|accepts_only_valid_sha256_sri_digest|Verify SHA-256 SRI Integrity Pin|Accept only exact sha256-<44 base64 chars> Subresource Integrity strings fail-closed.
+hint: 12-sri-pin-check|Strip "sha256-", check length == 44, and check all bytes are ASCII alphanumeric or '+', '/', '='.
