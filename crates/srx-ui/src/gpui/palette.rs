@@ -978,12 +978,16 @@ pub fn render_settings(
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.roam_start_app =
-                                                if this.settings_desk.model.roam_start_app == "home" {
-                                                    "coding".to_owned()
-                                                } else {
-                                                    "home".to_owned()
-                                                };
+                                            this.settings_desk.model.roam_start_app = if this
+                                                .settings_desk
+                                                .model
+                                                .roam_start_app
+                                                == "home"
+                                            {
+                                                "coding".to_owned()
+                                            } else {
+                                                "home".to_owned()
+                                            };
                                             this.persist_settings_to_daemon();
                                             cx.notify();
                                         }
@@ -1008,7 +1012,12 @@ pub fn render_settings(
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
                                             this.settings_desk.model.roam_chat_mode_default =
-                                                match this.settings_desk.model.roam_chat_mode_default.as_str() {
+                                                match this
+                                                    .settings_desk
+                                                    .model
+                                                    .roam_chat_mode_default
+                                                    .as_str()
+                                                {
                                                     "auto" => "people".to_owned(),
                                                     "people" => "agent".to_owned(),
                                                     _ => "auto".to_owned(),
@@ -1037,7 +1046,10 @@ pub fn render_settings(
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
                                             this.settings_desk.model.roam_place_inherit_default =
-                                                !this.settings_desk.model.roam_place_inherit_default;
+                                                !this
+                                                    .settings_desk
+                                                    .model
+                                                    .roam_place_inherit_default;
                                             this.persist_settings_to_daemon();
                                             cx.notify();
                                         }
@@ -1095,7 +1107,10 @@ pub fn render_settings(
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
                                             this.settings_desk.model.roam_canvas_follow_enabled =
-                                                !this.settings_desk.model.roam_canvas_follow_enabled;
+                                                !this
+                                                    .settings_desk
+                                                    .model
+                                                    .roam_canvas_follow_enabled;
                                             this.persist_settings_to_daemon();
                                             cx.notify();
                                         }
@@ -1123,7 +1138,10 @@ pub fn render_settings(
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if !this.shell.is_kiosk_tv() {
-                                            let cur = this.settings_desk.model.roam_transcript_detail_level;
+                                            let cur = this
+                                                .settings_desk
+                                                .model
+                                                .roam_transcript_detail_level;
                                             this.settings_desk.model.roam_transcript_detail_level =
                                                 if cur >= 4 { 1 } else { cur.saturating_add(1) };
                                             this.persist_settings_to_daemon();
@@ -1191,6 +1209,70 @@ pub fn render_settings(
                                             "On"
                                         } else {
                                             "Off"
+                                        }
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-ag-work-mode")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.settings_desk.model.work_mode =
+                                                if this.settings_desk.model.work_mode
+                                                    == "knowledge_work"
+                                                {
+                                                    "software_engineering".to_owned()
+                                                } else {
+                                                    "knowledge_work".to_owned()
+                                                };
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Work Mode: {}",
+                                        if view.settings_desk.model.work_mode == "knowledge_work" {
+                                            "Knowledge Work"
+                                        } else {
+                                            "Software Engineering"
+                                        }
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-ag-browser-tab-muted")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.settings_desk.model.browser_tab_muted =
+                                                !this.settings_desk.model.browser_tab_muted;
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Browser Tab Audio: {}",
+                                        if view.settings_desk.model.browser_tab_muted {
+                                            "Muted"
+                                        } else {
+                                            "On"
                                         }
                                     )),
                             )

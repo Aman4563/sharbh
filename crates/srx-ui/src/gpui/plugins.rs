@@ -703,10 +703,21 @@ pub fn render_live_daemon_plugins_section(
                 view.roam.workspace.places.len(),
                 view.roam.pending_inbox_count(),
                 view.roam.workspace.chat_mode,
-                view.roam.workspace.onboarding.current_step.saturating_add(1).min(12)
+                view.roam
+                    .workspace
+                    .onboarding
+                    .current_step
+                    .saturating_add(1)
+                    .min(12)
             )),
     );
-    for (idx, p) in view.roam.plugins.iter().take(MAX_DISPLAY_TABLE_ROWS).enumerate() {
+    for (idx, p) in view
+        .roam
+        .plugins
+        .iter()
+        .take(MAX_DISPLAY_TABLE_ROWS)
+        .enumerate()
+    {
         let pname = p.name.clone();
         let next_enabled = !p.enabled;
         let state_lbl = if p.required {

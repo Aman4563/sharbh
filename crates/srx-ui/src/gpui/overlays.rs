@@ -5,11 +5,33 @@ use crate::gpui::tokens::{morph_card_radius_px, morph_chip_radius_px, morph_cont
 use crate::gpui_app::{SharbhDesktopView, native_backend_label, rgba8_to_gpui};
 use crate::security::PreviewRenderOutput;
 use crate::workspace::FilePreviewKind;
-use gpui::{Context, SharedString, div, prelude::*, px};
+use gpui::{Context, SharedString, div, img, prelude::*, px};
 use srx_kit::PlanProposalReviewModel;
 use srx_proto::{ActionRisk, McpCallReq, McpGrantReq, McpRevokeReq, WorktreeCardState};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+
+/// Converts an RGBA8 [`crate::media::DecodedRasterImage`] into a BGRA8 [`gpui::RenderImage`].
+pub(crate) fn decoded_raster_to_render_image(
+    decoded: &crate::media::DecodedRasterImage,
+) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    if decoded.width == 0 || decoded.height == 0 {
+        return None;
+    }
+    let expected = (decoded.width as usize)
+        .checked_mul(decoded.height as usize)?
+        .checked_mul(4)?;
+    if decoded.rgba8.len() != expected {
+        return None;
+    }
+    let mut bgra = Vec::with_capacity(expected);
+    for px in decoded.rgba8.as_chunks::<4>().0 {
+        bgra.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+    }
+    let buf = image::RgbaImage::from_raw(decoded.width, decoded.height, bgra)?;
+    let frame = image::Frame::new(buf);
+    Some(std::sync::Arc::new(gpui::RenderImage::new(vec![frame])))
+}
 
 impl SharbhDesktopView {
     pub(crate) fn render_preview_panel(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -324,6 +346,23 @@ impl SharbhDesktopView {
                                     .child("+"),
                             ),
                     );
+                if let Some(decoded) = self.raster_cache.peek(&cached_key)
+                    && let Some(render_img) = decoded_raster_to_render_image(decoded)
+                {
+                    let display_w =
+                        (decoded.width as f32 * self.media_preview_zoom).clamp(16.0, 1024.0);
+                    let aspect = decoded.height as f32 / (decoded.width.max(1) as f32);
+                    let display_h = (display_w * aspect).clamp(16.0, 1024.0);
+                    panel = panel.child(
+                        div()
+                            .p_2()
+                            .rounded(px(ctrl_r))
+                            .bg(rgba8_to_gpui(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .child(img(render_img).w(px(display_w)).h(px(display_h))),
+                    );
+                }
                 if let Some(summary) = worker_summary {
                     panel = panel.child(
                         div()
@@ -467,6 +506,23 @@ impl SharbhDesktopView {
                                     .child("+"),
                             ),
                     );
+                if let Some(decoded) = self.raster_cache.peek(&cached_key)
+                    && let Some(render_img) = decoded_raster_to_render_image(decoded)
+                {
+                    let display_w =
+                        (decoded.width as f32 * self.media_preview_zoom).clamp(16.0, 1024.0);
+                    let aspect = decoded.height as f32 / (decoded.width.max(1) as f32);
+                    let display_h = (display_w * aspect).clamp(16.0, 1024.0);
+                    panel = panel.child(
+                        div()
+                            .p_2()
+                            .rounded(px(ctrl_r))
+                            .bg(rgba8_to_gpui(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .child(img(render_img).w(px(display_w)).h(px(display_h))),
+                    );
+                }
                 if let Some(summary) = worker_summary {
                     panel = panel.child(
                         div()

@@ -5346,3 +5346,32 @@ fn zed_editor_keyboard_prediction_tab_alt_right_esc_tab_size_and_live_settings()
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn decoded_raster_to_render_image_swaps_rgba_to_bgra_for_gpui_canvas() {
+    let decoded = crate::media::DecodedRasterImage {
+        width: 2,
+        height: 1,
+        rgba8: vec![
+            0x11, 0x22, 0x33, 0xFF, // R=11, G=22, B=33, A=FF
+            0xAA, 0xBB, 0xCC, 0x80, // R=AA, G=BB, B=CC, A=80
+        ],
+        byte_len: 8,
+        source_blake3: [0u8; 32],
+    };
+    let img = crate::gpui::overlays::decoded_raster_to_render_image(&decoded)
+        .unwrap_or_else(|| panic!("expected RenderImage"));
+    let size = img.size(0);
+    assert_eq!(i32::from(size.width), 2);
+    assert_eq!(i32::from(size.height), 1);
+    assert_eq!(
+        img.as_bytes(0),
+        Some(
+            [
+                0x33, 0x22, 0x11, 0xFF, // B=33, G=22, R=11, A=FF
+                0xCC, 0xBB, 0xAA, 0x80, // B=CC, G=BB, R=AA, A=80
+            ]
+            .as_slice()
+        )
+    );
+}
