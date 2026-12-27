@@ -74,6 +74,9 @@ pub struct ArchSpec {
     pub sliding_window_pattern: Option<usize>,
     pub embed_scale: f32,
     pub attn_scale_div: f32,
+    pub attn_scale_override: Option<f32>,
+    pub residual_scale: f32,
+    pub logit_scale: f32,
     pub expert_count: usize,
     pub expert_used_count: usize,
     pub norm_topk_prob: bool,
@@ -88,12 +91,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "qwen3moe" => Some("qwen3moe"),
         "phi3" => Some("phi3"),
         "gemma3" => Some("gemma3"),
+        "granite" => Some("granite"),
+        "granitemoe" => Some("granitemoe"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -113,7 +118,10 @@ impl ArchSpec {
             }
             let norm = meta_bool(ct, &format!("{prefix}.norm_topk_prob"))
                 .or_else(|| meta_bool(ct, &format!("{prefix}.expert_weights_norm")))
-                .unwrap_or(matches!(arch, "llama" | "mistral" | "qwen3" | "qwen3moe"));
+                .unwrap_or(matches!(
+                    arch,
+                    "llama" | "mistral" | "qwen3" | "qwen3moe" | "granitemoe"
+                ));
             (raw_expert_count, used, norm)
         } else {
             (0, 0, false)
@@ -231,6 +239,12 @@ impl ArchSpec {
         };
         let embed_scale = if arch == "gemma3" {
             (embedding_length as f32).sqrt()
+        } else if matches!(arch, "granite" | "granitemoe") {
+            let es = meta_f32(ct, &format!("{prefix}.embedding_scale")).unwrap_or(1.0);
+            if !es.is_finite() || es <= 0.0 {
+                candle_core::bail!("invalid embedding_scale={es}");
+            }
+            es
         } else {
             1.0
         };
@@ -246,6 +260,37 @@ impl ArchSpec {
             div
         } else {
             head_dim as f32
+        };
+        let attn_scale_override = if matches!(arch, "granite" | "granitemoe") {
+            match meta_f32(ct, &format!("{prefix}.attention.scale")) {
+                Some(s) => {
+                    if !s.is_finite() || s <= 0.0 {
+                        candle_core::bail!("invalid attention.scale={s}");
+                    }
+                    Some(s)
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
+        let residual_scale = if matches!(arch, "granite" | "granitemoe") {
+            let rs = meta_f32(ct, &format!("{prefix}.residual_scale")).unwrap_or(1.0);
+            if !rs.is_finite() || rs <= 0.0 {
+                candle_core::bail!("invalid residual_scale={rs}");
+            }
+            rs
+        } else {
+            1.0
+        };
+        let logit_scale = if matches!(arch, "granite" | "granitemoe") {
+            let ls = meta_f32(ct, &format!("{prefix}.logit_scale")).unwrap_or(1.0);
+            if !ls.is_finite() || ls <= 0.0 {
+                candle_core::bail!("invalid logit_scale={ls}");
+            }
+            ls
+        } else {
+            1.0
         };
 
         Ok(Self {
@@ -266,6 +311,9 @@ impl ArchSpec {
             sliding_window_pattern,
             embed_scale,
             attn_scale_div,
+            attn_scale_override,
+            residual_scale,
+            logit_scale,
             expert_count,
             expert_used_count,
             norm_topk_prob,
@@ -891,11 +939,17 @@ impl GqaModel {
         let h = self.forward_hidden(kv, tokens, index_pos)?;
         let last = h.narrow(1, tokens.len() - 1, 1)?;
         let normed = self.output_norm.forward(&last)?;
-        self.lm_head
+        let logits = self
+            .lm_head
             .forward(&normed)?
             .squeeze(0)?
             .squeeze(0)?
-            .to_dtype(DType::F32)
+            .to_dtype(DType::F32)?;
+        if self.spec.logit_scale != 1.0 {
+            logits * (1.0 / f64::from(self.spec.logit_scale))
+        } else {
+            Ok(logits)
+        }
     }
 
     /// Runs forward through all layers and returns 2D `[seq_len, vocab_size]` `F32` logits.
@@ -907,10 +961,16 @@ impl GqaModel {
     ) -> candle_core::Result<Tensor> {
         let h = self.forward_hidden(kv, tokens, index_pos)?;
         let normed = self.output_norm.forward(&h)?;
-        self.lm_head
+        let logits = self
+            .lm_head
             .forward(&normed)?
             .squeeze(0)?
-            .to_dtype(DType::F32)
+            .to_dtype(DType::F32)?;
+        if self.spec.logit_scale != 1.0 {
+            logits * (1.0 / f64::from(self.spec.logit_scale))
+        } else {
+            Ok(logits)
+        }
     }
 
     /// Verifies a Phase 1.5 speculative draft batch in one batched target forward pass
@@ -1549,10 +1609,16 @@ impl GqaStage {
         }
         let last = hidden.narrow(1, seq_len - 1, 1)?;
         let normed = norm.forward(&last)?;
-        head.forward(&normed)?
+        let logits = head
+            .forward(&normed)?
             .squeeze(0)?
             .squeeze(0)?
-            .to_dtype(DType::F32)
+            .to_dtype(DType::F32)?;
+        if self.spec.logit_scale != 1.0 {
+            logits * (1.0 / f64::from(self.spec.logit_scale))
+        } else {
+            Ok(logits)
+        }
     }
 
     fn device(&self) -> &Device {
@@ -2546,7 +2612,9 @@ fn run_gqa_layers(
     let head_dim = spec.head_dim;
     let n_rep = n_head / n_kv_head;
     let attn_out_dim = n_head * head_dim;
-    let scale = 1.0 / spec.attn_scale_div.sqrt();
+    let scale = spec
+        .attn_scale_override
+        .unwrap_or_else(|| 1.0 / spec.attn_scale_div.sqrt());
     let kv_dtype = kv.dtype();
 
     let use_metal_sdpa = device.is_metal() && is_sdpa_supported_head_dim(spec.head_dim);
@@ -2839,6 +2907,9 @@ fn run_gqa_layers(
         if let Some(ref pan) = layer.post_attn_norm {
             proj = pan.forward(&proj)?;
         }
+        if spec.residual_scale != 1.0 {
+            proj = (proj * f64::from(spec.residual_scale))?;
+        }
         h = (proj + residual)?;
 
         let mlp_residual = &h;
@@ -2846,6 +2917,9 @@ fn run_gqa_layers(
         let mut mlp_out = layer.ffn.forward(&norm2)?;
         if let Some(ref pfn) = layer.post_ffn_norm {
             mlp_out = pfn.forward(&mlp_out)?;
+        }
+        if spec.residual_scale != 1.0 {
+            mlp_out = (mlp_out * f64::from(spec.residual_scale))?;
         }
         h = (mlp_out + mlp_residual)?;
     }

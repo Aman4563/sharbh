@@ -187,6 +187,9 @@ fn gqa_stage_validates_bounds_and_quantized_handoff_shape() -> Result<(), Box<dy
         attn_scale_div: 16.0,
         expert_count: 0,
         expert_used_count: 0,
+        attn_scale_override: None,
+        residual_scale: 1.0,
+        logit_scale: 1.0,
         norm_topk_prob: false,
     };
 

@@ -4186,3 +4186,564 @@ fn gqa_stage_and_model_create_kv_slot_wire_swa_ring_windows() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn det_q8_3d(experts: usize, rows: usize, cols: usize, seed: u64, amp: f32) -> QTensor {
+    let len = experts * rows * cols;
+    let mut data = Vec::with_capacity(len);
+    for i in 0..len {
+        let mut z = (i as u64)
+            .wrapping_add(seed)
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        let u = ((z >> 40) as f32) / ((1u32 << 24) as f32);
+        data.push((u * 2.0 - 1.0) * amp);
+    }
+    let t = Tensor::from_vec(data, (experts, rows, cols), &Device::Cpu)
+        .unwrap_or_else(|e| panic!("det_q8_3d tensor: {e}"));
+    QTensor::quantize(&t, GgmlDType::Q8_0).unwrap_or_else(|e| panic!("quantize 3d Q8_0: {e}"))
+}
+
+fn write_synthetic_granite_gguf(
+    path: &Path,
+    is_moe: bool,
+    embed_scale: f32,
+    residual_scale: f32,
+    logit_scale: f32,
+    attn_scale: Option<f32>,
+) {
+    const VOCAB: usize = 64;
+    const BLOCKS: usize = 2;
+    const HEAD_DIM: usize = 32;
+    const HEADS: usize = 2;
+    const KV_HEADS: usize = 1;
+    const HIDDEN: usize = HEADS * HEAD_DIM;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = KV_HEADS * HEAD_DIM;
+    const INTER: usize = 128;
+    const EXPERTS: usize = 4;
+    const TOP_K: usize = 2;
+
+    let arch = if is_moe { "granitemoe" } else { "granite" };
+    let (vocab_vals, token_types) = tiny_vocab_values(VOCAB);
+    let mut metadata: Vec<(String, gguf_file::Value)> = vec![
+        (
+            "general.architecture".to_owned(),
+            gguf_file::Value::String(arch.to_owned()),
+        ),
+        (
+            format!("{arch}.attention.head_count"),
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            format!("{arch}.attention.head_count_kv"),
+            gguf_file::Value::U32(KV_HEADS as u32),
+        ),
+        (
+            format!("{arch}.block_count"),
+            gguf_file::Value::U32(BLOCKS as u32),
+        ),
+        (
+            format!("{arch}.embedding_length"),
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        (format!("{arch}.context_length"), gguf_file::Value::U32(256)),
+        (
+            format!("{arch}.attention.layer_norm_rms_epsilon"),
+            gguf_file::Value::F32(1e-5),
+        ),
+        (
+            format!("{arch}.rope.freq_base"),
+            gguf_file::Value::F32(10_000.0),
+        ),
+        (
+            format!("{arch}.embedding_scale"),
+            gguf_file::Value::F32(embed_scale),
+        ),
+        (
+            format!("{arch}.residual_scale"),
+            gguf_file::Value::F32(residual_scale),
+        ),
+        (
+            format!("{arch}.logit_scale"),
+            gguf_file::Value::F32(logit_scale),
+        ),
+        (
+            "tokenizer.ggml.model".to_owned(),
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.pre".to_owned(),
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.tokens".to_owned(),
+            gguf_file::Value::Array(vocab_vals),
+        ),
+        (
+            "tokenizer.ggml.merges".to_owned(),
+            gguf_file::Value::Array(Vec::new()),
+        ),
+        (
+            "tokenizer.ggml.token_type".to_owned(),
+            gguf_file::Value::Array(token_types),
+        ),
+        (
+            "tokenizer.ggml.bos_token_id".to_owned(),
+            gguf_file::Value::U32(0),
+        ),
+        (
+            "tokenizer.ggml.eos_token_id".to_owned(),
+            gguf_file::Value::U32(1),
+        ),
+    ];
+    if let Some(s) = attn_scale {
+        metadata.push((format!("{arch}.attention.scale"), gguf_file::Value::F32(s)));
+    }
+    if is_moe {
+        metadata.push((
+            format!("{arch}.expert_count"),
+            gguf_file::Value::U32(EXPERTS as u32),
+        ));
+        metadata.push((
+            format!("{arch}.expert_used_count"),
+            gguf_file::Value::U32(TOP_K as u32),
+        ));
+    }
+    let meta_refs: Vec<(&str, &gguf_file::Value)> =
+        metadata.iter().map(|(k, v)| (k.as_str(), v)).collect();
+
+    let mut owned: Vec<(String, QTensor)> = vec![
+        (
+            "token_embd.weight".to_owned(),
+            det_f32_fullrank(VOCAB, HIDDEN, 111, 0.10),
+        ),
+        ("output_norm.weight".to_owned(), norm_f32(HIDDEN, 0.22)),
+        (
+            "output.weight".to_owned(),
+            det_f32_fullrank(VOCAB, HIDDEN, 222, 0.10),
+        ),
+    ];
+    for l in 0..BLOCKS {
+        let base = (l as u64) * 1_000;
+        let sf = (l as f32) * 0.37;
+        owned.push((
+            format!("blk.{l}.attn_norm.weight"),
+            norm_f32(HIDDEN, 0.3 + sf),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_norm.weight"),
+            norm_f32(HIDDEN, 0.4 + sf),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_q.weight"),
+            det_f32_fullrank(Q_DIM, HIDDEN, 300 + base, 0.25),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_k.weight"),
+            det_f32_fullrank(KV_DIM, HIDDEN, 400 + base, 0.25),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_v.weight"),
+            det_f32_fullrank(KV_DIM, HIDDEN, 500 + base, 0.12),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_output.weight"),
+            det_f32_fullrank(HIDDEN, Q_DIM, 600 + base, 0.12),
+        ));
+        if is_moe {
+            owned.push((
+                format!("blk.{l}.ffn_gate_inp.weight"),
+                det_f32_fullrank(EXPERTS, HIDDEN, 700 + base, 0.15),
+            ));
+            owned.push((
+                format!("blk.{l}.ffn_gate_exps.weight"),
+                det_q8_3d(EXPERTS, INTER, HIDDEN, 750 + base, 0.10),
+            ));
+            owned.push((
+                format!("blk.{l}.ffn_up_exps.weight"),
+                det_q8_3d(EXPERTS, INTER, HIDDEN, 800 + base, 0.10),
+            ));
+            owned.push((
+                format!("blk.{l}.ffn_down_exps.weight"),
+                det_q8_3d(EXPERTS, HIDDEN, INTER, 850 + base, 0.10),
+            ));
+        } else {
+            owned.push((
+                format!("blk.{l}.ffn_gate.weight"),
+                det_f32_fullrank(INTER, HIDDEN, 700 + base, 0.10),
+            ));
+            owned.push((
+                format!("blk.{l}.ffn_up.weight"),
+                det_f32_fullrank(INTER, HIDDEN, 800 + base, 0.10),
+            ));
+            owned.push((
+                format!("blk.{l}.ffn_down.weight"),
+                det_f32_fullrank(HIDDEN, INTER, 900 + base, 0.10),
+            ));
+        }
+    }
+    let tensor_refs: Vec<(&str, &QTensor)> = owned.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    let mut file =
+        std::fs::File::create(path).unwrap_or_else(|e| panic!("create {}: {e}", path.display()));
+    gguf_file::write(&mut file, &meta_refs, &tensor_refs)
+        .unwrap_or_else(|e| panic!("write granite {}: {e}", path.display()));
+}
+
+fn ref_granite_forward_last(
+    ct: &gguf_file::Content,
+    file: &mut std::fs::File,
+    tokens: &[u32],
+    embed_scale: f32,
+    residual_scale: f32,
+    logit_scale: f32,
+    attn_scale: Option<f32>,
+) -> Vec<f32> {
+    let cpu = Device::Cpu;
+    let load_f32 = |f: &mut std::fs::File, name: &str| -> Tensor {
+        ct.tensor(f, name, &cpu)
+            .and_then(|q| q.dequantize(&cpu))
+            .and_then(|t| t.to_dtype(DType::F32))
+            .unwrap_or_else(|e| panic!("load {name}: {e}"))
+    };
+    let emb = load_f32(file, "token_embd.weight");
+    let ids = Tensor::new(tokens, &cpu).unwrap_or_else(|e| panic!("ids: {e}"));
+    let mut h = emb
+        .index_select(&ids, 0)
+        .and_then(|t| t.unsqueeze(0))
+        .and_then(|t| t * f64::from(embed_scale))
+        .unwrap_or_else(|e| panic!("embed scale: {e}"));
+    let seq_len = tokens.len();
+    let scale = f64::from(attn_scale.unwrap_or(1.0 / (32.0f32).sqrt()));
+    let mut mask_vec = vec![0.0f32; seq_len * seq_len];
+    for r in 0..seq_len {
+        for c in (r + 1)..seq_len {
+            mask_vec[r * seq_len + c] = f32::NEG_INFINITY;
+        }
+    }
+    let mask = Tensor::from_vec(mask_vec, (1, 1, seq_len, seq_len), &cpu)
+        .unwrap_or_else(|e| panic!("mask: {e}"));
+
+    for l in 0..2usize {
+        let p = format!("blk.{l}");
+        let x = ref_rms_norm(&h, &load_f32(file, &format!("{p}.attn_norm.weight")), 1e-5);
+        let q = ref_qlinear(ct, file, &format!("{p}.attn_q.weight"), &x)
+            .reshape((1, seq_len, 2, 32))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("q: {e}"));
+        let k = ref_qlinear(ct, file, &format!("{p}.attn_k.weight"), &x)
+            .reshape((1, seq_len, 1, 32))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("k: {e}"));
+        let v = ref_qlinear(ct, file, &format!("{p}.attn_v.weight"), &x)
+            .reshape((1, seq_len, 1, 32))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("v: {e}"));
+        let q = ref_rope_interleaved(&q, 0, 10_000.0, &[1.0; 16]);
+        let k = ref_rope_interleaved(&k, 0, 10_000.0, &[1.0; 16]);
+        let k_rep = k
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, 1, 2, seq_len, 32)))
+            .and_then(|t| t.reshape((1, 2, seq_len, 32)))
+            .unwrap_or_else(|e| panic!("k_rep: {e}"));
+        let v_rep = v
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, 1, 2, seq_len, 32)))
+            .and_then(|t| t.reshape((1, 2, seq_len, 32)))
+            .unwrap_or_else(|e| panic!("v_rep: {e}"));
+        let attn = k_rep
+            .t()
+            .and_then(|kt| q.matmul(&kt))
+            .and_then(|t| t * scale)
+            .and_then(|t| t.broadcast_add(&mask))
+            .and_then(|t| candle_nn::ops::softmax_last_dim(&t))
+            .and_then(|pr| pr.matmul(&v_rep.contiguous().unwrap_or_else(|e| panic!("{e}"))))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .and_then(|t| t.reshape((1, seq_len, 64)))
+            .unwrap_or_else(|e| panic!("attn: {e}"));
+        let proj = (ref_qlinear(ct, file, &format!("{p}.attn_output.weight"), &attn)
+            * f64::from(residual_scale))
+        .unwrap_or_else(|e| panic!("proj scale: {e}"));
+        h = (&h + &proj).unwrap_or_else(|e| panic!("res1: {e}"));
+
+        let m_in = ref_rms_norm(&h, &load_f32(file, &format!("{p}.ffn_norm.weight")), 1e-5);
+        let gate = ref_qlinear(ct, file, &format!("{p}.ffn_gate.weight"), &m_in);
+        let up = ref_qlinear(ct, file, &format!("{p}.ffn_up.weight"), &m_in);
+        let act = candle_nn::ops::silu(&gate)
+            .and_then(|g| g * up)
+            .unwrap_or_else(|e| panic!("swiglu: {e}"));
+        let mlp = (ref_qlinear(ct, file, &format!("{p}.ffn_down.weight"), &act)
+            * f64::from(residual_scale))
+        .unwrap_or_else(|e| panic!("mlp scale: {e}"));
+        h = (&h + &mlp).unwrap_or_else(|e| panic!("res2: {e}"));
+    }
+    let last = h
+        .narrow(1, seq_len - 1, 1)
+        .unwrap_or_else(|e| panic!("last: {e}"));
+    let normed = ref_rms_norm(&last, &load_f32(file, "output_norm.weight"), 1e-5);
+    let out = (ref_qlinear(ct, file, "output.weight", &normed) * (1.0 / f64::from(logit_scale)))
+        .unwrap_or_else(|e| panic!("logit scale: {e}"));
+    out.squeeze(0)
+        .and_then(|t| t.squeeze(0))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("out: {e}"))
+}
+
+#[test]
+fn gqa_granite_dense_and_moe_multipliers_match_reference_and_stage_parity() {
+    use srx_llm::gqa::{ArchSpec, GqaModel, GqaStage};
+    use srx_proto::PipelineStagePlan;
+
+    let dir = temp_dir("granite-parity");
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+    let tol = if device.is_metal() { 5e-3f32 } else { 1e-3f32 };
+
+    // 1. Dense granite with non-trivial multipliers vs clean-room reference and unscaled.
+    let dense_path = dir.join("granite-dense.gguf");
+    let unscaled_path = dir.join("granite-unscaled.gguf");
+    write_synthetic_granite_gguf(&dense_path, false, 12.0, 0.22, 8.0, Some(0.03125));
+    write_synthetic_granite_gguf(&unscaled_path, false, 1.0, 1.0, 1.0, None);
+
+    let mut f_sc = std::fs::File::open(&dense_path).unwrap_or_else(|e| panic!("open sc: {e}"));
+    let ct_sc = gguf_file::Content::read(&mut f_sc).unwrap_or_else(|e| panic!("read sc: {e}"));
+    let m_sc = GqaModel::from_gguf("granite", &ct_sc, &mut f_sc, &device)
+        .unwrap_or_else(|e| panic!("load granite: {e}"));
+    assert!(!m_sc.spec().rope_is_neox);
+    assert_eq!(m_sc.spec().embed_scale, 12.0);
+    assert_eq!(m_sc.spec().residual_scale, 0.22);
+    assert_eq!(m_sc.spec().logit_scale, 8.0);
+    assert_eq!(m_sc.spec().attn_scale_override, Some(0.03125));
+
+    let mut f_un = std::fs::File::open(&unscaled_path).unwrap_or_else(|e| panic!("open un: {e}"));
+    let ct_un = gguf_file::Content::read(&mut f_un).unwrap_or_else(|e| panic!("read un: {e}"));
+    let m_un = GqaModel::from_gguf("granite", &ct_un, &mut f_un, &device)
+        .unwrap_or_else(|e| panic!("load granite un: {e}"));
+
+    let mut f_ref = std::fs::File::open(&dense_path).unwrap_or_else(|e| panic!("open ref: {e}"));
+    let ct_ref = gguf_file::Content::read(&mut f_ref).unwrap_or_else(|e| panic!("read ref: {e}"));
+    let seq = [2u32, 3, 4, 5, 6, 7, 8];
+    let mut a_sc = m_sc.create_kv_arena_with_quant(64, 64, KvQuant::Uncompressed);
+    let mut a_un = m_un.create_kv_arena_with_quant(64, 64, KvQuant::Uncompressed);
+
+    let ref_p = ref_granite_forward_last(
+        &ct_ref,
+        &mut f_ref,
+        &seq[..4],
+        12.0,
+        0.22,
+        8.0,
+        Some(0.03125),
+    );
+    let nat_p = m_sc
+        .forward_last_logits(a_sc.slot_mut(1), &seq[..4], 0)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("nat prefill: {e}"));
+    let un_p = m_un
+        .forward_last_logits(a_un.slot_mut(1), &seq[..4], 0)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("un prefill: {e}"));
+    let p_diff = max_abs_diff(&nat_p, &ref_p);
+    assert!(p_diff < tol, "granite prefill diff {p_diff} >= tol {tol}");
+    assert_eq!(argmax_slice(&nat_p), argmax_slice(&ref_p));
+    assert!(
+        max_abs_diff(&nat_p, &un_p) > 1e-2,
+        "expected granite multipliers to shift logits vs unscaled"
+    );
+
+    for step in 0..3usize {
+        let end = 4 + step + 1;
+        let ref_d = ref_granite_forward_last(
+            &ct_ref,
+            &mut f_ref,
+            &seq[..end],
+            12.0,
+            0.22,
+            8.0,
+            Some(0.03125),
+        );
+        let nat_d = m_sc
+            .forward_last_logits(a_sc.slot_mut(1), &[seq[end - 1]], end - 1)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("nat decode {step}: {e}"));
+        let d_diff = max_abs_diff(&nat_d, &ref_d);
+        assert!(
+            d_diff < tol,
+            "granite decode {step} diff {d_diff} >= tol {tol}"
+        );
+        assert_eq!(argmax_slice(&nat_d), argmax_slice(&ref_d));
+    }
+
+    // 2-stage split parity across Uncompressed and Q8_0 KV + native Legacy routing.
+    for (label, quant, qtol) in [
+        ("uncompressed", KvQuant::Uncompressed, tol),
+        (
+            "q8_0",
+            KvQuant::Q8_0,
+            if device.is_metal() { 4e-2 } else { 3e-2 },
+        ),
+    ] {
+        let mut f0 = std::fs::File::open(&dense_path).unwrap_or_else(|e| panic!("open g0: {e}"));
+        let ct0 = gguf_file::Content::read(&mut f0).unwrap_or_else(|e| panic!("read g0: {e}"));
+        let s0 = GqaStage::from_gguf_stage(
+            "granite",
+            &ct0,
+            &mut f0,
+            PipelineStagePlan {
+                stage_index: 0,
+                stage_count: 2,
+                start_layer: 0,
+                end_layer: 1,
+                owns_embedding: true,
+                owns_lm_head: false,
+            },
+            &device,
+        )
+        .unwrap_or_else(|e| panic!("load s0: {e}"));
+        let mut f1 = std::fs::File::open(&dense_path).unwrap_or_else(|e| panic!("open g1: {e}"));
+        let ct1 = gguf_file::Content::read(&mut f1).unwrap_or_else(|e| panic!("read g1: {e}"));
+        let s1 = GqaStage::from_gguf_stage(
+            "granite",
+            &ct1,
+            &mut f1,
+            PipelineStagePlan {
+                stage_index: 1,
+                stage_count: 2,
+                start_layer: 1,
+                end_layer: 2,
+                owns_embedding: false,
+                owns_lm_head: true,
+            },
+            &device,
+        )
+        .unwrap_or_else(|e| panic!("load s1: {e}"));
+        let mut fm = m_sc.create_kv_slot_with_quant(64, quant);
+        let mut k0 = s0.create_kv_slot_with_quant(64, quant);
+        let mut k1 = s1.create_kv_slot_with_quant(64, quant);
+        let mono = m_sc
+            .forward_last_logits(&mut fm, &seq[..5], 0)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("mono {label}: {e}"));
+        let h0 = s0
+            .forward_tokens_to_hidden(&mut k0, &seq[..5], 0)
+            .unwrap_or_else(|e| panic!("s0 {label}: {e}"));
+        let h1 = s1
+            .forward_hidden_to_hidden(&mut k1, &h0, 0)
+            .unwrap_or_else(|e| panic!("s1 {label}: {e}"));
+        let st = s1
+            .project_last_logits(&h1)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("st {label}: {e}"));
+        assert!(
+            max_abs_diff(&st, &mono) < qtol,
+            "granite stage {label} diff"
+        );
+    }
+    let loaded_dense = LoadedGgufModel::load_with_backend(&dense_path, KvBackend::Legacy)
+        .unwrap_or_else(|e| panic!("load legacy route granite: {e}"));
+    assert_eq!(loaded_dense.arch, "granite");
+    assert_eq!(loaded_dense.backend_label(), "native");
+
+    // 2. Stacked granitemoe with multipliers, single vs chunked, and native routing.
+    let moe_path = dir.join("granitemoe.gguf");
+    write_synthetic_granite_gguf(&moe_path, true, 12.0, 0.22, 8.0, Some(0.03125));
+    let mut fm_file = std::fs::File::open(&moe_path).unwrap_or_else(|e| panic!("open moe: {e}"));
+    let ct_moe = gguf_file::Content::read(&mut fm_file).unwrap_or_else(|e| panic!("read moe: {e}"));
+    let m_moe = GqaModel::from_gguf("granitemoe", &ct_moe, &mut fm_file, &device)
+        .unwrap_or_else(|e| panic!("load granitemoe: {e}"));
+    assert!(m_moe.spec().norm_topk_prob);
+    assert!(!m_moe.spec().rope_is_neox);
+
+    let mut ms_kv = m_moe.create_kv_slot_with_quant(64, KvQuant::Uncompressed);
+    let mut moe_single = Vec::new();
+    for (pos, &tok) in seq[..6].iter().enumerate() {
+        moe_single = m_moe
+            .forward_last_logits(&mut ms_kv, &[tok], pos)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("moe single {pos}: {e}"));
+    }
+    let mut mc_kv = m_moe.create_kv_slot_with_quant(64, KvQuant::Uncompressed);
+    m_moe
+        .forward_prefill_chunk(&mut mc_kv, &seq[..4], 0)
+        .unwrap_or_else(|e| panic!("moe prefill: {e}"));
+    let moe_chunk = m_moe
+        .forward_last_logits(&mut mc_kv, &seq[4..6], 4)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("moe tail: {e}"));
+    assert!(max_abs_diff(&moe_chunk, &moe_single) < tol);
+    assert_eq!(argmax_slice(&moe_chunk), argmax_slice(&moe_single));
+
+    let loaded_moe = LoadedGgufModel::load_with_backend(&moe_path, KvBackend::Legacy)
+        .unwrap_or_else(|e| panic!("load legacy route granitemoe: {e}"));
+    assert_eq!(loaded_moe.arch, "granitemoe");
+    assert_eq!(loaded_moe.backend_label(), "native");
+
+    // 3. Fail-closed metadata guards for granite scaling factors.
+    for (name, key, val, substr) in [
+        (
+            "bad-es.gguf",
+            "granite.embedding_scale",
+            0.0f32,
+            "invalid embedding_scale=",
+        ),
+        (
+            "bad-rs.gguf",
+            "granite.residual_scale",
+            -0.1f32,
+            "invalid residual_scale=",
+        ),
+        (
+            "bad-ls.gguf",
+            "granite.logit_scale",
+            0.0f32,
+            "invalid logit_scale=",
+        ),
+        (
+            "bad-as.gguf",
+            "granite.attention.scale",
+            0.0f32,
+            "invalid attention.scale=",
+        ),
+    ] {
+        let p = dir.join(name);
+        let meta = [
+            (
+                "general.architecture",
+                gguf_file::Value::String("granite".to_owned()),
+            ),
+            ("granite.block_count", gguf_file::Value::U32(2)),
+            ("granite.attention.head_count", gguf_file::Value::U32(2)),
+            ("granite.embedding_length", gguf_file::Value::U32(64)),
+            (key, gguf_file::Value::F32(val)),
+        ];
+        let refs: Vec<(&str, &gguf_file::Value)> = meta.iter().map(|(k, v)| (*k, v)).collect();
+        let mut out = std::fs::File::create(&p).unwrap_or_else(|e| panic!("create {name}: {e}"));
+        gguf_file::write(&mut out, &refs, &[]).unwrap_or_else(|e| panic!("write {name}: {e}"));
+        let mut r = std::fs::File::open(&p).unwrap_or_else(|e| panic!("open {name}: {e}"));
+        let bad_ct =
+            gguf_file::Content::read(&mut r).unwrap_or_else(|e| panic!("read {name}: {e}"));
+        let err = ArchSpec::from_gguf("granite", &bad_ct)
+            .err()
+            .unwrap_or_else(|| panic!("{name}: expected error containing '{substr}'"));
+        assert!(
+            err.to_string().contains(substr),
+            "{name}: expected '{substr}' in '{err}'"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

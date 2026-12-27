@@ -36,6 +36,7 @@ const INSTRUCT_EOT_TOKENS: &[&str] = &[
     "<|eot_id|>",
     "<|im_end|>",
     "<|endoftext|>",
+    "<|end_of_text|>",
     "<end_of_turn>",
     "<|end|>",
 ];
@@ -43,7 +44,16 @@ const INSTRUCT_EOT_TOKENS: &[&str] = &[
 fn is_supported_gguf_arch(arch: &str) -> bool {
     matches!(
         arch,
-        "llama" | "mistral" | "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe" | "phi3" | "gemma3"
+        "llama"
+            | "mistral"
+            | "qwen2"
+            | "qwen3"
+            | "qwen2moe"
+            | "qwen3moe"
+            | "phi3"
+            | "gemma3"
+            | "granite"
+            | "granitemoe"
     )
 }
 
@@ -232,6 +242,7 @@ enum ChatTemplateStyle {
     Llama3,
     Phi3,
     Gemma,
+    Granite,
     Raw,
 }
 
@@ -1096,6 +1107,11 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         (ChatTemplateStyle::Phi3, has_think)
     } else if has_tok("<start_of_turn>") && has_tok("<end_of_turn>") {
         (ChatTemplateStyle::Gemma, has_think)
+    } else if has_tok("<|start_of_role|>")
+        && has_tok("<|end_of_role|>")
+        && has_tok("<|end_of_text|>")
+    {
+        (ChatTemplateStyle::Granite, has_think)
     } else {
         (ChatTemplateStyle::Raw, has_think)
     }
@@ -1149,6 +1165,15 @@ fn format_instruct_prompt<'a>(
             } else {
                 std::borrow::Cow::Owned(format!(
                     "<start_of_turn>user\n{prompt}<end_of_turn>\n<start_of_turn>model\n"
+                ))
+            }
+        }
+        ChatTemplateStyle::Granite => {
+            if prompt.contains("<|start_of_role|>") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else {
+                std::borrow::Cow::Owned(format!(
+                    "<|start_of_role|>user<|end_of_role|>{prompt}<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
                 ))
             }
         }
@@ -1377,6 +1402,8 @@ fn load_weights_on_device(
         "qwen3moe" => Some("qwen3moe"),
         "phi3" => Some("phi3"),
         "gemma3" => Some("gemma3"),
+        "granite" => Some("granite"),
+        "granitemoe" => Some("granitemoe"),
         _ => None,
     };
     let n_expert = prefix
@@ -1385,7 +1412,10 @@ fn load_weights_on_device(
         .unwrap_or(0);
     if prefix.is_some()
         && (backend == KvBackend::Native
-            || matches!(arch, "phi3" | "gemma3" | "qwen2moe" | "qwen3moe")
+            || matches!(
+                arch,
+                "phi3" | "gemma3" | "qwen2moe" | "qwen3moe" | "granite" | "granitemoe"
+            )
             || n_expert > 1)
     {
         let model = GqaModel::from_gguf(arch, &ct, file, device).map_err(|e| {
@@ -1761,6 +1791,13 @@ mod tests {
         let (stops, eot) = collect_stop_tokens(&tok, 1, 4);
         assert_eq!(stops, vec![1, 2, 3]);
         assert_eq!(eot, Some(2));
+        let mut g_stop_vocab = Vocab::default();
+        g_stop_vocab.insert("hi".to_owned(), 0u32);
+        g_stop_vocab.insert("<|end_of_text|>".to_owned(), 1u32);
+        let g_stop_tok = Tokenizer::new(BPE::new(g_stop_vocab, Vec::new()));
+        let (g_stops, g_eot) = collect_stop_tokens(&g_stop_tok, 0, 2);
+        assert_eq!(g_stops, vec![0, 1]);
+        assert_eq!(g_eot, Some(1));
     }
 
     #[test]
@@ -1861,6 +1898,16 @@ mod tests {
         assert_eq!(
             detect_chat_template(&gemma_tok, 2),
             (ChatTemplateStyle::Gemma, false)
+        );
+
+        let mut granite_vocab = Vocab::default();
+        granite_vocab.insert("<|start_of_role|>".to_owned(), 0u32);
+        granite_vocab.insert("<|end_of_role|>".to_owned(), 1u32);
+        granite_vocab.insert("<|end_of_text|>".to_owned(), 2u32);
+        let granite_tok = Tokenizer::new(BPE::new(granite_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&granite_tok, 3),
+            (ChatTemplateStyle::Granite, false)
         );
 
         let mut raw_vocab = Vocab::default();
@@ -2007,6 +2054,39 @@ mod tests {
                 &wrapped_gemma
             ),
             wrapped_gemma
+        );
+
+        // Granite wrapping, EditPredict raw preservation, and idempotency.
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Granite,
+                false,
+                ModelIntent::EditPredict,
+                &json_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_granite = format_instruct_prompt(
+            ChatTemplateStyle::Granite,
+            false,
+            ModelIntent::Quick,
+            &json_g,
+            "hi",
+        );
+        assert_eq!(
+            wrapped_granite,
+            "<|start_of_role|>user<|end_of_role|>hi<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
+        );
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Granite,
+                false,
+                ModelIntent::Quick,
+                &json_g,
+                &wrapped_granite
+            ),
+            wrapped_granite
         );
     }
 
