@@ -2,7 +2,8 @@
 
 use crate::core::sim::{
     BowlMutator, BreakerMutator, DriftMutator, GolfMutator, HockeyMutator, Match3Mutator,
-    PinballMutator, PoolMutator, RunnerMutator, StackMutator, StarMutator, TowerMutator, WorldPack,
+    MazeMutator, PinballMutator, PoolMutator, RunnerMutator, StackMutator, StarMutator,
+    TowerMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -58,6 +59,10 @@ impl WorldPack for SharbhWorld {
         "CYBER STACK"
     }
 
+    fn maze_title(self) -> &'static str {
+        "CYBER MAZE"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -104,6 +109,10 @@ impl WorldPack for SharbhWorld {
 
     fn stack_mutator(self) -> StackMutator {
         StackMutator::LockClear
+    }
+
+    fn maze_mutator(self) -> MazeMutator {
+        MazeMutator::CedarPulse
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -223,6 +232,10 @@ impl WorldPack for SharbhWorld {
 
     fn stack_caption_start(self) -> &'static str {
         "A/D shift, W/Up rotate, S/Down soft drop, Space hard drop, B Cedar Lock purge. 40 lines."
+    }
+
+    fn maze_caption_start(self) -> &'static str {
+        "WASD/Arrows move, collect Power Cores to stun Sentinels, B Cedar Pulse. Clear the maze."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

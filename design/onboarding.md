@@ -328,7 +328,7 @@ Each Trika repository (`sharbh`, standalone submodule `prangri/` at [Tantrh/pran
 * **Practice katas (`rustc_test`):** `learn/katas.yaml` registers twelve offline exercises. All four Vyuha repositories now ship `48` offline katas (`12` each) and `20` cookbooks (`5` each, including `cookbook-pr.md`). `cargo xtask learn` runs edits inside gitignored `.srx/learn-scratch/` (not an OS security sandbox).
 * **Shared parity core:** `crates/mn-xtask/src/learn_core.rs` locks SHA-256 `d26521a09ca92ff3bce95ab47763eb96cb3d9a6948c0510a1dcec9252380300c`. That file is byte-identical across `shulni`, `prangri`, `sharbh`, and `mandrh`.
 * **Static portal routes:** `crates/mn-site` publishes `mandrh.dev/learn/`, `mandrh.dev/learn/<slug>/`, and `mandrh.dev/learn/katas/` under `script-src 'self'` (`assets/prefs.js`, `0 B` WASM).
-* **Playable labs and games:** `mandrh.dev/play/` hosts the Live Compartment Studio (`mn-island`), six 3D OS arcade games (`mn-arcade`), and twelve 3D flagship games (`mn-flagship`). Those twelve titles cover `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, `cue`, `bowl`, `rink`, and `stack`. All four Vyuha repositories share one `48`-game, `12`-genre flagship directory and `48` offline katas (`12` each).
+* **Playable labs and games:** `mandrh.dev/play/` hosts the Live Compartment Studio (`mn-island`), six 3D OS arcade games (`mn-arcade`), and thirteen 3D flagship games (`mn-flagship`). Those thirteen titles cover `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, `cue`, `bowl`, `rink`, `stack`, and `maze`. All four Vyuha repositories share one `52`-game, `13`-genre flagship directory, `48` offline katas (`12` each), and `20` cookbooks (`5` each).
 
 ---
 

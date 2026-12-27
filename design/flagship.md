@@ -13,12 +13,12 @@
 
 The Tier-2 Flagship Arcade adds forty-eight clean-room 3D browser games beside the 24 live Stage-8 corridor games across the Sharbh Vyuha. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn,mn}-flagship` and `crates/{srx,sn,pn,mn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
 
-Each Vyuha repository ships twelve genres with distinct mechanical rules:
+Each Vyuha repository ships thirteen genres with distinct mechanical rules:
 
-* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, `green`, `billiards`, `bowling`, `hockey`, and `stack` (Cyber Stack with Cedar Lock purge).
-* **Active Pointer — Shulni ([Tantrh/shulni](https://github.com/Tantrh/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, `slagputt`, `slagcue`, `slagbowl`, `slaghockey`, and `slagstack` (Forge Stack with Molten Row).
-* **Active Pointer — Prangri ([Tantrh/prangri](https://github.com/Tantrh/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, `prismputt`, `prismcue`, `prismbowl`, `prismrink`, and `prismstack` (Prism Stack with Chromatic Cascade).
-* **Active Pointer — Mandrh ([Tantrh/mandrh](https://github.com/Tantrh/mandrh), `mandrh.dev/play/`):** `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, `cue`, `bowl`, `rink`, and `stack` (Summit Stack with Hold, Row Purge, and Fork-Undo).
+* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, `green`, `billiards`, `bowling`, `hockey`, `stack`, and `maze` (Cyber Maze with Cedar Pulse).
+* **Active Pointer — Shulni ([Tantrh/shulni](https://github.com/Tantrh/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, `slagputt`, `slagcue`, `slagbowl`, `slaghockey`, `slagstack`, and `slagmaze` (Forge Maze with Molten Trail).
+* **Active Pointer — Prangri ([Tantrh/prangri](https://github.com/Tantrh/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, `prismputt`, `prismcue`, `prismbowl`, `prismrink`, `prismstack`, and `prismmaze` (Prism Maze with Prism Warp).
+* **Active Pointer — Mandrh ([Tantrh/mandrh](https://github.com/Tantrh/mandrh), `mandrh.dev/play/`):** `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, `cue`, `bowl`, `rink`, `stack`, and `maze` (Summit Maze with Capability Dash, EMP Freeze, and Fork-Undo).
 
 The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile. A pure-Rust `sim` / `scene` / `webgl2` trait boundary lets future Prangri native hosts drive the same simulation core.
 
@@ -27,7 +27,7 @@ The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile.
 | Term | Definition |
 | :--- | :--- |
 | **Stage-8 Arcade** | Existing 24 corridor triage games across `crates/{srx,sn,pn,mn}-arcade` (`<= 2,500` SLOC, `<= 4,096 B` gz `boot.js`). |
-| **Tier-2 Flagship** | Excluded multi-genre WebGL2 PBR engine (`*-flagship` and `*-flagship-sys`) that runs 48 titles across 12 genres and 4 Vyuha repos. |
+| **Tier-2 Flagship** | Excluded multi-genre WebGL2 PBR engine (`*-flagship` and `*-flagship-sys`) that runs 52 titles across 13 genres and 4 Vyuha repos. |
 | **Stylized Hyper-Tactile PBR** | Physically based lighting over beveled industrial geometry, armored courier rigs, and optical polyhedra (no bare-human faces). |
 | **`WorldPack`** | Repo-owned `src/world.rs` trait supplying biome materials, mechanical mutators, captions, and subtle easter eggs. |
 | **`src/core/`** | Byte-identical shared engine source synced across all three standalone repos via SHA-256 verification. |

@@ -560,9 +560,9 @@ pub fn render_learn_hub(
     html.push_str(&format!(
         "<section class=\"card\" aria-label=\"3D Containment Labs\">\n\
 <div class=\"eyebrow\">{} TIER-2 WEBGL2 PBR &middot; ROUTE-SCOPED CSP AIRLOCK</div>\n\
-<h2>3D Containment Labs (Runner, Match-3, Brick-Breaker, Tower Defense, Pinball, Drift, Star, Golf, Pool, Bowling, Air Hockey &amp; Stacker)</h2>\n\
+<h2>3D Containment Labs (Runner, Match-3, Brick-Breaker, Tower Defense, Pinball, Drift, Star, Golf, Pool, Bowling, Air Hockey, Stacker &amp; Neon Maze)</h2>\n\
 <p class=\"muted\">Clean-room WebGL2 PBR originals built on <code>srx-flagship</code> with GPU-baked textures, PCF shadows, and SHA-256 SRI isolation.</p>\n\
-<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bowl (Bowling) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Rink (Hockey) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Stack (Stacker) {}</a></p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bowl (Bowling) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Rink (Hockey) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Stack (Stacker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Maze (Maze) {}</a></p>\n\
 </section>\n",
         icon("zap"),
         href("/learn/play/metro/"),
@@ -588,6 +588,8 @@ pub fn render_learn_hub(
         href("/learn/play/hockey/"),
         icon("arrow-right"),
         href("/learn/play/stack/"),
+        icon("arrow-right"),
+        href("/learn/play/maze/"),
         icon("arrow-right"),
     ));
     html.push_str(&format!(
@@ -753,9 +755,9 @@ pub fn render_play_hub(
     let flagship_callout = format!(
         "<section class=\"card\" aria-label=\"3D Containment Labs\">\n\
 <div class=\"eyebrow\">{} TIER-2 WEBGL2 PBR &middot; ZERO ASSETS IN GIT</div>\n\
-<h2>3D Containment Labs (Runner, Match-3, Brick-Breaker, Tower Defense, Pinball, Drift, Star, Golf, Pool, Bowling, Air Hockey &amp; Stacker)</h2>\n\
+<h2>3D Containment Labs (Runner, Match-3, Brick-Breaker, Tower Defense, Pinball, Drift, Star, Golf, Pool, Bowling, Air Hockey, Stacker &amp; Neon Maze)</h2>\n\
 <p class=\"muted\">Clean-room 60 FPS WebGL2 PBR games with GPU-baked textures, PCF shadows, RGBM fallback, and SHA-256 SRI isolation.</p>\n\
-<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bowl (Bowling) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Rink (Hockey) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Stack (Stacker) {}</a></p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bowl (Bowling) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Rink (Hockey) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Stack (Stacker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Maze (Maze) {}</a></p>\n\
 </section>\n",
         icon("zap"),
         href("/learn/play/metro/"),
@@ -781,6 +783,8 @@ pub fn render_play_hub(
         href("/learn/play/hockey/"),
         icon("arrow-right"),
         href("/learn/play/stack/"),
+        icon("arrow-right"),
+        href("/learn/play/maze/"),
         icon("arrow-right"),
     );
     let trika_td_triad = format!(
@@ -811,7 +815,9 @@ pub fn render_play_hub(
 <div class=\"eyebrow\">VYUHA 3D AIR HOCKEY QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Rink (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slaghockey/\" rel=\"noopener noreferrer\">Forge Rink (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismrink/\" rel=\"noopener noreferrer\">Prism Rink (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/rink/\" rel=\"noopener noreferrer\">Summit Rink (Mandrh) {}</a></p>\
 <div class=\"eyebrow\">VYUHA 3D BLOCK-STACKER QUARTET</div>\n\
-<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Stack (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagstack/\" rel=\"noopener noreferrer\">Forge Stack (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismstack/\" rel=\"noopener noreferrer\">Prism Stack (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/stack/\" rel=\"noopener noreferrer\">Summit Stack (Mandrh) {}</a></p>\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Stack (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagstack/\" rel=\"noopener noreferrer\">Forge Stack (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismstack/\" rel=\"noopener noreferrer\">Prism Stack (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/stack/\" rel=\"noopener noreferrer\">Summit Stack (Mandrh) {}</a></p>\n\
+<div class=\"eyebrow\">VYUHA 3D NEON MAZE QUARTET</div>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Maze (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagmaze/\" rel=\"noopener noreferrer\">Forge Maze (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismmaze/\" rel=\"noopener noreferrer\">Prism Maze (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/maze/\" rel=\"noopener noreferrer\">Summit Maze (Mandrh) {}</a></p>\
 </section>\n",
         href("/learn/play/metro/"),
         icon("arrow-right"),
@@ -869,6 +875,11 @@ pub fn render_play_hub(
         icon("arrow-right"),
         icon("arrow-right"),
         href("/learn/play/stack/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        href("/learn/play/maze/"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
@@ -902,6 +913,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("bowling", "Cyber Bowl"),
                 ("hockey", "Cyber Rink"),
                 ("stack", "Cyber Stack"),
+                ("maze", "Cyber Maze"),
             ],
         ),
         "breaker" => (
@@ -924,6 +936,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("bowling", "Cyber Bowl"),
                 ("hockey", "Cyber Rink"),
                 ("stack", "Cyber Stack"),
+                ("maze", "Cyber Maze"),
             ],
         ),
         "bastion" => (
@@ -946,6 +959,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("bowling", "Cyber Bowl"),
                 ("hockey", "Cyber Rink"),
                 ("stack", "Cyber Stack"),
+                ("maze", "Cyber Maze"),
             ],
         ),
         "pinball" => (
@@ -968,6 +982,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("bowling", "Cyber Bowl"),
                 ("hockey", "Cyber Rink"),
                 ("stack", "Cyber Stack"),
+                ("maze", "Cyber Maze"),
             ],
         ),
         "drift" => (
@@ -990,6 +1005,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("bowling", "Cyber Bowl"),
                 ("hockey", "Cyber Rink"),
                 ("stack", "Cyber Stack"),
+                ("maze", "Cyber Maze"),
             ],
         ),
         "vanguard" => (
@@ -1012,6 +1028,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("bowling", "Cyber Bowl"),
                 ("hockey", "Cyber Rink"),
                 ("stack", "Cyber Stack"),
+                ("maze", "Cyber Maze"),
             ],
         ),
         "green" => (
@@ -1034,6 +1051,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("bowling", "Cyber Bowl"),
                 ("hockey", "Cyber Rink"),
                 ("stack", "Cyber Stack"),
+                ("maze", "Cyber Maze"),
             ],
         ),
         "billiards" => (
@@ -1056,6 +1074,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("bowling", "Cyber Bowl"),
                 ("hockey", "Cyber Rink"),
                 ("stack", "Cyber Stack"),
+                ("maze", "Cyber Maze"),
             ],
         ),
         "bowling" => (
@@ -1078,6 +1097,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("billiards", "Cyber Cue"),
                 ("hockey", "Cyber Rink"),
                 ("stack", "Cyber Stack"),
+                ("maze", "Cyber Maze"),
             ],
         ),
         "hockey" => (
@@ -1100,6 +1120,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("billiards", "Cyber Cue"),
                 ("bowling", "Cyber Bowl"),
                 ("stack", "Cyber Stack"),
+                ("maze", "Cyber Maze"),
             ],
         ),
         "stack" => (
@@ -1122,6 +1143,30 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("billiards", "Cyber Cue"),
                 ("bowling", "Cyber Bowl"),
                 ("hockey", "Cyber Rink"),
+                ("maze", "Cyber Maze"),
+            ],
+        ),
+        "maze" => (
+            "Cyber Maze",
+            "3D neon corridor maze with wraparound tunnels, Power Cores, 4 AI Sentinels, and Cedar Pulse.",
+            "Neon Maze (3D)",
+            "Start Maze",
+            "WASD/Arrows move, collect Power Cores to stun Sentinels, B Cedar Pulse. Clear the maze.",
+            "Pellets",
+            "Lives",
+            [
+                ("metro", "Metro Rail"),
+                ("vault", "Obsidian Vault"),
+                ("breaker", "Vault Breaker"),
+                ("bastion", "Cyber Bastion"),
+                ("pinball", "Cyber Pinball"),
+                ("drift", "Cyber Drift"),
+                ("vanguard", "Cyber Vanguard"),
+                ("green", "Cyber Green"),
+                ("billiards", "Cyber Cue"),
+                ("bowling", "Cyber Bowl"),
+                ("hockey", "Cyber Rink"),
+                ("stack", "Cyber Stack"),
             ],
         ),
         _ => (
@@ -1144,6 +1189,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("bowling", "Cyber Bowl"),
                 ("hockey", "Cyber Rink"),
                 ("stack", "Cyber Stack"),
+                ("maze", "Cyber Maze"),
             ],
         ),
     };
@@ -1178,6 +1224,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
         "bowling" => ("10-airgap-route", "Enforce AirgapLocal Egress Block"),
         "hockey" => ("11-wasi-arg-guard", "Guard WASI Plugin Arguments"),
         "stack" => ("12-sri-pin-check", "Verify SHA-256 SRI Integrity Pin"),
+        "maze" => ("12-sri-pin-check", "Verify SHA-256 SRI Integrity Pin"),
         _ => ("01-policy-tighten", "Enforce Tighten-Only Policy Merge"),
     };
     let uth_links = format!(

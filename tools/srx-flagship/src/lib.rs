@@ -887,4 +887,56 @@ mod tests {
         assert!(!frame.refractive.is_empty());
         assert!(emit_boot_js().contains("gid===12"));
     }
+
+    #[test]
+    fn maze_move_collect_power_core_mutator_and_render() {
+        use crate::core::maze::MazeGame;
+        use crate::core::protocol::{GAME_ID_MAZE, IN_BOARD, IN_LEFT, IN_RIGHT};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_MAZE, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("maze init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok());
+
+        let mut g = MazeGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        let left0 = g.pellets_left();
+        for _ in 0..20 {
+            g.tick(
+                1.0 / 60.0,
+                InputState {
+                    actions: IN_RIGHT,
+                    ..InputState::default()
+                },
+                &mut aud,
+            );
+        }
+        assert!(g.pellets_left() <= left0);
+        g.set_player_for_test(1.0, 1.0);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_LEFT,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.fright_active());
+        let s0 = g.score();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.score() >= s0);
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(!frame.refractive.is_empty());
+        assert!(emit_boot_js().contains("gid===13"));
+    }
 }
