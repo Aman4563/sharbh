@@ -1,11 +1,17 @@
-//! Constant-time HMAC-SHA256 webhook verification with replay windows (`FF-104`, `V-AGT-24`).
+//! Constant-time HMAC-SHA256 webhook verification with provider profiles and durable replay tracking (`FF-104`, `V-AGT-24`).
 
-use crate::{BotError, hex_decode, hex_encode, is_invisible_format, validate_ident};
+use crate::{
+    BotError, BotStateStore, WebhookSeenOutcome, hex_decode, hex_encode, is_invisible_format,
+    validate_ident,
+};
 use hmac::{Hmac, Mac};
-use sha2::Sha256;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use srx_proto::TrustRank;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use subtle::ConstantTimeEq;
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -26,6 +32,34 @@ pub const MAX_WEBHOOK_SEEN_NONCES: usize = 65_536;
 pub const MAX_REPLAY_WINDOW_SECS: i64 = 86_400;
 /// Hard ceiling for future clock skew tolerance in seconds (`1 hour`).
 pub const MAX_FUTURE_SKEW_SECS: i64 = 3_600;
+const PROVIDER_MAX_SKEW_SECS: i64 = 300;
+const MAX_STRIPE_HEADER_PAIRS: usize = 32;
+
+/// Provider-specific webhook HMAC framing and replay-key profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebhookProviderProfile {
+    /// Sharbh canonical `HMAC-SHA256("<ts>.<nonce>.<body>")`.
+    Srx,
+    /// GitHub `X-Hub-Signature-256: sha256=<hex>` over raw body with `X-GitHub-Delivery` UUID.
+    GitHub,
+    /// Slack `X-Slack-Signature: v0=<hex>` over `v0:<ts>:<body>` (`<= 300 s` skew).
+    Slack,
+    /// Stripe `Stripe-Signature: t=<ts>,v1=<hex>` over `<ts>.<body>` (`<= 300 s` skew).
+    Stripe,
+}
+
+impl WebhookProviderProfile {
+    /// Returns the canonical lowercase provider key used in `srx-bots.db`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Srx => "srx",
+            Self::GitHub => "github",
+            Self::Slack => "slack",
+            Self::Stripe => "stripe",
+        }
+    }
+}
 
 fn validate_nonce(nonce: &str) -> Result<(), BotError> {
     validate_ident("nonce", nonce, 128)?;
@@ -90,19 +124,43 @@ pub struct VerifiedWebhook {
     pub trust_rank: TrustRank,
 }
 
-/// Stateful constant-time HMAC-SHA256 webhook verifier with bounded nonce replay tracking.
+/// Stateful constant-time HMAC-SHA256 webhook verifier with optional SQLite replay/DLQ storage.
 #[derive(Debug)]
 pub struct WebhookVerifier {
     cfg: WebhookConfig,
-    seen: BTreeMap<String, i64>,
+    seen: BTreeMap<(String, String), i64>,
+    state_store: Option<Arc<BotStateStore>>,
 }
 
 impl WebhookVerifier {
+    /// Creates an in-memory webhook verifier.
     pub fn new(cfg: WebhookConfig) -> Self {
         Self {
             cfg,
             seen: BTreeMap::new(),
+            state_store: None,
         }
+    }
+
+    /// Creates a webhook verifier persisting seen delivery keys and DLQ rows in `srx-bots.db`.
+    pub fn with_state_store(cfg: WebhookConfig, state_store: Arc<BotStateStore>) -> Self {
+        Self {
+            cfg,
+            seen: BTreeMap::new(),
+            state_store: Some(state_store),
+        }
+    }
+
+    fn compute_mac_parts(&self, parts: &[&[u8]]) -> Result<[u8; 32], BotError> {
+        let mut mac = HmacSha256::new_from_slice(self.cfg.secret_bytes())
+            .map_err(|_| BotError::InvalidInput("invalid HMAC key".to_owned()))?;
+        for part in parts {
+            mac.update(part);
+        }
+        let bytes = mac.finalize().into_bytes();
+        let mut out = [0u8; 32];
+        out.copy_from_slice(&bytes);
+        Ok(out)
     }
 
     fn compute_mac(
@@ -111,17 +169,8 @@ impl WebhookVerifier {
         nonce: &str,
         body: &[u8],
     ) -> Result<[u8; 32], BotError> {
-        let mut mac = HmacSha256::new_from_slice(self.cfg.secret_bytes())
-            .map_err(|_| BotError::InvalidInput("invalid HMAC key".to_owned()))?;
-        mac.update(timestamp_secs.to_string().as_bytes());
-        mac.update(b".");
-        mac.update(nonce.as_bytes());
-        mac.update(b".");
-        mac.update(body);
-        let bytes = mac.finalize().into_bytes();
-        let mut out = [0u8; 32];
-        out.copy_from_slice(&bytes);
-        Ok(out)
+        let ts = timestamp_secs.to_string();
+        self.compute_mac_parts(&[ts.as_bytes(), b".", nonce.as_bytes(), b".", body])
     }
 
     /// Computes the lowercase hex HMAC-SHA256 signature for `(timestamp_secs, nonce, body)`.
@@ -136,16 +185,35 @@ impl WebhookVerifier {
         Ok(hex_encode(&mac))
     }
 
-    /// Verifies a raw hex HMAC-SHA256 webhook signature in constant time.
-    pub fn verify(
-        &mut self,
+    /// Computes a GitHub `X-Hub-Signature-256` header (`sha256=<hex>` over raw `body`).
+    pub fn compute_github_signature_header(&self, body: &[u8]) -> Result<String, BotError> {
+        let mac = self.compute_mac_parts(&[body])?;
+        Ok(format!("sha256={}", hex_encode(&mac)))
+    }
+
+    /// Computes a Slack `X-Slack-Signature` header (`v0=<hex>` over `v0:<ts>:<body>`).
+    pub fn compute_slack_signature_header(
+        &self,
         timestamp_secs: i64,
-        nonce: &str,
-        signature_hex: &str,
         body: &[u8],
-        now_secs: i64,
-    ) -> Result<VerifiedWebhook, BotError> {
-        validate_nonce(nonce)?;
+    ) -> Result<String, BotError> {
+        let ts = timestamp_secs.to_string();
+        let mac = self.compute_mac_parts(&[b"v0:", ts.as_bytes(), b":", body])?;
+        Ok(format!("v0={}", hex_encode(&mac)))
+    }
+
+    /// Computes a Stripe `Stripe-Signature` header (`t=<ts>,v1=<hex>` over `<ts>.<body>`).
+    pub fn compute_stripe_signature_header(
+        &self,
+        timestamp_secs: i64,
+        body: &[u8],
+    ) -> Result<String, BotError> {
+        let ts = timestamp_secs.to_string();
+        let mac = self.compute_mac_parts(&[ts.as_bytes(), b".", body])?;
+        Ok(format!("t={ts},v1={}", hex_encode(&mac)))
+    }
+
+    fn validate_config_and_body(&self, body: &[u8]) -> Result<(), BotError> {
         if self.cfg.replay_window_secs < 0 || self.cfg.replay_window_secs > MAX_REPLAY_WINDOW_SECS {
             return Err(BotError::InvalidInput(format!(
                 "replay_window_secs must be within 0..={MAX_REPLAY_WINDOW_SECS}"
@@ -167,65 +235,384 @@ impl WebhookVerifier {
                 "max_seen_nonces must be within 1..={MAX_WEBHOOK_SEEN_NONCES}"
             )));
         }
-        if signature_hex
-            .chars()
-            .any(|c| char::is_control(c) || is_invisible_format(c))
-            || signature_hex.trim().len() != 64
-        {
-            return Err(BotError::SignatureInvalid(
-                "HMAC-SHA256 signature must be 64 hex characters".to_owned(),
-            ));
-        }
         if body.len() > self.cfg.max_body_bytes {
             return Err(BotError::PayloadTooLarge {
                 actual_bytes: body.len(),
                 max_bytes: self.cfg.max_body_bytes,
             });
         }
+        Ok(())
+    }
+
+    fn check_timestamp_window(
+        &self,
+        timestamp_secs: i64,
+        now_secs: i64,
+        past_limit: i64,
+        future_limit: i64,
+    ) -> Result<(), BotError> {
         let age = now_secs.saturating_sub(timestamp_secs);
-        if age > self.cfg.replay_window_secs {
+        if age > past_limit {
             return Err(BotError::WebhookExpired(format!(
-                "timestamp age {age}s exceeds window {}s",
-                self.cfg.replay_window_secs
+                "timestamp age {age}s exceeds window {past_limit}s"
             )));
         }
-        if age < -self.cfg.max_future_skew_secs {
+        if age < -future_limit {
             return Err(BotError::WebhookExpired(format!(
                 "timestamp {}s is too far in future",
                 -age
             )));
         }
-        let provided = hex_decode(signature_hex)?;
-        let expected = self.compute_mac(timestamp_secs, nonce, body)?;
-        if provided.len() != expected.len() || !bool::from(provided.as_slice().ct_eq(&expected)) {
-            return Err(BotError::SignatureInvalid(
-                "HMAC-SHA256 signature mismatch".to_owned(),
-            ));
-        }
+        Ok(())
+    }
 
+    fn record_dlq_best_effort(
+        &self,
+        profile: WebhookProviderProfile,
+        err: &BotError,
+        body: &[u8],
+        now_secs: i64,
+    ) {
+        if let Some(ref db) = self.state_store {
+            let received_ns = now_secs.saturating_mul(1_000_000_000);
+            let _ = db.record_webhook_dlq(profile.as_str(), &err.to_string(), body, received_ns);
+        }
+    }
+
+    fn record_seen(
+        &mut self,
+        profile: WebhookProviderProfile,
+        delivery_key: &str,
+        expires_secs: i64,
+        now_secs: i64,
+    ) -> Result<(), BotError> {
+        let provider = profile.as_str();
+        if let Some(ref db) = self.state_store {
+            let expires_ns = expires_secs.saturating_mul(1_000_000_000);
+            let seen_ns = now_secs.saturating_mul(1_000_000_000);
+            return match db.record_webhook_seen(
+                provider,
+                delivery_key,
+                expires_ns,
+                seen_ns,
+                self.cfg.max_seen_nonces,
+            )? {
+                WebhookSeenOutcome::Recorded => Ok(()),
+                WebhookSeenOutcome::Replayed => {
+                    Err(BotError::WebhookReplayed(delivery_key.to_owned()))
+                }
+                WebhookSeenOutcome::CacheFull => Err(BotError::RateLimited(
+                    "webhook replay cache full of unexpired nonces".to_owned(),
+                )),
+            };
+        }
         self.seen.retain(|_, exp| *exp >= now_secs);
-        if self.seen.contains_key(nonce) {
-            return Err(BotError::WebhookReplayed(nonce.to_owned()));
+        let key = (provider.to_owned(), delivery_key.to_owned());
+        if self.seen.contains_key(&key) {
+            return Err(BotError::WebhookReplayed(delivery_key.to_owned()));
         }
         if self.seen.len() >= self.cfg.max_seen_nonces {
             return Err(BotError::RateLimited(
                 "webhook replay cache full of unexpired nonces".to_owned(),
             ));
         }
-        let expires_secs = timestamp_secs
-            .saturating_add(self.cfg.replay_window_secs)
-            .max(now_secs);
-        self.seen.insert(nonce.to_owned(), expires_secs);
-
-        Ok(VerifiedWebhook {
-            timestamp_secs,
-            nonce: nonce.to_owned(),
-            body: body.to_vec(),
-            trust_rank: TrustRank::UntrustedExternal,
-        })
+        self.seen.insert(key, expires_secs);
+        Ok(())
     }
 
-    /// Verifies GitHub/Linear (`sha256=<hex>`) or Slack (`v0=<hex>`) signature headers in constant time.
+    /// Verifies a webhook using the specified [`WebhookProviderProfile`].
+    ///
+    /// Constant-time HMAC verification always executes before replay-cache checks so forged
+    /// requests cannot consume replay slots. Failures record a redacted hash-only row in
+    /// `bot_webhook_dlq` when a [`BotStateStore`] is attached.
+    pub fn verify_profile(
+        &mut self,
+        profile: WebhookProviderProfile,
+        signature_header: &str,
+        timestamp_secs: Option<i64>,
+        delivery_key: Option<&str>,
+        body: &[u8],
+        now_secs: i64,
+    ) -> Result<VerifiedWebhook, BotError> {
+        let res = self.verify_profile_inner(
+            profile,
+            signature_header,
+            timestamp_secs,
+            delivery_key,
+            body,
+            now_secs,
+        );
+        if let Err(ref err) = res {
+            self.record_dlq_best_effort(profile, err, body, now_secs);
+        }
+        res
+    }
+
+    fn verify_profile_inner(
+        &mut self,
+        profile: WebhookProviderProfile,
+        signature_header: &str,
+        timestamp_secs: Option<i64>,
+        delivery_key: Option<&str>,
+        body: &[u8],
+        now_secs: i64,
+    ) -> Result<VerifiedWebhook, BotError> {
+        self.validate_config_and_body(body)?;
+        if signature_header
+            .chars()
+            .any(|c| char::is_control(c) || is_invisible_format(c))
+        {
+            return Err(BotError::SignatureInvalid(
+                "signature header contains control or BiDi characters".to_owned(),
+            ));
+        }
+        if let Some(dk) = delivery_key
+            && dk
+                .chars()
+                .any(|c| char::is_control(c) || is_invisible_format(c))
+        {
+            return Err(BotError::InvalidInput(
+                "delivery_key contains control or BiDi characters".to_owned(),
+            ));
+        }
+        let header = signature_header.trim();
+
+        match profile {
+            WebhookProviderProfile::Srx => {
+                let ts = timestamp_secs.ok_or_else(|| {
+                    BotError::InvalidInput("SRX webhook requires timestamp".to_owned())
+                })?;
+                let nonce = delivery_key.ok_or_else(|| {
+                    BotError::InvalidInput("SRX webhook requires nonce".to_owned())
+                })?;
+                validate_nonce(nonce)?;
+                if header.len() != 64 {
+                    return Err(BotError::SignatureInvalid(
+                        "HMAC-SHA256 signature must be 64 hex characters".to_owned(),
+                    ));
+                }
+                self.check_timestamp_window(
+                    ts,
+                    now_secs,
+                    self.cfg.replay_window_secs,
+                    self.cfg.max_future_skew_secs,
+                )?;
+                let provided = hex_decode(header)?;
+                let expected = self.compute_mac(ts, nonce, body)?;
+                if provided.len() != expected.len()
+                    || !bool::from(provided.as_slice().ct_eq(&expected))
+                {
+                    return Err(BotError::SignatureInvalid(
+                        "HMAC-SHA256 signature mismatch".to_owned(),
+                    ));
+                }
+                let expires_secs = ts.saturating_add(self.cfg.replay_window_secs).max(now_secs);
+                self.record_seen(profile, nonce, expires_secs, now_secs)?;
+                Ok(VerifiedWebhook {
+                    timestamp_secs: ts,
+                    nonce: nonce.to_owned(),
+                    body: body.to_vec(),
+                    trust_rank: TrustRank::UntrustedExternal,
+                })
+            }
+            WebhookProviderProfile::GitHub => {
+                let hex_part = header.strip_prefix("sha256=").ok_or_else(|| {
+                    BotError::SignatureInvalid(
+                        "GitHub webhook requires sha256= signature prefix".to_owned(),
+                    )
+                })?;
+                if hex_part.len() != 64 {
+                    return Err(BotError::SignatureInvalid(
+                        "HMAC-SHA256 signature must be 64 hex characters".to_owned(),
+                    ));
+                }
+                let raw_uuid = delivery_key.ok_or_else(|| {
+                    BotError::InvalidInput(
+                        "GitHub webhook requires X-GitHub-Delivery UUID".to_owned(),
+                    )
+                })?;
+                let parsed_uuid = Uuid::parse_str(raw_uuid.trim()).map_err(|_| {
+                    BotError::InvalidInput("X-GitHub-Delivery must be a valid UUID".to_owned())
+                })?;
+                if parsed_uuid.is_nil() {
+                    return Err(BotError::InvalidInput(
+                        "X-GitHub-Delivery UUID must not be nil".to_owned(),
+                    ));
+                }
+                let provided = hex_decode(hex_part)?;
+                let expected = self.compute_mac_parts(&[body])?;
+                if provided.len() != expected.len()
+                    || !bool::from(provided.as_slice().ct_eq(&expected))
+                {
+                    return Err(BotError::SignatureInvalid(
+                        "GitHub HMAC-SHA256 signature mismatch".to_owned(),
+                    ));
+                }
+                let canonical_id = parsed_uuid.to_string();
+                let expires_secs = now_secs
+                    .saturating_add(self.cfg.replay_window_secs)
+                    .max(now_secs);
+                self.record_seen(profile, &canonical_id, expires_secs, now_secs)?;
+                Ok(VerifiedWebhook {
+                    timestamp_secs: now_secs,
+                    nonce: canonical_id,
+                    body: body.to_vec(),
+                    trust_rank: TrustRank::UntrustedExternal,
+                })
+            }
+            WebhookProviderProfile::Slack => {
+                let ts = timestamp_secs.ok_or_else(|| {
+                    BotError::InvalidInput(
+                        "Slack webhook requires X-Slack-Request-Timestamp".to_owned(),
+                    )
+                })?;
+                let hex_part = header.strip_prefix("v0=").ok_or_else(|| {
+                    BotError::SignatureInvalid(
+                        "Slack webhook requires v0= signature prefix".to_owned(),
+                    )
+                })?;
+                if hex_part.len() != 64 {
+                    return Err(BotError::SignatureInvalid(
+                        "HMAC-SHA256 signature must be 64 hex characters".to_owned(),
+                    ));
+                }
+                let past_limit = self.cfg.replay_window_secs.min(PROVIDER_MAX_SKEW_SECS);
+                let future_limit = self.cfg.max_future_skew_secs.min(PROVIDER_MAX_SKEW_SECS);
+                self.check_timestamp_window(ts, now_secs, past_limit, future_limit)?;
+                let provided = hex_decode(hex_part)?;
+                let ts_str = ts.to_string();
+                let expected = self.compute_mac_parts(&[b"v0:", ts_str.as_bytes(), b":", body])?;
+                if provided.len() != expected.len()
+                    || !bool::from(provided.as_slice().ct_eq(&expected))
+                {
+                    return Err(BotError::SignatureInvalid(
+                        "Slack HMAC-SHA256 signature mismatch".to_owned(),
+                    ));
+                }
+                let replay_key = match delivery_key {
+                    Some(k) => {
+                        validate_ident("delivery_key", k, 128)?;
+                        k.to_owned()
+                    }
+                    None => format!("slack:{ts}:{}", hex_encode(&Sha256::digest(body))),
+                };
+                let expires_secs = ts.saturating_add(past_limit).max(now_secs);
+                self.record_seen(profile, &replay_key, expires_secs, now_secs)?;
+                Ok(VerifiedWebhook {
+                    timestamp_secs: ts,
+                    nonce: replay_key,
+                    body: body.to_vec(),
+                    trust_rank: TrustRank::UntrustedExternal,
+                })
+            }
+            WebhookProviderProfile::Stripe => {
+                let mut parsed_ts: Option<i64> = None;
+                let mut v1_sigs: Vec<Vec<u8>> = Vec::new();
+                let mut pair_count = 0usize;
+                for part in header.split(',') {
+                    pair_count += 1;
+                    if pair_count > MAX_STRIPE_HEADER_PAIRS {
+                        return Err(BotError::SignatureInvalid(
+                            "Stripe-Signature exceeds maximum field count".to_owned(),
+                        ));
+                    }
+                    let trimmed = part.trim();
+                    let Some((k, v)) = trimmed.split_once('=') else {
+                        return Err(BotError::SignatureInvalid(
+                            "malformed Stripe-Signature entry".to_owned(),
+                        ));
+                    };
+                    match k.trim() {
+                        "t" => {
+                            if parsed_ts.is_some() {
+                                return Err(BotError::SignatureInvalid(
+                                    "duplicate timestamp in Stripe-Signature".to_owned(),
+                                ));
+                            }
+                            let ts = v.trim().parse::<i64>().map_err(|_| {
+                                BotError::SignatureInvalid(
+                                    "invalid timestamp in Stripe-Signature".to_owned(),
+                                )
+                            })?;
+                            parsed_ts = Some(ts);
+                        }
+                        "v1" => {
+                            let sig_hex = v.trim();
+                            if sig_hex.len() != 64 {
+                                return Err(BotError::SignatureInvalid(
+                                    "Stripe v1 signature must be 64 hex characters".to_owned(),
+                                ));
+                            }
+                            v1_sigs.push(hex_decode(sig_hex)?);
+                        }
+                        _ => {}
+                    }
+                }
+                let ts = parsed_ts.ok_or_else(|| {
+                    BotError::SignatureInvalid(
+                        "missing t= timestamp in Stripe-Signature".to_owned(),
+                    )
+                })?;
+                if v1_sigs.is_empty() {
+                    return Err(BotError::SignatureInvalid(
+                        "missing v1= signature in Stripe-Signature".to_owned(),
+                    ));
+                }
+                let past_limit = self.cfg.replay_window_secs.min(PROVIDER_MAX_SKEW_SECS);
+                let future_limit = self.cfg.max_future_skew_secs.min(PROVIDER_MAX_SKEW_SECS);
+                self.check_timestamp_window(ts, now_secs, past_limit, future_limit)?;
+                let ts_str = ts.to_string();
+                let expected = self.compute_mac_parts(&[ts_str.as_bytes(), b".", body])?;
+                let mut matched = 0u8;
+                for sig in &v1_sigs {
+                    if sig.len() == expected.len() {
+                        matched |= sig.as_slice().ct_eq(&expected).unwrap_u8();
+                    }
+                }
+                if matched == 0 {
+                    return Err(BotError::SignatureInvalid(
+                        "Stripe HMAC-SHA256 signature mismatch".to_owned(),
+                    ));
+                }
+                let replay_key = match delivery_key {
+                    Some(k) => {
+                        validate_ident("delivery_key", k, 128)?;
+                        k.to_owned()
+                    }
+                    None => format!("stripe:{ts}:{}", hex_encode(&Sha256::digest(body))),
+                };
+                let expires_secs = ts.saturating_add(past_limit).max(now_secs);
+                self.record_seen(profile, &replay_key, expires_secs, now_secs)?;
+                Ok(VerifiedWebhook {
+                    timestamp_secs: ts,
+                    nonce: replay_key,
+                    body: body.to_vec(),
+                    trust_rank: TrustRank::UntrustedExternal,
+                })
+            }
+        }
+    }
+
+    /// Verifies a raw hex HMAC-SHA256 webhook signature in constant time (`Srx` profile).
+    pub fn verify(
+        &mut self,
+        timestamp_secs: i64,
+        nonce: &str,
+        signature_hex: &str,
+        body: &[u8],
+        now_secs: i64,
+    ) -> Result<VerifiedWebhook, BotError> {
+        self.verify_profile(
+            WebhookProviderProfile::Srx,
+            signature_hex,
+            Some(timestamp_secs),
+            Some(nonce),
+            body,
+            now_secs,
+        )
+    }
+
+    /// Verifies prefixed (`sha256=<hex>` or `v0=<hex>`) signatures under the `Srx` framing.
     pub fn verify_provider_header(
         &mut self,
         provider_sig: &str,
@@ -238,16 +625,22 @@ impl WebhookVerifier {
             .chars()
             .any(|c| char::is_control(c) || is_invisible_format(c))
         {
-            return Err(BotError::SignatureInvalid(
+            let err = BotError::SignatureInvalid(
                 "signature header contains control or BiDi characters".to_owned(),
-            ));
+            );
+            self.record_dlq_best_effort(WebhookProviderProfile::Srx, &err, body, now_secs);
+            return Err(err);
         }
         let trimmed = provider_sig.trim();
         let hex_part = trimmed
             .strip_prefix("sha256=")
             .or_else(|| trimmed.strip_prefix("v0="))
             .ok_or_else(|| {
-                BotError::SignatureInvalid("missing sha256= or v0= signature prefix".to_owned())
+                let err = BotError::SignatureInvalid(
+                    "missing sha256= or v0= signature prefix".to_owned(),
+                );
+                self.record_dlq_best_effort(WebhookProviderProfile::Srx, &err, body, now_secs);
+                err
             })?;
         self.verify(timestamp_secs, nonce, hex_part, body, now_secs)
     }
@@ -256,6 +649,7 @@ impl WebhookVerifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn verify_checks_hmac_before_replay_cache_and_prunes_expired_nonces() {
@@ -288,5 +682,133 @@ mod tests {
                 .verify(1_400, "n1", &sig_reused, b"body2", 1_400)
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn provider_profiles_verify_mac_skew_and_persist_replay_and_dlq_across_restart()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let dir = std::env::temp_dir().join(format!("srx-bots-wh-{}-{nanos}", std::process::id()));
+        let db_path = dir.join("srx-bots.db");
+        let body = br#"{"action":"opened"}"#;
+        let secret = b"whsec_test_key_material_01".to_vec();
+
+        {
+            let db = Arc::new(BotStateStore::open(&db_path)?);
+            let mut v = WebhookVerifier::with_state_store(
+                WebhookConfig::new(secret.clone())?,
+                Arc::clone(&db),
+            );
+
+            // GitHub: raw body + UUID delivery key.
+            let gh_sig = v.compute_github_signature_header(body)?;
+            let gh_uuid = "11111111-2222-3333-4444-555555555555";
+            assert_eq!(
+                v.verify_profile(
+                    WebhookProviderProfile::GitHub,
+                    &gh_sig,
+                    None,
+                    Some(gh_uuid),
+                    body,
+                    1_000,
+                )?
+                .trust_rank,
+                TrustRank::UntrustedExternal
+            );
+            assert!(matches!(
+                v.verify_profile(
+                    WebhookProviderProfile::GitHub,
+                    &gh_sig,
+                    None,
+                    Some("00000000-0000-0000-0000-000000000000"),
+                    body,
+                    1_000,
+                ),
+                Err(BotError::InvalidInput(_))
+            ));
+
+            // Slack: v0:<ts>:<body> + <= 300s skew.
+            let slack_sig = v.compute_slack_signature_header(1_000, body)?;
+            assert!(
+                v.verify_profile(
+                    WebhookProviderProfile::Slack,
+                    &slack_sig,
+                    Some(1_000),
+                    None,
+                    body,
+                    1_250,
+                )
+                .is_ok()
+            );
+            assert!(matches!(
+                v.verify_profile(
+                    WebhookProviderProfile::Slack,
+                    &slack_sig,
+                    Some(1_000),
+                    None,
+                    body,
+                    1_301,
+                ),
+                Err(BotError::WebhookExpired(_))
+            ));
+
+            // Stripe: t=<ts>,v1=<hex> with rotation (old bad v1 + valid v1).
+            let stripe_sig = v.compute_stripe_signature_header(1_000, body)?;
+            let rotated = format!("v1={},{}", "ab".repeat(32), stripe_sig);
+            assert!(
+                v.verify_profile(
+                    WebhookProviderProfile::Stripe,
+                    &rotated,
+                    None,
+                    None,
+                    body,
+                    1_200,
+                )
+                .is_ok()
+            );
+            assert!(matches!(
+                v.verify_profile(
+                    WebhookProviderProfile::Stripe,
+                    &format!("t=1000,v1={}", "00".repeat(32)),
+                    None,
+                    None,
+                    body,
+                    1_200,
+                ),
+                Err(BotError::SignatureInvalid(_))
+            ));
+
+            // DLQ recorded failures without storing raw body.
+            let dlq = db.list_webhook_dlq(10)?;
+            assert!(dlq.len() >= 3);
+            let expected_hash: [u8; 32] = Sha256::digest(body).into();
+            assert!(dlq.iter().all(|row| row.payload_sha256 == expected_hash));
+
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(&db_path)?.permissions().mode() & 0o777;
+                assert_eq!(mode, 0o600);
+            }
+        }
+
+        // Reopen database to simulate process restart: GitHub delivery UUID stays rejected.
+        let db2 = Arc::new(BotStateStore::open(&db_path)?);
+        let mut v2 = WebhookVerifier::with_state_store(WebhookConfig::new(secret)?, db2);
+        let gh_sig = v2.compute_github_signature_header(body)?;
+        assert!(matches!(
+            v2.verify_profile(
+                WebhookProviderProfile::GitHub,
+                &gh_sig,
+                None,
+                Some("11111111-2222-3333-4444-555555555555"),
+                body,
+                1_050,
+            ),
+            Err(BotError::WebhookReplayed(_))
+        ));
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

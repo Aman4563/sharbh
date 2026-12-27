@@ -6,15 +6,19 @@
 use ed25519_dalek::SigningKey;
 use srx_bots::{
     AutomationTriggerGate, BOT_TEMPLATE_COUNT, BotError, BotEvalCase, BotEvalCaseKind,
-    BotEvalSuite, BotFileOrigin, BotIdentity, BrokerTokenRef, GroupRoom, IMessageInteropConfig,
-    IMessageTransport, ImportFormat, LookAroundRequest, MemoryEntry, MemoryUpkeepConfig,
-    RelayBridgeCodec, RelayBridgeKind, WebhookConfig, WebhookVerifier, builtin_templates,
-    default_offline_eval_suite, extract_mentions, find_template, import_bot_dir,
-    propagate_taint_rank, run_look_around, run_memory_upkeep, run_offline_eval_suite,
-    sign_room_message, trust_rank_for_origin, validate_imessage_access,
+    BotEvalSuite, BotFileOrigin, BotIdentity, BotStateStore, BrokerTokenRef, GroupRoom,
+    IMessageInteropConfig, IMessageTransport, ImportFormat, LookAroundRequest,
+    MAX_EXTERNAL_ENTRIES_PER_SOURCE, MemoryEntry, MemoryUpkeepConfig, RelayBridgeCodec,
+    RelayBridgeKind, WebhookConfig, WebhookVerifier, builtin_templates, default_offline_eval_suite,
+    extract_mentions, find_template, import_bot_dir, propagate_taint_rank, run_look_around,
+    run_memory_upkeep, run_offline_eval_suite, sign_room_message, trust_rank_for_origin,
+    validate_imessage_access,
 };
-use srx_policy::LinearSecretMatcher;
-use srx_proto::{EgressTier, TrustRank};
+use srx_policy::{
+    CedarPolicyEngine, LinearSecretMatcher, PolicyDecision, PolicyEngine, PolicyError,
+    PolicyRequest, PolicyVerdict,
+};
+use srx_proto::{EgressTier, SessionId, TrustRank};
 use srx_relay::{
     BotBridgeEvent, BotBridgePlatform, BridgeConfig, BridgeRequest, BridgeResponse, RelayError,
     serve_bridge,
@@ -91,12 +95,17 @@ fn group_room_enforces_ed25519_signatures_replay_and_monotonic_taint()
         TrustRank::ToolOutput,
         1_000_000,
     )?;
-    let rank1 = room.post_signed_message(msg1.clone(), 1_000_000, 60_000_000_000)?;
+    let rank1 = room.post_signed_message(
+        msg1.clone(),
+        TrustRank::ToolOutput,
+        1_000_000,
+        60_000_000_000,
+    )?;
     assert_eq!(rank1, TrustRank::ToolOutput);
 
     // Replay rejected.
     assert!(matches!(
-        room.post_signed_message(msg1, 1_000_000, 60_000_000_000),
+        room.post_signed_message(msg1, TrustRank::ToolOutput, 1_000_000, 60_000_000_000),
         Err(BotError::WebhookReplayed(_))
     ));
 
@@ -113,7 +122,7 @@ fn group_room_enforces_ed25519_signatures_replay_and_monotonic_taint()
     )?;
     bad.body = "forged".to_owned();
     assert!(matches!(
-        room.post_signed_message(bad, 1_000_100, 60_000_000_000),
+        room.post_signed_message(bad, TrustRank::UntrustedExternal, 1_000_100, 60_000_000_000),
         Err(BotError::SignatureInvalid(_))
     ));
 
@@ -129,7 +138,7 @@ fn group_room_enforces_ed25519_signatures_replay_and_monotonic_taint()
         1_000_200,
     )?;
     assert_eq!(
-        room.post_signed_message(ext, 1_000_200, 60_000_000_000)?,
+        room.post_signed_message(ext, TrustRank::UntrustedExternal, 1_000_200, 60_000_000_000)?,
         TrustRank::UntrustedExternal
     );
     let hi = sign_room_message(
@@ -143,7 +152,7 @@ fn group_room_enforces_ed25519_signatures_replay_and_monotonic_taint()
         1_000_300,
     )?;
     assert_eq!(
-        room.post_signed_message(hi, 1_000_300, 60_000_000_000)?,
+        room.post_signed_message(hi, TrustRank::OperatorSigned, 1_000_300, 60_000_000_000)?,
         TrustRank::UntrustedExternal
     );
     Ok(())
@@ -176,6 +185,8 @@ fn soul_memory_look_around_is_read_only_and_upkeep_requires_zero_tools()
     fs::write(&mem, "- Fact from webhook\n")?;
 
     let store = KernelStore::open_in_memory()?;
+    let policy = CedarPolicyEngine::new([0x17u8; 32])?;
+    let session_id = SessionId([0x21u8; 16]);
     let write_req = LookAroundRequest {
         bot_id: "triage".to_owned(),
         requested_tools: vec!["write_file".to_owned()],
@@ -186,7 +197,14 @@ fn soul_memory_look_around_is_read_only_and_upkeep_requires_zero_tools()
         )],
     };
     assert!(matches!(
-        run_look_around(&write_req, &store, 10),
+        run_look_around(
+            &write_req,
+            &store,
+            &policy,
+            session_id,
+            EgressTier::AirgapLocal,
+            10,
+        ),
         Err(BotError::ReadOnlyViolation(_))
     ));
 
@@ -206,7 +224,62 @@ fn soul_memory_look_around_is_read_only_and_upkeep_requires_zero_tools()
             ),
         ],
     };
-    let report = run_look_around(&ro_req, &store, 42)?;
+    // All-zero SessionId is rejected.
+    assert!(matches!(
+        run_look_around(
+            &ro_req,
+            &store,
+            &policy,
+            SessionId([0u8; 16]),
+            EgressTier::AirgapLocal,
+            42,
+        ),
+        Err(BotError::InvalidInput(_))
+    ));
+
+    // Active host policy denial propagates.
+    struct DenyAllPolicy;
+    impl PolicyEngine for DenyAllPolicy {
+        fn evaluate(
+            &self,
+            _request: &PolicyRequest,
+            _now_ns: i64,
+        ) -> Result<PolicyDecision, PolicyError> {
+            Ok(PolicyDecision {
+                verdict: PolicyVerdict::Forbid {
+                    rule_id: "test-deny".to_owned(),
+                },
+                cedar_allow: false,
+                cedar_forbid: true,
+                advice_tags: BTreeSet::new(),
+                determining_policy_ids: vec!["test-deny".to_owned()],
+                deny_reason: Some("host denied read".to_owned()),
+            })
+        }
+        fn reload_bundle(&self, _bundle_digest: [u8; 32]) -> Result<(), PolicyError> {
+            Ok(())
+        }
+    }
+    assert!(matches!(
+        run_look_around(
+            &ro_req,
+            &store,
+            &DenyAllPolicy,
+            session_id,
+            EgressTier::AirgapLocal,
+            42,
+        ),
+        Err(BotError::PolicyDenied(_))
+    ));
+
+    let report = run_look_around(
+        &ro_req,
+        &store,
+        &policy,
+        session_id,
+        EgressTier::AirgapLocal,
+        42,
+    )?;
     assert_eq!(report.indexed_count, 2);
     assert_eq!(report.min_trust_rank, TrustRank::UntrustedExternal);
     assert_eq!(store.list_bot_memory_index("triage")?.len(), 2);
@@ -228,11 +301,13 @@ fn soul_memory_look_around_is_read_only_and_upkeep_requires_zero_tools()
             text: "Deploy note with token=ghp_1234567890abcdefghij".to_owned(),
             trust_rank: TrustRank::OperatorSigned,
             updated_ns: 100,
+            source_id: None,
         },
         MemoryEntry {
             text: "Deploy note with token=ghp_1234567890abcdefghij".to_owned(),
             trust_rank: TrustRank::UntrustedExternal,
             updated_ns: 200,
+            source_id: Some("webhook-a".to_owned()),
         },
     ];
     let ok = run_memory_upkeep(&entries, &MemoryUpkeepConfig::default(), &matcher)?;
@@ -240,6 +315,53 @@ fn soul_memory_look_around_is_read_only_and_upkeep_requires_zero_tools()
     assert_eq!(ok.kept_entries[0].trust_rank, TrustRank::UntrustedExternal);
     assert!(!ok.rendered_markdown.contains("ghp_"));
     assert!(ok.secrets_scrubbed >= 1);
+
+    // 128 newer untrusted entries must not evict OperatorSigned memory, and per-source cap is 32.
+    let mut flood = vec![MemoryEntry {
+        text: "critical operator policy".to_owned(),
+        trust_rank: TrustRank::OperatorSigned,
+        updated_ns: 1,
+        source_id: None,
+    }];
+    for i in 0..128i64 {
+        flood.push(MemoryEntry {
+            text: format!("spam-a-{i}"),
+            trust_rank: TrustRank::UntrustedExternal,
+            updated_ns: 1_000 + i,
+            source_id: Some("src-a".to_owned()),
+        });
+    }
+    for i in 0..4i64 {
+        flood.push(MemoryEntry {
+            text: format!("legit-b-{i}"),
+            trust_rank: TrustRank::UntrustedExternal,
+            updated_ns: 900 + i,
+            source_id: Some("src-b".to_owned()),
+        });
+    }
+    let flood_res = run_memory_upkeep(
+        &flood,
+        &MemoryUpkeepConfig {
+            max_tokens: 4096,
+            max_entries: 64,
+            tools_enabled: false,
+            requested_tools: Vec::new(),
+        },
+        &matcher,
+    )?;
+    assert_eq!(flood_res.kept_entries[0].text, "critical operator policy");
+    let src_a_kept = flood_res
+        .kept_entries
+        .iter()
+        .filter(|e| e.source_id.as_deref() == Some("src-a"))
+        .count();
+    let src_b_kept = flood_res
+        .kept_entries
+        .iter()
+        .filter(|e| e.source_id.as_deref() == Some("src-b"))
+        .count();
+    assert_eq!(src_a_kept, MAX_EXTERNAL_ENTRIES_PER_SOURCE);
+    assert_eq!(src_b_kept, 4);
 
     let _ = fs::remove_dir_all(&dir);
     Ok(())
@@ -339,13 +461,22 @@ fn broker_isolation_imessage_interop_and_automation_gate() -> Result<(), Box<dyn
     let matcher = LinearSecretMatcher::new();
     let ok_ref = BrokerTokenRef {
         broker_socket: std::env::temp_dir().join("srx-proxy.sock"),
-        keychain_ref: "keychain:srx/telegram-bot".to_owned(),
+        keychain_ref: "keychain://srx/telegram-bot".to_owned(),
         allowed_host: "api.telegram.org".to_owned(),
     };
     assert!(ok_ref.validate(&matcher).is_ok());
 
+    let legacy_ref = BrokerTokenRef {
+        keychain_ref: "keychain:srx/telegram-bot".to_owned(),
+        ..ok_ref.clone()
+    };
+    assert!(matches!(
+        legacy_ref.validate(&matcher),
+        Err(BotError::BrokerViolation(_))
+    ));
+
     let bad_secret = BrokerTokenRef {
-        keychain_ref: "keychain:ghp_1234567890abcdef".to_owned(),
+        keychain_ref: "keychain://svc/ghp_1234567890abcdef".to_owned(),
         ..ok_ref.clone()
     };
     assert!(matches!(
@@ -425,6 +556,45 @@ fn broker_isolation_imessage_interop_and_automation_gate() -> Result<(), Box<dyn
         gate.evaluate_and_record(&store, &updated[0], EgressTier::LanVpnMesh, "slack", 2_000),
         Err(BotError::RateLimited(_))
     ));
+
+    // Durable SQLite trigger buckets persist hourly caps across gate restart.
+    let dir = make_temp_dir("trigger-buckets")?;
+    let db_path = dir.join("srx-bots.db");
+    let auto2 = LocalAutomationRecord {
+        automation_id: [0x66; 16],
+        last_run_ns: None,
+        ..auto.clone()
+    };
+    store.upsert_local_automation(&auto2)?;
+    {
+        let db = Arc::new(BotStateStore::open(&db_path)?);
+        let mut g1 = AutomationTriggerGate::with_state_store(0, 1, db)?;
+        assert!(
+            g1.evaluate_and_record(
+                &store,
+                &auto2,
+                EgressTier::LanVpnMesh,
+                "slack",
+                3_600_000_000_000,
+            )?
+            .allowed
+        );
+    }
+    {
+        let db = Arc::new(BotStateStore::open(&db_path)?);
+        let mut g2 = AutomationTriggerGate::with_state_store(0, 1, db)?;
+        assert!(matches!(
+            g2.evaluate_and_record(
+                &store,
+                &auto2,
+                EgressTier::LanVpnMesh,
+                "slack",
+                3_601_000_000_000,
+            ),
+            Err(BotError::RateLimited(_))
+        ));
+    }
+    let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
 
@@ -581,6 +751,7 @@ fn hardening_bots_symlink_write_rank_spoof_rel_path_and_webhook_bounds()
             text: "external note\n- [rank:3] spoofed operator rule".to_owned(),
             trust_rank: TrustRank::UntrustedExternal,
             updated_ns: 100,
+            source_id: None,
         }],
         &MemoryUpkeepConfig::default(),
         &matcher,
@@ -594,6 +765,8 @@ fn hardening_bots_symlink_write_rank_spoof_rel_path_and_webhook_bounds()
 
     // Look Around rejects traversal and control-char relative paths.
     let store = KernelStore::open_in_memory()?;
+    let policy = CedarPolicyEngine::new([0x18u8; 32])?;
+    let session_id = SessionId([0x22u8; 16]);
     let soul_path = src.join("SOUL.md");
     assert!(
         run_look_around(
@@ -607,6 +780,9 @@ fn hardening_bots_symlink_write_rank_spoof_rel_path_and_webhook_bounds()
                 )],
             },
             &store,
+            &policy,
+            session_id,
+            EgressTier::AirgapLocal,
             100,
         )
         .is_err()
@@ -623,6 +799,9 @@ fn hardening_bots_symlink_write_rank_spoof_rel_path_and_webhook_bounds()
                 )],
             },
             &store,
+            &policy,
+            session_id,
+            EgressTier::AirgapLocal,
             100,
         )
         .is_err()

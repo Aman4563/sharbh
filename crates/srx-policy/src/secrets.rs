@@ -367,6 +367,198 @@ pub fn redact_json_leaves_in_place(
     hits
 }
 
+/// Maximum byte length allowed for any raw broker reference URI.
+pub const MAX_BROKER_REF_BYTES: usize = 512;
+
+/// Error returned when parsing or validating an opaque [`BrokerSecretRef`].
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct BrokerSecretRefError(pub String);
+
+/// Parsed opaque credential reference resolved strictly inside `srx-proxy --broker-stdin-json`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum BrokerSecretRef {
+    /// AWS Secrets Manager reference (`aws://<region>/<secret-id>[#<json-key>]`).
+    AwsSecretsManager {
+        region: String,
+        secret_id: String,
+        json_key: Option<String>,
+    },
+    /// 1Password reference (`op://<vault>/<item>/<field>`).
+    OnePassword {
+        vault: String,
+        item: String,
+        field: String,
+    },
+    /// OS Keychain reference (`keychain://<service>/<account>`).
+    OsKeychain { service: String, account: String },
+}
+
+impl BrokerSecretRef {
+    /// Returns a redacted opaque identifier string safe for audit logs and UI cards.
+    pub fn redacted_label(&self) -> String {
+        match self {
+            Self::AwsSecretsManager {
+                region,
+                secret_id,
+                json_key,
+            } => match json_key {
+                Some(key) => format!("aws://{region}/{secret_id}#{key}"),
+                None => format!("aws://{region}/{secret_id}"),
+            },
+            Self::OnePassword { vault, item, field } => format!("op://{vault}/{item}/{field}"),
+            Self::OsKeychain { service, account } => format!("keychain://{service}/{account}"),
+        }
+    }
+}
+
+fn validate_broker_segment(label: &str, seg: &str) -> Result<(), BrokerSecretRefError> {
+    if seg.is_empty()
+        || seg == "."
+        || seg == ".."
+        || seg.starts_with('-')
+        || seg.contains("..")
+        || seg.chars().any(|c| {
+            c.is_whitespace()
+                || srx_proto::is_invisible_or_control(c)
+                || matches!(
+                    c,
+                    ';' | '|'
+                        | '&'
+                        | '$'
+                        | '`'
+                        | '<'
+                        | '>'
+                        | '\\'
+                        | '\''
+                        | '"'
+                        | '?'
+                        | '#'
+                        | '%'
+                        | '*'
+                        | '!'
+                        | '('
+                        | ')'
+                        | '{'
+                        | '}'
+                )
+        })
+    {
+        return Err(BrokerSecretRefError(format!(
+            "invalid broker reference {label} segment"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_aws_region(region: &str) -> Result<(), BrokerSecretRefError> {
+    let bytes = region.as_bytes();
+    if !(2..=32).contains(&bytes.len())
+        || !bytes[0].is_ascii_alphanumeric()
+        || !bytes[bytes.len() - 1].is_ascii_alphanumeric()
+        || !region.contains('-')
+        || region.contains("--")
+        || !bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+    {
+        return Err(BrokerSecretRefError(
+            "invalid aws:// broker region identifier".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Parses and validates an opaque `aws://`, `op://`, or `keychain://` credential reference.
+///
+/// Rejects plaintext secrets, path traversal, shell metacharacters, whitespace, and control chars.
+pub fn parse_broker_secret_ref(raw: &str) -> Result<BrokerSecretRef, BrokerSecretRefError> {
+    if raw.is_empty() || raw.len() > MAX_BROKER_REF_BYTES {
+        return Err(BrokerSecretRefError(
+            "broker reference length out of bounds".to_owned(),
+        ));
+    }
+    if raw
+        .chars()
+        .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c))
+    {
+        return Err(BrokerSecretRefError(
+            "broker reference must not contain whitespace or control characters".to_owned(),
+        ));
+    }
+    let matcher = LinearSecretMatcher::new();
+    if matches!(
+        matcher.scan(raw.as_bytes()),
+        ScrubStatus::SecretFound { .. }
+    ) {
+        return Err(BrokerSecretRefError(
+            "broker reference must not contain a plaintext secret".to_owned(),
+        ));
+    }
+
+    if let Some(rest) = raw.strip_prefix("aws://") {
+        let (path_part, json_key) = match rest.split_once('#') {
+            Some((p, k)) => {
+                validate_broker_segment("json_key", k)?;
+                (p, Some(k.to_owned()))
+            }
+            None => (rest, None),
+        };
+        let (region, secret_id) = path_part.split_once('/').ok_or_else(|| {
+            BrokerSecretRefError("aws:// broker reference requires <region>/<secret-id>".to_owned())
+        })?;
+        validate_broker_segment("region", region)?;
+        validate_aws_region(region)?;
+        if secret_id.is_empty() {
+            return Err(BrokerSecretRefError(
+                "aws:// broker reference requires non-empty secret-id".to_owned(),
+            ));
+        }
+        for seg in secret_id.split('/') {
+            validate_broker_segment("secret_id", seg)?;
+        }
+        Ok(BrokerSecretRef::AwsSecretsManager {
+            region: region.to_owned(),
+            secret_id: secret_id.to_owned(),
+            json_key,
+        })
+    } else if let Some(rest) = raw.strip_prefix("op://") {
+        let parts: Vec<&str> = rest.split('/').collect();
+        if parts.len() != 3 {
+            return Err(BrokerSecretRefError(
+                "op:// broker reference requires <vault>/<item>/<field>".to_owned(),
+            ));
+        }
+        validate_broker_segment("vault", parts[0])?;
+        validate_broker_segment("item", parts[1])?;
+        validate_broker_segment("field", parts[2])?;
+        Ok(BrokerSecretRef::OnePassword {
+            vault: parts[0].to_owned(),
+            item: parts[1].to_owned(),
+            field: parts[2].to_owned(),
+        })
+    } else if let Some(rest) = raw.strip_prefix("keychain://") {
+        let parts: Vec<&str> = rest.split('/').collect();
+        if parts.len() != 2 {
+            return Err(BrokerSecretRefError(
+                "keychain:// broker reference requires <service>/<account>".to_owned(),
+            ));
+        }
+        validate_broker_segment("service", parts[0])?;
+        validate_broker_segment("account", parts[1])?;
+        Ok(BrokerSecretRef::OsKeychain {
+            service: parts[0].to_owned(),
+            account: parts[1].to_owned(),
+        })
+    } else {
+        Err(BrokerSecretRefError(
+            "unsupported broker reference scheme (expected aws://, op://, or keychain://)"
+                .to_owned(),
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,5 +633,50 @@ mod tests {
         let (clean, hits) = redact_json_value(&matcher, &deep);
         assert_eq!(hits, 1);
         assert!(clean.to_string().contains("[REDACTED:MAX_DEPTH]"));
+    }
+
+    #[test]
+    fn parse_broker_secret_ref_accepts_canonical_schemes_and_rejects_legacy_or_unsafe() {
+        assert_eq!(
+            parse_broker_secret_ref("aws://us-east-1/sharbh/gitlab#token"),
+            Ok(BrokerSecretRef::AwsSecretsManager {
+                region: "us-east-1".to_owned(),
+                secret_id: "sharbh/gitlab".to_owned(),
+                json_key: Some("token".to_owned()),
+            })
+        );
+        assert_eq!(
+            parse_broker_secret_ref("op://Engineering/Linear/api_key"),
+            Ok(BrokerSecretRef::OnePassword {
+                vault: "Engineering".to_owned(),
+                item: "Linear".to_owned(),
+                field: "api_key".to_owned(),
+            })
+        );
+        assert_eq!(
+            parse_broker_secret_ref("keychain://sharbh/gitea"),
+            Ok(BrokerSecretRef::OsKeychain {
+                service: "sharbh".to_owned(),
+                account: "gitea".to_owned(),
+            })
+        );
+        for bad in [
+            "keychain:sharbh/gitea",
+            "keychain://svc/ghp_1234567890abcdef",
+            "aws://us-east-1/../secret",
+            "aws://us-east-1/id\u{3164}name",
+            "aws://us-east-1/id\u{FFF9}name",
+            "keychain://svc/acct\u{E0001}",
+            "op://v/i/f;whoami",
+            "keychain://svc/ acct",
+            "",
+        ] {
+            assert!(
+                parse_broker_secret_ref(bad).is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
+        let unknown = r#"{"OsKeychain":{"service":"s","account":"a","extra":1}}"#;
+        assert!(serde_json::from_str::<BrokerSecretRef>(unknown).is_err());
     }
 }

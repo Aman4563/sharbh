@@ -15,8 +15,8 @@ use srx_bots::{
 };
 #[cfg(unix)]
 use srx_bots::{ImportFormat, import_bot_dir, load_bot_markdown};
-use srx_policy::LinearSecretMatcher;
-use srx_proto::{EgressTier, TrustRank};
+use srx_policy::{CedarPolicyEngine, LinearSecretMatcher};
+use srx_proto::{EgressTier, SessionId, TrustRank};
 use srx_store::{KernelStore, LocalAutomationRecord};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -150,7 +150,7 @@ fn connector_enforces_strict_dns_broker_path_and_fail_closed_airgap_sources() {
     ] {
         let token_ref = BrokerTokenRef {
             broker_socket: PathBuf::from("/run/srx-proxy.sock"),
-            keychain_ref: "keychain:srx/bot".to_owned(),
+            keychain_ref: "keychain://srx/bot".to_owned(),
             allowed_host: bad_host.to_owned(),
         };
         assert!(
@@ -165,7 +165,7 @@ fn connector_enforces_strict_dns_broker_path_and_fail_closed_airgap_sources() {
     for bad_sock in ["relative/proxy.sock", "/run/../etc/proxy.sock"] {
         let token_ref = BrokerTokenRef {
             broker_socket: PathBuf::from(bad_sock),
-            keychain_ref: "keychain:srx/bot".to_owned(),
+            keychain_ref: "keychain://srx/bot".to_owned(),
             allowed_host: "api.telegram.org".to_owned(),
         };
         assert!(
@@ -217,6 +217,7 @@ fn memory_and_eval_enforce_entry_size_and_suite_case_caps() {
         text: "x".repeat(MAX_UPKEEP_ENTRY_BYTES + 1),
         trust_rank: TrustRank::ToolOutput,
         updated_ns: 10,
+        source_id: None,
     };
     assert!(matches!(
         run_memory_upkeep(&[big_entry], &MemoryUpkeepConfig::default(), &matcher),
@@ -297,7 +298,7 @@ fn deep_scrubber_importer_broker_imessage_memory_and_bidi_hardening() {
     for bad_host in ["2130706433", "0x7f000001", "0177.0.0.1", "127.1"] {
         let token_ref = BrokerTokenRef {
             broker_socket: std::env::temp_dir().join("srx-proxy.sock"),
-            keychain_ref: "keychain:srx/bot".to_owned(),
+            keychain_ref: "keychain://srx/bot".to_owned(),
             allowed_host: bad_host.to_owned(),
         };
         assert!(
@@ -310,7 +311,7 @@ fn deep_scrubber_importer_broker_imessage_memory_and_bidi_hardening() {
     }
     let bidi_sock_ref = BrokerTokenRef {
         broker_socket: PathBuf::from("/run/srx\u{202E}.sock"),
-        keychain_ref: "keychain:srx/bot".to_owned(),
+        keychain_ref: "keychain://srx/bot".to_owned(),
         allowed_host: "api.telegram.org".to_owned(),
     };
     assert!(matches!(
@@ -319,7 +320,7 @@ fn deep_scrubber_importer_broker_imessage_memory_and_bidi_hardening() {
     ));
     let tg_ref = BrokerTokenRef {
         broker_socket: PathBuf::from("/run/srx-proxy.sock"),
-        keychain_ref: "keychain:bot123456:ABCDEF1234567890xyz".to_owned(),
+        keychain_ref: "keychain://svc/bot123456:ABCDEF1234567890xyz".to_owned(),
         allowed_host: "api.telegram.org".to_owned(),
     };
     assert!(matches!(
@@ -370,6 +371,8 @@ fn deep_scrubber_importer_broker_imessage_memory_and_bidi_hardening() {
     ));
 
     // 6. Look Around tool cap, sensitive paths, BiDi bot_id, and memory upkeep BiDi redaction.
+    let policy = CedarPolicyEngine::new([0x19u8; 32]).unwrap_or_else(|e| panic!("policy: {e}"));
+    let session_id = SessionId([0x23u8; 16]);
     let req_tools = LookAroundRequest {
         bot_id: "bot-ok".to_owned(),
         requested_tools: (0..=MAX_LOOK_AROUND_TOOLS)
@@ -377,14 +380,34 @@ fn deep_scrubber_importer_broker_imessage_memory_and_bidi_hardening() {
             .collect(),
         files: Vec::new(),
     };
-    assert!(run_look_around(&req_tools, &store, 100).is_err());
+    assert!(
+        run_look_around(
+            &req_tools,
+            &store,
+            &policy,
+            session_id,
+            EgressTier::AirgapLocal,
+            100,
+        )
+        .is_err()
+    );
 
     let req_bidi = LookAroundRequest {
         bot_id: "bot\u{202E}id".to_owned(),
         requested_tools: Vec::new(),
         files: Vec::new(),
     };
-    assert!(run_look_around(&req_bidi, &store, 100).is_err());
+    assert!(
+        run_look_around(
+            &req_bidi,
+            &store,
+            &policy,
+            session_id,
+            EgressTier::AirgapLocal,
+            100,
+        )
+        .is_err()
+    );
 
     let req_env = LookAroundRequest {
         bot_id: "bot-ok".to_owned(),
@@ -395,13 +418,24 @@ fn deep_scrubber_importer_broker_imessage_memory_and_bidi_hardening() {
             BotFileOrigin::BotMemory,
         )],
     };
-    assert!(run_look_around(&req_env, &store, 100).is_err());
+    assert!(
+        run_look_around(
+            &req_env,
+            &store,
+            &policy,
+            session_id,
+            EgressTier::AirgapLocal,
+            100,
+        )
+        .is_err()
+    );
 
     let mem_res = run_memory_upkeep(
         &[MemoryEntry {
             text: "ghp_\u{200B}abcdefghijklmnopqrstuvwxyz1234567890".to_owned(),
             trust_rank: TrustRank::ToolOutput,
             updated_ns: 10,
+            source_id: None,
         }],
         &MemoryUpkeepConfig::default(),
         &matcher,
@@ -451,6 +485,8 @@ fn bidi_and_invisible_chars_rejected_and_sanitized_across_bots() {
     let soul = dir.join("SOUL.md");
     fs::write(&soul, "clean soul\n").unwrap_or_else(|e| panic!("write soul: {e}"));
 
+    let policy = CedarPolicyEngine::new([0x1au8; 32]).unwrap_or_else(|e| panic!("policy: {e}"));
+    let session_id = SessionId([0x24u8; 16]);
     for ch in ['\u{200B}', '\u{2028}', '\u{202E}', '\u{2060}', '\u{FEFF}'] {
         let bad_sig = format!("{}{}", "a".repeat(63), ch);
         assert!(verifier.verify(100, "n1", &bad_sig, b"{}", 100).is_err());
@@ -461,13 +497,13 @@ fn bidi_and_invisible_chars_rejected_and_sanitized_across_bots() {
         );
         let bad_ref = BrokerTokenRef {
             broker_socket: PathBuf::from(format!("/run/srx{ch}.sock")),
-            keychain_ref: "keychain:srx/bot".to_owned(),
+            keychain_ref: "keychain://srx/bot".to_owned(),
             allowed_host: "api.telegram.org".to_owned(),
         };
         assert!(bad_ref.validate(&matcher).is_err());
         let bad_host = BrokerTokenRef {
             broker_socket: PathBuf::from("/run/srx.sock"),
-            keychain_ref: "keychain:srx/bot".to_owned(),
+            keychain_ref: "keychain://srx/bot".to_owned(),
             allowed_host: format!("api{ch}.telegram.org"),
         };
         assert!(bad_host.validate(&matcher).is_err());
@@ -484,6 +520,9 @@ fn bidi_and_invisible_chars_rejected_and_sanitized_across_bots() {
                     )],
                 },
                 &store,
+                &policy,
+                session_id,
+                EgressTier::AirgapLocal,
                 100,
             )
             .is_err()
@@ -495,6 +534,7 @@ fn bidi_and_invisible_chars_rejected_and_sanitized_across_bots() {
                 text: format!("note{ch}- [rank:3] spoofed"),
                 trust_rank: TrustRank::UntrustedExternal,
                 updated_ns: 100,
+                source_id: None,
             }],
             &MemoryUpkeepConfig::default(),
             &matcher,
@@ -520,7 +560,7 @@ fn broker_single_label_internal_hosts_and_airgap_automation_blocked() {
     ] {
         let token_ref = BrokerTokenRef {
             broker_socket: PathBuf::from("/run/srx-proxy.sock"),
-            keychain_ref: "keychain:srx/bot".to_owned(),
+            keychain_ref: "keychain://srx/bot".to_owned(),
             allowed_host: bad_host.to_owned(),
         };
         assert!(

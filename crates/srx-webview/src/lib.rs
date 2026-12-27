@@ -114,6 +114,7 @@ pub use profile::{
     FrameElementSpec, IsolatedWebviewEngine, MAX_PROFILE_KV_BYTES, MAX_PROFILE_KV_ENTRIES,
     MAX_SNAPSHOT_REFS, MAX_WEBVIEW_PROFILES, ProfileStorageLayout,
 };
+pub use srx_policy::WebviewApprovalReceipt;
 pub use svg_preview::{
     MAX_SVG_INPUT_BYTES, MAX_SVG_RENDER_DIM, MAX_SVG_RGBA_BYTES, render_svg_preview,
 };

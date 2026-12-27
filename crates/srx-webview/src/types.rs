@@ -3,6 +3,7 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use srx_kit::SurfaceError;
+use srx_policy::WebviewApprovalReceipt;
 use thiserror::Error;
 
 /// Maximum byte length of a validated [`BrowserProfileId`].
@@ -143,13 +144,13 @@ pub enum WebviewAction {
     SubmitForm {
         target_origin: String,
         #[serde(default)]
-        user_approved: bool,
+        approval_receipt: Option<WebviewApprovalReceipt>,
     },
     FileUpload {
         file_name: String,
         target_origin: String,
         #[serde(default)]
-        user_approved: bool,
+        approval_receipt: Option<WebviewApprovalReceipt>,
     },
     Navigate {
         url: String,

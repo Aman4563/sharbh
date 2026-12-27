@@ -4,10 +4,7 @@ use crate::importer::scrub_bot_secrets;
 use crate::{BotError, is_invisible_format, read_regular_file_bounded, validate_ident};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use srx_policy::{
-    CedarPolicyEngine, LinearSecretMatcher, PolicyContext, PolicyEngine, PolicyRequest,
-    PolicyVerdict,
-};
+use srx_policy::{LinearSecretMatcher, PolicyContext, PolicyEngine, PolicyRequest, PolicyVerdict};
 use srx_proto::{
     ActionRisk, AgentMode, AutonomyMode, EgressTier, SandboxTier, SessionId, SurfaceKind, TrustRank,
 };
@@ -32,6 +29,14 @@ pub const MAX_UPKEEP_ENTRY_BYTES: usize = 16 * 1024;
 pub const DEFAULT_UPKEEP_MAX_TOKENS: usize = 2048;
 /// Hard token ceiling for zero-tool `Memory Upkeep`.
 pub const HARD_UPKEEP_MAX_TOKENS: usize = 4096;
+/// Maximum retained entries in the verified (`VerifiedArtifact` / `OperatorSigned`) lane.
+pub const MAX_VERIFIED_LANE_ENTRIES: usize = 512;
+/// Maximum retained entries in the `ToolOutput` lane.
+pub const MAX_TOOL_LANE_ENTRIES: usize = 512;
+/// Maximum retained entries in the external (`UntrustedExternal` / `RepoUnverified`) lane.
+pub const MAX_EXTERNAL_LANE_ENTRIES: usize = 256;
+/// Maximum retained entries per external source in the external lane.
+pub const MAX_EXTERNAL_ENTRIES_PER_SOURCE: usize = 32;
 /// Explicit allowlist of read-only tools permitted during `Look Around`.
 const READ_ONLY_LOOK_AROUND_TOOLS: &[&str] = &["read_file", "list_dir", "grep", "stat"];
 
@@ -224,13 +229,21 @@ fn sanitize_memory_line(raw: &str) -> String {
     out
 }
 
-/// Executes read-only `Look Around`, enforcing Cedar `Plan` posture and indexing digests.
+/// Executes read-only `Look Around`, enforcing active host Cedar `Plan` posture and indexing digests.
 pub fn run_look_around(
     req: &LookAroundRequest,
     store: &KernelStore,
+    policy: &dyn PolicyEngine,
+    session_id: SessionId,
+    egress_tier: EgressTier,
     now_ns: i64,
 ) -> Result<LookAroundReport, BotError> {
     validate_ident("bot_id", &req.bot_id, 128)?;
+    if session_id == SessionId([0u8; 16]) {
+        return Err(BotError::InvalidInput(
+            "session_id must not be all-zero".to_owned(),
+        ));
+    }
     if req.files.len() > MAX_LOOK_AROUND_FILES {
         return Err(BotError::InvalidInput(format!(
             "Look Around file count {} exceeds {MAX_LOOK_AROUND_FILES}",
@@ -256,8 +269,6 @@ pub fn run_look_around(
         }
     }
 
-    let policy =
-        CedarPolicyEngine::new([0u8; 32]).map_err(|e| BotError::PolicyDenied(e.to_string()))?;
     let mut min_rank = TrustRank::OperatorSigned;
     let mut indexed = 0usize;
 
@@ -271,10 +282,10 @@ pub fn run_look_around(
             resource_type: "File".to_owned(),
             resource_id: rel_path.clone(),
             context: PolicyContext {
-                session_id: SessionId([0x01; 16]),
+                session_id,
                 autonomy_mode: AutonomyMode::Manual,
                 sandbox_tier: SandboxTier::Tier2OsSandbox,
-                egress_tier: EgressTier::AirgapLocal,
+                egress_tier,
                 agent_mode: AgentMode::Plan,
                 tainted_by_untrusted_read: false,
                 action_consumes_tainted_input: false,
@@ -341,6 +352,8 @@ pub struct MemoryEntry {
     pub text: String,
     pub trust_rank: TrustRank,
     pub updated_ns: i64,
+    #[serde(default)]
+    pub source_id: Option<String>,
 }
 
 /// Configuration for nightly zero-tool `Memory Upkeep` (`FF-100`).
@@ -414,6 +427,9 @@ pub fn run_memory_upkeep(
                 max_bytes: MAX_UPKEEP_ENTRY_BYTES,
             });
         }
+        if let Some(ref source_id) = raw.source_id {
+            validate_ident("source_id", source_id, 128)?;
+        }
         let flattened = sanitize_memory_line(raw.text.trim());
         let (clean, scrubbed) = scrub_bot_secrets(flattened.trim(), matcher);
         secrets_scrubbed = secrets_scrubbed.saturating_add(scrubbed);
@@ -425,10 +441,14 @@ pub fn run_memory_upkeep(
             text: clean,
             trust_rank: raw.trust_rank,
             updated_ns: raw.updated_ns,
+            source_id: raw.source_id.clone(),
         };
         dedup
             .entry(norm_key)
             .and_modify(|existing| {
+                if entry.trust_rank < existing.trust_rank {
+                    existing.source_id = entry.source_id.clone();
+                }
                 existing.trust_rank = existing.trust_rank.min(entry.trust_rank);
                 existing.updated_ns = existing.updated_ns.max(entry.updated_ns);
             })
@@ -438,19 +458,60 @@ pub fn run_memory_upkeep(
     let total_unique = dedup.len();
     let mut ordered: Vec<MemoryEntry> = dedup.into_values().collect();
     ordered.sort_by(|a, b| {
-        b.updated_ns
-            .cmp(&a.updated_ns)
+        (b.trust_rank as u8)
+            .cmp(&(a.trust_rank as u8))
+            .then_with(|| b.updated_ns.cmp(&a.updated_ns))
             .then_with(|| a.text.cmp(&b.text))
     });
 
     let mut kept = Vec::new();
     let mut rendered = String::new();
-    for item in ordered.into_iter().take(cfg.max_entries) {
+    let mut verified_kept = 0usize;
+    let mut tool_kept = 0usize;
+    let mut external_kept = 0usize;
+    let mut external_by_source: BTreeMap<String, usize> = BTreeMap::new();
+
+    for item in ordered {
+        if kept.len() >= cfg.max_entries {
+            break;
+        }
+        let lane_cap_ok = match item.trust_rank {
+            TrustRank::VerifiedArtifact | TrustRank::OperatorSigned => {
+                verified_kept < MAX_VERIFIED_LANE_ENTRIES
+            }
+            TrustRank::ToolOutput => tool_kept < MAX_TOOL_LANE_ENTRIES,
+            TrustRank::UntrustedExternal | TrustRank::RepoUnverified => {
+                let src_key = item
+                    .source_id
+                    .as_deref()
+                    .unwrap_or("__default__")
+                    .to_ascii_lowercase();
+                external_kept < MAX_EXTERNAL_LANE_ENTRIES
+                    && *external_by_source.get(&src_key).unwrap_or(&0)
+                        < MAX_EXTERNAL_ENTRIES_PER_SOURCE
+            }
+        };
+        if !lane_cap_ok {
+            continue;
+        }
         let line = format!("- [rank:{}] {}\n", item.trust_rank as u8, item.text);
         let next_bytes = rendered.len().saturating_add(line.len());
         let next_tokens = next_bytes.div_ceil(4);
         if next_tokens > cfg.max_tokens {
             break;
+        }
+        match item.trust_rank {
+            TrustRank::VerifiedArtifact | TrustRank::OperatorSigned => verified_kept += 1,
+            TrustRank::ToolOutput => tool_kept += 1,
+            TrustRank::UntrustedExternal | TrustRank::RepoUnverified => {
+                let src_key = item
+                    .source_id
+                    .as_deref()
+                    .unwrap_or("__default__")
+                    .to_ascii_lowercase();
+                external_kept += 1;
+                *external_by_source.entry(src_key).or_insert(0) += 1;
+            }
         }
         rendered.push_str(&line);
         kept.push(item);
@@ -487,6 +548,7 @@ mod tests {
             text: "token=ghp_123456\x1b[31m7890abcdefghijklmnop".to_owned(),
             trust_rank: TrustRank::ToolOutput,
             updated_ns: 100,
+            source_id: None,
         };
         let res = run_memory_upkeep(&[entry], &MemoryUpkeepConfig::default(), &matcher)?;
         assert!(res.secrets_scrubbed >= 1);

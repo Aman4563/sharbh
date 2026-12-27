@@ -13,14 +13,20 @@ use crate::types::{
 use crate::vault::is_vault_domain_blocked;
 use async_trait::async_trait;
 use srx_kit::SurfaceError;
-use srx_policy::{LinearSecretMatcher, SecretMatcher};
+use srx_policy::{
+    ExpectedWebviewApproval, LinearSecretMatcher, MAX_WEBVIEW_APPROVAL_NONCES, SecretMatcher,
+    SessionId, WebviewApprovalReceipt, verify_webview_approval_receipt, webview_action_digest,
+    webview_origin_sha256,
+};
 use srx_proto::EgressTier;
 use srx_sandbox::{LoopbackPreviewProxy, PreviewProxy};
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Maximum `@eN` elements snapshotted in one request.
 pub const MAX_SNAPSHOT_REFS: usize = 512;
@@ -216,6 +222,28 @@ struct ProfileState {
     network_logs: VecDeque<NetworkRequestSummary>,
 }
 
+static INSTANCE_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+fn next_webview_instance_id() -> [u8; 16] {
+    let seq = INSTANCE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"SRX-WEBVIEW-INSTANCE-V1\0");
+    hasher.update(&std::process::id().to_le_bytes());
+    hasher.update(&nanos.to_le_bytes());
+    hasher.update(&seq.to_le_bytes());
+    let digest = hasher.finalize();
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&digest.as_bytes()[..16]);
+    if out == [0u8; 16] {
+        out[0] = 1;
+    }
+    out
+}
+
 /// Pure-Rust isolated browser engine enforcing profile partitions, `PreviewProxy`, and `@eN` epochs.
 pub struct IsolatedWebviewEngine {
     preview_proxy: Option<Arc<LoopbackPreviewProxy>>,
@@ -223,6 +251,10 @@ pub struct IsolatedWebviewEngine {
     egress_tier: EgressTier,
     allow_lan_rfc1918: bool,
     extra_vault_blocked: Vec<String>,
+    approval_verifying_key: Option<[u8; 32]>,
+    session_id: SessionId,
+    webview_instance_id: [u8; 16],
+    consumed_approval_nonces: Mutex<BTreeMap<[u8; 16], i64>>,
 }
 
 impl Default for IsolatedWebviewEngine {
@@ -233,6 +265,10 @@ impl Default for IsolatedWebviewEngine {
 
 impl IsolatedWebviewEngine {
     /// Creates a new isolated engine wired to an optional [`LoopbackPreviewProxy`].
+    ///
+    /// Defaults to fail-closed approval verification (`approval_verifying_key: None`) so
+    /// cross-origin `SubmitForm` and `FileUpload` actions fail unless configured with
+    /// [`Self::new_with_approval`] or [`Self::with_approval_authority`].
     pub fn new(
         preview_proxy: Option<Arc<LoopbackPreviewProxy>>,
         egress_tier: EgressTier,
@@ -244,7 +280,92 @@ impl IsolatedWebviewEngine {
             egress_tier,
             allow_lan_rfc1918,
             extra_vault_blocked: Vec::new(),
+            approval_verifying_key: None,
+            session_id: SessionId([0u8; 16]),
+            webview_instance_id: next_webview_instance_id(),
+            consumed_approval_nonces: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// Creates an isolated engine wired with a trusted Ed25519 approval verifying key.
+    pub fn new_with_approval(
+        preview_proxy: Option<Arc<LoopbackPreviewProxy>>,
+        egress_tier: EgressTier,
+        allow_lan_rfc1918: bool,
+        verifying_key: [u8; 32],
+        session_id: SessionId,
+        webview_instance_id: [u8; 16],
+    ) -> Self {
+        Self::new(preview_proxy, egress_tier, allow_lan_rfc1918).with_approval_authority(
+            verifying_key,
+            session_id,
+            webview_instance_id,
+        )
+    }
+
+    /// Configures the trusted Ed25519 verifying key, session ID, and instance ID for approvals.
+    pub fn with_approval_authority(
+        mut self,
+        verifying_key: [u8; 32],
+        session_id: SessionId,
+        webview_instance_id: [u8; 16],
+    ) -> Self {
+        self.approval_verifying_key = Some(verifying_key);
+        self.session_id = session_id;
+        self.webview_instance_id = webview_instance_id;
+        self
+    }
+
+    /// Returns the host session ID bound to this engine's approval verifier.
+    pub fn session_id(&self) -> SessionId {
+        self.session_id
+    }
+
+    /// Returns the per-instance ID bound to this engine's approval verifier.
+    pub fn webview_instance_id(&self) -> [u8; 16] {
+        self.webview_instance_id
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn verify_action_approval(
+        &self,
+        kind: &str,
+        handle: &str,
+        normalized_target: &str,
+        file_name: Option<&str>,
+        frame_epoch: u64,
+        now_ns: i64,
+        receipt: Option<&WebviewApprovalReceipt>,
+        context_label: &str,
+    ) -> Result<(), WebviewError> {
+        let Some(receipt) = receipt else {
+            return Err(WebviewError::ApprovalRequired(context_label.to_owned()));
+        };
+        let Some(verifying_key) = self.approval_verifying_key.as_ref() else {
+            return Err(WebviewError::ApprovalRequired(format!(
+                "{context_label}: no trusted approval verifying key configured"
+            )));
+        };
+        let expected = ExpectedWebviewApproval {
+            session_id: self.session_id,
+            webview_instance_id: self.webview_instance_id,
+            origin_sha256: webview_origin_sha256(normalized_target),
+            frame_epoch,
+            action_digest: webview_action_digest(kind, handle, normalized_target, file_name),
+        };
+        let mut seen = self
+            .consumed_approval_nonces
+            .lock()
+            .map_err(|_| WebviewError::Storage("approval nonce lock poisoned".to_owned()))?;
+        verify_webview_approval_receipt(
+            receipt,
+            verifying_key,
+            &expected,
+            &mut seen,
+            MAX_WEBVIEW_APPROVAL_NONCES,
+            now_ns,
+        )
+        .map_err(|e| WebviewError::ApprovalRequired(format!("{context_label}: {e}")))
     }
 
     /// Configures additional password-manager vault domains blocked from agent navigation.
@@ -792,7 +913,7 @@ impl IsolatedWebviewEngine {
             }
             WebviewAction::SubmitForm {
                 target_origin,
-                user_approved,
+                approval_receipt,
             } => {
                 if is_vault_domain_blocked(&target_origin, &self.extra_vault_blocked)? {
                     return Err(WebviewError::VaultDomainBlocked(target_origin));
@@ -802,10 +923,17 @@ impl IsolatedWebviewEngine {
                     .active_origin
                     .as_deref()
                     .is_some_and(|active| active.eq_ignore_ascii_case(&normalized_target));
-                if !same_origin && !user_approved {
-                    return Err(WebviewError::ApprovalRequired(format!(
-                        "cross-origin form submit to {normalized_target}"
-                    )));
+                if !same_origin {
+                    self.verify_action_approval(
+                        "SubmitForm",
+                        &target.handle,
+                        &normalized_target,
+                        None,
+                        state.frame_epoch,
+                        state.last_nav_ns.unwrap_or(0),
+                        approval_receipt.as_ref(),
+                        &format!("cross-origin form submit to {normalized_target}"),
+                    )?;
                 }
                 Ok(format!(
                     "submitted {} to {normalized_target}",
@@ -815,7 +943,7 @@ impl IsolatedWebviewEngine {
             WebviewAction::FileUpload {
                 file_name,
                 target_origin,
-                user_approved,
+                approval_receipt,
             } => {
                 if file_name.is_empty()
                     || file_name.len() > 255
@@ -841,11 +969,16 @@ impl IsolatedWebviewEngine {
                     return Err(WebviewError::VaultDomainBlocked(target_origin));
                 }
                 let normalized_target = extract_url_origin(&target_origin)?;
-                if !user_approved {
-                    return Err(WebviewError::ApprovalRequired(format!(
-                        "file upload '{file_name}' to {normalized_target}"
-                    )));
-                }
+                self.verify_action_approval(
+                    "FileUpload",
+                    &target.handle,
+                    &normalized_target,
+                    Some(&file_name),
+                    state.frame_epoch,
+                    state.last_nav_ns.unwrap_or(0),
+                    approval_receipt.as_ref(),
+                    &format!("file upload '{file_name}' to {normalized_target}"),
+                )?;
                 Ok(format!(
                     "uploaded {} bytes name via {}",
                     file_name.len(),
@@ -1063,7 +1196,7 @@ mod tests {
         };
         for bad_name in ["NUL.txt", "con", "LPT1.pdf", "bad|name.txt", "a?b.md"] {
             let payload = format!(
-                r#"{{"kind":"FileUpload","file_name":"{bad_name}","target_origin":"https://example.com","user_approved":true}}"#
+                r#"{{"kind":"FileUpload","file_name":"{bad_name}","target_origin":"https://example.com"}}"#
             );
             assert!(
                 matches!(

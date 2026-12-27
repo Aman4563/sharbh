@@ -118,9 +118,25 @@ fn profile_isolation_storage_dirs_and_preview_proxy_guard() {
 
 #[test]
 fn element_refs_enforce_frame_epoch_and_approval_gates() {
+    use srx_policy::{
+        SessionId, ed25519_verifying_key_from_seed, sign_webview_approval_receipt_from_seed,
+        webview_action_digest, webview_origin_sha256,
+    };
+
     let now_ns = 1_000_000_000i64;
+    let seed = [0x55u8; 32];
+    let vk = ed25519_verifying_key_from_seed(&seed);
+    let session_id = SessionId([0x12u8; 16]);
+    let instance_id = [0x34u8; 16];
     let (proxy, host) = setup_proxy("main", "wt-2", now_ns);
-    let engine = IsolatedWebviewEngine::new(Some(proxy), EgressTier::AirgapLocal, false);
+    let engine = IsolatedWebviewEngine::new_with_approval(
+        Some(proxy),
+        EgressTier::AirgapLocal,
+        false,
+        vk,
+        session_id,
+        instance_id,
+    );
     let p = BrowserProfileId::parse("agent-prof").unwrap_or_else(|e| panic!("prof: {e}"));
     engine
         .open_profile_sync(WebviewPolicy {
@@ -153,17 +169,17 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
     assert_eq!(refs[0].frame_epoch, e1);
     assert!(!refs[0].accessible_name.contains("sk-ant-api03"));
 
-    // Cross-origin form submit requires approval; same-origin does not.
+    // Cross-origin form submit requires a cryptographic receipt; same-origin does not.
     let same_submit = serde_json::to_string(&WebviewAction::SubmitForm {
         target_origin: format!("http://{host}"),
-        user_approved: false,
+        approval_receipt: None,
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));
     assert!(engine.invoke_ref_sync(&p, &refs[0], &same_submit).is_ok());
 
     let xorig_unapproved = serde_json::to_string(&WebviewAction::SubmitForm {
         target_origin: "https://external.example".to_owned(),
-        user_approved: false,
+        approval_receipt: None,
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));
     assert!(matches!(
@@ -171,9 +187,28 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
         Err(WebviewError::ApprovalRequired(_))
     ));
 
+    // Legacy boolean user_approved field is rejected by deny_unknown_fields.
+    let legacy_bool =
+        r#"{"kind":"SubmitForm","target_origin":"https://external.example","user_approved":true}"#;
+    assert!(matches!(
+        engine.invoke_ref_sync(&p, &refs[0], legacy_bool),
+        Err(WebviewError::Ipc(_))
+    ));
+
+    let submit_receipt = sign_webview_approval_receipt_from_seed(
+        &seed,
+        session_id,
+        instance_id,
+        webview_origin_sha256("https://external.example"),
+        e1,
+        webview_action_digest("SubmitForm", "@e1", "https://external.example", None),
+        [0x77u8; 16],
+        now_ns + 60_000_000_000,
+    )
+    .unwrap_or_else(|e| panic!("sign submit: {e}"));
     let xorig_approved = serde_json::to_string(&WebviewAction::SubmitForm {
         target_origin: "https://external.example".to_owned(),
-        user_approved: true,
+        approval_receipt: Some(submit_receipt),
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));
     assert!(
@@ -181,16 +216,87 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
             .invoke_ref_sync(&p, &refs[0], &xorig_approved)
             .is_ok()
     );
+    // Replaying the same single-use receipt must fail.
+    assert!(matches!(
+        engine.invoke_ref_sync(&p, &refs[0], &xorig_approved),
+        Err(WebviewError::ApprovalRequired(_))
+    ));
 
-    // File upload always requires approval.
+    // Restart simulation: fresh engine with new webview_instance_id rejects old receipt at same frame_epoch.
+    let (proxy_r, host_r) = setup_proxy("main", "wt-2", now_ns);
+    let restarted = IsolatedWebviewEngine::new_with_approval(
+        Some(proxy_r),
+        EgressTier::AirgapLocal,
+        false,
+        vk,
+        session_id,
+        [0x99u8; 16],
+    );
+    restarted
+        .open_profile_sync(WebviewPolicy {
+            profile: p.clone(),
+            user_agent_override: None,
+            allow_downloads: false,
+            preview_proxy_only: true,
+        })
+        .unwrap_or_else(|e| panic!("open restarted: {e}"));
+    let e_r = restarted
+        .navigate(
+            &p,
+            &format!("http://{host_r}/app"),
+            &[],
+            &[FrameElementSpec {
+                role: "button".to_owned(),
+                accessible_name: "Save".to_owned(),
+            }],
+            now_ns,
+        )
+        .unwrap_or_else(|e| panic!("nav restarted: {e}"));
+    assert_eq!(e_r, e1);
+    let refs_r = restarted
+        .snapshot_refs_sync(&p, 64)
+        .unwrap_or_else(|e| panic!("snap restarted: {e}"));
+    assert!(matches!(
+        restarted.invoke_ref_sync(&p, &refs_r[0], &xorig_approved),
+        Err(WebviewError::ApprovalRequired(_))
+    ));
+
+    // File upload always requires a valid single-use receipt.
     let upload_unapproved = serde_json::to_string(&WebviewAction::FileUpload {
         file_name: "notes.md".to_owned(),
         target_origin: format!("http://{host}"),
-        user_approved: false,
+        approval_receipt: None,
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));
     assert!(matches!(
         engine.invoke_ref_sync(&p, &refs[0], &upload_unapproved),
+        Err(WebviewError::ApprovalRequired(_))
+    ));
+    let upload_origin = format!("http://{host}");
+    let upload_receipt = sign_webview_approval_receipt_from_seed(
+        &seed,
+        session_id,
+        instance_id,
+        webview_origin_sha256(&upload_origin),
+        e1,
+        webview_action_digest("FileUpload", "@e1", &upload_origin, Some("notes.md")),
+        [0x88u8; 16],
+        now_ns + 60_000_000_000,
+    )
+    .unwrap_or_else(|e| panic!("sign upload: {e}"));
+    let upload_approved = serde_json::to_string(&WebviewAction::FileUpload {
+        file_name: "notes.md".to_owned(),
+        target_origin: upload_origin,
+        approval_receipt: Some(upload_receipt),
+    })
+    .unwrap_or_else(|e| panic!("ser: {e}"));
+    assert!(
+        engine
+            .invoke_ref_sync(&p, &refs[0], &upload_approved)
+            .is_ok()
+    );
+    assert!(matches!(
+        engine.invoke_ref_sync(&p, &refs[0], &upload_approved),
         Err(WebviewError::ApprovalRequired(_))
     ));
 

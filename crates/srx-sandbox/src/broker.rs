@@ -4,204 +4,23 @@
 //! references (`aws://`, `op://`, `keychain://`) cross into configs or child planners.
 
 use crate::SandboxError;
-use serde::{Deserialize, Serialize};
-use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
+pub use srx_policy::{BrokerSecretRef, MAX_BROKER_REF_BYTES};
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
-
-/// Maximum byte length allowed for any raw broker reference URI.
-pub const MAX_BROKER_REF_BYTES: usize = 512;
 
 /// Maximum byte length allowed for one resolved broker secret value.
 pub const MAX_BROKER_SECRET_BYTES: usize = 64 * 1024;
 
 /// Returns `true` for ASCII C0/DEL, C1 controls, BiDi override/isolate markers, and zero-width chars.
+#[allow(dead_code)]
 pub(crate) use srx_proto::is_invisible_or_control as is_bidi_or_invisible_control;
-
-/// Parsed opaque credential reference resolved strictly inside `srx-proxy --broker`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub enum BrokerSecretRef {
-    /// AWS Secrets Manager reference (`aws://<region>/<secret-id>[#<json-key>]`).
-    AwsSecretsManager {
-        region: String,
-        secret_id: String,
-        json_key: Option<String>,
-    },
-    /// 1Password reference (`op://<vault>/<item>/<field>`).
-    OnePassword {
-        vault: String,
-        item: String,
-        field: String,
-    },
-    /// OS Keychain reference (`keychain://<service>/<account>`).
-    OsKeychain { service: String, account: String },
-}
-
-impl BrokerSecretRef {
-    /// Returns a redacted opaque identifier string safe for audit logs and UI cards.
-    pub fn redacted_label(&self) -> String {
-        match self {
-            Self::AwsSecretsManager {
-                region,
-                secret_id,
-                json_key,
-            } => match json_key {
-                Some(key) => format!("aws://{region}/{secret_id}#{key}"),
-                None => format!("aws://{region}/{secret_id}"),
-            },
-            Self::OnePassword { vault, item, field } => format!("op://{vault}/{item}/{field}"),
-            Self::OsKeychain { service, account } => format!("keychain://{service}/{account}"),
-        }
-    }
-}
-
-fn validate_segment(label: &str, seg: &str) -> Result<(), SandboxError> {
-    if seg.is_empty()
-        || seg == "."
-        || seg == ".."
-        || seg.starts_with('-')
-        || seg.contains("..")
-        || seg.chars().any(|c| {
-            c.is_whitespace()
-                || is_bidi_or_invisible_control(c)
-                || matches!(
-                    c,
-                    ';' | '|'
-                        | '&'
-                        | '$'
-                        | '`'
-                        | '<'
-                        | '>'
-                        | '\\'
-                        | '\''
-                        | '"'
-                        | '?'
-                        | '#'
-                        | '%'
-                        | '*'
-                        | '!'
-                        | '('
-                        | ')'
-                        | '{'
-                        | '}'
-                )
-        })
-    {
-        return Err(SandboxError::PolicyDenied(format!(
-            "invalid broker reference {label} segment"
-        )));
-    }
-    Ok(())
-}
-
-fn validate_aws_region(region: &str) -> Result<(), SandboxError> {
-    let bytes = region.as_bytes();
-    if !(2..=32).contains(&bytes.len())
-        || !bytes[0].is_ascii_alphanumeric()
-        || !bytes[bytes.len() - 1].is_ascii_alphanumeric()
-        || !region.contains('-')
-        || region.contains("--")
-        || !bytes
-            .iter()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
-    {
-        return Err(SandboxError::PolicyDenied(
-            "invalid aws:// broker region identifier".to_owned(),
-        ));
-    }
-    Ok(())
-}
 
 /// Parses and validates an opaque `aws://`, `op://`, or `keychain://` credential reference.
 ///
-/// Rejects plaintext secrets, path traversal, shell metacharacters, whitespace, and control chars.
+/// Delegates to [`srx_policy::parse_broker_secret_ref`] so `srx-bots` and `srx-sandbox` share
+/// one canonical parser without adding an `srx-bots -> srx-sandbox` dependency edge.
 pub fn parse_broker_secret_ref(raw: &str) -> Result<BrokerSecretRef, SandboxError> {
-    if raw.is_empty() || raw.len() > MAX_BROKER_REF_BYTES {
-        return Err(SandboxError::PolicyDenied(
-            "broker reference length out of bounds".to_owned(),
-        ));
-    }
-    if raw
-        .chars()
-        .any(|c| c.is_whitespace() || is_bidi_or_invisible_control(c))
-    {
-        return Err(SandboxError::PolicyDenied(
-            "broker reference must not contain whitespace or control characters".to_owned(),
-        ));
-    }
-    let matcher = LinearSecretMatcher::new();
-    if matches!(
-        matcher.scan(raw.as_bytes()),
-        ScrubStatus::SecretFound { .. }
-    ) {
-        return Err(SandboxError::PolicyDenied(
-            "broker reference must not contain a plaintext secret".to_owned(),
-        ));
-    }
-
-    if let Some(rest) = raw.strip_prefix("aws://") {
-        let (path_part, json_key) = match rest.split_once('#') {
-            Some((p, k)) => {
-                validate_segment("json_key", k)?;
-                (p, Some(k.to_owned()))
-            }
-            None => (rest, None),
-        };
-        let (region, secret_id) = path_part.split_once('/').ok_or_else(|| {
-            SandboxError::PolicyDenied(
-                "aws:// broker reference requires <region>/<secret-id>".to_owned(),
-            )
-        })?;
-        validate_segment("region", region)?;
-        validate_aws_region(region)?;
-        if secret_id.is_empty() {
-            return Err(SandboxError::PolicyDenied(
-                "aws:// broker reference requires non-empty secret-id".to_owned(),
-            ));
-        }
-        for seg in secret_id.split('/') {
-            validate_segment("secret_id", seg)?;
-        }
-        Ok(BrokerSecretRef::AwsSecretsManager {
-            region: region.to_owned(),
-            secret_id: secret_id.to_owned(),
-            json_key,
-        })
-    } else if let Some(rest) = raw.strip_prefix("op://") {
-        let parts: Vec<&str> = rest.split('/').collect();
-        if parts.len() != 3 {
-            return Err(SandboxError::PolicyDenied(
-                "op:// broker reference requires <vault>/<item>/<field>".to_owned(),
-            ));
-        }
-        validate_segment("vault", parts[0])?;
-        validate_segment("item", parts[1])?;
-        validate_segment("field", parts[2])?;
-        Ok(BrokerSecretRef::OnePassword {
-            vault: parts[0].to_owned(),
-            item: parts[1].to_owned(),
-            field: parts[2].to_owned(),
-        })
-    } else if let Some(rest) = raw.strip_prefix("keychain://") {
-        let parts: Vec<&str> = rest.split('/').collect();
-        if parts.len() != 2 {
-            return Err(SandboxError::PolicyDenied(
-                "keychain:// broker reference requires <service>/<account>".to_owned(),
-            ));
-        }
-        validate_segment("service", parts[0])?;
-        validate_segment("account", parts[1])?;
-        Ok(BrokerSecretRef::OsKeychain {
-            service: parts[0].to_owned(),
-            account: parts[1].to_owned(),
-        })
-    } else {
-        Err(SandboxError::PolicyDenied(
-            "unsupported broker reference scheme (expected aws://, op://, or keychain://)"
-                .to_owned(),
-        ))
-    }
+    srx_policy::parse_broker_secret_ref(raw).map_err(|e| SandboxError::PolicyDenied(e.to_string()))
 }
 
 /// Resolves validated [`BrokerSecretRef`] values strictly inside the host broker process.

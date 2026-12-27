@@ -225,6 +225,17 @@ pub fn verify_room_message(
         .map_err(|_| BotError::SignatureInvalid("Ed25519 signature mismatch".to_owned()))
 }
 
+/// Signed room message paired with the host-clamped effective taint rank.
+///
+/// `message.source_rank` remains untouched so Ed25519 verification over
+/// `canonical_room_bytes(&message)` continues to succeed after clamping.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordedRoomMessage {
+    pub message: SignedRoomMessage,
+    pub effective_rank: TrustRank,
+}
+
 /// Bounded cross-host `@mention` group room enforcing signed senders and taint monotonicity.
 #[derive(Debug, Clone)]
 pub struct GroupRoom {
@@ -232,7 +243,7 @@ pub struct GroupRoom {
     members: BTreeMap<(String, String), BotIdentity>,
     seen_order: VecDeque<Uuid>,
     seen_set: HashSet<Uuid>,
-    messages: VecDeque<SignedRoomMessage>,
+    messages: VecDeque<RecordedRoomMessage>,
     room_rank: TrustRank,
 }
 
@@ -259,7 +270,7 @@ impl GroupRoom {
         self.room_rank
     }
 
-    pub fn messages(&self) -> &VecDeque<SignedRoomMessage> {
+    pub fn messages(&self) -> &VecDeque<RecordedRoomMessage> {
         &self.messages
     }
 
@@ -284,10 +295,12 @@ impl GroupRoom {
         Ok(())
     }
 
-    /// Verifies and appends a signed message, returning the updated room taint rank.
+    /// Verifies and appends a signed message, clamping its effective rank against
+    /// `sender_effective_session_rank` without mutating `msg.source_rank`.
     pub fn post_signed_message(
         &mut self,
         msg: SignedRoomMessage,
+        sender_effective_session_rank: TrustRank,
         now_ns: i64,
         max_skew_ns: i64,
     ) -> Result<TrustRank, BotError> {
@@ -315,12 +328,16 @@ impl GroupRoom {
         self.seen_set.insert(msg.message_id);
         self.seen_order.push_back(msg.message_id);
 
-        let next_rank = propagate_taint_rank(self.room_rank, &[msg.source_rank]);
+        let effective_rank = msg.source_rank.min(sender_effective_session_rank);
+        let next_rank = propagate_taint_rank(self.room_rank, &[effective_rank]);
         self.room_rank = next_rank;
         if self.messages.len() >= MAX_ROOM_MESSAGES {
             self.messages.pop_front();
         }
-        self.messages.push_back(msg);
+        self.messages.push_back(RecordedRoomMessage {
+            message: msg,
+            effective_rank,
+        });
         Ok(next_rank)
     }
 }
@@ -358,20 +375,67 @@ mod tests {
             panic!("failed to sign room message");
         };
         assert!(
-            room.post_signed_message(msg.clone(), 1_000_000, 60_000_000_000)
-                .is_ok()
+            room.post_signed_message(
+                msg.clone(),
+                TrustRank::ToolOutput,
+                1_000_000,
+                60_000_000_000
+            )
+            .is_ok()
         );
 
         let mut forged = msg.clone();
         forged.body = "tampered".to_owned();
         assert!(matches!(
-            room.post_signed_message(forged, 1_000_000, 60_000_000_000),
+            room.post_signed_message(forged, TrustRank::ToolOutput, 1_000_000, 60_000_000_000),
             Err(BotError::SignatureInvalid(_))
         ));
 
         assert!(matches!(
-            room.post_signed_message(msg, 1_000_000, 60_000_000_000),
+            room.post_signed_message(msg, TrustRank::ToolOutput, 1_000_000, 60_000_000_000),
             Err(BotError::WebhookReplayed(_))
         ));
+    }
+
+    #[test]
+    fn post_signed_message_clamps_effective_rank_without_breaking_signature() {
+        let sk = SigningKey::from_bytes(&[0x43; 32]);
+        let identity = BotIdentity {
+            bot_id: "bot-a".to_owned(),
+            host_id: "host-1".to_owned(),
+            verifying_key: sk.verifying_key().to_bytes(),
+        };
+        let Ok(mut room) = GroupRoom::new("ops-room", TrustRank::OperatorSigned) else {
+            panic!("failed to create GroupRoom");
+        };
+        assert!(room.add_member(identity.clone()).is_ok());
+
+        let Ok(msg) = sign_room_message(
+            &sk,
+            Uuid::now_v7(),
+            "ops-room",
+            "bot-a",
+            "host-1",
+            "claimed operator rank",
+            TrustRank::OperatorSigned,
+            1_000_000,
+        ) else {
+            panic!("failed to sign room message");
+        };
+
+        let next = room
+            .post_signed_message(msg, TrustRank::UntrustedExternal, 1_000_000, 60_000_000_000)
+            .unwrap_or_else(|e| panic!("post clamped: {e}"));
+        assert_eq!(next, TrustRank::UntrustedExternal);
+        assert_eq!(room.effective_rank(), TrustRank::UntrustedExternal);
+        let recorded = room
+            .messages()
+            .back()
+            .unwrap_or_else(|| panic!("missing msg"));
+        assert_eq!(recorded.effective_rank, TrustRank::UntrustedExternal);
+        assert_eq!(recorded.message.source_rank, TrustRank::OperatorSigned);
+        assert!(
+            verify_room_message(&identity, &recorded.message, 1_000_000, 60_000_000_000).is_ok()
+        );
     }
 }

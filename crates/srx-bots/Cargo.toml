@@ -24,6 +24,7 @@ srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 srx-store.workspace = true
 srx-kernel.workspace = true
+rusqlite.workspace = true
 ed25519-dalek.workspace = true
 hmac.workspace = true
 sha2 = { workspace = true, features = ["std"] }

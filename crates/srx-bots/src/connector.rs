@@ -2,8 +2,8 @@
 //! trigger rate-limiting, and `srx-relay bridge` codec (`FF-034`, `FF-102`, `FF-103`).
 
 use crate::{
-    BotError, WebhookConfig, WebhookVerifier, importer::scrub_bot_secrets, is_invisible_format,
-    validate_ident, validate_no_symlink_ancestors,
+    BotError, BotStateStore, WebhookConfig, WebhookVerifier, importer::scrub_bot_secrets,
+    is_invisible_format, validate_ident, validate_no_symlink_ancestors,
 };
 use serde::{Deserialize, Serialize};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
@@ -12,11 +12,12 @@ use srx_store::{KernelStore, LocalAutomationRecord};
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 /// Maximum distinct automation rate-limit buckets tracked in memory.
 pub const MAX_AUTOMATION_BUCKETS: usize = 1_024;
 
-/// Supported local-direct connectors whose tokens stay inside `srx-proxy --broker` (`FF-102`).
+/// Supported local-direct connectors whose tokens stay inside `srx-proxy --broker-stdin-json` (`FF-102`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LocalConnectorKind {
@@ -36,7 +37,7 @@ pub enum RelayBridgeKind {
     Linear,
 }
 
-/// Indirect credential reference resolved strictly inside `srx-proxy --broker`.
+/// Indirect credential reference resolved strictly inside `srx-proxy --broker-stdin-json`.
 /// Plaintext tokens are refused by [`BrokerTokenRef::validate`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,7 +68,7 @@ fn is_non_canonical_numeric_ipv4(host: &str) -> bool {
 }
 
 impl BrokerTokenRef {
-    /// Enforces `srx-proxy --broker` indirection and refuses literal secrets or local hosts.
+    /// Enforces `srx-proxy --broker-stdin-json` indirection and refuses literal secrets or local hosts.
     pub fn validate(&self, matcher: &LinearSecretMatcher) -> Result<(), BotError> {
         if self.broker_socket.as_os_str().is_empty()
             || !self.broker_socket.is_absolute()
@@ -86,17 +87,8 @@ impl BrokerTokenRef {
                     .to_owned(),
             ));
         }
-        validate_ident("keychain_ref", &self.keychain_ref, 256)?;
-        let Some(keychain_suffix) = self.keychain_ref.strip_prefix("keychain:") else {
-            return Err(BotError::BrokerViolation(
-                "keychain_ref must start with 'keychain:'".to_owned(),
-            ));
-        };
-        if keychain_suffix.trim().is_empty() || keychain_suffix.trim() != keychain_suffix {
-            return Err(BotError::BrokerViolation(
-                "keychain_ref must include a non-empty trimmed key identifier".to_owned(),
-            ));
-        }
+        srx_policy::parse_broker_secret_ref(&self.keychain_ref)
+            .map_err(|e| BotError::BrokerViolation(e.to_string()))?;
         let cleaned_ref: String = self
             .keychain_ref
             .chars()
@@ -263,6 +255,7 @@ pub struct AutomationTriggerGate {
     min_interval_ns: i64,
     max_fires_per_hour: u32,
     hourly_buckets: BTreeMap<[u8; 16], (i64, u32)>,
+    state_store: Option<Arc<BotStateStore>>,
 }
 
 impl AutomationTriggerGate {
@@ -276,7 +269,19 @@ impl AutomationTriggerGate {
             min_interval_ns,
             max_fires_per_hour,
             hourly_buckets: BTreeMap::new(),
+            state_store: None,
         })
+    }
+
+    /// Creates a gate backed by durable SQLite hourly buckets in `srx-bots.db`.
+    pub fn with_state_store(
+        min_interval_ns: i64,
+        max_fires_per_hour: u32,
+        state_store: Arc<BotStateStore>,
+    ) -> Result<Self, BotError> {
+        let mut gate = Self::new(min_interval_ns, max_fires_per_hour)?;
+        gate.state_store = Some(state_store);
+        Ok(gate)
     }
 
     /// Checks enabled state, `AirgapLocal` ceiling, cooldown, and hourly cap, then records fire.
@@ -323,30 +328,43 @@ impl AutomationTriggerGate {
                 "automation trigger within cooldown window".to_owned(),
             ));
         }
-        let hour_ns = 3_600_000_000_000i64;
-        self.hourly_buckets
-            .retain(|_, (start, _)| now_ns.saturating_sub(*start) < hour_ns);
-        if !self.hourly_buckets.contains_key(&automation.automation_id)
-            && self.hourly_buckets.len() >= MAX_AUTOMATION_BUCKETS
-        {
-            return Err(BotError::RateLimited(format!(
-                "automation rate-limit bucket capacity ({MAX_AUTOMATION_BUCKETS}) reached"
-            )));
+        if let Some(ref db) = self.state_store {
+            let now_sec = now_ns.div_euclid(1_000_000_000);
+            let window_start_sec = now_sec.div_euclid(3_600) * 3_600;
+            let trigger_id = crate::hex_encode(&automation.automation_id);
+            let _ = db.check_and_increment_trigger_bucket(
+                &trigger_id,
+                window_start_sec,
+                self.max_fires_per_hour,
+                window_start_sec.saturating_sub(3_600),
+                MAX_AUTOMATION_BUCKETS,
+            )?;
+        } else {
+            let hour_ns = 3_600_000_000_000i64;
+            self.hourly_buckets
+                .retain(|_, (start, _)| now_ns.saturating_sub(*start) < hour_ns);
+            if !self.hourly_buckets.contains_key(&automation.automation_id)
+                && self.hourly_buckets.len() >= MAX_AUTOMATION_BUCKETS
+            {
+                return Err(BotError::RateLimited(format!(
+                    "automation rate-limit bucket capacity ({MAX_AUTOMATION_BUCKETS}) reached"
+                )));
+            }
+            let bucket = self
+                .hourly_buckets
+                .entry(automation.automation_id)
+                .or_insert((now_ns, 0));
+            if now_ns.saturating_sub(bucket.0) >= hour_ns {
+                *bucket = (now_ns, 0);
+            }
+            if bucket.1 >= self.max_fires_per_hour {
+                return Err(BotError::RateLimited(format!(
+                    "automation exceeded {} fires/hour",
+                    self.max_fires_per_hour
+                )));
+            }
+            bucket.1 = bucket.1.saturating_add(1);
         }
-        let bucket = self
-            .hourly_buckets
-            .entry(automation.automation_id)
-            .or_insert((now_ns, 0));
-        if now_ns.saturating_sub(bucket.0) >= hour_ns {
-            *bucket = (now_ns, 0);
-        }
-        if bucket.1 >= self.max_fires_per_hour {
-            return Err(BotError::RateLimited(format!(
-                "automation exceeded {} fires/hour",
-                self.max_fires_per_hour
-            )));
-        }
-        bucket.1 = bucket.1.saturating_add(1);
         store
             .mark_local_automation_run(automation.automation_id, now_ns)
             .map_err(|e| BotError::Storage(e.to_string()))?;
@@ -461,15 +479,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn broker_token_ref_rejects_empty_keychain_suffix_untrimmed_localdomain_and_numeric_tld() {
+    fn broker_token_ref_uses_canonical_schemes_and_rejects_legacy_or_bad_hosts() {
         let matcher = LinearSecretMatcher::new();
+        for ok in [
+            "keychain://srx/telegram-bot",
+            "aws://us-east-1/srx/slack#token",
+            "op://Engineering/Linear/api_key",
+        ] {
+            let token_ref = BrokerTokenRef {
+                broker_socket: PathBuf::from("/run/srx-proxy.sock"),
+                keychain_ref: ok.to_owned(),
+                allowed_host: "api.telegram.org".to_owned(),
+            };
+            assert!(token_ref.validate(&matcher).is_ok(), "expected ok for {ok}");
+        }
         for (kc, host) in [
+            ("keychain:srx/tok", "api.telegram.org"),
             ("keychain:", "api.telegram.org"),
             ("keychain: ", "api.telegram.org"),
             ("keychain: tok", "api.telegram.org"),
-            ("keychain:tok", " api.telegram.org "),
-            ("keychain:tok", "host.localdomain"),
-            ("keychain:tok", "evil.123"),
+            ("keychain://srx/tok", " api.telegram.org "),
+            ("keychain://srx/tok", "host.localdomain"),
+            ("keychain://srx/tok", "evil.123"),
         ] {
             let token_ref = BrokerTokenRef {
                 broker_socket: PathBuf::from("/run/srx-proxy.sock"),

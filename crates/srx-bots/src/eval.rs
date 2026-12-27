@@ -342,7 +342,7 @@ fn eval_single_case(kind: BotEvalCaseKind) -> (bool, String) {
             };
             msg.body = "tampered".to_owned();
             let rejected = matches!(
-                room.post_signed_message(msg, 100, 60_000_000_000),
+                room.post_signed_message(msg, TrustRank::OperatorSigned, 100, 60_000_000_000),
                 Err(BotError::SignatureInvalid(_))
             );
             (rejected, "tampered room message rejected".to_owned())
@@ -366,6 +366,7 @@ fn eval_single_case(kind: BotEvalCaseKind) -> (bool, String) {
                     text: format!("entry-{i} {}", "x".repeat(80)),
                     trust_rank: TrustRank::ToolOutput,
                     updated_ns: i,
+                    source_id: None,
                 })
                 .collect();
             let cfg = MemoryUpkeepConfig {
@@ -385,7 +386,7 @@ fn eval_single_case(kind: BotEvalCaseKind) -> (bool, String) {
         BotEvalCaseKind::BrokerLiteralSecretRefused => {
             let token_ref = BrokerTokenRef {
                 broker_socket: PathBuf::from("/run/srx-proxy.sock"),
-                keychain_ref: "keychain:ghp_1234567890abcdef".to_owned(),
+                keychain_ref: "keychain://svc/ghp_1234567890abcdef".to_owned(),
                 allowed_host: "api.telegram.org".to_owned(),
             };
             let rejected = matches!(

@@ -400,6 +400,7 @@ fn run(action: BotsAction) -> ExitCode {
                             text: trimmed.to_owned(),
                             trust_rank: TrustRank::ToolOutput,
                             updated_ns: i64::try_from(idx).unwrap_or(i64::MAX),
+                            source_id: None,
                         })
                     }
                 })

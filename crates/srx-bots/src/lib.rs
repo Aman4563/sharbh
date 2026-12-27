@@ -6,7 +6,7 @@
 //! Provides declarative bot templates, Ed25519-signed `@mention` group rooms with
 //! monotonic taint propagation, read-only `Look Around` and zero-tool `Memory Upkeep`,
 //! secret-scrubbing importers for OpenClaw/Hermes/OpenBot, constant-time HMAC webhook
-//! verification, `srx-proxy --broker` connector isolation, opt-in iMessage `Interop`
+//! verification, `srx-proxy --broker-stdin-json` connector isolation, opt-in iMessage `Interop`
 //! guards, and an offline `bot-eval` harness.
 
 pub mod connector;
@@ -17,10 +17,16 @@ pub mod room;
 pub mod templates;
 pub mod webhook;
 
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+use sha2::{Digest, Sha256};
+use srx_policy::{LinearSecretMatcher, SecretMatcher};
+use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::Read;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 use thiserror::Error;
+use uuid::Uuid;
 
 #[cfg(any(
     target_os = "macos",
@@ -170,17 +176,429 @@ pub use importer::{
     ImportFormat, ImportReport, MAX_IMPORT_DEPTH, MAX_IMPORT_FILE_BYTES, MAX_IMPORT_FILES,
     RefusedImportFile, import_bot_dir, scrub_bot_secrets, validate_import_file,
 };
+const BOT_STATE_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS bot_webhook_seen (
+    provider TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe')),
+    delivery_key TEXT NOT NULL,
+    expires_ns INTEGER NOT NULL,
+    seen_ns INTEGER NOT NULL,
+    PRIMARY KEY (provider, delivery_key)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS bot_webhook_dlq (
+    dlq_id BLOB PRIMARY KEY CHECK (length(dlq_id) = 16),
+    provider TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe')),
+    reason TEXT NOT NULL,
+    payload_sha256 BLOB NOT NULL CHECK (length(payload_sha256) = 32),
+    received_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS bot_trigger_buckets (
+    trigger_id TEXT NOT NULL,
+    window_start_sec INTEGER NOT NULL,
+    fire_count INTEGER NOT NULL CHECK (fire_count >= 0),
+    PRIMARY KEY (trigger_id, window_start_sec)
+) STRICT;
+"#;
+
+const MAX_DLQ_REASON_BYTES: usize = 512;
+
+/// Outcome of checking and recording a webhook delivery key in [`BotStateStore`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebhookSeenOutcome {
+    Recorded,
+    Replayed,
+    CacheFull,
+}
+
+/// Redacted dead-letter entry recorded when webhook verification fails.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebhookDlqRecord {
+    pub dlq_id: [u8; 16],
+    pub provider: String,
+    pub reason: String,
+    pub payload_sha256: [u8; 32],
+    pub received_ns: i64,
+}
+
+/// Per-profile `0600` `STRICT` SQLite WAL store (`srx-bots.db`) for replay keys, DLQ, and trigger buckets.
+pub struct BotStateStore {
+    conn: Mutex<Connection>,
+}
+
+impl std::fmt::Debug for BotStateStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BotStateStore").finish_non_exhaustive()
+    }
+}
+
+fn sqlite_sidecar_path(base: &Path, suffix: &str) -> PathBuf {
+    let mut os: OsString = base.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn reject_symlink_if_exists(path: &Path) -> Result<(), BotError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(BotError::InvalidInput(format!(
+            "refusing symlink database path '{}'",
+            path.display()
+        ))),
+        Ok(meta) if !meta.file_type().is_file() => Err(BotError::InvalidInput(format!(
+            "database path '{}' must be a regular file",
+            path.display()
+        ))),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(BotError::Io(format!("stat {}: {e}", path.display()))),
+    }
+}
+
+fn set_owner_only_file_mode(path: &Path) -> Result<(), BotError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = fs::symlink_metadata(path)
+            && meta.file_type().is_file()
+        {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+                .map_err(|e| BotError::Io(format!("chmod 0600 {}: {e}", path.display())))?;
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+    Ok(())
+}
+
+fn validate_provider_name(provider: &str) -> Result<(), BotError> {
+    if matches!(provider, "srx" | "github" | "slack" | "stripe") {
+        Ok(())
+    } else {
+        Err(BotError::InvalidInput(format!(
+            "unsupported webhook provider '{provider}'"
+        )))
+    }
+}
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
+impl BotStateStore {
+    /// Opens or creates a per-profile `0600` `STRICT` SQLite WAL database at `path`.
+    pub fn open(path: &Path) -> Result<Self, BotError> {
+        validate_no_symlink_ancestors(path)?;
+        let wal_path = sqlite_sidecar_path(path, "-wal");
+        let shm_path = sqlite_sidecar_path(path, "-shm");
+        for candidate in [path, &wal_path, &shm_path] {
+            reject_symlink_if_exists(candidate)?;
+        }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)
+                .map_err(|e| BotError::Io(format!("mkdir {}: {e}", parent.display())))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
+                    .map_err(|e| BotError::Io(format!("chmod 0700 {}: {e}", parent.display())))?;
+            }
+        }
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(path, flags)
+            .map_err(|e| BotError::Storage(format!("open {}: {e}", path.display())))?;
+        set_owner_only_file_mode(path)?;
+        let store = Self::init_conn(conn, false)?;
+        for candidate in [path, &wal_path, &shm_path] {
+            set_owner_only_file_mode(candidate)?;
+        }
+        Ok(store)
+    }
+
+    /// Opens an in-memory `STRICT` SQLite store for unit and integration tests.
+    pub fn open_in_memory() -> Result<Self, BotError> {
+        let conn = Connection::open_in_memory()
+            .map_err(|e| BotError::Storage(format!("open mem: {e}")))?;
+        Self::init_conn(conn, true)
+    }
+
+    fn init_conn(conn: Connection, is_memory: bool) -> Result<Self, BotError> {
+        if !is_memory {
+            let mut last_err = None;
+            for attempt in 0..100u32 {
+                match conn.execute_batch("PRAGMA journal_mode = WAL;") {
+                    Ok(()) => {
+                        last_err = None;
+                        break;
+                    }
+                    Err(e) => {
+                        let is_busy = matches!(
+                            e,
+                            rusqlite::Error::SqliteFailure(ref err, _)
+                                if err.code == rusqlite::ErrorCode::DatabaseBusy
+                                    || err.code == rusqlite::ErrorCode::DatabaseLocked
+                        );
+                        if !is_busy || attempt == 99 {
+                            last_err = Some(e);
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                }
+            }
+            if let Some(err) = last_err {
+                return Err(BotError::Storage(format!("enable WAL: {err}")));
+            }
+        }
+        conn.execute_batch(&format!(
+            "PRAGMA foreign_keys = ON;\n\
+             PRAGMA busy_timeout = 5000;\n\
+             PRAGMA temp_store = MEMORY;\n\
+             PRAGMA mmap_size = 0;\n\
+             PRAGMA trusted_schema = OFF;\n\
+             PRAGMA synchronous = FULL;\n\
+             {BOT_STATE_DDL}\n\
+             PRAGMA user_version = 1;"
+        ))
+        .map_err(|e| BotError::Storage(format!("init bot state schema: {e}")))?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    /// Prunes expired delivery keys for `provider`, checks replay, enforces `max_seen`, and records.
+    pub fn record_webhook_seen(
+        &self,
+        provider: &str,
+        delivery_key: &str,
+        expires_ns: i64,
+        seen_ns: i64,
+        max_seen: usize,
+    ) -> Result<WebhookSeenOutcome, BotError> {
+        validate_provider_name(provider)?;
+        validate_ident("delivery_key", delivery_key, 256)?;
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| BotError::Storage("bot state lock poisoned".to_owned()))?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| BotError::Storage(format!("begin tx: {e}")))?;
+        tx.execute(
+            "DELETE FROM bot_webhook_seen WHERE provider = ?1 AND expires_ns < ?2",
+            params![provider, seen_ns],
+        )
+        .map_err(|e| BotError::Storage(format!("prune webhook seen: {e}")))?;
+        let exists: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM bot_webhook_seen WHERE provider = ?1 AND delivery_key = ?2",
+                params![provider, delivery_key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| BotError::Storage(format!("check webhook seen: {e}")))?;
+        if exists.is_some() {
+            tx.commit()
+                .map_err(|e| BotError::Storage(format!("commit tx: {e}")))?;
+            return Ok(WebhookSeenOutcome::Replayed);
+        }
+        let count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM bot_webhook_seen WHERE provider = ?1",
+                params![provider],
+                |row| row.get(0),
+            )
+            .map_err(|e| BotError::Storage(format!("count webhook seen: {e}")))?;
+        let cap = i64::try_from(max_seen).unwrap_or(i64::MAX);
+        if count >= cap {
+            tx.commit()
+                .map_err(|e| BotError::Storage(format!("commit tx: {e}")))?;
+            return Ok(WebhookSeenOutcome::CacheFull);
+        }
+        tx.execute(
+            "INSERT INTO bot_webhook_seen (provider, delivery_key, expires_ns, seen_ns) VALUES (?1, ?2, ?3, ?4)",
+            params![provider, delivery_key, expires_ns, seen_ns],
+        )
+        .map_err(|e| BotError::Storage(format!("insert webhook seen: {e}")))?;
+        tx.commit()
+            .map_err(|e| BotError::Storage(format!("commit tx: {e}")))?;
+        Ok(WebhookSeenOutcome::Recorded)
+    }
+
+    /// Inserts a secret-scrubbed failure record storing only SHA-256 of the raw payload.
+    pub fn record_webhook_dlq(
+        &self,
+        provider: &str,
+        reason: &str,
+        payload: &[u8],
+        received_ns: i64,
+    ) -> Result<[u8; 16], BotError> {
+        validate_provider_name(provider)?;
+        let matcher = LinearSecretMatcher::new();
+        let (scrubbed, _) = matcher.redact(reason);
+        let bounded_reason = truncate_utf8_bytes(&scrubbed, MAX_DLQ_REASON_BYTES);
+        let digest: [u8; 32] = Sha256::digest(payload).into();
+        let dlq_id = Uuid::now_v7().into_bytes();
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| BotError::Storage("bot state lock poisoned".to_owned()))?;
+        conn.execute(
+            "INSERT INTO bot_webhook_dlq (dlq_id, provider, reason, payload_sha256, received_ns) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![dlq_id.as_slice(), provider, bounded_reason, digest.as_slice(), received_ns],
+        )
+        .map_err(|e| BotError::Storage(format!("insert webhook dlq: {e}")))?;
+        Ok(dlq_id)
+    }
+
+    /// Returns up to `limit` most recent dead-letter records.
+    pub fn list_webhook_dlq(&self, limit: usize) -> Result<Vec<WebhookDlqRecord>, BotError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| BotError::Storage("bot state lock poisoned".to_owned()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT dlq_id, provider, reason, payload_sha256, received_ns \
+                 FROM bot_webhook_dlq ORDER BY received_ns DESC, dlq_id DESC LIMIT ?1",
+            )
+            .map_err(|e| BotError::Storage(format!("prepare list dlq: {e}")))?;
+        let lim = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt
+            .query_map(params![lim], |row| {
+                let id_vec: Vec<u8> = row.get(0)?;
+                let hash_vec: Vec<u8> = row.get(3)?;
+                let dlq_id: [u8; 16] = id_vec.try_into().map_err(|_| {
+                    rusqlite::Error::InvalidColumnType(
+                        0,
+                        "dlq_id".to_owned(),
+                        rusqlite::types::Type::Blob,
+                    )
+                })?;
+                let payload_sha256: [u8; 32] = hash_vec.try_into().map_err(|_| {
+                    rusqlite::Error::InvalidColumnType(
+                        3,
+                        "payload_sha256".to_owned(),
+                        rusqlite::types::Type::Blob,
+                    )
+                })?;
+                Ok(WebhookDlqRecord {
+                    dlq_id,
+                    provider: row.get(1)?,
+                    reason: row.get(2)?,
+                    payload_sha256,
+                    received_ns: row.get(4)?,
+                })
+            })
+            .map_err(|e| BotError::Storage(format!("query list dlq: {e}")))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| BotError::Storage(format!("read dlq row: {e}")))?);
+        }
+        Ok(out)
+    }
+
+    /// Atomically prunes stale windows, enforces per-hour and total bucket caps, and increments `fire_count`.
+    pub fn check_and_increment_trigger_bucket(
+        &self,
+        trigger_id: &str,
+        window_start_sec: i64,
+        max_fires_per_hour: u32,
+        min_active_window_sec: i64,
+        max_buckets: usize,
+    ) -> Result<u32, BotError> {
+        validate_ident("trigger_id", trigger_id, 128)?;
+        if max_fires_per_hour == 0 {
+            return Err(BotError::InvalidInput(
+                "max_fires_per_hour must be >= 1".to_owned(),
+            ));
+        }
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| BotError::Storage("bot state lock poisoned".to_owned()))?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| BotError::Storage(format!("begin tx: {e}")))?;
+        tx.execute(
+            "DELETE FROM bot_trigger_buckets WHERE window_start_sec < ?1",
+            params![min_active_window_sec],
+        )
+        .map_err(|e| BotError::Storage(format!("prune trigger buckets: {e}")))?;
+        let existing: Option<i64> = tx
+            .query_row(
+                "SELECT fire_count FROM bot_trigger_buckets WHERE trigger_id = ?1 AND window_start_sec = ?2",
+                params![trigger_id, window_start_sec],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| BotError::Storage(format!("query trigger bucket: {e}")))?;
+        let next_count = if let Some(current) = existing {
+            let current_u32 = u32::try_from(current.max(0)).unwrap_or(u32::MAX);
+            if current_u32 >= max_fires_per_hour {
+                tx.commit()
+                    .map_err(|e| BotError::Storage(format!("commit tx: {e}")))?;
+                return Err(BotError::RateLimited(format!(
+                    "automation exceeded {max_fires_per_hour} fires/hour"
+                )));
+            }
+            let updated = current_u32.saturating_add(1);
+            tx.execute(
+                "UPDATE bot_trigger_buckets SET fire_count = ?1 WHERE trigger_id = ?2 AND window_start_sec = ?3",
+                params![i64::from(updated), trigger_id, window_start_sec],
+            )
+            .map_err(|e| BotError::Storage(format!("update trigger bucket: {e}")))?;
+            updated
+        } else {
+            let total: i64 = tx
+                .query_row("SELECT COUNT(*) FROM bot_trigger_buckets", [], |row| {
+                    row.get(0)
+                })
+                .map_err(|e| BotError::Storage(format!("count trigger buckets: {e}")))?;
+            if total >= i64::try_from(max_buckets).unwrap_or(i64::MAX) {
+                tx.commit()
+                    .map_err(|e| BotError::Storage(format!("commit tx: {e}")))?;
+                return Err(BotError::RateLimited(format!(
+                    "automation rate-limit bucket capacity ({max_buckets}) reached"
+                )));
+            }
+            tx.execute(
+                "INSERT INTO bot_trigger_buckets (trigger_id, window_start_sec, fire_count) VALUES (?1, ?2, 1)",
+                params![trigger_id, window_start_sec],
+            )
+            .map_err(|e| BotError::Storage(format!("insert trigger bucket: {e}")))?;
+            1
+        };
+        tx.commit()
+            .map_err(|e| BotError::Storage(format!("commit tx: {e}")))?;
+        Ok(next_count)
+    }
+}
+
 pub use memory::{
     BotFileOrigin, DEFAULT_UPKEEP_MAX_TOKENS, HARD_UPKEEP_MAX_TOKENS, LoadedBotDoc,
-    LookAroundReport, LookAroundRequest, MAX_LOOK_AROUND_FILES, MAX_LOOK_AROUND_TOOLS,
-    MAX_MEMORY_BYTES, MAX_SOUL_BYTES, MAX_UPKEEP_ENTRY_BYTES, MAX_UPKEEP_INPUT_ENTRIES,
-    MemoryEntry, MemoryUpkeepConfig, MemoryUpkeepResult, load_bot_markdown, run_look_around,
-    run_memory_upkeep, trust_rank_for_origin,
+    LookAroundReport, LookAroundRequest, MAX_EXTERNAL_ENTRIES_PER_SOURCE,
+    MAX_EXTERNAL_LANE_ENTRIES, MAX_LOOK_AROUND_FILES, MAX_LOOK_AROUND_TOOLS, MAX_MEMORY_BYTES,
+    MAX_SOUL_BYTES, MAX_TOOL_LANE_ENTRIES, MAX_UPKEEP_ENTRY_BYTES, MAX_UPKEEP_INPUT_ENTRIES,
+    MAX_VERIFIED_LANE_ENTRIES, MemoryEntry, MemoryUpkeepConfig, MemoryUpkeepResult,
+    load_bot_markdown, run_look_around, run_memory_upkeep, trust_rank_for_origin,
 };
 pub use room::{
     BotIdentity, GroupRoom, MAX_ROOM_MEMBERS, MAX_ROOM_MENTIONS, MAX_ROOM_MESSAGES,
-    MAX_ROOM_SEEN_IDS, SignedRoomMessage, extract_mentions, propagate_taint_rank,
-    sign_room_message, verify_room_message,
+    MAX_ROOM_SEEN_IDS, RecordedRoomMessage, SignedRoomMessage, extract_mentions,
+    propagate_taint_rank, sign_room_message, verify_room_message,
 };
 pub use templates::{
     BOT_TEMPLATE_COUNT, BotTemplate, BotTemplateView, builtin_templates, find_template,
@@ -189,7 +607,7 @@ pub use webhook::{
     DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_FUTURE_SKEW_SECS, DEFAULT_MAX_SEEN_NONCES,
     DEFAULT_REPLAY_WINDOW_SECS, MAX_FUTURE_SKEW_SECS, MAX_REPLAY_WINDOW_SECS,
     MAX_WEBHOOK_BODY_BYTES, MAX_WEBHOOK_SEEN_NONCES, VerifiedWebhook, WebhookConfig,
-    WebhookVerifier,
+    WebhookProviderProfile, WebhookVerifier,
 };
 
 /// Typed errors returned by `srx-bots`.
