@@ -81,7 +81,9 @@ fn ui_daemon_bridge_polls_egress_and_proximity_status_live()
     use srx_ui::UiDaemonBridge;
     use std::os::unix::net::UnixListener;
     use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let dir = PathBuf::from(format!(
@@ -93,10 +95,13 @@ fn ui_daemon_bridge_polls_egress_and_proximity_status_live()
     let sock = dir.join("client.sock");
     let listener = UnixListener::bind(&sock)?;
 
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_bg = Arc::clone(&stop);
     let server = std::thread::spawn(move || {
         let Ok((mut s, _)) = listener.accept() else {
             return;
         };
+        let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
         let mut rx = StreamSeqTracker::new();
         let Ok((_h, hello)) = read_wire_frame(&mut s, true, &mut rx) else {
             return;
@@ -130,7 +135,10 @@ fn ui_daemon_bridge_polls_egress_and_proximity_status_live()
             return;
         }
         let mut tx_seq = 1u64;
-        while let Ok((_hdr, req)) = read_wire_frame(&mut s, false, &mut rx) {
+        while !stop_bg.load(Ordering::Acquire) {
+            let Ok((_hdr, req)) = read_wire_frame(&mut s, false, &mut rx) else {
+                break;
+            };
             let body_bytes = match req.kind {
                 CMD_PING => br#"{"egress_tier":1}"#.to_vec(),
                 k if k == rpc_kind::CMD_PROXIMITY_STATUS => {
@@ -163,6 +171,7 @@ fn ui_daemon_bridge_polls_egress_and_proximity_status_live()
     });
 
     let snap = UiDaemonBridge::new(dir.clone()).poll();
+    stop.store(true, Ordering::Release);
     let _ = server.join();
     let _ = std::fs::remove_dir_all(&dir);
 

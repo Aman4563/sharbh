@@ -797,16 +797,14 @@ fn proximity_worker_sync_once_talks_to_worker_socket() -> Result<(), Box<dyn std
         .arg(&sock)
         .args(["--session-id", "sess-e2e-1", "--sync-once", "--json"])
         .output()?;
+    if !out.status.success() {
+        let _ = std::fs::remove_dir_all(&dir);
+        panic!("stderr: {}", String::from_utf8_lossy(&out.stderr));
+    }
     let seen = server
         .join()
         .map_err(|_| "mock server panicked".to_owned())??;
     let _ = std::fs::remove_dir_all(&dir);
-
-    assert!(
-        out.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
     assert_eq!(seen["session_id"], "sess-e2e-1");
     assert!(seen["bytes_synced"].as_u64().unwrap_or(0) > 0);
     assert!(seen["leaves_verified"].as_u64().unwrap_or(0) > 0);

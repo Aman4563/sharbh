@@ -125,6 +125,7 @@ srx-bots = { path = "crates/srx-bots", version = "0.0.1" }
 srx-wasm = { path = "crates/srx-wasm", version = "0.0.1" }
 srx-webview = { path = "crates/srx-webview", version = "0.0.1" }
 srx-wit = { path = "crates/srx-wit", version = "0.0.1" }
+srx-font = { path = "crates/srx-font", version = "0.0.1" }
 srx-telemetry = { path = "crates/srx-telemetry", version = "0.0.1" }
 async-trait = "0.1"
 bytes = "1"

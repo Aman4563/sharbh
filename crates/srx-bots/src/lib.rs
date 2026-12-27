@@ -73,7 +73,7 @@ pub(crate) const UNIX_O_NONBLOCK: i32 = 0o4000;
 ))]
 pub(crate) const UNIX_O_NONBLOCK: i32 = 0;
 
-pub(crate) use srx_proto::{is_bidi_override, is_invisible_format};
+pub(crate) use srx_proto::is_invisible_format;
 
 const WINDOWS_RESERVED_NAMES: &[&str] = &[
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
