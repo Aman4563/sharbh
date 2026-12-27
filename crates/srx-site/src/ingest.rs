@@ -1552,6 +1552,7 @@ pub fn load_release_manifest(path: &Path) -> Result<ReleaseManifest, SiteError> 
     let published_at = req_string(&val, "published_at", &label)?;
     let mut artifacts = Vec::new();
     const ALLOWED_DL_PREFIX: &str = "https://github.com/Tantrh/sharbh/releases/download/";
+    const LEGACY_DL_PREFIX: &str = "https://github.com/SharbhDev/sharbh/releases/download/";
     for entry in val.get_array("artifacts").unwrap_or(&[]) {
         let filename = req_string(entry, "filename", &label)?;
         if filename.starts_with('.')
@@ -1572,19 +1573,25 @@ pub fn load_release_manifest(path: &Path) -> Result<ReleaseManifest, SiteError> 
                 "Release artifact '{filename}' has invalid SHA-256 '{sha256}' (expected 64 hex chars)."
             )));
         }
-        let url = req_string(entry, "url", &label)?;
-        if !url.starts_with(ALLOWED_DL_PREFIX)
-            || url.contains("..")
-            || url.contains('\\')
-            || url.contains('@')
-            || url
+        let raw_url = req_string(entry, "url", &label)?;
+        let allowed =
+            raw_url.starts_with(ALLOWED_DL_PREFIX) || raw_url.starts_with(LEGACY_DL_PREFIX);
+        if !allowed
+            || raw_url.contains("..")
+            || raw_url.contains('\\')
+            || raw_url.contains('@')
+            || raw_url
                 .chars()
                 .any(|c| c.is_control() || c.is_whitespace() || crate::is_bidi_override(c))
         {
             return Err(SiteError::InvalidManifest(format!(
-                "Release artifact '{filename}' URL '{url}' must start with '{ALLOWED_DL_PREFIX}'."
+                "Release artifact '{filename}' URL '{raw_url}' must start with '{ALLOWED_DL_PREFIX}'."
             )));
         }
+        let url = raw_url
+            .strip_prefix(LEGACY_DL_PREFIX)
+            .map(|rest| format!("{ALLOWED_DL_PREFIX}{rest}"))
+            .unwrap_or(raw_url);
         artifacts.push(ReleaseArtifact {
             os: req_string(entry, "os", &label)?,
             arch: req_string(entry, "arch", &label)?,
@@ -3586,6 +3593,84 @@ lint_rules:
         assert!(std::fs::write(brand.join("narrative.yaml"), "not: [valid: yaml").is_ok());
 
         assert!(super::load_trinity_messaging(&base).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn load_release_manifest_normalizes_legacy_org_and_rejects_foreign_urls() {
+        let base = std::env::temp_dir().join(format!(
+            "srx-site-rel-url-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(std::fs::create_dir_all(&base).is_ok());
+
+        let sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let ok_manifest = format!(
+            r#"{{
+  "schema_version": 1,
+  "version": "0.0.1",
+  "tag": "v0.0.1-r6",
+  "published_at": "2026-12-27T00:00:00Z",
+  "artifacts": [
+    {{
+      "os": "linux",
+      "arch": "x86_64",
+      "filename": "sharbh-cli-v0.0.1-x86_64.tar.gz",
+      "bytes": 123,
+      "sha256": "{sha}",
+      "url": "https://github.com/Tantrh/sharbh/releases/download/v0.0.1-r6/sharbh-cli-v0.0.1-x86_64.tar.gz"
+    }},
+    {{
+      "os": "macos",
+      "arch": "aarch64",
+      "filename": "sharbh-cli-v0.0.1-aarch64-apple-darwin.tar.gz",
+      "bytes": 456,
+      "sha256": "{sha}",
+      "url": "https://github.com/SharbhDev/sharbh/releases/download/v0.0.1-r6/sharbh-cli-v0.0.1-aarch64-apple-darwin.tar.gz"
+    }}
+  ]
+}}"#
+        );
+        let ok_path = base.join("ok.json");
+        assert!(std::fs::write(&ok_path, ok_manifest).is_ok());
+        let parsed = super::load_release_manifest(&ok_path)
+            .unwrap_or_else(|e| panic!("expected valid release manifest: {e}"));
+        assert_eq!(parsed.artifacts.len(), 2);
+        assert_eq!(
+            parsed.artifacts[0].url,
+            "https://github.com/Tantrh/sharbh/releases/download/v0.0.1-r6/sharbh-cli-v0.0.1-x86_64.tar.gz"
+        );
+        assert_eq!(
+            parsed.artifacts[1].url,
+            "https://github.com/Tantrh/sharbh/releases/download/v0.0.1-r6/sharbh-cli-v0.0.1-aarch64-apple-darwin.tar.gz"
+        );
+
+        let bad_manifest = format!(
+            r#"{{
+  "schema_version": 1,
+  "version": "0.0.1",
+  "tag": "v0.0.1-r6",
+  "published_at": "2026-12-27T00:00:00Z",
+  "artifacts": [
+    {{
+      "os": "linux",
+      "arch": "x86_64",
+      "filename": "sharbh-cli.tar.gz",
+      "bytes": 123,
+      "sha256": "{sha}",
+      "url": "https://evil.example/sharbh/releases/download/v0.0.1-r6/sharbh-cli.tar.gz"
+    }}
+  ]
+}}"#
+        );
+        let bad_path = base.join("bad.json");
+        assert!(std::fs::write(&bad_path, bad_manifest).is_ok());
+        assert!(super::load_release_manifest(&bad_path).is_err());
 
         let _ = std::fs::remove_dir_all(&base);
     }
