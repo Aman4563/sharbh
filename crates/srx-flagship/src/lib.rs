@@ -538,4 +538,52 @@ mod tests {
         assert!(!frame.refractive.is_empty());
         assert!(emit_boot_js().contains("gid===6"));
     }
+
+    #[test]
+    fn star_flight_fire_asteroid_mutator_nova_and_render() {
+        use crate::core::protocol::{GAME_ID_STAR, IN_BOARD, IN_JUMP, IN_RIGHT, IN_SWAP};
+        use crate::core::star::StarGame;
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_STAR, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("star init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok());
+        assert!(eng.last_draw_calls() <= 40);
+
+        let mut g = StarGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        assert!(g.rock_count() >= 5);
+        for _ in 0..25 {
+            g.tick(
+                1.0 / 60.0,
+                InputState {
+                    actions: IN_RIGHT | IN_JUMP | IN_SWAP,
+                    ..InputState::default()
+                },
+                &mut aud,
+            );
+        }
+        assert!(g.ship_x() > 0.5);
+        assert!(g.ship_y() > 0.0);
+        assert!(g.bolt_count() > 0);
+        assert_eq!(g.hull(), 100);
+
+        let pre_e = g.energy();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.energy() < pre_e);
+
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(!frame.refractive.is_empty());
+        assert!(emit_boot_js().contains("gid===7"));
+    }
 }

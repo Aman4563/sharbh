@@ -11,13 +11,13 @@
 
 ## Overview
 
-The Tier-2 Flagship Arcade adds eighteen clean-room 3D browser games beside the 18 live Stage-8 corridor games across the Sharbh Trinity. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn}-flagship` and `crates/{srx,sn,pn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
+The Tier-2 Flagship Arcade adds twenty-one clean-room 3D browser games beside the 18 live Stage-8 corridor games across the Sharbh Trinity. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn}-flagship` and `crates/{srx,sn,pn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
 
-Each repository ships six genres with distinct mechanical rules:
+Each repository ships seven genres with distinct mechanical rules:
 
-* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, and `drift` (Cyber Drift with Slipstream apex gates).
-* **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, and `turbo` (Forge Turbo with Thermal Nitro).
-* **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, and `apex` (Prism Apex with Chromatic GhostSplit).
+* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, and `vanguard` (Cyber Vanguard with Aegis Overdrive).
+* **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, and `starforge` (Forge Nova with Plasma Beam).
+* **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, and `pulsar` (Prism Pulsar with RefractSpread).
 
 The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile. A pure-Rust `sim` / `scene` / `webgl2` trait boundary lets future Prangri native hosts drive the same simulation core.
 

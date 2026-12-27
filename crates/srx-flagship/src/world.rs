@@ -1,8 +1,8 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
 use crate::core::sim::{
-    BreakerMutator, DriftMutator, Match3Mutator, PinballMutator, RunnerMutator, TowerMutator,
-    WorldPack,
+    BreakerMutator, DriftMutator, Match3Mutator, PinballMutator, RunnerMutator, StarMutator,
+    TowerMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -34,6 +34,10 @@ impl WorldPack for SharbhWorld {
         "CYBER DRIFT"
     }
 
+    fn star_title(self) -> &'static str {
+        "CYBER VANGUARD"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -56,6 +60,10 @@ impl WorldPack for SharbhWorld {
 
     fn drift_mutator(self) -> DriftMutator {
         DriftMutator::SlipstreamGate
+    }
+
+    fn star_mutator(self) -> StarMutator {
+        StarMutator::AegisOverload
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -151,6 +159,10 @@ impl WorldPack for SharbhWorld {
 
     fn drift_caption_start(self) -> &'static str {
         "Up/W accelerates, Left/Right steer, Space drifts, B fires Nitro."
+    }
+
+    fn star_caption_start(self) -> &'static str {
+        "Arrows/WASD fly, Space fires twin lasers, B triggers Nova Roll."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {
