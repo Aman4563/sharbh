@@ -888,6 +888,11 @@ impl std::fmt::Debug for MobileRequest {
                 .field("lapsed_count", lapsed_count)
                 .finish(),
             Self::GetSrsSummary => f.write_str("GetSrsSummary"),
+            Self::RoamFrame { op, payload_json } => f
+                .debug_struct("RoamFrame")
+                .field("op", op)
+                .field("payload_json_bytes", &payload_json.len())
+                .finish(),
         }
     }
 }
