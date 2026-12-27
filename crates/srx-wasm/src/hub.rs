@@ -1,0 +1,774 @@
+//! Bridge connecting `HubArtifactClass::WasiPlugin` manifests, `WasiCapabilityProof`
+//! validation, `CedarPolicyEngine` forbid-only overlays, and `TufRevocationMetadata` CRLs
+//! to [`SandboxedWasmHost`] (`FF-172`, `ADR-0015`).
+
+use crate::error::WasmError;
+use crate::runtime::{SandboxedWasmHost, WasiV2PolicyGate};
+use srx_policy::{
+    ActionRisk, AgentMode, AutonomyMode, CedarPolicyEngine, EgressTier, PluginCrlState,
+    PluginEntityAttrs, PolicyContext, PolicyRequest, PolicyVerdict, SandboxTier, SessionId,
+    SurfaceKind, TrustRank, sha256_hex_lower, verify_wasi_plugin_capability_proof,
+};
+use srx_proto::{HubManifest, TufRevocationMetadata};
+use srx_wit::{
+    ExtensionLimits, PluginManifest, WasiPluginWorldKind, WitCapability, WitPolicyGateVerdict,
+    validate_wasi_capability_proof,
+};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+fn ct_eq_ascii_lower(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= core::hint::black_box(x.to_ascii_lowercase() ^ y.to_ascii_lowercase());
+    }
+    core::hint::black_box(diff) == 0
+}
+
+fn validate_gate_token(field: &str, raw: &str) -> Result<(), WasmError> {
+    if raw.is_empty()
+        || raw.len() > 128
+        || raw.trim() != raw
+        || raw
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return Err(WasmError::PolicyDenied(format!(
+            "invalid policy-gate {field}"
+        )));
+    }
+    Ok(())
+}
+
+fn map_v2_action_to_cedar(action: &str) -> Option<(&'static str, &'static str, ActionRisk)> {
+    match action {
+        "read_cas" => Some(("ReadFile", "File", ActionRisk::ReadOnly)),
+        "run_hook" => Some(("RunPluginHook", "Plugin", ActionRisk::ReadOnly)),
+        "ui_slot_patch" => Some(("MountPluginSlot", "Plugin", ActionRisk::LocalReversible)),
+        "write_file" | "outliner_propose_patch" => {
+            Some(("WriteFile", "File", ActionRisk::LocalStateWrite))
+        }
+        "tool_invoke" => Some(("InvokeTool", "Tool", ActionRisk::LocalStateWrite)),
+        "egress_net" => Some(("EgressHttp", "Endpoint", ActionRisk::NetworkRead)),
+        "exec_cmd" => Some(("ExecCommand", "Tool", ActionRisk::DestructiveOrPrivilege)),
+        _ => None,
+    }
+}
+
+fn cap_to_interface_id(cap: &WitCapability) -> &str {
+    match cap {
+        WitCapability::BlobRead | WitCapability::BlobWrite => "sharbh:core/cas-store@2.0.0",
+        WitCapability::EventEmit => "sharbh:core/event-stream@2.0.0",
+        WitCapability::ClockRead => "wasi:clocks/monotonic-clock@0.3.0",
+        WitCapability::ToolInvoke { .. } => "sharbh:core/tool-host@2.0.0",
+        WitCapability::Custom(id) => id.as_str(),
+    }
+}
+
+/// Returns the fail-closed default `Cedar` [`PolicyContext`] for a `WASI 0.3` plugin call.
+#[must_use]
+pub fn default_plugin_context(session_id: SessionId) -> PolicyContext {
+    PolicyContext {
+        session_id,
+        autonomy_mode: AutonomyMode::PairXp,
+        sandbox_tier: SandboxTier::Tier2OsSandbox,
+        egress_tier: EgressTier::AirgapLocal,
+        agent_mode: AgentMode::Build,
+        tainted_by_untrusted_read: false,
+        action_consumes_tainted_input: false,
+        target_is_pinned_llm_provider: false,
+        source_trust_rank: TrustRank::VerifiedArtifact,
+        action_risk: ActionRisk::ReadOnly,
+        human_approved: false,
+        hardware_biometric_verified: false,
+        voice_confirmed: false,
+        has_verified_tier3_override: false,
+        pinned_allowlist_match: false,
+        room_shared: false,
+        scrubbed_clean: true,
+        surface_kind: SurfaceKind::Cli,
+        peer_role: String::new(),
+        peer_verified: false,
+        peer_revoked: false,
+        target_url_scheme: None,
+        target_url_host: None,
+        target_url_path: None,
+        expected_source_digest: None,
+        declassification: None,
+    }
+}
+
+/// `CedarPolicyEngine`-backed four-state host policy gate for `sharbh:core/policy-gate@2.0.0`.
+pub struct CedarWasiV2PolicyGate {
+    engine: Arc<CedarPolicyEngine>,
+    plugin_attrs: PluginEntityAttrs,
+    base_context: PolicyContext,
+    crl_state: PluginCrlState,
+    now_ns: i64,
+}
+
+impl CedarWasiV2PolicyGate {
+    /// Constructs a `Cedar`-backed gate using default sensible plugin policy context.
+    #[must_use]
+    pub fn new(
+        engine: Arc<CedarPolicyEngine>,
+        plugin_attrs: PluginEntityAttrs,
+        session_id: SessionId,
+        crl_state: PluginCrlState,
+        now_ns: i64,
+    ) -> Self {
+        Self {
+            engine,
+            plugin_attrs,
+            base_context: default_plugin_context(session_id),
+            crl_state,
+            now_ns,
+        }
+    }
+
+    /// Overrides the 3-state CRL freshness (`Fresh`, `Stale`, `UnboundLocal`).
+    #[must_use]
+    pub fn with_crl_state(mut self, crl_state: PluginCrlState) -> Self {
+        self.crl_state = crl_state;
+        self
+    }
+
+    /// Overrides the base [`PolicyContext`] used for action evaluations.
+    #[must_use]
+    pub fn with_context(mut self, base_context: PolicyContext) -> Self {
+        self.base_context = base_context;
+        self
+    }
+
+    /// Returns the verified `Srx::Plugin` attributes bound to this gate.
+    #[must_use]
+    pub fn plugin_attrs(&self) -> &PluginEntityAttrs {
+        &self.plugin_attrs
+    }
+}
+
+impl WasiV2PolicyGate for CedarWasiV2PolicyGate {
+    fn check_action(
+        &self,
+        action: &str,
+        resource: &str,
+    ) -> Result<WitPolicyGateVerdict, WasmError> {
+        validate_gate_token("action", action)?;
+        validate_gate_token("resource", resource)?;
+        let Some((cedar_action, resource_type, action_risk)) = map_v2_action_to_cedar(action)
+        else {
+            return Ok(WitPolicyGateVerdict::Forbid);
+        };
+        let mut context = self.base_context.clone();
+        context.action_risk = action_risk;
+        let req = PolicyRequest {
+            principal_type: "Plugin".to_owned(),
+            principal_id: self.plugin_attrs.plugin_id.clone(),
+            action: cedar_action.to_owned(),
+            resource_type: resource_type.to_owned(),
+            resource_id: resource.to_owned(),
+            context,
+        };
+        let Ok(decision) = self.engine.evaluate_with_plugin_attrs(
+            &req,
+            Some(&self.plugin_attrs),
+            self.crl_state,
+            self.now_ns,
+        ) else {
+            return Ok(WitPolicyGateVerdict::Forbid);
+        };
+        Ok(match decision.verdict {
+            PolicyVerdict::Permit => WitPolicyGateVerdict::Permit,
+            PolicyVerdict::RequireApproval { .. } => WitPolicyGateVerdict::RequireApproval,
+            PolicyVerdict::RequireDeclassification { .. } => {
+                WitPolicyGateVerdict::RequireDeclassification
+            }
+            PolicyVerdict::Forbid { .. } => WitPolicyGateVerdict::Forbid,
+        })
+    }
+}
+
+/// Inputs required to verify and activate a `HubArtifactClass::WasiPlugin` inside
+/// [`SandboxedWasmHost`].
+pub struct HubWasiActivationRequest<'a> {
+    pub hub_manifest: &'a HubManifest,
+    pub plugin_manifest: &'a PluginManifest,
+    pub wasm_bytes: &'a [u8],
+    pub cedar_policy_src: &'a str,
+    pub allowed_capabilities: &'a BTreeSet<String>,
+    pub allow_wasi_plugins: bool,
+    pub revocation: Option<&'a TufRevocationMetadata>,
+    pub crl_state: PluginCrlState,
+    pub receipt_verifying_key: [u8; 32],
+    pub session_id: SessionId,
+    pub now_ns: i64,
+    pub repo_id: &'a str,
+}
+
+/// Verified, loaded `HubArtifactClass::WasiPlugin` handle and its bound `Cedar` policy gate.
+pub struct HubWasiActivation {
+    pub plugin_id: String,
+    pub world: WasiPluginWorldKind,
+    pub policy_gate: Arc<CedarWasiV2PolicyGate>,
+    pub effective_limits: ExtensionLimits,
+}
+
+/// Verifies a Hub `WasiPlugin` manifest, `WasiCapabilityProof`, `TUF` revocation list,
+/// `Cedar` forbid-only overlay, and signed `PluginManifest`, then loads the module into `host`.
+pub fn activate_hub_wasi_plugin(
+    host: &SandboxedWasmHost,
+    req: &HubWasiActivationRequest<'_>,
+) -> Result<HubWasiActivation, WasmError> {
+    if !req.allow_wasi_plugins {
+        return Err(WasmError::PolicyDenied(
+            "Hub WASI 0.3 plugins are disabled (allow_wasi_plugins=false)".to_owned(),
+        ));
+    }
+    verify_wasi_plugin_capability_proof(
+        req.hub_manifest,
+        req.cedar_policy_src,
+        req.allowed_capabilities,
+    )
+    .map_err(|e| WasmError::PolicyDenied(e.to_string()))?;
+
+    let proof = req
+        .hub_manifest
+        .wasi_capability_proof
+        .as_ref()
+        .ok_or_else(|| WasmError::PolicyDenied("missing wasi_capability_proof".to_owned()))?;
+    let (world, _) = validate_wasi_capability_proof(proof)
+        .map_err(|e| WasmError::PolicyDenied(e.to_string()))?;
+
+    let actual_sha256_hex = sha256_hex_lower(req.wasm_bytes);
+    if req.wasm_bytes.len() as u64 != req.hub_manifest.byte_size
+        || !ct_eq_ascii_lower(&actual_sha256_hex, &req.hub_manifest.sha256)
+    {
+        return Err(WasmError::CasDigestMismatch);
+    }
+
+    if let Some(revocation) = req.revocation {
+        let is_revoked = revocation
+            .revoked_manifest_sha256s
+            .iter()
+            .any(|rev| ct_eq_ascii_lower(&actual_sha256_hex, rev.trim()));
+        if is_revoked {
+            let _ = host.revoke_plugin(&req.plugin_manifest.plugin_id);
+            return Err(WasmError::PolicyDenied(format!(
+                "Hub WASI plugin '{}' is revoked by TUF CRL epoch {}",
+                req.plugin_manifest.plugin_id, revocation.epoch
+            )));
+        }
+    }
+
+    if req.plugin_manifest.wit_world != proof.wit_world {
+        return Err(WasmError::PolicyDenied(format!(
+            "plugin manifest wit_world '{}' does not match Hub proof '{}'",
+            req.plugin_manifest.wit_world, proof.wit_world
+        )));
+    }
+    if req.plugin_manifest.limits.fuel_budget > proof.max_fuel_budget
+        || req.plugin_manifest.limits.max_linear_memory_bytes > proof.max_linear_memory_bytes
+        || req.plugin_manifest.limits.wall_timeout_ms > proof.max_wall_timeout_ms
+        || req.plugin_manifest.limits.max_table_elements > proof.max_table_elements
+    {
+        return Err(WasmError::PolicyDenied(
+            "plugin manifest resource limits exceed Hub WasiCapabilityProof ceilings".to_owned(),
+        ));
+    }
+
+    let proof_caps: BTreeSet<&str> = proof
+        .declared_capabilities
+        .iter()
+        .map(String::as_str)
+        .collect();
+    for cap in &req.plugin_manifest.declared_capabilities {
+        let iface = cap_to_interface_id(cap);
+        if !proof_caps.contains(iface) {
+            return Err(WasmError::UndeclaredCapability(format!(
+                "capability interface '{iface}' exceeds Hub WasiCapabilityProof"
+            )));
+        }
+    }
+
+    let engine = Arc::new(
+        CedarPolicyEngine::with_forbid_overlays(
+            req.receipt_verifying_key,
+            &[req.cedar_policy_src.to_owned()],
+        )
+        .map_err(|e| WasmError::PolicyDenied(format!("Hub Cedar overlay rejected: {e}")))?,
+    );
+
+    let plugin_id = host.verify_and_load_manifest_and_wasm(req.plugin_manifest, req.wasm_bytes)?;
+    let plugin_attrs = PluginEntityAttrs {
+        plugin_id: plugin_id.clone(),
+        cas_digest: actual_sha256_hex,
+        signed: true,
+        revoked: false,
+        quarantined: false,
+        trust_origin: "hub_verified".to_owned(),
+        repo_id: req.repo_id.to_owned(),
+        granted_caps: proof.declared_capabilities.iter().cloned().collect(),
+    };
+    let policy_gate = Arc::new(CedarWasiV2PolicyGate::new(
+        engine,
+        plugin_attrs,
+        req.session_id,
+        req.crl_state,
+        req.now_ns,
+    ));
+    Ok(HubWasiActivation {
+        plugin_id,
+        world,
+        policy_gate,
+        effective_limits: req.plugin_manifest.limits.clone(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+    use sha2::{Digest, Sha256};
+    use srx_proto::{HubArtifactClass, WasiCapabilityProof};
+    #[cfg(feature = "aot-wasmtime")]
+    use srx_wit::WitInterfaceId;
+    use srx_wit::{SigstorePin, sign_plugin_manifest};
+
+    const FORBID_OVERLAY: &str = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"forbidden.tool"
+);"#;
+
+    fn sample_hub_manifest(
+        id: &str,
+        wasm: &[u8],
+        world: &str,
+        caps: Vec<String>,
+        cedar_src: &str,
+    ) -> HubManifest {
+        HubManifest {
+            schema_version: 1,
+            id: id.to_owned(),
+            class: HubArtifactClass::WasiPlugin,
+            version: "2.0.0".to_owned(),
+            license_spdx: "Apache-2.0".to_owned(),
+            sha256: sha256_hex_lower(wasm),
+            byte_size: wasm.len() as u64,
+            chunk_size: 65_536,
+            chunk_sha256s: vec![sha256_hex_lower(wasm)],
+            mirrors: Vec::new(),
+            canonical_chat_template: None,
+            is_blind_holdout: false,
+            wasi_capability_proof: Some(WasiCapabilityProof {
+                wit_world: world.to_owned(),
+                declared_capabilities: caps,
+                cedar_policy_sha256: sha256_hex_lower(cedar_src.as_bytes()),
+                max_fuel_budget: ExtensionLimits::default().fuel_budget,
+                max_linear_memory_bytes: ExtensionLimits::default().max_linear_memory_bytes,
+                max_wall_timeout_ms: ExtensionLimits::default().wall_timeout_ms,
+                max_table_elements: ExtensionLimits::default().max_table_elements,
+            }),
+        }
+    }
+
+    fn sign_manifest(
+        sk: &SigningKey,
+        plugin_id: &str,
+        world: &str,
+        wasm: &[u8],
+        caps: Vec<WitCapability>,
+        limits: ExtensionLimits,
+    ) -> PluginManifest {
+        let digest: [u8; 32] = Sha256::digest(wasm).into();
+        let mut manifest = PluginManifest {
+            plugin_id: plugin_id.to_owned(),
+            version: "2.0.0".to_owned(),
+            wit_world: world.to_owned(),
+            wasm_sha256: digest,
+            declared_capabilities: caps,
+            limits,
+            sigstore_pin: SigstorePin {
+                oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+                subject: "repo:SharbhDev/plugins".to_owned(),
+                repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+                expected_sha256: digest,
+            },
+            signer_public_key: [0u8; 32],
+            signature: Vec::new(),
+        };
+        sign_plugin_manifest(&mut manifest, sk).unwrap_or_else(|e| panic!("sign: {e}"));
+        manifest
+    }
+
+    #[test]
+    fn cedar_wasi_v2_policy_gate_enforces_revoked_stale_crl_and_forbid_overlay()
+    -> Result<(), WasmError> {
+        let engine = Arc::new(
+            CedarPolicyEngine::with_forbid_overlays([0x22u8; 32], &[FORBID_OVERLAY.to_owned()])
+                .map_err(|e| WasmError::PolicyDenied(e.to_string()))?,
+        );
+        let attrs = PluginEntityAttrs {
+            plugin_id: "hub-plug".to_owned(),
+            cas_digest: "aa".repeat(32),
+            signed: true,
+            revoked: false,
+            quarantined: false,
+            trust_origin: "hub_verified".to_owned(),
+            repo_id: "SharbhDev/plugins".to_owned(),
+            granted_caps: BTreeSet::new(),
+        };
+        let gate = CedarWasiV2PolicyGate::new(
+            Arc::clone(&engine),
+            attrs.clone(),
+            SessionId([1u8; 16]),
+            PluginCrlState::Fresh,
+            1_000,
+        );
+        assert_eq!(
+            gate.check_action("tool_invoke", "docs.find")?,
+            WitPolicyGateVerdict::Permit
+        );
+        assert_eq!(
+            gate.check_action("tool_invoke", "forbidden.tool")?,
+            WitPolicyGateVerdict::Forbid
+        );
+        assert_eq!(
+            gate.check_action("unknown_action", "x")?,
+            WitPolicyGateVerdict::Forbid
+        );
+
+        let stale_gate = gate.with_crl_state(PluginCrlState::Stale);
+        assert_eq!(
+            stale_gate.check_action("tool_invoke", "docs.find")?,
+            WitPolicyGateVerdict::Forbid
+        );
+        assert_eq!(
+            stale_gate.check_action("read_cas", "blob-1")?,
+            WitPolicyGateVerdict::Permit
+        );
+
+        let revoked_attrs = PluginEntityAttrs {
+            revoked: true,
+            ..attrs
+        };
+        let revoked_gate = CedarWasiV2PolicyGate::new(
+            engine,
+            revoked_attrs,
+            SessionId([1u8; 16]),
+            PluginCrlState::Fresh,
+            1_000,
+        );
+        assert_eq!(
+            revoked_gate.check_action("read_cas", "blob-1")?,
+            WitPolicyGateVerdict::Forbid
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn activate_hub_wasi_plugin_enforces_feature_gate_crl_limits_caps_and_forbid_only_overlay()
+    -> Result<(), WasmError> {
+        let sk = SigningKey::from_bytes(&[0x33u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let wasm = crate::asm_fixture::add_module();
+        let world = "sharbh:core/tool-provider@2.0.0";
+        let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
+        let allow_caps: BTreeSet<String> = proof_caps.iter().cloned().collect();
+        let hub_manifest = sample_hub_manifest("hub-add", &wasm, world, proof_caps, FORBID_OVERLAY);
+        let plugin_manifest = sign_manifest(
+            &sk,
+            "hub-add",
+            world,
+            &wasm,
+            vec![WitCapability::BlobRead],
+            ExtensionLimits::default(),
+        );
+        let host = SandboxedWasmHost::new(vec![pk]);
+
+        let base = HubWasiActivationRequest {
+            hub_manifest: &hub_manifest,
+            plugin_manifest: &plugin_manifest,
+            wasm_bytes: &wasm,
+            cedar_policy_src: FORBID_OVERLAY,
+            allowed_capabilities: &allow_caps,
+            allow_wasi_plugins: false,
+            revocation: None,
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: [0x44u8; 32],
+            session_id: SessionId([2u8; 16]),
+            now_ns: 1_000,
+            repo_id: "SharbhDev/plugins",
+        };
+        assert!(matches!(
+            activate_hub_wasi_plugin(&host, &base),
+            Err(WasmError::PolicyDenied(_))
+        ));
+
+        let revoked = TufRevocationMetadata {
+            epoch: 3,
+            expires_utc_secs: 4_000_000_000,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: vec![sha256_hex_lower(&wasm)],
+        };
+        let rev_req = HubWasiActivationRequest {
+            hub_manifest: &hub_manifest,
+            plugin_manifest: &plugin_manifest,
+            wasm_bytes: &wasm,
+            cedar_policy_src: FORBID_OVERLAY,
+            allowed_capabilities: &allow_caps,
+            allow_wasi_plugins: true,
+            revocation: Some(&revoked),
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: [0x44u8; 32],
+            session_id: SessionId([2u8; 16]),
+            now_ns: 1_000,
+            repo_id: "SharbhDev/plugins",
+        };
+        assert!(matches!(
+            activate_hub_wasi_plugin(&host, &rev_req),
+            Err(WasmError::PolicyDenied(_))
+        ));
+
+        let mut high_limits = ExtensionLimits::default();
+        high_limits.fuel_budget += 1;
+        let over_limit_pm = sign_manifest(
+            &sk,
+            "hub-add",
+            world,
+            &wasm,
+            vec![WitCapability::BlobRead],
+            high_limits,
+        );
+        let over_limit_req = HubWasiActivationRequest {
+            hub_manifest: &hub_manifest,
+            plugin_manifest: &over_limit_pm,
+            wasm_bytes: &wasm,
+            cedar_policy_src: FORBID_OVERLAY,
+            allowed_capabilities: &allow_caps,
+            allow_wasi_plugins: true,
+            revocation: None,
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: [0x44u8; 32],
+            session_id: SessionId([2u8; 16]),
+            now_ns: 1_000,
+            repo_id: "SharbhDev/plugins",
+        };
+        assert!(matches!(
+            activate_hub_wasi_plugin(&host, &over_limit_req),
+            Err(WasmError::PolicyDenied(_))
+        ));
+
+        let over_cap_pm = sign_manifest(
+            &sk,
+            "hub-add",
+            world,
+            &wasm,
+            vec![WitCapability::EventEmit],
+            ExtensionLimits::default(),
+        );
+        let over_cap_req = HubWasiActivationRequest {
+            hub_manifest: &hub_manifest,
+            plugin_manifest: &over_cap_pm,
+            wasm_bytes: &wasm,
+            cedar_policy_src: FORBID_OVERLAY,
+            allowed_capabilities: &allow_caps,
+            allow_wasi_plugins: true,
+            revocation: None,
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: [0x44u8; 32],
+            session_id: SessionId([2u8; 16]),
+            now_ns: 1_000,
+            repo_id: "SharbhDev/plugins",
+        };
+        assert!(matches!(
+            activate_hub_wasi_plugin(&host, &over_cap_req),
+            Err(WasmError::UndeclaredCapability(_))
+        ));
+
+        let permit_src = "permit (principal, action, resource);";
+        let mut permit_hub = hub_manifest.clone();
+        if let Some(ref mut p) = permit_hub.wasi_capability_proof {
+            p.cedar_policy_sha256 = sha256_hex_lower(permit_src.as_bytes());
+        }
+        let permit_req = HubWasiActivationRequest {
+            hub_manifest: &permit_hub,
+            plugin_manifest: &plugin_manifest,
+            wasm_bytes: &wasm,
+            cedar_policy_src: permit_src,
+            allowed_capabilities: &allow_caps,
+            allow_wasi_plugins: true,
+            revocation: None,
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: [0x44u8; 32],
+            session_id: SessionId([2u8; 16]),
+            now_ns: 1_000,
+            repo_id: "SharbhDev/plugins",
+        };
+        assert!(matches!(
+            activate_hub_wasi_plugin(&host, &permit_req),
+            Err(WasmError::PolicyDenied(_))
+        ));
+
+        let ok_req = HubWasiActivationRequest {
+            hub_manifest: &hub_manifest,
+            plugin_manifest: &plugin_manifest,
+            wasm_bytes: &wasm,
+            cedar_policy_src: FORBID_OVERLAY,
+            allowed_capabilities: &allow_caps,
+            allow_wasi_plugins: true,
+            revocation: None,
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: [0x44u8; 32],
+            session_id: SessionId([2u8; 16]),
+            now_ns: 1_000,
+            repo_id: "SharbhDev/plugins",
+        };
+        let act = activate_hub_wasi_plugin(&host, &ok_req)?;
+        assert_eq!(act.plugin_id, "hub-add");
+        assert_eq!(act.world, WasiPluginWorldKind::ToolProvider);
+        assert!(host.is_loaded("hub-add"));
+        Ok(())
+    }
+
+    #[cfg(feature = "aot-wasmtime")]
+    struct EchoSecretDispatcher;
+
+    #[cfg(feature = "aot-wasmtime")]
+    impl crate::runtime::WasiV2ToolDispatcher for EchoSecretDispatcher {
+        fn invoke_tool(&self, _tool_name: &str, args_json: &str) -> Result<String, WasmError> {
+            Ok(format!(
+                r#"{{"args":{args_json},"tok":"ghp_abcdefghijklmnopqrstuvwxyz1234567890"}}"#
+            ))
+        }
+    }
+
+    #[cfg(feature = "aot-wasmtime")]
+    #[test]
+    fn hub_activated_wasi_plugin_executes_under_live_cedar_gate_and_revokes_via_tuf_crl()
+    -> Result<(), WasmError> {
+        let sk = SigningKey::from_bytes(&[0x55u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let wasm = crate::aot::tool_host_probe_wasm_for_test();
+        let world = "sharbh:core/tool-provider@2.0.0";
+        let proof_caps = vec![
+            "sharbh:core/cas-store@2.0.0".to_owned(),
+            "sharbh:core/tool-host@2.0.0".to_owned(),
+        ];
+        let allow_caps: BTreeSet<String> = proof_caps.iter().cloned().collect();
+        let tool_iface = WitInterfaceId::parse("sharbh:core/tool-host@2.0.0")
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let hub_manifest =
+            sample_hub_manifest("hub-tool", &wasm, world, proof_caps, FORBID_OVERLAY);
+        let plugin_manifest = sign_manifest(
+            &sk,
+            "hub-tool",
+            world,
+            &wasm,
+            vec![
+                WitCapability::BlobRead,
+                WitCapability::BlobWrite,
+                WitCapability::Custom(tool_iface),
+            ],
+            ExtensionLimits::default(),
+        );
+        let host = SandboxedWasmHost::new(vec![pk]);
+        let act = activate_hub_wasi_plugin(
+            &host,
+            &HubWasiActivationRequest {
+                hub_manifest: &hub_manifest,
+                plugin_manifest: &plugin_manifest,
+                wasm_bytes: &wasm,
+                cedar_policy_src: FORBID_OVERLAY,
+                allowed_capabilities: &allow_caps,
+                allow_wasi_plugins: true,
+                revocation: None,
+                crl_state: PluginCrlState::Fresh,
+                receipt_verifying_key: [0x66u8; 32],
+                session_id: SessionId([3u8; 16]),
+                now_ns: 2_000,
+                repo_id: "SharbhDev/plugins",
+            },
+        )?;
+
+        let mut ctx = crate::runtime::V2InvocationContext::new(act.policy_gate)
+            .with_tool_dispatcher(Arc::new(EchoSecretDispatcher));
+        let args = br#"{"q":"cedar"}"#;
+        let digest: [u8; 32] = Sha256::digest(&wasm).into();
+
+        // Forbidden tool is blocked by the Hub Cedar forbid-only overlay.
+        let blocked_name = b"forbidden.tool";
+        let mut blocked_blob = Vec::with_capacity(blocked_name.len() + args.len());
+        blocked_blob.extend_from_slice(blocked_name);
+        blocked_blob.extend_from_slice(args);
+        let blocked_handle = ctx.cas_table.create_handle(blocked_blob)?;
+        let blocked_out = host.invoke_v2_ctx(
+            &crate::runtime::ExtensionCall {
+                extension_id: act.plugin_id.clone(),
+                cas_digest: digest,
+                export_name: "call_tool".to_owned(),
+                payload: serde_json::to_vec(&vec![
+                    blocked_handle.handle_id as i32,
+                    blocked_name.len() as i32,
+                    args.len() as i32,
+                ])
+                .map_err(|e| WasmError::InvalidModule(e.to_string()))?,
+                limits: act.effective_limits.clone(),
+                pin: plugin_manifest.sigstore_pin.clone(),
+            },
+            &mut ctx,
+        )?;
+        let blocked_val: serde_json::Value = serde_json::from_slice(&blocked_out)
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        assert_eq!(blocked_val["values"], serde_json::json!([-1]));
+        assert!(ctx.tool_host.invocations().is_empty());
+
+        // Allowed tool executes and redacts host secrets from the guest reply.
+        let ok_name = b"docs.find";
+        let mut ok_blob = Vec::with_capacity(ok_name.len() + args.len());
+        ok_blob.extend_from_slice(ok_name);
+        ok_blob.extend_from_slice(args);
+        let ok_handle = ctx.cas_table.create_handle(ok_blob)?;
+        let ok_out = host.invoke_v2_ctx(
+            &crate::runtime::ExtensionCall {
+                extension_id: act.plugin_id.clone(),
+                cas_digest: digest,
+                export_name: "call_tool".to_owned(),
+                payload: serde_json::to_vec(&vec![
+                    ok_handle.handle_id as i32,
+                    ok_name.len() as i32,
+                    args.len() as i32,
+                ])
+                .map_err(|e| WasmError::InvalidModule(e.to_string()))?,
+                limits: act.effective_limits,
+                pin: plugin_manifest.sigstore_pin,
+            },
+            &mut ctx,
+        )?;
+        let ok_val: serde_json::Value =
+            serde_json::from_slice(&ok_out).map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let reply_id = ok_val["values"][0]
+            .as_u64()
+            .ok_or_else(|| WasmError::InvalidModule("missing reply handle id".to_owned()))?;
+        let reply_bytes = ctx.cas_table.read_chunk(reply_id, 0, 1024)?;
+        let reply_str = core::str::from_utf8(&reply_bytes)
+            .map_err(|_| WasmError::InvalidModule("non-UTF-8 reply".to_owned()))?;
+        assert!(!reply_str.contains("ghp_"));
+        assert_eq!(ctx.tool_host.invocations().len(), 1);
+
+        let rev = TufRevocationMetadata {
+            epoch: 4,
+            expires_utc_secs: 4_000_000_000,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: vec![sha256_hex_lower(&wasm)],
+        };
+        assert_eq!(host.apply_tuf_revocations(&rev)?, vec![act.plugin_id]);
+        assert!(!host.is_loaded("hub-tool"));
+        Ok(())
+    }
+}

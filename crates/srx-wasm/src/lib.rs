@@ -9,6 +9,7 @@ pub mod aot;
 pub mod archive;
 pub mod codemode;
 pub mod error;
+pub mod hub;
 pub mod module;
 pub mod ptc;
 pub mod runtime;
@@ -54,6 +55,9 @@ pub use codemode::{
     CodemodePolicyChecker, CodemodeToolHandler, DefaultCodemodePolicyGate, PtcRuntime,
 };
 pub use error::WasmError;
+pub use hub::{
+    CedarWasiV2PolicyGate, HubWasiActivation, HubWasiActivationRequest, activate_hub_wasi_plugin,
+};
 pub use module::{
     FuncType, MAX_WASM_BLOCK_DEPTH, MAX_WASM_CALL_DEPTH, MAX_WASM_VALUE_STACK, NullHostDispatcher,
     OutlinerPatchProposal, ParsedWasmModule, WASM_MAGIC, WASM_PAGE_BYTES, WasmExecResult,

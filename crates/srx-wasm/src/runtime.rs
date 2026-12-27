@@ -879,6 +879,17 @@ fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
     core::hint::black_box(diff) == 0
 }
 
+fn ct_eq_slice(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= core::hint::black_box(x ^ y);
+    }
+    core::hint::black_box(diff) == 0
+}
+
 fn is_windows_reserved_name(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or(name);
     matches!(
@@ -1023,6 +1034,43 @@ impl SandboxedWasmHost {
             host.trigger_crl_revoke_interrupt();
         }
         Ok(was_loaded)
+    }
+
+    /// Unloads every loaded plugin whose `wasm_sha256` digest appears in `revocation`
+    /// (constant-time compare) and fires an epoch interrupt when any plugin is revoked.
+    pub fn apply_tuf_revocations(
+        &self,
+        revocation: &srx_proto::TufRevocationMetadata,
+    ) -> Result<Vec<String>, WasmError> {
+        let mut revoked_ids = Vec::new();
+        {
+            let mut loaded = self
+                .loaded
+                .lock()
+                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
+            for (id, plugin) in loaded.iter() {
+                let hex = srx_policy::sha256_hex_lower(&plugin.wasm_bytes);
+                let hex_bytes = hex.as_bytes();
+                let is_revoked = revocation.revoked_manifest_sha256s.iter().any(|rev| {
+                    let rb = rev.trim().to_ascii_lowercase();
+                    rb.len() == 64 && ct_eq_slice(hex_bytes, rb.as_bytes())
+                });
+                if is_revoked {
+                    revoked_ids.push(id.clone());
+                }
+            }
+            for id in &revoked_ids {
+                let _ = loaded.remove(id);
+            }
+        }
+        revoked_ids.sort();
+        #[cfg(feature = "aot-wasmtime")]
+        if !revoked_ids.is_empty()
+            && let Some(ref host) = self.aot_host
+        {
+            host.trigger_crl_revoke_interrupt();
+        }
+        Ok(revoked_ids)
     }
 
     /// Registers a signed [`PluginManifest`] keyed by `wasm_sha256` ahead of CAS FD loading.
@@ -2134,6 +2182,40 @@ mod tests {
         assert!(!reply_str.contains('\u{202E}'));
         assert_eq!(ctx.tool_host.invocations().len(), 1);
         assert!(ctx.tool_host.invocations()[0].redacted_hits >= 1);
+        Ok(())
+    }
+
+    #[test]
+    fn sandboxed_host_apply_tuf_revocations_unloads_matching_digests() -> Result<(), WasmError> {
+        let sk = SigningKey::from_bytes(&[15u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let wasm = crate::asm_fixture::add_module();
+        let digest_hex = srx_policy::sha256_hex_lower(&wasm);
+        let manifest = sample_manifest("tuf-rev-target", &sk);
+        let host = SandboxedWasmHost::new(vec![pk]);
+        let _ = host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;
+        assert!(host.is_loaded("tuf-rev-target"));
+
+        let unrelated = srx_proto::TufRevocationMetadata {
+            epoch: 1,
+            expires_utc_secs: 4_000_000_000,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: vec!["ab".repeat(32)],
+        };
+        assert!(host.apply_tuf_revocations(&unrelated)?.is_empty());
+        assert!(host.is_loaded("tuf-rev-target"));
+
+        let matching = srx_proto::TufRevocationMetadata {
+            epoch: 2,
+            expires_utc_secs: 4_000_000_000,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: vec![digest_hex.to_ascii_uppercase()],
+        };
+        assert_eq!(
+            host.apply_tuf_revocations(&matching)?,
+            vec!["tuf-rev-target".to_owned()]
+        );
+        assert!(!host.is_loaded("tuf-rev-target"));
         Ok(())
     }
 }

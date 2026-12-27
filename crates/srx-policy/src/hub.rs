@@ -1078,7 +1078,7 @@ fn is_valid_wasi_capability(cap: &str) -> bool {
     if let Some(wit) = cap.strip_prefix("custom:") {
         return is_valid_wit_world(wit);
     }
-    false
+    is_valid_wit_world(cap)
 }
 
 /// Validates a `WASI 0.3` Hub plugin manifest's `WasiCapabilityProof` and `.wasm` mirrors.
@@ -2094,5 +2094,20 @@ mod dsse_seed_tests {
                 .contains_key(&HubArtifactClass::CedarPolicyPack)
         );
         assert!(root.targets.contains_key(&HubArtifactClass::EvalSmokeSuite));
+    }
+
+    #[test]
+    fn wasi_capability_accepts_canonical_wit_interface_ids_and_rejects_wildcards() {
+        assert!(is_valid_wasi_capability("sharbh:core/cas-store@2.0.0"));
+        assert!(is_valid_wasi_capability("sharbh:core/tool-host@2.0.0"));
+        assert!(is_valid_wasi_capability(
+            "wasi:clocks/monotonic-clock@0.3.0"
+        ));
+        assert!(is_valid_wasi_capability("blob_read"));
+        assert!(is_valid_wasi_capability(
+            "custom:sharbh:core/policy-gate@2.0.0"
+        ));
+        assert!(!is_valid_wasi_capability("sharbh:core/*@2.0.0"));
+        assert!(!is_valid_wasi_capability("bad"));
     }
 }
