@@ -24,7 +24,7 @@ This directory stores platform-sized social media assets for **Sharbh (`sr`)** a
 | Threads | `threads-avatar.png` | PNG, `512×512` | `N/A (deferred)` | `Register B (pending Register A export)` | Profile avatar (`icon.jpg`). |
 | Threads | `threads-post.jpg` | JPEG, `1080×1350` (`4:5`) | `N/A (visual asset)` | `Register B (pending Register A export)` | Portrait post card with full uncropped hero. |
 | Threads | `threads-carousel.jpg` | JPEG, `1080×1080` (`1:1`) | `N/A (visual asset)` | `Register B (pending Register A export)` | Square carousel card (`emblem.jpg`). |
-| LinkedIn | `linkedin-avatar.png` | PNG, `400×400` | `bio_linkedin_co` | `Register B (superseded by Register A)` | Superseded for `Vyuha Labs` Company and `Sharbh` Product Pages by `avatar-mark-512.png` (`Register A`). |
+| LinkedIn | `linkedin-avatar.png` | PNG, `400×400` | `bio_linkedin_co` | `Register B (superseded by Register A)` | Superseded for `Tantrh` Company and `Sharbh` Product Pages by `avatar-mark-512.png` (`Register A`). |
 | LinkedIn | `linkedin-banner-company.jpg` | JPEG, `1128×191` | `N/A (visual asset)` | `Register B (superseded by Register A)` | Legacy `1128×191` Company Page cover (`Register B`); verify live LinkedIn Company Page cover dimensions (`1128×191` vs. `1512×256`) under `OQ-L2` before exporting a `Register A` cover. |
 | LinkedIn | `linkedin-banner-personal.jpg` | JPEG, `1584×396` (`4:1`) | `N/A (visual asset)` | `Register B (pending Register A export)` | Personal profile banner with safe-band framing (separate from the Company Page cover). |
 | LinkedIn | `linkedin-post.jpg` | JPEG, `1200×627` (`1.91:1`) | `N/A (visual asset)` | `Register B (superseded by Register A)` | Superseded for LinkedIn link previews and shares by `og-foundry-1200x630.jpg` (`Register A`). |
@@ -37,10 +37,10 @@ This directory stores platform-sized social media assets for **Sharbh (`sr`)** a
 | YouTube | `youtube-banner-foundry.jpg` | JPEG, `2560×1440` | `N/A (visual asset)` | `Register A` | Channel art with Register A foundry render and lockup inside the `1546×423` safe band. |
 | LinkedIn | `linkedin-banner-foundry.jpg` | JPEG, `1584×396` (`4:1`) | `N/A (visual asset)` | `Register A` | Personal profile banner with dark-mode lockup on the right half (separate from the Company Page cover). |
 | Open Graph | `og-foundry-1200x630.jpg` | JPEG, `1200×630` (`1.91:1`) | `og_title, og_description` | `Register A` | Link preview and LinkedIn post share card with Register A foundry render and sapphire hairlines. |
-| Avatar | `avatar-mark-512.png` | PNG, `512×512` (`1:1`) | `bio_x, bio_linkedin_co, bio_linkedin_product` | `Register A` | Minimalist geometric mark on `#070A0F` obsidian canvas; active Vyuha Labs Company and Sharbh Product logo. |
+| Avatar | `avatar-mark-512.png` | PNG, `512×512` (`1:1`) | `bio_x, bio_linkedin_co, bio_linkedin_product` | `Register A` | Minimalist geometric mark on `#070A0F` obsidian canvas; active Tantrh Company and Sharbh Product logo. |
 
 ## LinkedIn `M0` Asset Notes
 
-* **Logo and Company Page cover (`OQ-L2`):** LinkedIn's live creation form recommends `300 x 300px` logos (`JPG`, `JPEG`, `PNG`) and shows cover upload settings after page creation. Confirm live Company Page cover dimensions (`1128×191` vs. `1512×256`) inside the created `Vyuha Labs` page before adding a new cover target to `crates/srx-brand`.
-* **Personal vs. Company banners:** `linkedin-banner-personal.jpg`, `linkedin-banner-trinity.jpg`, and `linkedin-banner-foundry.jpg` (`1584×396`, `4:1`) serve personal LinkedIn profiles only, not the `Vyuha Labs` Company Page cover.
-* **Active `M0` uploads:** Use `avatar-mark-512.png` for the `Vyuha Labs` Company and `Sharbh` Product logos, and `og-foundry-1200x630.jpg` for link previews and post shares.
+* **Logo and Company Page cover (`OQ-L2`):** LinkedIn's live creation form recommends `300 x 300px` logos (`JPG`, `JPEG`, `PNG`) and shows cover upload settings after page creation. Confirm live Company Page cover dimensions (`1128×191` vs. `1512×256`) inside the created `Tantrh` page before adding a new cover target to `crates/srx-brand`.
+* **Personal vs. Company banners:** `linkedin-banner-personal.jpg`, `linkedin-banner-trinity.jpg`, and `linkedin-banner-foundry.jpg` (`1584×396`, `4:1`) serve personal LinkedIn profiles only, not the `Tantrh` Company Page cover.
+* **Active `M0` uploads:** Use `avatar-mark-512.png` for the `Tantrh` Company and `Sharbh` Product logos, and `og-foundry-1200x630.jpg` for link previews and post shares.

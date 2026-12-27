@@ -41,7 +41,7 @@ Locked taglines, phonetics (`SHAHRB`, `SHOOL-nee`, `PRAHN-gree`, `MAHN-dr`), `Ap
 | [venture.md](./venture.md) | Trika `90/10` priority, `M0`–`M4` proof gates, and bus-factor controls. |
 | [pitch.md](./pitch.md) | Investor-deck schema, media pipeline, signed release lane, and `/investors/` view. |
 | [voice.md](./voice.md) | Locked taglines, phonetics, `Apache-2.0` copy atoms, and [brand/VOICE.md](../brand/VOICE.md) layout. |
-| [linkedin.md](./linkedin.md) | Lean M0 Vyuha Labs LinkedIn topology, Register A reuse, M0 policy checks, account continuity, and human provisioning runbook. |
+| [linkedin.md](./linkedin.md) | Lean M0 Tantrh LinkedIn topology, Register A reuse, M0 policy checks, account continuity, and human provisioning runbook. |
 | [sovereignty.md](./sovereignty.md) | Clean-room rules, `SRX` trademark review, and custody controls. |
 | `brand/{DESIGN,ICONOGRAPHY}.md` | Visual tokens, themes, typography profiles, and artwork catalog. |
 | `narrative.md` (this doc) | `90/10` stop-loss arc, Flight Rules, audience ladder, origin rules, and visual registers. |
