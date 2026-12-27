@@ -69,3 +69,7 @@ required-features = ["std"]
 [[test]]
 name = "secret_digest"
 required-features = ["std"]
+
+[[test]]
+name = "unicode_parity"
+required-features = ["std"]
