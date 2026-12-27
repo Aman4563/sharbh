@@ -5,9 +5,10 @@ use rusqlite::{OptionalExtension, params};
 use srx_kernel::KernelError;
 use srx_proto::{
     RoamCanvasOpDto, RoamCanvasTool, RoamInboxItemDto, RoamInheritMode, RoamInviteDto,
-    RoamMessageHitDto, RoamOnboardingDto, RoamPlaceDto, RoamPlaceKind, RoamRequestKind, RoamRole,
-    RoamThingDto, RoamThingKind,
+    RoamMessageHitDto, RoamOnboardingDto, RoamPlaceDto, RoamPlaceKind, RoamPlaceMoveResp,
+    RoamRequestKind, RoamRole, RoamThingDto, RoamThingKind,
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 fn place_kind_from_u8(v: u8) -> RoamPlaceKind {
     match v {
@@ -673,5 +674,200 @@ impl KernelStore {
             profile_id: profile_id.to_owned(),
             ..RoamOnboardingDto::default()
         }))
+    }
+
+    /// Archives or restores a Place and all of its descendants in one transaction.
+    pub fn archive_roam_place_subtree(
+        &self,
+        place_id: &str,
+        restore: bool,
+        now_ns: i64,
+    ) -> Result<usize, KernelError> {
+        if place_id == "global" {
+            return Err(KernelError::Storage("Global place cannot be archived".to_owned()));
+        }
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree tx: {e}")))?;
+        let all_edges: Vec<(String, Option<String>)> = {
+            let mut stmt = tx
+                .prepare("SELECT place_id, parent_id FROM roam_places")
+                .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree scan: {e}")))?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree query: {e}")))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree row: {e}")))?
+        };
+        if !all_edges.iter().any(|(id, _)| id == place_id) {
+            return Err(KernelError::Storage(format!("Unknown place: {place_id}")));
+        }
+        let mut subtree = BTreeSet::new();
+        subtree.insert(place_id.to_owned());
+        loop {
+            let before = subtree.len();
+            for (id, parent) in &all_edges {
+                if let Some(p) = parent
+                    && subtree.contains(p)
+                {
+                    subtree.insert(id.clone());
+                }
+            }
+            if subtree.len() == before {
+                break;
+            }
+        }
+        let flag = if restore { 0i64 } else { 1i64 };
+        for id in &subtree {
+            tx.execute(
+                "UPDATE roam_places SET archived = ?2, updated_ns = ?3 WHERE place_id = ?1",
+                params![id, flag, now_ns],
+            )
+            .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree update: {e}")))?;
+        }
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree commit: {e}")))?;
+        Ok(subtree.len())
+    }
+
+    /// Moves a Place under `target_parent_id` with cycle rejection and `MovePreview` stats.
+    pub fn move_roam_place(
+        &self,
+        place_id: &str,
+        target_parent_id: &str,
+        dry_run: bool,
+        now_ns: i64,
+    ) -> Result<RoamPlaceMoveResp, KernelError> {
+        if place_id == "global" {
+            return Err(KernelError::Storage("Global place cannot be moved".to_owned()));
+        }
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| KernelError::Storage(format!("move_roam_place tx: {e}")))?;
+        let all_edges: Vec<(String, Option<String>)> = {
+            let mut stmt = tx
+                .prepare("SELECT place_id, parent_id FROM roam_places")
+                .map_err(|e| KernelError::Storage(format!("move_roam_place scan: {e}")))?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(|e| KernelError::Storage(format!("move_roam_place query: {e}")))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| KernelError::Storage(format!("move_roam_place row: {e}")))?
+        };
+        let old_parent_id = all_edges
+            .iter()
+            .find(|(id, _)| id == place_id)
+            .ok_or_else(|| KernelError::Storage(format!("Unknown place: {place_id}")))?
+            .1
+            .clone();
+        if !all_edges.iter().any(|(id, _)| id == target_parent_id) {
+            return Err(KernelError::Storage(format!(
+                "Unknown target parent place: {target_parent_id}"
+            )));
+        }
+        let mut subtree = BTreeSet::new();
+        subtree.insert(place_id.to_owned());
+        loop {
+            let before = subtree.len();
+            for (id, parent) in &all_edges {
+                if let Some(p) = parent
+                    && subtree.contains(p)
+                {
+                    subtree.insert(id.clone());
+                }
+            }
+            if subtree.len() == before {
+                break;
+            }
+        }
+        if subtree.contains(target_parent_id) {
+            return Err(KernelError::Storage(
+                "Cannot move a Place into itself or one of its descendants".to_owned(),
+            ));
+        }
+        let lost_inherited_things: Vec<String> = match old_parent_id.as_deref() {
+            Some(old_p) if old_p != target_parent_id => {
+                let mut stmt = tx
+                    .prepare("SELECT title FROM roam_things WHERE place_id = ?1 AND is_config = 1")
+                    .map_err(|e| KernelError::Storage(format!("move_roam_place things: {e}")))?;
+                stmt.query_map(params![old_p], |r| r.get(0))
+                    .map_err(|e| KernelError::Storage(format!("move_roam_place things q: {e}")))?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| KernelError::Storage(format!("move_roam_place things r: {e}")))?
+            }
+            _ => Vec::new(),
+        };
+        let lost_principals_count: usize = match old_parent_id.as_deref() {
+            Some(old_p) if old_p != target_parent_id => tx
+                .query_row(
+                    "SELECT COUNT(*) FROM roam_place_roles WHERE place_id = ?1",
+                    params![old_p],
+                    |r| r.get::<_, i64>(0),
+                )
+                .map(|c| c.max(0) as usize)
+                .unwrap_or(0),
+            _ => 0,
+        };
+        let moved = !dry_run;
+        if moved {
+            tx.execute(
+                "UPDATE roam_places SET parent_id = ?2, updated_ns = ?3 WHERE place_id = ?1",
+                params![place_id, target_parent_id, now_ns],
+            )
+            .map_err(|e| KernelError::Storage(format!("move_roam_place update: {e}")))?;
+        }
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("move_roam_place commit: {e}")))?;
+        Ok(RoamPlaceMoveResp {
+            place_id: place_id.to_owned(),
+            old_parent_id,
+            target_parent_id: target_parent_id.to_owned(),
+            moved,
+            subtree_size: subtree.len(),
+            lost_inherited_things,
+            lost_principals_count,
+        })
+    }
+
+    /// Reads persisted Roam plugin enable/disable overrides stored inside `roam_things`.
+    pub fn get_roam_plugin_overrides(&self) -> Result<BTreeMap<String, bool>, KernelError> {
+        let things = self.list_roam_things(true, 200)?;
+        let mut out = BTreeMap::new();
+        for t in things {
+            if let Some(name) = t.thing_id.strip_prefix("plugin:")
+                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&t.payload_json)
+                && let Some(enabled) = v.get("enabled").and_then(serde_json::Value::as_bool)
+            {
+                out.insert(name.to_owned(), enabled);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Persists one Roam plugin enable/disable override inside `roam_things` (`STRICT` v12).
+    pub fn set_roam_plugin_override(
+        &self,
+        plugin_name: &str,
+        enabled: bool,
+        now_ns: i64,
+    ) -> Result<(), KernelError> {
+        self.upsert_roam_thing(
+            &RoamThingDto {
+                thing_id: format!("plugin:{plugin_name}"),
+                place_id: "global".to_owned(),
+                kind: RoamThingKind::SessionDefaults,
+                inherit_mode: RoamInheritMode::OverrideHere,
+                title: format!("plugin:{plugin_name}"),
+                payload_json: serde_json::json!({ "enabled": enabled }).to_string(),
+                updated_ns: now_ns,
+            },
+            now_ns,
+        )
     }
 }

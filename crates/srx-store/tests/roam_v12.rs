@@ -148,6 +148,62 @@ fn migrates_v11_to_v12_and_roundtrips_roam_tables() -> Result<(), Box<dyn std::e
     )?;
     assert_eq!(store.get_roam_onboarding("default")?.completed_mask, 0b111);
 
+    // Subtree archive/restore, move cycle check + MovePreview, and plugin override persistence.
+    store.upsert_roam_place(
+        &RoamPlaceDto {
+            place_id: "proj-a".to_owned(),
+            parent_id: Some("global".to_owned()),
+            kind: RoamPlaceKind::Project,
+            title: "Project A".to_owned(),
+            private_flag: false,
+            inherit_things: true,
+            pinned: false,
+            archived: false,
+            updated_ns: 100,
+        },
+        100,
+    )?;
+    store.upsert_roam_place(
+        &RoamPlaceDto {
+            place_id: "proj-b".to_owned(),
+            parent_id: Some("global".to_owned()),
+            kind: RoamPlaceKind::Project,
+            title: "Project B".to_owned(),
+            private_flag: false,
+            inherit_things: true,
+            pinned: false,
+            archived: false,
+            updated_ns: 100,
+        },
+        100,
+    )?;
+    store.upsert_roam_place(
+        &RoamPlaceDto {
+            place_id: "child-a".to_owned(),
+            parent_id: Some("proj-a".to_owned()),
+            kind: RoamPlaceKind::Session,
+            title: "Child A".to_owned(),
+            private_flag: false,
+            inherit_things: true,
+            pinned: false,
+            archived: false,
+            updated_ns: 100,
+        },
+        100,
+    )?;
+    assert!(store.move_roam_place("proj-a", "child-a", false, 110).is_err());
+    let preview = store.move_roam_place("child-a", "proj-b", true, 110)?;
+    assert!(!preview.moved);
+    assert_eq!(preview.subtree_size, 1);
+    let moved = store.move_roam_place("child-a", "proj-b", false, 110)?;
+    assert!(moved.moved);
+    assert_eq!(store.archive_roam_place_subtree("proj-b", false, 120)?, 2);
+    assert_eq!(store.archive_roam_place_subtree("proj-b", true, 130)?, 2);
+    assert!(store.archive_roam_place_subtree("global", false, 130).is_err());
+
+    store.set_roam_plugin_override("srx.canvas", false, 140)?;
+    assert_eq!(store.get_roam_plugin_overrides()?.get("srx.canvas"), Some(&false));
+
     drop(store);
     {
         let conn = Connection::open(&db_path)?;

@@ -22,7 +22,21 @@ pub const CMD_ROAM_CANVAS_OP: u16 = 0x00E5;
 pub const CMD_ROAM_HANDOFF_RESET: u16 = 0x00E6;
 pub const CMD_ROAM_SEARCH_MESSAGES: u16 = 0x00E7;
 pub const CMD_ROAM_ONBOARDING_SYNC: u16 = 0x00E8;
-pub const ROAM_RANGE_END: u16 = 0x00E8;
+pub const CMD_ROAM_PLUGIN_LIST: u16 = 0x00E9;
+pub const CMD_ROAM_PLUGIN_TOGGLE: u16 = 0x00EA;
+pub const CMD_ROAM_PLUGIN_APPLY: u16 = 0x00EB;
+pub const CMD_ROAM_DOCS_READ: u16 = 0x00EC;
+pub const CMD_ROAM_PLACE_MOVE: u16 = 0x00ED;
+pub const CMD_ROAM_PLACE_ARCHIVE: u16 = 0x00EE;
+pub const ROAM_RANGE_END: u16 = 0x00EE;
+
+/// Pi Roam plugin `MANIFEST_BOUNDS` enforced before any plugin file is trusted.
+pub const ROAM_MANIFEST_MAX_BYTES: usize = 16 * 1024;
+pub const ROAM_PLUGIN_NAME_MAX: usize = 128;
+pub const ROAM_PLUGIN_VERSION_MAX: usize = 256;
+pub const ROAM_PLUGIN_TITLE_MAX: usize = 200;
+pub const ROAM_PLUGIN_DESC_MAX: usize = 600;
+pub const ROAM_VIEW_ID_MAX: usize = 256;
 
 /// Maximum inline byte budget for Roam RPC pages (`48 KiB`).
 pub const MAX_ROAM_INLINE_BYTES: usize = 48 * 1024;
@@ -490,6 +504,312 @@ pub struct RoamOnboardingDto {
     pub updated_ns: i64,
 }
 
+/// Discovery verdict assigned to each Roam plugin folder before any host loads it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize_repr, Deserialize_repr)]
+#[repr(u8)]
+pub enum RoamPluginVerdict {
+    #[default]
+    Active = 0,
+    Off = 1,
+    Shadowed = 2,
+    Refused = 3,
+    RefusedStillRunning = 4,
+}
+
+/// Origin root class for a discovered Roam plugin.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize_repr, Deserialize_repr)]
+#[repr(u8)]
+pub enum RoamPluginSourceKind {
+    #[default]
+    Builtin = 0,
+    DevicePolicy = 1,
+    OwnerSource = 2,
+    InstanceFolder = 3,
+    SharedFolder = 4,
+}
+
+/// Validated `plugin.json` manifest (read without executing plugin code).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoamPluginManifestDto {
+    pub name: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    pub title: String,
+    pub description: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub requires: Vec<String>,
+    #[serde(default = "roam_default_on")]
+    pub default: String,
+}
+
+/// Device-policy constraints governing Roam plugin discovery.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamPluginDevicePolicyDto {
+    #[serde(default = "roam_default_true")]
+    pub own_folder: bool,
+    #[serde(default)]
+    pub allow_sources: Vec<String>,
+    #[serde(default)]
+    pub required_plugins: Vec<String>,
+    #[serde(default)]
+    pub denied_plugins: Vec<String>,
+}
+
+impl Default for RoamPluginDevicePolicyDto {
+    fn default() -> Self {
+        Self {
+            own_folder: true,
+            allow_sources: Vec::new(),
+            required_plugins: Vec::new(),
+            denied_plugins: Vec::new(),
+        }
+    }
+}
+
+/// One discovered Roam plugin row returned by `CMD_ROAM_PLUGIN_LIST` (`0x00E9`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamPluginRowDto {
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    pub source: RoamPluginSourceKind,
+    pub path: String,
+    pub required: bool,
+    pub enabled: bool,
+    pub verdict: RoamPluginVerdict,
+    #[serde(default)]
+    pub requires: Vec<String>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Response payload for `CMD_ROAM_PLUGIN_LIST` (`0x00E9`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamPluginListResp {
+    pub plugins: Vec<RoamPluginRowDto>,
+    pub active_count: usize,
+    pub off_count: usize,
+    pub shadowed_count: usize,
+    pub refused_count: usize,
+}
+
+/// Request payload for `CMD_ROAM_PLUGIN_TOGGLE` (`0x00EA`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamPluginToggleReq {
+    pub name: String,
+    pub enabled: bool,
+    #[serde(default)]
+    pub is_tv_kiosk: bool,
+}
+
+/// Response payload for `CMD_ROAM_PLUGIN_TOGGLE` (`0x00EA`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamPluginToggleResp {
+    pub name: String,
+    pub enabled: bool,
+    #[serde(default)]
+    pub affected_dependents: Vec<String>,
+}
+
+/// Response payload for `CMD_ROAM_PLUGIN_APPLY` (`0x00EB`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamPluginApplyResp {
+    pub reloaded: bool,
+    pub active_count: usize,
+    pub off_count: usize,
+    pub shadowed_count: usize,
+    pub refused_count: usize,
+    #[serde(default)]
+    pub errors: Vec<String>,
+}
+
+/// Request payload for `CMD_ROAM_DOCS_READ` (`0x00EC`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamDocsReq {
+    #[serde(default)]
+    pub doc: Option<String>,
+    #[serde(default)]
+    pub outline: bool,
+    #[serde(default)]
+    pub section: Option<String>,
+}
+
+/// Summary row for a plugin or built-in document in `CMD_ROAM_DOCS_READ`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamDocSummaryDto {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub state: String,
+}
+
+/// Response payload for `CMD_ROAM_DOCS_READ` (`0x00EC`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamDocsResp {
+    #[serde(default)]
+    pub docs: Vec<RoamDocSummaryDto>,
+    #[serde(default)]
+    pub headings: Vec<String>,
+    #[serde(default)]
+    pub body: String,
+}
+
+/// Request payload for `CMD_ROAM_PLACE_MOVE` (`0x00ED`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamPlaceMoveReq {
+    pub place_id: String,
+    pub target_parent_id: String,
+    #[serde(default)]
+    pub dry_run: bool,
+    #[serde(default)]
+    pub is_tv_kiosk: bool,
+}
+
+/// Response payload (`MovePreview` + result) for `CMD_ROAM_PLACE_MOVE` (`0x00ED`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamPlaceMoveResp {
+    pub place_id: String,
+    pub old_parent_id: Option<String>,
+    pub target_parent_id: String,
+    pub moved: bool,
+    #[serde(default)]
+    pub subtree_size: usize,
+    #[serde(default)]
+    pub lost_inherited_things: Vec<String>,
+    #[serde(default)]
+    pub lost_principals_count: usize,
+}
+
+/// Request payload for `CMD_ROAM_PLACE_ARCHIVE` (`0x00EE`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamPlaceArchiveReq {
+    pub place_id: String,
+    #[serde(default)]
+    pub restore: bool,
+    #[serde(default)]
+    pub is_tv_kiosk: bool,
+}
+
+/// Response payload for `CMD_ROAM_PLACE_ARCHIVE` (`0x00EE`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamPlaceArchiveResp {
+    pub place_id: String,
+    pub archived: bool,
+    pub affected_places: usize,
+}
+
+/// App registration metadata used by `Opens with` resolution (`apps.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoamAppSpecDto {
+    pub app_id: String,
+    pub title: String,
+    #[serde(default = "roam_default_true")]
+    pub listed: bool,
+    #[serde(default)]
+    pub custom_chrome: bool,
+    #[serde(default)]
+    pub extend_into_title_bar: bool,
+}
+
+/// Twelve declarative UI extension points mapped from `ui-extension-points.md` (zero JS).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize_repr, Deserialize_repr)]
+#[repr(u8)]
+pub enum RoamUiExtensionSlotKind {
+    AnswerFoot = 0,
+    ComposerFooterView = 1,
+    MessageFoot = 2,
+    RunHead = 3,
+    RunLine = 4,
+    SessionHeaderPart = 5,
+    SessionSidePart = 6,
+    ComposerPart = 7,
+    EntryRenderer = 8,
+    ToolCard = 9,
+    FileViewer = 10,
+    CommandGroup = 11,
+}
+
+/// Metadata for one of the 44 built-in Roam plugins shipped inside Sharbh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BuiltinRoamPluginSpec {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub required: bool,
+}
+
+/// Complete catalog of 44 clean-room built-in Roam plugins (6 required, 38 optional).
+pub const BUILTIN_ROAM_PLUGINS: [BuiltinRoamPluginSpec; 44] = [
+    BuiltinRoamPluginSpec { name: "srx.auth", title: "Auth", description: "Identity, tokens, and session checks.", required: true },
+    BuiltinRoamPluginSpec { name: "srx.things", title: "Things", description: "Hierarchical Places and Things model.", required: true },
+    BuiltinRoamPluginSpec { name: "srx.sessions", title: "Sessions", description: "Agent conversations, Chat Mode, and ReturnsDoc.", required: true },
+    BuiltinRoamPluginSpec { name: "srx.harness", title: "Harness", description: "Switched agent tools and prompt shaping.", required: true },
+    BuiltinRoamPluginSpec { name: "srx.control", title: "Control", description: "Plugin lifecycle, apply, and health.", required: true },
+    BuiltinRoamPluginSpec { name: "srx.chrome", title: "Chrome", description: "App switcher, title row, and command frame.", required: true },
+    BuiltinRoamPluginSpec { name: "srx.agent-to-agent", title: "Agent to Agent", description: "Place-scoped A2A dispatch with trust gates.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.backup", title: "Backup", description: "Encrypted local-first backups.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.canvas", title: "Canvas", description: "Collaborative drawing board and undo stack.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.coding", title: "Coding", description: "Projects, sessions, diffs, and worktrees app.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.commands", title: "Commands", description: "Command palette groups and shortcuts.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.context", title: "Context", description: "Session context inspector and budget.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.debug", title: "Debug", description: "Trace correlation and diagnostics.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.docs", title: "Docs", description: "Plugin README and outline documentation reader.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.environments", title: "Environments", description: "Execution environments and sandbox tiers.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.files", title: "Files", description: "Confined workspace file browser and viewers.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.git", title: "Git", description: "Repository status, commits, and branches.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.home", title: "Home", description: "App launcher and onboarding start view.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.host-bridge", title: "Host Bridge", description: "Local host integration facade.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.html-widgets", title: "Declarative Widgets", description: "Zero-JS declarative widget slot cards.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.layout", title: "Layout", description: "Responsive pane grid and region presets.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.markdown-documents", title: "Markdown Documents", description: "Reference Markdown document Thing kind.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.mcp", title: "MCP", description: "Model Context Protocol servers and grants.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.mentions", title: "Mentions", description: "Typed @file, @thing, and @person mentions.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.model-tools", title: "Model Tools", description: "Tool discovery and code-mode docs.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.onboarding", title: "Onboarding", description: "12-step Craft Your Sharbh checklist.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.ports", title: "Ports", description: "Local port forwarding metadata.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.preferences", title: "Preferences", description: "12 Roam settings with tighten-only overrides.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.prompt", title: "Prompt", description: "System prompt layers and instructions.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.providers", title: "Providers", description: "Model provider catalog and sign-ins.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.public-address", title: "Public Address", description: "RFC 1123 public host allowlist guard.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.relay-sharing", title: "Relay Sharing", description: "Opt-in self-hosted srx-relay sharing (Radius parity).", required: false },
+    BuiltinRoamPluginSpec { name: "srx.runner", title: "Runner", description: "Supervised command and worker execution.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.search", title: "Search", description: "Scrubbed committed message search index.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.secrets", title: "Secrets", description: "Vault references and linear secret scrubbing.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.shell-env", title: "Shell Env", description: "Confined shell environment defaults.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.sign-in", title: "Sign In", description: "Device pairing and approval inbox prompts.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.ssh", title: "SSH", description: "Remote SSH host target things.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.subagents", title: "Subagents", description: "Parallel subagent conversations and bar.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.terminals", title: "Terminals", description: "Live PTY terminal panes.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.tools", title: "Tools", description: "Read, write, edit, and sandboxed shell tools.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.transcript", title: "Transcript", description: "Steps, detail levels, and entry renderers.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.translations", title: "Translations", description: "Localized message catalogs.", required: false },
+    BuiltinRoamPluginSpec { name: "srx.vcs", title: "VCS", description: "Unified diff review and checkpoint revert.", required: false },
+];
+
+fn roam_default_on() -> String {
+    String::from("on")
+}
+
 const fn roam_default_true() -> bool {
     true
 }
@@ -514,7 +834,7 @@ mod roam_wire_tests {
             assert!(ROAM_RANGE_START > crate::daemon_rpc::CMD_MEDIA_RENDER_PREVIEW);
         };
         assert_eq!(ROAM_RANGE_START, 0x00D9);
-        assert_eq!(ROAM_RANGE_END, 0x00E8);
+        assert_eq!(ROAM_RANGE_END, 0x00EE);
         let ops = [
             rpc_kind::CMD_ROAM_PLACE_LIST,
             rpc_kind::CMD_ROAM_PLACE_UPSERT,
@@ -532,6 +852,12 @@ mod roam_wire_tests {
             rpc_kind::CMD_ROAM_HANDOFF_RESET,
             rpc_kind::CMD_ROAM_SEARCH_MESSAGES,
             rpc_kind::CMD_ROAM_ONBOARDING_SYNC,
+            rpc_kind::CMD_ROAM_PLUGIN_LIST,
+            rpc_kind::CMD_ROAM_PLUGIN_TOGGLE,
+            rpc_kind::CMD_ROAM_PLUGIN_APPLY,
+            rpc_kind::CMD_ROAM_DOCS_READ,
+            rpc_kind::CMD_ROAM_PLACE_MOVE,
+            rpc_kind::CMD_ROAM_PLACE_ARCHIVE,
         ];
         for (i, &op) in ops.iter().enumerate() {
             assert_eq!(op, ROAM_RANGE_START + i as u16);

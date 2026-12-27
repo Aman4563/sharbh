@@ -484,6 +484,323 @@ impl DaemonRuntime {
         k.get_roam_onboarding(profile)
             .map_err(|e| DaemonError::Store(e.to_string()))
     }
+
+    fn scan_roam_plugin_dir(
+        dir: &std::path::Path,
+        source: srx_proto::RoamPluginSourceKind,
+        policy: &srx_proto::RoamPluginDevicePolicyDto,
+        candidates: &mut Vec<(srx_proto::RoamPluginSourceKind, String, srx_proto::RoamPluginManifestDto)>,
+        refused: &mut Vec<srx_proto::RoamPluginRowDto>,
+    ) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let manifest_path = path.join("plugin.json");
+            let disp = path.display().to_string();
+            let raw = match std::fs::read(&manifest_path) {
+                Ok(bytes) => bytes,
+                Err(_) => {
+                    refused.push(srx_proto::RoamPluginRowDto {
+                        name: entry.file_name().to_string_lossy().into_owned(),
+                        title: entry.file_name().to_string_lossy().into_owned(),
+                        description: "Missing readable plugin.json.".to_owned(),
+                        version: None,
+                        source,
+                        path: disp,
+                        required: false,
+                        enabled: false,
+                        verdict: srx_proto::RoamPluginVerdict::Refused,
+                        requires: Vec::new(),
+                        warnings: Vec::new(),
+                        reason: Some("missing plugin.json".to_owned()),
+                    });
+                    continue;
+                }
+            };
+            match srx_policy::validate_roam_plugin_manifest(&raw, false, policy) {
+                Ok((manifest, _warnings)) => candidates.push((source, disp, manifest)),
+                Err(err) => refused.push(srx_proto::RoamPluginRowDto {
+                    name: entry.file_name().to_string_lossy().into_owned(),
+                    title: entry.file_name().to_string_lossy().into_owned(),
+                    description: "Refused plugin manifest.".to_owned(),
+                    version: None,
+                    source,
+                    path: disp,
+                    required: false,
+                    enabled: false,
+                    verdict: srx_proto::RoamPluginVerdict::Refused,
+                    requires: Vec::new(),
+                    warnings: Vec::new(),
+                    reason: Some(err.to_string()),
+                }),
+            }
+        }
+    }
+
+    pub fn handle_roam_plugin_list(&self) -> Result<srx_proto::RoamPluginListResp, DaemonError> {
+        let ts = now_ns();
+        self.ensure_global_roam_place(ts)?;
+        let overrides = self
+            .lock_roam_kernel()?
+            .get_roam_plugin_overrides()
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        let policy = srx_proto::RoamPluginDevicePolicyDto::default();
+        let mut plugins = Vec::with_capacity(srx_proto::BUILTIN_ROAM_PLUGINS.len());
+        for spec in &srx_proto::BUILTIN_ROAM_PLUGINS {
+            let enabled = if spec.required {
+                true
+            } else {
+                overrides.get(spec.name).copied().unwrap_or(true)
+            };
+            let verdict = if enabled {
+                srx_proto::RoamPluginVerdict::Active
+            } else {
+                srx_proto::RoamPluginVerdict::Off
+            };
+            plugins.push(srx_proto::RoamPluginRowDto {
+                name: spec.name.to_owned(),
+                title: spec.title.to_owned(),
+                description: spec.description.to_owned(),
+                version: None,
+                source: srx_proto::RoamPluginSourceKind::Builtin,
+                path: format!("builtin://{}", spec.name),
+                required: spec.required,
+                enabled,
+                verdict,
+                requires: Vec::new(),
+                warnings: Vec::new(),
+                reason: None,
+            });
+        }
+        let mut candidates = Vec::new();
+        let mut refused = Vec::new();
+        Self::scan_roam_plugin_dir(
+            &self.config.state_dir.join("plugins"),
+            srx_proto::RoamPluginSourceKind::InstanceFolder,
+            &policy,
+            &mut candidates,
+            &mut refused,
+        );
+        for mut row in srx_policy::resolve_roam_plugin_discovery(&candidates) {
+            if let Some(&ov) = overrides.get(&row.name)
+                && row.verdict != srx_proto::RoamPluginVerdict::Shadowed
+                && row.verdict != srx_proto::RoamPluginVerdict::Refused
+            {
+                row.enabled = ov;
+                row.verdict = if ov {
+                    srx_proto::RoamPluginVerdict::Active
+                } else {
+                    srx_proto::RoamPluginVerdict::Off
+                };
+            }
+            plugins.push(row);
+        }
+        plugins.extend(refused);
+        let active_count = plugins
+            .iter()
+            .filter(|p| p.verdict == srx_proto::RoamPluginVerdict::Active)
+            .count();
+        let off_count = plugins
+            .iter()
+            .filter(|p| p.verdict == srx_proto::RoamPluginVerdict::Off)
+            .count();
+        let shadowed_count = plugins
+            .iter()
+            .filter(|p| p.verdict == srx_proto::RoamPluginVerdict::Shadowed)
+            .count();
+        let refused_count = plugins
+            .iter()
+            .filter(|p| {
+                matches!(
+                    p.verdict,
+                    srx_proto::RoamPluginVerdict::Refused
+                        | srx_proto::RoamPluginVerdict::RefusedStillRunning
+                )
+            })
+            .count();
+        Ok(srx_proto::RoamPluginListResp {
+            plugins,
+            active_count,
+            off_count,
+            shadowed_count,
+            refused_count,
+        })
+    }
+
+    pub fn handle_roam_plugin_toggle(
+        &self,
+        req: &srx_proto::RoamPluginToggleReq,
+    ) -> Result<srx_proto::RoamPluginToggleResp, DaemonError> {
+        if req.is_tv_kiosk {
+            return Err(DaemonError::BadRequest(
+                "TV kiosk read-only surface cannot toggle plugins".to_owned(),
+            ));
+        }
+        srx_policy::validate_roam_plugin_name(&req.name, true)
+            .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+        let list = self.handle_roam_plugin_list()?;
+        let Some(target) = list.plugins.iter().find(|p| p.name == req.name) else {
+            return Err(DaemonError::BadRequest(format!(
+                "Unknown Roam plugin '{}'",
+                req.name
+            )));
+        };
+        if target.required && !req.enabled {
+            return Err(DaemonError::BadRequest(format!(
+                "Required Roam plugin '{}' cannot be disabled",
+                req.name
+            )));
+        }
+        let affected_dependents: Vec<String> = list
+            .plugins
+            .iter()
+            .filter(|p| p.requires.iter().any(|d| d == &req.name))
+            .map(|p| p.name.clone())
+            .collect();
+        let ts = now_ns();
+        self.ensure_global_roam_place(ts)?;
+        self.lock_roam_kernel()?
+            .set_roam_plugin_override(&req.name, req.enabled, ts)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        self.publish_daemon_event(
+            "roam.plugin",
+            serde_json::json!({ "name": req.name, "enabled": req.enabled }).to_string(),
+        );
+        Ok(srx_proto::RoamPluginToggleResp {
+            name: req.name.clone(),
+            enabled: req.enabled,
+            affected_dependents,
+        })
+    }
+
+    pub fn handle_roam_plugin_apply(&self) -> Result<srx_proto::RoamPluginApplyResp, DaemonError> {
+        let list = self.handle_roam_plugin_list()?;
+        let errors: Vec<String> = list
+            .plugins
+            .iter()
+            .filter(|p| p.verdict == srx_proto::RoamPluginVerdict::Refused)
+            .map(|p| {
+                format!(
+                    "{}: {}",
+                    p.name,
+                    p.reason.as_deref().unwrap_or("refused")
+                )
+            })
+            .collect();
+        self.publish_daemon_event(
+            "roam.plugin.apply",
+            serde_json::json!({ "active": list.active_count, "refused": list.refused_count })
+                .to_string(),
+        );
+        Ok(srx_proto::RoamPluginApplyResp {
+            reloaded: true,
+            active_count: list.active_count,
+            off_count: list.off_count,
+            shadowed_count: list.shadowed_count,
+            refused_count: list.refused_count,
+            errors,
+        })
+    }
+
+    pub fn handle_roam_docs_read(
+        &self,
+        req: &srx_proto::RoamDocsReq,
+    ) -> Result<srx_proto::RoamDocsResp, DaemonError> {
+        let list = self.handle_roam_plugin_list()?;
+        if let Some(doc_id) = req.doc.as_deref().filter(|s| !s.trim().is_empty()) {
+            let plugin_name = doc_id.split(':').next().unwrap_or(doc_id);
+            let found = list.plugins.iter().find(|p| p.name == plugin_name);
+            if let Some(p) = found {
+                let headings = vec![format!("# {}", p.title), "## Overview".to_owned()];
+                let body = if req.outline {
+                    headings.join("\n")
+                } else {
+                    format!("# {}\n\n{}\n\nState: {:?}", p.title, p.description, p.verdict)
+                };
+                return Ok(srx_proto::RoamDocsResp {
+                    docs: Vec::new(),
+                    headings,
+                    body,
+                });
+            }
+            return Err(DaemonError::BadRequest(format!(
+                "Unknown Roam doc '{doc_id}'"
+            )));
+        }
+        let docs = list
+            .plugins
+            .into_iter()
+            .map(|p| srx_proto::RoamDocSummaryDto {
+                id: p.name,
+                title: p.title,
+                description: p.description,
+                state: format!("{:?}", p.verdict),
+            })
+            .collect();
+        Ok(srx_proto::RoamDocsResp {
+            docs,
+            headings: Vec::new(),
+            body: String::new(),
+        })
+    }
+
+    pub fn handle_roam_place_move(
+        &self,
+        req: &srx_proto::RoamPlaceMoveReq,
+    ) -> Result<srx_proto::RoamPlaceMoveResp, DaemonError> {
+        if req.is_tv_kiosk {
+            return Err(DaemonError::BadRequest(
+                "TV kiosk read-only surface cannot move places".to_owned(),
+            ));
+        }
+        let ts = now_ns();
+        let resp = self
+            .lock_roam_kernel()?
+            .move_roam_place(&req.place_id, &req.target_parent_id, req.dry_run, ts)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        if resp.moved {
+            self.publish_daemon_event(
+                "roam.place",
+                serde_json::json!({ "place_id": resp.place_id, "action": "move" }).to_string(),
+            );
+        }
+        Ok(resp)
+    }
+
+    pub fn handle_roam_place_archive(
+        &self,
+        req: &srx_proto::RoamPlaceArchiveReq,
+    ) -> Result<srx_proto::RoamPlaceArchiveResp, DaemonError> {
+        if req.is_tv_kiosk {
+            return Err(DaemonError::BadRequest(
+                "TV kiosk read-only surface cannot archive places".to_owned(),
+            ));
+        }
+        let ts = now_ns();
+        let affected_places = self
+            .lock_roam_kernel()?
+            .archive_roam_place_subtree(&req.place_id, req.restore, ts)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        self.publish_daemon_event(
+            "roam.place",
+            serde_json::json!({
+                "place_id": req.place_id,
+                "action": if req.restore { "restore" } else { "archive" },
+                "affected": affected_places,
+            })
+            .to_string(),
+        );
+        Ok(srx_proto::RoamPlaceArchiveResp {
+            place_id: req.place_id.clone(),
+            archived: !req.restore,
+            affected_places,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -621,6 +938,92 @@ mod roam_daemon_tests {
             })
             .is_err()
         );
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn plugins_docs_move_and_archive_handlers_enforce_invariants() {
+        let (rt, base) = temp_runtime("plugins");
+        let list = rt.handle_roam_plugin_list().expect("plugin list");
+        assert_eq!(list.plugins.len(), 44);
+        assert_eq!(list.active_count, 44);
+
+        // Required plugin cannot be disabled; TV kiosk cannot toggle.
+        assert!(
+            rt.handle_roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
+                name: "srx.auth".to_owned(),
+                enabled: false,
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
+                name: "srx.canvas".to_owned(),
+                enabled: false,
+                is_tv_kiosk: true,
+            })
+            .is_err()
+        );
+        rt.handle_roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
+            name: "srx.canvas".to_owned(),
+            enabled: false,
+            is_tv_kiosk: false,
+        })
+        .expect("disable optional plugin");
+        let after = rt.handle_roam_plugin_apply().expect("apply");
+        assert_eq!(after.off_count, 1);
+
+        let docs = rt
+            .handle_roam_docs_read(&srx_proto::RoamDocsReq {
+                doc: Some("srx.canvas".to_owned()),
+                outline: true,
+                section: None,
+            })
+            .expect("read doc");
+        assert_eq!(docs.headings.len(), 2);
+
+        rt.handle_roam_place_upsert(&RoamPlaceDto {
+            place_id: "p1".to_owned(),
+            parent_id: Some("global".to_owned()),
+            kind: RoamPlaceKind::Project,
+            title: "P1".to_owned(),
+            private_flag: false,
+            inherit_things: true,
+            pinned: false,
+            archived: false,
+            updated_ns: 1,
+        })
+        .expect("p1");
+        rt.handle_roam_place_upsert(&RoamPlaceDto {
+            place_id: "p2".to_owned(),
+            parent_id: Some("global".to_owned()),
+            kind: RoamPlaceKind::Project,
+            title: "P2".to_owned(),
+            private_flag: false,
+            inherit_things: true,
+            pinned: false,
+            archived: false,
+            updated_ns: 1,
+        })
+        .expect("p2");
+        let mv = rt
+            .handle_roam_place_move(&srx_proto::RoamPlaceMoveReq {
+                place_id: "p1".to_owned(),
+                target_parent_id: "p2".to_owned(),
+                dry_run: false,
+                is_tv_kiosk: false,
+            })
+            .expect("move p1");
+        assert!(mv.moved);
+        let arch = rt
+            .handle_roam_place_archive(&srx_proto::RoamPlaceArchiveReq {
+                place_id: "p2".to_owned(),
+                restore: false,
+                is_tv_kiosk: false,
+            })
+            .expect("archive p2 subtree");
+        assert_eq!(arch.affected_places, 2);
         let _ = std::fs::remove_dir_all(base);
     }
 }

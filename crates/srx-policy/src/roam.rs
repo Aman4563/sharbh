@@ -2,8 +2,12 @@
 
 use crate::secrets::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
-    MAX_ROAM_HANDOFF_BYTES, RoamRole, RoamThingTick, is_bidi_override, is_invisible_format,
+    MAX_ROAM_HANDOFF_BYTES, ROAM_MANIFEST_MAX_BYTES, ROAM_PLUGIN_DESC_MAX, ROAM_PLUGIN_NAME_MAX,
+    ROAM_PLUGIN_TITLE_MAX, ROAM_PLUGIN_VERSION_MAX, RoamPluginDevicePolicyDto,
+    RoamPluginManifestDto, RoamPluginRowDto, RoamPluginSourceKind, RoamPluginVerdict, RoamRole,
+    RoamThingTick, is_bidi_override, is_invisible_format,
 };
+use std::collections::{BTreeMap, BTreeSet};
 use thiserror::Error;
 
 /// Policy error returned by Pi Roam validation and authorization checks.
@@ -190,6 +194,205 @@ pub fn sanitize_roam_handoff(summary: &str) -> Result<(String, bool), RoamPolicy
     Ok(scrub_roam_text(summary))
 }
 
+/// Validates a dot-separated kebab-case Roam plugin name (`[a-z0-9]+(-[a-z0-9]+)*`).
+///
+/// Reserves `srx.*`, `sharbh.*`, `pi.*`, and `earendil.*` strictly for built-in plugins.
+pub fn validate_roam_plugin_name(name: &str, is_builtin: bool) -> Result<(), RoamPolicyError> {
+    if name.is_empty() || name.len() > ROAM_PLUGIN_NAME_MAX {
+        return Err(RoamPolicyError::InvalidInput(format!(
+            "plugin name length must be 1..={ROAM_PLUGIN_NAME_MAX}"
+        )));
+    }
+    if name.contains('_') || name.contains("--") {
+        return Err(RoamPolicyError::InvalidInput(
+            "plugin name must use kebab-case without '_' or '--'".to_owned(),
+        ));
+    }
+    let parts: Vec<&str> = name.split('.').collect();
+    if parts.is_empty() {
+        return Err(RoamPolicyError::InvalidInput(
+            "plugin name must not be empty".to_owned(),
+        ));
+    }
+    for part in &parts {
+        if part.is_empty() || part.starts_with('-') || part.ends_with('-') {
+            return Err(RoamPolicyError::InvalidInput(
+                "plugin name segments must be non-empty kebab-case".to_owned(),
+            ));
+        }
+        if !part
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err(RoamPolicyError::InvalidInput(
+                "plugin name segments must contain only [a-z0-9-]".to_owned(),
+            ));
+        }
+    }
+    if !is_builtin && matches!(parts[0], "srx" | "sharbh" | "pi" | "earendil") {
+        return Err(RoamPolicyError::Denied(format!(
+            "plugin namespace '{}' is reserved for built-in plugins",
+            parts[0]
+        )));
+    }
+    Ok(())
+}
+
+/// Validates a plain-JSON `plugin.json` manifest strictly against `MANIFEST_BOUNDS` without
+/// running any plugin code. Returns `(manifest, unknown_field_warnings)`.
+pub fn validate_roam_plugin_manifest(
+    raw_bytes: &[u8],
+    is_builtin: bool,
+    policy: &RoamPluginDevicePolicyDto,
+) -> Result<(RoamPluginManifestDto, Vec<String>), RoamPolicyError> {
+    if raw_bytes.len() > ROAM_MANIFEST_MAX_BYTES {
+        return Err(RoamPolicyError::InvalidInput(format!(
+            "plugin.json exceeds {ROAM_MANIFEST_MAX_BYTES} bytes"
+        )));
+    }
+    let val: serde_json::Value = serde_json::from_slice(raw_bytes)
+        .map_err(|e| RoamPolicyError::InvalidInput(format!("invalid plugin.json: {e}")))?;
+    let obj = val
+        .as_object()
+        .ok_or_else(|| RoamPolicyError::InvalidInput("plugin.json must be a JSON object".to_owned()))?;
+    let known = [
+        "$schema",
+        "name",
+        "version",
+        "title",
+        "description",
+        "icon",
+        "requires",
+        "default",
+    ];
+    let mut warnings = Vec::new();
+    for key in obj.keys() {
+        if !known.contains(&key.as_str()) {
+            warnings.push(format!("unknown manifest field '{key}'"));
+        }
+    }
+    let manifest: RoamPluginManifestDto = serde_json::from_value(val)
+        .map_err(|e| RoamPolicyError::InvalidInput(format!("invalid manifest fields: {e}")))?;
+    validate_roam_plugin_name(&manifest.name, is_builtin)?;
+    if policy.denied_plugins.iter().any(|d| d == &manifest.name) {
+        return Err(RoamPolicyError::Denied(format!(
+            "plugin '{}' is denied by device policy",
+            manifest.name
+        )));
+    }
+    match (is_builtin, manifest.version.as_deref()) {
+        (true, Some(_)) => {
+            return Err(RoamPolicyError::InvalidInput(
+                "built-in plugin manifests must omit version".to_owned(),
+            ));
+        }
+        (false, None) => {
+            return Err(RoamPolicyError::InvalidInput(
+                "third-party plugin manifests require version".to_owned(),
+            ));
+        }
+        (false, Some(v)) if v.trim().is_empty() || v.len() > ROAM_PLUGIN_VERSION_MAX => {
+            return Err(RoamPolicyError::InvalidInput(format!(
+                "plugin version length must be 1..={ROAM_PLUGIN_VERSION_MAX}"
+            )));
+        }
+        _ => {}
+    }
+    if manifest.title.trim().is_empty() || manifest.title.len() > ROAM_PLUGIN_TITLE_MAX {
+        return Err(RoamPolicyError::InvalidInput(format!(
+            "plugin title length must be 1..={ROAM_PLUGIN_TITLE_MAX}"
+        )));
+    }
+    if manifest.description.trim().is_empty() || manifest.description.len() > ROAM_PLUGIN_DESC_MAX {
+        return Err(RoamPolicyError::InvalidInput(format!(
+            "plugin description length must be 1..={ROAM_PLUGIN_DESC_MAX}"
+        )));
+    }
+    if !matches!(manifest.default.as_str(), "on" | "off") {
+        return Err(RoamPolicyError::InvalidInput(
+            "plugin default must be 'on' or 'off'".to_owned(),
+        ));
+    }
+    let mut seen_req = BTreeSet::new();
+    for dep in &manifest.requires {
+        validate_roam_plugin_name(dep, true)?;
+        if !seen_req.insert(dep.clone()) {
+            return Err(RoamPolicyError::InvalidInput(format!(
+                "duplicate requires entry '{dep}'"
+            )));
+        }
+    }
+    Ok((manifest, warnings))
+}
+
+/// Resolves plugin discovery collisions (`plugins.md`):
+/// - `InstanceFolder` cleanly shadows `SharedFolder` (`Shadowed`).
+/// - Duplicate names across sibling sources refuse ALL colliding candidates fail-closed (`Refused`).
+pub fn resolve_roam_plugin_discovery(
+    candidates: &[(RoamPluginSourceKind, String, RoamPluginManifestDto)],
+) -> Vec<RoamPluginRowDto> {
+    let mut by_name: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (idx, (_, _, m)) in candidates.iter().enumerate() {
+        by_name.entry(m.name.as_str()).or_default().push(idx);
+    }
+    let mut out = Vec::with_capacity(candidates.len());
+    for (idx, (source, path, m)) in candidates.iter().enumerate() {
+        let peers = by_name
+            .get(m.name.as_str())
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let has_instance = peers
+            .iter()
+            .any(|&i| candidates[i].0 == RoamPluginSourceKind::InstanceFolder);
+        let (verdict, reason) = if peers.len() <= 1 {
+            let v = if m.default == "off" {
+                RoamPluginVerdict::Off
+            } else {
+                RoamPluginVerdict::Active
+            };
+            (v, None)
+        } else if *source == RoamPluginSourceKind::SharedFolder && has_instance {
+            (
+                RoamPluginVerdict::Shadowed,
+                Some("shadowed by instance plugin folder".to_owned()),
+            )
+        } else {
+            let active_non_shared: usize = peers
+                .iter()
+                .filter(|&&i| {
+                    !(candidates[i].0 == RoamPluginSourceKind::SharedFolder && has_instance)
+                })
+                .count();
+            if active_non_shared > 1 {
+                (
+                    RoamPluginVerdict::Refused,
+                    Some("duplicate plugin name across sibling sources".to_owned()),
+                )
+            } else if m.default == "off" {
+                (RoamPluginVerdict::Off, None)
+            } else {
+                (RoamPluginVerdict::Active, None)
+            }
+        };
+        out.push(RoamPluginRowDto {
+            name: m.name.clone(),
+            title: m.title.clone(),
+            description: m.description.clone(),
+            version: m.version.clone(),
+            source: *source,
+            path: path.clone(),
+            required: *source == RoamPluginSourceKind::DevicePolicy,
+            enabled: verdict == RoamPluginVerdict::Active,
+            verdict,
+            requires: m.requires.clone(),
+            warnings: Vec::new(),
+            reason,
+        });
+        let _ = idx;
+    }
+    out
+}
+
 #[cfg(test)]
 mod roam_policy_tests {
     use super::*;
@@ -245,5 +448,44 @@ mod roam_policy_tests {
         let (scrubbed, redacted) = scrub_roam_text("token sk-1234567890abcdefghijklmnop1234");
         assert!(redacted || !scrubbed.is_empty());
         assert!(sanitize_roam_handoff(&"a".repeat(MAX_ROAM_HANDOFF_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn plugin_manifest_bounds_namespaces_and_shadowing() {
+        let policy = RoamPluginDevicePolicyDto::default();
+        assert!(validate_roam_plugin_name("acme.polls", false).is_ok());
+        assert!(validate_roam_plugin_name("acme_polls", false).is_err());
+        assert!(validate_roam_plugin_name("acme--polls", false).is_err());
+        assert!(validate_roam_plugin_name("pi.polls", false).is_err());
+        assert!(validate_roam_plugin_name("srx.auth", true).is_ok());
+
+        let valid = br#"{"name":"acme.polls","version":"1.0.0","title":"Polls","description":"Run polls in chat.","extra":1}"#;
+        let (m, warns) = validate_roam_plugin_manifest(valid, false, &policy).unwrap();
+        assert_eq!(m.name, "acme.polls");
+        assert_eq!(warns.len(), 1);
+
+        assert!(
+            validate_roam_plugin_manifest(&vec![b' '; ROAM_MANIFEST_MAX_BYTES + 1], false, &policy)
+                .is_err()
+        );
+        let no_ver = br#"{"name":"acme.polls","title":"Polls","description":"Missing version."}"#;
+        assert!(validate_roam_plugin_manifest(no_ver, false, &policy).is_err());
+        let builtin_ver =
+            br#"{"name":"srx.polls","version":"1.0.0","title":"Polls","description":"Bad."}"#;
+        assert!(validate_roam_plugin_manifest(builtin_ver, true, &policy).is_err());
+
+        let rows = resolve_roam_plugin_discovery(&[
+            (RoamPluginSourceKind::InstanceFolder, "inst/polls".to_owned(), m.clone()),
+            (RoamPluginSourceKind::SharedFolder, "shared/polls".to_owned(), m.clone()),
+        ]);
+        assert_eq!(rows[0].verdict, RoamPluginVerdict::Active);
+        assert_eq!(rows[1].verdict, RoamPluginVerdict::Shadowed);
+
+        let dup_rows = resolve_roam_plugin_discovery(&[
+            (RoamPluginSourceKind::OwnerSource, "a/polls".to_owned(), m.clone()),
+            (RoamPluginSourceKind::OwnerSource, "b/polls".to_owned(), m),
+        ]);
+        assert_eq!(dup_rows[0].verdict, RoamPluginVerdict::Refused);
+        assert_eq!(dup_rows[1].verdict, RoamPluginVerdict::Refused);
     }
 }

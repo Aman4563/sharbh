@@ -269,7 +269,7 @@ pub mod rpc_kind {
     // Note: `daemon_rpc.rs` reserves `0x00D0..=0x00D4` for live collaboration worker RPCs (`CapFlags::COLLAB_LIVE_V1 = 1 << 31`).
     // Note: `daemon_rpc.rs` reserves `0x00D5..=0x00D7` for Cedar-gated inline edit RPCs (`CapFlags::INLINE_EDIT_V1 = 1 << 34`).
     // Note: `daemon_rpc.rs` reserves `0x00D8` for `CMD_MEDIA_RENDER_PREVIEW`.
-    // Note: `roam.rs` reserves `0x00D9..=0x00E8` for Pi Roam parity RPCs (`CapFlags::ROAM_PARITY_V1 = 1 << 38`).
+    // Note: `roam.rs` reserves `0x00D9..=0x00EE` for Pi Roam parity RPCs (`CapFlags::ROAM_PARITY_V1 = 1 << 38`).
     pub const CMD_ROAM_PLACE_LIST: u16 = crate::roam::CMD_ROAM_PLACE_LIST;
     pub const CMD_ROAM_PLACE_UPSERT: u16 = crate::roam::CMD_ROAM_PLACE_UPSERT;
     pub const CMD_ROAM_THING_UPSERT: u16 = crate::roam::CMD_ROAM_THING_UPSERT;
@@ -286,6 +286,12 @@ pub mod rpc_kind {
     pub const CMD_ROAM_HANDOFF_RESET: u16 = crate::roam::CMD_ROAM_HANDOFF_RESET;
     pub const CMD_ROAM_SEARCH_MESSAGES: u16 = crate::roam::CMD_ROAM_SEARCH_MESSAGES;
     pub const CMD_ROAM_ONBOARDING_SYNC: u16 = crate::roam::CMD_ROAM_ONBOARDING_SYNC;
+    pub const CMD_ROAM_PLUGIN_LIST: u16 = crate::roam::CMD_ROAM_PLUGIN_LIST;
+    pub const CMD_ROAM_PLUGIN_TOGGLE: u16 = crate::roam::CMD_ROAM_PLUGIN_TOGGLE;
+    pub const CMD_ROAM_PLUGIN_APPLY: u16 = crate::roam::CMD_ROAM_PLUGIN_APPLY;
+    pub const CMD_ROAM_DOCS_READ: u16 = crate::roam::CMD_ROAM_DOCS_READ;
+    pub const CMD_ROAM_PLACE_MOVE: u16 = crate::roam::CMD_ROAM_PLACE_MOVE;
+    pub const CMD_ROAM_PLACE_ARCHIVE: u16 = crate::roam::CMD_ROAM_PLACE_ARCHIVE;
     pub const CMD_EDITOR_OPEN: u16 = crate::daemon_rpc::CMD_EDITOR_OPEN;
     pub const CMD_EDITOR_WAIT_EVENT: u16 = crate::daemon_rpc::CMD_EDITOR_WAIT_EVENT;
     pub const CMD_EDITOR_AUDIT_SAVE: u16 = crate::daemon_rpc::CMD_EDITOR_AUDIT_SAVE;

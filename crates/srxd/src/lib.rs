@@ -4602,6 +4602,46 @@ impl DaemonRuntime {
                 let req: srx_proto::RoamOnboardingDto = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_onboarding_sync(&req)?)
             }
+            srx_proto::CMD_ROAM_PLUGIN_LIST => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLUGIN_LIST));
+                }
+                encode_json(&self.handle_roam_plugin_list()?)
+            }
+            srx_proto::CMD_ROAM_PLUGIN_TOGGLE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLUGIN_TOGGLE));
+                }
+                let req: srx_proto::RoamPluginToggleReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_roam_plugin_toggle(&req)?)
+            }
+            srx_proto::CMD_ROAM_PLUGIN_APPLY => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLUGIN_APPLY));
+                }
+                encode_json(&self.handle_roam_plugin_apply()?)
+            }
+            srx_proto::CMD_ROAM_DOCS_READ => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_DOCS_READ));
+                }
+                let req: srx_proto::RoamDocsReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_roam_docs_read(&req)?)
+            }
+            srx_proto::CMD_ROAM_PLACE_MOVE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLACE_MOVE));
+                }
+                let req: srx_proto::RoamPlaceMoveReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_roam_place_move(&req)?)
+            }
+            srx_proto::CMD_ROAM_PLACE_ARCHIVE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLACE_ARCHIVE));
+                }
+                let req: srx_proto::RoamPlaceArchiveReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_roam_place_archive(&req)?)
+            }
             CMD_LEASE_REQUEST => {
                 if !matches!(plane, SocketPlane::Worker | SocketPlane::Admin) {
                     return Err(DaemonError::UnauthorizedPlane(CMD_LEASE_REQUEST));

@@ -5,10 +5,78 @@
 
 use serde::{Deserialize, Serialize};
 use srx_proto::{
-    ROAM_ONBOARDING_STEP_COUNT, RoamCanvasOpDto, RoamChatMode, RoamInboxItemDto, RoamInviteDto,
-    RoamOnboardingDto, RoamPlaceDto, RoamPresenceDto, RoamRequestKind, RoamStepsInfoResp,
-    RoamThingDto,
+    BUILTIN_ROAM_PLUGINS, BuiltinRoamPluginSpec, ROAM_ONBOARDING_STEP_COUNT, RoamAppSpecDto,
+    RoamCanvasOpDto, RoamChatMode, RoamInboxItemDto, RoamInviteDto, RoamOnboardingDto,
+    RoamPlaceDto, RoamPresenceDto, RoamRequestKind, RoamStepsInfoResp, RoamThingDto,
+    RoamUiExtensionSlotKind,
 };
+use std::collections::BTreeMap;
+
+pub use srx_proto::{BUILTIN_ROAM_PLUGINS as ROAM_BUILTIN_PLUGINS, BuiltinRoamPluginSpec as RoamBuiltinPluginSpec};
+
+/// Resolves which Roam app draws (`apps.md`): `?view=` > `?app=` > deepest `opens_with` > home.
+pub fn pick_app<'a>(
+    apps: &'a [RoamAppSpecDto],
+    explicit_view: Option<&str>,
+    explicit_app: Option<&str>,
+    path_opens_with: &[Option<&str>],
+    default_home_app: Option<&str>,
+) -> Option<&'a RoamAppSpecDto> {
+    if explicit_view.is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
+    let valid = |a: &&RoamAppSpecDto| !(a.custom_chrome && a.extend_into_title_bar);
+    if let Some(id) = explicit_app.filter(|s| !s.is_empty()) {
+        return apps.iter().filter(valid).find(|a| a.app_id == id);
+    }
+    for app_id in path_opens_with.iter().rev().flatten() {
+        if let Some(found) = apps.iter().filter(valid).find(|a| a.app_id == *app_id) {
+            return Some(found);
+        }
+    }
+    pick_home_app(apps, default_home_app)
+}
+
+/// Picks the default home app, falling back to the first listed valid app.
+pub fn pick_home_app<'a>(
+    apps: &'a [RoamAppSpecDto],
+    default_home_app: Option<&str>,
+) -> Option<&'a RoamAppSpecDto> {
+    let valid = |a: &&RoamAppSpecDto| !(a.custom_chrome && a.extend_into_title_bar);
+    if let Some(id) = default_home_app.filter(|s| !s.is_empty())
+        && let Some(found) = apps.iter().filter(valid).find(|a| a.app_id == id)
+    {
+        return Some(found);
+    }
+    apps.iter().filter(valid).find(|a| a.listed)
+}
+
+/// Bounded declarative zero-JS registry for the 12 Roam UI extension points.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RoamUiExtensionRegistry {
+    slots: BTreeMap<RoamUiExtensionSlotKind, Vec<String>>,
+}
+
+impl RoamUiExtensionRegistry {
+    /// Registers one declarative contribution id into `slot` (capped at 64 per slot).
+    pub fn register(&mut self, slot: RoamUiExtensionSlotKind, id: impl Into<String>) -> bool {
+        let entry = self.slots.entry(slot).or_default();
+        if entry.len() >= 64 {
+            return false;
+        }
+        let val = id.into();
+        if entry.contains(&val) {
+            return false;
+        }
+        entry.push(val);
+        true
+    }
+
+    /// Returns registered declarative ids for `slot`.
+    pub fn entries(&self, slot: RoamUiExtensionSlotKind) -> &[String] {
+        self.slots.get(&slot).map(Vec::as_slice).unwrap_or(&[])
+    }
+}
 
 /// Ordered titles of the 12 interactive **Craft Your Sharbh** onboarding steps.
 pub const ROAM_ONBOARDING_STEPS: [&str; ROAM_ONBOARDING_STEP_COUNT as usize] = [
@@ -192,5 +260,57 @@ mod roam_kit_tests {
         st.complete_onboarding_step(2);
         assert_eq!(st.onboarding_percent(), 25);
         assert_eq!(st.onboarding.current_step, 3);
+    }
+
+    #[test]
+    fn builtins_count_apps_precedence_and_ui_extensions() {
+        assert_eq!(BUILTIN_ROAM_PLUGINS.len(), 44);
+        assert_eq!(
+            BUILTIN_ROAM_PLUGINS.iter().filter(|p| p.required).count(),
+            6
+        );
+        let apps = vec![
+            RoamAppSpecDto {
+                app_id: "srx.coding.app".to_owned(),
+                title: "Coding".to_owned(),
+                listed: true,
+                custom_chrome: false,
+                extend_into_title_bar: true,
+            },
+            RoamAppSpecDto {
+                app_id: "acme.hidden".to_owned(),
+                title: "Hidden".to_owned(),
+                listed: false,
+                custom_chrome: false,
+                extend_into_title_bar: false,
+            },
+            RoamAppSpecDto {
+                app_id: "acme.invalid".to_owned(),
+                title: "Invalid".to_owned(),
+                listed: true,
+                custom_chrome: true,
+                extend_into_title_bar: true,
+            },
+        ];
+        assert!(pick_app(&apps, Some("settings"), Some("srx.coding.app"), &[], None).is_none());
+        assert_eq!(
+            pick_app(&apps, None, Some("acme.hidden"), &[], None)
+                .unwrap()
+                .app_id,
+            "acme.hidden"
+        );
+        assert_eq!(
+            pick_app(&apps, None, None, &[Some("acme.invalid")], Some("srx.coding.app"))
+                .unwrap()
+                .app_id,
+            "srx.coding.app"
+        );
+        let mut reg = RoamUiExtensionRegistry::default();
+        assert!(reg.register(RoamUiExtensionSlotKind::ToolCard, "acme.polls.card"));
+        assert!(!reg.register(RoamUiExtensionSlotKind::ToolCard, "acme.polls.card"));
+        assert_eq!(
+            reg.entries(RoamUiExtensionSlotKind::ToolCard),
+            &["acme.polls.card".to_owned()]
+        );
     }
 }
