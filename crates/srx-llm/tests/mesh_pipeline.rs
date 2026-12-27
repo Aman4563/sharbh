@@ -3150,6 +3150,7 @@ fn fleet_pipeline_planner_splits_by_capacity_and_enforces_wired_gates() -> Resul
         key_length: Some(128),
         context_length: Some(32_768),
         sliding_window: None,
+        sliding_window_pattern: None,
         expert_count: Some(32),
         expert_used_count: Some(4),
     };

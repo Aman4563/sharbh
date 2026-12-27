@@ -3966,3 +3966,110 @@ fn gqa_longrope_factors_switch_short_vs_long_and_reject_invalid_scaling() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gqa_hybrid_swa_ring_wraparound_matches_linear_and_reduces_kv_bytes() {
+    use srx_llm::gqa::GqaModel;
+    use srx_llm::kv::KvSlot;
+
+    let dir = temp_dir("swa-ring-parity");
+    let gguf_path = dir.join("gemma3-swa-ring.gguf");
+    write_custom_gemma3_scaled_gguf(&gguf_path, 1.0);
+
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+    let kv_dtype = if device.is_metal() {
+        DType::F16
+    } else {
+        DType::F32
+    };
+
+    let mut file = std::fs::File::open(&gguf_path).unwrap_or_else(|e| panic!("open: {e}"));
+    let ct = gguf_file::Content::read(&mut file).unwrap_or_else(|e| panic!("read: {e}"));
+    let model = GqaModel::from_gguf("gemma3", &ct, &mut file, &device)
+        .unwrap_or_else(|e| panic!("load gemma3: {e}"));
+
+    let seq: Vec<u32> = (0..150usize).map(|i| 2 + (i % 60) as u32).collect();
+    for (label, quant, tol) in [
+        ("uncompressed", KvQuant::Uncompressed, 1e-4f32),
+        (
+            "q8_0",
+            KvQuant::Q8_0,
+            if device.is_metal() { 3e-2 } else { 2e-2 },
+        ),
+    ] {
+        let mut ring_arena = model.create_kv_arena_with_quant(64, 64, quant);
+        let ring_slot = ring_arena.slot_mut(1);
+        let mut linear_slot =
+            KvSlot::new_with_quant(4, 1, 32, 256, kv_dtype, quant, device.clone());
+
+        model
+            .forward_prefill_chunk(ring_slot, &seq[..128], 0)
+            .unwrap_or_else(|e| panic!("ring prefill1 {label}: {e}"));
+        model
+            .forward_prefill_chunk(&mut linear_slot, &seq[..128], 0)
+            .unwrap_or_else(|e| panic!("linear prefill1 {label}: {e}"));
+
+        // Crossing 3 + 128 = 131 wraps SWA ring layers 0 and 2.
+        model
+            .forward_prefill_chunk(ring_slot, &seq[128..140], 128)
+            .unwrap_or_else(|e| panic!("ring prefill2 {label}: {e}"));
+        model
+            .forward_prefill_chunk(&mut linear_slot, &seq[128..140], 128)
+            .unwrap_or_else(|e| panic!("linear prefill2 {label}: {e}"));
+
+        assert!(
+            ring_slot.layer_capacity(0) < ring_slot.layer_capacity(1),
+            "{label}: expected l0 {} < l1 {}",
+            ring_slot.layer_capacity(0),
+            ring_slot.layer_capacity(1)
+        );
+        assert!(
+            ring_slot.layer_capacity(2) < ring_slot.layer_capacity(3),
+            "{label}: expected l2 {} < l3 {}",
+            ring_slot.layer_capacity(2),
+            ring_slot.layer_capacity(3)
+        );
+        assert!(
+            ring_slot.allocated_bytes() < linear_slot.allocated_bytes(),
+            "{label}: expected ring bytes {} < linear bytes {}",
+            ring_slot.allocated_bytes(),
+            linear_slot.allocated_bytes()
+        );
+
+        let mut last_ring = Vec::new();
+        for (pos, &tok) in seq.iter().enumerate().take(150).skip(140) {
+            let r = model
+                .forward_last_logits(ring_slot, &[tok], pos)
+                .and_then(|t| t.to_dtype(DType::F32))
+                .and_then(|t| t.to_vec1::<f32>())
+                .unwrap_or_else(|e| panic!("ring dec {label} {pos}: {e}"));
+            let l = model
+                .forward_last_logits(&mut linear_slot, &[tok], pos)
+                .and_then(|t| t.to_dtype(DType::F32))
+                .and_then(|t| t.to_vec1::<f32>())
+                .unwrap_or_else(|e| panic!("linear dec {label} {pos}: {e}"));
+            let d = max_abs_diff(&r, &l);
+            assert!(d < tol, "{label} pos={pos}: diff {d} >= tol {tol}");
+            assert_eq!(argmax_slice(&r), argmax_slice(&l));
+            last_ring = r;
+        }
+
+        // Shallow rewind within the ring matches re-evaluated token 149.
+        assert_eq!(ring_slot.truncate_for_reuse(149), 149);
+        let r_rew = model
+            .forward_last_logits(ring_slot, &[seq[149]], 149)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("ring rewind {label}: {e}"));
+        assert!(max_abs_diff(&r_rew, &last_ring) < tol);
+        assert_eq!(argmax_slice(&r_rew), argmax_slice(&last_ring));
+
+        // Deep rewind past overwritten ring cells resets cleanly to 0.
+        assert_eq!(ring_slot.truncate_for_reuse(10), 0);
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

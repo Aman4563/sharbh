@@ -519,12 +519,12 @@ impl LoadedGgufModel {
                     let limit = Some(slot.max_tokens().min(rope_cap));
                     let had_prior = slot.valid_len() > 0;
                     let lcp = slot.longest_common_prefix(&prompt_ids);
-                    let reused = if lcp == prompt_ids.len() && lcp > 0 {
+                    let desired = if lcp == prompt_ids.len() && lcp > 0 {
                         lcp - 1
                     } else {
                         lcp
                     };
-                    slot.truncate(reused);
+                    let reused = slot.truncate_for_reuse(desired);
                     let miss = if reused == 0 && had_prior {
                         Some(CacheMissReason::PrefixChanged)
                     } else {

@@ -105,6 +105,8 @@ const MAX_CALIBRATION_RECORDS: usize = 64;
 const MAX_CALIBRATION_FILE_BYTES: u64 = 256 * 1024;
 const EFFECTIVE_BW_FACTOR: f64 = 0.75;
 const MAX_EST_TOK_PER_S: f64 = 10_000.0;
+/// Extra ring slots retained above `sliding_window` so shallow LCP rewinds avoid re-prefill.
+pub const SWA_RING_SLACK_TOKENS: usize = 128;
 
 /// Parsed metadata subset from a GGUF v2/v3 file header.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,6 +128,8 @@ pub struct GgufHeaderSummary {
     pub expert_used_count: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sliding_window: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sliding_window_pattern: Option<u32>,
 }
 
 /// Memory-budget fit verdict for a model at a target context length.
@@ -2154,6 +2158,9 @@ pub fn parse_gguf_header(path: &Path) -> Result<GgufHeaderSummary, LlmError> {
     let expert_count = find_arch_u32("expert_count");
     let expert_used_count = find_arch_u32("expert_used_count");
     let sliding_window = find_arch_u32("attention.sliding_window").filter(|&v| v > 0);
+    let sliding_window_pattern = find_arch_u32("attention.sliding_window_pattern")
+        .or_else(|| find_arch_u32("attention.sliding_window_type"))
+        .filter(|&v| v > 0);
 
     let q_label = file_type.map_or("unknown", quant_label).to_owned();
     Ok(GgufHeaderSummary {
@@ -2173,6 +2180,7 @@ pub fn parse_gguf_header(path: &Path) -> Result<GgufHeaderSummary, LlmError> {
         expert_count,
         expert_used_count,
         sliding_window,
+        sliding_window_pattern,
     })
 }
 
@@ -2478,6 +2486,31 @@ fn effective_active_weight_bytes(summary: &GgufHeaderSummary) -> u64 {
     summary.file_size_bytes
 }
 
+/// Computes aggregate `(layer * tokens)` across sliding-window and global attention layers.
+pub fn effective_kv_layer_tokens(
+    summary: &GgufHeaderSummary,
+    blocks: u32,
+    ctx_tokens: u32,
+) -> u128 {
+    if let Some(w) = summary.sliding_window.filter(|&v| v > 0) {
+        let pattern = summary
+            .sliding_window_pattern
+            .filter(|&p| p > 0)
+            .or_else(|| (summary.architecture == "gemma3").then_some(6));
+        let swa_cap = w
+            .saturating_add(SWA_RING_SLACK_TOKENS as u32)
+            .min(ctx_tokens);
+        let mut total = 0u128;
+        for layer_idx in 0..blocks {
+            let is_sliding = pattern.is_none_or(|p| !(layer_idx + 1).is_multiple_of(p));
+            total = total.saturating_add(u128::from(if is_sliding { swa_cap } else { ctx_tokens }));
+        }
+        total
+    } else {
+        u128::from(blocks).saturating_mul(u128::from(ctx_tokens))
+    }
+}
+
 fn compute_footprint_with_kv_quant(
     summary: &GgufHeaderSummary,
     ctx_tokens: u32,
@@ -2493,9 +2526,10 @@ fn compute_footprint_with_kv_quant(
         .or_else(|| (emb / heads > 0).then_some(emb / heads))
     {
         let kv_heads = summary.head_count_kv.filter(|&k| k > 0).unwrap_or(heads);
+        let eff_layer_tokens = effective_kv_layer_tokens(summary, blocks, ctx_tokens);
         let kv_bytes = kv_quant
-            .kv_bytes_per_token(blocks, kv_heads, head_dim)
-            .saturating_mul(u128::from(ctx_tokens));
+            .kv_bytes_per_token(1, kv_heads, head_dim)
+            .saturating_mul(eff_layer_tokens);
         let kv_mib = u32::try_from(kv_bytes.div_ceil(ONE_MIB_U128)).unwrap_or(u32::MAX);
         let weights_mib = u32::try_from(u128::from(summary.file_size_bytes).div_ceil(ONE_MIB_U128))
             .unwrap_or(u32::MAX);
@@ -2538,6 +2572,8 @@ fn is_interesting_arch_suffix(key: &str) -> bool {
         || key.ends_with(".attention.head_count_kv")
         || key.ends_with(".attention.key_length")
         || key.ends_with(".attention.sliding_window")
+        || key.ends_with(".attention.sliding_window_pattern")
+        || key.ends_with(".attention.sliding_window_type")
         || key.ends_with(".context_length")
         || key.ends_with(".expert_count")
         || key.ends_with(".expert_used_count")
@@ -2861,6 +2897,7 @@ mod tests {
             expert_count: None,
             expert_used_count: None,
             sliding_window: None,
+            sliding_window_pattern: None,
         };
         let mut moe = dense.clone();
         moe.architecture = "qwen2moe".to_owned();
@@ -3370,6 +3407,7 @@ mod tests {
             expert_count: None,
             expert_used_count: None,
             sliding_window: None,
+            sliding_window_pattern: None,
         };
         let f16 = predict_fit_from_summary_with_kv_quant(&summary, 16_384, 4_500, KvQuantMode::F16);
         let q8 = predict_fit_from_summary_with_kv_quant(&summary, 16_384, 4_500, KvQuantMode::Q8_0);
@@ -3557,6 +3595,86 @@ mod tests {
         let s_zero = parse_gguf_header(&p_zero).unwrap_or_else(|e| panic!("parse swa zero: {e}"));
         let _ = std::fs::remove_file(&p_zero);
         assert_eq!(s_zero.sliding_window, None);
+    }
+
+    #[test]
+    fn parses_sliding_window_pattern_and_reduces_hybrid_swa_kv_footprint() {
+        let p_pat = tmp_path("swa-pat-6");
+        write_synthetic_gguf(
+            &p_pat,
+            3,
+            10,
+            &[
+                ("general.architecture", KvVal::Str("gemma3")),
+                ("gemma3.block_count", KvVal::U32(34)),
+                ("gemma3.embedding_length", KvVal::U32(2560)),
+                ("gemma3.attention.head_count", KvVal::U32(8)),
+                ("gemma3.attention.head_count_kv", KvVal::U32(4)),
+                ("gemma3.attention.key_length", KvVal::U32(256)),
+                ("gemma3.context_length", KvVal::U32(32_768)),
+                ("gemma3.attention.sliding_window", KvVal::U32(1024)),
+                ("gemma3.attention.sliding_window_pattern", KvVal::U32(6)),
+            ],
+        );
+        let s_pat = parse_gguf_header(&p_pat).unwrap_or_else(|e| panic!("parse pat: {e}"));
+        let _ = std::fs::remove_file(&p_pat);
+        assert_eq!(s_pat.sliding_window, Some(1024));
+        assert_eq!(s_pat.sliding_window_pattern, Some(6));
+
+        let p_type = tmp_path("swa-type-6");
+        write_synthetic_gguf(
+            &p_type,
+            3,
+            10,
+            &[
+                ("general.architecture", KvVal::Str("gemma3")),
+                ("gemma3.block_count", KvVal::U32(34)),
+                ("gemma3.embedding_length", KvVal::U32(2560)),
+                ("gemma3.attention.head_count", KvVal::U32(8)),
+                ("gemma3.attention.head_count_kv", KvVal::U32(4)),
+                ("gemma3.attention.key_length", KvVal::U32(256)),
+                ("gemma3.attention.sliding_window", KvVal::U32(1024)),
+                ("gemma3.attention.sliding_window_type", KvVal::U32(6)),
+            ],
+        );
+        let s_type = parse_gguf_header(&p_type).unwrap_or_else(|e| panic!("parse type: {e}"));
+        let _ = std::fs::remove_file(&p_type);
+        assert_eq!(s_type.sliding_window_pattern, Some(6));
+
+        let mut hybrid = s_pat;
+        hybrid.file_size_bytes = 2_400 * 1024 * 1024;
+        let mut dense = hybrid.clone();
+        dense.sliding_window = None;
+        dense.sliding_window_pattern = None;
+
+        let fit_h =
+            predict_fit_from_summary_with_kv_quant(&hybrid, 16_384, 3_600, KvQuantMode::F16);
+        let fit_d = predict_fit_from_summary_with_kv_quant(&dense, 16_384, 3_600, KvQuantMode::F16);
+        assert!(
+            fit_h.kv_cache_mib * 4 < fit_d.kv_cache_mib,
+            "expected hybrid SWA kv ({}) < 25% of dense ({})",
+            fit_h.kv_cache_mib,
+            fit_d.kv_cache_mib
+        );
+        assert!(
+            fit_h.recommended_max_ctx > fit_d.recommended_max_ctx,
+            "expected hybrid ctx {:?} > dense {:?}",
+            fit_h.recommended_max_ctx,
+            fit_d.recommended_max_ctx
+        );
+
+        let mut mistral_swa = dense.clone();
+        mistral_swa.architecture = "mistral".to_owned();
+        mistral_swa.sliding_window = Some(4_096);
+        mistral_swa.sliding_window_pattern = None;
+        let fit_m =
+            predict_fit_from_summary_with_kv_quant(&mistral_swa, 16_384, 3_600, KvQuantMode::F16);
+        assert!(
+            fit_m.kv_cache_mib * 3 < fit_d.kv_cache_mib,
+            "expected all-SWA mistral kv ({}) < 33% of dense ({})",
+            fit_m.kv_cache_mib,
+            fit_d.kv_cache_mib
+        );
     }
 
     #[test]

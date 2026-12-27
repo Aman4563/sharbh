@@ -354,6 +354,165 @@ pub fn compute_slot1_max_tokens_for_model(
     fit_tokens.clamp(min_tokens, hard_cap)
 }
 
+fn layer_bytes_per_token(
+    n_kv_head: usize,
+    head_dim: usize,
+    kv_dtype: DType,
+    quant: KvQuant,
+) -> Option<u64> {
+    bytes_per_token(1, n_kv_head, head_dim, kv_dtype, quant)
+}
+
+fn swa_ring_cap(window: usize, min_window_span: usize, max_tokens: usize) -> usize {
+    window
+        .saturating_add(crate::fit::SWA_RING_SLACK_TOKENS)
+        .max(min_window_span)
+        .min(max_tokens)
+        .max(1)
+}
+
+fn write_ring_tensor(
+    buf: &Tensor,
+    cap: usize,
+    logical_offset: usize,
+    src: &Tensor,
+) -> candle_core::Result<()> {
+    let seq_len = src.dim(2)?;
+    if seq_len == 0 {
+        return Ok(());
+    }
+    if cap == 0 || seq_len > cap {
+        candle_core::bail!("ring write len {seq_len} exceeds layer capacity {cap}");
+    }
+    let src_c = if src.is_contiguous() {
+        src.clone()
+    } else {
+        src.contiguous()?
+    };
+    let start = logical_offset % cap;
+    let first = (cap - start).min(seq_len);
+    if first == seq_len {
+        buf.slice_set(&src_c, 2, start)
+    } else {
+        let head = src_c.narrow(2, 0, first)?.contiguous()?;
+        let tail = src_c.narrow(2, first, seq_len - first)?.contiguous()?;
+        buf.slice_set(&head, 2, start)?;
+        buf.slice_set(&tail, 2, 0)
+    }
+}
+
+fn read_ring_tensor(
+    buf: &Tensor,
+    cap: usize,
+    logical_start: usize,
+    len: usize,
+) -> candle_core::Result<Tensor> {
+    if len == 0 || cap == 0 || len > cap {
+        candle_core::bail!("ring read len {len} invalid for layer capacity {cap}");
+    }
+    let start = logical_start % cap;
+    let first = (cap - start).min(len);
+    if first == len {
+        buf.narrow(2, start, len)
+    } else {
+        let head = buf.narrow(2, start, first)?;
+        let tail = buf.narrow(2, 0, len - first)?;
+        Tensor::cat(&[&head, &tail], 2)
+    }
+}
+
+/// Computes a memory-bounded `Slot 1` maximum token count with per-layer SWA ring caps.
+#[allow(clippy::too_many_arguments)]
+pub fn compute_slot1_max_tokens_for_windows(
+    layer_windows: &[Option<usize>],
+    n_kv_head: usize,
+    head_dim: usize,
+    kv_dtype: DType,
+    quant: KvQuant,
+    weight_bytes: u64,
+    budget_bytes: u64,
+    model_context_length: usize,
+    is_moe: bool,
+) -> usize {
+    if layer_windows.iter().all(|w| w.is_none_or(|val| val == 0)) {
+        return compute_slot1_max_tokens_for_model(
+            layer_windows.len(),
+            n_kv_head,
+            head_dim,
+            kv_dtype,
+            quant,
+            weight_bytes,
+            budget_bytes,
+            model_context_length,
+            is_moe,
+        );
+    }
+
+    let model_ctx = model_context_length.max(1);
+    let hard_cap = model_ctx.min(SLOT_FG_MAX_CAP_TOKENS);
+    let min_tokens = MIN_SLOT_TOKENS.min(hard_cap);
+
+    let Some(per_layer_bpt) = layer_bytes_per_token(n_kv_head, head_dim, kv_dtype, quant) else {
+        return SLOT_FG_DEFAULT_MAX_TOKENS.min(hard_cap);
+    };
+    if per_layer_bpt == 0 {
+        return SLOT_FG_DEFAULT_MAX_TOKENS.min(hard_cap);
+    }
+
+    let overhead = if is_moe {
+        MOE_OVERHEAD_RESERVE_BYTES
+    } else {
+        OVERHEAD_RESERVE_BYTES
+    };
+    let slot0_max = SLOT_EDIT_MAX_TOKENS.min(model_ctx);
+    let mut slot0_bytes = 0u64;
+    let mut slot1_swa_bytes = 0u64;
+    let mut global_layers = 0u64;
+    for &win in layer_windows {
+        match win.filter(|&w| w > 0) {
+            Some(w) => {
+                let s0_cap = swa_ring_cap(w, w, slot0_max) as u64;
+                let s1_cap = swa_ring_cap(w, w, hard_cap) as u64;
+                slot0_bytes = slot0_bytes.saturating_add(s0_cap.saturating_mul(per_layer_bpt));
+                slot1_swa_bytes =
+                    slot1_swa_bytes.saturating_add(s1_cap.saturating_mul(per_layer_bpt));
+            }
+            None => {
+                slot0_bytes =
+                    slot0_bytes.saturating_add((slot0_max as u64).saturating_mul(per_layer_bpt));
+                global_layers = global_layers.saturating_add(1);
+            }
+        }
+    }
+
+    let fixed = weight_bytes
+        .saturating_add(overhead)
+        .saturating_add(slot0_bytes)
+        .saturating_add(slot1_swa_bytes);
+    if global_layers == 0 {
+        if fixed <= budget_bytes {
+            return hard_cap;
+        }
+        let all_bpt = (layer_windows.len() as u64).saturating_mul(per_layer_bpt);
+        if all_bpt == 0 {
+            return hard_cap;
+        }
+        let rem = budget_bytes.saturating_sub(
+            weight_bytes
+                .saturating_add(overhead)
+                .saturating_add(slot0_bytes),
+        );
+        return usize::try_from(rem / all_bpt)
+            .unwrap_or(hard_cap)
+            .clamp(min_tokens, hard_cap);
+    }
+
+    let remaining = budget_bytes.saturating_sub(fixed);
+    let global_bpt = global_layers.saturating_mul(per_layer_bpt);
+    let fit_tokens = usize::try_from(remaining / global_bpt).unwrap_or(hard_cap);
+    fit_tokens.clamp(min_tokens, hard_cap)
+}
+
 #[derive(Debug)]
 enum LayerKv {
     Uncompressed {
@@ -376,9 +535,12 @@ pub struct KvSlot {
     max_tokens: usize,
     capacity: usize,
     valid_len: usize,
+    max_written_end: usize,
     dtype: DType,
     quant: KvQuant,
     device: Device,
+    layer_windows: Vec<Option<usize>>,
+    layer_caps: Vec<usize>,
     layers: Vec<LayerKv>,
     tokens: Vec<u32>,
 }
@@ -415,11 +577,42 @@ impl KvSlot {
         quant: KvQuant,
         device: Device,
     ) -> Self {
+        Self::new_with_quant_and_windows(
+            n_layers,
+            n_kv_head,
+            head_dim,
+            max_tokens,
+            dtype,
+            quant,
+            vec![None; n_layers],
+            device,
+        )
+    }
+
+    /// Creates an empty slot with lazy per-layer ring-buffered sliding-window allocation.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_quant_and_windows(
+        n_layers: usize,
+        n_kv_head: usize,
+        head_dim: usize,
+        max_tokens: usize,
+        dtype: DType,
+        quant: KvQuant,
+        layer_windows: Vec<Option<usize>>,
+        device: Device,
+    ) -> Self {
         let quant = if quant == KvQuant::Q4_0 && !head_dim.is_multiple_of(2) {
             KvQuant::Q8_0
         } else {
             quant
         };
+        let mut normalized = layer_windows
+            .into_iter()
+            .map(|w| w.filter(|&v| v > 0))
+            .collect::<Vec<_>>();
+        if normalized.len() != n_layers {
+            normalized.resize(n_layers, None);
+        }
         Self {
             n_layers,
             n_kv_head,
@@ -427,9 +620,12 @@ impl KvSlot {
             max_tokens: max_tokens.max(1),
             capacity: 0,
             valid_len: 0,
+            max_written_end: 0,
             dtype,
             quant,
             device,
+            layer_windows: normalized,
+            layer_caps: vec![0; n_layers],
             layers: Vec::new(),
             tokens: Vec::new(),
         }
@@ -437,6 +633,15 @@ impl KvSlot {
 
     /// Ensures backing layer buffers can hold at least `needed_len` tokens.
     pub fn ensure_capacity(&mut self, needed_len: usize) -> candle_core::Result<()> {
+        self.ensure_capacity_for_step(needed_len, 1)
+    }
+
+    /// Ensures backing layer buffers fit `needed_len` with per-layer SWA ring bounds for `seq_len`.
+    pub fn ensure_capacity_for_step(
+        &mut self,
+        needed_len: usize,
+        seq_len: usize,
+    ) -> candle_core::Result<()> {
         if self.n_layers == 0 || self.n_layers > MAX_KV_LAYERS {
             candle_core::bail!(
                 "kv n_layers {} out of bounds (1..={MAX_KV_LAYERS})",
@@ -459,26 +664,50 @@ impl KvSlot {
         if needed_len == 0 {
             return Ok(());
         }
-        if needed_len <= self.capacity && !self.layers.is_empty() {
+
+        let init_target = INITIAL_SLOT_CAPACITY.min(self.max_tokens);
+        let step_len = seq_len.max(1);
+        let mut target_caps = Vec::with_capacity(self.n_layers);
+        for layer_idx in 0..self.n_layers {
+            let old_cap = self.layer_caps.get(layer_idx).copied().unwrap_or(0);
+            let win = self.layer_windows.get(layer_idx).copied().flatten();
+            let (ceil, req) = match win {
+                Some(w) => {
+                    let min_span = w.saturating_sub(1).saturating_add(step_len);
+                    let ring_ceil = swa_ring_cap(w, min_span, self.max_tokens);
+                    let needed = needed_len.min(ring_ceil).max(min_span.min(self.max_tokens));
+                    (ring_ceil, needed)
+                }
+                None => (self.max_tokens, needed_len),
+            };
+            let new_cap = if old_cap >= req && !self.layers.is_empty() {
+                old_cap
+            } else {
+                let target = req.max(init_target.min(ceil));
+                target
+                    .checked_next_power_of_two()
+                    .unwrap_or(ceil)
+                    .min(ceil)
+                    .max(req)
+            };
+            target_caps.push(new_cap);
+        }
+
+        if !self.layers.is_empty() && target_caps == self.layer_caps {
             return Ok(());
         }
 
-        let target = needed_len.max(INITIAL_SLOT_CAPACITY.min(self.max_tokens));
-        let new_cap = target
-            .checked_next_power_of_two()
-            .unwrap_or(self.max_tokens)
-            .min(self.max_tokens)
-            .max(needed_len);
-
-        let total_bytes = bytes_per_token(
-            self.n_layers,
-            self.n_kv_head,
-            self.head_dim,
-            self.dtype,
-            self.quant,
-        )
-        .and_then(|v| v.checked_mul(new_cap as u64))
-        .ok_or_else(|| candle_core::Error::Msg("kv allocation size overflow".to_owned()))?;
+        let per_layer_bpt =
+            layer_bytes_per_token(self.n_kv_head, self.head_dim, self.dtype, self.quant)
+                .ok_or_else(|| candle_core::Error::Msg("kv allocation size overflow".to_owned()))?;
+        let total_bytes = target_caps
+            .iter()
+            .try_fold(0u64, |acc, &cap| {
+                per_layer_bpt
+                    .checked_mul(cap as u64)
+                    .and_then(|b| acc.checked_add(b))
+            })
+            .ok_or_else(|| candle_core::Error::Msg("kv allocation size overflow".to_owned()))?;
         if total_bytes > MAX_KV_SLOT_BYTES {
             candle_core::bail!(
                 "kv allocation {total_bytes} bytes exceeds safety cap {MAX_KV_SLOT_BYTES}"
@@ -486,8 +715,27 @@ impl KvSlot {
         }
 
         let n_groups = kv_quant_groups(self.head_dim);
+        let old_layers = std::mem::take(&mut self.layers);
+        let mut old_iter = old_layers.into_iter();
         let mut next_layers = Vec::with_capacity(self.n_layers);
-        for layer_idx in 0..self.n_layers {
+        for (layer_idx, &new_cap) in target_caps.iter().enumerate() {
+            let old_cap = self.layer_caps.get(layer_idx).copied().unwrap_or(0);
+            let existing = old_iter.next();
+            if new_cap == old_cap
+                && let Some(layer) = existing
+            {
+                next_layers.push(layer);
+                continue;
+            }
+            let copy_start = self
+                .max_written_end
+                .saturating_sub(old_cap)
+                .min(self.valid_len);
+            let copy_len = if old_cap > 0 {
+                self.valid_len.saturating_sub(copy_start)
+            } else {
+                0
+            };
             let next_layer = match self.quant {
                 KvQuant::Uncompressed => {
                     let k = Tensor::zeros(
@@ -500,16 +748,18 @@ impl KvSlot {
                         self.dtype,
                         &self.device,
                     )?;
-                    if self.valid_len > 0
+                    if copy_len > 0
                         && let Some(LayerKv::Uncompressed {
                             k: old_k_buf,
                             v: old_v_buf,
-                        }) = self.layers.get(layer_idx)
+                        }) = existing
                     {
-                        let old_k = old_k_buf.narrow(2, 0, self.valid_len)?.contiguous()?;
-                        let old_v = old_v_buf.narrow(2, 0, self.valid_len)?.contiguous()?;
-                        k.slice_set(&old_k, 2, 0)?;
-                        v.slice_set(&old_v, 2, 0)?;
+                        let old_k = read_ring_tensor(&old_k_buf, old_cap, copy_start, copy_len)?
+                            .contiguous()?;
+                        let old_v = read_ring_tensor(&old_v_buf, old_cap, copy_start, copy_len)?
+                            .contiguous()?;
+                        write_ring_tensor(&k, new_cap, copy_start, &old_k)?;
+                        write_ring_tensor(&v, new_cap, copy_start, &old_v)?;
                     }
                     LayerKv::Uncompressed { k, v }
                 }
@@ -524,17 +774,20 @@ impl KvSlot {
                         self.dtype,
                         &self.device,
                     )?;
-                    if self.valid_len > 0
+                    if copy_len > 0
                         && let Some(LayerKv::PackedQuant {
                             kv: old_kv_buf,
                             scale: old_scale_buf,
                             ..
-                        }) = self.layers.get(layer_idx)
+                        }) = existing
                     {
-                        let old_kv = old_kv_buf.narrow(2, 0, self.valid_len)?.contiguous()?;
-                        let old_scale = old_scale_buf.narrow(2, 0, self.valid_len)?.contiguous()?;
-                        kv.slice_set(&old_kv, 2, 0)?;
-                        scale.slice_set(&old_scale, 2, 0)?;
+                        let old_kv = read_ring_tensor(&old_kv_buf, old_cap, copy_start, copy_len)?
+                            .contiguous()?;
+                        let old_scale =
+                            read_ring_tensor(&old_scale_buf, old_cap, copy_start, copy_len)?
+                                .contiguous()?;
+                        write_ring_tensor(&kv, new_cap, copy_start, &old_kv)?;
+                        write_ring_tensor(&scale, new_cap, copy_start, &old_scale)?;
                     }
                     LayerKv::PackedQuant {
                         kv,
@@ -558,19 +811,24 @@ impl KvSlot {
                         self.dtype,
                         &self.device,
                     )?;
-                    if self.valid_len > 0
+                    if copy_len > 0
                         && let Some(LayerKv::PackedQuant {
                             kv: old_kv_buf,
                             scale: old_scale_buf,
                             min: Some(old_min_buf),
-                        }) = self.layers.get(layer_idx)
+                        }) = existing
                     {
-                        let old_kv = old_kv_buf.narrow(2, 0, self.valid_len)?.contiguous()?;
-                        let old_scale = old_scale_buf.narrow(2, 0, self.valid_len)?.contiguous()?;
-                        let old_min = old_min_buf.narrow(2, 0, self.valid_len)?.contiguous()?;
-                        kv.slice_set(&old_kv, 2, 0)?;
-                        scale.slice_set(&old_scale, 2, 0)?;
-                        min.slice_set(&old_min, 2, 0)?;
+                        let old_kv = read_ring_tensor(&old_kv_buf, old_cap, copy_start, copy_len)?
+                            .contiguous()?;
+                        let old_scale =
+                            read_ring_tensor(&old_scale_buf, old_cap, copy_start, copy_len)?
+                                .contiguous()?;
+                        let old_min =
+                            read_ring_tensor(&old_min_buf, old_cap, copy_start, copy_len)?
+                                .contiguous()?;
+                        write_ring_tensor(&kv, new_cap, copy_start, &old_kv)?;
+                        write_ring_tensor(&scale, new_cap, copy_start, &old_scale)?;
+                        write_ring_tensor(&min, new_cap, copy_start, &old_min)?;
                     }
                     LayerKv::PackedQuant {
                         kv,
@@ -582,7 +840,8 @@ impl KvSlot {
             next_layers.push(next_layer);
         }
         self.layers = next_layers;
-        self.capacity = new_cap;
+        self.layer_caps = target_caps;
+        self.capacity = self.layer_caps.iter().copied().max().unwrap_or(0);
         Ok(())
     }
 
@@ -636,36 +895,46 @@ impl KvSlot {
         let end = offset
             .checked_add(k_seq)
             .ok_or_else(|| candle_core::Error::Msg("kv offset overflow".to_owned()))?;
-        if end > self.capacity {
-            candle_core::bail!(
-                "kv write end {end} exceeds allocated capacity {}",
-                self.capacity
-            );
+        if end > self.max_tokens {
+            candle_core::bail!("kv write end {end} exceeds slot max {}", self.max_tokens);
         }
         if view_start > end {
             candle_core::bail!("kv view_start {view_start} exceeds write end {end}");
         }
+        let layer_cap = self.layer_caps.get(layer_idx).copied().unwrap_or(0);
+        let is_swa = self
+            .layer_windows
+            .get(layer_idx)
+            .copied()
+            .flatten()
+            .is_some();
         let view_len = end - view_start;
+        if view_len > layer_cap || k_seq > layer_cap {
+            candle_core::bail!(
+                "kv layer {layer_idx} window len {view_len} or write len {k_seq} exceeds capacity {layer_cap}"
+            );
+        }
+        if !is_swa && end > layer_cap {
+            candle_core::bail!("kv write end {end} exceeds allocated capacity {layer_cap}");
+        }
         let Some(layer) = self.layers.get(layer_idx) else {
             candle_core::bail!("kv layer index {layer_idx} out of range");
         };
-        match (self.quant, layer) {
+        let out = match (self.quant, layer) {
             (KvQuant::Uncompressed, LayerKv::Uncompressed { k: k_buf, v: v_buf }) => {
-                let k_src = k.contiguous()?;
-                let v_src = v.contiguous()?;
-                k_buf.slice_set(&k_src, 2, offset)?;
-                v_buf.slice_set(&v_src, 2, offset)?;
-                let k_view = k_buf.narrow(2, view_start, view_len)?;
-                let v_view = v_buf.narrow(2, view_start, view_len)?;
+                write_ring_tensor(k_buf, layer_cap, offset, k)?;
+                write_ring_tensor(v_buf, layer_cap, offset, v)?;
+                let k_view = read_ring_tensor(k_buf, layer_cap, view_start, view_len)?;
+                let v_view = read_ring_tensor(v_buf, layer_cap, view_start, view_len)?;
                 Ok((k_view, v_view))
             }
             (KvQuant::Q8_0, LayerKv::PackedQuant { kv, scale, .. }) => {
                 let kv_in = Tensor::cat(&[k, v], 0)?;
                 let (q_kv, s_kv) = quantize_q8_0(&kv_in, self.dtype)?;
-                kv.slice_set(&q_kv, 2, offset)?;
-                scale.slice_set(&s_kv, 2, offset)?;
-                let kv_q_view = kv.narrow(2, view_start, view_len)?;
-                let kv_s_view = scale.narrow(2, view_start, view_len)?;
+                write_ring_tensor(kv, layer_cap, offset, &q_kv)?;
+                write_ring_tensor(scale, layer_cap, offset, &s_kv)?;
+                let kv_q_view = read_ring_tensor(kv, layer_cap, view_start, view_len)?;
+                let kv_s_view = read_ring_tensor(scale, layer_cap, view_start, view_len)?;
                 let kv_deq = dequantize_q8_0(&kv_q_view, &kv_s_view, self.dtype)?;
                 Ok((kv_deq.narrow(0, 0, 1)?, kv_deq.narrow(0, 1, 1)?))
             }
@@ -679,12 +948,12 @@ impl KvSlot {
             ) => {
                 let kv_in = Tensor::cat(&[k, v], 0)?;
                 let (q_kv, s_kv, m_kv) = quantize_q4_0(&kv_in, self.dtype)?;
-                kv.slice_set(&q_kv, 2, offset)?;
-                scale.slice_set(&s_kv, 2, offset)?;
-                min_buf.slice_set(&m_kv, 2, offset)?;
-                let kv_q_view = kv.narrow(2, view_start, view_len)?;
-                let kv_s_view = scale.narrow(2, view_start, view_len)?;
-                let kv_m_view = min_buf.narrow(2, view_start, view_len)?;
+                write_ring_tensor(kv, layer_cap, offset, &q_kv)?;
+                write_ring_tensor(scale, layer_cap, offset, &s_kv)?;
+                write_ring_tensor(min_buf, layer_cap, offset, &m_kv)?;
+                let kv_q_view = read_ring_tensor(kv, layer_cap, view_start, view_len)?;
+                let kv_s_view = read_ring_tensor(scale, layer_cap, view_start, view_len)?;
+                let kv_m_view = read_ring_tensor(min_buf, layer_cap, view_start, view_len)?;
                 let kv_deq = dequantize_q4_0(&kv_q_view, &kv_s_view, &kv_m_view, self.dtype)?;
                 Ok((kv_deq.narrow(0, 0, 1)?, kv_deq.narrow(0, 1, 1)?))
             }
@@ -692,7 +961,11 @@ impl KvSlot {
                 "kv layer {layer_idx} storage variant mismatch for quant {:?}",
                 self.quant
             ),
+        };
+        if out.is_ok() {
+            self.max_written_end = self.max_written_end.max(end);
         }
+        out
     }
 
     /// Atomically updates the committed logical token prefix after all layers finish forward.
@@ -703,6 +976,11 @@ impl KvSlot {
         self.tokens
             .extend_from_slice(&new_tokens[..new_tokens.len().min(avail)]);
         self.valid_len = self.tokens.len();
+        if self.valid_len == 0 {
+            self.max_written_end = 0;
+        } else {
+            self.max_written_end = self.max_written_end.max(self.valid_len);
+        }
     }
 
     /// Advances committed KV length for intermediate pipeline stages without token IDs.
@@ -710,6 +988,11 @@ impl KvSlot {
         let keep = expected_offset.min(self.valid_len).min(self.max_tokens);
         self.tokens.truncate(keep.min(self.tokens.len()));
         self.valid_len = keep.saturating_add(seq_len).min(self.max_tokens);
+        if self.valid_len == 0 {
+            self.max_written_end = 0;
+        } else {
+            self.max_written_end = self.max_written_end.max(self.valid_len);
+        }
     }
 
     /// Returns the length of the leading token prefix matching `prompt_ids`.
@@ -721,35 +1004,78 @@ impl KvSlot {
             .count()
     }
 
-    /// Rewinds the logical prefix length in `O(1)` without releasing preallocated buffers.
+    /// Returns `true` when every SWA ring buffer still holds the window required to resume at `target_len`.
+    pub fn can_rewind_to(&self, target_len: usize) -> bool {
+        if target_len == 0 {
+            return true;
+        }
+        if target_len > self.valid_len {
+            return false;
+        }
+        for (idx, win) in self.layer_windows.iter().enumerate() {
+            let Some(w) = *win else {
+                continue;
+            };
+            let cap = self.layer_caps.get(idx).copied().unwrap_or(0);
+            if cap == 0 {
+                continue;
+            }
+            let oldest_retained = self.max_written_end.saturating_sub(cap);
+            let earliest_needed = target_len.saturating_sub(w.saturating_sub(1));
+            if oldest_retained > earliest_needed {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Rewinds the logical prefix length in `O(1)`, resetting to `0` if ring cells were overwritten.
     pub fn truncate(&mut self, new_len: usize) {
         let clamped = new_len.min(self.valid_len);
-        self.valid_len = clamped;
-        self.tokens.truncate(clamped);
+        if clamped == 0 || !self.can_rewind_to(clamped) {
+            self.valid_len = 0;
+            self.tokens.clear();
+            self.max_written_end = 0;
+        } else {
+            self.valid_len = clamped;
+            self.tokens.truncate(clamped);
+        }
+    }
+
+    /// Rewinds the logical prefix length and returns the actual reusable prefix length (`0` on reset).
+    pub fn truncate_for_reuse(&mut self, new_len: usize) -> usize {
+        self.truncate(new_len);
+        self.valid_len
     }
 
     /// Releases all backing KV buffers and clears the committed token prefix.
     pub fn clear(&mut self) {
         self.layers.clear();
+        self.layer_caps.fill(0);
         self.capacity = 0;
         self.valid_len = 0;
+        self.max_written_end = 0;
         self.tokens.clear();
     }
 
     /// Returns total allocated tensor bytes across all layers in this slot.
     pub fn allocated_bytes(&self) -> u64 {
-        if self.layers.is_empty() || self.capacity == 0 {
+        if self.layers.is_empty() {
             return 0;
         }
-        bytes_per_token(
-            self.layers.len(),
-            self.n_kv_head,
-            self.head_dim,
-            self.dtype,
-            self.quant,
-        )
-        .unwrap_or(0)
-        .saturating_mul(self.capacity as u64)
+        let Some(per_layer_bpt) =
+            layer_bytes_per_token(self.n_kv_head, self.head_dim, self.dtype, self.quant)
+        else {
+            return 0;
+        };
+        self.layer_caps.iter().fold(0u64, |acc, &cap| {
+            acc.saturating_add(per_layer_bpt.saturating_mul(cap as u64))
+        })
+    }
+
+    /// Returns the allocated physical ring/linear capacity for `layer_idx`.
+    pub fn layer_capacity(&self, layer_idx: usize) -> usize {
+        self.layer_caps.get(layer_idx).copied().unwrap_or(0)
     }
 
     /// Returns the committed valid token count.
@@ -845,22 +1171,50 @@ impl KvArena {
         quant: KvQuant,
         device: Device,
     ) -> Self {
-        let slot0 = KvSlot::new_with_quant(
+        Self::new_with_quant_and_windows(
+            n_layers,
+            n_kv_head,
+            head_dim,
+            slot0_max_tokens,
+            slot1_max_tokens,
+            dtype,
+            quant,
+            vec![None; n_layers],
+            device,
+        )
+    }
+
+    /// Creates a new two-slot KV arena with per-layer ring-buffered sliding-window allocation.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_quant_and_windows(
+        n_layers: usize,
+        n_kv_head: usize,
+        head_dim: usize,
+        slot0_max_tokens: usize,
+        slot1_max_tokens: usize,
+        dtype: DType,
+        quant: KvQuant,
+        layer_windows: Vec<Option<usize>>,
+        device: Device,
+    ) -> Self {
+        let slot0 = KvSlot::new_with_quant_and_windows(
             n_layers,
             n_kv_head,
             head_dim,
             slot0_max_tokens,
             dtype,
             quant,
+            layer_windows.clone(),
             device.clone(),
         );
-        let slot1 = KvSlot::new_with_quant(
+        let slot1 = KvSlot::new_with_quant_and_windows(
             n_layers,
             n_kv_head,
             head_dim,
             slot1_max_tokens,
             dtype,
             quant,
+            layer_windows,
             device,
         );
         Self {
@@ -877,16 +1231,17 @@ impl KvArena {
         }
     }
 
-    /// Creates an isolated lazy ephemeral slot matching this arena's geometry, dtype, and quant.
+    /// Creates an isolated lazy ephemeral slot matching this arena's geometry, dtype, quant, and SWA windows.
     pub fn new_ephemeral_slot(&self, max_tokens: usize) -> KvSlot {
         let proto = &self.slots[SLOT_FOREGROUND];
-        KvSlot::new_with_quant(
+        KvSlot::new_with_quant_and_windows(
             proto.n_layers,
             proto.n_kv_head,
             proto.head_dim,
             max_tokens,
             proto.dtype,
             proto.quant,
+            proto.layer_windows.clone(),
             proto.device.clone(),
         )
     }
@@ -1534,6 +1889,156 @@ mod tests {
                     assert!((v_got[tail_base + d] + 4.5).abs() <= tol);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn compute_slot1_hybrid_swa_unlocks_larger_context_than_global() {
+        let budget = (4_500u64) * 1024 * 1024;
+        let weights = (2_400u64) * 1024 * 1024;
+        let hybrid_windows: Vec<Option<usize>> = (0..34usize)
+            .map(|l| (!(l + 1).is_multiple_of(6)).then_some(1_024))
+            .collect();
+        let all_global: Vec<Option<usize>> = vec![None; 34];
+
+        let global_ctx = super::compute_slot1_max_tokens_for_windows(
+            &all_global,
+            4,
+            256,
+            DType::F16,
+            super::KvQuant::Uncompressed,
+            weights,
+            budget,
+            32_768,
+            false,
+        );
+        let hybrid_ctx = super::compute_slot1_max_tokens_for_windows(
+            &hybrid_windows,
+            4,
+            256,
+            DType::F16,
+            super::KvQuant::Uncompressed,
+            weights,
+            budget,
+            32_768,
+            false,
+        );
+        assert!(
+            hybrid_ctx > global_ctx,
+            "expected hybrid SWA ctx ({hybrid_ctx}) > global ctx ({global_ctx})"
+        );
+    }
+
+    #[test]
+    fn kv_slot_swa_ring_wraparound_matches_linear_across_uncompressed_q8_q4_and_guards_rewind() {
+        #[cfg(feature = "local-infer-metal")]
+        let (dev, dtype) = (Device::new_metal(0).unwrap_or(Device::Cpu), DType::F16);
+        #[cfg(not(feature = "local-infer-metal"))]
+        let (dev, dtype) = (Device::Cpu, DType::F32);
+
+        let n_kv_head = 1usize;
+        let head_dim = 32usize;
+        let window = 4usize;
+        let total_tokens = 180usize;
+
+        for (quant, tol) in [
+            (super::KvQuant::Uncompressed, 1e-4f32),
+            (super::KvQuant::Q8_0, 0.05f32),
+            (super::KvQuant::Q4_0, 0.25f32),
+        ] {
+            let mut ring = KvSlot::new_with_quant_and_windows(
+                2,
+                n_kv_head,
+                head_dim,
+                1_024,
+                dtype,
+                quant,
+                vec![Some(window), None],
+                dev.clone(),
+            );
+            let mut linear =
+                KvSlot::new_with_quant(2, n_kv_head, head_dim, 1_024, dtype, quant, dev.clone());
+
+            for pos in 0..total_tokens {
+                let kv_len = pos + 1;
+                let view_start = pos.saturating_sub(window - 1);
+                ring.ensure_capacity_for_step(kv_len, 1)
+                    .unwrap_or_else(|e| panic!("ring ensure {quant:?} {pos}: {e}"));
+                linear
+                    .ensure_capacity(kv_len)
+                    .unwrap_or_else(|e| panic!("linear ensure {quant:?} {pos}: {e}"));
+
+                let k_vals: Vec<f32> = (0..head_dim)
+                    .map(|d| ((pos * 13 + d * 7) as f32 * 0.03).sin() * 2.0)
+                    .collect();
+                let v_vals: Vec<f32> = (0..head_dim)
+                    .map(|d| ((pos * 11 + d * 5) as f32 * 0.04).cos() * 2.0)
+                    .collect();
+                let k = Tensor::from_vec(k_vals, (1, n_kv_head, 1, head_dim), &dev)
+                    .and_then(|t| t.to_dtype(dtype))
+                    .unwrap_or_else(|e| panic!("k {pos}: {e}"));
+                let v = Tensor::from_vec(v_vals, (1, n_kv_head, 1, head_dim), &dev)
+                    .and_then(|t| t.to_dtype(dtype))
+                    .unwrap_or_else(|e| panic!("v {pos}: {e}"));
+
+                let (rk0, rv0) = ring
+                    .append_layer_window(0, &k, &v, pos, view_start)
+                    .unwrap_or_else(|e| panic!("ring append l0 {quant:?} {pos}: {e}"));
+                let (lk0, lv0) = linear
+                    .append_layer_window(0, &k, &v, pos, view_start)
+                    .unwrap_or_else(|e| panic!("linear append l0 {quant:?} {pos}: {e}"));
+                let _ = ring
+                    .append_layer_window(1, &k, &v, pos, 0)
+                    .unwrap_or_else(|e| panic!("ring append l1 {quant:?} {pos}: {e}"));
+                let _ = linear
+                    .append_layer_window(1, &k, &v, pos, 0)
+                    .unwrap_or_else(|e| panic!("linear append l1 {quant:?} {pos}: {e}"));
+                ring.commit_tokens(&[pos as u32], pos);
+                linear.commit_tokens(&[pos as u32], pos);
+
+                if pos >= 125 {
+                    let rk = rk0
+                        .to_dtype(DType::F32)
+                        .and_then(|t| t.flatten_all()?.to_vec1::<f32>())
+                        .unwrap_or_else(|e| panic!("rk vec: {e}"));
+                    let lk = lk0
+                        .to_dtype(DType::F32)
+                        .and_then(|t| t.flatten_all()?.to_vec1::<f32>())
+                        .unwrap_or_else(|e| panic!("lk vec: {e}"));
+                    let rv = rv0
+                        .to_dtype(DType::F32)
+                        .and_then(|t| t.flatten_all()?.to_vec1::<f32>())
+                        .unwrap_or_else(|e| panic!("rv vec: {e}"));
+                    let lv = lv0
+                        .to_dtype(DType::F32)
+                        .and_then(|t| t.flatten_all()?.to_vec1::<f32>())
+                        .unwrap_or_else(|e| panic!("lv vec: {e}"));
+                    assert_eq!(rk.len(), lk.len());
+                    for (&a, &b) in rk.iter().zip(lk.iter()).chain(rv.iter().zip(lv.iter())) {
+                        assert!(
+                            (a - b).abs() <= tol,
+                            "{quant:?} pos={pos}: {a} vs {b} (tol={tol})"
+                        );
+                    }
+                }
+            }
+
+            assert!(
+                ring.layer_capacity(0) < ring.layer_capacity(1),
+                "expected SWA cap {} < global cap {}",
+                ring.layer_capacity(0),
+                ring.layer_capacity(1)
+            );
+            assert!(
+                ring.allocated_bytes() < linear.allocated_bytes(),
+                "expected ring bytes {} < linear bytes {}",
+                ring.allocated_bytes(),
+                linear.allocated_bytes()
+            );
+
+            // Shallow rewind inside retained ring succeeds; deep rewind resets to 0.
+            assert_eq!(ring.truncate_for_reuse(total_tokens - 4), total_tokens - 4);
+            assert_eq!(ring.truncate_for_reuse(10), 0);
         }
     }
 }

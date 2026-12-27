@@ -682,6 +682,7 @@ mod tests {
             expert_count: None,
             expert_used_count: None,
             sliding_window: None,
+            sliding_window_pattern: None,
         }
     }
 

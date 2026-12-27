@@ -11,7 +11,7 @@
 
 use crate::kv::{
     KvArena, KvQuant, KvSlot, SLOT_EDIT_MAX_TOKENS, SLOT_FG_MAX_CAP_TOKENS,
-    compute_slot1_max_tokens_for_model, parse_kv_quant_env,
+    compute_slot1_max_tokens_for_windows, parse_kv_quant_env,
 };
 use candle_core::quantized::{QMatMul, QTensor, gguf_file};
 use candle_core::{DType, Device, Module, Tensor};
@@ -819,8 +819,10 @@ impl GqaModel {
         let slot0_max = SLOT_EDIT_MAX_TOKENS
             .min(self.spec.context_length)
             .min(self.max_rope_len);
-        let slot1_max = compute_slot1_max_tokens_for_model(
-            self.spec.block_count,
+        let layer_windows: Vec<Option<usize>> =
+            self.layers.iter().map(|l| l.sliding_window).collect();
+        let slot1_max = compute_slot1_max_tokens_for_windows(
+            &layer_windows,
             self.spec.head_count_kv,
             self.spec.head_dim,
             kv_dtype,
@@ -830,7 +832,7 @@ impl GqaModel {
             self.spec.context_length.min(self.max_rope_len),
             self.spec.expert_count > 1,
         );
-        KvArena::new_with_quant(
+        KvArena::new_with_quant_and_windows(
             self.spec.block_count,
             self.spec.head_count_kv,
             self.spec.head_dim,
@@ -838,6 +840,7 @@ impl GqaModel {
             slot1_max,
             kv_dtype,
             quant,
+            layer_windows,
             self.device.clone(),
         )
     }
@@ -1391,8 +1394,10 @@ impl GqaStage {
         let slot0_max = SLOT_EDIT_MAX_TOKENS
             .min(self.spec.context_length)
             .min(self.max_rope_len);
-        let slot1_max = compute_slot1_max_tokens_for_model(
-            n_layers,
+        let layer_windows: Vec<Option<usize>> =
+            self.layers.iter().map(|l| l.sliding_window).collect();
+        let slot1_max = compute_slot1_max_tokens_for_windows(
+            &layer_windows,
             self.spec.head_count_kv,
             self.spec.head_dim,
             kv_dtype,
@@ -1402,7 +1407,7 @@ impl GqaStage {
             self.spec.context_length.min(self.max_rope_len),
             self.spec.expert_count > 1,
         );
-        KvArena::new_with_quant(
+        KvArena::new_with_quant_and_windows(
             n_layers,
             self.spec.head_count_kv,
             self.spec.head_dim,
@@ -1410,6 +1415,7 @@ impl GqaStage {
             slot1_max,
             kv_dtype,
             quant,
+            layer_windows,
             self.device.clone(),
         )
     }
@@ -2477,7 +2483,7 @@ fn run_gqa_layers(
             "sequence length {kv_len} exceeds precomputed RoPE length {max_rope_len}"
         );
     }
-    kv.ensure_capacity(kv_len)?;
+    kv.ensure_capacity_for_step(kv_len, seq_len)?;
 
     let global_rope = rope_global.narrow(index_pos, seq_len)?;
     let local_rope = match rope_local {
