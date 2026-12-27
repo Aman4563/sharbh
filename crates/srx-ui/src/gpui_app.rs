@@ -68,8 +68,8 @@ pub use crate::gpui::state::{
 pub use crate::gpui::window::{native_backend_label, resolve_native_window_background};
 #[cfg(feature = "gpui-native")]
 pub use crate::gpui::window::{
-    run_native_window, run_native_window_with_fonts, run_native_window_with_morph,
-    run_native_window_with_morph_level,
+    NativeBenchOptions, run_native_bench, run_native_window, run_native_window_with_fonts,
+    run_native_window_with_morph, run_native_window_with_morph_level,
 };
 
 pub struct SharbhDesktopView {

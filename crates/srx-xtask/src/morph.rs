@@ -92,15 +92,31 @@ fn run_probe_command_bounded(cmd: &mut Command) -> Result<BoundedProbeOutput, St
     })
 }
 
-const USAGE: &str = "Usage: cargo xtask morph <check [--skip-site] | probe [--json] | bench [--frames <N>] [--json]>";
+const USAGE: &str = "Usage: cargo xtask morph <check [--skip-site] | probe [--json] | bench [--native] [--width <PX>] [--height <PX>] [--frames <N>] [--json]>";
 const DEFAULT_BENCH_FRAMES: u64 = 120;
 const MAX_BENCH_FRAMES: u64 = 10_000;
+const DEFAULT_BENCH_WIDTH: u32 = 1280;
+const DEFAULT_BENCH_HEIGHT: u32 = 720;
+const MIN_BENCH_WIDTH: u32 = 320;
+const MAX_BENCH_WIDTH: u32 = 7680;
+const MIN_BENCH_HEIGHT: u32 = 240;
+const MAX_BENCH_HEIGHT: u32 = 4320;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum MorphCmd {
-    Check { skip_site: bool },
-    Probe { json: bool },
-    Bench { frames: u64, json: bool },
+    Check {
+        skip_site: bool,
+    },
+    Probe {
+        json: bool,
+    },
+    Bench {
+        frames: u64,
+        json: bool,
+        native: bool,
+        width: u32,
+        height: u32,
+    },
     Help,
 }
 
@@ -432,7 +448,13 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
         }
         MorphCmd::Check { skip_site } => run_check(repo_root, skip_site),
         MorphCmd::Probe { json } => run_probe(repo_root, json),
-        MorphCmd::Bench { frames, json } => run_bench(repo_root, frames, json),
+        MorphCmd::Bench {
+            frames,
+            json,
+            native,
+            width,
+            height,
+        } => run_bench(repo_root, frames, json, native, width, height),
     }
 }
 
@@ -469,10 +491,44 @@ fn parse_args(args: &[String]) -> Result<MorphCmd, String> {
         "bench" => {
             let mut frames = DEFAULT_BENCH_FRAMES;
             let mut json = false;
+            let mut native = false;
+            let mut width = DEFAULT_BENCH_WIDTH;
+            let mut height = DEFAULT_BENCH_HEIGHT;
             let mut i = 1usize;
             while i < args.len() {
                 match args[i].as_str() {
                     "--json" => json = true,
+                    "--native" => native = true,
+                    "--width" => {
+                        let Some(raw) = args.get(i + 1) else {
+                            return Err(format!("Missing value for --width. {USAGE}"));
+                        };
+                        let parsed = raw
+                            .parse::<u32>()
+                            .map_err(|_| format!("Invalid --width value '{raw}'. {USAGE}"))?;
+                        if !(MIN_BENCH_WIDTH..=MAX_BENCH_WIDTH).contains(&parsed) {
+                            return Err(format!(
+                                "--width must be between {MIN_BENCH_WIDTH} and {MAX_BENCH_WIDTH}. {USAGE}"
+                            ));
+                        }
+                        width = parsed;
+                        i += 1;
+                    }
+                    "--height" => {
+                        let Some(raw) = args.get(i + 1) else {
+                            return Err(format!("Missing value for --height. {USAGE}"));
+                        };
+                        let parsed = raw
+                            .parse::<u32>()
+                            .map_err(|_| format!("Invalid --height value '{raw}'. {USAGE}"))?;
+                        if !(MIN_BENCH_HEIGHT..=MAX_BENCH_HEIGHT).contains(&parsed) {
+                            return Err(format!(
+                                "--height must be between {MIN_BENCH_HEIGHT} and {MAX_BENCH_HEIGHT}. {USAGE}"
+                            ));
+                        }
+                        height = parsed;
+                        i += 1;
+                    }
                     "--frames" => {
                         let Some(raw) = args.get(i + 1) else {
                             return Err(format!("Missing value for --frames. {USAGE}"));
@@ -494,7 +550,13 @@ fn parse_args(args: &[String]) -> Result<MorphCmd, String> {
                 }
                 i += 1;
             }
-            Ok(MorphCmd::Bench { frames, json })
+            Ok(MorphCmd::Bench {
+                frames,
+                json,
+                native,
+                width,
+                height,
+            })
         }
         other => Err(format!("Unknown morph subcommand '{other}'. {USAGE}")),
     }
@@ -605,7 +667,14 @@ fn run_probe(repo_root: &Path, json: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn run_bench(repo_root: &Path, frames: u64, json: bool) -> Result<(), String> {
+fn run_bench(
+    repo_root: &Path,
+    frames: u64,
+    json: bool,
+    native: bool,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
     let mut probe_cmd = Command::new("cargo");
     probe_cmd
         .current_dir(repo_root)
@@ -632,45 +701,113 @@ fn run_bench(repo_root: &Path, frames: u64, json: bool) -> Result<(), String> {
 
     let tiers = ["flat", "balanced", "layered", "optical"];
     let mut results: Vec<(&'static str, String)> = Vec::with_capacity(tiers.len());
-    for tier in tiers {
-        let mut bench_cmd = Command::new("cargo");
-        bench_cmd.current_dir(repo_root).args([
-            "run",
-            "-q",
-            "-p",
-            "srx-ui",
-            "--",
-            "--headless-bench",
-            "--frames",
-            &frames.to_string(),
-            "--fidelity-profile",
-            tier,
-            "--backdrop-mode",
-            "auto",
-            "--json",
-        ]);
-        let out = run_probe_command_bounded(&mut bench_cmd)
-            .map_err(|e| format!("Failed to run srx-ui bench ({tier}): {e}"))?;
-        if out.stdout_truncated {
-            return Err(format!("srx-ui bench ({tier}) output exceeded cap."));
-        }
-        if !out.status.success() {
-            let stderr = String::from_utf8_lossy(&out.stderr);
+    if native {
+        let build_status = Command::new("cargo")
+            .current_dir(repo_root)
+            .args([
+                "build",
+                "--release",
+                "-p",
+                "srx-ui",
+                "--features",
+                "gpui-native",
+            ])
+            .status()
+            .map_err(|e| format!("Failed to build srx-ui --features gpui-native: {e}"))?;
+        if !build_status.success() {
             return Err(format!(
-                "srx-ui bench ({tier}) failed ({}): {}",
-                out.status,
-                stderr.trim()
+                "cargo build --release -p srx-ui --features gpui-native failed ({build_status})."
             ));
         }
-        let body = String::from_utf8(out.stdout)
-            .map_err(|e| format!("srx-ui bench ({tier}) emitted invalid UTF-8: {e}"))?;
-        let trimmed = body.trim();
-        if !(trimmed.starts_with('{') && trimmed.ends_with('}')) {
-            return Err(format!(
-                "srx-ui bench ({tier}) did not return a JSON object."
-            ));
+        let bin_name = if cfg!(windows) {
+            "srx-ui.exe"
+        } else {
+            "srx-ui"
+        };
+        let bin_path = repo_root.join("target").join("release").join(bin_name);
+        let frames_str = frames.to_string();
+        let width_str = width.to_string();
+        let height_str = height.to_string();
+        for tier in tiers {
+            let mut bench_cmd = Command::new(&bin_path);
+            bench_cmd.current_dir(repo_root).args([
+                "--native-bench",
+                "--frames",
+                &frames_str,
+                "--width",
+                &width_str,
+                "--height",
+                &height_str,
+                "--fidelity-profile",
+                tier,
+                "--backdrop-mode",
+                "auto",
+                "--json",
+            ]);
+            let out = run_probe_command_bounded(&mut bench_cmd)
+                .map_err(|e| format!("Failed to run native srx-ui bench ({tier}): {e}"))?;
+            if out.stdout_truncated {
+                return Err(format!("native srx-ui bench ({tier}) output exceeded cap."));
+            }
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                return Err(format!(
+                    "native srx-ui bench ({tier}) failed ({}): {}",
+                    out.status,
+                    stderr.trim()
+                ));
+            }
+            let body = String::from_utf8(out.stdout)
+                .map_err(|e| format!("native srx-ui bench ({tier}) emitted invalid UTF-8: {e}"))?;
+            let trimmed = body.trim();
+            if !(trimmed.starts_with('{') && trimmed.ends_with('}')) {
+                return Err(format!(
+                    "native srx-ui bench ({tier}) did not return a JSON object."
+                ));
+            }
+            results.push((tier, trimmed.to_owned()));
         }
-        results.push((tier, trimmed.to_owned()));
+    } else {
+        for tier in tiers {
+            let mut bench_cmd = Command::new("cargo");
+            bench_cmd.current_dir(repo_root).args([
+                "run",
+                "-q",
+                "-p",
+                "srx-ui",
+                "--",
+                "--headless-bench",
+                "--frames",
+                &frames.to_string(),
+                "--fidelity-profile",
+                tier,
+                "--backdrop-mode",
+                "auto",
+                "--json",
+            ]);
+            let out = run_probe_command_bounded(&mut bench_cmd)
+                .map_err(|e| format!("Failed to run srx-ui bench ({tier}): {e}"))?;
+            if out.stdout_truncated {
+                return Err(format!("srx-ui bench ({tier}) output exceeded cap."));
+            }
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                return Err(format!(
+                    "srx-ui bench ({tier}) failed ({}): {}",
+                    out.status,
+                    stderr.trim()
+                ));
+            }
+            let body = String::from_utf8(out.stdout)
+                .map_err(|e| format!("srx-ui bench ({tier}) emitted invalid UTF-8: {e}"))?;
+            let trimmed = body.trim();
+            if !(trimmed.starts_with('{') && trimmed.ends_with('}')) {
+                return Err(format!(
+                    "srx-ui bench ({tier}) did not return a JSON object."
+                ));
+            }
+            results.push((tier, trimmed.to_owned()));
+        }
     }
 
     if json {
@@ -678,12 +815,50 @@ fn run_bench(repo_root: &Path, frames: u64, json: bool) -> Result<(), String> {
         for (tier, payload) in &results {
             entries.push(format!("\"{tier}\":{payload}"));
         }
+        if native {
+            println!(
+                "{{\"os\":\"{}\",\"arch\":\"{}\",\"native\":true,\"width\":{width},\"height\":{height},\"frames\":{frames},\"host_probe\":{host_trimmed},\"tiers\":{{{}}}}}",
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                entries.join(",")
+            );
+        } else {
+            println!(
+                "{{\"os\":\"{}\",\"arch\":\"{}\",\"frames\":{frames},\"host_probe\":{host_trimmed},\"tiers\":{{{}}}}}",
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                entries.join(",")
+            );
+        }
+    } else if native {
         println!(
-            "{{\"os\":\"{}\",\"arch\":\"{}\",\"frames\":{frames},\"host_probe\":{host_trimmed},\"tiers\":{{{}}}}}",
+            "Phase-0 Native Morph Benchmark (os={}, arch={}, logical={}x{}, frames={frames})",
             std::env::consts::OS,
             std::env::consts::ARCH,
-            entries.join(",")
+            width,
+            height
         );
+        println!("tier | backend | backing_px | bg | p50_us | p95_us | p99_us | rss_mib");
+        for (tier, payload) in &results {
+            let backend = extract_json_object_field(payload, "backend")
+                .map(|v| v.trim_matches('"'))
+                .unwrap_or("?");
+            let bw = extract_json_object_field(payload, "backing_w").unwrap_or("?");
+            let bh = extract_json_object_field(payload, "backing_h").unwrap_or("?");
+            let bg = extract_json_object_field(payload, "window_background")
+                .map(|v| v.trim_matches('"'))
+                .unwrap_or("?");
+            let p50 = extract_json_object_field(payload, "p50_us").unwrap_or("?");
+            let p95 = extract_json_object_field(payload, "p95_us").unwrap_or("?");
+            let p99 = extract_json_object_field(payload, "p99_us").unwrap_or("?");
+            let rss_mib = extract_json_object_field(payload, "rss_after_bytes")
+                .map(format_rss_mib)
+                .unwrap_or_else(|| "?".to_owned());
+            let backing = format!("{bw}x{bh}");
+            println!(
+                "{tier:<8} | {backend:<11} | {backing:>10} | {bg:<7} | {p50:>6} | {p95:>6} | {p99:>6} | {rss_mib:>7}"
+            );
+        }
     } else {
         println!(
             "Phase-0 Headless Morph Benchmark (os={}, arch={}, frames={frames})",
@@ -788,6 +963,9 @@ mod tests {
             Ok(MorphCmd::Bench {
                 frames: DEFAULT_BENCH_FRAMES,
                 json: false,
+                native: false,
+                width: DEFAULT_BENCH_WIDTH,
+                height: DEFAULT_BENCH_HEIGHT,
             })
         );
         assert_eq!(
@@ -795,6 +973,22 @@ mod tests {
             Ok(MorphCmd::Bench {
                 frames: 60,
                 json: true,
+                native: false,
+                width: DEFAULT_BENCH_WIDTH,
+                height: DEFAULT_BENCH_HEIGHT,
+            })
+        );
+        assert_eq!(
+            parse_args(&s(&[
+                "bench", "--native", "--width", "1920", "--height", "1080", "--frames", "120",
+                "--json"
+            ])),
+            Ok(MorphCmd::Bench {
+                frames: 120,
+                json: true,
+                native: true,
+                width: 1920,
+                height: 1080,
             })
         );
         assert_eq!(parse_args(&s(&["help"])), Ok(MorphCmd::Help));
@@ -808,6 +1002,12 @@ mod tests {
         assert!(parse_args(&s(&["bench", "--frames"])).is_err());
         assert!(parse_args(&s(&["bench", "--frames", "0"])).is_err());
         assert!(parse_args(&s(&["bench", "--frames", "99999"])).is_err());
+        assert!(parse_args(&s(&["bench", "--width"])).is_err());
+        assert!(parse_args(&s(&["bench", "--width", "100"])).is_err());
+        assert!(parse_args(&s(&["bench", "--width", "9999"])).is_err());
+        assert!(parse_args(&s(&["bench", "--height"])).is_err());
+        assert!(parse_args(&s(&["bench", "--height", "100"])).is_err());
+        assert!(parse_args(&s(&["bench", "--height", "9999"])).is_err());
         assert!(parse_args(&s(&["bench", "--bad"])).is_err());
     }
 

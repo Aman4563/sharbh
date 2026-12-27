@@ -44,6 +44,9 @@ fn print_help() {
     println!(
         "  srx-ui --headless-bench [--frames <N>] [--theme <slug>] [--json] [--fidelity-profile <auto|f0..f5|plain|solid|flat|balanced|layered|optical>] [--backdrop-mode <auto|vibrancy|opaque>]"
     );
+    println!(
+        "  srx-ui --native-bench [--width <PX>] [--height <PX>] [--frames <N>] [--theme <slug>] [--json] [--fidelity-profile <auto|f0..f5|plain|solid|flat|balanced|layered|optical>] [--backdrop-mode <auto|vibrancy|opaque>]"
+    );
     println!("  srx-ui --live-status --state-dir <path> [--json] [--kiosk-tv]");
     println!("  srx-ui --version | --help");
     println!(
@@ -116,6 +119,7 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut smoke_render = false;
     let mut headless_bench = false;
+    let mut native_bench = false;
     let mut live_status = false;
     let mut open_window = false;
     let mut as_json = false;
@@ -123,6 +127,8 @@ fn run() -> Result<(), String> {
     let mut workspace_root: Option<PathBuf> = None;
     let mut kiosk_tv = false;
     let mut frames: u64 = 1000;
+    let mut width_px: u32 = 1280;
+    let mut height_px: u32 = 720;
     let mut cli_theme: Option<String> = None;
     let mut cli_font_profile: Option<String> = None;
     let mut cli_fidelity_profile: Option<String> = None;
@@ -144,10 +150,35 @@ fn run() -> Result<(), String> {
             }
             "--smoke-render" => smoke_render = true,
             "--headless-bench" => headless_bench = true,
+            "--native-bench" => native_bench = true,
             "--live-status" => live_status = true,
             "--window" => open_window = true,
             "--json" => as_json = true,
             "--kiosk-tv" => kiosk_tv = true,
+            "--width" => {
+                let Some(raw) = args.get(i + 1) else {
+                    return Err("missing value for --width".to_owned());
+                };
+                width_px = raw
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid --width value: {raw}"))?;
+                if !(320..=7680).contains(&width_px) {
+                    return Err("--width must be between 320 and 7680".to_owned());
+                }
+                i += 1;
+            }
+            "--height" => {
+                let Some(raw) = args.get(i + 1) else {
+                    return Err("missing value for --height".to_owned());
+                };
+                height_px = raw
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid --height value: {raw}"))?;
+                if !(240..=4320).contains(&height_px) {
+                    return Err("--height must be between 240 and 4320".to_owned());
+                }
+                i += 1;
+            }
             "--state-dir" => {
                 let Some(raw) = args.get(i + 1) else {
                     return Err("missing value for --state-dir".to_owned());
@@ -250,6 +281,41 @@ fn run() -> Result<(), String> {
         cli_backdrop_mode.as_deref(),
     )?;
     let requested_font_profile = cli_font_profile.or_else(srx_ui::read_user_global_font_profile);
+
+    if native_bench {
+        #[cfg(feature = "gpui-native")]
+        {
+            return srx_ui::gpui_app::run_native_bench(
+                kiosk_tv,
+                theme_id,
+                resolved_cvd_safe,
+                backdrop_mode,
+                requested_profile,
+                requested_level_pct,
+                srx_ui::gpui_app::NativeBenchOptions {
+                    width_px: width_px as f32,
+                    height_px: height_px as f32,
+                    frames,
+                    as_json,
+                },
+            );
+        }
+        #[cfg(not(feature = "gpui-native"))]
+        {
+            let _ = (
+                width_px,
+                height_px,
+                frames,
+                as_json,
+                backdrop_mode,
+                requested_profile,
+                requested_level_pct,
+            );
+            return Err(
+                "native bench mode requires srx-ui built with --features gpui-native".to_owned(),
+            );
+        }
+    }
 
     let explicit_headless = smoke_render || headless_bench || live_status;
     #[cfg(feature = "gpui-native")]

@@ -133,6 +133,15 @@ impl SharbhDesktopView {
     }
 }
 
+/// Parameters for [`run_native_bench`] measuring live native GPUI frame latency and RSS.
+#[derive(Debug, Clone, Copy)]
+pub struct NativeBenchOptions {
+    pub width_px: f32,
+    pub height_px: f32,
+    pub frames: u64,
+    pub as_json: bool,
+}
+
 /// Launches the native GPUI desktop window connected to optional `state_dir` and `workspace_root`.
 #[cfg(feature = "gpui-native")]
 pub fn run_native_window(
@@ -411,5 +420,261 @@ pub fn run_native_window_with_morph_level(
             .detach();
             cx.activate(true);
         });
+    Ok(())
+}
+
+#[cfg(feature = "gpui-native")]
+struct NativeBenchState {
+    frames_target: u64,
+    frames_done: u64,
+    started: std::time::Instant,
+    last_frame: std::time::Instant,
+    deadline: std::time::Instant,
+    samples_us: Vec<u64>,
+    rss_before_bytes: Option<u64>,
+    window_background: &'static str,
+    as_json: bool,
+    theme_slug: &'static str,
+    view: WeakEntity<SharbhDesktopView>,
+}
+
+#[cfg(feature = "gpui-native")]
+fn percentile_us(sorted: &[u64], pct: usize) -> u64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    let idx = (sorted.len().saturating_sub(1) * pct) / 100;
+    sorted[idx]
+}
+
+#[cfg(feature = "gpui-native")]
+fn schedule_native_bench_frame(
+    state: std::rc::Rc<std::cell::RefCell<NativeBenchState>>,
+    window: &mut Window,
+) {
+    let next_state = std::rc::Rc::clone(&state);
+    window.on_next_frame(move |window, cx| {
+        let now = std::time::Instant::now();
+        let done = {
+            let mut st = next_state.borrow_mut();
+            let frame_us = now
+                .duration_since(st.last_frame)
+                .as_micros()
+                .min(u128::from(u64::MAX)) as u64;
+            st.last_frame = now;
+            st.samples_us.push(frame_us);
+            st.frames_done = st.frames_done.saturating_add(1);
+            st.frames_done >= st.frames_target || now >= st.deadline
+        };
+
+        if !done {
+            let view = next_state.borrow().view.clone();
+            let _ = view.update(cx, |_, cx| cx.notify());
+            window.refresh();
+            schedule_native_bench_frame(next_state, window);
+            return;
+        }
+
+        let vp = window.viewport_size();
+        let scale_factor = window.scale_factor();
+        let logical_w = f32::from(vp.width);
+        let logical_h = f32::from(vp.height);
+        let backing_w = (logical_w * scale_factor).round().max(0.0) as u32;
+        let backing_h = (logical_h * scale_factor).round().max(0.0) as u32;
+        let rss_after_bytes = srx_sys::detect_self_rss_bytes();
+
+        let (frames_target, frames_done, timed_out, elapsed_ms, mut samples_us, rss_before_bytes, window_background, as_json, theme_slug, view) = {
+            let mut st = next_state.borrow_mut();
+            let elapsed = now
+                .duration_since(st.started)
+                .as_millis()
+                .min(u128::from(u64::MAX)) as u64;
+            let timed_out = st.frames_done < st.frames_target && now >= st.deadline;
+            let samples = std::mem::take(&mut st.samples_us);
+            (
+                st.frames_target,
+                st.frames_done,
+                timed_out,
+                elapsed,
+                samples,
+                st.rss_before_bytes,
+                st.window_background,
+                st.as_json,
+                st.theme_slug,
+                st.view.clone(),
+            )
+        };
+        samples_us.sort_unstable();
+        let p50_us = percentile_us(&samples_us, 50);
+        let p95_us = percentile_us(&samples_us, 95);
+        let p99_us = percentile_us(&samples_us, 99);
+        let max_us = samples_us.last().copied().unwrap_or(0);
+        let (fidelity, backdrop, refresh_mhz) = view
+            .read_with(cx, |v, _| {
+                (
+                    v.shell.morph_engine.active_profile().as_str(),
+                    v.shell.host_snapshot.backdrop_mode.as_str(),
+                    v.shell.host_snapshot.display_refresh_mhz,
+                )
+            })
+            .unwrap_or(("unknown", "unknown", 0));
+        let backend = native_backend_label();
+        if as_json {
+            let payload = serde_json::json!({
+                "backend": backend,
+                "theme": theme_slug,
+                "fidelity": fidelity,
+                "backdrop": backdrop,
+                "window_background": window_background,
+                "frames": frames_done,
+                "frames_target": frames_target,
+                "timed_out": timed_out,
+                "logical_w": logical_w,
+                "logical_h": logical_h,
+                "scale_factor": scale_factor,
+                "backing_w": backing_w,
+                "backing_h": backing_h,
+                "refresh_mhz": refresh_mhz,
+                "elapsed_ms": elapsed_ms,
+                "p50_us": p50_us,
+                "p95_us": p95_us,
+                "p99_us": p99_us,
+                "max_us": max_us,
+                "rss_before_bytes": rss_before_bytes,
+                "rss_after_bytes": rss_after_bytes,
+            });
+            println!("{payload}");
+        } else {
+            println!(
+                "srx-ui native-bench: backend={backend} theme={theme_slug} fidelity={fidelity} backdrop={backdrop} bg={window_background} backing={backing_w}x{backing_h} scale={scale_factor:.2} refresh_mhz={refresh_mhz} frames={frames_done}/{frames_target} timed_out={timed_out} elapsed_ms={elapsed_ms} p50_us={p50_us} p95_us={p95_us} p99_us={p99_us} max_us={max_us} rss_before={} rss_after={}",
+                rss_before_bytes.unwrap_or(0),
+                rss_after_bytes.unwrap_or(0),
+            );
+        }
+        window.remove_window();
+        cx.quit();
+    });
+}
+
+/// Benchmarks native GPUI window rendering across `bench.frames` frames and prints telemetry.
+#[cfg(feature = "gpui-native")]
+#[allow(clippy::too_many_arguments)]
+pub fn run_native_bench(
+    kiosk_tv: bool,
+    theme_id: ThemeId,
+    cvd_safe: bool,
+    backdrop_mode: srx_kit::BackdropMode,
+    requested_profile: Option<srx_proto::FidelityProfile>,
+    requested_level_pct: Option<u8>,
+    bench: NativeBenchOptions,
+) -> Result<(), String> {
+    let rss_before_bytes = srx_sys::detect_self_rss_bytes();
+    let error_slot: std::rc::Rc<std::cell::RefCell<Option<String>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(None));
+    let open_err_slot = std::rc::Rc::clone(&error_slot);
+
+    gpui_platform::application()
+        .with_quit_mode(gpui::QuitMode::LastWindowClosed)
+        .run(move |cx: &mut App| {
+            crate::daemon::register_ui_main_thread();
+            let bounds = Bounds::centered(None, size(px(bench.width_px), px(bench.height_px)), cx);
+            #[cfg(target_os = "macos")]
+            let titlebar = Some(TitlebarOptions {
+                title: Some(SharedString::from("Sharbh Bench")),
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(14.0), px(14.0))),
+            });
+            #[cfg(not(target_os = "macos"))]
+            let titlebar = Some(TitlebarOptions {
+                title: Some(SharedString::from("Sharbh Bench")),
+                ..Default::default()
+            });
+            let initial_refresh_mhz = cx
+                .active_display()
+                .or_else(|| cx.primary_display())
+                .and_then(|d| d.refresh_interval())
+                .map(DesktopShell::refresh_mhz_from_interval)
+                .unwrap_or(srx_kit::DEFAULT_REFRESH_MHZ);
+            let window_background = resolve_native_window_background(
+                backdrop_mode,
+                initial_refresh_mhz,
+                requested_profile,
+                kiosk_tv,
+                theme_id,
+                cfg!(target_os = "macos"),
+            );
+            let window_background_label = match window_background {
+                WindowBackgroundAppearance::Opaque => "opaque",
+                WindowBackgroundAppearance::Transparent => "transparent",
+                WindowBackgroundAppearance::Blurred => "blurred",
+                _ => "other",
+            };
+            let opening = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_min_size: Some(size(px(320.0), px(240.0))),
+                    titlebar,
+                    window_background,
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    let entity = cx.new(|cx| {
+                        let handle = cx.focus_handle();
+                        let mut view = SharbhDesktopView::with_workspace_and_fonts_deferred(
+                            None,
+                            None,
+                            kiosk_tv,
+                            theme_id,
+                            cvd_safe,
+                            None,
+                            &[],
+                        );
+                        if !kiosk_tv {
+                            let _ = view.shell.set_backdrop_mode(backdrop_mode, 0);
+                            if let Some(profile) = requested_profile {
+                                let pct = requested_level_pct
+                                    .unwrap_or_else(|| profile.default_level_pct());
+                                let _ = view.shell.set_morph_slider(false, pct, Some(profile), 0);
+                            }
+                        }
+                        view.attach_native_platform_probes(window, cx);
+                        view.set_focus_handle(handle.clone());
+                        view.bootstrap_interactive_window();
+                        window.focus(&handle, cx);
+                        view
+                    });
+                    let now = std::time::Instant::now();
+                    let state = std::rc::Rc::new(std::cell::RefCell::new(NativeBenchState {
+                        frames_target: bench.frames.max(1),
+                        frames_done: 0,
+                        started: now,
+                        last_frame: now,
+                        deadline: now + std::time::Duration::from_secs(30),
+                        samples_us: Vec::with_capacity(bench.frames.min(10_000) as usize),
+                        rss_before_bytes,
+                        window_background: window_background_label,
+                        as_json: bench.as_json,
+                        theme_slug: theme_id.slug(),
+                        view: entity.downgrade(),
+                    }));
+                    schedule_native_bench_frame(state, window);
+                    window.refresh();
+                    entity
+                },
+            );
+            cx.spawn(async move |cx| {
+                if let Err(err) = opening.await {
+                    *open_err_slot.borrow_mut() =
+                        Some(format!("failed to open GPUI bench window: {err}"));
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
+            cx.activate(true);
+        });
+
+    if let Some(err) = error_slot.borrow_mut().take() {
+        return Err(err);
+    }
     Ok(())
 }
