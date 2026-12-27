@@ -56,6 +56,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 const MAX_CLI_FILES: usize = 256;
 const MAX_CLI_FILE_BYTES: u64 = 256 * 1024;
 const MAX_SCAN_ALLOW_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_CARGO_MUTANTS_JSON_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_CLI_DEPTH: usize = 8;
 const MAX_CLI_VISITED_ENTRIES: usize = 16_384;
 const MAX_CLI_SPDX: usize = 512;
@@ -2095,7 +2096,8 @@ fn run_cli_lane2(args: &[String]) -> Result<ExitCode, String> {
             algo: RepoHashAlgo::Sha256,
             bytes: parse_hex_exact::<32>(&oid_hex, "--tree-oid")?,
         };
-        let raw = read_regular_text_bounded(&path, "cargo-mutants-json", MAX_CLI_FILE_BYTES)?;
+        let raw =
+            read_regular_text_bounded(&path, "cargo-mutants-json", MAX_CARGO_MUTANTS_JSON_BYTES)?;
         let mut_report = parse_cargo_mutants_outcomes(&raw, change_id, tree_oid, recorded_ns)?;
         evaluate_mutation_report_envelope(&mut_report, Sha384Digest([0u8; 48]), &utc)
             .map_err(|e| format!("cargo-mutants evaluation failed: {e}"))?
@@ -4197,6 +4199,41 @@ mod batch_af_tests {
         assert!(!is_safe_cli_rel_path("/abs.rs"));
         assert!(!is_safe_cli_rel_path("a\u{E0041}b.rs"));
         assert!(is_safe_cli_rel_path("crates/srx-verify/src/main.rs"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lane2_accepts_cargo_mutants_outcomes_over_256kib() {
+        let dir = temp_dir("lane2-large-mutants");
+        let outcomes_path = dir.join("outcomes.json");
+        let padding = "x".repeat(300 * 1024);
+        let payload = format!(
+            "{{\"outcomes\":[{{\"summary\":\"CaughtMutant\",\"scenario\":{{\"Mutant\":{{\"name\":\"{padding}\"}}}}}}]}}"
+        );
+        assert!(payload.len() > 256 * 1024);
+        fs::write(&outcomes_path, payload.as_bytes()).unwrap_or_else(|e| panic!("write json: {e}"));
+
+        let change_id = "01".repeat(16);
+        let tree_oid = "02".repeat(32);
+        let raw = read_regular_text_bounded(
+            &outcomes_path,
+            "cargo-mutants-json",
+            MAX_CARGO_MUTANTS_JSON_BYTES,
+        )
+        .unwrap_or_else(|e| panic!("read >256KiB outcomes.json: {e}"));
+        let parsed = parse_cargo_mutants_outcomes(
+            &raw,
+            ChangeId(parse_hex_exact::<16>(&change_id, "--change-id").unwrap_or([0u8; 16])),
+            Oid {
+                algo: RepoHashAlgo::Sha256,
+                bytes: parse_hex_exact::<32>(&tree_oid, "--tree-oid").unwrap_or([0u8; 32]),
+            },
+            1,
+        )
+        .unwrap_or_else(|e| panic!("parse outcomes.json: {e}"));
+        assert_eq!(parsed.total_mutants, 1);
+        assert_eq!(parsed.killed_mutants, 1);
 
         let _ = fs::remove_dir_all(&dir);
     }

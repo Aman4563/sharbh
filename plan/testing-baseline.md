@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Baseline (Phase 0A snapshot; Linux CI items pending)
+* **Status:** Updated (Phase 2/3 Warn-Window Snapshot)
 * **Date:** `2026-12-25`
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Testing Design](../design/testing.md) | [ADR-0026](../adr/0026-tdd.md) | [ADR-0028](../adr/0028-testing.md)
@@ -68,3 +68,16 @@ These Phase 0A items remain open until executed on an `ubuntu-latest` GitHub Act
 * Cold and warm `merge_base + ΔT` replay timings on `srx-ui`, `srxd`, and `srx-proto` on `ubuntu-latest`.
 * `CiTier 1` runner-minute delta and GitHub `10 GB` cache usage baseline.
 * Exact Clippy `disallowed_methods` count per crate after Phase 1 adds root `clippy.toml`.
+
+## 5. Live CI and Mutation Baseline Updates (2026-12-26 to 2026-12-27)
+
+These measured values update pending Phase 0A items from live CI runs and local checks.
+
+| Check | Status | Measured Result |
+| :--- | :--- | :--- |
+| `supply-chain` `cargo deny` (`srx-ui --features gpui-headless` and `4` excluded arcade/island crates) | Pass | All checks passed on `ubuntu-latest` (runs `51954706683`, `52059352979`) |
+| `cargo xtask tdd clippy-ratchet --offline` (`6a1d82f16`) | Pass | `live=790`, `baseline=817`, `headroom=27` (`17s` warm) |
+| `cargo-mutants` `srx-sandbox` (`52068945580`, `3/4` shards, `6–19 min`) | Measured | `432` caught, `967` missed, `26` unviable (`30.9%` viable kill rate) |
+| `cargo-mutants` `srx-proto` (`52068945580`, `3/4` shards, `50–52 min`) | Measured | `649` caught, `304` missed, `45` unviable (`68.1%` viable kill rate) |
+
+Linux `gpui-headless` and `journeys_desktop` timings remain pending until `ubuntu-latest` clears Clippy and completes Step 33.
