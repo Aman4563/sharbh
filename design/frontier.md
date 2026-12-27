@@ -330,8 +330,8 @@ Emit scrubbed `AtomicU64` plus OTLP counters with `EXT_TAG_TRACE_CTX` correlatio
   * Tier 2A zero-gradient distillation leads; Tier 2B RLVR stays strictly opt-in for `>= 64 GiB`/cluster GPUs.
   * `DbCustodyLock`, frozen `srx-audit.db` v1, additive `KERNEL_V14_DDL` (or alpha `srx-frontier.db`), and `CapFlags` `1 << 41..=44`.
   * Two-Vocabulary Rule, auto-allow reversible worktree edits with one-key Undo, plain Git `.srx/rules/`, and 3-Layer Change Summary.
-* **Open objections for Step 3 user confirmation:**
-  1. Confirm deferring custom local GQA/KV engines and on-laptop RLVR in favor of `Interop` `llama-server`/`mlx-lm` plus Tier 2A zero-gradient distillation.
-  2. Confirm `DbCustodyLock`, `Tier1MicroVm` for untrusted live apps, and `TrustRank` distillation quarantine as hard Phase 0/1 release gates.
-  3. Confirm auto-allow reversible worktree edits with one-key Undo (`500 ms` dwell for irreversible/boundary actions only) and plain Git `.srx/rules/`.
+* **Resolved Goldfish objections (locked for handoff):**
+  1. **Compute scope (locked):** Defer custom local GQA/KV engines and on-laptop RLVR in favor of `Interop` `llama-server`/`mlx-lm` plus Tier 2A zero-gradient distillation (`$0`).
+  2. **Security gates (locked):** Enforce `DbCustodyLock`, `Tier1MicroVm` for untrusted live apps, and `TrustRank` distillation quarantine as hard Phase 0/1 release gates.
+  3. **UX ergonomics (locked):** Auto-allow reversible worktree edits with one-key Undo (`500 ms` dwell for irreversible/boundary actions only) and plain Git `.srx/rules/`.
 * **ADR staging (after `ADR-0035`):** `ADR-0036` (Unified `CheckpointCoordinator` and `ReplayTapeV2`), `ADR-0037` (Two-Tier Airlocked Distillation and Skill Graduation), `ADR-0038` (Semantic Claims and Behavioral Review), and `ADR-0039` (Four-Zone KV Engine and `ContextIR`).
