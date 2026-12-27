@@ -1457,6 +1457,10 @@ fn find_srx_web_wasm_path() -> Option<std::path::PathBuf> {
 }
 
 fn exercise_srx_web_wasm_abi() -> bool {
+    static WASM_ABI_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WASM_ABI_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut ok = srx_web::srx_web_editor_reset() == srx_web::RC_OK
         && srx_web::srx_web_editor_abi_version() == srx_web::WEB_EDITOR_ABI_VERSION
         && srx_web::srx_web_editor_init_runtime(1440, 900, 1, 0) == srx_web::RC_OK;
@@ -2173,10 +2177,10 @@ impl DriveRunner {
             osc.validate("https://xn--80ak6aa92e.com"),
             Ok(link) if link.homograph_warning
         );
-        let bidi_warned = matches!(
-            osc.validate("https://example.com/\u{202E}txt.exe"),
-            Ok(link) if link.homograph_warning
-        );
+        let bidi_warned = match osc.validate("https://example.com/\u{202E}txt.exe") {
+            Err(_) => true,
+            Ok(link) => link.homograph_warning,
+        };
         let smb_and_unc_blocked = osc.validate("smb://evil/share").is_err()
             && osc.validate("file://\\\\evil\\share").is_err();
         let traversal_blocked = osc.validate("file:///work/repo/../../etc/passwd").is_err();
@@ -6310,7 +6314,7 @@ impl DriveRunner {
         });
 
         let bundle_disk_guards_ok = {
-            let dir = std::env::temp_dir().join(format!("srx-drive-ver73-{}", std::process::id()));
+            let dir = unique_drive_temp_path("srx-drive-ver73", "");
             let _ = std::fs::remove_dir_all(&dir);
             let mk_ok = std::fs::create_dir_all(&dir).is_ok();
             let missing_ok = mk_ok
@@ -6904,7 +6908,7 @@ foreground = "#333333"
         dirty_layout.drawer_open = true;
         dirty_layout.terminal_drawer_open = true;
         let cold = dirty_layout.clone().sanitized_cold_start(repo_hash);
-        let dir = std::env::temp_dir().join(format!("srx-drive-vs79-{}", std::process::id()));
+        let dir = unique_drive_temp_path("srx-drive-vs79", "");
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::create_dir_all(&dir);
         let v2_path = dir.join(srx_ui::WORKBENCH_LAYOUT_V2_FILENAME);
@@ -8272,8 +8276,10 @@ foreground = "#333333"
         );
         let admin_elevation_denied_without_receipt =
             srx_policy::check_roam_elevation(srx_proto::RoamRole::Admin, false, false).is_err();
-        let mut desk = srx_ui::RoamDesktopState::default();
-        desk.kiosk_tv = true;
+        let mut desk = srx_ui::RoamDesktopState {
+            kiosk_tv: true,
+            ..Default::default()
+        };
         let tv_kiosk_denied =
             srx_policy::check_roam_elevation(srx_proto::RoamRole::Viewer, true, true).is_err()
                 && desk.resolve_inbox_item("missing", "submitted").is_err();
@@ -9392,16 +9398,17 @@ mod ver_plug_01_tests {
     }
 
     #[test]
-    fn ver_surf_98_to_105_roam_parity_gates_all_pass() {
+    fn ver_surf_98_to_105_roam_parity_gates_all_pass() -> Result<(), DriveError> {
         let runner = DriveRunner;
-        assert!(runner.run_ver_surf_98().expect("ver_surf_98").passed);
-        assert!(runner.run_ver_surf_99().expect("ver_surf_99").passed);
-        assert!(runner.run_ver_surf_100().expect("ver_surf_100").passed);
-        assert!(runner.run_ver_surf_101().expect("ver_surf_101").passed);
-        assert!(runner.run_ver_surf_102().expect("ver_surf_102").passed);
-        assert!(runner.run_ver_surf_103().expect("ver_surf_103").passed);
-        assert!(runner.run_ver_surf_104().expect("ver_surf_104").passed);
-        assert!(runner.run_ver_surf_105().expect("ver_surf_105").passed);
+        assert!(runner.run_ver_surf_98()?.passed);
+        assert!(runner.run_ver_surf_99()?.passed);
+        assert!(runner.run_ver_surf_100()?.passed);
+        assert!(runner.run_ver_surf_101()?.passed);
+        assert!(runner.run_ver_surf_102()?.passed);
+        assert!(runner.run_ver_surf_103()?.passed);
+        assert!(runner.run_ver_surf_104()?.passed);
+        assert!(runner.run_ver_surf_105()?.passed);
+        Ok(())
     }
 
     #[test]

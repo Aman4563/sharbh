@@ -232,7 +232,20 @@ fn load_existing_seal_key(key_path: &Path) -> Result<Zeroizing<[u8; 32]>, Daemon
                 "ptc seal key changed during open".to_owned(),
             ));
         }
-        if post.nlink() != 1 {
+        let mut nlink = post.nlink();
+        if nlink > 1 {
+            for _ in 0..20 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                let refreshed = file
+                    .metadata()
+                    .map_err(|e| DaemonError::Io(format!("fstat ptc seal key: {e}")))?;
+                nlink = refreshed.nlink();
+                if nlink == 1 {
+                    break;
+                }
+            }
+        }
+        if nlink != 1 {
             return Err(DaemonError::Io(
                 "ptc seal key must not have multiple hard links".to_owned(),
             ));

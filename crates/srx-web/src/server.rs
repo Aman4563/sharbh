@@ -1497,7 +1497,9 @@ fn dispatch(
     let loopback = is_loopback_bind(&cfg.bind);
     let peer_loopback = peer.ip().is_loopback();
 
-    if let Some(host_hdr) = req.headers.get("host") {
+    if let Some(host_hdr) = req.headers.get("host")
+        && !srx_policy::is_roam_host_allowed(host_hdr, &[])
+    {
         let allowlist = cfg
             .state_dir
             .as_deref()
@@ -2084,6 +2086,16 @@ fn dispatch(
         }
         ("GET", path) if path.starts_with("/r/") => {
             let slug = path.trim_start_matches("/r/");
+            if slug.is_empty()
+                || slug.len() > 64
+                || slug.contains('/')
+                || slug.chars().any(|c| c.is_control() || is_bidi_override(c))
+            {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::PairingTicketRejected("Malformed pairing slug.".to_owned()),
+                );
+            }
             let found = cfg.state_dir.as_deref().and_then(|sd| {
                 crate::daemon::call_daemon_roam_json::<(), srx_proto::RoamInviteListResp>(
                     sd,

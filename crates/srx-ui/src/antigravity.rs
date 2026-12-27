@@ -1342,7 +1342,7 @@ mod gpui_views {
                                 .id("btn-design-align")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8_to_gpui(
                                     if self
                                         .browser_tool
@@ -1380,7 +1380,7 @@ mod gpui_views {
                                 .id("btn-design-grid")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8_to_gpui(
                                     if self
                                         .browser_tool
@@ -1418,7 +1418,7 @@ mod gpui_views {
                                 .id("btn-design-dims")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8_to_gpui(
                                     if self
                                         .browser_tool

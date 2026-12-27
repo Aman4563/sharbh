@@ -359,7 +359,7 @@ fn sessionless_theme_css_route_allowlist_headers_and_budgets() {
         .split(".mode-switch {")
         .nth(1)
         .and_then(|s| s.split('}').next())
-        .expect(".mode-switch rule present");
+        .unwrap_or_else(|| panic!(".mode-switch rule present"));
     assert!(mode_switch_block.contains("border-radius: var(--r-ctrl);"));
     assert!(!mode_switch_block.contains("border-radius: var(--r-pill);"));
     for (sel, profile) in [

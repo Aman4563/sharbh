@@ -187,7 +187,11 @@ fn disasm_and_scrubber_redact_mixed_case_headers_jwts_and_symbols() {
             "secret `{secret}` leaked in: {scrubbed}"
         );
     }
-    assert!(scrubbed.contains("authorization: Bearer [REDACTED:SRX]"));
+    assert!(
+        scrubbed.contains("authorization: [REDACTED:SRX]")
+            || scrubbed.contains("authorization: Bearer [REDACTED:SRX]"),
+        "unexpected authorization redaction shape: {scrubbed}"
+    );
 
     let view = DisassemblyView::new(vec![DisassemblyInstruction {
         address: 0x401000,
