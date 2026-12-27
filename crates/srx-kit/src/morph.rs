@@ -2769,7 +2769,7 @@ impl Bps {
     }
 }
 
-/// Returns the static APCA-verified scrim opacity for `theme_index` (`0..22`).
+/// Returns the static APCA-verified scrim opacity for `theme_index` (`0..24`).
 ///
 /// Out-of-range indices fail closed to [`Bps::OPAQUE`].
 #[must_use]
@@ -3723,8 +3723,11 @@ mod fidelity_kernel_tests {
     fn histogram_is_64_byte_pod_and_scrim_table_fails_closed() {
         assert_eq!(core::mem::size_of::<TumblingHistogram>(), 64);
         assert_eq!(theme_scrim_min_bps(6), Bps::OPAQUE);
-        assert_eq!(theme_scrim_min_bps(20), Bps::OPAQUE);
-        assert_eq!(theme_scrim_min_bps(21), Bps::OPAQUE);
+        assert_eq!(theme_scrim_min_bps(20), Bps::new(8_780));
+        assert_eq!(theme_scrim_min_bps(21), Bps::new(8_760));
+        assert_eq!(theme_scrim_min_bps(22), Bps::OPAQUE);
+        assert_eq!(theme_scrim_min_bps(23), Bps::OPAQUE);
+        assert_eq!(theme_scrim_min_bps(24), Bps::OPAQUE);
         assert_eq!(theme_scrim_min_bps(99), Bps::OPAQUE);
     }
 }

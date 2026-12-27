@@ -731,7 +731,7 @@ mod tests {
     fn canonical_surface_defaults_align_all_six_surfaces() {
         assert_eq!(CANONICAL_SURFACE_DEFAULTS.theme_slug, "sharbh-dark");
         assert_eq!(CANONICAL_SURFACE_DEFAULTS.density, UiDensity::Normal);
-        assert!(CANONICAL_SURFACE_DEFAULTS.morph_auto);
+        const { assert!(CANONICAL_SURFACE_DEFAULTS.morph_auto) };
         assert_eq!(
             CANONICAL_SURFACE_DEFAULTS.fidelity,
             FidelityProfile::Balanced
