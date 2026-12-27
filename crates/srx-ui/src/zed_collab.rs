@@ -10,6 +10,24 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Maximum peer follow relationships retained in [`CollabWorkbenchModel`].
 pub const MAX_UI_FOLLOW_PEERS: usize = 256;
 
+/// Decodes an exact 64-character ASCII hex peer node ID, rejecting all-zero IDs.
+pub(crate) fn parse_peer_node_id(hex: &str) -> Option<[u8; 32]> {
+    let bytes = hex.as_bytes();
+    if bytes.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, chunk) in bytes.as_chunks::<2>().0.iter().enumerate() {
+        let hi = (chunk[0] as char).to_digit(16)?;
+        let lo = (chunk[1] as char).to_digit(16)?;
+        out[i] = ((hi << 4) | lo) as u8;
+    }
+    if out == [0u8; 32] {
+        return None;
+    }
+    Some(out)
+}
+
 /// One remote peer's presence and cursor position inside [`CollabWorkbenchModel`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiPeerPresence {
@@ -35,6 +53,7 @@ pub struct UiCollabChannel {
 #[derive(Debug, Default)]
 pub struct CollabWorkbenchModel {
     pub local_peer_id: String,
+    pub active_room_id: Option<String>,
     pub relay_url: Option<String>,
     pub following_peer: Option<String>,
     peer_follows: BTreeMap<String, String>,

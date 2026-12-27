@@ -3854,6 +3854,33 @@ fn outliner_v040_live_results_update_srs_graph_whiteboard_and_pdf_cas() {
 }
 
 #[test]
+fn collab_peer_node_id_parser_validates_hex_and_rejects_zero() {
+    let sample = [0xABu8; 32];
+    let mut hex = String::with_capacity(64);
+    for b in sample {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    assert_eq!(crate::zed_collab::parse_peer_node_id(&hex), Some(sample));
+    assert_eq!(crate::zed_collab::parse_peer_node_id(&"0".repeat(64)), None);
+    assert_eq!(crate::zed_collab::parse_peer_node_id("abcd"), None);
+    assert_eq!(crate::zed_collab::parse_peer_node_id(&"z".repeat(64)), None);
+    assert_eq!(crate::zed_collab::parse_peer_node_id(&"a".repeat(66)), None);
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let applied = view.apply_collab_peer_cursors(vec![srx_proto::CollabPeerCursorDto {
+        node_id: sample,
+        device_label: "peer-a".to_owned(),
+        doc_id: "src/main.rs".to_owned(),
+        line: 12,
+        col: 4,
+        updated_lamport: 1,
+    }]);
+    assert_eq!(applied, 1);
+    assert!(view.zed_collab.peers().contains_key(&hex));
+}
+
+#[test]
 fn collab_join_and_leave_room_enforce_kiosk_and_relay_guards() {
     use crate::gpui::chrome::multiplayer_pill_label;
 
@@ -4326,7 +4353,17 @@ fn thread_deep_link_enforces_airgap_kiosk_and_500ms_dwell_and_deafen_implies_mut
     view.confirm_pending_thread_join(500)
         .unwrap_or_else(|e| panic!("confirm_pending_thread_join failed: {e}"));
     assert!(view.zed_collab.in_call);
+    assert_eq!(view.zed_collab.active_room_id.as_deref(), Some("room-7"));
     assert!(view.pending_thread_join.is_none());
+
+    // Leaving room clears active_room_id cleanly.
+    view.execute_palette_action("collab: leave room")
+        .unwrap_or_else(|e| panic!("leave room failed: {e}"));
+    assert!(view.zed_collab.active_room_id.is_none());
+    view.open_thread_deep_link(link, 2_000, EgressTier::InternetRelay)
+        .unwrap_or_else(|e| panic!("re-open_thread_deep_link for deafen failed: {e}"));
+    view.confirm_pending_thread_join(500)
+        .unwrap_or_else(|e| panic!("confirm_pending_thread_join for deafen failed: {e}"));
 
     // Deafen implies mute.
     view.execute_palette_action("collab: toggle deafen")

@@ -939,10 +939,24 @@ impl SharbhDesktopView {
         let Some(pending) = self.pending_thread_join.clone() else {
             return Err(SurfaceError::Platform("no pending thread join".to_owned()));
         };
+        let prev_relay = self.zed_collab.relay_url.clone();
+        let prev_room = self.zed_collab.active_room_id.clone();
         self.zed_collab.set_relay_url(&pending.relay_url, false)?;
-        self.execute_palette_action("collab: join room")?;
+        self.zed_collab.active_room_id = Some(pending.thread_id);
+        if let Err(err) = self.execute_palette_action("collab: join room") {
+            self.zed_collab.relay_url = prev_relay;
+            self.zed_collab.active_room_id = prev_room;
+            return Err(err);
+        }
         self.pending_thread_join = None;
         Ok(())
+    }
+
+    pub(crate) fn effective_collab_room_id(&self) -> String {
+        self.zed_collab
+            .active_room_id
+            .clone()
+            .unwrap_or_else(|| self.zed_delta.active_worktree_id.clone())
     }
 
     /// Cancels any staged `srx://thread/` join confirmation modal.
@@ -985,7 +999,7 @@ impl SharbhDesktopView {
         };
         let resp = DesktopDaemonClient::new(dir).collab_peer_cursors(
             &srx_proto::CollabPeerCursorsReq {
-                room_id: self.zed_delta.active_worktree_id.clone(),
+                room_id: self.effective_collab_room_id(),
                 doc_id: None,
             },
         )?;

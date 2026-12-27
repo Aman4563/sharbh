@@ -1463,6 +1463,18 @@ impl SharbhDesktopView {
                     self.status_message = "Unfollowed P2P peer.".to_owned();
                 } else if let Some(peer_id) = self.zed_collab.peers().keys().next().cloned() {
                     self.zed_collab.follow_peer(&peer_id)?;
+                    if let Some(dir) = self.shell.daemon_state_dir()
+                        && let Some(node_id) = crate::zed_collab::parse_peer_node_id(&peer_id)
+                    {
+                        let _ = self.dispatch_bg_ipc(move || {
+                            let _ = DesktopDaemonClient::new(dir).collab_follow(
+                                &srx_proto::CollabFollowReq {
+                                    target_node_id: Some(node_id),
+                                },
+                            );
+                            Box::new(|_| {})
+                        });
+                    }
                     if let Some((doc, line, _col)) = self.zed_collab.synced_cursor() {
                         self.status_message =
                             format!("Following P2P peer {peer_id} ({doc}:{line}).");
@@ -1478,7 +1490,7 @@ impl SharbhDesktopView {
                 if self.zed_collab.in_call
                     && let Some(dir) = self.shell.daemon_state_dir()
                 {
-                    let room_id = self.zed_delta.active_worktree_id.clone();
+                    let room_id = self.effective_collab_room_id();
                     let deafened = self.zed_collab.local_deafened;
                     let _ = self.dispatch_bg_ipc(move || {
                         let _ = DesktopDaemonClient::new(dir).collab_voice_state(
@@ -1508,8 +1520,8 @@ impl SharbhDesktopView {
                 };
                 let validated = srx_policy::validate_relay_authority(raw_relay.trim())
                     .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                let thread_id = self.effective_collab_room_id();
                 if let Some(dir) = self.shell.daemon_state_dir() {
-                    let thread_id = self.zed_delta.active_worktree_id.clone();
                     let canonical_url = validated.canonical_url;
                     self.status_message = "Joining collaboration room...".to_owned();
                     let _ = self.dispatch_bg_ipc(move || {
@@ -1522,17 +1534,22 @@ impl SharbhDesktopView {
                                 proto_version: srx_proto::ProtoVersion::CURRENT,
                             });
                         Box::new(move |view| match result {
-                            Ok(_) => {
+                            Ok(resp) => {
+                                view.zed_collab.active_room_id = Some(resp.room_id);
                                 view.zed_collab.relay_url = Some(canonical_url);
                                 view.zed_collab.in_call = true;
                                 view.status_message = "Joined collaboration room.".to_owned();
                             }
                             Err(e) => {
+                                if !view.zed_collab.in_call {
+                                    view.zed_collab.active_room_id = None;
+                                }
                                 view.status_message = format!("Join room failed: {e}");
                             }
                         })
                     });
                 } else {
+                    self.zed_collab.active_room_id = Some(thread_id);
                     self.zed_collab.relay_url = Some(validated.canonical_url);
                     self.zed_collab.in_call = true;
                     self.status_message = "Joined collaboration room.".to_owned();
@@ -1543,7 +1560,7 @@ impl SharbhDesktopView {
                 if self.zed_collab.in_call
                     && let Some(dir) = self.shell.daemon_state_dir()
                 {
-                    let room_id = self.zed_delta.active_worktree_id.clone();
+                    let room_id = self.effective_collab_room_id();
                     let muted = self.zed_collab.local_muted;
                     let _ = self.dispatch_bg_ipc(move || {
                         let _ = DesktopDaemonClient::new(dir).collab_voice_state(
@@ -1564,7 +1581,7 @@ impl SharbhDesktopView {
             }
             "collab: sync cursors" => {
                 if let Some(dir) = self.shell.daemon_state_dir() {
-                    let room_id = self.zed_delta.active_worktree_id.clone();
+                    let room_id = self.effective_collab_room_id();
                     self.status_message = "Syncing remote peer cursors...".to_owned();
                     let _ = self.dispatch_bg_ipc(move || {
                         let result = DesktopDaemonClient::new(dir).collab_peer_cursors(
@@ -1593,13 +1610,14 @@ impl SharbhDesktopView {
                     return Err(SurfaceError::TvKioskReadOnly);
                 }
                 if let Some(dir) = self.shell.daemon_state_dir() {
-                    let room_id = self.zed_delta.active_worktree_id.clone();
+                    let room_id = self.effective_collab_room_id();
                     let _ = self.dispatch_bg_ipc(move || {
                         let _ = DesktopDaemonClient::new(dir)
                             .collab_leave(&srx_proto::CollabLeaveReq { room_id });
                         Box::new(|_| {})
                     });
                 }
+                self.zed_collab.active_room_id = None;
                 self.zed_collab.in_call = false;
                 self.zed_collab.local_muted = false;
                 self.zed_collab.local_deafened = false;
