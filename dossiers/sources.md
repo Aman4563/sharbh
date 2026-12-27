@@ -90,6 +90,7 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `anthropics/claude-agent-sdk-typescript` | [claude-agent-sdk](./claude-agent-sdk/README.md) | TypeScript SDK sibling of Claude Agent SDK |
 | `anthropic-experimental/sandbox-runtime` | [sandbox-runtime](./sandbox-runtime/README.md) | Canonical Track 5 sandbox-runtime dossier |
 | `badlogic/pi-mono` | [pi](./pi/README.md) | Monorepo housing `pi` coding agent |
+| `earendil-works/pi` (`apps/roam`) | [pi-roam](./pi-roam/README.md) | Multiplayer agentic workstation (`pi.dev/roam`) |
 | `OpenHands/OpenHands-CLI` | [openhands](./openhands/README.md) | CLI sibling of OpenHands |
 | `langchain-ai/deepagents` | [langgraph-deepagents-dbos](./langgraph-deepagents-dbos/README.md) | Grouped Track 8B SDK dossier |
 | `herdrdev/herdr-app`, `herdrdev/herdr-core` | [herdr](./herdr/README.md) | Split app/core repos of Herdr |

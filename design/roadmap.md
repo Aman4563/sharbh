@@ -34,7 +34,8 @@ flowchart LR
     V01F --> V01G["0G: Full RSCode IDE Parity (+3 = 34)"]
     V01G --> V01H["0H: Complete Zed Editor Parity (+2 = 36)"]
     V01H --> V01I["0I: OpenCode + Desktop + Mobile Parity (+2 = 38)"]
-    V01I --> V01["v0.1.0 (0J: T3 Code Parity, +0 = 38)"]
+    V01I --> V01J["0J: T3 Code Parity (+0 = 38)"]
+    V01J --> V01["v0.1.0 (0K: Pi Roam Parity, +0 = 38)"]
     V01 --> V02["v0.2.0 (Design, Bots, Dream, +3 = 41)"]
     V02 --> V03["v0.3.0 (TV + Web Marketplace, +0 = 41)"]
     V03 --> V04["v0.4.0 (Computer, Cluster, Telemetry, +3 = 44)"]
@@ -57,6 +58,7 @@ flowchart LR
 | **`v0.1.0`** | `0H` (`v0.1.0` Zed Editor Complete Parity) | 2 | `srx-collab`, `srx-remote` | macOS + Linux + Windows |
 | **`v0.1.0`** | `0I` (`v0.1.0` OpenCode, Desktop, and Mobile Parity) | 2 | `srx-web`, `srx-voice` | macOS + Linux + Windows + Web + Mobile |
 | **`v0.1.0`** | `0J` (`v0.1.0` T3 Code Control-Plane and Multi-Surface Parity) | 0 | `srx-web` promoted in `0I`; adds Thread Hub, checkpoints, `t3.json` import, device approval | Desktop + TUI + Web + Mobile/Relay |
+| **`v0.1.0`** | `0K` (`v0.1.0` Pi Roam Multiplayer Workspace Parity) | 0 | Reuses frozen `38` crates; adds `Places`/`Things`, `4`-rung RBAC, invites, `Chat Mode`, `ReturnsDoc`, `Handoff`, `Steps`, `Session Info`, `Canvas`, `Widgets`, `Inbox`, `A2A`, `12`-step Onboarding | Desktop + TUI + Web + Mobile/Relay |
 | **`v0.2.0`** | Design, Bots and Dream | 3 | `srx-design`, `srx-bots`, `srx-dream` | macOS + Linux + Windows |
 | **`v0.3.0`** | TV and Web Marketplace Parity | 0 | `srx-web` promoted to `v0.1.0` `0I`; retains `TV` and `Web` marketplace | Web DOM/Canvas2D + TV |
 | **`v0.4.0`** | Computer, Cluster and Telemetry | 3 | `srx-computer`, `srx-cluster`, `srx-telemetry` | 3-OS AX + K8s + OTLP |
@@ -197,6 +199,15 @@ flowchart LR
 * Ships fail-closed one-way `t3.json` importer (`runOnWorktreeCreate`, `runOnSettle`, `stopOnSettle`, loopback `previewUrl`), neutralizing auto-hooks on untrusted repositories.
 * Ships default-on new-device approval gate (`CMD_PAIR_APPROVE`, `0x0055`) and BYO-subscription quota/cost telemetry.
 * Keeps Electron, Node.js, unsandboxed auto-run hooks, and hosted `T3 Connect` relay defaults excluded.
+
+### `v0.1.0` Pi Roam Multiplayer Workspace Parity (Checkpoint `0K` — +0 = 38 Crates)
+
+* Reuses the frozen `38` `v0.1.0` crates (`FF-241`–`FF-248`, [roam.md](./roam.md), `VER-SURF-98`–`105`).
+* Ships `CapFlags::ROAM_PARITY_V1 = 1 << 38`, opcodes `0x00D9..=0x00E8`, and `KERNEL_V12` (`9` additive `STRICT` tables, `77` total).
+* Ships hierarchical `Places`/`Things` with tighten-only inheritance, `4`-rung `RoamRole`/`ThingTick` RBAC, scoped invite links, and DNS-rebinding `roam_public_hosts` checks.
+* Ships multiplayer `Chat Mode`, `Presence`, `ReadAt`, `Stop -> ReturnsDoc` reclaim, transcript-preserving secret-scrubbed `Handoff` (`<= 100,000` bytes), `Steps`, `6`-tab `Session Info`, unified `Inbox`, `Canvas`, declarative `Widgets` (`0 B JS`), `A2A`, and `12`-step Onboarding.
+* Ships `srx import-roam` (dry-run default), `12` persisted Roam settings, frozen `8`-symbol `srx_mobile.h` tail frames, and `0 B JS` `/roam/` website pages.
+* Keeps Node.js, WebKit/WebView2 inside `srx-ui`, `sw.js`/WebStorage, unencrypted vault keys, arbitrary JS widgets, and hosted Radius SaaS defaults excluded.
 
 ### `v0.2.0` Design, Bots and Dream (+3 = 41 Crates)
 

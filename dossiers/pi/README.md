@@ -219,6 +219,7 @@ flowchart LR
 
 * [earendil-works/pi Repository](https://github.com/earendil-works/pi)
 * [Pi Official Site](https://pi.dev)
+* [Pi Roam Dossier](../pi-roam/README.md)
 * [npm: `@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)
 * [OMP Dossier](../omp/README.md)
 

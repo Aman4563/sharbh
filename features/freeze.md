@@ -440,6 +440,19 @@ Rows `FF-204`–`FF-207` cover Zed and Zed Delta parity. All rows below land cle
 | `FF-239` | Deterministic force Graph View (`0x081B`), bounded YAML Whiteboards (`0x081C..=0x081D`), passive `.edn` import, and PDF ink sidecars (`0x081E..=0x081F`) | [design/outliner.md](../design/outliner.md) | `srx-proto`, `srx-index`, `srxd`, `srx-kit`, `srx-ui`, `srx-tui`, `srx-web`, `srx-mobile`, `srx` | `v0.4.0` | Supersede. Zero YAML anchors or SVG scripts; `expected_blake3` CAS and `LinearSecretMatcher`; keep source PDF bytes untouched; keep `srxd` free of `srx-kit`. |
 | `FF-240` | Opt-in Cedar-gated live embeds (cap `2`), `WASI 0.3` `outliner-extension` WIT world, and `srx-drive` gates `VER-SURF-94`–`97` | [design/outliner.md](../design/outliner.md) | `srx-wit`, `srx-wasm`, `srx-policy`, `srx-ui`, `srx-drive`, `srx-site` | `v0.4.0` | Supersede. Static default; Web, Mobile, Tablet, and `TvKiosk` stay static; zero `wasi:filesystem/*` imports; `0 B` browser storage. |
 
+### 10.18 Pi Roam Multiplayer Workspace Parity (`FF-241`–`FF-248`)
+
+| ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `FF-241` | Hierarchical `Places`/`Things` with tighten-only inheritance, `4`-rung `RoamRole`/`ThingTick` RBAC, `Private` places, and `KERNEL_V12` (`9` `STRICT` tables) | [design/roam.md](../design/roam.md), [dossiers/pi-roam/README.md](../dossiers/pi-roam/README.md) | `srx-proto`, `srx-policy`, `srx-store`, `srx-kit`, `srxd` | `v0.1.0` | Supersede. Keep `srx-audit.db` frozen at `user_version = 1`; reject untrusted widening. |
+| `FF-242` | Scoped role-bearing Invite Links (`max_uses`, `ttl_secs`, instant revoke over `srx-relay`, `/r/<slug>`) and DNS-rebinding `Host` allowlist (`roam_public_hosts`) | [design/roam.md](../design/roam.md) | `srx-proto`, `srx-policy`, `srx-store`, `srxd`, `srx-relay`, `srx-web` | `v0.1.0` | Supersede. Reject unallowlisted `Host` headers with HTTP `403`; log invite events in `srx-audit.db`. |
+| `FF-243` | Multiplayer `Chat Mode` (`auto`/`people`/`agent`), `Presence` avatars, `ReadAt` marks, `Stop -> ReturnsDoc` reclaim, `Quote`, `Detail 1..4`, and `Handoff` (`<= 100k`) | [design/roam.md](../design/roam.md) | `srx-proto`, `srx-policy`, `srx-kit`, `srxd`, `srx-ui`, `srx-tui`, `srx-web` | `v0.1.0` | Supersede. Scrub secrets via `LinearSecretMatcher` before `Handoff` persistence. |
+| `FF-244` | `Steps` timeline, `6`-tab `Session Info`, Unified Request `Inbox` (`Question`, `Elevation`, `MakeThing`, `SignIn` + `ApprovalReceipt`), and message search | [design/roam.md](../design/roam.md) | `srx-proto`, `srx-policy`, `srx-store`, `srx-kit`, `srxd` | `v0.1.0` | Supersede. Deny agent self-elevation to `Admin`; scrub search text pre-index; deny `TvKiosk` writes. |
+| `FF-245` | Collaborative `Canvas` sketch board (pen, box, ellipse, line, arrow, text, eraser, per-user undo, follow-peer, send-to-agent) and declarative `Widgets` (`0 B JS`) | [design/roam.md](../design/roam.md) | `srx-proto`, `srx-kit`, `srxd`, `srx-ui`, `srx-web`, `srx-mobile` | `v0.1.0` | Supersede. Zero arbitrary iframe JavaScript execution; explicit user confirmation for downloads. |
+| `FF-246` | Place-scoped Agent-to-Agent (`A2A`) network, `12`-step persisted Onboarding (`Craft Your Sharbh`), and Home Launcher + Instance Switcher | [design/roam.md](../design/roam.md) | `srx-policy`, `srx-store`, `srx-kit`, `srxd`, `srx-ui`, `srx-web`, `srx-mobile` | `v0.1.0` | Supersede. Keep `roam_a2a_enabled = false` default and tighten-only on untrusted repos. |
+| `FF-247` | Pi Roam CLI/DX (`srx list/paths/stop/restart/apply/config check/place/invite/roles/inbox/search-msg/handoff/onboard`, `--public-host`), `srx import-roam`, and `12` settings | [design/roam.md](../design/roam.md) | `srx`, `srx-kit`, `srx-policy`, `srxd` | `v0.1.0` | Supersede. Dry-run default on `srx import-roam`; block `npm:` install scripts and shell hooks. |
+| `FF-248` | Six-surface parity (`srx-ui`, `srx-web` `0 B JS`, `srx-mobile` frozen `8`-symbol C-ABI + Apple/Android, `srx-tui`, `TV`), `srx-site` `/roam/`, and `VER-SURF-98`–`105` | [design/roam.md](../design/roam.md) | `srx-ui`, `srx-web`, `srx-mobile`, `srx-tui`, `srx-site`, `srx-drive` | `v0.1.0` | Supersede. Preserve frozen `8`-symbol `srx_mobile.h` and zero browser storage (`INV-SURF-06`). |
+
 ---
 
 ## 11. Canonical 44-Crate Multi-Binary Mapping
@@ -504,3 +517,10 @@ Sharbh refuses every item below for security, license, reliability, or architect
 | Unsafe `memmap2` file paging | Desktop large-file viewers | SIGBUS risk on truncation; replaced by safe `PagedBuffer` (`FileFingerprint` check) in `srx-editor`. |
 | `.sublime-build` shell execution on import | Sublime Text project files | Untrusted code execution risk; rejected during passive `srx import sublime`. |
 | Browser persistent storage in `srx-web` | Web IDE clients (`localStorage`, `IndexedDB`, `ServiceWorker`) | Excluded by `FF-185` and `validate_bundle_hygiene`; state stays ephemeral in memory. |
+| Node.js `>=26` and TypeScript Pi Roam runtime | `earendil-works/pi` `apps/roam` | Violates pure-Rust low-RSS design (`ADR-0001`); replaced by `srxd` and `srx-kit`. |
+| WebKit / WebView2 embedded desktop shells | `earendil-works/pi` `apps/roam-mac`, `apps/roam-windows` | Replaced by native 3-OS GPUI `srx-ui` (`ADR-0001`). |
+| Unencrypted Windows vault key file | `earendil-works/pi` `plugins/secrets` | Secrets require OS keychain/DPAPI via `srx-proxy --broker`. |
+| `sw.js` Service Worker and browser token storage | `earendil-works/pi` web client | Excluded by `INV-SURF-06`; `srx-web` stays `0 B JS` strict-CSP SSR. |
+| Arbitrary JS iframe execution in HTML Widgets | `earendil-works/pi` `plugins/html-widgets` | Replaced by declarative `0 B JS` `UiSlotTree` cards and `WASI 0.3` plugins. |
+| Hosted Radius SaaS relay default | `earendil-works/pi` Radius integration | Zero-SaaS posture keeps `AirgapLocal` default and opt-in self-hosted `srx-relay`. |
+| Unattested `npm:` plugin install scripts | `earendil-works/pi` `plugin install` | Supply-chain risk; blocked in `srx import-roam` and replaced by `WASI 0.3` plugins. |
