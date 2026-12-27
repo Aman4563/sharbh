@@ -25,6 +25,8 @@ public final class SharbhStore: ObservableObject {
     @Published public var sessions: [LiveSessionInfo] = []
     @Published public var approvals: [PendingApprovalRecord] = []
     @Published public var gates: [GateRecord] = []
+    @Published public var inboxPreview: String = ""
+    @Published public var orcaNotice: String?
     @Published public var pairs: [PairedDeviceRecord] = []
     @Published public var planItems: [PlanListItem] = []
     @Published public var planMermaid: String = ""
@@ -1461,6 +1463,82 @@ public final class SharbhStore: ObservableObject {
             )
             await refreshShellTools()
         } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func createWorktreeCow(slug: String, branch: String? = nil, baseRef: String? = nil) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let wt = try await client.createWorktree(slug: slug, branch: branch, baseRef: baseRef, cowSeed: true)
+            orcaNotice = "Created CoW worktree \(wt.slug)"
+            await refresh()
+        } catch {
+            orcaNotice = error.localizedDescription
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func startOrcaWorker(
+        runId: String,
+        taskId: String,
+        agent: String,
+        targetServer: String? = nil,
+        injectPrompt: String? = nil
+    ) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let resp = try await client.startWorker(
+                runId: runId,
+                taskId: taskId,
+                agent: agent,
+                targetServer: targetServer,
+                injectPrompt: injectPrompt
+            )
+            let dispId = (resp["dispatch_id"] as? String) ?? "started"
+            orcaNotice = "Worker \(dispId) started"
+            await refresh()
+        } catch {
+            orcaNotice = error.localizedDescription
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func sendOrcaInbox(runId: String, recipient: String, body: String, sender: String = "apple-operator") async {
+        guard !client.tvKiosk else { return }
+        do {
+            try await client.sendInbox(runId: runId, sender: sender, recipient: recipient, body: body)
+            orcaNotice = "Sent message to \(recipient)"
+        } catch {
+            orcaNotice = error.localizedDescription
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func checkOrcaInbox(runId: String, recipient: String, markRead: Bool = false) async {
+        let effectiveMarkRead = client.tvKiosk ? false : markRead
+        do {
+            let msgs = try await client.checkInbox(runId: runId, recipient: recipient, markRead: effectiveMarkRead)
+            inboxPreview = msgs.prefix(5).map { m in
+                let from = (m["sender"] as? String) ?? "?"
+                let text = (m["body"] as? String) ?? ""
+                return "\(from): \(text)"
+            }.joined(separator: " | ")
+            orcaNotice = "Checked \(msgs.count) message(s) for \(recipient)"
+        } catch {
+            orcaNotice = error.localizedDescription
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func createOrcaGate(runId: String, question: String, options: [String] = ["approve", "reject"]) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let gate = try await client.createGate(runId: runId, question: question, options: options)
+            orcaNotice = "Created gate \(gate.id)"
+            await refresh()
+        } catch {
+            orcaNotice = error.localizedDescription
             lastErrorMessage = error.localizedDescription
         }
     }

@@ -1953,6 +1953,94 @@ private fun ApprovalsScreen(
                 }
             }
         }
+        if (!client.tvKiosk) {
+            item {
+                var orcaRunId by remember { mutableStateOf(runs.firstOrNull()?.id.orEmpty()) }
+                var orcaTaskId by remember { mutableStateOf("") }
+                var orcaAgent by remember { mutableStateOf("claude") }
+                var orcaTargetServer by remember { mutableStateOf("") }
+                var orcaInjectPrompt by remember { mutableStateOf("") }
+                var orcaRecipient by remember { mutableStateOf("@all") }
+                var orcaMessage by remember { mutableStateOf("") }
+                var orcaStatus by remember { mutableStateOf<String?>(null) }
+                var orcaInboxPreview by remember { mutableStateOf("") }
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Orca Orchestration", style = MaterialTheme.typography.titleMedium)
+                        OutlinedTextField(value = orcaRunId, onValueChange = { orcaRunId = it }, label = { Text("Run ID") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = orcaTaskId, onValueChange = { orcaTaskId = it }, label = { Text("Task ID") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = orcaAgent, onValueChange = { orcaAgent = it }, label = { Text("Agent") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = orcaTargetServer, onValueChange = { orcaTargetServer = it }, label = { Text("Target Server (--on, optional)") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = orcaInjectPrompt, onValueChange = { orcaInjectPrompt = it }, label = { Text("Inject Prompt (--inject, optional)") }, modifier = Modifier.fillMaxWidth())
+                        Button(
+                            onClick = {
+                                val srv = orcaTargetServer.trim().ifEmpty { null }
+                                val prompt = orcaInjectPrompt.trim().ifEmpty { null }
+                                coroutineScope.launch(Dispatchers.IO) {
+                                    val res = runCatching {
+                                        client.startWorker(orcaRunId.trim(), orcaTaskId.trim(), orcaAgent.trim(), srv, prompt)
+                                    }
+                                    mainHandler.post {
+                                        res
+                                            .onSuccess {
+                                                orcaStatus = "Worker ${it.optString("dispatch_id", "started")} started"
+                                                onRefresh()
+                                            }
+                                            .onFailure { orcaStatus = it.message ?: "Worker start failed" }
+                                    }
+                                }
+                            },
+                        ) { Text("Start Worker") }
+                        OutlinedTextField(value = orcaRecipient, onValueChange = { orcaRecipient = it }, label = { Text("Recipient (@all, @idle, @worktree:id)") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = orcaMessage, onValueChange = { orcaMessage = it }, label = { Text("Mailbox message") }, modifier = Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        val res = runCatching {
+                                            client.sendInbox(orcaRunId.trim(), "android-operator", orcaRecipient.trim(), orcaMessage.trim())
+                                        }
+                                        mainHandler.post {
+                                            res
+                                                .onSuccess { orcaStatus = "Sent to ${orcaRecipient.trim()}" }
+                                                .onFailure { orcaStatus = it.message ?: "Send failed" }
+                                        }
+                                    }
+                                },
+                            ) { Text("Send") }
+                            OutlinedButton(
+                                onClick = {
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        val res = runCatching {
+                                            client.checkInbox(orcaRunId.trim(), orcaRecipient.trim(), markRead = false)
+                                        }
+                                        mainHandler.post {
+                                            res
+                                                .onSuccess { arr ->
+                                                    val lines = (0 until minOf(arr.length(), 5)).map { idx ->
+                                                        val obj = arr.getJSONObject(idx)
+                                                        "${obj.optString("sender", "?")}: ${obj.optString("body", "")}"
+                                                    }
+                                                    orcaInboxPreview = lines.joinToString(" | ")
+                                                    orcaStatus = "Checked ${arr.length()} message(s)"
+                                                }
+                                                .onFailure { orcaStatus = it.message ?: "Check failed" }
+                                        }
+                                    }
+                                },
+                            ) { Text("Check") }
+                        }
+                        if (orcaStatus != null) {
+                            Text(orcaStatus.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (orcaInboxPreview.isNotEmpty()) {
+                            Text(orcaInboxPreview, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

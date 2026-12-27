@@ -921,6 +921,13 @@ struct ApprovalsScreen: View {
     let palette: SrxThemeColors
 
     @State private var gateError: String?
+    @State private var orcaRunId = ""
+    @State private var orcaTaskId = ""
+    @State private var orcaAgent = "claude"
+    @State private var orcaTargetServer = ""
+    @State private var orcaInjectPrompt = ""
+    @State private var orcaRecipient = "@all"
+    @State private var orcaMessage = ""
 
     var body: some View {
         NavigationStack {
@@ -991,6 +998,54 @@ struct ApprovalsScreen: View {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                if !store.client.tvKiosk {
+                    Section("Orca Orchestration") {
+                        TextField("Run ID", text: $orcaRunId)
+                        TextField("Task ID", text: $orcaTaskId)
+                        TextField("Agent (claude)", text: $orcaAgent)
+                        TextField("Target Server (--on, optional)", text: $orcaTargetServer)
+                        TextField("Inject Prompt (--inject, optional)", text: $orcaInjectPrompt)
+                        Button("Start Worker") {
+                            let srv = orcaTargetServer.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let prompt = orcaInjectPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                            Task {
+                                await store.startOrcaWorker(
+                                    runId: orcaRunId,
+                                    taskId: orcaTaskId,
+                                    agent: orcaAgent,
+                                    targetServer: srv.isEmpty ? nil : srv,
+                                    injectPrompt: prompt.isEmpty ? nil : prompt
+                                )
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        TextField("Recipient (@all, @idle, @worktree:id)", text: $orcaRecipient)
+                        TextField("Mailbox message", text: $orcaMessage)
+                        HStack {
+                            Button("Send") {
+                                Task {
+                                    await store.sendOrcaInbox(runId: orcaRunId, recipient: orcaRecipient, body: orcaMessage)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            Button("Check") {
+                                Task {
+                                    await store.checkOrcaInbox(runId: orcaRunId, recipient: orcaRecipient)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        if let notice = store.orcaNotice {
+                            Text(notice)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if !store.inboxPreview.isEmpty {
+                            Text(store.inboxPreview)
+                                .font(.system(.caption, design: .monospaced))
                         }
                     }
                 }

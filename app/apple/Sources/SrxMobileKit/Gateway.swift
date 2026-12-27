@@ -168,8 +168,13 @@ public final class GatewayClient: @unchecked Sendable {
         try decoder.decode([WorktreeRecord].self, from: await getData("/api/v1/worktrees"))
     }
 
-    public func createWorktree(slug: String, branch: String? = nil, baseRef: String? = nil) async throws -> WorktreeRecord {
-        var body: [String: Any] = ["slug": slug, "cow_seed": false]
+    public func createWorktree(
+        slug: String,
+        branch: String? = nil,
+        baseRef: String? = nil,
+        cowSeed: Bool = false
+    ) async throws -> WorktreeRecord {
+        var body: [String: Any] = ["slug": slug, "cow_seed": cowSeed]
         if let branch { body["branch"] = branch }
         if let baseRef { body["base_ref"] = baseRef }
         return try decoder.decode(WorktreeRecord.self, from: await postData("/api/v1/worktrees", body: body))

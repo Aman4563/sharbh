@@ -123,8 +123,13 @@ class GatewayClient(
 
     fun listWorktrees(): List<WorktreeRecord> = parseArray(getRaw("/api/v1/worktrees"), WorktreeRecord::fromJson)
 
-    fun createWorktree(slug: String, branch: String? = null, baseRef: String? = null): WorktreeRecord {
-        val payload = JSONObject().put("slug", slug).put("cow_seed", false)
+    fun createWorktree(
+        slug: String,
+        branch: String? = null,
+        baseRef: String? = null,
+        cowSeed: Boolean = false,
+    ): WorktreeRecord {
+        val payload = JSONObject().put("slug", slug).put("cow_seed", cowSeed)
         if (branch != null) payload.put("branch", branch)
         if (baseRef != null) payload.put("base_ref", baseRef)
         return WorktreeRecord.fromJson(JSONObject(postRaw("/api/v1/worktrees", payload)))
