@@ -11,6 +11,10 @@ description = "Origin-isolated pure-Rust web workspace shell and loopback HTTP s
 [lib]
 crate-type = ["rlib", "cdylib"]
 
+[[bin]]
+name = "srx-web"
+path = "src/main.rs"
+
 [lints.rust]
 unsafe_code = "deny"
 rust_2018_idioms = { level = "deny", priority = -1 }

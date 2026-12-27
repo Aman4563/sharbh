@@ -11,12 +11,12 @@ use srx_proto::{
     CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
     CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
     CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
-    CMD_WORKTREE_LIST, EgressTier, LiveSessionInfo, PairCreateReq, PairedDeviceRecord,
-    RelayStatusResp, SocketPlane, ThreadArchiveReq, ThreadCheckpointCreateReq,
-    ThreadCheckpointListReq, ThreadCheckpointRecord, ThreadCheckpointRevertReq,
-    ThreadCheckpointRevertResp, ThreadCreateReq, ThreadEnvMode, ThreadHandoffReq,
-    ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq, ThreadQueueMode, ThreadQueuePushReq,
-    ThreadRecord, ThreadSwitchModelReq, UsageSummaryResp, WorktreeRecord,
+    CMD_WORKTREE_LIST, LiveSessionInfo, PairCreateReq, PairedDeviceRecord, RelayStatusResp,
+    SocketPlane, ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq,
+    ThreadCheckpointRecord, ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq,
+    ThreadEnvMode, ThreadHandoffReq, ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq,
+    ThreadQueueMode, ThreadQueuePushReq, ThreadRecord, ThreadSwitchModelReq, UsageSummaryResp,
+    WorktreeRecord,
 };
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -325,14 +325,6 @@ fn instance_state_dir(base: Option<PathBuf>, instance: Option<&str>) -> PathBuf 
     }
 }
 
-fn parse_egress_tier(raw: &str) -> EgressTier {
-    match raw {
-        "InternetRelay" => EgressTier::InternetRelay,
-        "LanVpnMesh" => EgressTier::LanVpnMesh,
-        _ => EgressTier::AirgapLocal,
-    }
-}
-
 #[derive(Debug, Subcommand)]
 pub enum ThreadAction {
     /// Create a Multi-Agent Thread Hub thread.
@@ -573,30 +565,37 @@ fn cmd_serve_inner(
     state_dir: PathBuf,
     workspace: Option<PathBuf>,
 ) -> Result<(), String> {
-    let workspace_dir = workspace.or_else(|| std::env::current_dir().ok());
-    let cfg = srx_web::WebSecurityConfig {
-        bind: bind.bind_addr.clone(),
-        root_dir: None,
-        workspace_dir,
-        state_dir: Some(state_dir.clone()),
-        relay_urls: Vec::new(),
-        egress: parse_egress_tier(&bind.egress),
-        allow_remote: bind.allow_remote,
-        surface_config_path: if srx_web::is_loopback_bind(&bind.bind_addr) {
-            srx_kit::user_global_surface_config_path()
-        } else {
-            None
-        },
-    };
-    srx_web::validate_config(&cfg).map_err(|e| e.to_string())?;
-    let server = srx_web::WebServer::bind(cfg).map_err(|e| e.to_string())?;
-    let addr = server.local_addr();
-    println!(
-        "srx control plane listening on http://{addr}/ (egress={}, state_dir={})",
-        bind.egress,
-        state_dir.display()
-    );
-    server.serve_forever().map_err(|e| e.to_string())
+    let bin = crate::drill::resolve_sibling_bin("srx-web", None)?.ok_or_else(|| {
+        "missing sibling binary 'srx-web' (build with: cargo build -p srx-web --bin srx-web)"
+            .to_owned()
+    })?;
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.arg("serve")
+        .arg("--bind")
+        .arg(&bind.bind_addr)
+        .arg("--state-dir")
+        .arg(&state_dir)
+        .arg("--egress")
+        .arg(&bind.egress)
+        .arg("--banner")
+        .arg("t3");
+    if let Some(ws) = workspace {
+        cmd.arg("--workspace").arg(ws);
+    }
+    if bind.allow_remote {
+        cmd.arg("--allow-remote");
+    }
+    let status = cmd
+        .stdin(std::process::Stdio::inherit())
+        .stdout(std::process::Stdio::inherit())
+        .stderr(std::process::Stdio::inherit())
+        .status()
+        .map_err(|e| format!("failed to launch sibling 'srx-web': {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("srx-web exited with status {status}"))
+    }
 }
 
 /// Executes `srx status`.

@@ -2998,6 +2998,11 @@ fn cmd_import_sublime(
 }
 
 fn cmd_web(action: WebAction) -> Result<(), String> {
+    let bin = drill::resolve_sibling_bin("srx-web", None)?.ok_or_else(|| {
+        "missing sibling binary 'srx-web' (build with: cargo build -p srx-web --bin srx-web)"
+            .to_owned()
+    })?;
+    let mut cmd = std::process::Command::new(&bin);
     match action {
         WebAction::Serve {
             bind,
@@ -3008,64 +3013,63 @@ fn cmd_web(action: WebAction) -> Result<(), String> {
             egress,
             allow_remote,
         } => {
-            let egress_tier = parse_egress(&egress)?;
-            let workspace_dir = workspace.or_else(|| std::env::current_dir().ok());
-            let ws_label = workspace_dir
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "none".to_owned());
-            let daemon_label = state_dir
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "standalone".to_owned());
-            let cfg = srx_web::WebSecurityConfig {
-                bind: bind.clone(),
-                root_dir: root,
-                workspace_dir,
-                state_dir,
-                relay_urls,
-                egress: egress_tier,
-                allow_remote,
-                surface_config_path: if srx_web::is_loopback_bind(&bind) {
-                    srx_kit::user_global_surface_config_path()
-                } else {
-                    None
-                },
-            };
-            srx_web::validate_config(&cfg).map_err(|e| e.to_string())?;
-            let server = srx_web::WebServer::bind(cfg).map_err(|e| e.to_string())?;
-            let addr = server.local_addr();
-            println!(
-                "srx-web listening on http://{addr}/ (COOP/COEP, Document CSP connect-src 'self', egress={egress_tier:?}, workspace={ws_label}, daemon={daemon_label})"
-            );
-            server.serve_forever().map_err(|e| e.to_string())
+            let _ = parse_egress(&egress)?;
+            cmd.arg("serve").arg("--bind").arg(bind);
+            if let Some(p) = root {
+                cmd.arg("--root").arg(p);
+            }
+            if let Some(p) = workspace {
+                cmd.arg("--workspace").arg(p);
+            }
+            if let Some(p) = state_dir {
+                cmd.arg("--state-dir").arg(p);
+            }
+            for url in relay_urls {
+                cmd.arg("--relay-url").arg(url);
+            }
+            cmd.arg("--egress").arg(egress);
+            if allow_remote {
+                cmd.arg("--allow-remote");
+            }
+            cmd.arg("--banner").arg("web");
+            let status = cmd
+                .stdin(std::process::Stdio::inherit())
+                .stdout(std::process::Stdio::inherit())
+                .stderr(std::process::Stdio::inherit())
+                .status()
+                .map_err(|e| format!("failed to launch sibling 'srx-web': {e}"))?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err(format!("srx-web exited with status {status}"))
+            }
         }
         WebAction::PairTicket {
             ttl_secs,
             relay_hint,
             json,
         } => {
-            let mut auth = srx_web::WebAuthState::new();
-            let now = srx_web::system_now_ns();
-            let ticket = auth
-                .mint_ticket(ttl_secs, relay_hint, now)
-                .map_err(|e| e.to_string())?;
-            if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&ticket).map_err(|e| e.to_string())?
-                );
-            } else {
-                println!("host_node_id: {}", auth.host_node_id_hex());
-                println!("expires_ns:   {}", ticket.expires_ns);
-                println!("surface:      {:?}", ticket.intended_surface);
-                println!("max_role:     {:?}", ticket.max_role);
-                println!(
-                    "ticket_json:  {}",
-                    serde_json::to_string(&ticket).map_err(|e| e.to_string())?
-                );
+            cmd.env_clear()
+                .arg("pair-ticket")
+                .arg("--ttl-secs")
+                .arg(ttl_secs.to_string());
+            if let Some(hint) = relay_hint {
+                cmd.arg("--relay-hint").arg(hint);
             }
-            Ok(())
+            if json {
+                cmd.arg("--json");
+            }
+            let status = cmd
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::inherit())
+                .stderr(std::process::Stdio::inherit())
+                .status()
+                .map_err(|e| format!("failed to launch sibling 'srx-web': {e}"))?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err(format!("srx-web exited with status {status}"))
+            }
         }
     }
 }

@@ -93,7 +93,6 @@ pub const LEGACY_UPWARD_RATCHET: &[(&str, &str)] = &[
     ("srx", "srx-icons"),
     ("srx", "srx-kit"),
     ("srx", "srx-mcp"),
-    ("srx", "srx-web"),
     ("srx-design", "srx-webview"),
     ("srx-drive", "srx-wasm"),
     ("srx-drive", "srx-webview"),

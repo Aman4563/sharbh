@@ -9723,7 +9723,6 @@ dependencies = [
  "srx-sys",
  "srx-tui",
  "srx-verify",
- "srx-web",
  "toml",
  "uuid",
  "zeroize",
