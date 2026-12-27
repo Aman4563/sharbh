@@ -51,6 +51,9 @@ Selective upstream attribution (clean-room / permissive ports):
 - webpki-roots >= 0.26.11 (https://github.com/rustls/webpki-roots,
   CDLA-Permissive-2.0): transitive root certificates pulled by iroh
   and rustls-platform-verifier under deny.toml crate-scoped exception.
+- pulldown-cmark 0.13.x (https://github.com/pulldown-cmark/pulldown-cmark,
+  MIT): pure-Rust CommonMark parser used in crates/srx-ui with
+  default-features = false for incremental thread Markdown rendering.
 
 Community Theme Palettes (brand/community/*.toml, all MIT License):
 - Ayu (https://github.com/ayu-theme/ayu-colors):

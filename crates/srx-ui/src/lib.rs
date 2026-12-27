@@ -38,13 +38,14 @@ pub use backend::{
     software_fallback_for,
 };
 pub use daemon::{
-    DaemonSnapshot, DaemonWorker, DaemonWorkerMetrics, DesktopDaemonClient, DesktopLiveAction,
-    DesktopLiveResult, DesktopLiveState, IpcLane, MAX_IPC_LANE0_DEPTH, MAX_IPC_LANE1_DEPTH,
-    MAX_IPC_LANE2_DEPTH, NON_REVERSIBLE_DWELL_MS, OrcaImportPreview, ProximityPairView,
-    QuotaEventSubscriber, UiDaemonBridge, UiPressureSubscriber, WorkerRequestMeta,
-    WorkerResponseEnvelope, WorkerWakeupFn, check_approval_dwell, desktop_plugin_approval_plan,
-    format_approval_binding, is_non_reversible_approval, main_thread_ipc_calls_total,
-    preview_orca_yaml_import, register_ui_main_thread, set_strict_main_thread_ipc_guard,
+    BackendDriver, ChatEventCallback, DaemonSnapshot, DaemonWorker, DaemonWorkerMetrics,
+    DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult, DesktopLiveState, IpcLane,
+    MAX_IPC_LANE0_DEPTH, MAX_IPC_LANE1_DEPTH, MAX_IPC_LANE2_DEPTH, MockEchoBackendDriver,
+    NON_REVERSIBLE_DWELL_MS, OrcaImportPreview, ProximityPairView, QuotaEventSubscriber,
+    UiDaemonBridge, UiPressureSubscriber, WorkerRequestMeta, WorkerResponseEnvelope,
+    WorkerWakeupFn, check_approval_dwell, desktop_plugin_approval_plan, format_approval_binding,
+    is_non_reversible_approval, main_thread_ipc_calls_total, preview_orca_yaml_import,
+    register_ui_main_thread, set_strict_main_thread_ipc_guard,
 };
 pub use fonts::{
     DesktopFontProfile, FontFallbackReason, MAX_SIDECAR_FONT_BYTES, ResolvedFontProfile,
@@ -81,8 +82,9 @@ pub use optical::{
 pub use roam::{RoamDesktopState, RoamMainApp, RoamOverlay};
 pub use security::{
     DEEP_LINK_MIN_DWELL_MS, DeepLinkAction, DeepLinkGuard, DropPasteGuard, DropPastePayload,
-    MAX_DEEP_LINK_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIM, MAX_MARKDOWN_PREVIEW_BYTES, Osc8LinkGuard,
-    Osc8LinkKind, Osc8LinkResult, PreviewRenderOutput, PreviewRenderer, PreviewUrlGuard,
+    LARGE_PASTE_CHIP_BYTES, MAX_DEEP_LINK_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIM,
+    MAX_MARKDOWN_PREVIEW_BYTES, Osc8LinkGuard, Osc8LinkKind, Osc8LinkResult,
+    PlainTextSanitizeResult, PreviewRenderOutput, PreviewRenderer, PreviewUrlGuard,
     validate_outliner_asset_bytes,
 };
 pub use shell::{
@@ -101,17 +103,18 @@ pub use state::{
     DEFAULT_INSPECTOR_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_SPLIT_RATIO,
     DEFAULT_TERMINAL_HEIGHT_PX, MAX_INSPECTOR_WIDTH_PX, MAX_QUOTA_PANEL_BYTES, MAX_RAIL_WIDTH_PX,
     MAX_SESSION_HEADERS_BYTES, MAX_SESSION_HEADERS_COUNT, MAX_SPLIT_RATIO, MAX_TERMINAL_HEIGHT_PX,
-    MAX_WORKBENCH_LAYOUT_BYTES, MAX_WORKBENCH_LAYOUT_V2_BYTES, MIN_INSPECTOR_WIDTH_PX,
-    MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO, MIN_TERMINAL_HEIGHT_PX, QUOTA_PANEL_FILENAME,
-    QUOTA_PANEL_SCHEMA_VER, QuotaPanelStateV1, SESSION_HEADERS_FILENAME,
+    MAX_USER_SURFACE_CONFIG_BYTES, MAX_WORKBENCH_LAYOUT_BYTES, MAX_WORKBENCH_LAYOUT_V2_BYTES,
+    MIN_INSPECTOR_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO, MIN_TERMINAL_HEIGHT_PX,
+    QUOTA_PANEL_FILENAME, QUOTA_PANEL_SCHEMA_VER, QuotaPanelStateV1, SESSION_HEADERS_FILENAME,
     SESSION_HEADERS_SCHEMA_VER, SessionHeaderEntryV1, SessionHeadersV1, SrxCapWriteReport,
-    UiStateLoadOutcome, WORKBENCH_LAYOUT_FILENAME, WORKBENCH_LAYOUT_SCHEMA_VER,
+    UiStateLoadOutcome, UserSurfaceConfig, WORKBENCH_LAYOUT_FILENAME, WORKBENCH_LAYOUT_SCHEMA_VER,
     WORKBENCH_LAYOUT_V2_FILENAME, WORKBENCH_LAYOUT_V2_SCHEMA_VER, WorkbenchLayoutLoadOutcome,
     WorkbenchLayoutV1, WorkbenchLayoutV2, WorkbenchLayoutV2LoadOutcome, flush_srxcap_to_dir,
     load_or_default_quota_panel_file, load_or_default_session_headers_file,
     load_or_migrate_workbench_layout_v2, load_or_rotate_ui_state_file,
-    load_or_rotate_workbench_layout_file, save_quota_panel_file, save_session_headers_file,
-    save_ui_state_file, save_workbench_layout_file, save_workbench_layout_v2,
+    load_or_rotate_workbench_layout_file, load_user_surface_config, save_quota_panel_file,
+    save_session_headers_file, save_ui_state_file, save_user_surface_config,
+    save_workbench_layout_file, save_workbench_layout_v2,
 };
 pub use subsystems::{
     BreakpointKind, DebugPanelState, DebugSessionStatus, DebugStackFrame, DebugVariableEntry,

@@ -41,6 +41,7 @@ mod secret_compat;
 pub mod shell;
 #[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
 pub mod sublime;
+pub mod tabs;
 pub mod term_import;
 pub mod terminal_cursor;
 pub mod text;
@@ -216,7 +217,7 @@ pub use overlay::{
 #[cfg(feature = "editor")]
 pub use palette::{ActionEntry, CommandPalette, DEFAULT_PALETTE_LIMIT, builtin_actions};
 #[cfg(feature = "editor")]
-pub use part::{FocusRegionRing, PartFlushReport, PartViewHost, RovingTabIndex};
+pub use part::{FocusRegionRing, PartFlushReport, PartViewHost};
 pub use plan::{
     KanbanBoardView, KanbanColumnKind, LaidOutNode, MAX_PLAN_DAG_BYTES, MAX_PLAN_DAG_EDGES,
     MAX_PLAN_DAG_NODES, ManhattanPoint, PlanBoardModel, PlanDagLayout, PlanEdge, PlanNode,
@@ -259,6 +260,14 @@ pub use sublime::{
     import_sublime_keymap_jsonc, import_sublime_macro_jsonc, import_sublime_project_jsonc,
     import_sublime_snippet_xml, load_sublime_bundle_file, parse_imported_sublime_bundle_toml,
     render_imported_sublime_bundle_toml, render_imported_sublime_toml,
+};
+pub use tabs::{
+    APPROVAL_BEACON_SLOT_PX, BASE_TOP_BAR_HEIGHT_PX, ChromeLayoutInput, ChromeLayoutOutput,
+    ChromeLayoutSolver, EDGE_HOT_ZONE_PX, HOVER_CLOSE_DELAY_MS, HOVER_OPEN_DELAY_MS,
+    MACOS_TRAFFIC_LIGHT_FULLSCREEN_PX, MACOS_TRAFFIC_LIGHT_WINDOWED_PX, MIN_DRAG_CORRIDOR_PX,
+    MIN_SWIPE_DISTANCE_PX, MIN_TAB_WIDTH_PX, READING_COLUMN_PX, RovingTabIndex, SwipeDecision,
+    TabStripOrientation, TabStripRevealTrigger, TabStripState, TabStripVisibility,
+    evaluate_two_finger_swipe,
 };
 pub use term_import::{
     ImportedTerminalConfig, MAX_TERMINAL_CONFIG_BYTES, TerminalImportError, TerminalImportFormat,

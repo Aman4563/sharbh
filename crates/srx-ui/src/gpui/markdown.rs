@@ -1,0 +1,642 @@
+//! Incremental thread Markdown renderer using `pulldown-cmark` and `gpui::list`.
+//!
+//! Sealed assistant turns live in an immutable prefix (`sealed_blocks`); streaming deltas re-parse
+//! only `streaming_tail_raw`. Zero `uniform_list` and zero parallel `HeightIndex`.
+
+use crate::security::{Osc8LinkGuard, strip_bidi_controls};
+use crate::syntax::{SyntaxRole, tokenize_line};
+use gpui::{
+    AnyElement, Context, IntoElement, ListAlignment, ListState, ParentElement, Render,
+    SharedString, Styled, Window, div, list, px,
+};
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use std::ops::Range;
+
+/// Overdraw margin supplied to [`ListState::new`] for variable-height thread blocks.
+const TIMELINE_LIST_OVERDRAW_PX: f32 = 200.0;
+
+/// Maps a Markdown fenced code block info string to a synthetic filename recognized by
+/// [`crate::syntax::tokenize_line`].
+#[must_use]
+pub fn fence_lang_to_synthetic_path(lang: &str) -> &'static str {
+    let token = lang
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match token.as_str() {
+        "rs" | "rust" => "snippet.rs",
+        "sn" | "shulni" => "snippet.sn",
+        "toml" => "snippet.toml",
+        "yaml" | "yml" => "snippet.yaml",
+        "json" => "snippet.json",
+        "jsonl" => "snippet.jsonl",
+        "md" | "markdown" => "snippet.md",
+        "cedar" => "snippet.cedar",
+        "sh" | "bash" | "zsh" | "shell" => "snippet.sh",
+        "ts" | "typescript" => "snippet.ts",
+        "tsx" => "snippet.tsx",
+        "js" | "javascript" => "snippet.js",
+        "jsx" => "snippet.jsx",
+        "py" | "python" => "snippet.py",
+        "swift" => "snippet.swift",
+        "kt" | "kotlin" => "snippet.kt",
+        "go" | "golang" => "snippet.go",
+        _ => "snippet.txt",
+    }
+}
+
+/// One syntax-highlighted line inside a fenced code block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HighlightedCodeLine {
+    pub text: String,
+    pub spans: Vec<(Range<usize>, SyntaxRole)>,
+}
+
+/// Variable-height block item stored in [`IncrementalMarkdownDoc`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MarkdownBlock {
+    Heading {
+        level: u8,
+        text: String,
+    },
+    Paragraph {
+        text: String,
+        links: Vec<String>,
+    },
+    CodeFence {
+        lang: String,
+        synthetic_path: &'static str,
+        lines: Vec<HighlightedCodeLine>,
+    },
+    ListItem {
+        depth: u8,
+        ordered: bool,
+        text: String,
+    },
+    BlockQuote {
+        text: String,
+    },
+    Table {
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    ThinkingRow {
+        id: u64,
+        summary: String,
+        body: String,
+        expanded: bool,
+    },
+    ToolRow {
+        id: u64,
+        title: String,
+        output: String,
+        expanded: bool,
+    },
+}
+
+/// Incremental document holding an immutable sealed prefix plus one mutable streaming tail.
+#[derive(Debug, Clone)]
+pub struct IncrementalMarkdownDoc {
+    sealed_blocks: Vec<MarkdownBlock>,
+    streaming_tail_raw: String,
+    streaming_tail_blocks: Vec<MarkdownBlock>,
+    worktree_root: String,
+    next_row_id: u64,
+}
+
+impl IncrementalMarkdownDoc {
+    /// Creates an empty incremental document scoped to `worktree_root` for link validation.
+    #[must_use]
+    pub fn new(worktree_root: impl Into<String>) -> Self {
+        Self {
+            sealed_blocks: Vec::new(),
+            streaming_tail_raw: String::new(),
+            streaming_tail_blocks: Vec::new(),
+            worktree_root: worktree_root.into(),
+            next_row_id: 1,
+        }
+    }
+
+    /// Appends a streaming Markdown delta and re-parses only the unsealed tail.
+    pub fn push_delta(&mut self, delta: &str) {
+        let cleaned = strip_bidi_controls(delta);
+        self.streaming_tail_raw.push_str(&cleaned);
+        let guard = Osc8LinkGuard::new(&self.worktree_root);
+        self.streaming_tail_blocks = parse_markdown_blocks(&self.streaming_tail_raw, &guard);
+    }
+
+    /// Seals the current streaming tail into immutable `sealed_blocks`.
+    pub fn seal_turn(&mut self) {
+        self.sealed_blocks.append(&mut self.streaming_tail_blocks);
+        self.streaming_tail_raw.clear();
+    }
+
+    /// Appends a collapsible thinking row to the sealed timeline and returns its id.
+    pub fn push_thinking(&mut self, summary: impl Into<String>, body: impl Into<String>) -> u64 {
+        let id = self.next_row_id;
+        self.next_row_id = self.next_row_id.saturating_add(1);
+        self.sealed_blocks.push(MarkdownBlock::ThinkingRow {
+            id,
+            summary: strip_bidi_controls(&summary.into()),
+            body: strip_bidi_controls(&body.into()),
+            expanded: false,
+        });
+        id
+    }
+
+    /// Appends a collapsible tool-output row to the sealed timeline and returns its id.
+    pub fn push_tool_output(&mut self, title: impl Into<String>, output: impl Into<String>) -> u64 {
+        let id = self.next_row_id;
+        self.next_row_id = self.next_row_id.saturating_add(1);
+        self.sealed_blocks.push(MarkdownBlock::ToolRow {
+            id,
+            title: strip_bidi_controls(&title.into()),
+            output: strip_bidi_controls(&output.into()),
+            expanded: false,
+        });
+        id
+    }
+
+    /// Toggles the expanded state of a thinking or tool row by `id`.
+    pub fn toggle_row(&mut self, id: u64) -> bool {
+        for block in &mut self.sealed_blocks {
+            match block {
+                MarkdownBlock::ThinkingRow {
+                    id: row_id,
+                    expanded,
+                    ..
+                }
+                | MarkdownBlock::ToolRow {
+                    id: row_id,
+                    expanded,
+                    ..
+                } if *row_id == id => {
+                    *expanded = !*expanded;
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Returns the total block count across sealed and streaming sections.
+    #[must_use]
+    pub fn block_count(&self) -> usize {
+        self.sealed_blocks
+            .len()
+            .saturating_add(self.streaming_tail_blocks.len())
+    }
+
+    /// Returns the number of immutable sealed blocks.
+    #[must_use]
+    pub fn sealed_len(&self) -> usize {
+        self.sealed_blocks.len()
+    }
+
+    /// Returns the block at flat index `idx`.
+    #[must_use]
+    pub fn block_at(&self, idx: usize) -> Option<&MarkdownBlock> {
+        if let Some(b) = self.sealed_blocks.get(idx) {
+            return Some(b);
+        }
+        self.streaming_tail_blocks
+            .get(idx.saturating_sub(self.sealed_blocks.len()))
+    }
+}
+
+fn heading_level_num(level: HeadingLevel) -> u8 {
+    match level {
+        HeadingLevel::H1 => 1,
+        HeadingLevel::H2 => 2,
+        HeadingLevel::H3 => 3,
+        HeadingLevel::H4 => 4,
+        HeadingLevel::H5 => 5,
+        HeadingLevel::H6 => 6,
+    }
+}
+
+fn parse_markdown_blocks(input: &str, link_guard: &Osc8LinkGuard) -> Vec<MarkdownBlock> {
+    let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+    let parser = Parser::new_ext(input, opts);
+    let mut blocks = Vec::new();
+
+    let mut heading: Option<(u8, String)> = None;
+    let mut paragraph: Option<(String, Vec<String>)> = None;
+    let mut code: Option<(String, String)> = None;
+    let mut list_stack: Vec<bool> = Vec::new();
+    let mut item_text: Option<String> = None;
+    let mut quote_text: Option<String> = None;
+    let mut table_headers: Vec<String> = Vec::new();
+    let mut table_rows: Vec<Vec<String>> = Vec::new();
+    let mut current_row: Vec<String> = Vec::new();
+    let mut current_cell: Option<String> = None;
+    let mut in_table = false;
+    let mut in_table_head = false;
+
+    let push_text = |chunk: &str,
+                     heading: &mut Option<(u8, String)>,
+                     paragraph: &mut Option<(String, Vec<String>)>,
+                     code: &mut Option<(String, String)>,
+                     item_text: &mut Option<String>,
+                     quote_text: &mut Option<String>,
+                     current_cell: &mut Option<String>| {
+        if let Some((_, buf)) = code.as_mut() {
+            buf.push_str(chunk);
+        } else if let Some(cell) = current_cell.as_mut() {
+            cell.push_str(chunk);
+        } else if let Some((_, buf)) = heading.as_mut() {
+            buf.push_str(chunk);
+        } else if let Some(buf) = item_text.as_mut() {
+            buf.push_str(chunk);
+        } else if let Some(buf) = quote_text.as_mut() {
+            buf.push_str(chunk);
+        } else if let Some((buf, _)) = paragraph.as_mut() {
+            buf.push_str(chunk);
+        }
+    };
+
+    for event in parser {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                heading = Some((heading_level_num(level), String::new()));
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some((lvl, text)) = heading.take() {
+                    blocks.push(MarkdownBlock::Heading {
+                        level: lvl,
+                        text: strip_bidi_controls(&text),
+                    });
+                }
+            }
+            Event::Start(Tag::CodeBlock(kind)) => {
+                let lang = match kind {
+                    CodeBlockKind::Fenced(info) => info.to_string(),
+                    CodeBlockKind::Indented => String::new(),
+                };
+                code = Some((lang, String::new()));
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                if let Some((lang, body)) = code.take() {
+                    let synthetic_path = fence_lang_to_synthetic_path(&lang);
+                    let lines = body
+                        .lines()
+                        .map(|ln| {
+                            let clean = strip_bidi_controls(ln);
+                            let spans = tokenize_line(synthetic_path, &clean);
+                            HighlightedCodeLine { text: clean, spans }
+                        })
+                        .collect();
+                    blocks.push(MarkdownBlock::CodeFence {
+                        lang,
+                        synthetic_path,
+                        lines,
+                    });
+                }
+            }
+            Event::Start(Tag::Paragraph) => {
+                if item_text.is_none() && quote_text.is_none() && !in_table {
+                    paragraph = Some((String::new(), Vec::new()));
+                }
+            }
+            Event::End(TagEnd::Paragraph) => {
+                if let Some((text, links)) = paragraph.take() {
+                    blocks.push(MarkdownBlock::Paragraph {
+                        text: strip_bidi_controls(&text),
+                        links,
+                    });
+                }
+            }
+            Event::Start(Tag::List(first)) => {
+                list_stack.push(first.is_some());
+            }
+            Event::End(TagEnd::List(_)) => {
+                let _ = list_stack.pop();
+            }
+            Event::Start(Tag::Item) => {
+                item_text = Some(String::new());
+            }
+            Event::End(TagEnd::Item) => {
+                if let Some(text) = item_text.take() {
+                    let depth = list_stack.len().saturating_sub(1) as u8;
+                    let ordered = list_stack.last().copied().unwrap_or(false);
+                    blocks.push(MarkdownBlock::ListItem {
+                        depth,
+                        ordered,
+                        text: strip_bidi_controls(text.trim()),
+                    });
+                }
+            }
+            Event::Start(Tag::BlockQuote(_)) => {
+                quote_text = Some(String::new());
+            }
+            Event::End(TagEnd::BlockQuote(_)) => {
+                if let Some(text) = quote_text.take() {
+                    blocks.push(MarkdownBlock::BlockQuote {
+                        text: strip_bidi_controls(text.trim()),
+                    });
+                }
+            }
+            Event::Start(Tag::Table(_)) => {
+                in_table = true;
+                table_headers.clear();
+                table_rows.clear();
+            }
+            Event::End(TagEnd::Table) => {
+                if in_table {
+                    blocks.push(MarkdownBlock::Table {
+                        headers: std::mem::take(&mut table_headers),
+                        rows: std::mem::take(&mut table_rows),
+                    });
+                }
+                in_table = false;
+            }
+            Event::Start(Tag::TableHead) => {
+                in_table_head = true;
+                current_row.clear();
+            }
+            Event::End(TagEnd::TableHead) => {
+                table_headers = std::mem::take(&mut current_row);
+                in_table_head = false;
+            }
+            Event::Start(Tag::TableRow) => {
+                current_row.clear();
+            }
+            Event::End(TagEnd::TableRow) => {
+                if !in_table_head {
+                    table_rows.push(std::mem::take(&mut current_row));
+                }
+            }
+            Event::Start(Tag::TableCell) => {
+                current_cell = Some(String::new());
+            }
+            Event::End(TagEnd::TableCell) => {
+                if let Some(cell) = current_cell.take() {
+                    current_row.push(strip_bidi_controls(cell.trim()));
+                }
+            }
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                if let Some((_, links)) = paragraph.as_mut()
+                    && let Ok(valid) = link_guard.validate(dest_url.as_ref())
+                {
+                    links.push(valid.url);
+                }
+            }
+            Event::Text(t) | Event::Code(t) => {
+                push_text(
+                    t.as_ref(),
+                    &mut heading,
+                    &mut paragraph,
+                    &mut code,
+                    &mut item_text,
+                    &mut quote_text,
+                    &mut current_cell,
+                );
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                push_text(
+                    "\n",
+                    &mut heading,
+                    &mut paragraph,
+                    &mut code,
+                    &mut item_text,
+                    &mut quote_text,
+                    &mut current_cell,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    // Flush unclosed streaming blocks so mid-turn deltas stay visible.
+    if let Some((lang, body)) = code.take() {
+        let synthetic_path = fence_lang_to_synthetic_path(&lang);
+        let lines = body
+            .lines()
+            .map(|ln| {
+                let clean = strip_bidi_controls(ln);
+                let spans = tokenize_line(synthetic_path, &clean);
+                HighlightedCodeLine { text: clean, spans }
+            })
+            .collect();
+        blocks.push(MarkdownBlock::CodeFence {
+            lang,
+            synthetic_path,
+            lines,
+        });
+    }
+    if let Some((lvl, text)) = heading.take() {
+        blocks.push(MarkdownBlock::Heading {
+            level: lvl,
+            text: strip_bidi_controls(&text),
+        });
+    }
+    if let Some((text, links)) = paragraph.take() {
+        blocks.push(MarkdownBlock::Paragraph {
+            text: strip_bidi_controls(&text),
+            links,
+        });
+    }
+    blocks
+}
+
+fn render_block_element(block: &MarkdownBlock) -> AnyElement {
+    match block {
+        MarkdownBlock::Heading { text, .. } => div()
+            .text_base()
+            .py(px(4.0))
+            .child(SharedString::from(text.clone()))
+            .into_any_element(),
+        MarkdownBlock::Paragraph { text, .. } => div()
+            .text_sm()
+            .py(px(2.0))
+            .child(SharedString::from(text.clone()))
+            .into_any_element(),
+        MarkdownBlock::CodeFence { lines, .. } => {
+            let mut col = div()
+                .flex()
+                .flex_col()
+                .py(px(4.0))
+                .px(px(8.0))
+                .rounded(px(6.0));
+            for line in lines {
+                col = col.child(div().text_xs().child(SharedString::from(line.text.clone())));
+            }
+            col.into_any_element()
+        }
+        MarkdownBlock::ListItem { depth, text, .. } => div()
+            .pl(px(f32::from(*depth) * 14.0 + 10.0))
+            .text_sm()
+            .child(SharedString::from(format!("• {text}")))
+            .into_any_element(),
+        MarkdownBlock::BlockQuote { text } => div()
+            .pl(px(10.0))
+            .text_sm()
+            .child(SharedString::from(text.clone()))
+            .into_any_element(),
+        MarkdownBlock::Table { headers, rows } => {
+            let mut col = div().flex().flex_col().py(px(4.0));
+            col = col.child(
+                div()
+                    .text_xs()
+                    .child(SharedString::from(headers.join(" | "))),
+            );
+            for row in rows {
+                col = col.child(div().text_xs().child(SharedString::from(row.join(" | "))));
+            }
+            col.into_any_element()
+        }
+        MarkdownBlock::ThinkingRow {
+            summary,
+            body,
+            expanded,
+            ..
+        } => {
+            let mut col = div().flex().flex_col().py(px(2.0));
+            col = col.child(div().text_xs().child(SharedString::from(summary.clone())));
+            if *expanded {
+                col = col.child(div().text_xs().child(SharedString::from(body.clone())));
+            }
+            col.into_any_element()
+        }
+        MarkdownBlock::ToolRow {
+            title,
+            output,
+            expanded,
+            ..
+        } => {
+            let mut col = div().flex().flex_col().py(px(2.0));
+            col = col.child(div().text_xs().child(SharedString::from(title.clone())));
+            if *expanded {
+                col = col.child(div().text_xs().child(SharedString::from(output.clone())));
+            }
+            col.into_any_element()
+        }
+    }
+}
+
+/// GPUI entity presenting [`IncrementalMarkdownDoc`] via variable-height [`gpui::list`].
+pub struct TimelineView {
+    pub doc: IncrementalMarkdownDoc,
+    pub list_state: ListState,
+    last_rendered_len: usize,
+}
+
+impl TimelineView {
+    /// Creates a bottom-aligned timeline view with zero initial items.
+    #[must_use]
+    pub fn new(worktree_root: impl Into<String>) -> Self {
+        Self {
+            doc: IncrementalMarkdownDoc::new(worktree_root),
+            list_state: ListState::new(0, ListAlignment::Bottom, px(TIMELINE_LIST_OVERDRAW_PX)),
+            last_rendered_len: 0,
+        }
+    }
+
+    /// Reconciles `list_state` item count after appending or updating blocks.
+    pub fn sync_list_state(&mut self) {
+        let next_len = self.doc.block_count();
+        if next_len != self.last_rendered_len {
+            self.list_state.reset(next_len);
+            self.last_rendered_len = next_len;
+        }
+    }
+}
+
+impl Render for TimelineView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.sync_list_state();
+        let blocks: Vec<MarkdownBlock> = (0..self.doc.block_count())
+            .filter_map(|i| self.doc.block_at(i).cloned())
+            .collect();
+        list(self.list_state.clone(), move |idx, _window, _cx| {
+            blocks
+                .get(idx)
+                .map(render_block_element)
+                .unwrap_or_else(|| div().into_any_element())
+        })
+        .size_full()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fence_lang_covers_all_syntax_extensions() {
+        let cases = [
+            ("rs", "snippet.rs"),
+            ("rust", "snippet.rs"),
+            ("sn", "snippet.sn"),
+            ("toml", "snippet.toml"),
+            ("yaml", "snippet.yaml"),
+            ("yml", "snippet.yaml"),
+            ("json", "snippet.json"),
+            ("jsonl", "snippet.jsonl"),
+            ("md", "snippet.md"),
+            ("cedar", "snippet.cedar"),
+            ("sh", "snippet.sh"),
+            ("bash", "snippet.sh"),
+            ("zsh", "snippet.sh"),
+            ("ts", "snippet.ts"),
+            ("tsx", "snippet.tsx"),
+            ("js", "snippet.js"),
+            ("jsx", "snippet.jsx"),
+            ("py", "snippet.py"),
+            ("swift", "snippet.swift"),
+            ("kt", "snippet.kt"),
+            ("go", "snippet.go"),
+            ("unknown", "snippet.txt"),
+        ];
+        for (lang, expected) in cases {
+            assert_eq!(fence_lang_to_synthetic_path(lang), expected);
+        }
+    }
+
+    #[test]
+    fn incremental_markdown_seals_prefix_filters_links_and_highlights_code() {
+        let mut doc = IncrementalMarkdownDoc::new("/tmp/repo");
+        doc.push_delta(
+            "# Title\n\nSafe [ok](https://example.com) and [bad](javascript:alert(1))\n\n",
+        );
+        doc.push_delta("```rust\nfn main() {}\n```\n");
+        assert!(doc.block_count() >= 3);
+        assert_eq!(doc.sealed_len(), 0);
+
+        if let Some(MarkdownBlock::Paragraph { links, .. }) = doc.block_at(1) {
+            assert_eq!(links, &vec!["https://example.com".to_owned()]);
+        } else {
+            panic!("expected paragraph block at index 1");
+        }
+        if let Some(MarkdownBlock::CodeFence {
+            synthetic_path,
+            lines,
+            ..
+        }) = doc.block_at(2)
+        {
+            assert_eq!(*synthetic_path, "snippet.rs");
+            assert_eq!(lines.len(), 1);
+            assert!(!lines[0].spans.is_empty());
+        } else {
+            panic!("expected code fence block at index 2");
+        }
+
+        doc.seal_turn();
+        assert_eq!(doc.sealed_len(), doc.block_count());
+        let think_id = doc.push_thinking("Thought", "details\u{202E}");
+        let tool_id = doc.push_tool_output("cargo test", "ok");
+        assert!(doc.toggle_row(think_id));
+        assert!(doc.toggle_row(tool_id));
+        assert!(!doc.toggle_row(9999));
+
+        doc.push_delta("Next\u{202E} turn");
+        assert!(doc.block_count() > doc.sealed_len());
+        if let Some(MarkdownBlock::Paragraph { text, .. }) = doc.block_at(doc.block_count() - 1) {
+            assert_eq!(text, "Next turn");
+        } else {
+            panic!("expected streaming paragraph");
+        }
+    }
+}

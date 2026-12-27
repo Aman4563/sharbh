@@ -1121,6 +1121,8 @@ pub fn save_workbench_layout_v2(
 ) -> Result<(), SurfaceError> {
     let mut clean = layout.clone();
     clean.schema_ver = WORKBENCH_LAYOUT_V2_SCHEMA_VER;
+    clean.drawer_open = false;
+    clean.terminal_drawer_open = false;
     clean.workspace_mode = match clean.workspace_mode.as_str() {
         "thread_first" | "ide_full" => clean.workspace_mode,
         _ => "thread_first".to_owned(),
@@ -1505,40 +1507,325 @@ pub fn load_or_default_quota_panel_file(path: &Path) -> Result<QuotaPanelStateV1
     Ok(parsed.sanitized())
 }
 
-/// Atomically writes sidecar `quota-panel.v1.json` with owner-only `0o600` permissions on Unix.
-pub fn save_quota_panel_file(path: &Path, state: &QuotaPanelStateV1) -> Result<(), SurfaceError> {
-    let clean = state.clone().sanitized();
-    let bytes = serde_json::to_vec_pretty(&clean)
-        .map_err(|e| SurfaceError::Platform(format!("failed serializing quota-panel: {e}")))?;
-    if bytes.len() > MAX_QUOTA_PANEL_BYTES {
-        return Err(SurfaceError::Platform(
-            "serialized quota-panel exceeds byte cap".to_owned(),
-        ));
-    }
-    match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => {
-            return Err(SurfaceError::Platform(
-                "refusing symlink quota-panel target".to_owned(),
-            ));
+/// Hard byte cap for `~/.config/srx/config.toml` when updating `[surface]` keys (`64 KiB`).
+pub const MAX_USER_SURFACE_CONFIG_BYTES: usize = 64 * 1024;
+
+/// User-global workbench chrome preferences stored under `[surface]` in `~/.config/srx/config.toml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UserSurfaceConfig {
+    pub tabs_orientation: srx_kit::TabStripOrientation,
+    pub tabs_auto_hide: bool,
+    pub send_on_enter: bool,
+    pub gestures_enabled: bool,
+}
+
+impl Default for UserSurfaceConfig {
+    fn default() -> Self {
+        Self {
+            tabs_orientation: srx_kit::TabStripOrientation::Vertical,
+            tabs_auto_hide: false,
+            send_on_enter: true,
+            gestures_enabled: true,
         }
-        Ok(_) => {}
-        Err(err) if err.kind() == ErrorKind::NotFound => {}
+    }
+}
+
+fn strip_toml_comment_minimal(raw: &str) -> &str {
+    let bytes = raw.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if q == b'"' && b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = Some(b);
+        } else if b == b'#' {
+            return &raw[..i];
+        }
+        i += 1;
+    }
+    raw
+}
+
+fn unquote_toml_value(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        &trimmed[1..trimmed.len() - 1]
+    } else {
+        trimmed
+    }
+}
+
+fn parse_toml_bool_strict(raw: &str) -> Option<bool> {
+    match raw.trim() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_user_surface_config_toml(toml_text: &str) -> UserSurfaceConfig {
+    let mut cfg = UserSurfaceConfig::default();
+    let mut in_surface = false;
+    for raw in toml_text.lines() {
+        let line = strip_toml_comment_minimal(raw).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            in_surface = line[1..line.len() - 1].trim() == "surface";
+            continue;
+        }
+        if !in_surface {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let val = unquote_toml_value(v);
+        match key {
+            "tabs_orientation" => {
+                if let Some(orient) = srx_kit::TabStripOrientation::parse_slug(val) {
+                    cfg.tabs_orientation = orient;
+                }
+            }
+            "tabs_auto_hide" => {
+                if let Some(b) = parse_toml_bool_strict(val) {
+                    cfg.tabs_auto_hide = b;
+                }
+            }
+            "send_on_enter" => {
+                if let Some(b) = parse_toml_bool_strict(val) {
+                    cfg.send_on_enter = b;
+                }
+            }
+            "gestures_enabled" => {
+                if let Some(b) = parse_toml_bool_strict(val) {
+                    cfg.gestures_enabled = b;
+                }
+            }
+            _ => {}
+        }
+    }
+    cfg
+}
+
+fn update_user_surface_config_toml(existing: &str, cfg: &UserSurfaceConfig) -> String {
+    let managed_lines = [
+        (
+            "tabs_orientation",
+            format!("tabs_orientation = \"{}\"", cfg.tabs_orientation.as_str()),
+        ),
+        (
+            "tabs_auto_hide",
+            format!("tabs_auto_hide = {}", cfg.tabs_auto_hide),
+        ),
+        (
+            "send_on_enter",
+            format!("send_on_enter = {}", cfg.send_on_enter),
+        ),
+        (
+            "gestures_enabled",
+            format!("gestures_enabled = {}", cfg.gestures_enabled),
+        ),
+    ];
+    let mut written = [false; 4];
+    let mut out = String::with_capacity(existing.len().saturating_add(160));
+    let mut saw_surface = false;
+    let mut in_surface = false;
+
+    let flush_missing = |out: &mut String, written: &mut [bool; 4]| {
+        for (idx, (_, rendered)) in managed_lines.iter().enumerate() {
+            if !written[idx] {
+                out.push_str(rendered);
+                out.push('\n');
+                written[idx] = true;
+            }
+        }
+    };
+
+    for raw_line in existing.split_inclusive('\n') {
+        let stripped_nl = raw_line.strip_suffix('\n').unwrap_or(raw_line);
+        let trimmed = strip_toml_comment_minimal(stripped_nl).trim();
+        let is_header = trimmed.starts_with('[') && trimmed.ends_with(']');
+        if is_header {
+            if in_surface {
+                flush_missing(&mut out, &mut written);
+            }
+            let section_name = trimmed[1..trimmed.len() - 1].trim();
+            in_surface = section_name == "surface";
+            if in_surface {
+                saw_surface = true;
+            }
+            out.push_str(raw_line);
+            if !raw_line.ends_with('\n') {
+                out.push('\n');
+            }
+            continue;
+        }
+        if in_surface
+            && let Some((k, _)) = trimmed.split_once('=')
+            && let Some((idx, (_, rendered))) = managed_lines
+                .iter()
+                .enumerate()
+                .find(|(_, (name, _))| *name == k.trim())
+        {
+            out.push_str(rendered);
+            out.push('\n');
+            written[idx] = true;
+            continue;
+        }
+        out.push_str(raw_line);
+        if !raw_line.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+
+    if in_surface {
+        flush_missing(&mut out, &mut written);
+    } else if !saw_surface {
+        if !out.is_empty() && !out.ends_with("\n\n") {
+            out.push('\n');
+        }
+        out.push_str("[surface]\n");
+        flush_missing(&mut out, &mut written);
+    }
+    out
+}
+
+/// Loads workbench chrome preferences from `[surface]` in `path` (`~/.config/srx/config.toml`).
+pub fn load_user_surface_config(path: &Path) -> Result<UserSurfaceConfig, SurfaceError> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(UserSurfaceConfig::default()),
         Err(err) => {
             return Err(SurfaceError::Platform(format!(
-                "failed stating quota-panel target '{}': {err}",
+                "failed stating surface config '{}': {err}",
                 path.display()
             )));
         }
+    };
+    if meta.file_type().is_symlink() {
+        return Err(SurfaceError::Platform(
+            "refusing symlink surface config file".to_owned(),
+        ));
+    }
+    if !meta.file_type().is_file() {
+        return Err(SurfaceError::Platform(
+            "refusing non-regular surface config file".to_owned(),
+        ));
+    }
+    let file = {
+        let mut opts = OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(UNIX_O_NOFOLLOW);
+        }
+        opts.open(path).map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed opening surface config '{}': {e}",
+                path.display()
+            ))
+        })?
+    };
+    let mut bytes =
+        Vec::with_capacity(meta.len().min(MAX_USER_SURFACE_CONFIG_BYTES as u64) as usize);
+    file.take((MAX_USER_SURFACE_CONFIG_BYTES as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| {
+            SurfaceError::Platform(format!(
+                "failed reading surface config '{}': {e}",
+                path.display()
+            ))
+        })?;
+    if bytes.len() > MAX_USER_SURFACE_CONFIG_BYTES {
+        return Ok(UserSurfaceConfig::default());
+    }
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return Ok(UserSurfaceConfig::default());
+    };
+    Ok(parse_user_surface_config_toml(text))
+}
+
+/// Atomically updates workbench `[surface]` keys in `path`, preserving all other sections and keys.
+pub fn save_user_surface_config(path: &Path, cfg: &UserSurfaceConfig) -> Result<(), SurfaceError> {
+    let existing = match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(SurfaceError::Platform(
+                "refusing symlink surface config target".to_owned(),
+            ));
+        }
+        Ok(meta) if !meta.file_type().is_file() => {
+            return Err(SurfaceError::Platform(
+                "refusing non-regular surface config target".to_owned(),
+            ));
+        }
+        Ok(meta) => {
+            let file = {
+                let mut opts = OpenOptions::new();
+                opts.read(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    opts.custom_flags(UNIX_O_NOFOLLOW);
+                }
+                opts.open(path).map_err(|e| {
+                    SurfaceError::Platform(format!(
+                        "failed reading existing surface config '{}': {e}",
+                        path.display()
+                    ))
+                })?
+            };
+            let mut bytes =
+                Vec::with_capacity(meta.len().min(MAX_USER_SURFACE_CONFIG_BYTES as u64) as usize);
+            file.take((MAX_USER_SURFACE_CONFIG_BYTES as u64).saturating_add(1))
+                .read_to_end(&mut bytes)
+                .map_err(|e| {
+                    SurfaceError::Platform(format!(
+                        "failed reading existing surface config '{}': {e}",
+                        path.display()
+                    ))
+                })?;
+            if bytes.len() > MAX_USER_SURFACE_CONFIG_BYTES {
+                return Err(SurfaceError::Platform(
+                    "existing surface config exceeds 64 KiB cap".to_owned(),
+                ));
+            }
+            String::from_utf8(bytes).map_err(|_| {
+                SurfaceError::Platform("existing surface config is not valid UTF-8".to_owned())
+            })?
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound => String::new(),
+        Err(err) => {
+            return Err(SurfaceError::Platform(format!(
+                "failed stating surface config target '{}': {err}",
+                path.display()
+            )));
+        }
+    };
+    let rendered = update_user_surface_config_toml(&existing, cfg);
+    if rendered.len() > MAX_USER_SURFACE_CONFIG_BYTES {
+        return Err(SurfaceError::Platform(
+            "serialized surface config exceeds 64 KiB cap".to_owned(),
+        ));
     }
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
-        fs::create_dir_all(parent).map_err(|e| {
-            SurfaceError::Platform(format!(
-                "failed creating quota-panel dir '{}': {e}",
-                parent.display()
-            ))
-        })?;
+        ensure_regular_parent_dir(parent, "surface config")?;
     }
     let tmp_path = temp_path_for(path);
     let mut file = {
@@ -1551,7 +1838,7 @@ pub fn save_quota_panel_file(path: &Path, state: &QuotaPanelStateV1) -> Result<(
         }
         opts.open(&tmp_path).map_err(|e| {
             SurfaceError::Platform(format!(
-                "failed opening temp quota-panel '{}': {e}",
+                "failed opening temp surface config '{}': {e}",
                 tmp_path.display()
             ))
         })?
@@ -1568,11 +1855,14 @@ pub fn save_quota_panel_file(path: &Path, state: &QuotaPanelStateV1) -> Result<(
                 ))
             })?;
     }
-    if let Err(err) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+    if let Err(err) = file
+        .write_all(rendered.as_bytes())
+        .and_then(|()| file.sync_all())
+    {
         drop(file);
         let _ = fs::remove_file(&tmp_path);
         return Err(SurfaceError::Platform(format!(
-            "failed writing temp quota-panel '{}': {err}",
+            "failed writing temp surface config '{}': {err}",
             tmp_path.display()
         )));
     }
@@ -1580,10 +1870,98 @@ pub fn save_quota_panel_file(path: &Path, state: &QuotaPanelStateV1) -> Result<(
     if let Err(err) = fs::rename(&tmp_path, path) {
         let _ = fs::remove_file(&tmp_path);
         return Err(SurfaceError::Platform(format!(
-            "failed committing quota-panel '{}': {err}",
+            "failed committing surface config '{}': {err}",
             path.display()
         )));
     }
+    Ok(())
+}
+
+#[cfg(test)]
+mod workbench_surface_config_tests {
+    use super::*;
+
+    #[test]
+    fn user_surface_config_roundtrips_preserving_other_sections_and_surface_keys() {
+        let dir = std::env::temp_dir().join(format!("srx-surface-cfg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let path = dir.join("config.toml");
+
+        let initial = "\
+[general]
+editor = \"srx\"
+
+[surface]
+density = \"compact\"
+profile = \"balanced\"
+tabs_orientation = \"vertical\"
+
+[telemetry]
+enabled = false
+";
+        fs::write(&path, initial).unwrap_or_else(|e| panic!("write initial: {e}"));
+
+        let want = UserSurfaceConfig {
+            tabs_orientation: srx_kit::TabStripOrientation::Horizontal,
+            tabs_auto_hide: true,
+            send_on_enter: false,
+            gestures_enabled: false,
+        };
+        save_user_surface_config(&path, &want).unwrap_or_else(|e| panic!("save: {e}"));
+        let got = load_user_surface_config(&path).unwrap_or_else(|e| panic!("load: {e}"));
+        assert_eq!(got, want);
+
+        let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read: {e}"));
+        assert!(text.contains("[general]\neditor = \"srx\""));
+        assert!(text.contains("density = \"compact\""));
+        assert!(text.contains("profile = \"balanced\""));
+        assert!(text.contains("[telemetry]\nenabled = false"));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::symlink_metadata(&path)
+                .unwrap_or_else(|e| panic!("stat: {e}"))
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_workbench_layout_v2_forces_transient_drawers_closed_and_converts_to_kit() {
+        let dir = std::env::temp_dir().join(format!("srx-layout-v2-close-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let path = dir.join(WORKBENCH_LAYOUT_V2_FILENAME);
+        let hash = [7u8; 32];
+        let mut layout = WorkbenchLayoutV2::default_for_repo(hash);
+        layout.drawer_open = true;
+        layout.terminal_drawer_open = true;
+        layout.active_drawer_tool = "review".to_owned();
+
+        save_workbench_layout_v2(&path, &layout).unwrap_or_else(|e| panic!("save: {e}"));
+        let raw = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read: {e}"));
+        let parsed: WorkbenchLayoutV2 =
+            serde_json::from_str(&raw).unwrap_or_else(|e| panic!("parse: {e}"));
+        assert!(!parsed.drawer_open);
+        assert!(!parsed.terminal_drawer_open);
+
+        let kit = layout.to_kit_layout();
+        assert!(!kit.drawer_open);
+        assert!(!kit.terminal_open);
+        assert_eq!(kit.last_drawer_tool, Some(srx_kit::ToolId::Review));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+/// Retired no-op: `quota-panel.v1.json` is no longer written (`design/workbench.md`).
+pub fn save_quota_panel_file(_path: &Path, _state: &QuotaPanelStateV1) -> Result<(), SurfaceError> {
     Ok(())
 }
 
@@ -1592,7 +1970,7 @@ mod quota_panel_tests {
     use super::*;
 
     #[test]
-    fn quota_panel_sidecar_roundtrips_rejects_symlinks_and_defaults_on_unknown_fields() {
+    fn quota_panel_save_is_retired_noop_and_load_rejects_symlinks_and_unknown_fields() {
         let dir = std::env::temp_dir().join(format!("srx-quota-panel-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
@@ -1605,9 +1983,8 @@ mod quota_panel_tests {
             selected_window: "rolling_7d".to_owned(),
             show_provenance_age: false,
         };
-        save_quota_panel_file(&path, &want).unwrap_or_else(|e| panic!("save: {e}"));
-        let got = load_or_default_quota_panel_file(&path).unwrap_or_else(|e| panic!("load: {e}"));
-        assert_eq!(got, want);
+        save_quota_panel_file(&path, &want).unwrap_or_else(|e| panic!("save noop: {e}"));
+        assert!(!path.exists(), "save_quota_panel_file must not write file");
 
         // Unknown field falls back cleanly to default without touching workbench-layout.v1.json.
         fs::write(
@@ -1624,7 +2001,7 @@ mod quota_panel_tests {
             let link = dir.join("link.json");
             std::os::unix::fs::symlink(&path, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
             assert!(load_or_default_quota_panel_file(&link).is_err());
-            assert!(save_quota_panel_file(&link, &want).is_err());
+            assert!(save_quota_panel_file(&link, &want).is_ok());
         }
 
         let _ = fs::remove_dir_all(&dir);

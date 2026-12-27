@@ -15,6 +15,9 @@ use std::ops::Range;
 use std::rc::Rc;
 
 const IME_DEFAULT_FONT_PX: f32 = 14.0;
+const IME_MULTILINE_LINE_HEIGHT_PX: f32 = IME_DEFAULT_FONT_PX * 1.4;
+/// Maximum UTF-8 byte length accepted in the multiline chat composer (`256 KiB`).
+pub const COMPOSER_MAX_BUF_BYTES: usize = 256 * 1024;
 
 /// Ephemeral IME composition state kept outside committed `TextBuffer` / `BufferRev`.
 #[derive(Clone)]
@@ -25,7 +28,8 @@ pub struct TextInputImeState {
     last_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     last_element_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     cached_text: String,
-    cached_line: Option<ShapedLine>,
+    cached_lines: Vec<ShapedLine>,
+    line_byte_starts: Vec<usize>,
 }
 
 impl std::fmt::Debug for TextInputImeState {
@@ -48,7 +52,8 @@ impl Default for TextInputImeState {
             last_bounds: Rc::new(Cell::new(None)),
             last_element_bounds: Rc::new(Cell::new(None)),
             cached_text: String::new(),
-            cached_line: None,
+            cached_lines: Vec::new(),
+            line_byte_starts: Vec::new(),
         }
     }
 }
@@ -119,35 +124,37 @@ impl TextInputImeState {
         }
     }
 
-    fn ensure_shaped_line(&mut self, text: &str, window: &Window) -> &ShapedLine {
-        // GPUI's `shape_line` asserts there are no newlines in the shaped segment.
-        let single_line = first_shaped_line(text);
-        if self.cached_line.is_none() || self.cached_text != single_line {
+    fn ensure_shaped_lines(&mut self, text: &str, window: &Window) -> (&[ShapedLine], &[usize]) {
+        if self.cached_lines.is_empty() || self.cached_text != text {
             let font = window.text_style().font();
-            let run = TextRun {
-                len: single_line.len(),
-                font,
-                color: hsla(0.0, 0.0, 1.0, 1.0),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let runs: &[TextRun] = if single_line.is_empty() { &[] } else { &[run] };
-            let shaped = window.text_system().shape_line(
-                gpui::SharedString::from(single_line.to_owned()),
-                px(IME_DEFAULT_FONT_PX),
-                runs,
-                None,
-            );
+            self.cached_lines.clear();
+            self.line_byte_starts.clear();
+            let mut byte_offset = 0usize;
+            for segment in text.split('\n') {
+                // GPUI's `shape_line` asserts there are no newlines in the shaped segment.
+                let run = TextRun {
+                    len: segment.len(),
+                    font: font.clone(),
+                    color: hsla(0.0, 0.0, 1.0, 1.0),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let runs: &[TextRun] = if segment.is_empty() { &[] } else { &[run] };
+                let shaped = window.text_system().shape_line(
+                    gpui::SharedString::from(segment.to_owned()),
+                    px(IME_DEFAULT_FONT_PX),
+                    runs,
+                    None,
+                );
+                self.line_byte_starts.push(byte_offset);
+                self.cached_lines.push(shaped);
+                byte_offset = byte_offset.saturating_add(segment.len()).saturating_add(1);
+            }
             self.cached_text.clear();
-            self.cached_text.push_str(single_line);
-            self.cached_line = Some(shaped);
+            self.cached_text.push_str(text);
         }
-        // Guaranteed `Some` immediately above; avoid `expect`/`unwrap`.
-        match self.cached_line.as_ref() {
-            Some(line) => line,
-            None => unreachable!("cached_line populated before read"),
-        }
+        (&self.cached_lines, &self.line_byte_starts)
     }
 }
 
@@ -529,15 +536,33 @@ impl EntityInputHandler for SharbhDesktopView {
     ) -> Option<Bounds<Pixels>> {
         let text = self.active_input_text()?;
         self.ime_state.last_element_bounds.set(Some(element_bounds));
-        let single_line = text.split('\n').next().unwrap_or("");
-        let start_byte = utf16_to_byte_offset(single_line, range_utf16.start);
-        let end_byte = utf16_to_byte_offset(single_line, range_utf16.end).max(start_byte);
-        let line = self.ime_state.ensure_shaped_line(single_line, window);
-        let start_x = line.x_for_index(start_byte);
-        let end_x = line.x_for_index(end_byte);
-        let line_height = element_bounds.size.height.max(px(IME_DEFAULT_FONT_PX));
+        let start_byte = utf16_to_byte_offset(&text, range_utf16.start);
+        let end_byte = utf16_to_byte_offset(&text, range_utf16.end).max(start_byte);
+        let (lines, starts) = self.ime_state.ensure_shaped_lines(&text, window);
+        let line_idx = starts
+            .partition_point(|&s| s <= start_byte)
+            .saturating_sub(1)
+            .min(lines.len().saturating_sub(1));
+        let line = lines.get(line_idx)?;
+        let line_start = starts[line_idx];
+        let line_len = text
+            .get(line_start..)
+            .and_then(|s| s.split('\n').next())
+            .map_or(0, str::len);
+        let local_start = start_byte.saturating_sub(line_start).min(line_len);
+        let local_end = end_byte
+            .saturating_sub(line_start)
+            .clamp(local_start, line_len);
+        let start_x = line.x_for_index(local_start);
+        let end_x = line.x_for_index(local_end);
+        let line_height = if lines.len() <= 1 {
+            element_bounds.size.height.max(px(IME_DEFAULT_FONT_PX))
+        } else {
+            px(IME_MULTILINE_LINE_HEIGHT_PX)
+        };
+        let y = element_bounds.origin.y + line_height * (line_idx as f32);
         Some(Bounds::new(
-            point(element_bounds.origin.x + start_x, element_bounds.origin.y),
+            point(element_bounds.origin.x + start_x, y),
             size((end_x - start_x).max(px(1.0)), line_height),
         ))
     }
@@ -549,7 +574,6 @@ impl EntityInputHandler for SharbhDesktopView {
         _cx: &mut Context<'_, Self>,
     ) -> Option<usize> {
         let text = self.active_input_text()?;
-        let single_line = text.split('\n').next().unwrap_or("");
         let origin = self
             .ime_state
             .last_element_bounds
@@ -558,9 +582,18 @@ impl EntityInputHandler for SharbhDesktopView {
             .unwrap_or_default()
             .origin;
         let local_x = (pt.x - origin.x).max(px(0.0));
-        let line = self.ime_state.ensure_shaped_line(single_line, window);
-        let byte_idx = line.closest_index_for_x(local_x);
-        Some(byte_to_utf16_offset(single_line, byte_idx))
+        let local_y = (pt.y - origin.y).max(px(0.0));
+        let (lines, starts) = self.ime_state.ensure_shaped_lines(&text, window);
+        let line_idx = if lines.len() <= 1 {
+            0
+        } else {
+            ((f32::from(local_y) / IME_MULTILINE_LINE_HEIGHT_PX).floor() as usize)
+                .min(lines.len().saturating_sub(1))
+        };
+        let line = lines.get(line_idx)?;
+        let local_byte = line.closest_index_for_x(local_x);
+        let byte_idx = starts[line_idx].saturating_add(local_byte).min(text.len());
+        Some(byte_to_utf16_offset(&text, byte_idx))
     }
 
     fn text_length_utf16(
@@ -611,6 +644,14 @@ mod tests {
         assert_eq!(
             sanitize_paste_text("hello world").ok().as_deref(),
             Some("hello world")
+        );
+        assert_eq!(
+            sanitize_paste_text("Result<Vec<T>, E>").ok().as_deref(),
+            Some("Result<Vec<T>, E>")
+        );
+        assert_eq!(
+            sanitize_paste_text("a < b && c > d").ok().as_deref(),
+            Some("a < b && c > d")
         );
         assert!(sanitize_paste_text("echo \x1b[201~pwn").is_err());
         assert_eq!(

@@ -19,6 +19,16 @@ pub const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_IMAGE_DIM: u32 = 4096;
 /// Maximum Markdown preview byte size before auto-switching to raw text (`600 KiB`).
 pub const MAX_MARKDOWN_PREVIEW_BYTES: usize = 600 * 1024;
+/// Byte threshold above which pasted plain text collapses into an attachment chip (`4 KiB`).
+pub const LARGE_PASTE_CHIP_BYTES: usize = 4_096;
+
+/// Sanitized plain-text clipboard result returned by [`DropPasteGuard`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainTextSanitizeResult {
+    pub text: String,
+    pub collapsed_to_chip: bool,
+    pub original_bytes: usize,
+}
 
 /// Closed allowlist of `sharbh://v1/` and `srx://thread/` deep-link verbs (`INV-GUI-01`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -249,13 +259,21 @@ impl DropPasteGuard {
         Self
     }
 
-    /// Validates and sanitizes dropped or pasted UTF-8 text (`INV-GUI-02`).
+    /// Validates and sanitizes dropped or pasted UTF-8 plain text (`INV-GUI-02`).
+    ///
+    /// Preserves angle brackets (`Vec<T>`, `a < b && c > d`, HTML comments in code) while
+    /// rejecting bracketed-paste terminators, blocking secrets, and stripping ANSI/C0/C1/BiDi.
     pub fn sanitize_text(&self, input: &str) -> Result<DropPastePayload, SurfaceError> {
-        if input.contains("\x1b[201~")
-            || input.contains("\x1b[200~")
-            || input.contains("\u{009B}201~")
-            || input.contains("\u{009B}200~")
-        {
+        let res = self.sanitize_plain_text(input)?;
+        Ok(DropPastePayload::Text(res.text))
+    }
+
+    /// Sanitizes plain-text clipboard input, flagging pastes larger than [`LARGE_PASTE_CHIP_BYTES`].
+    pub fn sanitize_plain_text(
+        &self,
+        input: &str,
+    ) -> Result<PlainTextSanitizeResult, SurfaceError> {
+        if has_bracketed_paste_terminator(input) {
             return Err(SurfaceError::Platform(
                 "bracketed paste terminator rejected".to_owned(),
             ));
@@ -264,7 +282,52 @@ impl DropPasteGuard {
         if let ScrubStatus::SecretFound { .. } = matcher.scan(input.as_bytes()) {
             return Err(SurfaceError::SecretBlocked);
         }
-        Ok(DropPastePayload::Text(strip_html_tags(input)))
+        let clean = strip_bidi_controls(&strip_ansi_c0_c1(input));
+        Ok(PlainTextSanitizeResult {
+            collapsed_to_chip: clean.len() > LARGE_PASTE_CHIP_BYTES,
+            original_bytes: input.len(),
+            text: clean,
+        })
+    }
+
+    /// Sanitizes HTML clipboard input by stripping HTML tags before plain-text checks.
+    pub fn sanitize_html_clipboard(
+        &self,
+        html: &str,
+    ) -> Result<PlainTextSanitizeResult, SurfaceError> {
+        let stripped = strip_html_tags(html);
+        self.sanitize_plain_text(&stripped)
+    }
+
+    /// Sanitizes mixed clipboard MIME payloads, always preferring `text/plain` over `text/html`.
+    pub fn sanitize_clipboard_mime(
+        &self,
+        plain: Option<&str>,
+        html: Option<&str>,
+    ) -> Result<PlainTextSanitizeResult, SurfaceError> {
+        if let Some(p) = plain {
+            return self.sanitize_plain_text(p);
+        }
+        if let Some(h) = html {
+            return self.sanitize_html_clipboard(h);
+        }
+        Err(SurfaceError::Platform("empty clipboard payload".to_owned()))
+    }
+
+    /// Re-scans text at submit time. Unredacted secret override is allowed only under `AirgapLocal`.
+    pub fn validate_submit_text(
+        &self,
+        text: &str,
+        egress: EgressTier,
+        allow_secret_override: bool,
+    ) -> Result<String, SurfaceError> {
+        let matcher = LinearSecretMatcher::default();
+        if let ScrubStatus::SecretFound { .. } = matcher.scan(text.as_bytes())
+            && !(egress == EgressTier::AirgapLocal && allow_secret_override)
+        {
+            return Err(SurfaceError::SecretBlocked);
+        }
+        Ok(strip_bidi_controls(&strip_ansi_c0_c1(text)))
     }
 
     /// Validates a dropped file path and blocks sensitive dotfiles (`.env`, `.ssh`, `.git`) and traversal.
@@ -856,6 +919,103 @@ impl PreviewRenderer {
     }
 }
 
+fn has_bracketed_paste_terminator(input: &str) -> bool {
+    input.contains("\x1b[201~")
+        || input.contains("\x1b[200~")
+        || input.contains("\u{009B}201~")
+        || input.contains("\u{009B}200~")
+}
+
+/// Strips ANSI CSI/OSC sequences, 8-bit C1 CSI (`U+009B`), and non-whitespace C0/C1 controls.
+///
+/// Preserves `\n`, `\r`, `\t`, `<`, and `>`.
+pub fn strip_ansi_c0_c1(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    // CSI terminates on final byte in 0x40..=0x7E.
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    // OSC terminates on BEL (0x07) or ST (ESC \).
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek().copied() == Some('\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {
+                    // Consume bare two-char escape sequences.
+                    let _ = chars.next();
+                }
+            }
+            continue;
+        }
+        if ch == '\u{009B}' {
+            // 8-bit C1 CSI terminates on final byte in 0x40..=0x7E.
+            for c in chars.by_ref() {
+                if ('@'..='~').contains(&c) {
+                    break;
+                }
+            }
+            continue;
+        }
+        if ch == '\u{009D}' {
+            // 8-bit C1 OSC terminates on BEL or ST (U+009C or ESC \).
+            while let Some(c) = chars.next() {
+                if c == '\x07' || c == '\u{009C}' {
+                    break;
+                }
+                if c == '\x1b' && chars.peek().copied() == Some('\\') {
+                    let _ = chars.next();
+                    break;
+                }
+            }
+            continue;
+        }
+        if ch == '\n' || ch == '\r' || ch == '\t' {
+            out.push(ch);
+            continue;
+        }
+        let code = ch as u32;
+        if code < 0x20 || code == 0x7F || (0x80..=0x9F).contains(&code) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Strips Unicode bidirectional override and isolate controls while preserving emoji ZWJ sequences.
+pub fn strip_bidi_controls(input: &str) -> String {
+    input
+        .chars()
+        .filter(|&ch| {
+            !matches!(
+                ch,
+                '\u{061C}'
+                    | '\u{200E}'
+                    | '\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+            )
+        })
+        .collect()
+}
+
 fn contains_bidi_control(s: &str) -> bool {
     s.chars().any(|ch| {
         matches!(
@@ -1054,5 +1214,67 @@ mod browser_url_policy_tests {
             ),
             Err(SurfaceError::PreviewHostBlocked { .. })
         ));
+    }
+
+    #[test]
+    fn drop_paste_preserves_angle_brackets_strips_ansi_bidi_and_enforces_submit_egress() {
+        let guard = DropPasteGuard::new();
+
+        // Plain text keeps generics, comparisons, and HTML comments verbatim.
+        for sample in [
+            "Result<Vec<T>, E>",
+            "if a < b && c > d { ok }",
+            "<!-- keep comment in plain text -->",
+        ] {
+            let res = guard
+                .sanitize_plain_text(sample)
+                .unwrap_or_else(|e| panic!("plain failed for {sample}: {e}"));
+            assert_eq!(res.text, sample);
+            assert!(!res.collapsed_to_chip);
+        }
+
+        // ANSI CSI, OSC, 8-bit C1 CSI, and BiDi overrides are stripped while \n/\t remain.
+        let dirty = "hi\t\x1b[31mred\x1b[0m\n\x1b]8;;https://evil.example\x07link\x1b]8;;\x07\u{009B}1mB\u{202E}X\x00";
+        let cleaned = guard
+            .sanitize_plain_text(dirty)
+            .unwrap_or_else(|e| panic!("clean failed: {e}"));
+        assert_eq!(cleaned.text, "hi\tred\nlinkBX");
+
+        // Mixed MIME always prefers text/plain over text/html.
+        let mixed = guard
+            .sanitize_clipboard_mime(Some("Vec<T>"), Some("<b>bold</b>"))
+            .unwrap_or_else(|e| panic!("mixed failed: {e}"));
+        assert_eq!(mixed.text, "Vec<T>");
+        let html_only = guard
+            .sanitize_clipboard_mime(None, Some("<b>bold</b> & <i>italic</i>"))
+            .unwrap_or_else(|e| panic!("html failed: {e}"));
+        assert_eq!(html_only.text, "bold & italic");
+        assert!(guard.sanitize_clipboard_mime(None, None).is_err());
+
+        // Large paste sets collapsed_to_chip.
+        let big = "a".repeat(LARGE_PASTE_CHIP_BYTES + 1);
+        let big_res = guard
+            .sanitize_plain_text(&big)
+            .unwrap_or_else(|e| panic!("big failed: {e}"));
+        assert!(big_res.collapsed_to_chip);
+        assert_eq!(big_res.original_bytes, LARGE_PASTE_CHIP_BYTES + 1);
+
+        // Submit-time re-scan forbids unredacted secret override outside AirgapLocal.
+        let secret = "AKIAIOSFODNN7EXAMPLE";
+        assert_eq!(
+            guard.validate_submit_text(secret, EgressTier::AirgapLocal, false),
+            Err(SurfaceError::SecretBlocked)
+        );
+        assert_eq!(
+            guard
+                .validate_submit_text(secret, EgressTier::AirgapLocal, true)
+                .ok()
+                .as_deref(),
+            Some(secret)
+        );
+        assert_eq!(
+            guard.validate_submit_text(secret, EgressTier::InternetRelay, true),
+            Err(SurfaceError::SecretBlocked)
+        );
     }
 }
