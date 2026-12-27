@@ -1747,4 +1747,368 @@ mod unix_gateway_tests {
         let _ = std::fs::remove_dir_all(&wt_dir);
         let _ = std::fs::remove_dir_all(&outside_dir);
     }
+
+    struct ShutdownGuard(Arc<Notify>);
+    impl Drop for ShutdownGuard {
+        fn drop(&mut self) {
+            self.0.notify_waiters();
+        }
+    }
+
+    #[tokio::test]
+    async fn live_gateway_propagates_traceparent_and_x_srx_trace_id_as_ext_tag_trace_ctx() {
+        use srx_proto::rpc_kind::{CMD_POOL_STATUS, CMD_QUOTA_SUMMARY};
+        use srx_proto::{EXT_TAG_TRACE_CTX, TraceContext, decode_ext_tlv};
+
+        type RecordedRpcs = Arc<Mutex<Vec<(u16, Vec<u8>)>>>;
+        let state_dir = temp_dir("tr");
+        let recorded: RecordedRpcs = Arc::new(Mutex::new(Vec::new()));
+        let recorded_srv = Arc::clone(&recorded);
+        let sock_path = state_dir.join("client.sock");
+        let _ = std::fs::remove_file(&sock_path);
+        let uds = std::os::unix::net::UnixListener::bind(&sock_path)
+            .unwrap_or_else(|e| panic!("bind uds: {e}"));
+        std::thread::spawn(move || {
+            for conn in uds.incoming().flatten() {
+                let recorded_conn = Arc::clone(&recorded_srv);
+                std::thread::spawn(move || {
+                    let mut stream = conn;
+                    let mut recv_seq = StreamSeqTracker::new();
+                    let Ok((_hdr, hello_env)) = read_wire_frame(&mut stream, true, &mut recv_seq)
+                    else {
+                        return;
+                    };
+                    if hello_env.kind != KIND_CLIENT_HELLO {
+                        return;
+                    }
+                    let sh = ServerHello {
+                        negotiated: ProtoVersion::CURRENT,
+                        daemon_nonce: [3u8; 32],
+                        requires_reconnect_mac: false,
+                        session_caps: 0,
+                    };
+                    let Ok(sh_bytes) = postcard::to_allocvec(&sh) else {
+                        return;
+                    };
+                    let sh_env = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: KIND_SERVER_HELLO,
+                        body_bytes: sh_bytes,
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        0,
+                        &sh_env,
+                        true,
+                    )
+                    .is_err()
+                    {
+                        return;
+                    }
+                    if read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                        return;
+                    }
+                    let mut send_seq = 1u64;
+                    while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut recv_seq) {
+                        if let Ok(mut guard) = recorded_conn.lock() {
+                            guard.push((env.kind, env.ext_bytes.clone()));
+                        }
+                        let body = match env.kind {
+                            CMD_QUOTA_SUMMARY => serde_json::json!({
+                                "quota_revision": 1,
+                                "active_provider": null,
+                                "active_account_fp": null,
+                                "quarantined_accounts": 0,
+                                "draining_accounts": 0,
+                                "windows": []
+                            })
+                            .to_string()
+                            .into_bytes(),
+                            CMD_POOL_STATUS => serde_json::json!({
+                                "quota_revision": 1,
+                                "accounts": []
+                            })
+                            .to_string()
+                            .into_bytes(),
+                            _ => b"{}".to_vec(),
+                        };
+                        let resp = RpcEnvelope {
+                            proto_version: ProtoVersion::CURRENT,
+                            kind: env.kind,
+                            body_bytes: body,
+                            ext_bytes: Vec::new(),
+                        };
+                        if write_wire_frame(
+                            &mut stream,
+                            SocketPlane::Client,
+                            FrameFlags::empty(),
+                            send_seq,
+                            &resp,
+                            false,
+                        )
+                        .is_err()
+                        {
+                            break;
+                        }
+                        send_seq = send_seq.saturating_add(1);
+                    }
+                });
+            }
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| panic!("bind http: {e}"));
+        let port = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("addr: {e}"))
+            .port();
+        let mut cfg = GatewayConfig::loopback(state_dir.clone());
+        cfg.listen_addr = format!("127.0.0.1:{port}");
+        cfg.bearer_token = Some("trace-tok".to_owned());
+        let shutdown = Arc::new(Notify::new());
+        let _guard = ShutdownGuard(Arc::clone(&shutdown));
+        let srv = tokio::spawn(serve_gateway(cfg, listener, Arc::clone(&shutdown)));
+
+        let r1 = http_call(
+            port,
+            "GET /api/v1/quota/summary HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer trace-tok\r\ntraceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\r\n\r\n",
+        )
+        .await;
+        assert!(r1.starts_with("HTTP/1.1 200 OK"), "r1={r1}");
+
+        let r2 = http_call(
+            port,
+            "GET /api/v1/auth/pool HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer trace-tok\r\nX-Srx-Trace-Id: 4bf92f3577b34da6a3ce929d0e0e4736\r\n\r\n",
+        )
+        .await;
+        assert!(r2.starts_with("HTTP/1.1 200 OK"), "r2={r2}");
+
+        let r3 = http_call(
+            port,
+            "GET /api/v1/quota/summary HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer trace-tok\r\ntraceparent: 00-00000000000000000000000000000000-00f067aa0ba902b7-01\r\nX-Srx-Trace-Id: NOT-VALID-HEX\r\n\r\n",
+        )
+        .await;
+        assert!(r3.starts_with("HTTP/1.1 200 OK"), "r3={r3}");
+
+        let calls: Vec<(u16, Vec<u8>)> = recorded
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|(k, _)| *k == CMD_QUOTA_SUMMARY || *k == CMD_POOL_STATUS)
+            .cloned()
+            .collect();
+        assert_eq!(calls.len(), 3, "calls={calls:?}");
+        assert_eq!(calls[0].0, CMD_QUOTA_SUMMARY);
+        let e1 = decode_ext_tlv(&calls[0].1, &[EXT_TAG_TRACE_CTX])
+            .unwrap_or_else(|e| panic!("decode tlv1: {e}"));
+        let tc1 = TraceContext::from_ext_bytes(&e1[0].value)
+            .unwrap_or_else(|| panic!("missing tc1"));
+        assert_eq!(
+            tc1.trace_id.0,
+            [
+                0x4b, 0xf9, 0x2f, 0x35, 0x77, 0xb3, 0x4d, 0xa6, 0xa3, 0xce, 0x92, 0x9d, 0x0e,
+                0x0e, 0x47, 0x36
+            ]
+        );
+        assert_eq!(tc1.span_id.0, [0x00, 0xf0, 0x67, 0xaa, 0x0b, 0xa9, 0x02, 0xb7]);
+
+        assert_eq!(calls[1].0, CMD_POOL_STATUS);
+        let e2 = decode_ext_tlv(&calls[1].1, &[EXT_TAG_TRACE_CTX])
+            .unwrap_or_else(|e| panic!("decode tlv2: {e}"));
+        let tc2 = TraceContext::from_ext_bytes(&e2[0].value)
+            .unwrap_or_else(|| panic!("missing tc2"));
+        assert_eq!(tc2.trace_id.0, tc1.trace_id.0);
+        assert_ne!(tc2.span_id.0, [0u8; 8]);
+
+        assert_eq!(calls[2].0, CMD_QUOTA_SUMMARY);
+        assert!(calls[2].1.is_empty(), "expected empty ext_bytes for invalid trace headers");
+
+        shutdown.notify_waiters();
+        let _ = srv.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+    }
+
+    #[tokio::test]
+    async fn live_gateway_sse_emits_quota_event_only_when_quota_revision_advances() {
+        use srx_proto::CMD_RUN_LIST;
+        use srx_proto::rpc_kind::CMD_QUOTA_SUMMARY;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        let state_dir = temp_dir("sq");
+        let rev = Arc::new(AtomicU64::new(5));
+        let rev_srv = Arc::clone(&rev);
+        let sock_path = state_dir.join("client.sock");
+        let _ = std::fs::remove_file(&sock_path);
+        let uds = std::os::unix::net::UnixListener::bind(&sock_path)
+            .unwrap_or_else(|e| panic!("bind uds: {e}"));
+        std::thread::spawn(move || {
+            for conn in uds.incoming().flatten() {
+                let rev_conn = Arc::clone(&rev_srv);
+                std::thread::spawn(move || {
+                    let mut stream = conn;
+                    let mut recv_seq = StreamSeqTracker::new();
+                    let Ok((_hdr, hello_env)) = read_wire_frame(&mut stream, true, &mut recv_seq)
+                    else {
+                        return;
+                    };
+                    if hello_env.kind != KIND_CLIENT_HELLO {
+                        return;
+                    }
+                    let sh = ServerHello {
+                        negotiated: ProtoVersion::CURRENT,
+                        daemon_nonce: [4u8; 32],
+                        requires_reconnect_mac: false,
+                        session_caps: 0,
+                    };
+                    let Ok(sh_bytes) = postcard::to_allocvec(&sh) else {
+                        return;
+                    };
+                    let sh_env = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: KIND_SERVER_HELLO,
+                        body_bytes: sh_bytes,
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        0,
+                        &sh_env,
+                        true,
+                    )
+                    .is_err()
+                    {
+                        return;
+                    }
+                    if read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                        return;
+                    }
+                    let mut send_seq = 1u64;
+                    while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut recv_seq) {
+                        let body = match env.kind {
+                            CMD_QUOTA_SUMMARY => serde_json::json!({
+                                "quota_revision": rev_conn.load(Ordering::SeqCst),
+                                "active_provider": "openai",
+                                "active_account_fp": "a1b2c3d4e5f6",
+                                "quarantined_accounts": 0,
+                                "draining_accounts": 0,
+                                "windows": []
+                            })
+                            .to_string()
+                            .into_bytes(),
+                            CMD_WORKTREE_LIST | CMD_SESSION_LIST | CMD_RUN_LIST
+                            | CMD_APPROVAL_LIST => b"[]".to_vec(),
+                            _ => b"{}".to_vec(),
+                        };
+                        let resp = RpcEnvelope {
+                            proto_version: ProtoVersion::CURRENT,
+                            kind: env.kind,
+                            body_bytes: body,
+                            ext_bytes: Vec::new(),
+                        };
+                        if write_wire_frame(
+                            &mut stream,
+                            SocketPlane::Client,
+                            FrameFlags::empty(),
+                            send_seq,
+                            &resp,
+                            false,
+                        )
+                        .is_err()
+                        {
+                            break;
+                        }
+                        send_seq = send_seq.saturating_add(1);
+                    }
+                });
+            }
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| panic!("bind http: {e}"));
+        let port = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("addr: {e}"))
+            .port();
+        let mut cfg = GatewayConfig::loopback(state_dir.clone());
+        cfg.listen_addr = format!("127.0.0.1:{port}");
+        cfg.bearer_token = Some("sse-tok".to_owned());
+        let shutdown = Arc::new(Notify::new());
+        let _guard = ShutdownGuard(Arc::clone(&shutdown));
+        let srv = tokio::spawn(serve_gateway(cfg, listener, Arc::clone(&shutdown)));
+
+        let mut client = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap_or_else(|e| panic!("connect sse: {e}"));
+        client
+            .write_all(
+                b"GET /api/v1/events/sse HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer sse-tok\r\n\r\n",
+            )
+            .await
+            .unwrap_or_else(|e| panic!("write sse req: {e}"));
+
+        let mut buf = String::new();
+        let mut tmp = [0u8; 4096];
+        let snap_deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        while tokio::time::Instant::now() < snap_deadline {
+            match tokio::time::timeout(Duration::from_millis(250), client.read(&mut tmp)).await {
+                Ok(Ok(n)) if n > 0 => {
+                    buf.push_str(&String::from_utf8_lossy(&tmp[..n]));
+                    if buf.contains("event: snapshot") && buf.contains("\"quota_revision\":5") {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            buf.contains("event: snapshot") && buf.contains("\"quota_revision\":5"),
+            "expected initial snapshot rev=5, got: {buf}"
+        );
+        assert!(
+            !buf.contains("event: quota"),
+            "unexpected quota event before revision bump: {buf}"
+        );
+
+        let idle_deadline = tokio::time::Instant::now() + Duration::from_millis(1200);
+        while tokio::time::Instant::now() < idle_deadline {
+            match tokio::time::timeout(Duration::from_millis(200), client.read(&mut tmp)).await {
+                Ok(Ok(n)) if n > 0 => buf.push_str(&String::from_utf8_lossy(&tmp[..n])),
+                _ => {}
+            }
+        }
+        assert!(
+            !buf.contains("event: quota"),
+            "unexpected quota event while revision stayed 5: {buf}"
+        );
+
+        rev.store(6, Ordering::SeqCst);
+        let bump_deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        while tokio::time::Instant::now() < bump_deadline {
+            match tokio::time::timeout(Duration::from_millis(250), client.read(&mut tmp)).await {
+                Ok(Ok(n)) if n > 0 => {
+                    buf.push_str(&String::from_utf8_lossy(&tmp[..n]));
+                    if buf.contains("event: quota") && buf.contains("\"quota_revision\":6") {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            buf.contains("event: quota") && buf.contains("\"quota_revision\":6"),
+            "expected quota event rev=6 after bump, got: {buf}"
+        );
+
+        shutdown.notify_waiters();
+        drop(client);
+        let _ = srv.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+    }
 }

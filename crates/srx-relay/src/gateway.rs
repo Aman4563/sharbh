@@ -35,12 +35,13 @@ use srx_proto::{
     CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
     CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
     CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
-    ChatSessionListReq, DaemonEventFrame, DiffCommentListReq, GateListReq, McpGrantsListReq,
-    MediaStatRangeReq, PairedDeviceRecord, PinSyncReq, PlanGetRequest, PluginActionReq,
-    PluginApproveReq, QuotaSummaryResp, SessionReadReq, SessionReadResp, SessionResizeReq,
-    SessionWriteReq, SurfaceKind, SwarmPushEvent, TaskListReq, ThreadCheckpointListReq,
-    ThreadQueueListReq, WorkspaceFileListReq, WorkspaceFileReadReq, WorktreeDiffFileReq,
-    WorktreeDiffSummaryReq, WorktreeRecord, rpc_kind,
+    ChatSessionListReq, DaemonEventFrame, DiffCommentListReq, EXT_TAG_TRACE_CTX, ExtTlvEntry,
+    GateListReq, McpGrantsListReq, MediaStatRangeReq, PairedDeviceRecord, PinSyncReq,
+    PlanGetRequest, PluginActionReq, PluginApproveReq, QuotaSummaryResp, SessionReadReq,
+    SessionReadResp, SessionResizeReq, SessionWriteReq, SpanId, SurfaceKind, SwarmPushEvent,
+    TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq, TraceContext, TraceId,
+    WorkspaceFileListReq, WorkspaceFileReadReq, WorktreeDiffFileReq, WorktreeDiffSummaryReq,
+    WorktreeRecord, encode_ext_tlv, rpc_kind,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -1534,7 +1535,8 @@ async fn handle_client(
         }
     };
 
-    match daemon_rpc(config.state_dir.clone(), cmd, payload).await {
+    let trace_ext = parse_inbound_trace_ext(&req.headers);
+    match daemon_rpc_with_ext(config.state_dir.clone(), cmd, payload, trace_ext).await {
         Ok(resp_bytes) => {
             let final_bytes = if cmd == CMD_PAIR_LIST {
                 redact_pair_list(&resp_bytes)
@@ -2970,8 +2972,58 @@ fn parse_ws_frame(buf: &[u8]) -> Result<Option<(u8, Vec<u8>, usize)>, RelayError
     Ok(Some((opcode, payload, total)))
 }
 
+/// Parses W3C `traceparent` or lowercase 32-hex `X-Srx-Trace-Id` into `EXT_TAG_TRACE_CTX` TLV bytes.
+fn parse_inbound_trace_ext(headers: &BTreeMap<String, String>) -> Vec<u8> {
+    let tc = headers
+        .get("traceparent")
+        .filter(|raw| raw.len() <= 128)
+        .and_then(|raw| TraceContext::parse_traceparent(raw.trim()).ok())
+        .or_else(|| {
+            let raw = headers.get("x-srx-trace-id")?.trim();
+            if raw.len() != 32
+                || !raw
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return None;
+            }
+            let tid_vec = decode_hex_vec(raw).ok()?;
+            let tid: [u8; 16] = tid_vec.try_into().ok()?;
+            if tid == [0u8; 16] {
+                return None;
+            }
+            let mut span_id = [0u8; 8];
+            span_id.copy_from_slice(&tid[..8]);
+            span_id[7] |= 1;
+            Some(TraceContext {
+                trace_id: TraceId(tid),
+                span_id: SpanId(span_id),
+                trace_flags: 0x01,
+            })
+        });
+    let Some(ctx) = tc else {
+        return Vec::new();
+    };
+    encode_ext_tlv(&[ExtTlvEntry {
+        tag: EXT_TAG_TRACE_CTX,
+        flags: 0,
+        value: ctx.to_ext_bytes().to_vec(),
+    }])
+    .unwrap_or_default()
+}
+
 #[cfg(unix)]
 async fn daemon_rpc(state_dir: PathBuf, kind: u16, body: Vec<u8>) -> Result<Vec<u8>, RelayError> {
+    daemon_rpc_with_ext(state_dir, kind, body, Vec::new()).await
+}
+
+#[cfg(unix)]
+async fn daemon_rpc_with_ext(
+    state_dir: PathBuf,
+    kind: u16,
+    body: Vec<u8>,
+    ext_bytes: Vec<u8>,
+) -> Result<Vec<u8>, RelayError> {
     use std::os::unix::fs::FileTypeExt;
     let task = tokio::task::spawn_blocking(move || {
         validate_gateway_state_dir(&state_dir)?;
@@ -2986,7 +3038,7 @@ async fn daemon_rpc(state_dir: PathBuf, kind: u16, body: Vec<u8>) -> Result<Vec<
         let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
             .map_err(|e| RelayError::Io(format!("srxd connect failed: {e}")))?;
         client
-            .call_raw(kind, body)
+            .call_raw_with_ext(kind, body, ext_bytes)
             .map_err(|e| RelayError::Io(format!("srxd rpc failed: {e}")))
     });
     tokio::time::timeout(DAEMON_RPC_TIMEOUT, task)
@@ -3004,9 +3056,19 @@ async fn write_all_timeout(stream: &mut TcpStream, bytes: &[u8]) -> Result<(), R
 
 #[cfg(not(unix))]
 async fn daemon_rpc(
+    state_dir: PathBuf,
+    kind: u16,
+    body: Vec<u8>,
+) -> Result<Vec<u8>, RelayError> {
+    daemon_rpc_with_ext(state_dir, kind, body, Vec::new()).await
+}
+
+#[cfg(not(unix))]
+async fn daemon_rpc_with_ext(
     _state_dir: PathBuf,
     _kind: u16,
     _body: Vec<u8>,
+    _ext_bytes: Vec<u8>,
 ) -> Result<Vec<u8>, RelayError> {
     Err(RelayError::Io(
         "live UDS gateway bridge requires Unix".to_owned(),
@@ -4944,5 +5006,68 @@ mod opencode_tests {
                 "expected rejection for origin {bad_origin:?}"
             );
         }
+    }
+
+    #[test]
+    fn parse_inbound_trace_ext_validates_traceparent_and_x_srx_trace_id() {
+        let mut h = BTreeMap::new();
+        h.insert(
+            "traceparent".to_owned(),
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01".to_owned(),
+        );
+        h.insert(
+            "x-srx-trace-id".to_owned(),
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
+        );
+        let ext = parse_inbound_trace_ext(&h);
+        let entries = srx_proto::decode_ext_tlv(&ext, &[EXT_TAG_TRACE_CTX])
+            .unwrap_or_else(|e| panic!("decode tlv: {e}"));
+        let tc = TraceContext::from_ext_bytes(&entries[0].value)
+            .unwrap_or_else(|| panic!("expected TraceContext"));
+        assert_eq!(
+            encode_hex_lower(&tc.trace_id.0),
+            "4bf92f3577b34da6a3ce929d0e0e4736"
+        );
+        assert_eq!(encode_hex_lower(&tc.span_id.0), "00f067aa0ba902b7");
+
+        let mut h2 = BTreeMap::new();
+        h2.insert(
+            "x-srx-trace-id".to_owned(),
+            "4bf92f3577b34da6a3ce929d0e0e4736".to_owned(),
+        );
+        let ext2 = parse_inbound_trace_ext(&h2);
+        let entries2 = srx_proto::decode_ext_tlv(&ext2, &[EXT_TAG_TRACE_CTX])
+            .unwrap_or_else(|e| panic!("decode tlv2: {e}"));
+        let tc2 = TraceContext::from_ext_bytes(&entries2[0].value)
+            .unwrap_or_else(|| panic!("expected TraceContext2"));
+        assert_eq!(
+            encode_hex_lower(&tc2.trace_id.0),
+            "4bf92f3577b34da6a3ce929d0e0e4736"
+        );
+        assert_ne!(tc2.span_id.0, [0u8; 8]);
+
+        for (k, v) in [
+            (
+                "traceparent",
+                "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+            ),
+            (
+                "traceparent",
+                "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01",
+            ),
+            ("x-srx-trace-id", "00000000000000000000000000000000"),
+            ("x-srx-trace-id", "4BF92F3577B34DA6A3CE929D0E0E4736"),
+            ("x-srx-trace-id", "not-valid-hex"),
+        ] {
+            let mut bad = BTreeMap::new();
+            bad.insert(k.to_owned(), v.to_owned());
+            assert!(
+                parse_inbound_trace_ext(&bad).is_empty(),
+                "expected empty ext for {k}={v}"
+            );
+        }
+        let mut huge = BTreeMap::new();
+        huge.insert("traceparent".to_owned(), "0".repeat(200));
+        assert!(parse_inbound_trace_ext(&huge).is_empty());
     }
 }

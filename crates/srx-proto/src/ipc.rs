@@ -572,11 +572,21 @@ impl LocalRpcClient {
 
     /// Sends one raw RPC command and returns the response payload bytes.
     pub fn call_raw(&mut self, kind: u16, body_bytes: Vec<u8>) -> Result<Vec<u8>, ProtoError> {
+        self.call_raw_with_ext(kind, body_bytes, Vec::new())
+    }
+
+    /// Sends one raw RPC command with optional extension TLV bytes and returns the response payload.
+    pub fn call_raw_with_ext(
+        &mut self,
+        kind: u16,
+        body_bytes: Vec<u8>,
+        ext_bytes: Vec<u8>,
+    ) -> Result<Vec<u8>, ProtoError> {
         let env = crate::RpcEnvelope {
             proto_version: self.negotiated,
             kind,
             body_bytes,
-            ext_bytes: Vec::new(),
+            ext_bytes,
         };
         let seq = self.send_seq;
         let next_seq = self
