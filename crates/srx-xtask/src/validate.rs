@@ -2872,6 +2872,7 @@ fn check_trinity_icon_ir_parity(repo_root: &Path, errors: &mut Vec<String>) {
     let targets: &[(&str, &str)] = &[
         ("prangri/Cargo.toml", "prangri/crates/pn-site/src/icons"),
         ("shulni/Cargo.toml", "shulni/crates/sn-site/src/icons"),
+        ("mandrh/Cargo.toml", "mandrh/crates/mn-site/src/icons"),
     ];
     for &(sentinel, icons_rel) in targets {
         if !repo_root.join(sentinel).is_file() {
@@ -3140,6 +3141,32 @@ mod trinity_icon_ir_parity_tests {
         check_trinity_icon_ir_parity(&dir, &mut errs);
         assert_eq!(errs.len(), 1, "expected 1 error, got: {errs:?}");
         assert!(errs[0].contains("icon IR missing"));
+
+        // Restore shulni and cover mandrh complete mirror, drift, and missing file.
+        fs::write(mirror.join("file_icons.rs"), b"// file_icons.rs\n")?;
+        fs::create_dir_all(dir.join("mandrh"))?;
+        fs::write(dir.join("mandrh/Cargo.toml"), "[workspace]\n")?;
+        let mn_mirror = dir.join("mandrh/crates/mn-site/src/icons");
+        fs::create_dir_all(&mn_mirror)?;
+        for name in files {
+            fs::write(mn_mirror.join(name), format!("// {name}\n"))?;
+        }
+        let mut errs = Vec::new();
+        check_trinity_icon_ir_parity(&dir, &mut errs);
+        assert!(errs.is_empty(), "unexpected errors: {errs:?}");
+
+        fs::write(mn_mirror.join("ir.rs"), b"// mn drift\n")?;
+        let mut errs = Vec::new();
+        check_trinity_icon_ir_parity(&dir, &mut errs);
+        assert_eq!(errs.len(), 1, "expected 1 error, got: {errs:?}");
+        assert!(errs[0].contains("mandrh/crates/mn-site/src/icons/ir.rs"));
+
+        fs::write(mn_mirror.join("ir.rs"), b"// ir.rs\n")?;
+        fs::remove_file(mn_mirror.join("ui_icons.rs"))?;
+        let mut errs = Vec::new();
+        check_trinity_icon_ir_parity(&dir, &mut errs);
+        assert_eq!(errs.len(), 1, "expected 1 error, got: {errs:?}");
+        assert!(errs[0].contains("mandrh/crates/mn-site/src/icons/ui_icons.rs"));
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
