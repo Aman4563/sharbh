@@ -26,6 +26,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [demo.md](./demo.md) | Phases 3-6 Master RFC for hero containment teaser, 2026 threat permalinks, live `srx demo` theater, Replay Studio tamper demo, and offline HTML reports. |
 | [narrative.md](./narrative.md) | Canonical Trika narrative architecture: 90/10 stop-loss arc, Eight Flight Rules, 3-Rung ladder, cultural airlock, and visual registers. |
 | [voice.md](./voice.md) | Operational Verbal Identity Kit spec for `brand/VOICE.md` across `sharbh`, `shulni`, and `prangri` (locked taglines, phonetics, social caps, `Apache-2.0` guardrails). |
+| [linkedin.md](./linkedin.md) | SharbhDev eight-entity LinkedIn presence across Sharbh Vyuha (`Sharbh`, `Prangri`, `Mandrh`, `Shulni`), federated per-repo pure-Rust Register A pipelines, staggered four-week pulse, `M0` firewall, and human provisioning runbook. |
 | [pitch.md](./pitch.md) | Sharbh Trika pitch deck (`.pptx`, `.pdf`, audio, video), signed release lane, and `/investors/` web presentation. |
 | [architecture.md](./architecture.md) | Master system architecture, CUJs, NFRs, and crate topology. |
 | [roadmap.md](./roadmap.md) | Release roadmap (`v0.1.0` through `v1.0.0`), crate partition, and exit gates. |
