@@ -5,7 +5,7 @@ use srx_kit::{
     HostCapabilitySnapshot, LayoutTree, MAX_TABS_PER_PANE, MAX_TREE_INDENT_DEPTH, MAX_TREE_NODES,
     ModalLayoutModel, MorphPolicyEngine, MorphSliderState, OverflowBarItem, PaneGroup, PowerSource,
     ProbeHealth, ProbeHealthMap, RemoteKind, TextInputModel, ThermalLevel, TierRange, UiDensity,
-    VirtualTreeModel, VirtualTreeNode, clamp_dock_widths, display_cell_width,
+    VirtualTreeModel, VirtualTreeNode, byte_to_utf16_offset, clamp_dock_widths, display_cell_width,
     effective_tui_density, expand_tabs, pack_overflow_bar, truncate_to_display_width,
     utf16_to_byte_offset,
 };
@@ -21,12 +21,22 @@ fn unescape_yaml_str(raw: &str) -> String {
     let mut out = String::new();
     let mut chars = trimmed.chars();
     while let Some(ch) = chars.next() {
-        if ch == '\\' && chars.next() == Some('u') {
-            let hex: String = chars.by_ref().take(4).collect();
-            let code = u32::from_str_radix(&hex, 16)
-                .unwrap_or_else(|e| panic!("bad \\u escape {hex:?}: {e}"));
-            let decoded = char::from_u32(code).unwrap_or_else(|| panic!("invalid scalar {code}"));
-            out.push(decoded);
+        if ch == '\\' {
+            match chars.next() {
+                Some('u') => {
+                    let hex: String = chars.by_ref().take(4).collect();
+                    let code = u32::from_str_radix(&hex, 16)
+                        .unwrap_or_else(|e| panic!("bad \\u escape {hex:?}: {e}"));
+                    let decoded =
+                        char::from_u32(code).unwrap_or_else(|| panic!("invalid scalar {code}"));
+                    out.push(decoded);
+                }
+                Some('t') => out.push('\t'),
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('\\') => out.push('\\'),
+                other => panic!("unsupported escape {other:?} in {raw:?}"),
+            }
         } else {
             out.push(ch);
         }
@@ -49,7 +59,11 @@ fn golden_vectors_yaml_matches_srx_kit_helpers() {
         }
         if matches!(
             line,
-            "dock_clamping:" | "display_cell_width:" | "overflow_bar:"
+            "dock_clamping:"
+                | "display_cell_width:"
+                | "overflow_bar:"
+                | "utf16_offsets:"
+                | "expand_tabs:"
         ) {
             section = line.trim_end_matches(':');
             continue;
@@ -59,7 +73,11 @@ fn golden_vectors_yaml_matches_srx_kit_helpers() {
         } else if let Some(v) = line.strip_prefix("input:") {
             cur_input = unescape_yaml_str(v);
         } else if let Some(v) = line.strip_prefix("expect:") {
-            let expect = v.trim().trim_matches('"');
+            let expect = if section == "expand_tabs" {
+                unescape_yaml_str(v)
+            } else {
+                v.trim().trim_matches('"').to_owned()
+            };
             match section {
                 "dock_clamping" => {
                     let inp: Vec<&str> = cur_input.split('|').collect();
@@ -133,12 +151,41 @@ fn golden_vectors_yaml_matches_srx_kit_helpers() {
                         "{cur_name} used"
                     );
                 }
+                "utf16_offsets" => {
+                    let inp: Vec<&str> = cur_input.split('|').collect();
+                    assert_eq!(inp.len(), 2, "{cur_name} utf16 input arity");
+                    let exp: Vec<&str> = expect.split('|').collect();
+                    assert_eq!(exp.len(), 2, "{cur_name} utf16 expect arity");
+                    let byte_idx = parse_u32(inp[1], "byte_idx") as usize;
+                    let exp_u16 = parse_u32(exp[0], "exp_u16") as usize;
+                    let exp_roundtrip = parse_u32(exp[1], "exp_roundtrip") as usize;
+                    assert_eq!(
+                        byte_to_utf16_offset(inp[0], byte_idx),
+                        exp_u16,
+                        "utf16 {cur_name}"
+                    );
+                    assert_eq!(
+                        utf16_to_byte_offset(inp[0], exp_u16),
+                        exp_roundtrip,
+                        "utf16 roundtrip {cur_name}"
+                    );
+                }
+                "expand_tabs" => {
+                    let inp: Vec<&str> = cur_input.split('|').collect();
+                    assert_eq!(inp.len(), 2, "{cur_name} expand_tabs input arity");
+                    let tab_width = parse_u32(inp[1], "tab_width") as usize;
+                    assert_eq!(
+                        expand_tabs(inp[0], tab_width),
+                        expect,
+                        "expand_tabs {cur_name}"
+                    );
+                }
                 other => panic!("unknown section {other}"),
             }
             checked += 1;
         }
     }
-    assert_eq!(checked, 13, "expected all 13 golden vectors verified");
+    assert_eq!(checked, 19, "expected all 19 golden vectors verified");
 }
 
 #[test]

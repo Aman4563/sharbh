@@ -166,38 +166,33 @@ Note on `srx-web`: Core server-rendered HTML/CSS routes ship `0 B` JavaScript. A
 
 ### 2. Golden-Vector Schema and Seeded Differential Verification
 
-`crates/srx-kit/tests/fixtures/layout_golden_vectors.yaml` defines one canonical schema shared with `prangri/crates/pn-shell/tests/golden_parity.rs`:
+`crates/srx-kit/tests/fixtures/layout_golden_vectors.yaml` uses one pipe-delimited schema with zero external YAML parser dependencies. `crates/srx-kit/tests/phase2a_layout.rs` validates all nineteen vectors, and `prangri/crates/pn-shell/tests/golden_parity.rs` checks the same file:
 
 ```yaml
-schema_version: 1
+dock_clamping:
+  - name: min_desktop_shrinks_max_docks
+    input: "880|1|420|1|520|4|320"
+    expect: "312|240|0|0"
+
 display_cell_width:
-  - input: "a\u4E2D\u200D"
-    expected_cols: 3
+  - name: cjk_zwj_zero_width
+    input: "a\u4E2D\u200D"
+    expect: 3
+
+overflow_bar:
+  - name: middle_priority_drops_last
+    input: "180|8|a:60:0,b:90:2,c:80:1"
+    expect: "0,2|1|148"
+
 utf16_offsets:
-  - input: "a\U0001F600b"
-    byte_idx: 5
-    utf16_idx: 3
-clamp_dock_widths:
-  - viewport_w: 880
-    rail_open: true
-    rail_px: 420
-    inspector_open: true
-    inspector_px: 520
-    sash_px: 1
-    min_center_px: 320
-    expected_rail_px: 318
-    expected_inspector_px: 240
-    expected_rail_collapsed: false
-    expected_inspector_collapsed: false
-pack_overflow_bar:
-  - budget_px: 180
-    gap_px: 4
-    items:
-      - { id: "primary", priority: 0, min_width_px: 110 }
-      - { id: "secondary", priority: 2, min_width_px: 90 }
-    expected_visible_indices: [0]
-    expected_overflow_indices: [1]
-    expected_used_width_px: 110
+  - name: emoji_after_surrogate
+    input: "a🔥b|5"
+    expect: "3|5"
+
+expand_tabs:
+  - name: cjk_wide_tab_stop_4
+    input: "\u4E2D\tb|4"
+    expect: "\u4E2D  b"
 ```
 
 Static vectors alone miss boundary regressions. Therefore, `prangri/crates/pn-shell/tests/golden_parity.rs` also executes a deterministic, zero-dependency `SplitMix64` sweep (`1,000+` inputs for each pure function). It compares Rust `pn-*` outputs bit-for-bit against `.sn` C11 outputs inside `prangri` CI.
@@ -286,20 +281,18 @@ Do not open a live Track A to `./prangri/` Cargo-dependency ADR until all four c
 
 ### Target Files to Create or Modify
 
-`crates/srx-kit/src/text.rs`, `crates/srx-kit/src/widgets.rs`, `crates/srx-kit/src/workspace_layout.rs` (`clamp_dock_widths`), and the `.github/workflows/ci.yml` call to `cargo xtask validate --k-inv-15` already exist on `main`. The remaining Path 1 work touches these files:
+`crates/srx-kit/src/text.rs`, `crates/srx-kit/src/widgets.rs`, `crates/srx-kit/src/workspace_layout.rs` (`clamp_dock_widths`), the 13-vector base of `crates/srx-kit/tests/fixtures/layout_golden_vectors.yaml`, `crates/srx-kit/tests/phase2a_layout.rs`, and the `.github/workflows/ci.yml` call to `cargo xtask validate --k-inv-15` already exist on `main`. The remaining Path 1 work touches these files:
 
-* `crates/srx-kit/src/text.rs` (`Modify`): Add `canonical_layout_golden_vectors_yaml` with zero external YAML crate dependencies.
-* `crates/srx-kit/src/lib.rs` (`Modify`): Export `canonical_layout_golden_vectors_yaml`.
-* `crates/srx-kit/tests/fixtures/layout_golden_vectors.yaml` (`Create`): Add canonical YAML vectors matching the schema in Section 2.
-* `crates/srx-kit/tests/kit.rs` (`Modify`): Add `layout_golden_vectors_match_sharbh_solvers` to assert every YAML case.
-* `crates/srx-xtask/src/validate.rs` (`Modify`): Ban all twelve `pn-*` crates plus `srx-sn`, `sn-base`, and `sn-sys` in `K_INV_15_GLOBAL_BANNED`, add `Cargo.toml` path-edge checks, and add `k_inv_15a_rejects_prangri_and_shulni_edges`.
+* `crates/srx-kit/tests/fixtures/layout_golden_vectors.yaml` (`Modify`): Extend the 13-vector pipe-delimited fixture with `cjk_zwj_zero_width`, `utf16_offsets`, and `expand_tabs` (19 total vectors).
+* `crates/srx-kit/tests/phase2a_layout.rs` (`Modify`): Parse `\t`, `\n`, `\r`, and `\\` escapes and verify `utf16_offsets` and `expand_tabs` in `golden_vectors_yaml_matches_srx_kit_helpers`.
+* `crates/srx-xtask/src/validate.rs` (`Modify`): Ban all twelve `pn-*` crates plus `srx-sn`, `sn-base`, and `sn-sys` in `K_INV_15_TRACK_B_BANNED`, add `Cargo.toml` path-edge checks, and add `k_inv_15a_rejects_prangri_and_shulni_edges`.
 * `prangri/crates/pn-shell/tests/golden_parity.rs` (`Create`): Verify synced YAML vectors (`layout_golden_vectors.yaml`, `morph_golden_vectors.yaml`) and run `SplitMix64` (`1,000+` inputs) Rust-versus-`.sn` differential tests.
 * `prangri/crates/pn-xtask/src/abi.rs` (`Modify`): Extend `sbom --check` to verify `prangri/Cargo.lock` contains zero external `crates.io` packages.
 * `design/README.md` (`Modify`): Already updated in this commit to match this Act-1 parity and post-`G14` trigger scope.
 
 ### Mandatory Test Cases
 
-1. **`layout_golden_vectors_match_sharbh_solvers` (`crates/srx-kit/tests/kit.rs`):** Assert CJK wide chars, emoji/ZWJ clusters, combining marks, `\t` expansion, narrow collapse (`< 640 px`, `< 880 px`), and `pack_overflow_bar` priority drop.
+1. **`golden_vectors_yaml_matches_srx_kit_helpers` (`crates/srx-kit/tests/phase2a_layout.rs`):** Assert all nineteen pipe-delimited vectors for dock collapse, CJK width, ZWJ, combining marks, UTF-16 roundtrip, `\t` expansion, and overflow priority drop.
 2. **`k_inv_15a_rejects_prangri_and_shulni_edges` (`crates/srx-xtask/src/validate.rs`):** Verify synthetic `Cargo.toml` fixtures for `pn-core`, `pn-sbc`, `pn-seam`, `pn-widgets`, and `srx-sn` fail validation.
 3. **`prangri_golden_and_seeded_differential_parity` (`prangri/crates/pn-shell/tests/golden_parity.rs`):** Assert exact YAML vector matches and bit-exact `SplitMix64` (`1,000+` boundary cases) equality between Rust `pn-*` and `.sn` outputs.
 4. **`prangri_lockfile_has_zero_external_crates` (`prangri/crates/pn-xtask/src/abi.rs`):** Verify a synthetic `crates.io` package entry in `Cargo.lock` triggers `sbom --check` failure.

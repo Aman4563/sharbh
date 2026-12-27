@@ -34,6 +34,9 @@ display_cell_width:
   - name: combining_mark_zero
     input: "e\u0301"
     expect: 1
+  - name: cjk_zwj_zero_width
+    input: "a\u4E2D\u200D"
+    expect: 3
 
 overflow_bar:
   - name: all_fit
@@ -45,3 +48,22 @@ overflow_bar:
   - name: zero_budget_overflows_all
     input: "0|4|a:10:0,b:20:1"
     expect: "|0,1|0"
+
+utf16_offsets:
+  - name: emoji_before_surrogate
+    input: "a🔥b|1"
+    expect: "1|1"
+  - name: emoji_after_surrogate
+    input: "a🔥b|5"
+    expect: "3|5"
+  - name: cjk_three_byte_bmp
+    input: "a\u4E2Db|4"
+    expect: "2|4"
+
+expand_tabs:
+  - name: ascii_tab_stop_4
+    input: "a\tb|4"
+    expect: "a   b"
+  - name: cjk_wide_tab_stop_4
+    input: "\u4E2D\tb|4"
+    expect: "\u4E2D  b"
