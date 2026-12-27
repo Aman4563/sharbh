@@ -30,24 +30,24 @@ pub const LAYER_MAP: &[(&str, u8)] = &[
     ("srx-kernel", 0),
     ("srx-store", 0),
     ("srxd", 0),
-    // L1 — Core Engine and CLI/TUI (7 crates)
+    // L1 — Core Engine, Headless UI Kit, and CLI/TUI (10 crates)
     ("srx-vcs", 1),
     ("srx-llm", 1),
     ("srx-agent", 1),
     ("srx-verify", 1),
     ("srx-lint", 1),
+    ("srx-editor", 1),
+    ("srx-icons", 1),
+    ("srx-kit", 1),
     ("srx-tui", 1),
     ("srx", 1),
-    // L2 — Rooms, Workbench, Extensions (12 crates)
+    // L2 — Rooms, Workbench, Extensions (9 crates)
     ("srx-oracle", 2),
     ("srx-dream", 2),
     ("srx-mcp", 2),
     ("srx-collab", 2),
     ("srx-index-sys", 2),
     ("srx-index", 2),
-    ("srx-editor", 2),
-    ("srx-icons", 2),
-    ("srx-kit", 2),
     ("srx-ui", 2),
     ("srx-design", 2),
     ("srx-debug", 2),
@@ -84,11 +84,6 @@ pub const L0_L1_FORBIDDEN_CRATES: &[&str] = &[
 /// Remove entries in the same commit that severs the corresponding `Cargo.toml`
 /// edge. `cargo xtask arch check --strict` rejects all entries below.
 pub const LEGACY_UPWARD_RATCHET: &[(&str, &str)] = &[
-    ("srx-tui", "srx-editor"),
-    ("srx-tui", "srx-icons"),
-    ("srx-tui", "srx-kit"),
-    ("srx", "srx-icons"),
-    ("srx", "srx-kit"),
     ("srx-design", "srx-webview"),
     ("srx-drive", "srx-wasm"),
     ("srx-drive", "srx-webview"),
@@ -535,7 +530,19 @@ mod tests {
             assert!((layer as usize) < 5, "invalid layer for {name}: {layer}");
             counts[layer as usize] += 1;
         }
-        assert_eq!(counts, [11, 7, 12, 6, 8]);
+        assert_eq!(counts, [11, 10, 9, 6, 8]);
+    }
+
+    #[test]
+    fn legacy_ratchet_contains_zero_l0_or_l1_sources() {
+        let layers: BTreeMap<&str, u8> = LAYER_MAP.iter().copied().collect();
+        for &(from, to) in LEGACY_UPWARD_RATCHET {
+            let layer = layers.get(from).copied().unwrap_or(u8::MAX);
+            assert!(
+                layer >= 2,
+                "expected zero L0/L1 sources in LEGACY_UPWARD_RATCHET, found {from} (L{layer}) -> {to}"
+            );
+        }
     }
 
     #[test]
