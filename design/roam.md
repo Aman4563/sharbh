@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra
 * **Version:** `0.0.1`
-* **Status:** Active Design (Checkpoint `0K`)
+* **Status:** Implemented (Checkpoint `0K`; VER-SURF-98–105)
 * **Date:** 2026-12-27
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Workbench RFC](./workbench.md) | [T3 Code Parity](./t3code.md) | [OpenCode Surfaces](./opencode.md) | [Feature Freeze](../features/freeze.md) | [Roadmap](./roadmap.md) | [Surfaces Spec](../specs/surfaces.md) | [Pi Roam Dossier](../dossiers/pi-roam/README.md)
@@ -173,6 +173,22 @@ All `12` additive keys serialize with `#[serde(default)]` and synchronize via `C
 * **`VER-SURF-103`:** Web `0 B JS` strict CSP across all Roam routes, DNS-rebinding `Host` guard, and `TvKiosk` `403`.
 * **`VER-SURF-104`:** Mobile frozen `8`-symbol `srx_mobile.h` byte-identity, golden `postcard` tail vectors, non-droppable `RoamInboxRequestReady`, and zero `srx-editor`.
 * **`VER-SURF-105`:** Website `/roam/`, `/migrate/roam/`, `/guides/roam/`, `/docs/guides/roam/`, `/schema/roam.json`, `0 B JS`, and zero broken links.
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** Checkpoint `0K` Pi Roam multiplayer workspace parity is live across protocol, daemon, CLI, web, desktop, mobile, and site surfaces.
+* **Delivered scope:**
+  * Four slices cover protocol, RBAC, v12 storage, daemon RPCs, CLI, DNS-rebinding guards, zero-JS web views, TUI, GPUI desktop, mobile, and `/roam/`.
+* **Key commits:** `858db7acf`, `331621450`, `5deeb3c7b`, `00f02acaf`, `ddfd48909`, and `45949e744`.
+* **Live verification:**
+  * `srx-proto --lib roam` passes `1/1`.
+  * `srx-kit --lib roam` passes `1/1`.
+  * `srx-policy --lib roam` passes `1/1`.
+  * `srx-store --test roam_v12` passes `1/1`.
+  * `srx-web --lib roam` passes `1/1`.
+  * `srx-mobile --test abi_parity` passes `20/20`.
 
 ---
 

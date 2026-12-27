@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Accepted (Path A — Lean `v0.1.0` Cut, [ADR-0034](../adr/0034-rings.md))
+* **Status:** Accepted (Phase 0A Implemented; Track H and Phases 1–3 Planned; [ADR-0034](../adr/0034-rings.md))
 * **Date:** 2026-12-27
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Master Architecture](./architecture.md) | [Release Roadmap](./roadmap.md) | [Concept Brief](./sharbh.md) | [Go-to-Market](./gtm.md) | [Business Model](./business.md) | [Landscape](./landscape.md) | [Core Principles](../principles/README.md) | [Normative Specs](../specs/README.md) | [ADR Index](../adr/README.md) | [Feature Freeze](../features/freeze.md) | [Dossier Catalog](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
@@ -393,3 +393,15 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
 * **Phase 1 (`srx-kernel.db`):** Stop `srxd`, remove `-wal` and `-shm` sidecars, and atomically rename `.pre-v13.bak` over `srx-kernel.db`.
 * **Phase 2 (`stream_events()`):** Toggle the `srx_agent::LlmTransport` fallback feature to route through legacy batch `stream()` while diagnosing regressions.
 * **Phase 3 (`srx-verify` / `srx-proxy`):** Restore the previous `srx` binary; restore user files from the last `srx-vcs` Restore Point.
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** Phase 0A is live. Track H and Phases 1–3 remain planned.
+* **Delivered scope (Phase 0A):**
+  * `c84f25fab` and `87a1e7412` land `srx-proto` Unicode unification, `crates/srx-xtask/src/arch.rs`, and [ADR-0034](../adr/0034-rings.md).
+* **Live verification:**
+  * `srx-proto --no-default-features --test unicode` passes `1/1`.
+  * `cargo xtask arch check` reports `mapped=44`, `upward_ratcheted=21`, `new_violations=0`, and `forbidden=0`.
+* **Planned scope:** Track H (`tools/` move) and Phases 1–3 (`handover.rs`, `decision.rs`, `abort.rs`, `antigaming.rs`, and `proxy_leak.rs`) remain open.

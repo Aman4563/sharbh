@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Design Draft (amends accepted [ADR-0026](../adr/0026-tdd.md); desktop Phase 0 complete, amendment Phases 0A–4 planned)
+* **Status:** Implemented (Phases 0–3 Core Tooling Live; Phase 4 Metrics and cdp.rs Open; ADR-0028 Proposed)
 * **Date:** 2026-12-25
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 
@@ -615,3 +615,16 @@ Out of scope: `crates/srx-xtask/src/hook.rs` (`std`-only; cannot import `srx-sys
   * Verify `cargo xtask check --offline --base origin/main` reports `AvailabilityHold` or `Skipped` when optional tools are absent.
   * Run one nightly `cargo-mutants` smoke check into `srx-verify lane2 --cargo-mutants-json` and verify `MutationReport` output.
   * Confirm `CiTier 1` stays `<= 4 min` p95 and `< 5 min` total across `20` consecutive runs.
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** Phases 0–3 core tooling are live. Phase 4 metrics and `cdp.rs` remain open.
+* **Delivered scope:**
+  * `d56ab760c`, `4e901e46c`, `7cb3d0811`, `fdfa85f45`, `6f3de6730`, `4810bfc23`, `75fc0e8eb`, and `132812ee3` deliver replay checks, clippy ratchets, nightly `cargo-mutants`, and `refinery/verified` CI.
+* **Live verification:**
+  * `srx-xtask --test tdd` passes `4/4`.
+  * `srx-xtask --test ratchet` passes `5/5`.
+  * `srx-verify --lib lanes` passes `2/2`.
+* **Open ADR gate:** [ADR-0028](../adr/0028-testing.md) remains `Proposed` until Phase 4 (`60–90`-day metrics) and `cdp.rs` complete.
