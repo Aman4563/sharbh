@@ -3,12 +3,12 @@
 //! Pure-Rust CLI commands for content-verified blob and torrent distribution (`ADR-0016`).
 
 use clap::{Subcommand, ValueEnum};
-use srx_collab::bencode::{
+use srx_kernel::collab::bencode::{
     Bep52FileEntry, Bep52TorrentHints, MAX_TORRENT_PATH_DEPTH, MAX_TORRENT_TRACKER_HINTS,
     compute_bep52_file_piece_hashes, encode_bep52_torrent_v2_with_hints,
     extract_bep52_torrent_hints, parse_bep52_torrent, validate_torrent_rel_path,
 };
-use srx_collab::sanitize_url_for_audit;
+use srx_kernel::collab::sanitize_url_for_audit;
 use srx_policy::{CedarPolicyEngine, PolicyContext, PolicyRequest, PolicyVerdict};
 use srx_proto::{
     ActionRisk, AgentMode, AutonomyMode, BlobArtifactKind, BlobExplainResponse, BlobFetchRequest,
@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(any(unix, test))]
-use srx_collab::encode_blob_pointer_toml;
+use srx_kernel::collab::encode_blob_pointer_toml;
 #[cfg(any(unix, test))]
 use srx_proto::{BLOB_POINTER_SCHEMA_VERSION, BlobDigestSet, BlobHints, BlobPointerManifest};
 #[cfg(any(unix, test))]
@@ -608,11 +608,11 @@ pub fn build_anchor_worker_args(
     if cas_dir == staging_dir || staging_dir.starts_with(cas_dir) {
         return Err("--staging-dir must not equal or reside inside --cas-dir".to_owned());
     }
-    if allow_peers.len() > srx_collab::MAX_HAVE_BLOB_PEERS {
+    if allow_peers.len() > srx_kernel::collab::MAX_HAVE_BLOB_PEERS {
         return Err(format!(
             "--allow-peer count {} exceeds {}",
             allow_peers.len(),
-            srx_collab::MAX_HAVE_BLOB_PEERS
+            srx_kernel::collab::MAX_HAVE_BLOB_PEERS
         ));
     }
     if let Some(secs) = idle_timeout_s
@@ -1073,9 +1073,9 @@ pub fn verify_pointer_offline(
     }
     let raw = std::str::from_utf8(&raw_bytes)
         .map_err(|e| format!("pointer manifest invalid UTF-8: {e}"))?;
-    let manifest = srx_collab::parse_blob_pointer_toml(raw)
+    let manifest = srx_kernel::collab::parse_blob_pointer_toml(raw)
         .map_err(|e| format!("invalid pointer manifest: {e}"))?;
-    srx_collab::verify_blob_pointer_manifest(&manifest, &keys)
+    srx_kernel::collab::verify_blob_pointer_manifest(&manifest, &keys)
         .map_err(|e| format!("SSHSIG verification failed: {e}"))?;
     Ok(BlobVerifyReport {
         path: path.to_string_lossy().into_owned(),
@@ -1363,7 +1363,7 @@ pub fn build_bt_fetch_request_from_magnet(
     for t in trackers {
         validated_trackers.push(validate_cli_tracker_hint(t)?);
     }
-    let parsed = srx_collab::parse_magnet_v2_uri(magnet_uri)
+    let parsed = srx_kernel::collab::parse_magnet_v2_uri(magnet_uri)
         .map_err(|e| format!("invalid BEP 52 magnet URI: {e}"))?;
     if parsed.total_bytes == Some(0) {
         return Err("BEP 52 magnet &xl= length must be positive".to_owned());
@@ -1697,7 +1697,7 @@ pub fn format_magnet_v2_from_torrent(path: &Path) -> Result<String, String> {
         uri.push_str("&ws=");
         uri.push_str(&percent_encode_unreserved(ws));
     }
-    let _ = srx_collab::parse_magnet_v2_uri(&uri)
+    let _ = srx_kernel::collab::parse_magnet_v2_uri(&uri)
         .map_err(|e| format!("generated magnet failed validation: {e}"))?;
     Ok(uri)
 }
@@ -1790,7 +1790,7 @@ pub fn explain_offline(target: &str) -> Result<BlobExplainResponse, String> {
         PolicyVerdict::Forbid { rule_id } => (false, rule_id),
     };
     let stripped_hints = if target.starts_with("magnet:") {
-        match srx_collab::parse_magnet_v2_uri(target) {
+        match srx_kernel::collab::parse_magnet_v2_uri(target) {
             Ok(parsed) => {
                 u32::try_from(parsed.trackers.len().saturating_add(parsed.webseeds.len()))
                     .unwrap_or(u32::MAX)
@@ -2717,8 +2717,8 @@ mod tests {
 
     #[test]
     fn inspect_torrent_offline_and_write_pointer_round_trip() {
-        use srx_collab::bencode::{Bep52FileEntry, encode_bep52_torrent_v2};
-        use srx_collab::parse_blob_pointer_toml;
+        use srx_kernel::collab::bencode::{Bep52FileEntry, encode_bep52_torrent_v2};
+        use srx_kernel::collab::parse_blob_pointer_toml;
         use srx_proto::{BLOB_POINTER_SCHEMA_VERSION, BlobDigestSet, BlobHints};
         use std::collections::BTreeMap;
 
@@ -2809,7 +2809,7 @@ mod tests {
 
     #[test]
     fn build_bt_fetch_request_from_torrent_extracts_files_and_trackers() {
-        use srx_collab::bencode::{BencodeValue, encode_bencode};
+        use srx_kernel::collab::bencode::{BencodeValue, encode_bencode};
         use std::collections::BTreeMap;
 
         let root = std::env::temp_dir().join(format!(
@@ -3001,7 +3001,7 @@ mod tests {
             Ok(u) => u,
             Err(e) => panic!("format_magnet_v2_from_torrent failed: {e}"),
         };
-        let parsed = match srx_collab::parse_magnet_v2_uri(&uri) {
+        let parsed = match srx_kernel::collab::parse_magnet_v2_uri(&uri) {
             Ok(p) => p,
             Err(e) => panic!("parse_magnet_v2_uri failed: {e}"),
         };
@@ -3293,7 +3293,7 @@ mod tests {
             },
             sshsig: None,
         };
-        assert!(srx_collab::sign_blob_pointer_manifest(&mut manifest, &sk).is_ok());
+        assert!(srx_kernel::collab::sign_blob_pointer_manifest(&mut manifest, &sk).is_ok());
         let signed_path = root.join("signed.toml");
         assert!(write_pointer_toml_file(&signed_path, &manifest).is_ok());
 

@@ -3209,12 +3209,12 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             } => {
                 let raw_bytes =
                     crate::hub::read_regular_bounded(&envelope, 256 * 1024, "crl-envelope.json")?;
-                let env: srx_collab::PluginCrlGossipEnvelope =
+                let env: srx_kernel::collab::PluginCrlGossipEnvelope =
                     serde_json::from_slice(&raw_bytes)
                         .map_err(|e| format!("invalid CRL gossip envelope JSON: {e}"))?;
                 let pubkey = decode_hex_32(&pubkey_hex)?;
                 let ts = now_ns.unwrap_or_else(now_unix_ns);
-                srx_collab::verify_plugin_crl_gossip(&env, &pubkey, ts)
+                srx_kernel::collab::verify_plugin_crl_gossip(&env, &pubkey, ts)
                     .map_err(|e| format!("CRL gossip verification failed: {e}"))?;
                 if json {
                     emit_json(&serde_json::json!({
@@ -3249,11 +3249,11 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     crate::hub::read_regular_bounded(&envelope, 256 * 1024, "crl-envelope.json")?;
                 let raw_str = String::from_utf8(raw_bytes)
                     .map_err(|e| format!("CRL gossip envelope is not valid UTF-8: {e}"))?;
-                let env: srx_collab::PluginCrlGossipEnvelope = serde_json::from_str(&raw_str)
+                let env: srx_kernel::collab::PluginCrlGossipEnvelope = serde_json::from_str(&raw_str)
                     .map_err(|e| format!("invalid CRL gossip envelope JSON: {e}"))?;
                 let pubkey = decode_hex_32(&pubkey_hex)?;
                 let ts = now_ns.unwrap_or_else(now_unix_ns);
-                srx_collab::verify_plugin_crl_gossip(&env, &pubkey, ts)
+                srx_kernel::collab::verify_plugin_crl_gossip(&env, &pubkey, ts)
                     .map_err(|e| format!("CRL gossip verification failed: {e}"))?;
                 if via_daemon {
                     let dir = state_dir.unwrap_or_else(crate::default_state_dir);

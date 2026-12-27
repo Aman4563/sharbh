@@ -1299,7 +1299,7 @@ fn plugin_cli_ff172_oci_wasi_and_live_crl_gossip() -> Result<(), Box<dyn std::er
         .collect();
     let bad_pub_hex = "00".repeat(32);
     let now_ns = 1_800_000_000i64 * 1_000_000_000;
-    let mut env = srx_collab::PluginCrlGossipEnvelope {
+    let mut env = srx_kernel::collab::PluginCrlGossipEnvelope {
         tap_id: "hub".to_owned(),
         epoch: 1,
         issued_ns: now_ns,
@@ -1310,7 +1310,7 @@ fn plugin_cli_ff172_oci_wasi_and_live_crl_gossip() -> Result<(), Box<dyn std::er
         signer_pubkey: [0u8; 32],
         sshsig_armor: String::new(),
     };
-    srx_collab::sign_plugin_crl_gossip(&mut env, &key)?;
+    srx_kernel::collab::sign_plugin_crl_gossip(&mut env, &key)?;
     let env_path = base.join("crl-e1.json");
     std::fs::write(&env_path, serde_json::to_vec(&env)?)?;
 

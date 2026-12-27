@@ -185,7 +185,7 @@ pub fn collect_identity_doctor_summary(state_dir: &Path) -> DoctorIdentitySummar
     };
     let srx_id_present = store.root().ok().flatten().is_some();
     let entries = store.list_id_log().unwrap_or_default();
-    let revoked_devices = srx_collab::merge_id_log_dag(&entries)
+    let revoked_devices = srx_kernel::collab::merge_id_log_dag(&entries)
         .ok()
         .map_or(0, |dag| dag.revoked_nodes.len());
     let mut max_envelope_ver: u16 = 0;

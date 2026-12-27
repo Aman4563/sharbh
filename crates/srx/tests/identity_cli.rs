@@ -643,7 +643,7 @@ fn identity_cli_sync_relay_fail_closed_and_lan_status() -> Result<(), Box<dyn st
 fn identity_cli_v030_rotate_purge_and_policy_apply_offline_and_daemon()
 -> Result<(), Box<dyn std::error::Error>> {
     use ed25519_dalek::{Signer, SigningKey};
-    use srx_collab::canonical_approval_receipt_digest;
+    use srx_kernel::collab::canonical_approval_receipt_digest;
     use srx_proto::{
         ApprovalDecision, ApprovalReceipt, ContentDigest, HardwareSig, SessionId, Sha256Digest,
     };

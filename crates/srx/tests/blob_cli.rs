@@ -3,7 +3,7 @@
 //! End-to-end integration tests for the compiled `srx blob` CLI binary (`ADR-0016`).
 
 use ed25519_dalek::SigningKey;
-use srx_collab::{encode_blob_pointer_toml, parse_blob_pointer_toml, sign_blob_pointer_manifest};
+use srx_kernel::collab::{encode_blob_pointer_toml, parse_blob_pointer_toml, sign_blob_pointer_manifest};
 use srx_proto::{
     BLOB_POINTER_SCHEMA_VERSION, BlobArtifactKind, BlobDigestSet, BlobHints, BlobPointerManifest,
     MIN_BLOB_PIECE_LENGTH,

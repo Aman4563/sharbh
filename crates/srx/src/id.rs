@@ -4,7 +4,7 @@
 
 use clap::Subcommand;
 use ed25519_dalek::SigningKey;
-use srx_collab::{
+use srx_kernel::collab::{
     DeviceAddPayload, DeviceRevokePayload, RECOVERY_KIT_PREFIX, build_recovery_rotation_checklist,
     decode_recovery_kit, derive_recovery_x25519_keypair, derive_root_ed25519_seed, derive_srx_id,
     encode_recovery_kit, format_srx_id, merge_id_log_dag, sign_bind_intent, sign_id_log_entry,
@@ -2872,7 +2872,7 @@ fn seal_and_verify_xwing_v2_envelope(
     let admin_sk = load_or_create_admin_key(dir)?;
     let node_id = admin_sk.verifying_key().to_bytes();
     let seed = Zeroizing::new(fill_random_32()?);
-    let kp = srx_collab::derive_recovery_xwing_keypair(&seed).map_err(|e| {
+    let kp = srx_kernel::collab::derive_recovery_xwing_keypair(&seed).map_err(|e| {
         ste_err(
             "X-Wing key derivation failed",
             &e.to_string(),
@@ -2902,7 +2902,7 @@ fn seal_and_verify_xwing_v2_envelope(
         "ts_ns": now_ns(),
     })
     .to_string();
-    let env = srx_collab::seal_vault_snapshot_v2_xwing(
+    let env = srx_kernel::collab::seal_vault_snapshot_v2_xwing(
         root.srx_id,
         vault_id,
         vault_epoch,
@@ -2918,7 +2918,7 @@ fn seal_and_verify_xwing_v2_envelope(
             "Verify libsrx_pqc_sys.a linkage and retry",
         )
     })?;
-    let opened = srx_collab::open_vault_snapshot_v2_xwing(
+    let opened = srx_kernel::collab::open_vault_snapshot_v2_xwing(
         &env,
         &cert,
         node_id,
