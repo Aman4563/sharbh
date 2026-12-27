@@ -223,43 +223,28 @@ pub const fn zone1_accent_border_ref(
     }
 }
 
-/// Maps a non-alarm [`FileTint`] role onto [`SyntaxTokens`] (`INV-SURF-13`, zero alarm colors).
+/// Returns the concentric card corner radius for the active [`srx_kit::EffectIntent`].
 #[must_use]
 pub const fn morph_card_radius_px(intent: srx_kit::EffectIntent) -> f32 {
-    match intent.profile {
-        srx_proto::FidelityProfile::Plain => 0.0,
-        srx_proto::FidelityProfile::Solid => 3.0,
-        srx_proto::FidelityProfile::Flat => 8.0,
-        srx_proto::FidelityProfile::Balanced => 12.0,
-        srx_proto::FidelityProfile::Layered => 12.0,
-        srx_proto::FidelityProfile::Optical => 14.0,
-    }
+    srx_kit::morph_card_radius_px(intent.profile) as f32
 }
 
 /// Returns the interactive control/button/tray corner radius for the active [`srx_kit::EffectIntent`].
 #[must_use]
 pub const fn morph_control_radius_px(intent: srx_kit::EffectIntent) -> f32 {
-    match intent.profile {
-        srx_proto::FidelityProfile::Plain => 0.0,
-        srx_proto::FidelityProfile::Solid => 3.0,
-        srx_proto::FidelityProfile::Flat => 8.0,
-        srx_proto::FidelityProfile::Balanced => 10.0,
-        srx_proto::FidelityProfile::Layered => 10.0,
-        srx_proto::FidelityProfile::Optical => 12.0,
-    }
+    srx_kit::morph_control_radius_px(intent.profile) as f32
+}
+
+/// Returns the concentric inner corner radius (`3 px` inset from control radius) for the active [`srx_kit::EffectIntent`].
+#[must_use]
+pub const fn morph_inner_radius_px(intent: srx_kit::EffectIntent) -> f32 {
+    srx_kit::morph_inner_radius_px(intent.profile) as f32
 }
 
 /// Returns the static status-chip corner radius for the active [`srx_kit::EffectIntent`].
 #[must_use]
 pub const fn morph_chip_radius_px(intent: srx_kit::EffectIntent) -> f32 {
-    match intent.profile {
-        srx_proto::FidelityProfile::Plain => 0.0,
-        srx_proto::FidelityProfile::Solid => 2.0,
-        srx_proto::FidelityProfile::Flat => 6.0,
-        srx_proto::FidelityProfile::Balanced => 6.0,
-        srx_proto::FidelityProfile::Layered => 8.0,
-        srx_proto::FidelityProfile::Optical => 10.0,
-    }
+    srx_kit::morph_badge_radius_px(intent.profile) as f32
 }
 
 /// Computes Zone-1 chrome bar background fill with linear-light WCAG scrim clamping.
@@ -332,7 +317,7 @@ mod tests {
         );
         assert_eq!(
             morph_card_radius_px(intent_for(FidelityProfile::Solid, false)),
-            3.0
+            4.0
         );
         assert_eq!(
             morph_card_radius_px(intent_for(FidelityProfile::Flat, false)),
@@ -344,7 +329,7 @@ mod tests {
         );
         assert_eq!(
             morph_card_radius_px(intent_for(FidelityProfile::Layered, true)),
-            12.0
+            14.0
         );
         assert_eq!(
             morph_card_radius_px(intent_for(FidelityProfile::Optical, true)),
@@ -373,7 +358,32 @@ mod tests {
         );
         assert_eq!(
             morph_control_radius_px(intent_for(FidelityProfile::Optical, true)),
-            12.0
+            10.0
+        );
+
+        assert_eq!(
+            morph_inner_radius_px(intent_for(FidelityProfile::Plain, false)),
+            0.0
+        );
+        assert_eq!(
+            morph_inner_radius_px(intent_for(FidelityProfile::Solid, false)),
+            2.0
+        );
+        assert_eq!(
+            morph_inner_radius_px(intent_for(FidelityProfile::Flat, false)),
+            5.0
+        );
+        assert_eq!(
+            morph_inner_radius_px(intent_for(FidelityProfile::Balanced, false)),
+            7.0
+        );
+        assert_eq!(
+            morph_inner_radius_px(intent_for(FidelityProfile::Layered, true)),
+            7.0
+        );
+        assert_eq!(
+            morph_inner_radius_px(intent_for(FidelityProfile::Optical, true)),
+            7.0
         );
 
         assert_eq!(
@@ -386,7 +396,7 @@ mod tests {
         );
         assert_eq!(
             morph_chip_radius_px(intent_for(FidelityProfile::Flat, false)),
-            6.0
+            4.0
         );
         assert_eq!(
             morph_chip_radius_px(intent_for(FidelityProfile::Balanced, false)),
@@ -394,11 +404,11 @@ mod tests {
         );
         assert_eq!(
             morph_chip_radius_px(intent_for(FidelityProfile::Layered, true)),
-            8.0
+            6.0
         );
         assert_eq!(
             morph_chip_radius_px(intent_for(FidelityProfile::Optical, true)),
-            10.0
+            6.0
         );
 
         let sharbh = spec_for(ThemeId::SharbhDark, false);

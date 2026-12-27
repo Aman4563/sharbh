@@ -17,9 +17,10 @@ use srx_icons::theme::{Rgba8, ThemeFamily, ThemeId, ThemePolarity, spec_for};
 use srx_icons::{FileTint, OpticalSize, resolve_file_icon};
 use srx_kit::tv::{TV_OVERSCAN_PERCENT, TvFocusProfile, TvSanitizedView, canonical_wallboard_grid};
 use srx_kit::{
-    AirgapSurfaceView, DiffHunkRisk, IdentityDetailView, IdentityStatusView, MeshBannerState,
-    ProximitySurfaceView, UiDensity, classify_hunk_risk, density_metrics,
-    format_ambient_usage_badge,
+    AirgapSurfaceView, DiffHunkRisk, FidelityProfile, IdentityDetailView, IdentityStatusView,
+    MeshBannerState, ProximitySurfaceView, UiDensity, classify_hunk_risk, density_metrics,
+    format_ambient_usage_badge, morph_badge_radius_px, morph_card_radius_px,
+    morph_control_radius_px, morph_inner_radius_px,
 };
 use srx_policy::PolicyDecision;
 use srx_proto::{
@@ -155,7 +156,7 @@ const BASE_APP_CSS: &str = r#"/* Sharbh Web Workspace (app.sharbh.dev) — 0 B J
   --bad: #F87171; --bad-soft: rgba(248,113,113,0.12);
   --info: #38BDF8; --info-soft: rgba(56,189,248,0.12);
   --shadow-card: 0 1px 0 rgba(255,255,255,0.04) inset, 0 12px 32px rgba(0,0,0,0.32);
-  --r-xs: 6px; --r-sm: 8px; --r-ctrl: 10px; --r-md: 12px; --r-lg: 14px; --r-pill: 999px;
+  --r-xs: 6px; --r-inner: 7px; --r-sm: 8px; --r-ctrl: 10px; --r-md: 12px; --r-lg: 14px; --r-pill: 999px;
   --header-h: 56px;
   --font-sans: "SF Pro Display", "Segoe UI Variable", system-ui, -apple-system, sans-serif;
   --font-mono: "Sharbh Mono Nerd Font", "Sharbh Symbols Nerd Font", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -220,12 +221,12 @@ body {
 .badge-bad { border-color: rgba(255,69,58,0.42); background: var(--bad-soft); color: var(--bad); }
 .badge-info { border-color: rgba(56,189,248,0.42); background: var(--info-soft); color: var(--info); }
 .mode-switch {
-  display: inline-flex; align-items: center; gap: 2px; min-height: 30px; padding: 2px;
-  border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--elev);
+  display: inline-flex; align-items: center; gap: 3px; min-height: 30px; padding: 3px;
+  border-radius: var(--r-ctrl); border: 1px solid var(--border); background: var(--elev);
 }
 .mode-opt {
   display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 0.6rem;
-  border-radius: var(--r-pill); font-size: 0.74rem; font-weight: 650; color: var(--muted); cursor: pointer;
+  border-radius: var(--r-inner); font-size: 0.74rem; font-weight: 650; color: var(--muted); cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
 :root:has(#mode-day:checked) .mode-opt[for="mode-day"],
@@ -472,7 +473,7 @@ textarea { min-height: 112px; resize: vertical; }
   box-shadow: inset 0 1px 2px rgba(0,0,0,0.08);
 }
 .plan-tab {
-  display: inline-flex; align-items: center; padding: 0.22rem 0.68rem; border-radius: calc(var(--r-ctrl) - 3px);
+  display: inline-flex; align-items: center; padding: 0.22rem 0.68rem; border-radius: var(--r-inner);
   border: 1px solid transparent; background: transparent; color: var(--prose);
   font-size: 0.74rem; font-weight: 660; cursor: pointer;
 }
@@ -888,6 +889,16 @@ fn emit_density_vars(out: &mut String, selector: &str, density: UiDensity) {
     ));
 }
 
+fn emit_morph_radius_vars(out: &mut String, selector: &str, profile: FidelityProfile) {
+    let badge = morph_badge_radius_px(profile);
+    let inner = morph_inner_radius_px(profile);
+    let ctrl = morph_control_radius_px(profile);
+    let card = morph_card_radius_px(profile);
+    out.push_str(&format!(
+        "{selector} {{ --r-xs: {badge}px; --r-inner: {inner}px; --r-ctrl: {ctrl}px; --r-md: {card}px; --r-lg: {card}px; }}\n"
+    ));
+}
+
 /// Builds `/assets/app.css` dynamically from `srx_icons::theme::spec_for` and `srx_kit::density_metrics`.
 pub fn build_app_css() -> String {
     let mut out = String::from(BASE_APP_CSS);
@@ -966,6 +977,17 @@ pub fn build_app_css() -> String {
         ":root:has(#density-comfortable:checked)",
         UiDensity::Comfortable,
     );
+    out.push_str("/* --- Concentric fidelity radii from srx_kit --- */\n");
+    for (sel, profile) in [
+        (":root:has(#morph-f0:checked)", FidelityProfile::Plain),
+        (":root:has(#morph-f1:checked)", FidelityProfile::Solid),
+        (":root:has(#morph-f2:checked)", FidelityProfile::Flat),
+        (":root:has(#morph-f3:checked)", FidelityProfile::Balanced),
+        (":root:has(#morph-f4:checked)", FidelityProfile::Layered),
+        (":root:has(#morph-f5:checked)", FidelityProfile::Optical),
+    ] {
+        emit_morph_radius_vars(&mut out, sel, profile);
+    }
     let tv_c = density_metrics(UiDensity::Comfortable);
     out.push_str(&format!(
         ".tv-shell {{ --sp-card-pad: {}px; --sp-section-gap: {}px; --sp-item-gap: {}px; --sp-row-px: {}px; --sp-row-py: {}px; --sp-tab-h: 64px; --sp-row-h: 64px; --sp-capsule-pad: {}px; --sp-capsule-gap: {}px; }}\n\
@@ -1004,7 +1026,7 @@ pub fn build_app_css() -> String {
 .srx-ft-op { color: var(--syn-op); }\n\
 /* --- Pure-CSS 7-View Workspace Switcher, Minimal Thread Shell, Density & DX Styles --- */\n\
 .ws-nav { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin: var(--sp-section-gap) 0; padding: 3px; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: color-mix(in srgb, var(--ink) 7%, var(--panel)); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08); position: sticky; top: var(--header-h); z-index: 30; }\n\
-.ws-tab { display: inline-flex; align-items: center; gap: 0.36rem; min-height: var(--sp-tab-h); padding: var(--sp-row-py) var(--sp-row-px); border-radius: calc(var(--r-ctrl) - 3px); border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 0.78rem; font-weight: 650; cursor: pointer; white-space: nowrap; transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease; }\n\
+.ws-tab { display: inline-flex; align-items: center; gap: 0.36rem; min-height: var(--sp-tab-h); padding: var(--sp-row-py) var(--sp-row-px); border-radius: var(--r-inner); border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 0.78rem; font-weight: 650; cursor: pointer; white-space: nowrap; transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease; }\n\
 .ws-tab:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }\n\
 .ws-view { display: none; }\n\
 :root:has(#view-workbench:checked) .ws-view[data-view=\"workbench\"],\n\
@@ -1068,7 +1090,7 @@ pub fn build_app_css() -> String {
 .file-row, .audit-row, .plan-row { min-height: var(--sp-row-h); padding: var(--sp-row-py) var(--sp-row-px); }\n\
 .approval-capsule-active { padding: var(--sp-capsule-pad); display: flex; flex-direction: column; gap: var(--sp-capsule-gap); }\n\
 .density-switch { display: inline-flex; align-items: center; gap: 3px; padding: 3px; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: color-mix(in srgb, var(--ink) 7%, var(--panel)); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08); }\n\
-.density-pill { display: inline-flex; align-items: center; padding: 0.2rem 0.6rem; border-radius: calc(var(--r-ctrl) - 3px); border: 1px solid transparent; background: transparent; font-size: 0.72rem; font-weight: 650; color: var(--muted); cursor: pointer; }\n\
+.density-pill { display: inline-flex; align-items: center; padding: 0.2rem 0.6rem; border-radius: var(--r-inner); border: 1px solid transparent; background: transparent; font-size: 0.72rem; font-weight: 650; color: var(--muted); cursor: pointer; }\n\
 :root:has(#density-compact:checked) .density-pill[for=\"density-compact\"],\n\
 :root:has(#density-normal:checked) .density-pill[for=\"density-normal\"],\n\
 :root:has(#density-comfortable:checked) .density-pill[for=\"density-comfortable\"] { background: var(--accent); color: var(--cta-ink); }\n\
@@ -1094,7 +1116,7 @@ pub fn build_app_css() -> String {
 .morph-auto-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }\n\
 .morph-auto-pill { padding: 0.24rem 0.65rem; min-height: 28px; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: var(--elev); }\n\
 .morph-seg { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: color-mix(in srgb, var(--ink) 7%, var(--panel)); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08); }\n\
-.morph-opt { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; border-radius: calc(var(--r-ctrl) - 3px); border: 1px solid transparent; background: transparent; font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700; color: var(--muted); cursor: pointer; }\n\
+.morph-opt { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; border-radius: var(--r-inner); border: 1px solid transparent; background: transparent; font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700; color: var(--muted); cursor: pointer; }\n\
 .morph-opt:hover { color: var(--ink); background: var(--panel); }\n\
 .morph-cap-box { margin: 0.48rem 0 0; font-size: 0.7rem; color: var(--muted); line-height: 1.35; }\n\
 .morph-cap { display: none; }\n\

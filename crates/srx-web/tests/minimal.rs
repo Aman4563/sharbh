@@ -1,7 +1,10 @@
 //! Integration tests for minimal workspace boot, density Phase 2, session appearance,
 //! stateless theme CSS allowlist, CSS gzip budget, and `INV-SURF-02` workspace stripping.
 
-use srx_kit::{UiDensity, density_metrics};
+use srx_kit::{
+    FidelityProfile, UiDensity, density_metrics, morph_badge_radius_px, morph_card_radius_px,
+    morph_control_radius_px, morph_inner_radius_px,
+};
 use srx_proto::EgressTier;
 use srx_web::{
     WebSecurityConfig, WebServer, build_app_css, build_theme_css, parse_theme_css_route,
@@ -324,9 +327,38 @@ fn sessionless_theme_css_route_allowlist_headers_and_budgets() {
         assert!(app_css.contains(&format!("--sp-row-h: {}px;", m.row_h_px)));
     }
     assert!(app_css.contains(".approval-capsule-active { padding: var(--sp-capsule-pad);"));
+    assert!(app_css.contains("--r-inner: 7px;"));
     assert!(app_css.contains("--r-ctrl: 10px;"));
     assert!(app_css.contains("--r-xs: 6px;"));
     assert!(app_css.contains("--r-md: 12px;"));
+    let mode_switch_block = app_css
+        .split(".mode-switch {")
+        .nth(1)
+        .and_then(|s| s.split('}').next())
+        .expect(".mode-switch rule present");
+    assert!(mode_switch_block.contains("border-radius: var(--r-ctrl);"));
+    assert!(!mode_switch_block.contains("border-radius: var(--r-pill);"));
+    for (sel, profile) in [
+        (":root:has(#morph-f0:checked)", FidelityProfile::Plain),
+        (":root:has(#morph-f1:checked)", FidelityProfile::Solid),
+        (":root:has(#morph-f2:checked)", FidelityProfile::Flat),
+        (":root:has(#morph-f3:checked)", FidelityProfile::Balanced),
+        (":root:has(#morph-f4:checked)", FidelityProfile::Layered),
+        (":root:has(#morph-f5:checked)", FidelityProfile::Optical),
+    ] {
+        let expected = format!(
+            "{sel} {{ --r-xs: {}px; --r-inner: {}px; --r-ctrl: {}px; --r-md: {}px; --r-lg: {}px; }}",
+            morph_badge_radius_px(profile),
+            morph_inner_radius_px(profile),
+            morph_control_radius_px(profile),
+            morph_card_radius_px(profile),
+            morph_card_radius_px(profile),
+        );
+        assert!(
+            app_css.contains(&expected),
+            "missing concentric radius emission: {expected}"
+        );
+    }
     assert!(app_css.contains("min-height: 34px;"));
     assert!(app_css.contains("@media (forced-colors: active)"));
     assert!(app_css.contains("@media (pointer: coarse)"));
