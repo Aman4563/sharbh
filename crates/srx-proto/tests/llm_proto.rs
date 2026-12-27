@@ -171,3 +171,110 @@ fn llm_kv_quant_serde_and_as_str() {
         assert_eq!(parsed, Some(variant));
     }
 }
+
+#[test]
+fn stream_events_trace_ctx_and_null_diag_sink_round_trip() {
+    let usage = LlmUsage {
+        input_tokens: 120,
+        cached_input_tokens: 80,
+        cache_creation_input_tokens: 0,
+        output_tokens: 24,
+        cache_miss_reason: None,
+        estimated_usd_micros: 450,
+    };
+    let events = [
+        StreamEvent::Delta(StreamChunk {
+            seq: 1,
+            text_delta: "hi".to_owned(),
+            done: false,
+            usage: None,
+        }),
+        StreamEvent::Usage(usage.clone(), UsageSource::ProviderExact),
+        StreamEvent::Usage(usage, UsageSource::EstimatedOnCancel),
+        StreamEvent::Done(FinishReason::Stop),
+        StreamEvent::Done(FinishReason::ToolUse),
+        StreamEvent::Done(FinishReason::Length),
+        StreamEvent::Done(FinishReason::Cancelled),
+        StreamEvent::Done(FinishReason::Error),
+    ];
+    for event in &events {
+        let json = serde_json::to_string(event).unwrap_or_else(|e| panic!("json enc: {e}"));
+        let back: StreamEvent =
+            serde_json::from_str(&json).unwrap_or_else(|e| panic!("json dec: {e}"));
+        assert_eq!(&back, event);
+    }
+
+    // `LlmUsage` uses `skip_serializing_if = "is_zero_u32"` for JSON wire compatibility;
+    // verify `postcard` round-trips cleanly for non-zero usage and all `Done` variants.
+    let bin_events = [
+        StreamEvent::Delta(StreamChunk {
+            seq: 2,
+            text_delta: "ok".to_owned(),
+            done: true,
+            usage: Some(LlmUsage {
+                input_tokens: 10,
+                cached_input_tokens: 4,
+                cache_creation_input_tokens: 2,
+                output_tokens: 3,
+                cache_miss_reason: None,
+                estimated_usd_micros: 15,
+            }),
+        }),
+        StreamEvent::Usage(
+            LlmUsage {
+                input_tokens: 10,
+                cached_input_tokens: 4,
+                cache_creation_input_tokens: 2,
+                output_tokens: 3,
+                cache_miss_reason: None,
+                estimated_usd_micros: 15,
+            },
+            UsageSource::EstimatedOnCancel,
+        ),
+        StreamEvent::Done(FinishReason::Stop),
+        StreamEvent::Done(FinishReason::ToolUse),
+        StreamEvent::Done(FinishReason::Cancelled),
+    ];
+    for event in &bin_events {
+        let bin = postcard::to_allocvec(event).unwrap_or_else(|e| panic!("postcard enc: {e}"));
+        let back_bin: StreamEvent =
+            postcard::from_bytes(&bin).unwrap_or_else(|e| panic!("postcard dec: {e}"));
+        assert_eq!(&back_bin, event);
+    }
+
+    let req = LlmInferRequest {
+        req_id: 9,
+        session: [0x11; 16],
+        intent: ModelIntent::Quick,
+        model_id: "local".to_owned(),
+        prompt: "ping".to_owned(),
+        max_tokens: 8,
+        grammar_json: None,
+        cache_retention: CacheRetention::Default,
+        egress_tier: EgressTier::AirgapLocal,
+        upstream_host: None,
+        upstream_scheme: None,
+        declassification_receipt_b64: None,
+        prefix_hash: None,
+        trace_ctx: Some([0x5A; 24]),
+    };
+    let json = serde_json::to_string(&req).unwrap_or_else(|e| panic!("req json enc: {e}"));
+    let back: LlmInferRequest =
+        serde_json::from_str(&json).unwrap_or_else(|e| panic!("req json dec: {e}"));
+    assert_eq!(back.trace_ctx, Some([0x5A; 24]));
+
+    let req_default = LlmInferRequest {
+        trace_ctx: None,
+        ..req
+    };
+    let json_default =
+        serde_json::to_string(&req_default).unwrap_or_else(|e| panic!("req default enc: {e}"));
+    assert!(!json_default.contains("trace_ctx"));
+    let back_default: LlmInferRequest =
+        serde_json::from_str(&json_default).unwrap_or_else(|e| panic!("req default dec: {e}"));
+    assert_eq!(back_default.trace_ctx, None);
+
+    let sink = NullDiagSink;
+    sink.emit(LlmDiagLevel::Warn, "srx-llm-local", "test");
+    sink.emit(LlmDiagLevel::Error, "srx-llm-local", "test");
+}

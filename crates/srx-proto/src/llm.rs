@@ -417,6 +417,53 @@ pub struct LlmUsage {
     pub estimated_usd_micros: u64,
 }
 
+/// Source of reported token usage for an inference stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageSource {
+    ProviderExact,
+    EstimatedOnCancel,
+}
+
+/// Terminal reason reported when an inference stream completes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FinishReason {
+    Stop,
+    ToolUse,
+    Length,
+    Cancelled,
+    Error,
+}
+
+/// Canonical incremental event emitted by `LlmTransport::stream_events()`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StreamEvent {
+    Delta(StreamChunk),
+    Usage(LlmUsage, UsageSource),
+    Done(FinishReason),
+}
+
+/// Severity level for `LlmDiagSink` messages emitted by local LLM workers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LlmDiagLevel {
+    Warn,
+    Error,
+}
+
+/// Zero-dependency diagnostic sink avoiding `srx-telemetry` coupling in `srx-llm`.
+pub trait LlmDiagSink: Send + Sync {
+    fn emit(&self, level: LlmDiagLevel, component: &'static str, message: &str);
+}
+
+/// No-op diagnostic sink for tests and headless callers.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NullDiagSink;
+
+impl LlmDiagSink for NullDiagSink {
+    fn emit(&self, _level: LlmDiagLevel, _component: &'static str, _message: &str) {}
+}
+
 /// Incremental streaming completion chunk returned by `LlmTransport::stream()`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -446,6 +493,8 @@ pub struct LlmInferRequest {
     pub declassification_receipt_b64: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix_hash: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_ctx: Option<[u8; 24]>,
 }
 
 /// Wire DTO for one streamed inference chunk on `CMD_LLM_INFER`.

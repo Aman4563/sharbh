@@ -213,6 +213,7 @@ mod unix_tests {
             upstream_scheme: None,
             declassification_receipt_b64: None,
             prefix_hash: None,
+            trace_ctx: None,
         };
         let body = serde_json::to_vec(&req).unwrap_or_default();
         (

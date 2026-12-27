@@ -18,15 +18,17 @@ use srx_llm::{
     CancelToken, GrammarConstraint, LeaseRevokeAck, LlmError, ModelIntent, StreamChunk,
     WorkerInferReq,
 };
-use srx_proto::StreamSeqTracker;
 use srx_proto::rpc_kind::{
     CMD_WORKER_CANCEL, CMD_WORKER_HEADROOM, CMD_WORKER_INFER, CMD_WORKER_LEASE_REVOKE,
     CMD_WORKER_LOAD,
 };
+use srx_proto::{
+    LlmDiagLevel, LlmDiagSink, StreamSeqTracker, is_bidi_override, is_invisible_format,
+};
 use srx_sandbox::MappedWeightFile;
 use std::collections::HashMap;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::panic::AssertUnwindSafe;
 use std::path::{Component, Path};
 use std::process::ExitCode;
@@ -248,13 +250,37 @@ where
     Ok(None)
 }
 
+struct StderrDiagSink;
+
+impl LlmDiagSink for StderrDiagSink {
+    fn emit(&self, level: LlmDiagLevel, component: &'static str, message: &str) {
+        let mut clean = String::with_capacity(message.len());
+        for ch in message.chars() {
+            if ch.is_control() || is_bidi_override(ch) || is_invisible_format(ch) {
+                clean.push(' ');
+            } else {
+                clean.push(ch);
+            }
+        }
+        let prefix = match level {
+            LlmDiagLevel::Warn => "warn",
+            LlmDiagLevel::Error => "error",
+        };
+        let _ = writeln!(std::io::stderr(), "{component} [{prefix}]: {clean}");
+    }
+}
+
+fn emit_local_diag(level: LlmDiagLevel, message: &str) {
+    StderrDiagSink.emit(level, "srx-llm-local", message);
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let kv_quant = match parse_cli_kv_quant(std::env::args().skip(1)) {
         Ok(Some(q)) => q,
         Ok(None) => parse_kv_quant_env(),
         Err(err) => {
-            eprintln!("srx-llm-local: {err}");
+            emit_local_diag(LlmDiagLevel::Error, &err);
             return ExitCode::FAILURE;
         }
     };
@@ -264,9 +290,9 @@ async fn main() -> ExitCode {
         let mut send_seq = 0u64;
         while let Some(msg) = out_rx.recv().await {
             let Ok(frame) = encode_worker_event(msg.kind, msg.req_id, send_seq, &msg.event) else {
-                eprintln!(
-                    "srx-llm-local: failed to encode frame kind={:#06x}",
-                    msg.kind
+                emit_local_diag(
+                    LlmDiagLevel::Error,
+                    &format!("failed to encode frame kind={:#06x}", msg.kind),
                 );
                 break;
             };
@@ -307,7 +333,7 @@ async fn main() -> ExitCode {
                 continue;
             }
             Err(err) => {
-                eprintln!("srx-llm-local: bad request frame: {err}");
+                emit_local_diag(LlmDiagLevel::Error, &format!("bad request frame: {err}"));
                 break;
             }
         };
@@ -369,7 +395,10 @@ async fn main() -> ExitCode {
                         let mapped_opt = match MappedWeightFile::open_readonly(p) {
                             Ok(mapped) => Some(mapped),
                             Err(err) => {
-                                eprintln!("srx-llm-local: mmap failed for {}: {err}", p.display());
+                                emit_local_diag(
+                                    LlmDiagLevel::Error,
+                                    &format!("mmap failed for {}: {err}", p.display()),
+                                );
                                 st.send(
                                     CMD_WORKER_LOAD,
                                     Some(req_id),
@@ -406,13 +435,16 @@ async fn main() -> ExitCode {
                                 let mib = (model.weight_bytes / (1024 * 1024)).max(1) as u32;
                                 let dev_label = model.device_label().to_owned();
                                 let kv_tel = collect_kv_telemetry(Some(&model));
-                                eprintln!(
-                                    "srx-llm-local: loaded gguf arch={} backend={} device={} vocab={} bytes={}",
-                                    model.arch,
-                                    model.backend_label(),
-                                    dev_label,
-                                    model.vocab_size,
-                                    model.weight_bytes
+                                emit_local_diag(
+                                    LlmDiagLevel::Warn,
+                                    &format!(
+                                        "loaded gguf arch={} backend={} device={} vocab={} bytes={}",
+                                        model.arch,
+                                        model.backend_label(),
+                                        dev_label,
+                                        model.vocab_size,
+                                        model.weight_bytes
+                                    ),
                                 );
                                 let mut slot = st.loaded_model.lock().await;
                                 if st.load_epoch.load(Ordering::Acquire) != my_epoch {
@@ -429,9 +461,9 @@ async fn main() -> ExitCode {
                                 (slot, mib, Some(dev_label), kv_tel)
                             }
                             Ok(Err(err)) => {
-                                eprintln!(
-                                    "srx-llm-local: gguf load failed for {}: {err}",
-                                    p.display()
+                                emit_local_diag(
+                                    LlmDiagLevel::Error,
+                                    &format!("gguf load failed for {}: {err}", p.display()),
                                 );
                                 let mut slot = st.loaded_model.lock().await;
                                 if st.load_epoch.load(Ordering::Acquire) == my_epoch {
@@ -459,7 +491,10 @@ async fn main() -> ExitCode {
                                 return;
                             }
                             Err(join_err) => {
-                                eprintln!("srx-llm-local: gguf load task failed: {join_err}");
+                                emit_local_diag(
+                                    LlmDiagLevel::Error,
+                                    &format!("gguf load task failed: {join_err}"),
+                                );
                                 st.send(
                                     CMD_WORKER_LOAD,
                                     Some(req_id),
@@ -492,9 +527,9 @@ async fn main() -> ExitCode {
                             Ok(_) => match MappedWeightFile::open_readonly(p) {
                                 Ok(mapped) => Some(mapped),
                                 Err(err) => {
-                                    eprintln!(
-                                        "srx-llm-local: mmap failed for {}: {err}",
-                                        p.display()
+                                    emit_local_diag(
+                                        LlmDiagLevel::Error,
+                                        &format!("mmap failed for {}: {err}", p.display()),
                                     );
                                     st.send(
                                         CMD_WORKER_LOAD,

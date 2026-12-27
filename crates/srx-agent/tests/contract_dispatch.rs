@@ -227,6 +227,7 @@ async fn ipc_client_cancel_infer_sends_cmd_llm_cancel() {
                 upstream_scheme: None,
                 declassification_receipt_b64: None,
                 prefix_hash: None,
+                trace_ctx: None,
             },
             None,
         )
@@ -387,6 +388,7 @@ async fn ipc_client_hardening_rejects_bad_paths_zero_nonce_and_duplicate_req_id(
         upstream_scheme: None,
         declassification_receipt_b64: None,
         prefix_hash: None,
+        trace_ctx: None,
     };
     let (rid1, _rx1) = client
         .infer_stream_with_id(mk_req(50), None)

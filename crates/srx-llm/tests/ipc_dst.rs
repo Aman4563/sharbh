@@ -748,6 +748,7 @@ async fn e2e_serve_local_infer_stream_reuse_and_cancel() {
         upstream_scheme: None,
         declassification_receipt_b64: None,
         prefix_hash: None,
+        trace_ctx: None,
     };
     to_serve_tx
         .send((
@@ -1835,6 +1836,7 @@ async fn e2e_fullstack_real_srxd_serve_local_gguf_status_and_rollback() {
         upstream_scheme: None,
         declassification_receipt_b64: None,
         prefix_hash: None,
+        trace_ctx: None,
     };
     worker
         .send_req(
@@ -2920,6 +2922,7 @@ async fn e2e_serve_local_crash_breaker_rolls_back_to_interop_and_route_explain_r
             declassification_receipt_b64: None,
             upstream_host: None,
             upstream_scheme: None,
+            trace_ctx: None,
         })
         .unwrap_or_default()
     };
