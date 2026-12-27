@@ -752,19 +752,20 @@ pub fn render_play_hub(
         icon("arrow-right"),
     );
     let trika_td_triad = format!(
-        "<section class=\"card\" aria-label=\"Trika 3D Tower Defense Triad\">\n\
+        "<section class=\"card\" aria-label=\"Vyuha 3D Tower Defense Quartet\">\n\
 <div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Interactive Concept Trainer &middot; Not a Runtime Benchmark</span> &middot; Act-2 &lt;= 10% Footer</div>\n\
-<h2>Trika 3D Tower Defense Triad</h2>\n\
-<p class=\"muted\">Explore the three clean-room WebGL2 Tower Defense trainers across Sharbh, Shulni, and Prangri. Each game runs behind its own route-scoped CSP airlock.</p>\n\
-<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Bastion (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/citadel/\" rel=\"noopener noreferrer\">Alloy Citadel (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/beacon/\" rel=\"noopener noreferrer\">Prism Beacon (Prangri) {}</a></p>\n\
-<div class=\"eyebrow\">TRIKA 3D TACTICAL PINBALL TRIAD</div>\n\
-<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Pinball (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/piston/\" rel=\"noopener noreferrer\">Forge Piston (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/ricochet/\" rel=\"noopener noreferrer\">Prism Ricochet (Prangri) {}</a></p>\n\
-<div class=\"eyebrow\">TRIKA 3D DRIFT RACER TRIAD</div>\
-<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Drift (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/turbo/\" rel=\"noopener noreferrer\">Forge Turbo (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/apex/\" rel=\"noopener noreferrer\">Prism Apex (Prangri) {}</a></p>\
-<div class=\"eyebrow\">TRIKA 3D SPACE RAIL-SHOOTER TRIAD</div>\
-<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Vanguard (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/starforge/\" rel=\"noopener noreferrer\">Forge Nova (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/pulsar/\" rel=\"noopener noreferrer\">Prism Pulsar (Prangri) {}</a></p>\
+<h2>Vyuha 3D Tower Defense Quartet</h2>\n\
+<p class=\"muted\">Explore the four clean-room WebGL2 Tower Defense trainers across Sharbh, Shulni, Prangri, and Mandrh. Each game runs behind its own route-scoped CSP airlock.</p>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Bastion (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/citadel/\" rel=\"noopener noreferrer\">Alloy Citadel (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/beacon/\" rel=\"noopener noreferrer\">Prism Beacon (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/summit/\" rel=\"noopener noreferrer\">Summit Bastion (Mandrh) {}</a></p>\n\
+<div class=\"eyebrow\">VYUHA 3D TACTICAL PINBALL QUARTET</div>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Pinball (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/piston/\" rel=\"noopener noreferrer\">Forge Piston (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/ricochet/\" rel=\"noopener noreferrer\">Prism Ricochet (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/latch/\" rel=\"noopener noreferrer\">Summit Latch (Mandrh) {}</a></p>\n\
+<div class=\"eyebrow\">VYUHA 3D DRIFT RACER QUARTET</div>\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Drift (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/turbo/\" rel=\"noopener noreferrer\">Forge Turbo (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/apex/\" rel=\"noopener noreferrer\">Prism Apex (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/vector/\" rel=\"noopener noreferrer\">Summit Vector (Mandrh) {}</a></p>\n\
+<div class=\"eyebrow\">VYUHA 3D SPACE RAIL-SHOOTER QUARTET</div>\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Vanguard (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/starforge/\" rel=\"noopener noreferrer\">Forge Nova (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/pulsar/\" rel=\"noopener noreferrer\">Prism Pulsar (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/sentinel/\" rel=\"noopener noreferrer\">Summit Sentinel (Mandrh) {}</a></p>\
 </section>\n",
         href("/learn/play/bastion/"),
+        icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
@@ -772,11 +773,14 @@ pub fn render_play_hub(
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
+        icon("arrow-right"),
         href("/learn/play/drift/"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
+        icon("arrow-right"),
         href("/learn/play/vanguard/"),
+        icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
