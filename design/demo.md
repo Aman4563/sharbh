@@ -355,3 +355,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 29 — 36 Act-1 Anchors, Tantrh Parity, and Hardening Proofs (Wave P)
 
 49. [x] Expand `proofs.rs` to `36` Act-1 build-verified anchors (`4c03b8bc`, `5af99777`, `87a1e741`, `caa2f827`), align `Tantrh` (`/company/tantrh`) LinkedIn posture across `Prangri` and `Mandrh`, cite `sn-xtask` and `M2` hardening waves, and verify all four live domains.
+
+### Phase 30 — 40 Act-1 Anchors, Mandrh SRI Cache-Busting, and Vyuha Wave Q Proofs (Wave Q)
+
+50. [x] Expand `proofs.rs` to `40` Act-1 build-verified anchors (`2a1712536`, `105ea6dca`, `ece3e6cea`, `46272e5bc`), cache-bust `prefs.js?v=<hash>` on `mandrh.dev`, cite `sn-verify` and `pn-web`/`pn-sbc` hardening waves, and verify all four live domains.

@@ -265,6 +265,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Completes 0 Hz live quota push over SSE v2, wires 24 mobile community theme slugs and concentric radii (e9ec5fe7), and tracks 940 dossiers (bde5f058).",
         local_cmd: "cargo test -p srx-relay --test gateway_live",
     },
+    Act1ProofAnchor {
+        title: "TV Kiosk Read-Only Identity Isolation",
+        commit_ref: "2a1712536",
+        anchor_rel: "app/apple/Sources/SrxMobileKit/Gateway.swift",
+        boundary: "Enforces TV Kiosk read-only isolation on restricted identity endpoints and UI across Apple, Android, and mobile clients.",
+        local_cmd: "cargo test -p srx-site --lib act1_proof_anchors",
+    },
+    Act1ProofAnchor {
+        title: "rustls_provider Parity, C11 Overlap Checks & zbus 6.9",
+        commit_ref: "105ea6dca",
+        anchor_rel: "crates/srx-pqc-sys/src/rustls_provider.rs",
+        boundary: "Aligns rustls_provider hardening parity with C11 overlap checks, upgrades zbus 6.9 for RUSTSEC-2026-0724, and enforces srx-drive K-INV-15 (7827b016c).",
+        local_cmd: "cargo test -p srx-pqc-sys",
+    },
+    Act1ProofAnchor {
+        title: "GPUI PTY/IME Bounds & srx-kit EWMA Hardening",
+        commit_ref: "ece3e6cea",
+        anchor_rel: "crates/srx-ui/src/gpui/pty.rs",
+        boundary: "Guards non-finite PTY bounds, bounds explorer tree depth, clamps IME preedit/CRLF, and adds srx-kit u128 EWMA, extended BiDi, and stale MRU pruning (cd670d2b1).",
+        local_cmd: "cargo test -p srx-ui --lib && cargo test -p srx-kit --lib",
+    },
+    Act1ProofAnchor {
+        title: "8-Repo Sharbh Vyuha Consolidation & Phase 0 CSS Parity",
+        commit_ref: "46272e5bc",
+        anchor_rel: "design/vyuha.md",
+        boundary: "Remediates the 8-repo Sharbh Vyuha consolidation design, enforces Phase 0 CSS parity and 3D stack slabs (ef840a065), and allowlists byok_guard for K-INV-15 (5e7228e5e).",
+        local_cmd: "cargo xtask docs check",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -311,7 +339,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 36);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 40);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -354,6 +382,10 @@ mod tests {
             "srx-verify",
             "SSE v2",
             "940",
+            "TV Kiosk",
+            "RUSTSEC-2026-0724",
+            "u128 EWMA",
+            "byok_guard",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
