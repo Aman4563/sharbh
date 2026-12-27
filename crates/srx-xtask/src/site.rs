@@ -115,6 +115,150 @@ pub fn print_serve_usage() {
     println!("  --port <u16>   Loopback port on 127.0.0.1 (default: {DEFAULT_SERVE_PORT})");
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncMode {
+    Sync,
+    Check,
+    Help,
+}
+
+pub fn print_sync_usage() {
+    println!("Usage: cargo xtask site sync [--check]");
+    println!("  (default)  Sync docs, trackers, backlog, and build website plus gh-pages outputs");
+    println!("  --check    Verify docs, trackers, backlog, and both static site targets");
+}
+
+pub fn parse_sync_args(args: &[String]) -> Result<SyncMode, String> {
+    let mut check = false;
+    for arg in args {
+        match arg.as_str() {
+            "--check" => check = true,
+            "-h" | "--help" | "help" => return Ok(SyncMode::Help),
+            other => return Err(format!("Unknown site sync argument: '{other}'.")),
+        }
+    }
+    if check {
+        Ok(SyncMode::Check)
+    } else {
+        Ok(SyncMode::Sync)
+    }
+}
+
+pub fn run_sync(repo_root: &Path, args: &[String]) -> Result<(), String> {
+    match parse_sync_args(args)? {
+        SyncMode::Help => {
+            print_sync_usage();
+            Ok(())
+        }
+        SyncMode::Check => {
+            crate::dispatch::run_tool(
+                repo_root,
+                "srx-docgen",
+                "crates/srx-docgen",
+                &["check".to_owned()],
+            )?;
+            crate::dispatch::run_tool(
+                repo_root,
+                "srx-track",
+                "crates/srx-track",
+                &["check".to_owned()],
+            )?;
+            crate::backlog::run(repo_root, &["check".to_owned()])?;
+            crate::dispatch::run_tool(
+                repo_root,
+                "srx-site",
+                "crates/srx-site",
+                &[
+                    "check".to_owned(),
+                    "--repo".to_owned(),
+                    ".".to_owned(),
+                    "--verify-target".to_owned(),
+                    "website".to_owned(),
+                    "--verify-target".to_owned(),
+                    "gh-pages".to_owned(),
+                ],
+            )?;
+            println!("OK: site sync --check passed.");
+            Ok(())
+        }
+        SyncMode::Sync => {
+            crate::dispatch::run_tool(
+                repo_root,
+                "srx-docgen",
+                "crates/srx-docgen",
+                &["sync".to_owned()],
+            )?;
+            crate::dispatch::run_tool(
+                repo_root,
+                "srx-track",
+                "crates/srx-track",
+                &["scan".to_owned()],
+            )?;
+            crate::dispatch::run_tool(
+                repo_root,
+                "srx-track",
+                "crates/srx-track",
+                &["render".to_owned()],
+            )?;
+            crate::backlog::run(repo_root, &["sync".to_owned()])?;
+            crate::dispatch::run_tool(
+                repo_root,
+                "srx-site",
+                "crates/srx-site",
+                &[
+                    "build".to_owned(),
+                    "--target".to_owned(),
+                    "website".to_owned(),
+                    "--repo".to_owned(),
+                    ".".to_owned(),
+                    "--out".to_owned(),
+                    "dist/website".to_owned(),
+                    "--origin".to_owned(),
+                    "https://sharbh.dev".to_owned(),
+                    "--base-path".to_owned(),
+                    "/".to_owned(),
+                ],
+            )?;
+            crate::dispatch::run_tool(
+                repo_root,
+                "srx-site",
+                "crates/srx-site",
+                &[
+                    "build".to_owned(),
+                    "--target".to_owned(),
+                    "gh-pages".to_owned(),
+                    "--repo".to_owned(),
+                    ".".to_owned(),
+                    "--out".to_owned(),
+                    "dist/gh-pages".to_owned(),
+                    "--origin".to_owned(),
+                    "https://sharbhdev.github.io".to_owned(),
+                    "--base-path".to_owned(),
+                    "/sharbh".to_owned(),
+                ],
+            )?;
+            crate::dispatch::run_tool(
+                repo_root,
+                "srx-site",
+                "crates/srx-site",
+                &[
+                    "check".to_owned(),
+                    "--repo".to_owned(),
+                    ".".to_owned(),
+                    "--verify-target".to_owned(),
+                    "website".to_owned(),
+                    "--verify-target".to_owned(),
+                    "gh-pages".to_owned(),
+                ],
+            )?;
+            println!(
+                "OK: site sync updated docs, trackers, backlog, dist/website, and dist/gh-pages."
+            );
+            Ok(())
+        }
+    }
+}
+
 pub fn parse_serve_args(repo_root: &Path, args: &[String]) -> Result<Option<ServeConfig>, String> {
     let mut dir: Option<PathBuf> = None;
     let mut port = DEFAULT_SERVE_PORT;
@@ -757,5 +901,16 @@ mod tests {
 
         let _ = handle.join();
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parse_sync_args_handles_modes_and_rejects_unknown() {
+        assert_eq!(parse_sync_args(&[]), Ok(SyncMode::Sync));
+        assert_eq!(
+            parse_sync_args(&["--check".to_owned()]),
+            Ok(SyncMode::Check)
+        );
+        assert_eq!(parse_sync_args(&["--help".to_owned()]), Ok(SyncMode::Help));
+        assert!(parse_sync_args(&["--bogus".to_owned()]).is_err());
     }
 }

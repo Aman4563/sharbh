@@ -19,7 +19,7 @@ fn print_usage() {
     println!("  dossiers [cmd] [args..] Delegate to srx-dossier (alias: design)");
     println!("  design [cmd] [args...] Delegate to srx-dossier (sync runs docs + track too)");
     println!(
-        "  site <build|check|deploy|serve>  Delegate to srx-site or serve locally on 127.0.0.1"
+        "  site <build|check|deploy|serve|sync>  Delegate to srx-site, serve locally, or sync docs and sites"
     );
     println!(
         "  pitch <build|check|stage-fonts|script-sheet|synth-audio|render-media|package-release|verify-release> [args...]"
@@ -213,13 +213,11 @@ fn run() -> Result<ExitCode, String> {
         "flow" => dispatch::run_tool(&repo_root, "srx-flow", "crates/srx-flow", rest),
         "research" => dispatch::run_tool(&repo_root, "srx-research", "crates/srx-research", rest),
         "dossiers" | "design" => run_design(&repo_root, rest),
-        "site" => {
-            if rest.first().map(String::as_str) == Some("serve") {
-                site::run_serve(&repo_root, &rest[1..])
-            } else {
-                dispatch::run_tool(&repo_root, "srx-site", "crates/srx-site", rest)
-            }
-        }
+        "site" => match rest.first().map(String::as_str) {
+            Some("serve") => site::run_serve(&repo_root, &rest[1..]),
+            Some("sync") => site::run_sync(&repo_root, &rest[1..]),
+            _ => dispatch::run_tool(&repo_root, "srx-site", "crates/srx-site", rest),
+        },
         "pitch" => dispatch::run_tool(&repo_root, "srx-pitch", "crates/srx-pitch", rest),
         "airgap" => airgap::run(&repo_root, rest),
         "arch" => arch::run(&repo_root, rest),

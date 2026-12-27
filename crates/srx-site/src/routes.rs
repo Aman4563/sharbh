@@ -504,7 +504,7 @@ fn page_shell_with_meta(
     }
     mobile_links.push_str(
         "<a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri (GUI)</a>\
-<a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni (.sn)</a>\
+<a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni</a>\
 <a href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">Mandrh (OS)</a>",
     );
     mobile_links.push_str(
@@ -3210,7 +3210,7 @@ fn build_website(
     if trinity_cards_html.is_empty() {
         trinity_cards_html = format!(
             "<div class=\"card card--active\"><div><div class=\"eyebrow\">ACT-1 PRODUCT &middot; sr / srx (Primary Focus)</div><h3>Sharbh</h3><p class=\"muted\">{}</p></div><span class=\"card-foot\">sharbh.dev</span></div>\n\
-<a class=\"card-link\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B GUI TOOLKIT &middot; pn</div><h3>Prangri</h3><p class=\"muted\">Prangri builds security-hardened Apache-2.0 UI in Shulni (.sn) with F0-F5 Optical adaptive fidelity, 44-state contrast audits, and Safety Capsules behind StranglerSeam.</p></div><span class=\"card-foot\">prangri.dev {}</span></a>\n\
+<a class=\"card-link\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B GUI TOOLKIT &middot; pn</div><h3>Prangri</h3><p class=\"muted\">Prangri builds security-hardened Apache-2.0 UI in Shulni with F0-F5 Optical adaptive fidelity, 44-state contrast audits, and Safety Capsules behind StranglerSeam.</p></div><span class=\"card-foot\">prangri.dev {}</span></a>\n\
 <a class=\"card-link\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B SYSTEMS LANGUAGE &middot; sn / .sn</div><h3>Shulni</h3><p class=\"muted\">Shulni compiles explicit effects, lexical arenas, opaque secrets, and contracts to strict ISO C11 and WASI 0.3 for constrained boards, MCUs, Prangri UIs, and local AI.</p></div><span class=\"card-foot\">shulni.dev {}</span></a>\n\
 <a class=\"card-link\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">ACT-2 OS SUBSTRATE &middot; mn</div><h3>Mandrh</h3><p class=\"muted\">Mandrh isolates autonomous agents in hardware-verified compartments with a 12-op capability ABI, sealed Tier A/B fork_world(), zero-SSH hardened Linux UKI, and channel-bound attestation (ADR-0033).</p></div><span class=\"card-foot\">mandrh.dev {}</span></a>\n",
             html_escape(&nar.positioning.tagline),
@@ -4407,7 +4407,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         .trinity_messaging
         .as_ref()
         .map(|m| m.prangri.as_str())
-        .unwrap_or("Security-hardened Apache-2.0 Shulni (.sn) UI toolkit (ADR-0003) for 512 MiB ARM boards, mobile, tablet, desktop, web, and TV with Safety Capsules across 20 gates.");
+        .unwrap_or("Security-hardened Apache-2.0 Shulni UI toolkit (ADR-0003) for 512 MiB ARM boards, mobile, tablet, desktop, web, and TV with Safety Capsules across 20 gates.");
     let shulni_blurb = data
         .trinity_messaging
         .as_ref()
@@ -6948,7 +6948,7 @@ fn render_investors_page(
             },
             NxAccordionItem {
                 question: "Why do three repositories exist in the Sharbh Trika?",
-                answer: "Act-1 Sharbh holds 90 percent of focus in stable Rust with zero Cargo dependency edges into Track B. Shulni (.sn) and Prangri (pn UI) sit in isolated 10 percent Sharbh Labs submodules behind public ADR-0009 stop-loss gates.",
+                answer: "Act-1 Sharbh holds 90 percent of focus in stable Rust with zero Cargo dependency edges into Track B. Shulni and Prangri (pn UI) sit in isolated 10 percent Sharbh Labs submodules behind public ADR-0009 stop-loss gates.",
                 open: false,
             },
             NxAccordionItem {
@@ -7018,7 +7018,7 @@ fn render_investors_page(
 {trinity_flow}\n\
 <div class=\"pitch-trinity-grid\">\n\
 <article class=\"card card--active\"><div class=\"eyebrow\">90% ACT-1 CORE</div><h3>Sharbh (sr / srx)</h3><p class=\"muted\">Local-first pure-Rust runtime, Cedar policy proxy, and enterprise containment wedge.</p><a class=\"btn btn-sm\" href=\"#vision\">Viewing Active Deck</a></article>\n\
-<article class=\"card\"><div class=\"eyebrow\">10% ACT-2 LABS</div><h3>Shulni (.sn)</h3><p class=\"muted\">Explicit-effect systems language emitting strict ISO C11 and WASI 0.3 for constrained boards and local AI.</p><a class=\"btn btn-sm\" href=\"https://shulni.dev/investors/\" rel=\"noopener noreferrer\">Open Shulni Brief {arrow}</a></article>\n\
+<article class=\"card\"><div class=\"eyebrow\">10% ACT-2 LABS</div><h3>Shulni</h3><p class=\"muted\">Explicit-effect systems programming language emitting strict ISO C11 and WASI 0.3 for constrained boards and local AI.</p><a class=\"btn btn-sm\" href=\"https://shulni.dev/investors/\" rel=\"noopener noreferrer\">Open Shulni Brief {arrow}</a></article>\n\
 <article class=\"card\"><div class=\"eyebrow\">10% ACT-2 LABS</div><h3>Prangri (pn UI)</h3><p class=\"muted\">Zero-bloat UI toolkit with 44-state contrast audits targeting 512 MiB SBCs and 120 Hz displays.</p><a class=\"btn btn-sm\" href=\"https://prangri.dev/investors/\" rel=\"noopener noreferrer\">Open Prangri Brief {arrow}</a></article>\n\
 <article class=\"card\"><div class=\"eyebrow\">ACT-2 SUBSTRATE</div><h3>Mandrh (mn OS)</h3><p class=\"muted\">Capability-isolated Agentic OS substrate with two-ring ABI, sealed fork_world(), and zero-SSH Linux UKI.</p><a class=\"btn btn-sm\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">Open Mandrh Portal {arrow}</a></article>\n\
 </div>\n</section>\n\
