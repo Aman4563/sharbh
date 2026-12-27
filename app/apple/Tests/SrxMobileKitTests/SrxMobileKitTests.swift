@@ -19,12 +19,13 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertThrowsError(try bridge.setLifecycle(.foreground))
     }
 
-    func testAll22ThemesAndLegacyAliases() {
-        XCTAssertEqual(SrxThemeId.allCases.count, 22)
+    func testAll24ThemesAndLegacyAliases() {
+        XCTAssertEqual(SrxThemeId.allCases.count, 24)
         XCTAssertEqual(SrxThemeId.fromSlug("parchment"), .patraLight)
         XCTAssertEqual(SrxThemeId.fromSlug("oled"), .shunyaDark)
         XCTAssertEqual(SrxThemeId.fromSlug("twilight"), .sandhyaDark)
         XCTAssertEqual(SrxThemeId.fromSlug("light"), .sharbhLight)
+        XCTAssertEqual(SrxThemeId.fromSlug("mandrh"), .mandrhDark)
         XCTAssertEqual(SrxThemeId.fromSlug("unknown-value"), .sharbhDark)
     }
 

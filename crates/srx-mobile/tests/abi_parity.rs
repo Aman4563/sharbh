@@ -1498,3 +1498,56 @@ fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned() {
         assert!(kt_gw.contains(needle), "GatewayClient.kt missing {needle}");
     }
 }
+
+#[test]
+fn mobile_theme_picker_preserves_community_slugs_and_concentric_radii() {
+    let root = repo_root();
+    let sharbh_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
+    )
+    .expect("read SharbhApp.kt");
+    let tests_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/test/kotlin/dev/sharbh/app/GatewayAndThemeTest.kt"),
+    )
+    .expect("read GatewayAndThemeTest.kt");
+    let screens_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/Screens.swift"))
+            .expect("read Screens.swift");
+    let tests_swift = std::fs::read_to_string(
+        root.join("app/apple/Tests/SrxMobileKitTests/SrxMobileKitTests.swift"),
+    )
+    .expect("read SrxMobileKitTests.swift");
+
+    assert!(
+        sharbh_kt.contains("nextSlug: String = appearance?.themeSlug ?: themeId.slug"),
+        "SharbhApp.kt must preserve active community theme slugs when updating appearance"
+    );
+    assert!(
+        sharbh_kt.contains("onThemeSlugChange(entry.slug)"),
+        "SharbhApp.kt must pass raw entry.slug to keep all 40 community themes selectable"
+    );
+    assert!(
+        sharbh_kt.contains("RoundedCornerShape(badgeCornerRadiusDp.dp)"),
+        "SharbhApp.kt ThemePickerRow must use appearance badge radius"
+    );
+    assert!(
+        !screens_swift.contains("Appearance (22 Schema v2 Themes)"),
+        "Screens.swift must not keep stale 22-theme section header"
+    );
+    assert!(
+        screens_swift.contains("Appearance (64 Built-In Themes)"),
+        "Screens.swift PairScreen must advertise 64 built-in themes"
+    );
+    assert!(
+        screens_swift.contains("CGFloat(store.appearance.badgeRadiusPx)"),
+        "Screens.swift ThemePickerSheet must use appearance badge radius"
+    );
+    assert!(
+        tests_swift.contains("XCTAssertEqual(SrxThemeId.allCases.count, 24)"),
+        "SrxMobileKitTests.swift must assert 24 Vyuha themes"
+    );
+    assert!(
+        tests_kt.contains("assertEquals(24, SrxThemeId.entries.size)"),
+        "GatewayAndThemeTest.kt must assert 24 Vyuha themes"
+    );
+}

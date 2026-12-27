@@ -260,7 +260,7 @@ fun SharbhApp(
     val labels = listOf("Chat", "Approvals", "Workspace", "Settings")
 
     fun applyAppearance(
-        nextSlug: String = themeId.slug,
+        nextSlug: String = appearance?.themeSlug ?: themeId.slug,
         nextCvd: Boolean = cvdSafe,
         nextDensity: SrxUiDensity = density,
         nextFidelityU8: UByte? = null,
@@ -360,7 +360,7 @@ fun SharbhApp(
                             settings = settings,
                             morphMode = morphMode,
                             morphIntent = morphIntent,
-                            onThemeChange = { applyAppearance(nextSlug = it.slug) },
+                            onThemeSlugChange = { applyAppearance(nextSlug = it) },
                             onCvdChange = { applyAppearance(nextCvd = it) },
                             onDensityChange = { applyAppearance(nextDensity = it) },
                             onSettingsChange = { settings = it },
@@ -522,6 +522,8 @@ fun SharbhApp(
                             daemonConnected = daemonConnected,
                             pairs = pairs,
                             themeId = themeId,
+                            activeThemeSlug = appearance?.themeSlug ?: themeId.slug,
+                            cardCornerRadiusDp = appearance?.cardRadiusPx?.toInt() ?: morphIntent.cardCornerRadiusDp,
                             cvdSafe = cvdSafe,
                             onThemeChange = { applyAppearance(nextSlug = it.slug) },
                             onCvdChange = { applyAppearance(nextCvd = it) },
@@ -2071,6 +2073,8 @@ private fun PairScreen(
     daemonConnected: Boolean,
     pairs: List<PairedDeviceRecord>,
     themeId: SrxThemeId,
+    activeThemeSlug: String = themeId.slug,
+    cardCornerRadiusDp: Int = 12,
     cvdSafe: Boolean,
     onThemeChange: (SrxThemeId) -> Unit,
     onCvdChange: (Boolean) -> Unit,
@@ -2143,14 +2147,17 @@ private fun PairScreen(
             }
         }
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(cardCornerRadiusDp.dp),
+            ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Appearance (64 Built-In Themes)", style = MaterialTheme.typography.titleMedium)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Theme: ${themeId.slug}")
+                        Text("Theme: $activeThemeSlug")
                         Button(onClick = {
                             val next = SrxThemeId.entries[(themeId.ordinal + 1) % SrxThemeId.entries.size]
                             onThemeChange(next)
@@ -2993,7 +3000,7 @@ private fun SettingsScreen(
     settings: MobileSettingsState,
     morphMode: SrxMorphSliderMode,
     morphIntent: SrxMorphEffectIntent,
-    onThemeChange: (SrxThemeId) -> Unit,
+    onThemeSlugChange: (String) -> Unit,
     onCvdChange: (Boolean) -> Unit,
     onDensityChange: (SrxUiDensity) -> Unit,
     onSettingsChange: (MobileSettingsState) -> Unit,
@@ -3154,6 +3161,8 @@ private fun SettingsScreen(
                                 )
                             }
                         }
+                        val cardCornerRadiusDp = appearance?.cardRadiusPx?.toInt() ?: morphIntent.cardCornerRadiusDp
+                        val badgeCornerRadiusDp = appearance?.badgeRadiusPx?.toInt() ?: morphIntent.badgeCornerRadiusDp
                         LazyColumn(
                             modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -3161,8 +3170,14 @@ private fun SettingsScreen(
                             if (trinity.isNotEmpty()) {
                                 item { Text("Trinity", style = MaterialTheme.typography.labelLarge) }
                                 items(trinity) { entry ->
-                                    ThemePickerRow(entry, entry.slug == (appearance?.themeSlug ?: themeId.slug), minTouchDp) {
-                                        onThemeChange(SrxThemeId.fromSlug(entry.slug))
+                                    ThemePickerRow(
+                                        entry = entry,
+                                        selected = entry.slug == (appearance?.themeSlug ?: themeId.slug),
+                                        minTouchDp = minTouchDp,
+                                        cardCornerRadiusDp = cardCornerRadiusDp,
+                                        badgeCornerRadiusDp = badgeCornerRadiusDp,
+                                    ) {
+                                        onThemeSlugChange(entry.slug)
                                         showThemePicker = false
                                     }
                                 }
@@ -3170,8 +3185,14 @@ private fun SettingsScreen(
                             if (community.isNotEmpty()) {
                                 item { Text("Community", style = MaterialTheme.typography.labelLarge) }
                                 items(community) { entry ->
-                                    ThemePickerRow(entry, entry.slug == (appearance?.themeSlug ?: themeId.slug), minTouchDp) {
-                                        onThemeChange(SrxThemeId.fromSlug(entry.slug))
+                                    ThemePickerRow(
+                                        entry = entry,
+                                        selected = entry.slug == (appearance?.themeSlug ?: themeId.slug),
+                                        minTouchDp = minTouchDp,
+                                        cardCornerRadiusDp = cardCornerRadiusDp,
+                                        badgeCornerRadiusDp = badgeCornerRadiusDp,
+                                    ) {
+                                        onThemeSlugChange(entry.slug)
                                         showThemePicker = false
                                     }
                                 }
@@ -4524,6 +4545,8 @@ private fun ThemePickerRow(
     entry: MobileThemeEntry,
     selected: Boolean,
     minTouchDp: Int,
+    cardCornerRadiusDp: Int = 12,
+    badgeCornerRadiusDp: Int = 6,
     onClick: () -> Unit,
 ) {
     Card(
@@ -4532,6 +4555,7 @@ private fun ThemePickerRow(
             .heightIn(min = minTouchDp.dp)
             .minimumInteractiveComponentSize()
             .clickable(onClick = onClick),
+        shape = RoundedCornerShape(cardCornerRadiusDp.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -4541,8 +4565,8 @@ private fun ThemePickerRow(
             Box(
                 modifier = Modifier
                     .size(32.dp)
-                    .background(rgbaToComposeColor(entry.swatchBgRgba), RoundedCornerShape(6.dp))
-                    .border(1.dp, rgbaToComposeColor(entry.swatchFgRgba).copy(alpha = 0.35f), RoundedCornerShape(6.dp)),
+                    .background(rgbaToComposeColor(entry.swatchBgRgba), RoundedCornerShape(badgeCornerRadiusDp.dp))
+                    .border(1.dp, rgbaToComposeColor(entry.swatchFgRgba).copy(alpha = 0.35f), RoundedCornerShape(badgeCornerRadiusDp.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(

@@ -34,7 +34,7 @@ public enum SrxThemeId: String, CaseIterable, Identifiable, Sendable {
         rawValue.hasSuffix("-dark")
     }
 
-    /// Resolves canonical 22-theme slugs, bare family slugs, and legacy aliases.
+    /// Resolves canonical 24-theme Vyuha slugs, bare family slugs, and legacy aliases.
     public static func fromSlug(_ raw: String) -> SrxThemeId {
         let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let exact = SrxThemeId(rawValue: normalized) {

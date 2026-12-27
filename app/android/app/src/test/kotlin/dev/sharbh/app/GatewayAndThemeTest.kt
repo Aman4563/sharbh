@@ -56,12 +56,13 @@ import java.util.concurrent.TimeUnit
 
 class GatewayAndThemeTest {
     @Test
-    fun all22ThemesAndLegacyAliasesResolve() {
-        assertEquals(22, SrxThemeId.entries.size)
+    fun all24ThemesAndLegacyAliasesResolve() {
+        assertEquals(24, SrxThemeId.entries.size)
         assertEquals(SrxThemeId.PATRA_LIGHT, SrxThemeId.fromSlug("parchment"))
         assertEquals(SrxThemeId.SHUNYA_DARK, SrxThemeId.fromSlug("oled"))
         assertEquals(SrxThemeId.SANDHYA_DARK, SrxThemeId.fromSlug("twilight"))
         assertEquals(SrxThemeId.SHARBH_LIGHT, SrxThemeId.fromSlug("light"))
+        assertEquals(SrxThemeId.MANDRH_DARK, SrxThemeId.fromSlug("mandrh"))
         assertEquals(SrxThemeId.SHARBH_DARK, SrxThemeId.fromSlug("unknown"))
     }
 

@@ -1063,8 +1063,10 @@ struct PairScreen: View {
     @State private var token = ""
     @State private var freshTicket: String?
     @State private var pairError: String?
+    @State private var showThemePicker = false
 
     var body: some View {
+        let minTarget = CGFloat(max(44, Int(store.appearance.touchTargetIosPt)))
         NavigationStack {
             Form {
                 Section("Daemon Connection") {
@@ -1080,13 +1082,34 @@ struct PairScreen: View {
                     .buttonStyle(.borderedProminent)
                 }
 
-                Section("Appearance (22 Schema v2 Themes)") {
-                    Picker("Theme", selection: $store.themeId) {
-                        ForEach(SrxThemeId.allCases) { theme in
-                            Text(theme.slug).tag(theme)
+                Section("Appearance (64 Built-In Themes)") {
+                    Button {
+                        showThemePicker = true
+                    } label: {
+                        HStack {
+                            Text("Theme")
+                            Spacer()
+                            Text(store.appearance.themeSlug)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
+                        .frame(maxWidth: .infinity, minHeight: minTarget, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    Toggle("CVD-Safe Signal Colors", isOn: $store.cvdSafe)
+                    .buttonStyle(.plain)
+                    .disabled(store.client.tvKiosk)
+                    Toggle(
+                        "CVD-Safe Signal Colors",
+                        isOn: Binding(
+                            get: { store.cvdSafe },
+                            set: { store.applyAppearance(cvdSafe: $0) }
+                        )
+                    )
+                    .disabled(store.client.tvKiosk)
+                    .frame(minHeight: minTarget)
                 }
 
                 Section("Paired Devices (\(store.pairs.count))") {
@@ -1146,6 +1169,9 @@ struct PairScreen: View {
                 }
             }
             .navigationTitle("Pair")
+            .sheet(isPresented: $showThemePicker) {
+                ThemePickerSheet(store: store)
+            }
             .onAppear {
                 gatewayUrl = store.client.baseUrl
                 token = store.client.token
@@ -1675,13 +1701,14 @@ struct ThemePickerSheet: View {
 
     private func themeRow(_ entry: SrxMobileThemeEntry, minTarget: CGFloat) -> some View {
         let selected = store.appearance.themeSlug == entry.slug
+        let swatchRadius = CGFloat(store.appearance.badgeRadiusPx)
         return Button {
             store.applyAppearance(themeSlug: entry.slug)
             dismiss()
         } label: {
             HStack(spacing: 12) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 6)
+                    RoundedRectangle(cornerRadius: swatchRadius)
                         .fill(Color(srxRgba: entry.swatchBgRgba))
                         .frame(width: 32, height: 32)
                     Circle()
@@ -1689,7 +1716,7 @@ struct ThemePickerSheet: View {
                         .frame(width: 12, height: 12)
                 }
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6)
+                    RoundedRectangle(cornerRadius: swatchRadius)
                         .stroke(Color(srxRgba: entry.swatchFgRgba).opacity(0.35), lineWidth: 1)
                 )
                 VStack(alignment: .leading, spacing: 2) {
