@@ -11,6 +11,7 @@ pub mod inspector;
 pub mod keybindings;
 pub mod kiosk;
 pub mod neighbors;
+pub mod opencode;
 pub mod outliner;
 pub mod overlays;
 pub mod palette;
