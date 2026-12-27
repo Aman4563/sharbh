@@ -4,7 +4,7 @@
 
 use crate::{DaemonError, DaemonRuntime};
 use ed25519_dalek::SigningKey;
-use srx_collab::{
+use srx_kernel::collab::{
     DeviceAddPayload, DeviceRevokePayload, RECOVERY_KIT_PREFIX, build_recovery_rotation_checklist,
     compute_entry_hash, derive_recovery_x25519_keypair, derive_root_ed25519_seed, derive_srx_id,
     encode_recovery_kit, format_srx_id, merge_id_log_dag, parse_srx_id, sign_bind_intent,

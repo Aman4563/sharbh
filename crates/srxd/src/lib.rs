@@ -9382,7 +9382,7 @@ impl DaemonRuntime {
             ));
         }
         let trusted_pubkey = Self::decode_hex_32(&req.trusted_pubkey_hex)?;
-        let env: srx_collab::PluginCrlGossipEnvelope = serde_json::from_str(&req.envelope_json)
+        let env: srx_kernel::collab::PluginCrlGossipEnvelope = serde_json::from_str(&req.envelope_json)
             .map_err(|e| DaemonError::BadRequest(format!("invalid CRL gossip envelope: {e}")))?;
         if env.tap_id != req.tap_id {
             return Err(DaemonError::BadRequest(
@@ -9390,7 +9390,7 @@ impl DaemonRuntime {
             ));
         }
         let now_ns = req.now_ns.unwrap_or_else(|| SystemClock.now_ns());
-        srx_collab::verify_plugin_crl_gossip(&env, &trusted_pubkey, now_ns)
+        srx_kernel::collab::verify_plugin_crl_gossip(&env, &trusted_pubkey, now_ns)
             .map_err(|e| DaemonError::Policy(e.to_string()))?;
 
         let mut revocations_recorded = 0u64;

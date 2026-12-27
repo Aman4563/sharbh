@@ -6,18 +6,19 @@
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use sha2::{Digest, Sha256};
-use srx_collab::bencode::{
+use srx_kernel::collab::bencode::{
     Bep52FileEntry, Bep52TorrentHints, MAX_BENCODE_METADATA_BYTES, MAX_TORRENT_PATH_DEPTH,
     ParsedBep52Torrent, compute_bep52_file_piece_hashes, compute_bep52_merkle_root_from_pieces,
     compute_bep52_piece_hash, encode_bep52_torrent_v2, extract_bep52_torrent_hints,
     parse_bep52_info_dict, parse_bep52_torrent, validate_file_list_collisions,
     validate_torrent_rel_path,
 };
-use srx_collab::{
-    BlobManifestFileRow, CollabDb, blob_manifest_signing_jcs, compute_bep52_merkle_root,
-    parse_blob_pointer_toml, parse_magnet_v2_uri, sanitize_url_for_audit,
-    sign_blob_pointer_manifest, verify_blob_pointer_manifest,
+use srx_kernel::collab::{
+    blob_manifest_signing_jcs, compute_bep52_merkle_root, parse_blob_pointer_toml,
+    parse_magnet_v2_uri, sanitize_url_for_audit, sign_blob_pointer_manifest,
+    verify_blob_pointer_manifest,
 };
+use srx_store::collab::{BlobManifestFileRow, CollabDb};
 use srx_kernel::{
     AuditCategory, AuditLedger, AuditOutboxEntry, BlobConfig, OutboxSeq, ResourceLeaseBroker,
     ResourcePriority, ResourceRequest, WorkerId, to_jcs,
@@ -2526,7 +2527,7 @@ impl BlobRuntime {
                     }
                 }
             } else if lower.starts_with("magnet:") {
-                match srx_collab::parse_magnet_v2_uri(&req.target) {
+                match srx_kernel::collab::parse_magnet_v2_uri(&req.target) {
                     Ok(parsed) => {
                         let stripped = count_stripped_hints(
                             &parsed.trackers,

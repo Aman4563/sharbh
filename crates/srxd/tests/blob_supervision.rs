@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use srx_collab::compute_bep52_merkle_root;
+use srx_kernel::collab::compute_bep52_merkle_root;
 use srx_kernel::{AuditCategory, AuditLedger, BlobConfig, BreakerConfig};
 use srx_policy::CedarPolicyEngine;
 use srx_proto::{
@@ -1206,7 +1206,7 @@ fn hex_to_32(s: &str) -> [u8; 32] {
 
 #[test]
 fn export_torrent_emits_spec_accurate_bep52_pieces_root_and_piece_layers() {
-    use srx_collab::bencode::{compute_bep52_file_piece_hashes, parse_bep52_torrent};
+    use srx_kernel::collab::bencode::{compute_bep52_file_piece_hashes, parse_bep52_torrent};
 
     let dir = unique_temp_dir("export-bep52-spec");
     let runtime = match BlobRuntime::open(dir.clone(), BlobConfig::default()) {
@@ -1292,7 +1292,7 @@ fn live_srxd_fetches_multi_file_bep52_torrent_and_verifies_every_file_root_on_di
     ) {
         return;
     }
-    use srx_collab::bencode::{
+    use srx_kernel::collab::bencode::{
         Bep52FileEntry, compute_bep52_file_piece_hashes, encode_bep52_torrent_v2,
         parse_bep52_torrent,
     };
@@ -1724,7 +1724,7 @@ fn live_srxd_import_directory_export_seed_and_fetch_multi_file_round_trip() {
     ) {
         return;
     }
-    use srx_collab::bencode::parse_bep52_torrent;
+    use srx_kernel::collab::bencode::parse_bep52_torrent;
 
     let dir = unique_temp_dir("live-dir-multi-e2e");
     let seed_dir = dir.join("seed");
@@ -2268,7 +2268,7 @@ fn live_srxd_iroh_private_multi_file_directory_pointer_fetch_and_reexport() {
         .clone()
         .unwrap_or_else(|| panic!("missing torrent_meta_blake3"));
 
-    let pointer_toml = srx_collab::encode_blob_pointer_toml(&imported)
+    let pointer_toml = srx_kernel::collab::encode_blob_pointer_toml(&imported)
         .unwrap_or_else(|e| panic!("encode_blob_pointer_toml: {e}"));
     assert!(pointer_toml.len() <= srx_proto::MAX_BLOB_POINTER_BYTES);
     let pointer_path = dir.join("eval-corpus.toml");
@@ -2361,7 +2361,7 @@ fn live_srxd_iroh_private_multi_file_directory_pointer_fetch_and_reexport() {
     };
     assert_eq!(exported.btmh_sha256, imported.digests.btmh_sha256);
     let raw_exported = fs::read(&export_out).unwrap_or_else(|e| panic!("read export: {e}"));
-    let parsed_export = srx_collab::bencode::parse_bep52_torrent(&raw_exported)
+    let parsed_export = srx_kernel::collab::bencode::parse_bep52_torrent(&raw_exported)
         .unwrap_or_else(|e| panic!("parse export: {e}"));
     assert!(parsed_export.private);
     assert_eq!(parsed_export.files.len(), 3);
@@ -2382,7 +2382,7 @@ fn live_srxd_iroh_private_multi_file_directory_pointer_fetch_and_reexport() {
 
 #[test]
 fn live_srxd_webseed_allowlist_strips_untrusted_and_enforces_srx_proxy_ssrf() {
-    use srx_collab::bencode::{
+    use srx_kernel::collab::bencode::{
         Bep52FileEntry, Bep52TorrentHints, compute_bep52_file_piece_hashes,
         encode_bep52_torrent_v2_with_hints,
     };
@@ -2495,11 +2495,11 @@ fn live_srxd_webseed_allowlist_strips_untrusted_and_enforces_srx_proxy_ssrf() {
 
 #[test]
 fn import_with_sign_sshsig_signs_and_enforces_inv12b_and_hint_stripping() {
-    use srx_collab::bencode::{
+    use srx_kernel::collab::bencode::{
         Bep52FileEntry, Bep52TorrentHints, compute_bep52_file_piece_hashes,
         encode_bep52_torrent_v2_with_hints,
     };
-    use srx_collab::encode_blob_pointer_toml;
+    use srx_kernel::collab::encode_blob_pointer_toml;
 
     let dir = unique_temp_dir("sshsig-inv12b");
     let alice_dir = dir.join("alice");
@@ -2776,7 +2776,7 @@ fn import_with_sign_sshsig_signs_and_enforces_inv12b_and_hint_stripping() {
     weak_bytes[0] = 1; // Ed25519 identity point (order 1).
     let weak_vk =
         ed25519_dalek::VerifyingKey::from_bytes(&weak_bytes).unwrap_or_else(|e| panic!("{e}"));
-    let signed_manifest = srx_collab::parse_blob_pointer_toml(
+    let signed_manifest = srx_kernel::collab::parse_blob_pointer_toml(
         &fs::read_to_string(&signed_path).unwrap_or_else(|e| panic!("read signed: {e}")),
     )
     .unwrap_or_else(|e| panic!("parse signed: {e}"));
@@ -2872,7 +2872,7 @@ fn live_srxd_have_blob_room_discovery_multi_file_e2e() {
         .unwrap_or_else(|e| panic!("alice import dir: {e}"));
     assert_eq!(imported_a.file_count, 2);
 
-    let pointer_toml = srx_collab::encode_blob_pointer_toml(&imported_a)
+    let pointer_toml = srx_kernel::collab::encode_blob_pointer_toml(&imported_a)
         .unwrap_or_else(|e| panic!("encode pointer: {e}"));
     let pointer_path = dir.join("room-bundle.toml");
     assert!(fs::write(&pointer_path, &pointer_toml).is_ok());
@@ -3301,7 +3301,7 @@ fn live_srxd_fetch_seed_after_promotes_and_respawns_readonly_seeder_for_third_pe
         .unwrap_or_else(|e| panic!("alice import: {e}"));
     let root = imported.digests.btmh_sha256.clone();
     let pointer_path = dir.join("shared.toml");
-    let pointer_toml = srx_collab::encode_blob_pointer_toml(&imported)
+    let pointer_toml = srx_kernel::collab::encode_blob_pointer_toml(&imported)
         .unwrap_or_else(|e| panic!("encode pointer: {e}"));
     assert!(fs::write(&pointer_path, &pointer_toml).is_ok());
 
@@ -3418,7 +3418,7 @@ fn live_srxd_fetch_seed_after_promotes_and_respawns_readonly_seeder_for_third_pe
 #[test]
 fn verify_staged_to_model_stages_multifile_safetensors_bundle_with_bep52_checks() {
     use sha2::{Digest, Sha256};
-    use srx_collab::bencode::Bep52FileEntry;
+    use srx_kernel::collab::bencode::Bep52FileEntry;
 
     let dir = unique_temp_dir("st-bundle");
     let cfg = BlobConfig {
@@ -3645,7 +3645,7 @@ fn verify_staged_to_model_stages_multifile_safetensors_bundle_with_bep52_checks(
 #[test]
 fn verify_staged_to_model_rejects_unverified_multifile_tiny_shard_and_uppercase_safetensors() {
     use sha2::{Digest, Sha256};
-    use srx_collab::bencode::Bep52FileEntry;
+    use srx_kernel::collab::bencode::Bep52FileEntry;
 
     let dir = unique_temp_dir("blob-verify-bundle-hardening");
     let cfg = BlobConfig {

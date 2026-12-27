@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use ed25519_dalek::{Signer, SigningKey};
-use srx_collab::canonical_approval_receipt_digest;
+use srx_kernel::collab::canonical_approval_receipt_digest;
 use srx_kernel::{AuditCategory, BreakerConfig};
 use srx_proto::{
     ApprovalDecision, ApprovalReceipt, CapFlags, ClientHello, ContentDigest, EgressTier,

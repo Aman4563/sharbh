@@ -84,7 +84,6 @@ pub const L0_L1_FORBIDDEN_CRATES: &[&str] = &[
 /// Remove entries in the same commit that severs the corresponding `Cargo.toml`
 /// edge. `cargo xtask arch check --strict` rejects all entries below.
 pub const LEGACY_UPWARD_RATCHET: &[(&str, &str)] = &[
-    ("srxd", "srx-collab"),
     ("srx-tui", "srx-editor"),
     ("srx-tui", "srx-icons"),
     ("srx-tui", "srx-kit"),
