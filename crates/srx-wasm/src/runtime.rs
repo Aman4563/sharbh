@@ -326,7 +326,7 @@ pub trait ExtensionRuntime: Send + Sync {
 
 struct LoadedPlugin {
     manifest: PluginManifest,
-    _caps: WitCapabilitySet,
+    caps: WitCapabilitySet,
     module: ParsedWasmModule,
     wasm_bytes: Arc<[u8]>,
 }
@@ -496,7 +496,7 @@ impl SandboxedWasmHost {
             id.clone(),
             LoadedPlugin {
                 manifest: manifest.clone(),
-                _caps: caps,
+                caps,
                 module,
                 wasm_bytes: Arc::from(wasm_bytes),
             },
@@ -510,6 +510,130 @@ impl SandboxedWasmHost {
             .lock()
             .map(|m| m.contains_key(extension_id))
             .unwrap_or(false)
+    }
+
+    /// Invokes a loaded `sharbh:core@2.0.0` plugin with capability-gated `cas-store` and
+    /// four-state `policy-gate` host imports (lock-free during guest execution).
+    pub fn invoke_v2(
+        &self,
+        call: &ExtensionCall,
+        cas_table: &mut InvocationCasHandleTable,
+        gate: Arc<dyn WasiV2PolicyGate>,
+    ) -> Result<Vec<u8>, WasmError> {
+        validate_plugin_id(&call.extension_id)?;
+        call.limits
+            .validate()
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        call.pin
+            .validate()
+            .map_err(|e| WasmError::SignatureVerificationFailed(e.to_string()))?;
+        if call.export_name.is_empty()
+            || call.export_name.len() > 128
+            || call.export_name.trim() != call.export_name
+            || call
+                .export_name
+                .chars()
+                .any(|c| c.is_control() || crate::is_invisible_format(c))
+        {
+            return Err(WasmError::InvalidModule(
+                "export_name must be 1..=128 non-control, non-invisible bytes".to_owned(),
+            ));
+        }
+        if call.payload.len() > MAX_PUT_BLOB_BYTES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        if ct_eq_32(&call.cas_digest, &[0u8; 32])
+            || !ct_eq_32(&call.cas_digest, &call.pin.expected_sha256)
+        {
+            return Err(WasmError::CasDigestMismatch);
+        }
+        let (effective_limits, wasm_bytes, caps, has_imports, args) = {
+            let loaded = self
+                .loaded
+                .lock()
+                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
+            let plugin = loaded
+                .get(&call.extension_id)
+                .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
+            if !ct_eq_32(&plugin.manifest.wasm_sha256, &call.cas_digest) {
+                return Err(WasmError::CasDigestMismatch);
+            }
+            if call.pin != plugin.manifest.sigstore_pin {
+                return Err(WasmError::SignatureVerificationFailed(
+                    "sigstore pin mismatch on invoke_v2".to_owned(),
+                ));
+            }
+            let effective_limits = plugin.manifest.limits.clamp(&call.limits);
+            let args = decode_i32_args(&call.payload)?;
+            let has_imports = !plugin.module.imports().is_empty();
+            (
+                effective_limits,
+                Arc::clone(&plugin.wasm_bytes),
+                plugin.caps.clone(),
+                has_imports,
+                args,
+            )
+        };
+        #[cfg(feature = "aot-wasmtime")]
+        let exec = if let Some(ref host) = self.aot_host {
+            host.execute_i32_export_v2(
+                &wasm_bytes,
+                &call.export_name,
+                &args,
+                &effective_limits,
+                &caps,
+                cas_table,
+                gate,
+            )?
+        } else if has_imports {
+            return Err(WasmError::UndeclaredCapability(
+                "v2 host imports require aot-wasmtime backend".to_owned(),
+            ));
+        } else {
+            let loaded = self
+                .loaded
+                .lock()
+                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
+            let plugin = loaded
+                .get(&call.extension_id)
+                .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
+            let mut dispatcher = NullHostDispatcher;
+            plugin.module.execute_export(
+                &call.export_name,
+                &args,
+                &effective_limits,
+                &mut dispatcher,
+            )?
+        };
+        #[cfg(not(feature = "aot-wasmtime"))]
+        let exec = {
+            let _ = (wasm_bytes, caps, cas_table, gate);
+            if has_imports {
+                return Err(WasmError::UndeclaredCapability(
+                    "v2 host imports require aot-wasmtime feature".to_owned(),
+                ));
+            }
+            let loaded = self
+                .loaded
+                .lock()
+                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
+            let plugin = loaded
+                .get(&call.extension_id)
+                .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
+            let mut dispatcher = NullHostDispatcher;
+            plugin.module.execute_export(
+                &call.export_name,
+                &args,
+                &effective_limits,
+                &mut dispatcher,
+            )?
+        };
+        serde_json::to_vec(&serde_json::json!({
+            "values": exec.values,
+            "fuel_used": exec.fuel_used,
+            "memory_pages": exec.memory_pages,
+        }))
+        .map_err(|e| WasmError::GuestTrap(format!("encode exec output failed: {e}")))
     }
 }
 
@@ -906,6 +1030,66 @@ mod tests {
             assert_eq!(cwasm_count, 1);
             let _ = std::fs::remove_dir_all(&cache_dir);
         }
+        Ok(())
+    }
+
+    #[cfg(feature = "aot-wasmtime")]
+    #[test]
+    fn sandboxed_host_invoke_v2_runs_signed_cas_and_policy_plugin() -> Result<(), WasmError> {
+        let sk = SigningKey::from_bytes(&[11u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let wasm = crate::aot::cas_store_roundtrip_probe_wasm_for_test();
+        let digest: [u8; 32] = Sha256::digest(&wasm).into();
+
+        let mut manifest = PluginManifest {
+            plugin_id: "v2-cas-copy".to_owned(),
+            version: "2.0.0".to_owned(),
+            wit_world: "sharbh:core/tool-provider@2.0.0".to_owned(),
+            wasm_sha256: digest,
+            declared_capabilities: vec![
+                srx_wit::WitCapability::BlobRead,
+                srx_wit::WitCapability::BlobWrite,
+            ],
+            limits: ExtensionLimits::default(),
+            sigstore_pin: SigstorePin {
+                oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+                subject: "repo:SharbhDev/plugins".to_owned(),
+                repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+                expected_sha256: digest,
+            },
+            signer_public_key: [0u8; 32],
+            signature: Vec::new(),
+        };
+        sign_plugin_manifest(&mut manifest, &sk).unwrap_or_else(|e| panic!("sign: {e}"));
+
+        let host = SandboxedWasmHost::new(vec![pk]);
+        let _ = host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;
+
+        let mut table = InvocationCasHandleTable::new();
+        let src = table.create_handle(b"signed-v2-cas-bytes".to_vec())?;
+        let gate = Arc::new(FailClosedPolicyGate);
+        let out = host.invoke_v2(
+            &ExtensionCall {
+                extension_id: "v2-cas-copy".to_owned(),
+                cas_digest: digest,
+                export_name: "copy".to_owned(),
+                payload: serde_json::to_vec(&vec![src.handle_id as i32])
+                    .map_err(|e| WasmError::InvalidModule(e.to_string()))?,
+                limits: ExtensionLimits::default(),
+                pin: manifest.sigstore_pin.clone(),
+            },
+            &mut table,
+            gate,
+        )?;
+        let val: serde_json::Value =
+            serde_json::from_slice(&out).map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let new_id = val["values"][0]
+            .as_u64()
+            .ok_or_else(|| WasmError::InvalidModule("missing returned handle id".to_owned()))?;
+        assert_eq!(table.len(), 2);
+        assert_eq!(table.read_chunk(new_id, 0, 128)?, b"signed-v2-cas-bytes");
+        assert!(host.revoke_plugin("v2-cas-copy")?);
+        assert!(!host.is_loaded("v2-cas-copy"));
         Ok(())
     }
 }

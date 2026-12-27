@@ -7,13 +7,17 @@
 use crate::error::WasmError;
 use crate::module::{ParsedWasmModule, WasmExecResult};
 use sha2::{Digest, Sha256};
-use srx_wit::ExtensionLimits;
+use srx_wit::{
+    ExtensionLimits, MAX_PUT_BLOB_BYTES, WitCapability, WitCapabilitySet, WitInterfaceId,
+};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use wasmtime::{
-    Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap, Val, ValType,
+    Caller, Config, Engine, Extern, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
+    Val, ValType,
 };
 
 /// Pinned `wasmtime` LTS baseline version (`ADR-0015`, `FF-172`).
@@ -328,6 +332,18 @@ pub struct WasmtimeAotHost {
     engine: Engine,
 }
 
+struct V2StoreState {
+    limits: StoreLimits,
+    cas_table: crate::runtime::InvocationCasHandleTable,
+    policy_gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
+}
+
+fn has_policy_gate_cap(caps: &WitCapabilitySet) -> bool {
+    WitInterfaceId::parse("sharbh:core/policy-gate@2.0.0")
+        .map(|id| caps.contains(&WitCapability::Custom(id)))
+        .unwrap_or(false)
+}
+
 fn policy_gate_action_name(code: i32) -> &'static str {
     match code {
         0 => "read_cas",
@@ -442,7 +458,7 @@ impl WasmtimeAotHost {
             .map_err(|e| WasmError::InvalidModule(format!("wasmtime set_fuel failed: {e}")))?;
 
         let linker = Linker::new(&self.engine);
-        Self::call_i32_export_with_linker(module, store, &linker, export_name, args, limits)
+        Self::call_i32_export_generic(module, &mut store, &linker, export_name, args, limits)
     }
 
     /// Executes an exported `i32` function with the four-state `sharbh:core/policy-gate@2.0.0`
@@ -453,7 +469,38 @@ impl WasmtimeAotHost {
         export_name: &str,
         args: &[i32],
         limits: &ExtensionLimits,
-        gate: std::sync::Arc<dyn crate::runtime::WasiV2PolicyGate>,
+        gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
+    ) -> Result<WasmExecResult, WasmError> {
+        let iface = WitInterfaceId::parse("sharbh:core/policy-gate@2.0.0")
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let caps = WitCapabilitySet::from_declared(vec![WitCapability::Custom(iface)])
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let mut cas_table = crate::runtime::InvocationCasHandleTable::new();
+        self.execute_i32_export_v2(
+            wasm_bytes,
+            export_name,
+            args,
+            limits,
+            &caps,
+            &mut cas_table,
+            gate,
+        )
+    }
+
+    /// Executes an exported `i32` function with capability-gated `sharbh:core/cas-store@2.0.0`
+    /// and `sharbh:core/policy-gate@2.0.0` host imports (`#![forbid(unsafe_code)]`).
+    ///
+    /// Restores `cas_table` on both success and failure so host handle state stays consistent.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_i32_export_v2(
+        &self,
+        wasm_bytes: &[u8],
+        export_name: &str,
+        args: &[i32],
+        limits: &ExtensionLimits,
+        caps: &WitCapabilitySet,
+        cas_table: &mut crate::runtime::InvocationCasHandleTable,
+        gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
     ) -> Result<WasmExecResult, WasmError> {
         if export_name.is_empty()
             || export_name.len() > MAX_EXPORT_NAME_BYTES
@@ -478,51 +525,174 @@ impl WasmtimeAotHost {
             .memories(1)
             .tables(1)
             .build();
-        let mut store = Store::new(&self.engine, store_limits);
-        store.limiter(|s| s);
+        let state = V2StoreState {
+            limits: store_limits,
+            cas_table: std::mem::take(cas_table),
+            policy_gate: gate,
+        };
+        let mut store = Store::new(&self.engine, state);
+        store.limiter(|s| &mut s.limits);
         store.set_epoch_deadline(1);
         store
             .set_fuel(limits.fuel_budget)
             .map_err(|e| WasmError::InvalidModule(format!("wasmtime set_fuel failed: {e}")))?;
 
-        let mut linker = Linker::new(&self.engine);
-        linker
-            .func_wrap(
-                "sharbh:core/policy-gate@2.0.0",
-                "check-action",
-                move |action_code: i32, resource_code: i32| -> i32 {
-                    let action = policy_gate_action_name(action_code);
-                    let resource = policy_gate_resource_name(resource_code);
-                    match gate.check_action(action, resource) {
-                        Ok(verdict) => crate::runtime::verdict_to_i32(verdict),
-                        Err(_) => {
-                            crate::runtime::verdict_to_i32(srx_wit::WitPolicyGateVerdict::Forbid)
-                        }
-                    }
-                },
-            )
-            .map_err(|e| {
-                WasmError::InvalidModule(format!("bind policy-gate import failed: {e}"))
-            })?;
-        Self::call_i32_export_with_linker(module, store, &linker, export_name, args, limits)
+        let bind_res = (|| -> Result<Linker<V2StoreState>, WasmError> {
+            let mut linker = Linker::new(&self.engine);
+            if has_policy_gate_cap(caps) {
+                linker
+                    .func_wrap(
+                        "sharbh:core/policy-gate@2.0.0",
+                        "check-action",
+                        |caller: Caller<'_, V2StoreState>,
+                         action_code: i32,
+                         resource_code: i32|
+                         -> i32 {
+                            let action = policy_gate_action_name(action_code);
+                            let resource = policy_gate_resource_name(resource_code);
+                            match caller.data().policy_gate.check_action(action, resource) {
+                                Ok(verdict) => crate::runtime::verdict_to_i32(verdict),
+                                Err(_) => crate::runtime::verdict_to_i32(
+                                    srx_wit::WitPolicyGateVerdict::Forbid,
+                                ),
+                            }
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!("bind policy-gate import failed: {e}"))
+                    })?;
+            }
+            if caps.contains(&WitCapability::BlobRead) {
+                linker
+                    .func_wrap(
+                        "sharbh:core/cas-store@2.0.0",
+                        "byte-len",
+                        |caller: Caller<'_, V2StoreState>, handle_id: i64| -> i64 {
+                            let Ok(id) = u64::try_from(handle_id) else {
+                                return -1;
+                            };
+                            if id == 0 {
+                                return -1;
+                            }
+                            caller
+                                .data()
+                                .cas_table
+                                .byte_len(id)
+                                .ok()
+                                .and_then(|len| i64::try_from(len).ok())
+                                .unwrap_or(-1)
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!("bind cas-store byte-len failed: {e}"))
+                    })?;
+                linker
+                    .func_wrap(
+                        "sharbh:core/cas-store@2.0.0",
+                        "read-chunk",
+                        |mut caller: Caller<'_, V2StoreState>,
+                         handle_id: i64,
+                         offset: i64,
+                         dst_ptr: i32,
+                         max_bytes: i32|
+                         -> i32 {
+                            let (Ok(id), Ok(off), Ok(dst), Ok(max_len)) = (
+                                u64::try_from(handle_id),
+                                u64::try_from(offset),
+                                usize::try_from(dst_ptr),
+                                u32::try_from(max_bytes),
+                            ) else {
+                                return -1;
+                            };
+                            if id == 0 || max_len == 0 {
+                                return -1;
+                            }
+                            let Ok(chunk) = caller.data().cas_table.read_chunk(id, off, max_len)
+                            else {
+                                return -1;
+                            };
+                            let Some(Extern::Memory(mem)) = caller.get_export("memory") else {
+                                return -1;
+                            };
+                            if mem.write(&mut caller, dst, &chunk).is_err() {
+                                return -1;
+                            }
+                            i32::try_from(chunk.len()).unwrap_or(-1)
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!("bind cas-store read-chunk failed: {e}"))
+                    })?;
+            }
+            if caps.contains(&WitCapability::BlobWrite) {
+                linker
+                    .func_wrap(
+                        "sharbh:core/cas-store@2.0.0",
+                        "create-handle",
+                        |mut caller: Caller<'_, V2StoreState>, src_ptr: i32, len: i32| -> i64 {
+                            let (Ok(src), Ok(byte_len)) =
+                                (usize::try_from(src_ptr), usize::try_from(len))
+                            else {
+                                return -1;
+                            };
+                            if byte_len > MAX_PUT_BLOB_BYTES {
+                                return -1;
+                            }
+                            let Some(Extern::Memory(mem)) = caller.get_export("memory") else {
+                                return -1;
+                            };
+                            let mut buf = vec![0u8; byte_len];
+                            if mem.read(&caller, src, &mut buf).is_err() {
+                                return -1;
+                            }
+                            caller
+                                .data_mut()
+                                .cas_table
+                                .create_handle(buf)
+                                .ok()
+                                .and_then(|h| i64::try_from(h.handle_id).ok())
+                                .unwrap_or(-1)
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!(
+                            "bind cas-store create-handle failed: {e}"
+                        ))
+                    })?;
+            }
+            Ok(linker)
+        })();
+        let res = match bind_res {
+            Ok(linker) => Self::call_i32_export_generic(
+                module,
+                &mut store,
+                &linker,
+                export_name,
+                args,
+                limits,
+            ),
+            Err(err) => Err(err),
+        };
+        *cas_table = std::mem::take(&mut store.data_mut().cas_table);
+        res
     }
 
-    fn call_i32_export_with_linker(
+    fn call_i32_export_generic<T>(
         module: Module,
-        mut store: Store<StoreLimits>,
-        linker: &Linker<StoreLimits>,
+        store: &mut Store<T>,
+        linker: &Linker<T>,
         export_name: &str,
         args: &[i32],
         limits: &ExtensionLimits,
     ) -> Result<WasmExecResult, WasmError> {
-        let instance = linker.instantiate(&mut store, &module).map_err(|e| {
+        let instance = linker.instantiate(&mut *store, &module).map_err(|e| {
             WasmError::UndeclaredCapability(format!("wasmtime instantiate rejected: {e}"))
         })?;
         let func = instance
-            .get_func(&mut store, export_name)
+            .get_func(&mut *store, export_name)
             .ok_or_else(|| WasmError::InvalidModule(format!("missing export '{export_name}'")))?;
 
-        let func_ty = func.ty(&store);
+        let func_ty = func.ty(&*store);
         if func_ty.params().len() != args.len()
             || !func_ty.params().all(|t| matches!(t, ValType::I32))
         {
@@ -540,7 +710,7 @@ impl WasmtimeAotHost {
         }
         let val_args: Vec<Val> = args.iter().copied().map(Val::I32).collect();
         let mut results = vec![Val::I32(0); result_count];
-        if let Err(err) = func.call(&mut store, &val_args, &mut results) {
+        if let Err(err) = func.call(&mut *store, &val_args, &mut results) {
             if let Some(trap) = err.downcast_ref::<Trap>() {
                 return Err(match trap {
                     Trap::OutOfFuel => WasmError::FuelExhausted,
@@ -568,8 +738,8 @@ impl WasmtimeAotHost {
         let fuel_left = store.get_fuel().unwrap_or(0);
         let fuel_used = limits.fuel_budget.saturating_sub(fuel_left);
         let memory_pages = instance
-            .get_memory(&mut store, "memory")
-            .map(|m| u32::try_from(m.size(&store)).unwrap_or(u32::MAX))
+            .get_memory(&mut *store, "memory")
+            .map(|m| u32::try_from(m.size(&*store)).unwrap_or(u32::MAX))
             .unwrap_or(0);
         Ok(WasmExecResult {
             values,
@@ -577,6 +747,11 @@ impl WasmtimeAotHost {
             memory_pages,
         })
     }
+}
+
+#[cfg(test)]
+pub(crate) fn cas_store_roundtrip_probe_wasm_for_test() -> Vec<u8> {
+    tests::cas_store_roundtrip_probe_wasm()
 }
 
 #[cfg(test)]
@@ -933,6 +1108,117 @@ mod tests {
                 .values,
             vec![3]
         );
+        Ok(())
+    }
+
+    pub(crate) fn cas_store_roundtrip_probe_wasm() -> Vec<u8> {
+        let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+        let push_sec = |buf: &mut Vec<u8>, id: u8, body: &[u8]| {
+            buf.push(id);
+            let mut n = body.len();
+            loop {
+                let mut byte = (n & 0x7f) as u8;
+                n >>= 7;
+                if n != 0 {
+                    byte |= 0x80;
+                }
+                buf.push(byte);
+                if n == 0 {
+                    break;
+                }
+            }
+            buf.extend_from_slice(body);
+        };
+        push_sec(
+            &mut out,
+            1,
+            &[
+                4, 0x60, 1, 0x7e, 1, 0x7e, 0x60, 4, 0x7e, 0x7e, 0x7f, 0x7f, 1, 0x7f, 0x60, 2, 0x7f,
+                0x7f, 1, 0x7e, 0x60, 1, 0x7f, 1, 0x7f,
+            ],
+        );
+        let mod_name = b"sharbh:core/cas-store@2.0.0";
+        let mut imp = vec![3u8];
+        for (fname, ty_idx) in [
+            (&b"byte-len"[..], 0u8),
+            (&b"read-chunk"[..], 1u8),
+            (&b"create-handle"[..], 2u8),
+        ] {
+            imp.push(mod_name.len() as u8);
+            imp.extend_from_slice(mod_name);
+            imp.push(fname.len() as u8);
+            imp.extend_from_slice(fname);
+            imp.push(0x00);
+            imp.push(ty_idx);
+        }
+        push_sec(&mut out, 2, &imp);
+        push_sec(&mut out, 3, &[1, 3]);
+        push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+        let mut exp = vec![2u8];
+        exp.push(6);
+        exp.extend_from_slice(b"memory");
+        exp.extend_from_slice(&[0x02, 0x00]);
+        exp.push(4);
+        exp.extend_from_slice(b"copy");
+        exp.extend_from_slice(&[0x00, 0x03]);
+        push_sec(&mut out, 7, &exp);
+        let func_body: &[u8] = &[
+            1, 1, 0x7f, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0x00, 0x41, 0x80, 0x08, 0x10, 0x01,
+            0x21, 0x01, 0x41, 0x00, 0x20, 0x01, 0x10, 0x02, 0xa7, 0x0b,
+        ];
+        let mut code = vec![1u8, func_body.len() as u8];
+        code.extend_from_slice(func_body);
+        push_sec(&mut out, 10, &code);
+        out
+    }
+
+    #[test]
+    fn aot_v2_cas_store_reads_and_creates_opaque_handles_and_enforces_caps() -> Result<(), WasmError>
+    {
+        let host = WasmtimeAotHost::new()?;
+        let wasm = cas_store_roundtrip_probe_wasm();
+        let limits = ExtensionLimits::default();
+        let payload = b"opaque-cas-payload-v2".to_vec();
+        let mut table = crate::runtime::InvocationCasHandleTable::new();
+        let src_handle = table.create_handle(payload.clone())?;
+        let gate = Arc::new(crate::runtime::FailClosedPolicyGate);
+
+        let read_only_caps = WitCapabilitySet::from_declared(vec![WitCapability::BlobRead])
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        assert!(matches!(
+            host.execute_i32_export_v2(
+                &wasm,
+                "copy",
+                &[src_handle.handle_id as i32],
+                &limits,
+                &read_only_caps,
+                &mut table,
+                gate.clone(),
+            ),
+            Err(WasmError::UndeclaredCapability(_))
+        ));
+        assert_eq!(table.len(), 1);
+
+        let rw_caps = WitCapabilitySet::from_declared(vec![
+            WitCapability::BlobRead,
+            WitCapability::BlobWrite,
+        ])
+        .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let res = host.execute_i32_export_v2(
+            &wasm,
+            "copy",
+            &[src_handle.handle_id as i32],
+            &limits,
+            &rw_caps,
+            &mut table,
+            gate,
+        )?;
+        let new_id = u64::try_from(res.values[0])
+            .map_err(|_| WasmError::InvalidModule("negative handle id".to_owned()))?;
+        assert_ne!(new_id, src_handle.handle_id);
+        assert_eq!(table.len(), 2);
+        assert_eq!(table.read_chunk(new_id, 0, 1024)?, payload);
+        assert_eq!(table.digest(new_id)?, src_handle.digest);
         Ok(())
     }
 }
