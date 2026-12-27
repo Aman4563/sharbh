@@ -64,7 +64,7 @@
 
 <!-- srx:sync:start:readme_status -->
 > [!NOTE]
-> **Release status (`VERSION 0.0.1`):** This repository holds architecture specs, 15 core principles, 34 accepted ADRs, and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [932-tool audit](./dossiers/README.md), [434 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`38` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).
+> **Release status (`VERSION 0.0.1`):** This repository holds architecture specs, 15 core principles, 34 ADRs (32 accepted, 2 proposed), and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [932-tool audit](./dossiers/README.md), [434 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`38` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).
 <!-- srx:sync:end:readme_status -->
 
 ---
@@ -294,7 +294,7 @@ Full budget details live in [design/architecture.md](./design/architecture.md).
 
 <!-- srx:sync:start:readme_adr_drawer -->
 <details>
-<summary><strong>Accepted Architecture Decisions (34 ADRs)</strong></summary>
+<summary><strong>Architecture Decisions (34 ADRs: 32 Accepted, 2 Proposed)</strong></summary>
 
 Each external library sits behind a first-party Sharbh trait in [adr/README.md](./adr/README.md):
 
@@ -473,7 +473,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 | [specs/README.md](./specs/README.md) | 10 normative Rust crate specifications, workspace DAG, and config map. |
 | [design/architecture.md](./design/architecture.md) | Master system architecture, CUJs, alternatives, NFRs, and file-by-file plan. |
 | [features/matrix.md](./features/matrix.md) | Cross-ADE feature matrix, token-overhead matrix, and auth-rotation matrix. |
-| [adr/README.md](./adr/README.md) | 34 accepted Architecture Decision Records and exit triggers. |
+| [adr/README.md](./adr/README.md) | 34 Architecture Decision Records (32 accepted, 2 proposed) and exit triggers. |
 | [AGENTS.md](./AGENTS.md) | Clean-room rules, license allowlist, Mermaid standard, and ASD-STE100 rules. |
 <!-- srx:sync:end:readme_docs_table -->
 

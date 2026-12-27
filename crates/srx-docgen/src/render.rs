@@ -8,12 +8,34 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
     let d = &facts.dossiers;
     let r = &facts.roadmap;
     let adr_count = facts.adrs.len();
+    let accepted_adrs = facts
+        .adrs
+        .iter()
+        .filter(|a| a.status.eq_ignore_ascii_case("Accepted"))
+        .count();
+    let proposed_adrs = facts
+        .adrs
+        .iter()
+        .filter(|a| a.status.eq_ignore_ascii_case("Proposed"))
+        .count();
+    let adr_prose_label = if proposed_adrs > 0 {
+        format!("{adr_count} ADRs ({accepted_adrs} accepted, {proposed_adrs} proposed)")
+    } else {
+        format!("{adr_count} accepted ADRs")
+    };
+    let adr_full_label = if proposed_adrs > 0 {
+        format!(
+            "{adr_count} Architecture Decision Records ({accepted_adrs} accepted, {proposed_adrs} proposed)"
+        )
+    } else {
+        format!("{adr_count} accepted Architecture Decision Records")
+    };
     let ws_count = facts.workspace_members.len();
 
     let out = match id {
         "readme_status" => format!(
             "> [!NOTE]\n\
-             > **Release status (`VERSION {v}`):** This repository holds architecture specs, {p_count} core principles, {adr_count} accepted ADRs, and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [{total_d}-tool audit](./dossiers/README.md), [{papers} papers](./research/README.md), and [{specs} crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`{v010}` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).",
+             > **Release status (`VERSION {v}`):** This repository holds architecture specs, {p_count} core principles, {adr_prose_label}, and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [{total_d}-tool audit](./dossiers/README.md), [{papers} papers](./research/README.md), and [{specs} crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`{v010}` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).",
             p_count = facts.principles.len(),
             total_d = d.total,
             papers = facts.paper_count,
@@ -153,7 +175,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
         "contributing_start" => format!(
             "* [AGENTS.md](./AGENTS.md) for license boundaries, verdict tiers, naming, and writing standards.\n\
              * [principles/README.md](./principles/README.md) for all {p_count} normative core principles and conflict precedence.\n\
-             * [README.md](./README.md) for project overview, `v0.1.0` workflow, and links to all {adr_count} accepted ADRs.\n\
+             * [README.md](./README.md) for project overview, `v0.1.0` workflow, and links to all {adr_prose_label}.\n\
              * [dossiers/README.md](./dossiers/README.md) for all {total_d} cataloged tool dossiers.\n\
              * [specs/README.md](./specs/README.md) for all {specs} normative crate specifications ({total_r} planned crates).\n\
              * [features/matrix.md](./features/matrix.md) for cross-ADE capabilities and subsystem owners.",
@@ -284,8 +306,15 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
             out.trim_end().to_owned()
         }
         "adr_index_summary" => {
+            let summary_header = if proposed_adrs > 0 {
+                format!(
+                    "* **Records:** {adr_count} ({accepted_adrs} Accepted, {proposed_adrs} Proposed) | **Version:** `{v}`"
+                )
+            } else {
+                format!("* **Accepted Records:** {accepted_adrs} | **Version:** `{v}`")
+            };
             let mut rows = format!(
-                "* **Accepted Records:** {adr_count} | **Version:** `{v}`\n\n\
+                "{summary_header}\n\n\
                  | ID | Title | Status | Scope |\n\
                  | :--- | :--- | :--- | :--- |"
             );
@@ -303,9 +332,16 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
             rows
         }
         "readme_adr_drawer" => {
+            let drawer_title = if proposed_adrs > 0 {
+                format!(
+                    "Architecture Decisions ({adr_count} ADRs: {accepted_adrs} Accepted, {proposed_adrs} Proposed)"
+                )
+            } else {
+                format!("Accepted Architecture Decisions ({adr_count} ADRs)")
+            };
             let mut out = format!(
                 "<details>\n\
-                 <summary><strong>Accepted Architecture Decisions ({adr_count} ADRs)</strong></summary>\n\n\
+                 <summary><strong>{drawer_title}</strong></summary>\n\n\
                  Each external library sits behind a first-party Sharbh trait in [adr/README.md](./adr/README.md):\n\n\
                  | ADR | Title | Scope |\n\
                  | :--- | :--- | :--- |"
@@ -335,7 +371,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
                  | [specs/README.md](./specs/README.md) | {specs} normative Rust crate specifications, workspace DAG, and config map. |\n\
                  | [design/architecture.md](./design/architecture.md) | Master system architecture, CUJs, alternatives, NFRs, and file-by-file plan. |\n\
                  | [features/matrix.md](./features/matrix.md) | Cross-ADE feature matrix, token-overhead matrix, and auth-rotation matrix. |\n\
-                 | [adr/README.md](./adr/README.md) | {adr_count} accepted Architecture Decision Records and exit triggers. |\n\
+                 | [adr/README.md](./adr/README.md) | {adr_full_label} and exit triggers. |\n\
                  | [AGENTS.md](./AGENTS.md) | Clean-room rules, license allowlist, Mermaid standard, and ASD-STE100 rules. |",
                 specs = facts.spec_count,
             )

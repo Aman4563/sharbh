@@ -836,6 +836,43 @@ fn readme_adr_drawer_and_docs_table_sync_with_facts() {
 }
 
 #[test]
+fn adr_summary_and_drawer_distinguish_accepted_and_proposed_counts() {
+    let dir = temp_repo("adr-status-counts");
+    seed_minimal_repo(&dir);
+    let mut facts = scan_repo(&dir).unwrap_or_else(|e| panic!("scan failed: {e}"));
+    facts.adrs.push(srx_docgen::scan::AdrEntry {
+        id: "ADR-0002".to_owned(),
+        filename: "0002-proposed.md".to_owned(),
+        title: "Proposed Test ADR".to_owned(),
+        status: "Proposed".to_owned(),
+        scope: "Test scope".to_owned(),
+    });
+
+    let summary = srx_docgen::render::render_block("adr_index_summary", &facts)
+        .unwrap_or_else(|| panic!("missing adr_index_summary"));
+    assert!(
+        summary.contains("* **Records:** 2 (1 Accepted, 1 Proposed) | **Version:** `0.0.1`"),
+        "unexpected adr_index_summary header: {summary}"
+    );
+
+    let drawer = srx_docgen::render::render_block("readme_adr_drawer", &facts)
+        .unwrap_or_else(|| panic!("missing readme_adr_drawer"));
+    assert!(
+        drawer.contains("Architecture Decisions (2 ADRs: 1 Accepted, 1 Proposed)"),
+        "unexpected readme_adr_drawer header: {drawer}"
+    );
+
+    let status = srx_docgen::render::render_block("readme_status", &facts)
+        .unwrap_or_else(|| panic!("missing readme_status"));
+    assert!(
+        status.contains("2 ADRs (1 accepted, 1 proposed)"),
+        "unexpected readme_status prose: {status}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn readme_and_support_sync_blocks_link_remaining_design_specs() {
     let dir = temp_repo("remaining-design-links");
     seed_minimal_repo(&dir);
