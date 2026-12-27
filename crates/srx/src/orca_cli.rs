@@ -1463,6 +1463,23 @@ fn format_approval_list_line(a: &PendingApprovalRecord) -> String {
     )
 }
 
+pub(crate) fn matches_inbox_ask_reply(
+    msg: &MailboxMessage,
+    sent_id: &str,
+    sent_created_ns: i64,
+    from: &str,
+    to: &str,
+) -> bool {
+    if msg.id == sent_id || msg.created_ns < sent_created_ns || msg.sender == from {
+        return false;
+    }
+    if to == "@all" || to == "@idle" {
+        return true;
+    }
+    let expected_sender = to.trim_start_matches('@');
+    msg.sender == to || msg.sender == expected_sender
+}
+
 #[cfg(test)]
 mod approval_binding_tests {
     use super::*;
@@ -1572,21 +1589,4 @@ mod approval_binding_tests {
             "@all"
         ));
     }
-}
-
-pub(crate) fn matches_inbox_ask_reply(
-    msg: &MailboxMessage,
-    sent_id: &str,
-    sent_created_ns: i64,
-    from: &str,
-    to: &str,
-) -> bool {
-    if msg.id == sent_id || msg.created_ns < sent_created_ns || msg.sender == from {
-        return false;
-    }
-    if to == "@all" || to == "@idle" {
-        return true;
-    }
-    let expected_sender = to.trim_start_matches('@');
-    msg.sender == to || msg.sender == expected_sender
 }

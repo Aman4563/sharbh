@@ -252,12 +252,21 @@ cmd: srx|notes datalog|srx-notes-datalog|shipped|--json,--limit,--preset,--state
 cmd: srx|notes graph|srx-notes-graph|shipped|--iterations,--json,--max-edges,--max-nodes,--state-dir,--svg,--vault|Compute deterministic force-directed Graph View coordinates (`0x081B`)
 cmd: srx|notes list|srx-notes-list|shipped|--json,--limit,--namespace,--state-dir,--vault|List indexed pages and journals in the vault
 cmd: srx|notes neighbors|srx-notes-neighbors|shipped|--depth,--json,--limit,--state-dir,--vault|Show 1-2 hop graph neighbors for a page slug
+cmd: srx|notes pdf|srx-notes-pdf|shipped||List or add PDF annotation sidecar entries (`0x081E..=0x081F`)
+cmd: srx|notes pdf add|srx-notes-pdf-add|shipped|--json,--kind,--note,--page,--state-dir,--vault|Add a highlight or sticky note to `assets/<stem>.pdf.annot.yaml` (`0x081F`)
+cmd: srx|notes pdf list|srx-notes-pdf-list|shipped|--json,--state-dir,--vault|List annotations from `assets/<stem>.pdf.annot.yaml` (`0x081E`)
 cmd: srx|notes query|srx-notes-query|shipped|--json,--limit,--state-dir,--vault|Run a bounded flat `{{query ...}}` expression on the vault graph
 cmd: srx|notes read|srx-notes-read|shipped|--json,--state-dir,--vault|Resolve a `[[page]]` or `((block-uuid))` reference
+cmd: srx|notes reindex|srx-notes-reindex|shipped|--json,--state-dir,--vault|Force reindexing of one vault-relative Markdown or Org file (`0x0811`)
 cmd: srx|notes srs|srx-notes-srs|shipped||Spaced-repetition `#card` queue and review commands (`0x0819..=0x081A`)
 cmd: srx|notes srs due|srx-notes-srs-due|shipped|--json,--limit,--state-dir,--vault|List due `#card` items for the vault
 cmd: srx|notes srs review|srx-notes-srs-review|shipped|--json,--state-dir,--vault|Record an `SM-2` review rating (`again/hard/good/easy`) for a card block ID
 cmd: srx|notes status|srx-notes-status|shipped|--json,--state-dir,--vault|Show vault graph status and active lazy worker state
+cmd: srx|notes toggle-task|srx-notes-toggle-task|shipped|--json,--later-now,--state-dir,--vault|Toggle/cycle task marker (`TODO -> DOING -> DONE`) on a bullet index via CAS patch write
+cmd: srx|notes whiteboard|srx-notes-whiteboard|shipped||Load, mutate, or passively import YAML whiteboards (`0x081C..=0x081D`)
+cmd: srx|notes whiteboard add|srx-notes-whiteboard-add|shipped|--json,--kind,--label,--state-dir,--target,--vault|Add one shape (`rect/text/page_embed/block_embed`) to a whiteboard (`0x081D`)
+cmd: srx|notes whiteboard import-edn|srx-notes-whiteboard-import-edn|shipped|--json,--state-dir,--vault|Passively import a Logseq `.edn` whiteboard file into `whiteboards/<slug>.srx-board.yaml`
+cmd: srx|notes whiteboard load|srx-notes-whiteboard-load|shipped|--json,--state-dir,--vault|Load a YAML whiteboard by slug (`0x081C`)
 cmd: srx|org|srx-org|shipped||Manage quorum policy overlays, freezes, status, and advisory CAS imports
 cmd: srx|org advisory-import|srx-org-advisory-import|shipped|--file,--json,--state-dir|Stream an advisory database into advisory-cas and swap srx-advisory.db atomically
 cmd: srx|org freeze|srx-org-freeze|shipped|--file,--json,--state-dir|Submit a signed 1-of-3 emergency freeze frame to srxd over admin.sock
@@ -310,6 +319,7 @@ cmd: srx|plugin hooks|srx-plugin-hooks|shipped|--json,--list,--workspace|Display
 cmd: srx|plugin import|srx-plugin-import|shipped|--dry-run,--from,--json|Scan a foreign bundle offline with zero execution (v0.2.0)
 cmd: srx|plugin init|srx-plugin-init|shipped|--dir,--json,--template|Scaffold a local plugin bundle
 cmd: srx|plugin install|srx-plugin-install|shipped|--activate,--allow-wasi-plugins,--bypass-age-gate,--egress-tier,--json,--mirror-index,--now-utc,--pqc-strict-tls,--proxy-bin,--reason,--root,--sigstore-bundle,--sigstore-root,--snapshot,--state-dir,--tap-first-seen-secs,--tap-id,--via-daemon|Verify and record a local plugin bundle or signed Hub coordinate in srx-kernel.db
+cmd: srx|plugin invoke-hub-wasi|srx-plugin-invoke-hub-wasi|shipped|--args-json,--bin-dir,--cwasm-cache-dir,--export,--json|Execute an exported function of a verified Hub `WasiPlugin` via sibling `srx-wasm` (`FF-172`)
 cmd: srx|plugin list|srx-plugin-list|shipped|--json,--state-dir,--via-daemon|List installed plugins from the local kernel store
 cmd: srx|plugin lock|srx-plugin-lock|shipped|--json,--out|Generate or update a canonical plugins.lock entry for a verified bundle (FF-167)
 cmd: srx|plugin mirror|srx-plugin-mirror|shipped|--config,--json|Resolve an upstream HTTPS URL through [plugins.mirrors] longest-prefix rules (FF-170)

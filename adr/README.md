@@ -96,6 +96,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0032](./0032-codemode.md) | Code Mode v0.2.0 Mutations, Encrypted Resume, Trace UI, and BYO MCP | **Accepted** | `CapFlags::PTC_V2 = 1 << 33`, `0x0331`/`0x033A..=0x033C`, `KERNEL_V11` `ptc_checkpoints`, 5-surface `PtcTraceViewModel`, `srxd::ptc_mcp`, `ptc_grammar.lark` | `Apache-2.0` | [design/codemode.md](../design/codemode.md) |
 | [ADR-0033](./0033-mandrh.md) | Mandrh Agentic Operating System Substrate and Sharbh Vyuha Boundary | **Accepted** | Excluded `./mandrh` submodule, Two-Ring ABI, two-tier `fork_world()`, hardened `UKI`, `Sharbh Vyuha`, `CapFlags::MANDRH_HOST_V1`, `0x0D90..=0x0D9F` | `Apache-2.0` | [design/mandrh.md](../design/mandrh.md) |
 | [ADR-0034](./0034-rings.md) | Five-Layer Monotonic Architecture and Lean v0.1.0 Reslice | **Accepted** | `L0`–`L4` monotonic topology, `21`-crate `v0.1.0`, `srx-proto::unicode`, `srx-sys` flags, strict `arch check` | `Apache-2.0` | [design/rings.md](../design/rings.md) |
+| [ADR-0035](./0035-protocols.md) | Live Multi-Protocol Runtime, Crate Walls, and Wave Staging | **Accepted** | Clean-room `srx-mcp`, `srx-proxy` egress wall, unified `srx-llm` `WireProtocol`, pure-Rust OTLP/HTTP JSON, `ACP`/`LSP` wave staging | `Apache-2.0` | [design/protocols.md](../design/protocols.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -135,6 +136,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0032](./0032-codemode.md) | `Promise.all` stays read-only; external mutations cannot auto-rollback | LIFO `CAS` rollback, `HKDF-SHA256`+`AES-256-GCM` `srx-ptc-ckpt-v1`, `E011` drift check, `INV-SURF-10` | `srx-kit::ptc_trace`, `srxd::ptc_crypto`/`ptc_mcp`, `srx-llm/src/ptc_grammar.lark` | `v0.4.0` `wasmtime` AOT durable plugins (`FF-172`) |
 | [ADR-0033](./0033-mandrh.md) | Prebuilt `UKI` waits on post-`MN-1` legal lane | One-way `sharbh-binaries.lock`, user-side `mn-xtask` `UKI` recipes, zero `GPL-2.0` in repo | Excluded `./mandrh` (`mn-abi`, `mn-sim`, `mn-vmm`, `mn-init`, `mn-attest`, `mn-site`) | Post-`MN-1` `CCS` mirror, `bhyve` gate, `24` themes (`48` states) parity |
 | [ADR-0034](./0034-rings.md) | `--strict` waits on Phase 1/Track H; `L2`–`L4` deferred past `CUJ 1` | `srx-proto::unicode`, `srx-sys` Unix flags, ratcheted `arch check` (`21` legacy edges) | `srx-proto`, `srx-sys`, `srx-xtask::arch`, `deny.toml` | Phase 1 `--strict` green and signed `CUJ 1` receipts |
+| [ADR-0035](./0035-protocols.md) | Retiring `rmcp` and gating `ACP`/`LSP` adds Wave 0-2B sequencing | `SandboxProvider::spawn_piped`, `srx-proxy` sole TLS/OAuth/OTLP wall, `cargo deny` gate | Clean-room `srx-mcp`, `srx-llm`, `srx-telemetry` | Wave 1A-2B live MCP, ACP, LSP, and OTLP/HTTP parity |
 
 ## Dependency Map to Normative Specs
 
@@ -174,6 +176,7 @@ flowchart LR
     ADR32["ADR-0032: Code Mode v0.2.0"] --> S32["PTC_V2 + AEAD Resume + 5-Surface Trace + BYO MCP"]
     ADR33["ADR-0033: Mandrh OS Substrate"] --> S33["./mandrh + Two-Ring ABI + 0x0D90..0x0D9F"]
     ADR34["ADR-0034: Five-Layer ADE & Lean v0.1.0"] --> S34["L0-L4 + srx-proto::unicode + arch check"]
+    ADR35["ADR-0035: Live Multi-Protocol Runtime"] --> S35["MCP + ACP + LSP + OTLP/HTTP + Wave 0-2B"]
 ```
 
 ## Cross-References

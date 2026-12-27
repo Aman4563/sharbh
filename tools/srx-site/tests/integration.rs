@@ -3673,7 +3673,9 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
     assert!(web_index.contains("title=\"Follow system theme\""));
     assert!(web_index.contains("<span class=\"sr-only\">System</span>"));
     assert!(web_index.contains("<span class=\"sr-only\">FX</span>"));
-    assert!(web_index.contains("<span class=\"sr-only\">Density</span>"));
+    assert!(
+        web_index.contains("<div class=\"density-slider\" role=\"group\" aria-label=\"Spacing density\">")
+    );
     assert!(web_index.contains("<span class=\"sr-only\">Vision</span>"));
 
     let benchmarks = fs::read_to_string(web_out.join("benchmarks/index.html"))

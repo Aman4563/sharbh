@@ -1069,86 +1069,90 @@ mod roam_cli_tests {
     use super::*;
 
     #[test]
-    fn strip_jsonc_removes_comments_and_trailing_commas() {
+    fn strip_jsonc_removes_comments_and_trailing_commas() -> Result<(), Box<dyn std::error::Error>> {
         let raw = "{\n  // comment\n  \"port\": 8799,\n}";
         let clean = strip_jsonc(raw);
-        let v: serde_json::Value = serde_json::from_str(&clean).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&clean)?;
         assert_eq!(v["port"], 8799);
+        Ok(())
     }
 
     #[test]
-    fn scaffold_roam_plugin_emits_valid_manifest() {
+    fn scaffold_roam_plugin_emits_valid_manifest() -> Result<(), Box<dyn std::error::Error>> {
         let dir = std::env::temp_dir().join(format!("srx-plugin-new-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        scaffold_roam_plugin(&dir, "acme.polls").expect("scaffold");
-        let raw = std::fs::read(dir.join("plugin.json")).expect("read manifest");
+        scaffold_roam_plugin(&dir, "acme.polls")?;
+        let raw = std::fs::read(dir.join("plugin.json"))?;
         let policy = srx_proto::RoamPluginDevicePolicyDto::default();
-        let (m, warns) =
-            srx_policy::validate_roam_plugin_manifest(&raw, false, &policy).expect("validate");
+        let (m, warns) = srx_policy::validate_roam_plugin_manifest(&raw, false, &policy)?;
         assert_eq!(m.name, "acme.polls");
         assert!(warns.is_empty());
         assert!(dir.join("README.md").is_file());
         assert!(dir.join("CHANGELOG.md").is_file());
         assert!(dir.join("docs/overview.md").is_file());
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 
     #[test]
-    fn strip_jsonc_preserves_utf8_and_commas_inside_strings() {
+    fn strip_jsonc_preserves_utf8_and_commas_inside_strings()
+    -> Result<(), Box<dyn std::error::Error>> {
         let raw = r#"{"label":"café 日本語,}", "list":["a, ]",],}"#;
         let clean = strip_jsonc(raw);
-        let v: serde_json::Value = serde_json::from_str(&clean).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&clean)?;
         assert_eq!(v["label"], "café 日本語,}");
         assert_eq!(v["list"][0], "a, ]");
+        Ok(())
     }
 
     #[test]
-    fn cmd_import_roam_rejects_symlink_source_target_and_oversized_file() {
+    fn cmd_import_roam_rejects_symlink_source_target_and_oversized_file()
+    -> Result<(), Box<dyn std::error::Error>> {
         let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos();
         let root = std::env::temp_dir().join(format!(
             "srx-roam-import-test-{}-{stamp}",
             std::process::id()
         ));
-        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&root)?;
 
         let pi = root.join("pi.json");
-        std::fs::write(&pi, r#"{"\u0063ommand":"echo hi","ok":true}"#).unwrap();
+        std::fs::write(&pi, r#"{"\u0063ommand":"echo hi","ok":true}"#)?;
         assert!(cmd_import_roam(&root, true, true).is_ok());
         let yaml_path = root.join(".srx").join("roam-import.yaml");
-        let yaml = std::fs::read_to_string(&yaml_path).unwrap();
+        let yaml = std::fs::read_to_string(&yaml_path)?;
         assert!(yaml.contains("blocked_count: 1"));
 
         let oversized = vec![b' '; MAX_ROAM_IMPORT_BYTES + 16];
-        std::fs::write(&pi, oversized).unwrap();
+        std::fs::write(&pi, oversized)?;
         assert!(cmd_import_roam(&root, false, true).is_err());
 
         #[cfg(unix)]
         {
             let secret = root.join("secret.json");
-            std::fs::write(&secret, r#"{"ok":true}"#).unwrap();
+            std::fs::write(&secret, r#"{"ok":true}"#)?;
             let _ = std::fs::remove_file(&pi);
-            std::os::unix::fs::symlink(&secret, &pi).unwrap();
+            std::os::unix::fs::symlink(&secret, &pi)?;
             assert!(cmd_import_roam(&root, false, true).is_err());
             let _ = std::fs::remove_file(&pi);
-            std::fs::write(&pi, r#"{"ok":true}"#).unwrap();
+            std::fs::write(&pi, r#"{"ok":true}"#)?;
 
             let _ = std::fs::remove_file(&yaml_path);
             let victim = root.join("victim.txt");
-            std::fs::write(&victim, "keep").unwrap();
-            std::os::unix::fs::symlink(&victim, &yaml_path).unwrap();
+            std::fs::write(&victim, "keep")?;
+            std::os::unix::fs::symlink(&victim, &yaml_path)?;
             assert!(cmd_import_roam(&root, true, true).is_err());
-            assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+            assert_eq!(std::fs::read_to_string(&victim)?, "keep");
 
             let _ = std::fs::remove_dir_all(root.join(".srx"));
             let outside = root.join("outside");
-            std::fs::create_dir_all(&outside).unwrap();
-            std::os::unix::fs::symlink(&outside, root.join(".srx")).unwrap();
+            std::fs::create_dir_all(&outside)?;
+            std::os::unix::fs::symlink(&outside, root.join(".srx"))?;
             assert!(cmd_import_roam(&root, true, true).is_err());
         }
 
         let _ = std::fs::remove_dir_all(&root);
+        Ok(())
     }
 }
