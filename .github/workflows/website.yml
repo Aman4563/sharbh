@@ -414,7 +414,7 @@ jobs:
             echo "ERROR: build-manifest.json did not match git_sha=${GITHUB_SHA}"
             exit 1
           fi
-          for path in "/" "/docs/" "/tools/" "/tools/alacritty/" "/matrix/" "/learn/" "/learn/studio/" "/learn/play/cedar/" "/learn/play/undo/" "/learn/play/tokens/" "/learn/play/lattice/" "/learn/play/swarm/" "/learn/play/voice/" "/learn/play/metro/" "/learn/play/vault/" "/learn/play/breaker/" "/learn/play/bastion/" "/learn/play/pinball/" "/learn/play/drift/" "/learn/play/vanguard/" "/learn/play/green/" "/learn/play/billiards/" "/learn/play/bowling/" "/assets/flagship.css" "/contain/" "/contain/exfil/" "/contain/replay/" "/assets/replay/verify.js" "/brand/" "/fonts/" "/benchmarks/" "/labs/" "/investors/" "/showcase/" "/llms.txt" "/rss.xml" "/assets/arcade/srx_arcade.wasm" "/assets/arcade/boot.js"; do
+          for path in "/" "/docs/" "/tools/" "/tools/alacritty/" "/matrix/" "/learn/" "/learn/studio/" "/learn/play/cedar/" "/learn/play/undo/" "/learn/play/tokens/" "/learn/play/lattice/" "/learn/play/swarm/" "/learn/play/voice/" "/learn/play/metro/" "/learn/play/vault/" "/learn/play/breaker/" "/learn/play/bastion/" "/learn/play/pinball/" "/learn/play/drift/" "/learn/play/vanguard/" "/learn/play/green/" "/learn/play/billiards/" "/learn/play/bowling/" "/assets/flagship.css" "/contain/" "/contain/exfil/" "/contain/replay/" "/assets/replay/verify.js" "/brand/" "/fonts/" "/benchmarks/" "/labs/" "/showcase/" "/llms.txt" "/rss.xml" "/assets/arcade/srx_arcade.wasm" "/assets/arcade/boot.js"; do
             code="000"
             for route_try in 1 2 3 4 5 6; do
               code=$(curl -sS -o /dev/null -w "%{http_code}" "${base}${path}")
@@ -508,34 +508,20 @@ jobs:
             echo "ERROR: /contain/replay/ must not permit wasm-unsafe-eval"
             exit 1
           fi
-          for route in "/" "/learn/studio/" "/investors/" "/docs/guides/architecture/"; do
+          for route in "/" "/learn/studio/" "/docs/guides/architecture/"; do
             route_html=$(curl -fsSL -A "Mozilla/5.0" -H "Accept: text/html" "${base}${route}")
             if echo "$route_html" | grep -qE 'cdn-cgi/l/email-protection|\[email protected\]|email-decode\.min\.js|data-cfemail|cloudflareinsights\.com|rocket-loader'; then
               echo "ERROR: Cloudflare script or email obfuscation injection detected on ${route}"
               exit 1
             fi
           done
-          inv_hdrs=$(curl -sSI "${base}/investors/")
-          echo "$inv_hdrs" | grep -qi "script-src 'self';"
-          echo "$inv_hdrs" | grep -qi "media-src 'self'"
+          for inv_path in "/investors" "/investors/"; do
+            inv_hdrs=$(curl -sSI "${base}${inv_path}")
+            echo "$inv_hdrs" | head -n 1 | grep -q "301"
+            echo "$inv_hdrs" | grep -qi "^location: https://tantrh.com/investors/"
+          done
           showcase_hdrs=$(curl -sSI "${base}/showcase/")
           echo "$showcase_hdrs" | grep -qi "script-src 'self';"
-          for mp4_path in dist/website/assets/pitch/media/*-sharbh-pitch.mp4; do
-            [ -f "$mp4_path" ] || continue
-            mp4="$(basename "$mp4_path")"
-            range_code="000"
-            for range_try in 1 2 3 4 5 6; do
-              range_code=$(curl -sS -o /dev/null -w "%{http_code}" -H "Range: bytes=0-1" "${base}/assets/pitch/media/${mp4}")
-              echo "${base}/assets/pitch/media/${mp4} Range -> HTTP ${range_code} (attempt ${range_try})"
-              if [ "$range_code" -eq 206 ]; then
-                break
-              fi
-              sleep 5
-            done
-            test "$range_code" -eq 206
-            media_hdrs=$(curl -sSI "${base}/assets/pitch/media/${mp4}")
-            echo "$media_hdrs" | grep -qi "immutable"
-          done
           fonts_code="000"
           for fonts_try in 1 2 3 4 5 6; do
             fonts_code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/fonts/")

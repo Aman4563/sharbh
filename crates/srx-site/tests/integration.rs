@@ -857,11 +857,14 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
         .unwrap_or("");
     assert!(assets_block.contains("must-revalidate"));
     assert!(!assets_block.contains("immutable"));
-    assert!(headers.contains("/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable"));
+    assert!(!headers.contains("/investors/*"));
+    assert!(!headers.contains("/assets/pitch/media/*"));
     let redirects = fs::read_to_string(web_out.join("_redirects"))
         .unwrap_or_else(|e| panic!("read _redirects failed: {e}"));
     assert!(redirects.contains("/games/* /learn/play/:splat 301"));
     assert!(redirects.contains("/audit/* /tools/:splat 301"));
+    assert!(redirects.contains("/investors https://tantrh.com/investors/ 301"));
+    assert!(redirects.contains("/investors/* https://tantrh.com/investors/ 301"));
     let web_brand = fs::read_to_string(web_out.join("brand/index.html"))
         .unwrap_or_else(|e| panic!("read web brand failed: {e}"));
     assert!(web_brand.contains("studio.css?v="));
@@ -2604,9 +2607,9 @@ fn website_headers_and_pitch_media_staging_guards() {
     .unwrap_or_else(|e| panic!("website build_site failed: {e}"));
     let headers = fs::read_to_string(web_out.join("_headers"))
         .unwrap_or_else(|e| panic!("read _headers failed: {e}"));
-    assert!(headers.contains("/investors/*"));
-    assert!(headers.contains("media-src 'self'"));
-    assert!(headers.contains("/assets/pitch/media/*"));
+    assert!(!headers.contains("/investors/*"));
+    assert!(headers.contains("media-src 'none'"));
+    assert!(!headers.contains("/assets/pitch/media/*"));
     assert!(headers.contains("! Cache-Control"));
     assert!(headers.contains("immutable"));
     let _ = fs::remove_dir_all(&web_out);
@@ -3655,101 +3658,23 @@ fn angel_investor_funnel_cross_links_on_website_and_docs() {
     .unwrap_or_else(|e| panic!("website verify_site failed: {e}"));
     assert_eq!(web_report.broken_link_count, 0);
 
-    let investors = fs::read_to_string(web_out.join("investors/index.html"))
-        .unwrap_or_else(|e| panic!("read investors/index.html: {e}"));
-    for expected in [
-        "href=\"/contain/\"",
-        "href=\"/docs/guides/proof/\"",
-        "href=\"/benchmarks/\"",
-        "href=\"/docs/guides/diligence/\"",
-        "href=\"/docs/guides/pilot/\"",
-        "href=\"/docs/guides/faq/\"",
-    ] {
-        assert!(
-            investors.contains(expected),
-            "investors/index.html missing {expected}"
-        );
-    }
+    assert!(!web_out.join("investors/index.html").exists());
+    let web_redirects = fs::read_to_string(web_out.join("_redirects"))
+        .unwrap_or_else(|e| panic!("read _redirects: {e}"));
+    assert!(web_redirects.contains("/investors https://tantrh.com/investors/ 301"));
+    assert!(web_redirects.contains("/investors/* https://tantrh.com/investors/ 301"));
+    let web_index = fs::read_to_string(web_out.join("index.html"))
+        .unwrap_or_else(|e| panic!("read index.html: {e}"));
     assert!(
-        investors.contains("srx scan --path ."),
-        "investors/index.html missing srx scan --path ."
+        web_index.contains("href=\"https://tantrh.com/investors/\" rel=\"noopener noreferrer\"")
     );
-    assert!(
-        investors.contains("srx init --dry-run"),
-        "investors/index.html missing srx init --dry-run"
-    );
-    assert!(
-        investors.contains("srx wrap --dry-run -- claude"),
-        "investors/index.html missing srx wrap --dry-run -- claude"
-    );
-    for expected in [
-        "id=\"surfaces\"",
-        "pitch-surface-grid",
-        "srx-tui",
-        "srx-kit::tv",
-        "id=\"deploy-tiers\"",
-        "inv-tier-oss",
-        "inv-tier-pilot",
-        "inv-tier-vpc",
-        "inv-tier-airgap",
-        "SRX-ENT",
-        "SRX-SOV",
-        "Target Model",
-        "href=\"/docs/guides/business/\"",
-    ] {
-        assert!(
-            investors.contains(expected),
-            "investors/index.html missing Phase 7 element {expected}"
-        );
-    }
-    for expected in [
-        "id=\"wedge-live\"",
-        "inv-wedge-scan",
-        "inv-wedge-wrap",
-        "inv-wedge-demo",
-        "pitch-transcript",
-        "pitch-chapter-list",
-        "srx demo --keep-evidence ./proof",
-    ] {
-        assert!(
-            investors.contains(expected),
-            "investors/index.html missing Phase 8 element {expected}"
-        );
-    }
-    for expected in [
-        "id=\"contain-proof\"",
-        "inv-sc-0",
-        "inv-sc-1",
-        "inv-sc-2",
-        "inv-sc-3",
-        "inv-3a-unpinned-secret-inject",
-        "inv-3b-tainted-exec-or-install",
-        "inv-3-tainted-egress-and-tools",
-        "inv-5a-airgap-forbid-egress",
-        "href=\"/contain/exfil/\"",
-        "href=\"/contain/airgap-breakout/\"",
-    ] {
-        assert!(
-            investors.contains(expected),
-            "investors/index.html missing Phase 9 element {expected}"
-        );
-    }
-    for expected in [
-        "id=\"finops-roi\"",
-        "inv-roi-api",
-        "inv-roi-ctx",
-        "inv-roi-halt",
-        "srx_finops_v1",
-        "srx audit roi --cost-center",
-        "srx verify pr-receipt --require-pass",
-        "spend_lease_halts",
-        "telemetry_sent: false",
-    ] {
-        assert!(
-            investors.contains(expected),
-            "investors/index.html missing Phase 10 element {expected}"
-        );
-    }
+    assert!(!web_index.contains("href=\"/investors/\""));
+    assert!(web_index.contains("<meta name=\"color-scheme\" content=\"light dark\">"));
+    assert!(web_index.contains("title=\"Follow system theme\""));
+    assert!(web_index.contains("<span class=\"sr-only\">System</span>"));
+    assert!(web_index.contains("<span class=\"sr-only\">FX</span>"));
+    assert!(web_index.contains("<span class=\"sr-only\">Density</span>"));
+    assert!(web_index.contains("<span class=\"sr-only\">Vision</span>"));
 
     let benchmarks = fs::read_to_string(web_out.join("benchmarks/index.html"))
         .unwrap_or_else(|e| panic!("read benchmarks/index.html: {e}"));
@@ -5703,8 +5628,12 @@ fn website_parity_hubs_cover_all_parity_and_migration_routes_with_escaped_html()
         }
         if rel == "index.html" {
             assert!(
-                html.contains("href=\"/investors/\""),
-                "index.html missing /investors/ hub link"
+                html.contains("href=\"https://tantrh.com/investors/\""),
+                "index.html missing tantrh.com/investors/ link"
+            );
+            assert!(
+                !html.contains("href=\"/investors/\""),
+                "index.html must not link to redirected /investors/"
             );
         }
         if rel == "workflows/index.html" {

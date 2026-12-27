@@ -1398,6 +1398,7 @@ pub const ICON_NAMES: &[&str] = &[
     "compass",
     "lock",
     "git-branch",
+    "sliders",
     "zap",
     "sparkles",
 ];

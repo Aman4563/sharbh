@@ -790,7 +790,7 @@ const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 fn verify_route_og_cards(out_dir: &Path, target: SiteTarget) -> Result<(), SiteError> {
     let og_dir = out_dir.join("assets/og");
     if target == SiteTarget::Website {
-        for name in ["studio.png", "tools.png", "docs.png", "investors.png"] {
+        for name in ["studio.png", "tools.png", "docs.png"] {
             let p = og_dir.join(name);
             if !p.is_file() {
                 return Err(SiteError::InvalidManifest(format!(
@@ -978,42 +978,12 @@ fn verify_website_headers_all(
             }
         }
     }
-    let inv = sections.get("/investors/*").ok_or_else(|| {
-        SiteError::SecurityViolation("_headers missing '/investors/*' section.".to_owned())
-    })?;
-    if !inv.contains("! Content-Security-Policy")
-        || !inv.contains("media-src 'self'")
-        || !inv.contains("font-src 'self'")
-        || !inv.contains("script-src 'self'")
-        || inv.contains("'unsafe-inline'")
-        || inv.contains("'unsafe-eval'")
-    {
-        return Err(SiteError::SecurityViolation(
-            "_headers '/investors/*' must detach CSP and set script-src 'self' + media-src 'self' + font-src 'self' without unsafe-inline/unsafe-eval."
-                .to_owned(),
-        ));
-    }
     let fonts_cache = sections.get("/assets/fonts/*").ok_or_else(|| {
         SiteError::SecurityViolation("_headers missing '/assets/fonts/*' section.".to_owned())
     })?;
     if !fonts_cache.contains("! Cache-Control") || !fonts_cache.contains("immutable") {
         return Err(SiteError::SecurityViolation(
             "_headers '/assets/fonts/*' must detach Cache-Control and set immutable.".to_owned(),
-        ));
-    }
-    let media_cache = sections.get("/assets/pitch/media/*").ok_or_else(|| {
-        SiteError::SecurityViolation("_headers missing '/assets/pitch/media/*' section.".to_owned())
-    })?;
-    if !media_cache.contains("! Cache-Control") || !media_cache.contains("immutable") {
-        return Err(SiteError::SecurityViolation(
-            "_headers '/assets/pitch/media/*' must detach Cache-Control and set immutable."
-                .to_owned(),
-        ));
-    }
-    if media_cache.contains("Access-Control-Allow-Origin: *") {
-        return Err(SiteError::SecurityViolation(
-            "_headers '/assets/pitch/media/*' must not emit wildcard Access-Control-Allow-Origin: *."
-                .to_owned(),
         ));
     }
     let islands_cache = sections.get("/assets/islands/*").ok_or_else(|| {
@@ -2803,22 +2773,17 @@ mod tests {
     }
 
     #[test]
-    fn website_headers_require_investors_csp_and_immutable_pitch_media() {
+    fn website_headers_enforce_strict_csp_and_immutable_assets() {
         let missing = "/*\n  script-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=()\n";
         assert!(verify_website_headers(missing, false, false, false).is_err());
 
-        let missing_islands = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'self'; font-src 'self'; media-src 'self'\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let missing_islands = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), bluetooth=()\n";
         assert!(verify_website_headers(missing_islands, false, false, false).is_err());
 
-        let valid = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'self'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let valid = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         assert!(verify_website_headers(valid, false, false, false).is_ok());
         assert!(verify_website_headers(valid, false, true, false).is_err());
         assert!(verify_website_headers(valid, false, false, true).is_err());
-
-        let with_cors = format!(
-            "{valid}\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n"
-        );
-        assert!(verify_website_headers(&with_cors, false, false, false).is_err());
 
         let valid_replay = format!(
             "{valid}\n/contain/replay/*\n  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'none'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n"
@@ -2834,7 +2799,7 @@ mod tests {
 
     #[test]
     fn website_headers_enforce_flagship_csp_isolation_and_forbid_leaks() {
-        let base = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/investors/*\n  ! Content-Security-Policy\n  Content-Security-Policy: script-src 'self'; font-src 'self'; media-src 'self'\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/pitch/media/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
+        let base = "/*\n  script-src 'self'\n  img-src 'self'\n  media-src 'none'\n  font-src 'self'\n  frame-ancestors 'none'\n  form-action 'none'\n  X-Frame-Options: DENY\n  Cross-Origin-Opener-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=(), bluetooth=()\n\n/assets/fonts/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/islands/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/flagship/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable\n";
         let csp = "  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
         let metro_only = format!("{base}\n/learn/play/metro/*\n{csp}");
         let valid_flagship = format!(
@@ -2892,6 +2857,22 @@ mod tests {
             verify_flagship_script_tag(
                 "learn/play/vault/index.html",
                 &vault_ok,
+                Some(boot_rel),
+                Some(boot_sri),
+                Some(wasm_rel),
+                Some(wasm_sri),
+            )
+            .is_ok()
+        );
+
+        let prefs_sri = crate::theme::prefs_js_sri();
+        let bowling_html = format!(
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="10" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+        );
+        assert!(
+            verify_flagship_script_tag(
+                "learn/play/bowling/index.html",
+                &bowling_html,
                 Some(boot_rel),
                 Some(boot_sri),
                 Some(wasm_rel),
