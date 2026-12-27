@@ -664,6 +664,7 @@ pub fn verify_site_all(
     }
 
     verify_route_og_cards(out_dir, target)?;
+    verify_favicons(out_dir)?;
     verify_corpus_propagation(repo_root, out_dir, target)?;
 
     if target == SiteTarget::Website {
@@ -800,6 +801,44 @@ fn verify_route_og_cards(out_dir: &Path, target: SiteTarget) -> Result<(), SiteE
             return Err(SiteError::InvalidManifest(format!(
                 "OG card '{}' does not start with valid PNG signature.",
                 path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn verify_favicons(out_dir: &Path) -> Result<(), SiteError> {
+    let cap = crate::contain_og::FAVICON_HARD_CAP;
+    for rel in [
+        "favicon.ico",
+        "assets/favicon-32x32.png",
+        "assets/apple-touch-icon.png",
+    ] {
+        let path = out_dir.join(rel);
+        if !path.is_file() {
+            return Err(SiteError::InvalidManifest(format!(
+                "Missing required favicon artifact '{rel}'."
+            )));
+        }
+        let bytes = fs::read(&path)?;
+        if bytes.is_empty() || bytes.len() > cap {
+            return Err(SiteError::BudgetExceeded(format!(
+                "Favicon '{rel}' size {} B out of range (1..={cap} B).",
+                bytes.len()
+            )));
+        }
+        if rel.ends_with(".ico") {
+            if bytes.len() <= 22
+                || bytes[..8] != [0, 0, 1, 0, 1, 0, 32, 32]
+                || !bytes[22..].starts_with(PNG_MAGIC)
+            {
+                return Err(SiteError::InvalidManifest(format!(
+                    "Favicon '{rel}' missing valid PNG-in-ICO header."
+                )));
+            }
+        } else if !bytes.starts_with(PNG_MAGIC) {
+            return Err(SiteError::InvalidManifest(format!(
+                "Favicon '{rel}' does not start with valid PNG signature."
             )));
         }
     }

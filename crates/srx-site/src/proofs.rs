@@ -237,6 +237,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Publishes /roam/ showcase and pi-roam dossier (f91f1daf) alongside 434 verified papers (240 peer-reviewed, >=34 per domain, >=6 counterpoint; 61ed1ea4, 3bdfc70e).",
         local_cmd: "cargo xtask research check",
     },
+    Act1ProofAnchor {
+        title: "KERNEL_V13 Worktree Leases & PTY v1.0 Handover",
+        commit_ref: "4c03b8bc",
+        anchor_rel: "crates/srx-pty/tests/handover.rs",
+        boundary: "Adds KERNEL_V13 worktree_leases, CoW pre-DDL backup, and PTY v1.0 handover gate.",
+        local_cmd: "cargo test -p srx-pty --test handover",
+    },
+    Act1ProofAnchor {
+        title: "Authenticated Outliner SSR Routes on srxd",
+        commit_ref: "5af99777",
+        anchor_rel: "crates/srx-web/tests/outliner_live_e2e.rs",
+        boundary: "Connects authenticated /notes, /agenda, /neighbors, /srs, and /graph SSR outliner routes live to srxd.",
+        local_cmd: "cargo test -p srx-web --test outliner_live_e2e",
+    },
+    Act1ProofAnchor {
+        title: "Verify Weak-Key & ADR-0034 Unicode/Path Guards",
+        commit_ref: "87a1e741",
+        anchor_rel: "crates/srx-verify/tests/hardening.rs",
+        boundary: "Rejects weak Ed25519 keys in srx-verify and unifies ADR-0034 Unicode and path guards.",
+        local_cmd: "cargo test -p srx-verify --test hardening",
+    },
+    Act1ProofAnchor {
+        title: "0 Hz SSE v2 Quota Push & 24-Theme Mobile Parity",
+        commit_ref: "caa2f827",
+        anchor_rel: "crates/srx-relay/tests/gateway_live.rs",
+        boundary: "Completes 0 Hz live quota push over SSE v2, wires 24 mobile community theme slugs and concentric radii (e9ec5fe7), and tracks 940 dossiers (bde5f058).",
+        local_cmd: "cargo test -p srx-relay --test gateway_live",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -283,7 +311,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 32);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 36);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -321,6 +349,11 @@ mod tests {
             "Apple Silicon",
             "recipient_secret_key",
             "434",
+            "KERNEL_V13",
+            "/neighbors",
+            "srx-verify",
+            "SSE v2",
+            "940",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

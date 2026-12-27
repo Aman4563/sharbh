@@ -853,7 +853,10 @@ fn page_shell_with_meta(
 <meta name=\"twitter:card\" content=\"summary_large_image\">\n\
 <meta name=\"twitter:image\" content=\"{og_image_url}\">\n\
 <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Sharbh Changelog\" href=\"{rss_href}\">\n\
+<link rel=\"icon\" href=\"{}\" sizes=\"32x32\">\n\
 <link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\n\
+<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"{}\">\n\
+<link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"{}\">\n\
 <link rel=\"stylesheet\" href=\"{}\">\n\
 {studio_css_link}{pitch_css_link}{arcade_css_link}{flagship_css_link}{extra_head}</head>\n\
 <body class=\"{body_cls}\">\n\
@@ -920,7 +923,10 @@ fn page_shell_with_meta(
         html_escape(meta.og_title.unwrap_or(&page_title)),
         html_escape(meta.og_description.unwrap_or(description)),
         html_escape(&canonical),
+        html_escape(&resolver.href("/favicon.ico")),
         html_escape(&resolver.asset("brand/mark.svg")),
+        html_escape(&resolver.asset("favicon-32x32.png")),
+        html_escape(&resolver.asset("apple-touch-icon.png")),
         html_escape(&resolver.asset("site.css")),
         html_escape(&resolver.href("/")),
         html_escape(&resolver.asset("brand/icon.jpg")),

@@ -644,6 +644,7 @@ fn verify_site_rejects_malicious_emitted_svg_in_output() {
     )
     .unwrap_or_else(|e| panic!("write index: {e}"));
 
+    srx_site::contain_og::write_favicons(&out).unwrap_or_else(|e| panic!("write favicons: {e}"));
     let svg_path = brand_dir.join("evil.svg");
     std::fs::write(
         &svg_path,

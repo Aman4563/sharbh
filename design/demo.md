@@ -351,3 +351,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 28 — 32 Act-1 Anchors, Mandrh Federated Studio Link, and Stage 2/M2 Proofs (Wave O)
 
 48. [x] Expand `proofs.rs` to `32` Act-1 build-verified anchors (`dd9c2616`, `466ffa81`, `702d55da`, `00f02aca`), link `Mandrh Compartment Studio` on `/learn/studio/` and `/labs/`, cite Shulni `2d819a4` (`SN-MEM-01/03/04`, `Str` slices, `F32`/`F64`) and Prangri `M2` controls (`d3c506a`, `052fb33`), and verify all four live domains.
+
+### Phase 29 — 36 Act-1 Anchors, Tantrh Parity, and Hardening Proofs (Wave P)
+
+49. [x] Expand `proofs.rs` to `36` Act-1 build-verified anchors (`4c03b8bc`, `5af99777`, `87a1e741`, `caa2f827`), align `Tantrh` (`/company/tantrh`) LinkedIn posture across `Prangri` and `Mandrh`, cite `sn-xtask` and `M2` hardening waves, and verify all four live domains.
