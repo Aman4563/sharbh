@@ -82,12 +82,105 @@ fn validate_slot_id(slot_id: &str) -> Result<(), WasmError> {
     Ok(())
 }
 
+fn decode_numeric_html_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(idx) = rest.find("&#") {
+        out.push_str(&rest[..idx]);
+        let after = &rest[idx + 2..];
+        let (is_hex, digits_src) =
+            if let Some(h) = after.strip_prefix('x').or_else(|| after.strip_prefix('X')) {
+                (true, h)
+            } else {
+                (false, after)
+            };
+        let radix = if is_hex { 16 } else { 10 };
+        let digit_len = digits_src
+            .bytes()
+            .take(8)
+            .take_while(|b| {
+                if is_hex {
+                    b.is_ascii_hexdigit()
+                } else {
+                    b.is_ascii_digit()
+                }
+            })
+            .count();
+        if digit_len > 0
+            && let Ok(code) = u32::from_str_radix(&digits_src[..digit_len], radix)
+        {
+            let consumed = if digits_src.as_bytes().get(digit_len) == Some(&b';') {
+                digit_len + 1
+            } else {
+                digit_len
+            };
+            if code != 0
+                && let Some(ch) = char::from_u32(code)
+            {
+                out.push(ch);
+            }
+            rest = &digits_src[consumed..];
+            continue;
+        }
+        out.push_str("&#");
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn has_inline_event_handler(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    while i + 3 < bytes.len() {
+        let prev_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        if prev_ok && bytes[i] == b'o' && bytes[i + 1] == b'n' {
+            let mut j = i + 2;
+            while j < bytes.len() && j - (i + 2) < 32 && bytes[j].is_ascii_lowercase() {
+                j += 1;
+            }
+            if j > i + 2 {
+                let mut k = j;
+                while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < bytes.len() && bytes[k] == b'=' {
+                    return true;
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 fn contains_active_script_markup(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    lower.contains("<script")
-        || lower.contains("javascript:")
-        || lower.contains("vbscript:")
-        || lower.contains("data:text/html")
+    let decoded_lower = decode_numeric_html_entities(text).to_ascii_lowercase();
+    let compact: String = decoded_lower
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    const FORBIDDEN: &[&str] = &[
+        "<script",
+        "</script",
+        "<iframe",
+        "<object",
+        "<embed",
+        "<applet",
+        "<foreignobject",
+        "<feimage",
+        "<meta",
+        "<base",
+        "javascript:",
+        "vbscript:",
+        "data:text/html",
+        "data:image/svg",
+        "srcdoc=",
+    ];
+    FORBIDDEN
+        .iter()
+        .any(|pat| decoded_lower.contains(pat) || compact.contains(pat))
+        || has_inline_event_handler(&decoded_lower)
 }
 
 fn validate_ui_slot_json_value(value: &serde_json::Value, depth: usize) -> Result<(), WasmError> {
@@ -341,8 +434,13 @@ impl InvocationToolHost {
                 "tool-host args JSON contains forbidden control or invisible chars".to_owned(),
             ));
         }
-        let _: serde_json::Value = serde_json::from_str(args_json)
+        let parsed_args: serde_json::Value = serde_json::from_str(args_json)
             .map_err(|e| WasmError::InvalidModule(format!("invalid tool-host args JSON: {e}")))?;
+        if event_json_depth(&parsed_args) > MAX_EVENT_JSON_DEPTH {
+            return Err(WasmError::InvalidModule(
+                "tool-host args JSON nesting depth exceeded".to_owned(),
+            ));
+        }
         let verdict = gate.check_action("tool_invoke", tool_name)?;
         if !verdict.is_permitted() {
             return Err(WasmError::PolicyDenied(format!(
@@ -1982,6 +2080,26 @@ mod tests {
             slots.patch_slot("sidebar.main", r#"{"<script>x":1}"#, &allow),
             Err(WasmError::PolicyDenied(_))
         ));
+        for obfuscated in [
+            r#"{"href":"java\tscript:alert(1)"}"#,
+            r#"{"href":"&#106;avascript:alert(1)"}"#,
+            r#"{"href":"java&#0;script:alert(1)"}"#,
+            r#"{"html":"&#x3c;script>x</script>"}"#,
+            r#"{"html":"<svg/onload=alert(1)>"}"#,
+            r#"{"html":"<iframe src=x>"}"#,
+            r#"{"src":"data:image/svg+xml,<svg/>"}"#,
+            r#"{"html":"<div srcdoc=x>"}"#,
+        ] {
+            assert!(
+                matches!(
+                    slots.patch_slot("sidebar.main", obfuscated, &allow),
+                    Err(WasmError::PolicyDenied(_))
+                ),
+                "expected active script blocked: {obfuscated}"
+            );
+        }
+        slots.patch_slot("sidebar.online", r#"{"online":true,"label":"ok"}"#, &allow)?;
+        assert_eq!(slots.len(), 1);
         assert!(matches!(
             slots.patch_slot(
                 "sidebar.main",
@@ -2004,10 +2122,10 @@ mod tests {
         ));
 
         slots.patch_slot("sidebar.main", r#"{"kind":"panel","title":"ok"}"#, &allow)?;
-        assert_eq!(slots.len(), 1);
-        assert_eq!(slots.patches()[0].slot_id, "sidebar.main");
+        assert_eq!(slots.len(), 2);
+        assert_eq!(slots.patches()[1].slot_id, "sidebar.main");
 
-        for idx in 1..MAX_UI_SLOT_PATCHES {
+        for idx in 2..MAX_UI_SLOT_PATCHES {
             slots.patch_slot(&format!("slot_{idx}"), r#"{"ok":true}"#, &allow)?;
         }
         assert!(matches!(
@@ -2059,6 +2177,18 @@ mod tests {
         ));
         assert!(matches!(
             host.invoke_tool("search.docs", "not-json", &exact_caps, &allow),
+            Err(WasmError::InvalidModule(_))
+        ));
+        let mut deep_args = String::new();
+        for _ in 0..=MAX_EVENT_JSON_DEPTH {
+            deep_args.push('[');
+        }
+        deep_args.push('0');
+        for _ in 0..=MAX_EVENT_JSON_DEPTH {
+            deep_args.push(']');
+        }
+        assert!(matches!(
+            host.invoke_tool("search.docs", &deep_args, &exact_caps, &allow),
             Err(WasmError::InvalidModule(_))
         ));
 

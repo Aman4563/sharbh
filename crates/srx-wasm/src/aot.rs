@@ -961,6 +961,8 @@ impl WasmtimeAotHost {
                                 || sl > crate::runtime::MAX_UI_SLOT_ID_BYTES
                                 || tl == 0
                                 || tl > crate::runtime::MAX_UI_SLOT_TREE_JSON_BYTES
+                                || sp.checked_add(sl).is_none()
+                                || tp.checked_add(tl).is_none()
                             {
                                 return -1;
                             }
@@ -1023,7 +1025,12 @@ impl WasmtimeAotHost {
                             };
                             if nl == 0
                                 || nl > crate::runtime::MAX_TOOL_NAME_BYTES
+                                || al == 0
                                 || al > crate::runtime::MAX_TOOL_ARGS_JSON_BYTES
+                                || dc == 0
+                                || np.checked_add(nl).is_none()
+                                || ap.checked_add(al).is_none()
+                                || dp.checked_add(dc).is_none()
                             {
                                 return -1;
                             }
