@@ -362,13 +362,15 @@ cmd: srx|research|srx-research|shipped||Run Sharbh academic research sweeps, cat
 cmd: srx|roam|srx-roam|shipped||Pi Roam multiplayer workspace DX commands (`list`, `paths`, `place`, `invite`, `inbox`, `search-msg`, `handoff`, `onboard`, `config-check`, `apply`)
 cmd: srx|roam apply|srx-roam-apply|shipped|--json,--state-dir|Hot-reload report placeholder (verifies daemon ping)
 cmd: srx|roam config-check|srx-roam-config-check|shipped|--json,--public-host|Validate config files and optional `--public-host` DNS-rebinding entries
+cmd: srx|roam docs|srx-roam-docs|shipped|--doc,--json,--outline,--section,--state-dir|List or read built-in and installed plugin documentation
 cmd: srx|roam handoff|srx-roam-handoff|shipped|--json,--state-dir|Create a transcript-preserving secret-scrubbed Handoff summary
 cmd: srx|roam inbox|srx-roam-inbox|shipped|--decision,--id,--json,--state-dir,--text|List or respond to Unified Request Inbox items
 cmd: srx|roam invite|srx-roam-invite|shipped|--id,--json,--max-uses,--place,--role,--state-dir,--ttl-secs|List, create, or revoke scoped Invite links
 cmd: srx|roam list|srx-roam-list|shipped|--json|List local named Sharbh instances
 cmd: srx|roam onboard|srx-roam-onboard|shipped|--json,--reset,--state-dir,--step|Show or advance the 12-step Craft Your Sharbh onboarding checklist
 cmd: srx|roam paths|srx-roam-paths|shipped|--json|Print canonical config, data, state, log, cache, and plugin directories
-cmd: srx|roam place|srx-roam-place|shipped|--all-things,--id,--json,--state-dir,--title|List or create Places
+cmd: srx|roam place|srx-roam-place|shipped|--all-things,--dry-run,--id,--json,--state-dir,--target,--title|List, create, move, archive, or restore Places
+cmd: srx|roam plugin|srx-roam-plugin|shipped|--dir,--json,--name,--state-dir|Manage Roam plugins (`list`, `info`, `on`, `off`, `apply`, `new`)
 cmd: srx|roam role-set|srx-roam-role-set|shipped|--json,--receipt,--state-dir|Set a Place role (Admin requires `--receipt`)
 cmd: srx|roam search-msg|srx-roam-search-msg|shipped|--json,--place,--state-dir|Search committed scrubbed message text across sessions
 cmd: srx|route|srx-route|shipped||Inspect local-first routing decisions via srxd
