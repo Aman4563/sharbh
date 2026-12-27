@@ -293,6 +293,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `kubernetes-incubator/metrics-server` | [metrics-server](./metrics-server/README.md) | Transferred to `kubernetes-sigs/metrics-server` (verified 2026-12-27) |
 | `weaveworks/kured` | [kured](./kured/README.md) | Transferred to `kubereboot/kured` (verified 2026-12-27) |
 | `vshn/k8up` | [k8up](./k8up/README.md) | Transferred to `k8up-io/k8up` (verified 2026-12-27) |
+| `kubernetes-sigs/aws-alb-ingress-controller` | [aws-load-balancer-controller](./aws-load-balancer-controller/README.md) | Renamed to `kubernetes-sigs/aws-load-balancer-controller` (verified 2026-12-27) |
+| `kubernetes-incubator/node-feature-discovery` | [node-feature-discovery](./node-feature-discovery/README.md) | Transferred to `kubernetes-sigs/node-feature-discovery` (verified 2026-12-27) |
 
 ---
 

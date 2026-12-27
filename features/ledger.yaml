@@ -864,6 +864,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: aws-load-balancer-controller
+    name: AWS Load Balancer Controller
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/aws-load-balancer-controller/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/aws-load-balancer-controller
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: axolotl
     name: Axolotl (axolotl-ai-cloud/axolotl)
     track: "Section 15. Local Model Fine-Tuning, Distillation & On-Device Routing (Domain G)"
@@ -1052,6 +1064,18 @@ sources:
     dossier_path: dossiers/biome/README.md
     local_checkout: null
     upstream_repo: biomejs/biome
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: blackbox-exporter
+    name: Prometheus Blackbox Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and NOTICE verified)"
+    dossier_path: dossiers/blackbox-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus/blackbox_exporter
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -4968,6 +4992,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: jobset
+    name: JobSet
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/jobset/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/jobset
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: joycode
     name: JoyCode
     track: "Section 4. CLI, TUI & Desktop Coding Agents (ECC #install-ecc Target)"
@@ -6360,6 +6396,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: local-path-provisioner
+    name: Rancher local-path-provisioner
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/local-path-provisioner/README.md
+    local_checkout: null
+    upstream_repo: rancher/local-path-provisioner
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: logseq
     name: Logseq (logseq/logseq)
     track: Track 3 — Code Editors & Full IDEs
@@ -6465,6 +6513,18 @@ sources:
     local_checkout: null
     upstream_repo: null
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: lws
+    name: LeaderWorkerSet (LWS)
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/lws/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/lws
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -7356,6 +7416,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: node-feature-discovery
+    name: Node Feature Discovery (NFD)
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/node-feature-discovery/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/node-feature-discovery
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: nomad
     name: Nomad
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -7436,6 +7508,18 @@ sources:
     dossier_path: dossiers/oauth2-proxy/README.md
     local_checkout: null
     upstream_repo: oauth2-proxy/oauth2-proxy
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: ocm
+    name: Open Cluster Management (OCM)
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/ocm/README.md
+    local_checkout: null
+    upstream_repo: open-cluster-management-io/ocm
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -9464,6 +9548,18 @@ sources:
     dossier_path: dossiers/sec-bench/README.md
     local_checkout: null
     upstream_repo: SEC-bench/SEC-bench
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: secrets-store-csi-driver
+    name: Secrets Store CSI Driver
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/secrets-store-csi-driver/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/secrets-store-csi-driver
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -35005,6 +35101,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3dac2311fbdef0de
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-001
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes LB reconciliation (main.go, apis/, controllers/, pkg/)"
+    summary: Translates Kubernetes ingress and service objects into AWS Elastic Load Balancer resources automatically.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3e792cadf55a0f5b
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-002
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Admission webhooks (webhooks/)
+    summary: Validates and mutates load-balancer manifests before cluster persistence.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4a2f8b83384bb6fe
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-003
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Helm and Kustomize packaging (helm/, config/)"
+    summary: Ships charts and raw manifests with version tracking in version.txt and version-stable.txt.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f4e546b2cadec13e
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-004
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Conformance testing (conformance/, test/, mocks/)"
+    summary: Verifies controller behavior with mocked cloud APIs and conformance suites.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 671d18257244d896
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-005
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container builds (Dockerfile, .ko.yaml, .go-version)"
+    summary: Supports both Docker and ko image builds pinned to explicit Go versions.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fd08d164e97fe58a
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-006
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Rapid release cadence (v3.8.0, v3.7.1, v3.7.0, v3.6.3, v3.6.2)"
+    summary: Five releases shipped within two months between October and December 2026.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 36e842999cd113fc
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-007
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Strong cloud adoption (4,350 stars, 1,682 forks)"
+    summary: Standard ingress and load-balancer controller across AWS-hosted Kubernetes clusters.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 426f599205afbc26
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-008
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Compact open backlog (70 open issues)
+    summary: Low defect count considering its wide EKS footprint.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bd706a3b92fc901c
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-009
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Generated API docs (crd-ref-docs.yaml, docs/, mkdocs.yml)"
+    summary: Keeps CRD reference documentation synced cleanly from Go definitions.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 05e6cb3141d50e45
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-010
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SIG governance (OWNERS, PROJECT, SECURITY_CONTACTS, code-of-conduct.md)"
+    summary: Follows Kubernetes SIGs governance with SECURITY_CONTACTS in place of a root SECURITY.md.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 923aebecee8da26b
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-011
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer machines free of cloud load-balancer controllers and classifies Apache-2.0 AWS Load Balancer Controller strictly as a remote cloud-ingress Interop t...
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5578452daca99a79
+  - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-012
+    kind: feature
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers the mature Apache-2.0 AWS Elastic Load Balancer controller (v3.8.0, 4,350 star..."
+    summary: "Delivers the mature Apache-2.0 AWS Elastic Load Balancer controller (v3.8.0, 4,350 stars, 1,682 forks, 70 issues) with webhooks/, conformance/, helm/, .ko.yaml, and SECURITY_CON..."
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9c70572164fc41b1
   - id: FEAT-AXOLOTL-001
     kind: feature
     source_slug: axolotl
@@ -40445,6 +40781,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: dd68f4f60310d8da
+  - id: FEAT-BLACKBOX-EXPORTER-001
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-protocol synthetic probing (prober/, config/)"
+    summary: Executes external endpoint probes over network targets and exports results as Prometheus scrape metrics.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 15e1b4f3ab78301a
+  - id: FEAT-BLACKBOX-EXPORTER-002
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Module configuration (blackbox.yml, example.yml, CONFIGURATION.md)"
+    summary: Declares probe modules separately from Prometheus scrape jobs so teams reuse probe definitions cleanly.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5c54c2e2054d1b5e
+  - id: FEAT-BLACKBOX-EXPORTER-003
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Single Go binary (main.go, main_test.go, VERSION)"
+    summary: Ships as a compact self-contained exporter built via .promu.yml and Makefile.common.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7e9ceb3adf83c13a
+  - id: FEAT-BLACKBOX-EXPORTER-004
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Distroless container image (Dockerfile.distroless, Dockerfile)"
+    summary: Cuts runtime container packages and limits attack surface on probe nodes.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 368a6b25d1e0daed
+  - id: FEAT-BLACKBOX-EXPORTER-005
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: End-to-end probe suite (e2e/)
+    summary: Exercises probe execution paths beyond unit tests (main_test.go).
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb3ec4073366c77e
+  - id: FEAT-BLACKBOX-EXPORTER-006
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Strong adoption (6,016 stars, 1,263 forks)"
+    summary: Standard synthetic probing companion inside self-managed Prometheus stacks.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 24c4c1178a750cbd
+  - id: FEAT-BLACKBOX-EXPORTER-007
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Tight backlog (58 open issues)
+    summary: Focused single-purpose scope keeps bug triage small relative to repository scale.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 71d61f1d23cf3e0d
+  - id: FEAT-BLACKBOX-EXPORTER-008
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active late-2026 cadence (v0.30.0, v0.29.1, v0.29.0)"
+    summary: Three releases shipped between October and December 2026 after v0.28.0 (2025-12-06).
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a858eaf0482797b4
+  - id: FEAT-BLACKBOX-EXPORTER-009
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Neutral CNCF stewardship (MAINTAINERS.md, NOTICE, CODE_OF_CONDUCT.md, CONTRIBUTING.md)"
+    summary: Preserves open governance inside the Prometheus organization.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f202dfa349df3a4
+  - id: FEAT-BLACKBOX-EXPORTER-010
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security reporting & agent rules (SECURITY.md, AGENTS.md)"
+    summary: Documents vulnerability disclosure and repository automation guidance explicitly.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c081bc95e784dadb
+  - id: FEAT-BLACKBOX-EXPORTER-011
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of synthetic network-probing daemons and classifies Apache-2.0 Prometheus Blackbox Exporter strictly as a remote observability Interop ...
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 79c9d7be1eabee89
+  - id: FEAT-BLACKBOX-EXPORTER-012
+    kind: feature
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the standard Apache-2.0 synthetic prober exporter (v0.30.0, 6,016 stars, 1,263..."
+    summary: "Provides the standard Apache-2.0 synthetic prober exporter (v0.30.0, 6,016 stars, 1,263 forks, 58 issues) with Dockerfile.distroless, CONFIGURATION.md, SECURITY.md, NOTICE, and ..."
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d5e991d6c674f91e
   - id: FEAT-BLOOD-001
     kind: feature
     source_slug: blood
@@ -140305,6 +140881,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d5c94dc504116cd1
+  - id: FEAT-JOBSET-001
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Distributed JobSet API (main.go, api/, client-go/, pkg/)"
+    summary: Groups multiple Kubernetes Jobs into one coordinated unit for distributed ML training and HPC batch execution.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ba6ce8a7cc74afc
+  - id: FEAT-JOBSET-002
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SDK and examples (sdk/, examples/)"
+    summary: Supplies programmatic helpers and runnable multi-job templates for platform teams.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cc29954b2fd2de79
+  - id: FEAT-JOBSET-003
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Kubernetes Enhancement Proposals (keps/)
+    summary: Tracks API design changes formally inside the repository before implementation.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bc605ea24083bee0
+  - id: FEAT-JOBSET-004
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Helm and Kustomize packaging (charts/, config/)"
+    summary: Ships charts and raw manifests aligned with RELEASE.md and CHANGELOG.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8d592a665ef61a4e
+  - id: FEAT-JOBSET-005
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active 2026 release cadence (v0.13.1, v0.13.0, v0.12.0, v0.11.1, v0.11.0)"
+    summary: "Five tagged releases across 2026, with pushes continuing through 2026-12-27."
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: be2c5f868ff36471
+  - id: FEAT-JOBSET-006
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: High fork-to-star ratio (153 forks across 353 stars)
+    summary: Signals dense contributor engagement relative to overall star count.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c70317458953aa99
+  - id: FEAT-JOBSET-007
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Small open backlog (24 open issues)
+    summary: Focused single-API scope keeps maintenance tight.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9e3093e2a43c8332
+  - id: FEAT-JOBSET-008
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "API lint & CI (cloudbuild.yaml, .golangci-kal.yml, .golangci.yaml)"
+    summary: Enforces Kubernetes API linter rules automatically on every PR.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 025d9438ff4f6144
+  - id: FEAT-JOBSET-009
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual security docs (SECURITY.md, SECURITY_CONTACTS)"
+    summary: Provides both standalone disclosure instructions and SIG contact records.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19fe934372932aad
+  - id: FEAT-JOBSET-010
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-agent contributor files (.agents/, AGENTS.md, CLAUDE.md, GEMINI.md)"
+    summary: Standardizes guidance across automated coding assistants.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2cfb6904718c27a
+  - id: FEAT-JOBSET-011
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of distributed ML/HPC batch controllers and classifies Apache-2.0 JobSet strictly as a remote cluster batch Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c031c2cd28c26e08
+  - id: FEAT-JOBSET-012
+    kind: feature
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides a clean Apache-2.0 Kubernetes batch API (v0.13.1, 353 stars, 153 forks, 24 iss..."
+    summary: "Provides a clean Apache-2.0 Kubernetes batch API (v0.13.1, 353 stars, 153 forks, 24 issues) with sdk/, keps/, SECURITY.md, SECURITY_CONTACTS, and active 2026-12-27 commits."
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 84c48dc029fef3f8
   - id: FEAT-JOYCODE-001
     kind: feature
     source_slug: joycode
@@ -172745,6 +173561,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a2f2dac8a2e9aa48
+  - id: FEAT-LOCAL-PATH-PROVISIONER-001
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dynamic local-path provisioning (main.go, provisioner.go, util.go)"
+    summary: Creates host-backed persistent volumes dynamically on Kubernetes worker nodes without external block storage.
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 928d62ee647fa5d4
+  - id: FEAT-LOCAL-PATH-PROVISIONER-002
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Helper pod execution (helper_pod_test.go)
+    summary: Uses short-lived helper pods to initialize and clean node directories on volume lifecycle events.
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11856a1e6fbd6b39
+  - id: FEAT-LOCAL-PATH-PROVISIONER-003
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Config locking & path safety (config_lock_test.go, nodepath_test.go, path_pattern_test.go)"
+    summary: "Validates configuration reloads, node-path mapping, and path pattern rules via dedicated unit tests."
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8e3b4b20977e0b2e
+  - id: FEAT-LOCAL-PATH-PROVISIONER-004
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Compact single-package layout (provisioner.go, provisioner_test.go, health_test.go)"
+    summary: Keeps the core provisioner small enough to read and audit directly.
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43609f30c3a9fba8
+  - id: FEAT-LOCAL-PATH-PROVISIONER-005
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Vendored dependencies (vendor/, go.mod, go.sum)"
+    summary: Enables reproducible builds inside air-gapped or restricted CI environments.
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 303b3d62fe1f120c
+  - id: FEAT-LOCAL-PATH-PROVISIONER-006
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Ready-to-apply manifests (deploy/, examples/, package/, debug/)"
+    summary: "Bundles default deployment YAML, usage samples, packaging assets, and debug helpers."
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9565b3c8a3e870c6
+  - id: FEAT-LOCAL-PATH-PROVISIONER-007
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Tiny open backlog (24 open issues across 2,980 stars)"
+    summary: Strong signal of narrow scope and mature edge-case coverage.
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4601b31f712257c9
+  - id: FEAT-LOCAL-PATH-PROVISIONER-008
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "RC-gated releases (v0.0.39, v0.0.39-rc1, v0.0.38, v0.0.38-rc1, v0.0.37)"
+    summary: Validates changes via release candidates prior-step tags before final v0.0.x promotion.
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1c8ce0c3eb7b9eb7
+  - id: FEAT-LOCAL-PATH-PROVISIONER-009
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Active December 2026 maintenance (pushed 2026-12-25)
+    summary: Ships steady updates supporting k3s and local Kubernetes clusters.
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 80ebc0efc5cc5012
+  - id: FEAT-LOCAL-PATH-PROVISIONER-010
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: No root SECURITY.md observed
+    summary: Root ships LICENSE and .golangci.json without a standalone root SECURITY.md.
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4d761bfec6e6282b
+  - id: FEAT-LOCAL-PATH-PROVISIONER-011
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer machines free of Kubernetes storage provisioners and classifies Apache-2.0 Rancher local-path-provisioner strictly as a remote/test-cluster storage ...
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aaf5626bf503c971
+  - id: FEAT-LOCAL-PATH-PROVISIONER-012
+    kind: feature
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers a minimal Apache-2.0 dynamic local-storage provisioner (v0.0.39, 2,980 stars, ..."
+    summary: "Delivers a minimal Apache-2.0 dynamic local-storage provisioner (v0.0.39, 2,980 stars, 536 forks, 24 issues) with vendor/, deploy/, RC-gated releases, and focused path/helper te..."
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45eeed56ea6ea2a4
   - id: FEAT-LOGSEQ-001
     kind: feature
     source_slug: logseq
@@ -174965,6 +176021,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 43afd1164dff9607
+  - id: FEAT-LWS-001
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "LeaderWorkerSet & DisaggregatedSet APIs (api/, client-go/, pkg/)"
+    summary: Models multi-host distributed and disaggregated AI inference serving directly as Kubernetes-native APIs.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e9902edbf927ee43
+  - id: FEAT-LWS-002
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "GA v1.x stability (v1.1.0, v1.0.0)"
+    summary: Graduated from v0.11.1 (2026-10-01) to v1.0.0 (2026-10-16) and v1.1.0 (2026-12-04).
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 84fca994798c7d8a
+  - id: FEAT-LWS-003
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Kubernetes Enhancement Proposals (keps/)
+    summary: Documents API evolution transparently before code through structured proposals.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 87e68f6b8433e045
+  - id: FEAT-LWS-004
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Typed Go client (client-go/)
+    summary: Ships generated clients so platform controllers and kueue integrations remain strongly typed.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e463c0e8e7b71e3d
+  - id: FEAT-LWS-005
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Helm and Kustomize packaging (charts/, config/)"
+    summary: Supports chart-driven and raw manifest installations cleanly.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7ecaf85b91b2aaf9
+  - id: FEAT-LWS-006
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "API lint enforcement (.golangci-kal.yml, .golangci.yaml)"
+    summary: Validates Kubernetes API conventions automatically in CI (cloudbuild.yaml).
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f4bc23dd6da68207
+  - id: FEAT-LWS-007
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Low defect backlog (38 open issues across 926 stars)
+    summary: Tight scope around serving group semantics yields fast iteration.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ebbfb3b552ad2b77
+  - id: FEAT-LWS-008
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dedicated site and docs (site/, docs/, netlify.toml)"
+    summary: Publishes versioned reference docs at lws.sigs.k8s.io.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 55d195a4d6ff2370
+  - id: FEAT-LWS-009
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual security docs (SECURITY.md, SECURITY_CONTACTS)"
+    summary: Supplies both standalone disclosure guidance and Kubernetes SIG contact records.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 36db54fda108a99e
+  - id: FEAT-LWS-010
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Companion to JobSet
+    summary: Focuses on long-lived distributed serving groups while JobSet handles distributed batch training/HPC jobs.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 56d4d268e1a1349b
+  - id: FEAT-LWS-011
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of multi-node AI-serving controllers and classifies Apache-2.0 LeaderWorkerSet (LWS) strictly as a remote cluster serving Interop targe...
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 51f0314cf74f26c5
+  - id: FEAT-LWS-012
+    kind: feature
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Delivers a GA Apache-2.0 Kubernetes API for distributed and disaggregated AI serving (v...
+    summary: "Delivers a GA Apache-2.0 Kubernetes API for distributed and disaggregated AI serving (v1.1.0, 926 stars, 226 forks, 38 issues) with SECURITY.md, SECURITY_CONTACTS, keps/, client..."
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 849a1ad03a8ddba6
   - id: FEAT-MACOS-SEATBELT-001
     kind: feature
     source_slug: macos-seatbelt
@@ -196945,6 +198241,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 5b509676f373d521
+  - id: FEAT-NODE-FEATURE-DISCOVERY-001
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Hardware feature sources (source/, api/, cmd/, pkg/)"
+    summary: Detects host hardware capabilities and advertises structured node labels and feature objects for Kubernetes scheduling.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43962eebce2284e4
+  - id: FEAT-NODE-FEATURE-DISCOVERY-002
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Operator and operand split (Dockerfile.operator, Dockerfile.operand, deployment/)"
+    summary: Separates lifecycle management images from node-level discovery workloads.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 494d9d6e5a1f1051
+  - id: FEAT-NODE-FEATURE-DISCOVERY-003
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Ultra-low open backlog (8 open issues across 1,097 stars)"
+    summary: Indicates exceptional focus and tight maintainer triage.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2123ed0c21da165
+  - id: FEAT-NODE-FEATURE-DISCOVERY-004
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active Q4 2026 updates (v0.20.1, v0.20.0, v0.19.0)"
+    summary: Pushed through 2026-12-27 after v0.20.1 (2026-10-23) and v0.18.3 (2025-11-05).
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9aff328fdbfda06f
+  - id: FEAT-NODE-FEATURE-DISCOVERY-005
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Design enhancements (enhancements/, docs/, demo/, examples/)"
+    summary: Records architectural proposals alongside runnable samples.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "0bf4e529fcaf15aa"
+  - id: FEAT-NODE-FEATURE-DISCOVERY-006
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Artifact Hub metadata (artifacthub-repo.yml)
+    summary: Publishes Helm discovery metadata cleanly for platform teams.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c0401022fc5f1cee
+  - id: FEAT-NODE-FEATURE-DISCOVERY-007
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Local dev loop (Tiltfile, Makefile, test/, testdata/)"
+    summary: Supports repeatable local Kubernetes development and fixture-driven testing.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 25b65244078b3bc0
+  - id: FEAT-NODE-FEATURE-DISCOVERY-008
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SIG CI & coverage (cloudbuild.yaml, codecov.yml, netlify.toml)"
+    summary: "Wires automated builds, test coverage, and documentation publishing."
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8679acff252edf0e
+  - id: FEAT-NODE-FEATURE-DISCOVERY-009
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SIG governance (OWNERS, SECURITY_CONTACTS, CONTRIBUTING.md, code-of-conduct.md)"
+    summary: Follows Kubernetes SIGs rules with SECURITY_CONTACTS instead of a root SECURITY.md.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e6913bc69b1e5197
+  - id: FEAT-NODE-FEATURE-DISCOVERY-010
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Core dependency for GPU stacks
+    summary: Supplies the node hardware labels consumed by NVIDIA GPU Operator and specialized schedulers.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bc92c94756e89e43
+  - id: FEAT-NODE-FEATURE-DISCOVERY-011
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of Kubernetes node-discovery DaemonSets and classifies Apache-2.0 Node Feature Discovery (NFD) strictly as a remote cluster hardware-la...
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5954278db8a7a221
+  - id: FEAT-NODE-FEATURE-DISCOVERY-012
+    kind: feature
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the standard Apache-2.0 Kubernetes hardware-discovery addon (v0.20.1, 1,097 st..."
+    summary: "Provides the standard Apache-2.0 Kubernetes hardware-discovery addon (v0.20.1, 1,097 stars, 338 forks, 8 issues) with Dockerfile.operator, Dockerfile.operand, enhancements/, SEC..."
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7c3a09637a135af2
   - id: FEAT-NOMAD-001
     kind: feature
     source_slug: nomad
@@ -198845,6 +200381,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 8d7dd197f469e48e
+  - id: FEAT-OCM-001
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Hub-spoke multi-cluster core (cmd/, pkg/, deploy/, manifests/)"
+    summary: "Coordinates Kubernetes cluster registration, work distribution, and placement across fleets under CNCF Incubating stewardship."
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fe2b4e35286da93a
+  - id: FEAT-OCM-002
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Vendored reproducible builds (vendor/, dependencymagnet/, build/)"
+    summary: Pins Go dependencies inside the repo for consistent air-gapped builds.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e0086cddf6f58abb
+  - id: FEAT-OCM-003
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Solution patterns & troubleshooting (solutions/, troubleshooting/, development.md)"
+    summary: Documents real multi-cluster deployment recipes and operational triage paths.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7c7952e6d49de7f4
+  - id: FEAT-OCM-004
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Mature post-1.0 releases (v1.4.0, v1.3.1, v1.3.0, v1.2.1, v1.0.1)"
+    summary: Active multi-minor progression through October 2026 with pushes continuing through 2026-12-23.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1f3b1cb72fd5a091
+  - id: FEAT-OCM-005
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security transparency (SECURITY.md, SECURITY-INSIGHTS.yml, SELF_ASSESSMENT.md)"
+    summary: Tracks formal CNCF security self-assessment and machine-readable insights.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 78906cd52d17349b
+  - id: FEAT-OCM-006
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "AI & agent governance (AI_POLICY.md, AGENTS.md)"
+    summary: Publishes explicit policy rules for AI-assisted contributions.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8754426e01aedbbd
+  - id: FEAT-OCM-007
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "DCO & contributor hygiene (DCO, OWNERS, CONTRIBUTING.md, CODE_OF_CONDUCT.md)"
+    summary: Enforces signed-off commits and structured reviewer ownership.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b849c41b714a8ce
+  - id: FEAT-OCM-008
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Production proof (ADOPTERS.md)
+    summary: Lists real organizations running OCM multi-cluster fleets.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ad14eb4eae4959e
+  - id: FEAT-OCM-009
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Low open backlog (43 open issues across 1,161 stars)"
+    summary: Well-triaged core control plane relative to fleet complexity.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 396657d2116e26bb
+  - id: FEAT-OCM-010
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automated quality checks (.golangci.yaml, .codecov.yml, test/)"
+    summary: "Covers Go lint rules, coverage tracking, and multi-cluster integration suites."
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 975d11806bf2ce90
+  - id: FEAT-OCM-011
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of multi-cluster hub/spoke control planes and classifies Apache-2.0 OCM strictly as a remote fleet-orchestration Interop target (ADR-00...
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ff6fcb8b4eb75f1e
+  - id: FEAT-OCM-012
+    kind: feature
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers a CNCF Incubating Apache-2.0 multi-cluster core (v1.4.0, 1,161 stars, 208 fork..."
+    summary: "Delivers a CNCF Incubating Apache-2.0 multi-cluster core (v1.4.0, 1,161 stars, 208 forks, 43 issues) with SECURITY.md, SECURITY-INSIGHTS.yml, SELF_ASSESSMENT.md, ADOPTERS.md, AI..."
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2a59dae7ffffddb8
   - id: FEAT-OFFICIAL-MCP-REGISTRY-001
     kind: feature
     source_slug: official-mcp-registry
@@ -253245,6 +255021,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 19cad3da3cd02a9f
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-001
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CSI volume secret mounting (apis/, cmd/, pkg/, provider/)"
+    summary: Integrates external secrets managers directly into pod lifecycles via standard CSI volume mounts instead of writing secrets solely into etcd.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 13302d9b0bfcdb51
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-002
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Provider plugin boundary (provider/)
+    summary: Delegates vendor-specific vault authentication and retrieval to external provider binaries.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d5df18b56f0d52a
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-003
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Optional Secret sync controller (controllers/, config/)"
+    summary: Optionally projects mounted material into native Kubernetes Secrets when workloads require environment variables.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b1166052e1f54225
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-004
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Packaging & staging (charts/, deploy/, manifest_staging/)"
+    summary: "Supports Helm charts, raw deployment manifests, and staged release artifacts."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ff33a489d11d5019
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-005
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container & release pipeline (docker/, .goreleaser.yml, .trivyignore)"
+    summary: Builds images and tracks vulnerability scan suppressions explicitly in Git.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 261096507a28eb18
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-006
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual-branch patch discipline (v1.6.2, v1.5.7, v1.6.1, v1.6.0, v1.5.6)"
+    summary: Maintains backward-compatible patch releases across two active minor lines.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 53c15c148dc03ed2
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-007
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Low defect backlog (24 open issues across 1,579 stars)"
+    summary: Narrow driver scope yields predictable operational stability.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d9711888ce3ccd5
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-008
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automated doc & coverage gates (codecov.yml, .markdownlinkcheck.json, .golangci.yml)"
+    summary: "Guards Go code quality, test coverage, and documentation links."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2fba39c54815e839
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-009
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Third-party notices (third_party/, LICENSE)"
+    summary: Tracks bundled third-party code cleanly under Apache-2.0.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 75bce53fa51247f3
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-010
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SIG governance (OWNERS, PROJECT, SECURITY_CONTACTS, code-of-conduct.md)"
+    summary: Follows Kubernetes SIGs stewardship with SECURITY_CONTACTS instead of a root SECURITY.md.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 30efc28b603a8e8d
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-011
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer secrets outside child processes via first-party pure-Rust brokers and classifies Apache-2.0 Secrets Store CSI Driver strictly as a remote Kubernetes...
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c260f7d8171e40f7
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-012
+    kind: feature
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the standard Apache-2.0 Kubernetes CSI secrets driver (v1.6.2, v1.5.7, 1,579 s..."
+    summary: "Provides the standard Apache-2.0 Kubernetes CSI secrets driver (v1.6.2, v1.5.7, 1,579 stars, 347 forks, 24 issues) with provider/, charts/, .trivyignore, SECURITY_CONTACTS, and ..."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d0c930c3764a178a
   - id: FEAT-SECURITY-BENCHMARKS-001
     kind: feature
     source_slug: security-benchmarks
@@ -320325,6 +322341,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 50520c73b0119488
+  - id: PAIN-AWS-LOAD-BALANCER-CONTROLLER-001
+    kind: pain-point
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Cloud-native ELB controller vs. portable proxy (Envoy Gateway)
+    summary: Integrates tightly with AWS load balancers (v3.8.0) at the cost of cloud-provider lock-in.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8fd35a6832a19442
+  - id: PAIN-AWS-LOAD-BALANCER-CONTROLLER-002
+    kind: pain-point
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Annotation-heavy Ingress vs. Gateway API
+    summary: Supports legacy annotations widely while modern clusters move toward role-based Gateway API specs.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 18e26f88c9042474
+  - id: PAIN-AWS-LOAD-BALANCER-CONTROLLER-003
+    kind: pain-point
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cloud ingress controllers strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8c358f8dc6fb0057
+  - id: PAIN-AWS-LOAD-BALANCER-CONTROLLER-004
+    kind: pain-point
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Granting broad unscoped cloud IAM roles to cluster controllers.
+    summary: Granting broad unscoped cloud IAM roles to cluster controllers.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 25f45a8b26139e78
+  - id: PAIN-AWS-LOAD-BALANCER-CONTROLLER-005
+    kind: pain-point
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing default public exposure of internal cluster services.
+    summary: Allowing default public exposure of internal cluster services.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7c9ac018a3779172
+  - id: PAIN-AWS-LOAD-BALANCER-CONTROLLER-006
+    kind: pain-point
+    source_slug: aws-load-balancer-controller
+    source_name: AWS Load Balancer Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local developer ADE binaries to single-cloud ingress controllers.
+    summary: Coupling local developer ADE binaries to single-cloud ingress controllers.
+    origin: dossier
+    origin_ref: dossiers/aws-load-balancer-controller/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 66ad69dd258afd99
   - id: PAIN-AXOLOTL-001
     kind: pain-point
     source_slug: axolotl
@@ -323325,6 +325461,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3efe163ba043de7f
+  - id: PAIN-BLACKBOX-EXPORTER-001
+    kind: pain-point
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Synthetic external prober vs. in-process metrics
+    summary: Captures user-visible reachability and TLS validity from outside services without replacing internal node-exporter or app metrics.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6184ec99ba8147f8
+  - id: PAIN-BLACKBOX-EXPORTER-002
+    kind: pain-point
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Focused single binary vs. hosted uptime SaaS
+    summary: "Eliminates recurring vendor bills while placing probe placement, egress security, and alerting on platform teams."
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 18a0b73a388e3706
+  - id: PAIN-BLACKBOX-EXPORTER-003
+    kind: pain-point
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps observability exporters strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 00d982ddefc4f071
+  - id: PAIN-BLACKBOX-EXPORTER-004
+    kind: pain-point
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing caller-controlled /probe endpoints without auth and egress allowlists.
+    summary: Exposing caller-controlled /probe endpoints without auth and egress allowlists.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b0ffbca8d5f7d298
+  - id: PAIN-BLACKBOX-EXPORTER-005
+    kind: pain-point
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Token Optimization
+    title: Storing plaintext probe tokens inside shared YAML ConfigMaps.
+    summary: Storing plaintext probe tokens inside shared YAML ConfigMaps.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb5d19ffce54b1ae
+  - id: PAIN-BLACKBOX-EXPORTER-006
+    kind: pain-point
+    source_slug: blackbox-exporter
+    source_name: Prometheus Blackbox Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running cluster synthetic probers inside local developer ADE binaries.
+    summary: Running cluster synthetic probers inside local developer ADE binaries.
+    origin: dossier
+    origin_ref: dossiers/blackbox-exporter/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d344e834b121eaad
   - id: PAIN-BLOOD-001
     kind: pain-point
     source_slug: blood
@@ -378025,6 +380281,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: b43a167e472ca90b
+  - id: PAIN-JOBSET-001
+    kind: pain-point
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Batch JobSet vs. serving LWS
+    summary: Designed for finite ML training and HPC runs rather than long-lived inference serving groups (LWS).
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 33bb1f1b0761a69d
+  - id: PAIN-JOBSET-002
+    kind: pain-point
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Pre-1.0 Kubernetes primitive vs. full ML platform
+    summary: "Composable building block requiring Kueue, Volcano, or higher-level operators for end-to-end UX."
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d896e1a1896f2bbe
+  - id: PAIN-JOBSET-003
+    kind: pain-point
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps distributed batch controllers strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f3075282dd9b48c
+  - id: PAIN-JOBSET-004
+    kind: pain-point
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Submitting uncapped distributed GPU jobs without hard admission quotas.
+    summary: Submitting uncapped distributed GPU jobs without hard admission quotas.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d4e0d7ff66e4b27
+  - id: PAIN-JOBSET-005
+    kind: pain-point
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running multi-job training communication across unisolated shared pod networks.
+    summary: Running multi-job training communication across unisolated shared pod networks.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dade68b317c5a742
+  - id: PAIN-JOBSET-006
+    kind: pain-point
+    source_slug: jobset
+    source_name: JobSet
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local developer ADE binaries to cluster batch controllers.
+    summary: Coupling local developer ADE binaries to cluster batch controllers.
+    origin: dossier
+    origin_ref: dossiers/jobset/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f73cd12223dbf896
   - id: PAIN-JOYCODE-001
     kind: pain-point
     source_slug: joycode
@@ -395265,6 +397641,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: b14adcb98482e4b8
+  - id: PAIN-LOCAL-PATH-PROVISIONER-001
+    kind: pain-point
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Minimal local-path provisioner vs. Longhorn / OpenEBS
+    summary: "Zero storage-replication overhead for k3s, CI, and dev clusters (24 issues), unsuitable for HA workloads needing cross-node failover."
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5c2c2917fe663737
+  - id: PAIN-LOCAL-PATH-PROVISIONER-002
+    kind: pain-point
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: v0.0.x simplicity vs. CSI feature richness
+    summary: "Lightweight host-directory binding lacks snapshots, cloning, and hard volume quotas."
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92068b0974fd4e84
+  - id: PAIN-LOCAL-PATH-PROVISIONER-003
+    kind: pain-point
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cluster storage controllers strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a6e88fdaa7847d13
+  - id: PAIN-LOCAL-PATH-PROVISIONER-004
+    kind: pain-point
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Treating non-replicated host-path volumes as durable HA production storage.
+    summary: Treating non-replicated host-path volumes as durable HA production storage.
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ce92625071a9308
+  - id: PAIN-LOCAL-PATH-PROVISIONER-005
+    kind: pain-point
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Mounting broad host directories without isolated data partitions.
+    summary: Mounting broad host directories without isolated data partitions.
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce4efd01e9bd48b2
+  - id: PAIN-LOCAL-PATH-PROVISIONER-006
+    kind: pain-point
+    source_slug: local-path-provisioner
+    source_name: Rancher local-path-provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local developer ADE binaries to cluster storage provisioners.
+    summary: Coupling local developer ADE binaries to cluster storage provisioners.
+    origin: dossier
+    origin_ref: dossiers/local-path-provisioner/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 520c3c83af2fded6
   - id: PAIN-LOGSEQ-001
     kind: pain-point
     source_slug: logseq
@@ -396765,6 +399261,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a5f66e4298a56741
+  - id: PAIN-LWS-001
+    kind: pain-point
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Serving-native LWS vs. batch JobSet
+    summary: "Built for persistent, rolling-updated inference replicas rather than finite training jobs (JobSet)."
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: baeef562791636cd
+  - id: PAIN-LWS-002
+    kind: pain-point
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Standard Kubernetes API vs. proprietary inference SaaS
+    summary: Portable across clusters and clouds while leaving GPU autoscaling and model routing to platform teams.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b1841faaa42aa618
+  - id: PAIN-LWS-003
+    kind: pain-point
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps distributed serving controllers strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f1f57b6a12ad24b5
+  - id: PAIN-LWS-004
+    kind: pain-point
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running distributed multi-host inference traffic across unisolated pod networks.
+    summary: Running distributed multi-host inference traffic across unisolated pod networks.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4d77c05bf396ee18
+  - id: PAIN-LWS-005
+    kind: pain-point
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing single-worker faults to loop entire clusters without bounded restart policies.
+    summary: Allowing single-worker faults to loop entire clusters without bounded restart policies.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7ebb85013bbcf909
+  - id: PAIN-LWS-006
+    kind: pain-point
+    source_slug: lws
+    source_name: LeaderWorkerSet (LWS)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local developer ADE binaries to remote multi-node serving APIs.
+    summary: Coupling local developer ADE binaries to remote multi-node serving APIs.
+    origin: dossier
+    origin_ref: dossiers/lws/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8bc2e2cfac3252e2
   - id: PAIN-MACOS-SEATBELT-001
     kind: pain-point
     source_slug: macos-seatbelt
@@ -407485,6 +410101,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 4eb47e850f3daa1f
+  - id: PAIN-NODE-FEATURE-DISCOVERY-001
+    kind: pain-point
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dynamic hardware discovery vs. static cloud labels
+    summary: "Automates bare-metal and heterogeneous node labeling without manual ops, unnecessary on uniform cloud node pools."
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3bed256afb8c7bdc
+  - id: PAIN-NODE-FEATURE-DISCOVERY-002
+    kind: pain-point
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Separate operator + operand images vs. single binary
+    summary: Clear upgrade separation while requiring paired version pinning.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ac729e75d2023d28
+  - id: PAIN-NODE-FEATURE-DISCOVERY-003
+    kind: pain-point
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps node-labeling DaemonSets strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 25fd9ace299798bb
+  - id: PAIN-NODE-FEATURE-DISCOVERY-004
+    kind: pain-point
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Letting unverified discovery sources inject arbitrary scheduling labels.
+    summary: Letting unverified discovery sources inject arbitrary scheduling labels.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6c709f3d2d1cc82c
+  - id: PAIN-NODE-FEATURE-DISCOVERY-005
+    kind: pain-point
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running host-inspection pods without minimal mounts and digest pins.
+    summary: Running host-inspection pods without minimal mounts and digest pins.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 22c3d2b3852a9a47
+  - id: PAIN-NODE-FEATURE-DISCOVERY-006
+    kind: pain-point
+    source_slug: node-feature-discovery
+    source_name: Node Feature Discovery (NFD)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local developer ADE binaries to cluster hardware-discovery addons.
+    summary: Coupling local developer ADE binaries to cluster hardware-discovery addons.
+    origin: dossier
+    origin_ref: dossiers/node-feature-discovery/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 23265baf05b7954d
   - id: PAIN-NOMAD-001
     kind: pain-point
     source_slug: nomad
@@ -408505,6 +411241,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: da01a2c1788a31d6
+  - id: PAIN-OCM-001
+    kind: pain-point
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: OCM hub-spoke vs. Karmada
+    summary: "Strong pull-based agent model and CNCF security docs (SECURITY-INSIGHTS.yml, SELF_ASSESSMENT.md), while Karmada emphasizes transparent Kubernetes API scheduling federation."
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f418f51e2bce0de3
+  - id: PAIN-OCM-002
+    kind: pain-point
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-cluster control plane vs. single-cluster GitOps
+    summary: Adds management-cluster operational overhead unnecessary for small single-region teams.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 873c3a7645fae310
+  - id: PAIN-OCM-003
+    kind: pain-point
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps fleet control planes strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c0a03163e9ac20bc
+  - id: PAIN-OCM-004
+    kind: pain-point
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Auto-approving unknown spoke cluster registrations without manual or cryptographic review.
+    summary: Auto-approving unknown spoke cluster registrations without manual or cryptographic review.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 203effa6b3ff9e2a
+  - id: PAIN-OCM-005
+    kind: pain-point
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Granting unrestricted cluster-admin blast radius to every hub-managed agent.
+    summary: Granting unrestricted cluster-admin blast radius to every hub-managed agent.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2a5fb9b99b46e257
+  - id: PAIN-OCM-006
+    kind: pain-point
+    source_slug: ocm
+    source_name: Open Cluster Management (OCM)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Embedding multi-cluster hub controllers inside local developer ADE binaries.
+    summary: Embedding multi-cluster hub controllers inside local developer ADE binaries.
+    origin: dossier
+    origin_ref: dossiers/ocm/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 116d0524ff956bed
   - id: PAIN-OFFICIAL-MCP-REGISTRY-001
     kind: pain-point
     source_slug: official-mcp-registry
@@ -437945,6 +440801,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 608704e5d68bfc8a
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-001
+    kind: pain-point
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Ephemeral CSI mounts vs. external-secrets operator
+    summary: "Keeps secret bytes out of etcd by default, though apps needing env vars still require sync or app-side file reads."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4bb93d24478944c5
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-002
+    kind: pain-point
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Node DaemonSet vs. cluster-only controller
+    summary: "Runs on every worker node, adding per-node footprint and host-mount audit scope."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f9949f580f12a087
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-003
+    kind: pain-point
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. local Sharbh broker
+    summary: Sharbh handles local agent secrets outside child processes directly in Rust; this driver serves remote Kubernetes pods (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c23c4f6c07648e59
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-004
+    kind: pain-point
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Silently duplicating ephemeral secrets back into etcd stores by default.
+    summary: Silently duplicating ephemeral secrets back into etcd stores by default.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 23822a7dba50d423
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-005
+    kind: pain-point
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping node-wide privileged DaemonSets without pinned digests or .trivyignore reviews.
+    summary: Shipping node-wide privileged DaemonSets without pinned digests or .trivyignore reviews.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 29c664c5ef1abad0
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-006
+    kind: pain-point
+    source_slug: secrets-store-csi-driver
+    source_name: Secrets Store CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on cluster CSI mounts for local developer laptop secret isolation.
+    summary: Relying on cluster CSI mounts for local developer laptop secret isolation.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3b41109d629870d8
   - id: PAIN-SECURITY-BENCHMARKS-001
     kind: pain-point
     source_slug: security-benchmarks

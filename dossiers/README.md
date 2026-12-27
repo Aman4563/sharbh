@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 972 (7 manual source-level audits + 965 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 513 | `Disqualified`: 120
+* **Total Tool Dossiers:** 980 (7 manual source-level audits + 973 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 521 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 35 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1181,3 +1181,11 @@
 | NVIDIA k8s-device-plugin | [k8s-device-plugin](./k8s-device-plugin/README.md) | Open-source, **Apache-2.0** *(Kubernetes GPU device plugin)* | **Interop** |
 | Kured | [kured](./kured/README.md) | Open-source, **Apache-2.0** *(Kubernetes node reboot daemon)* | **Interop** |
 | K8up | [k8up](./k8up/README.md) | Open-source, **Apache-2.0** *(Kubernetes & OpenShift backup operator)* | **Interop** |
+| Prometheus Blackbox Exporter | [blackbox-exporter](./blackbox-exporter/README.md) | Open-source, **Apache-2.0** *(synthetic endpoint prober exporter)* | **Interop** |
+| AWS Load Balancer Controller | [aws-load-balancer-controller](./aws-load-balancer-controller/README.md) | Open-source, **Apache-2.0** *(AWS Elastic Load Balancer controller)* | **Interop** |
+| Rancher local-path-provisioner | [local-path-provisioner](./local-path-provisioner/README.md) | Open-source, **Apache-2.0** *(dynamic local-storage provisioner)* | **Interop** |
+| Secrets Store CSI Driver | [secrets-store-csi-driver](./secrets-store-csi-driver/README.md) | Open-source, **Apache-2.0** *(ephemeral CSI secrets mount driver)* | **Interop** |
+| Open Cluster Management (OCM) | [ocm](./ocm/README.md) | Open-source, **Apache-2.0** *(CNCF Incubating multi-cluster control plane)* | **Interop** |
+| Node Feature Discovery (NFD) | [node-feature-discovery](./node-feature-discovery/README.md) | Open-source, **Apache-2.0** *(hardware feature detection & node labeling)* | **Interop** |
+| LeaderWorkerSet (LWS) | [lws](./lws/README.md) | Open-source, **Apache-2.0** *(distributed AI serving API)* | **Interop** |
+| JobSet | [jobset](./jobset/README.md) | Open-source, **Apache-2.0** *(distributed ML/HPC batch API)* | **Interop** |
