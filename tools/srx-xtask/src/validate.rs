@@ -234,7 +234,14 @@ const K_INV_15_AMBIENT_KEYS: &[&str] = &[
 
 fn k_inv_15_package_banned(pkg: &str) -> &'static [&'static str] {
     match pkg {
-        "srxd" | "srx-sandbox" | "srx-ui" => &[
+        "srxd" => &[
+            "rustls",
+            "iroh",
+            "webpki-roots",
+            "landlock",
+            "seccompiler",
+        ],
+        "srx-sandbox" | "srx-ui" => &[
             "rustls",
             "iroh",
             "ring",
@@ -4502,6 +4509,48 @@ mod validate_hardening_tests {
         assert!(errs.iter().any(|m| m.contains("'rusqlite'")));
         assert!(errs.iter().any(|m| m.contains("'tokio'")));
         assert!(errs.iter().any(|m| m.contains("'srxd'")));
+    }
+
+    #[test]
+    fn k_inv_15_srxd_allows_ring_only_while_keeping_sandbox_and_ui_banned() {
+        let mut errs = Vec::new();
+        check_k_inv_15_tree_bans(
+            "srxd",
+            "--no-default-features",
+            "srxd v0.0.1\n└── ring v0.17.14\n",
+            &mut errs,
+        );
+        assert!(
+            errs.is_empty(),
+            "srxd permits ring for stateless signature verification: {errs:?}"
+        );
+
+        check_k_inv_15_tree_bans(
+            "srxd",
+            "--no-default-features",
+            "srxd v0.0.1\n├── rustls v0.23.0\n├── iroh v1.0.0\n├── webpki-roots v0.26.11\n├── landlock v0.4.0\n└── seccompiler v0.5.0\n",
+            &mut errs,
+        );
+        for banned in ["'rustls'", "'iroh'", "'webpki-roots'", "'landlock'", "'seccompiler'"] {
+            assert!(
+                errs.iter().any(|m| m.contains(banned)),
+                "srxd must still ban {banned}: {errs:?}"
+            );
+        }
+
+        for pkg in ["srx-sandbox", "srx-ui"] {
+            let mut pkg_errs = Vec::new();
+            check_k_inv_15_tree_bans(
+                pkg,
+                "--no-default-features",
+                &format!("{pkg} v0.0.1\n└── ring v0.17.14\n"),
+                &mut pkg_errs,
+            );
+            assert!(
+                pkg_errs.iter().any(|m| m.contains("'ring'")),
+                "{pkg} must still ban ring: {pkg_errs:?}"
+            );
+        }
     }
 
     #[test]

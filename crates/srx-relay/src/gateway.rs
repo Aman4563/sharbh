@@ -4230,7 +4230,11 @@ mod opencode_tests {
                 "/api/v1/roam/onboarding",
                 rpc_kind::CMD_ROAM_ONBOARDING_SYNC,
             ),
-            ("GET", "/api/v1/roam/plugins", rpc_kind::CMD_ROAM_PLUGIN_LIST),
+            (
+                "GET",
+                "/api/v1/roam/plugins",
+                rpc_kind::CMD_ROAM_PLUGIN_LIST,
+            ),
             (
                 "POST",
                 "/api/v1/roam/plugins/toggle",

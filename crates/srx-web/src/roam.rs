@@ -167,14 +167,15 @@ pub fn render_roam_search(query: &str) -> String {
 }
 
 /// Renders `GET /roam/plugins` (44 built-in + installed plugins, verdicts, zero-JS toggle forms).
-pub fn render_roam_plugins(
-    plugins: &[srx_proto::RoamPluginRowDto],
-    is_operator: bool,
-) -> String {
+pub fn render_roam_plugins(plugins: &[srx_proto::RoamPluginRowDto], is_operator: bool) -> String {
     let mut rows = String::new();
     for p in plugins {
         let state = format!("{:?}", p.verdict);
-        let action = if is_operator && !p.required && p.verdict != srx_proto::RoamPluginVerdict::Refused && p.verdict != srx_proto::RoamPluginVerdict::Shadowed {
+        let action = if is_operator
+            && !p.required
+            && p.verdict != srx_proto::RoamPluginVerdict::Refused
+            && p.verdict != srx_proto::RoamPluginVerdict::Shadowed
+        {
             let next_val = if p.enabled { "false" } else { "true" };
             let btn_lbl = if p.enabled { "Disable" } else { "Enable" };
             format!(

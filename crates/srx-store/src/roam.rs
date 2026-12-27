@@ -685,7 +685,9 @@ impl KernelStore {
         now_ns: i64,
     ) -> Result<usize, KernelError> {
         if place_id == "global" {
-            return Err(KernelError::Storage("Global place cannot be archived".to_owned()));
+            return Err(KernelError::Storage(
+                "Global place cannot be archived".to_owned(),
+            ));
         }
         let mut conn = self
             .conn
@@ -697,9 +699,13 @@ impl KernelStore {
         let all_edges: Vec<(String, Option<String>)> = {
             let mut stmt = tx
                 .prepare("SELECT place_id, parent_id FROM roam_places")
-                .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree scan: {e}")))?;
+                .map_err(|e| {
+                    KernelError::Storage(format!("archive_roam_place_subtree scan: {e}"))
+                })?;
             stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-                .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree query: {e}")))?
+                .map_err(|e| {
+                    KernelError::Storage(format!("archive_roam_place_subtree query: {e}"))
+                })?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree row: {e}")))?
         };
@@ -743,7 +749,9 @@ impl KernelStore {
         now_ns: i64,
     ) -> Result<RoamPlaceMoveResp, KernelError> {
         if place_id == "global" {
-            return Err(KernelError::Storage("Global place cannot be moved".to_owned()));
+            return Err(KernelError::Storage(
+                "Global place cannot be moved".to_owned(),
+            ));
         }
         let mut conn = self
             .conn

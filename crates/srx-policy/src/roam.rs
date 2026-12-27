@@ -252,9 +252,9 @@ pub fn validate_roam_plugin_manifest(
     }
     let val: serde_json::Value = serde_json::from_slice(raw_bytes)
         .map_err(|e| RoamPolicyError::InvalidInput(format!("invalid plugin.json: {e}")))?;
-    let obj = val
-        .as_object()
-        .ok_or_else(|| RoamPolicyError::InvalidInput("plugin.json must be a JSON object".to_owned()))?;
+    let obj = val.as_object().ok_or_else(|| {
+        RoamPolicyError::InvalidInput("plugin.json must be a JSON object".to_owned())
+    })?;
     let known = [
         "$schema",
         "name",
@@ -475,14 +475,26 @@ mod roam_policy_tests {
         assert!(validate_roam_plugin_manifest(builtin_ver, true, &policy).is_err());
 
         let rows = resolve_roam_plugin_discovery(&[
-            (RoamPluginSourceKind::InstanceFolder, "inst/polls".to_owned(), m.clone()),
-            (RoamPluginSourceKind::SharedFolder, "shared/polls".to_owned(), m.clone()),
+            (
+                RoamPluginSourceKind::InstanceFolder,
+                "inst/polls".to_owned(),
+                m.clone(),
+            ),
+            (
+                RoamPluginSourceKind::SharedFolder,
+                "shared/polls".to_owned(),
+                m.clone(),
+            ),
         ]);
         assert_eq!(rows[0].verdict, RoamPluginVerdict::Active);
         assert_eq!(rows[1].verdict, RoamPluginVerdict::Shadowed);
 
         let dup_rows = resolve_roam_plugin_discovery(&[
-            (RoamPluginSourceKind::OwnerSource, "a/polls".to_owned(), m.clone()),
+            (
+                RoamPluginSourceKind::OwnerSource,
+                "a/polls".to_owned(),
+                m.clone(),
+            ),
             (RoamPluginSourceKind::OwnerSource, "b/polls".to_owned(), m),
         ]);
         assert_eq!(dup_rows[0].verdict, RoamPluginVerdict::Refused);

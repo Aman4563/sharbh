@@ -1545,23 +1545,30 @@ fn run() -> Result<(), String> {
                     }
                 }
                 "ver-surf-85" => {
-                    let r = runner.run_ver_surf_85().map_err(|e| e.to_string())?;
-                    if json {
-                        println!("{}", serde_json::to_string(&r).map_err(|e| e.to_string())?);
-                    } else {
-                        println!(
-                            "srx-drive ver-surf-85: bare_pages={} srx={} logseq={} thread_first={} passed={}",
-                            r.bare_pages_not_vault,
-                            r.srx_marker_detected,
-                            r.logseq_marker_detected,
-                            r.thread_first_default_intact,
-                            r.passed
-                        );
+                    #[cfg(feature = "index-workloads")]
+                    {
+                        let r = runner.run_ver_surf_85().map_err(|e| e.to_string())?;
+                        if json {
+                            println!("{}", serde_json::to_string(&r).map_err(|e| e.to_string())?);
+                        } else {
+                            println!(
+                                "srx-drive ver-surf-85: bare_pages={} srx={} logseq={} thread_first={} passed={}",
+                                r.bare_pages_not_vault,
+                                r.srx_marker_detected,
+                                r.logseq_marker_detected,
+                                r.thread_first_default_intact,
+                                r.passed
+                            );
+                        }
+                        if r.passed {
+                            Ok(())
+                        } else {
+                            Err("workload ver-surf-85 failed".to_owned())
+                        }
                     }
-                    if r.passed {
-                        Ok(())
-                    } else {
-                        Err("workload ver-surf-85 failed".to_owned())
+                    #[cfg(not(feature = "index-workloads"))]
+                    {
+                        Err("workload 'ver-surf-85' requires --features index-workloads".to_owned())
                     }
                 }
                 "ver-surf-86" => {
@@ -1585,43 +1592,57 @@ fn run() -> Result<(), String> {
                     }
                 }
                 "ver-surf-87" => {
-                    let r = runner.run_ver_surf_87().map_err(|e| e.to_string())?;
-                    if json {
-                        println!("{}", serde_json::to_string(&r).map_err(|e| e.to_string())?);
-                    } else {
-                        println!(
-                            "srx-drive ver-surf-87: flat={} sqli={} datalog={} view={} backlinks={} passed={}",
-                            r.flat_query_ok,
-                            r.sql_injection_blocked,
-                            r.datalog_deferred,
-                            r.view_lambda_forbidden,
-                            r.backlinks_capped_100,
-                            r.passed
-                        );
+                    #[cfg(feature = "index-workloads")]
+                    {
+                        let r = runner.run_ver_surf_87().map_err(|e| e.to_string())?;
+                        if json {
+                            println!("{}", serde_json::to_string(&r).map_err(|e| e.to_string())?);
+                        } else {
+                            println!(
+                                "srx-drive ver-surf-87: flat={} sqli={} datalog={} view={} backlinks={} passed={}",
+                                r.flat_query_ok,
+                                r.sql_injection_blocked,
+                                r.datalog_deferred,
+                                r.view_lambda_forbidden,
+                                r.backlinks_capped_100,
+                                r.passed
+                            );
+                        }
+                        if r.passed {
+                            Ok(())
+                        } else {
+                            Err("workload ver-surf-87 failed".to_owned())
+                        }
                     }
-                    if r.passed {
-                        Ok(())
-                    } else {
-                        Err("workload ver-surf-87 failed".to_owned())
+                    #[cfg(not(feature = "index-workloads"))]
+                    {
+                        Err("workload 'ver-surf-87' requires --features index-workloads".to_owned())
                     }
                 }
                 "ver-surf-88" => {
-                    let r = runner.run_ver_surf_88().map_err(|e| e.to_string())?;
-                    if json {
-                        println!("{}", serde_json::to_string(&r).map_err(|e| e.to_string())?);
-                    } else {
-                        println!(
-                            "srx-drive ver-surf-88: cas={} secret={} reindex={} passed={}",
-                            r.blake3_cas_mismatch_detected,
-                            r.secret_matcher_pauses_autosave,
-                            r.single_file_reindex_ok,
-                            r.passed
-                        );
+                    #[cfg(feature = "index-workloads")]
+                    {
+                        let r = runner.run_ver_surf_88().map_err(|e| e.to_string())?;
+                        if json {
+                            println!("{}", serde_json::to_string(&r).map_err(|e| e.to_string())?);
+                        } else {
+                            println!(
+                                "srx-drive ver-surf-88: cas={} secret={} reindex={} passed={}",
+                                r.blake3_cas_mismatch_detected,
+                                r.secret_matcher_pauses_autosave,
+                                r.single_file_reindex_ok,
+                                r.passed
+                            );
+                        }
+                        if r.passed {
+                            Ok(())
+                        } else {
+                            Err("workload ver-surf-88 failed".to_owned())
+                        }
                     }
-                    if r.passed {
-                        Ok(())
-                    } else {
-                        Err("workload ver-surf-88 failed".to_owned())
+                    #[cfg(not(feature = "index-workloads"))]
+                    {
+                        Err("workload 'ver-surf-88' requires --features index-workloads".to_owned())
                     }
                 }
                 "ver-surf-89" => {
@@ -1703,41 +1724,55 @@ fn run() -> Result<(), String> {
                     }
                 }
                 "ver-surf-94" => {
-                    let r = runner.run_ver_surf_94().map_err(|e| e.to_string())?;
-                    if json {
-                        println!("{}", serde_json::to_string(&r).map_err(|e| e.to_string())?);
-                    } else {
-                        println!(
-                            "srx-drive ver-surf-94: datalog={} view_forbidden={} org={} passed={}",
-                            r.stratified_datalog_ok,
-                            r.view_lambda_forbidden,
-                            r.org_outliner_roundtrip_ok,
-                            r.passed
-                        );
+                    #[cfg(feature = "index-workloads")]
+                    {
+                        let r = runner.run_ver_surf_94().map_err(|e| e.to_string())?;
+                        if json {
+                            println!("{}", serde_json::to_string(&r).map_err(|e| e.to_string())?);
+                        } else {
+                            println!(
+                                "srx-drive ver-surf-94: datalog={} view_forbidden={} org={} passed={}",
+                                r.stratified_datalog_ok,
+                                r.view_lambda_forbidden,
+                                r.org_outliner_roundtrip_ok,
+                                r.passed
+                            );
+                        }
+                        if r.passed {
+                            Ok(())
+                        } else {
+                            Err("workload ver-surf-94 failed".to_owned())
+                        }
                     }
-                    if r.passed {
-                        Ok(())
-                    } else {
-                        Err("workload ver-surf-94 failed".to_owned())
+                    #[cfg(not(feature = "index-workloads"))]
+                    {
+                        Err("workload 'ver-surf-94' requires --features index-workloads".to_owned())
                     }
                 }
                 "ver-surf-95" => {
-                    let r = runner.run_ver_surf_95().map_err(|e| e.to_string())?;
-                    if json {
-                        println!("{}", serde_json::to_string(&r).map_err(|e| e.to_string())?);
-                    } else {
-                        println!(
-                            "srx-drive ver-surf-95: sm2={} layout={} web_zero_js={} passed={}",
-                            r.sm2_bounds_and_isolation_ok,
-                            r.force_layout_deterministic_ok,
-                            r.web_srs_and_graph_zero_js_ok,
-                            r.passed
-                        );
+                    #[cfg(feature = "index-workloads")]
+                    {
+                        let r = runner.run_ver_surf_95().map_err(|e| e.to_string())?;
+                        if json {
+                            println!("{}", serde_json::to_string(&r).map_err(|e| e.to_string())?);
+                        } else {
+                            println!(
+                                "srx-drive ver-surf-95: sm2={} layout={} web_zero_js={} passed={}",
+                                r.sm2_bounds_and_isolation_ok,
+                                r.force_layout_deterministic_ok,
+                                r.web_srs_and_graph_zero_js_ok,
+                                r.passed
+                            );
+                        }
+                        if r.passed {
+                            Ok(())
+                        } else {
+                            Err("workload ver-surf-95 failed".to_owned())
+                        }
                     }
-                    if r.passed {
-                        Ok(())
-                    } else {
-                        Err("workload ver-surf-95 failed".to_owned())
+                    #[cfg(not(feature = "index-workloads"))]
+                    {
+                        Err("workload 'ver-surf-95' requires --features index-workloads".to_owned())
                     }
                 }
                 "ver-surf-96" => {

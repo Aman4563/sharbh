@@ -20,6 +20,7 @@ path = "src/main.rs"
 [features]
 default = []
 gpui-native = ["srx-ui/gpui-native"]
+index-workloads = ["dep:srx-index"]
 
 [dependencies]
 srx-proto = { workspace = true, features = ["std"] }
@@ -27,7 +28,7 @@ srx-kit = { workspace = true, features = ["std", "editor"] }
 srx-ui = { workspace = true }
 srx-tui = { workspace = true }
 srx-editor = { workspace = true, default-features = false }
-srx-index = { path = "../srx-index" }
+srx-index = { path = "../srx-index", optional = true }
 srx-icons = { workspace = true }
 srx-web = { workspace = true }
 srx-mobile = { workspace = true }

@@ -17,7 +17,8 @@ use srx_proto::{
     HubListingStatus, HubManifest, HubTargetDigest, HubTrustTier, MirrorLocator, StaticHubSnapshot,
     TufClientState, TufRevocationMetadata, TufRoleDelegation, TufRootMetadata, TufSnapshotMetadata,
     TufTargetFileMeta, TufTargetsMetadata, TufTimestampMetadata, UserPinnedWeightRequest,
-    WasiCapabilityProof,};
+    WasiCapabilityProof,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use subtle::ConstantTimeEq;
 use thiserror::Error;
@@ -1162,9 +1163,10 @@ pub fn validate_standalone_wasi_capability_proof(
 
     let (canonical_world, allowed): (&'static str, &'static [&'static str]) =
         match proof.wit_world.as_str() {
-            "sharbh:core/ui-slot-provider@2.0.0" => {
-                ("sharbh:core/ui-slot-provider@2.0.0", UI_SLOT_PROVIDER_IFACES)
-            }
+            "sharbh:core/ui-slot-provider@2.0.0" => (
+                "sharbh:core/ui-slot-provider@2.0.0",
+                UI_SLOT_PROVIDER_IFACES,
+            ),
             "sharbh:core/tool-provider@2.0.0" => {
                 ("sharbh:core/tool-provider@2.0.0", TOOL_PROVIDER_IFACES)
             }
@@ -1227,9 +1229,7 @@ pub fn validate_standalone_wasi_capability_proof(
     let mut seen = BTreeSet::new();
     for raw in &proof.declared_capabilities {
         if !is_valid_iface_id(raw) {
-            return Err(invalid(format!(
-                "invalid WIT interface identifier '{raw}'"
-            )));
+            return Err(invalid(format!("invalid WIT interface identifier '{raw}'")));
         }
         if !seen.insert(raw.as_str()) {
             return Err(invalid(format!(

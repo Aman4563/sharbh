@@ -1816,8 +1816,7 @@ pub struct DesktopDaemonClient {
     #[cfg(unix)]
     conn: std::sync::Arc<std::sync::Mutex<Option<LocalRpcClient>>>,
     #[cfg(unix)]
-    quota_pool_cache:
-        std::sync::Arc<std::sync::Mutex<Option<(u64, srx_proto::PoolStatusResp)>>>,
+    quota_pool_cache: std::sync::Arc<std::sync::Mutex<Option<(u64, srx_proto::PoolStatusResp)>>>,
 }
 
 impl std::fmt::Debug for DesktopDaemonClient {
@@ -2048,10 +2047,10 @@ impl DesktopDaemonClient {
         while events.len() < MAX_QUOTA_EVENT_DRAIN {
             match client.try_recv_push() {
                 Ok(Some((_hdr, env))) if env.kind == srx_proto::CMD_EVENTS_SUBSCRIBE => {
-                    let ev: srx_proto::DaemonEventFrame =
-                        serde_json::from_slice(&env.body_bytes).map_err(|e| {
-                            SurfaceError::Platform(format!("invalid quota event JSON: {e}"))
-                        })?;
+                    let ev: srx_proto::DaemonEventFrame = serde_json::from_slice(&env.body_bytes)
+                        .map_err(|e| {
+                        SurfaceError::Platform(format!("invalid quota event JSON: {e}"))
+                    })?;
                     events.push(ev);
                 }
                 Ok(Some(_)) => continue,
@@ -2174,9 +2173,8 @@ impl DesktopDaemonClient {
         }
         let is_pool_action = matches!(action, DesktopLiveAction::PoolAction(_));
         let allow_retry = action.is_idempotent();
-        let res = self.with_persistent_client_opts(allow_retry, |client| {
-            execute_on_client(client, &action)
-        });
+        let res = self
+            .with_persistent_client_opts(allow_retry, |client| execute_on_client(client, &action));
         if is_pool_action && let Ok(mut guard) = self.quota_pool_cache.lock() {
             *guard = None;
         }
@@ -4081,7 +4079,11 @@ impl DesktopDaemonClient {
     #[cfg(unix)]
     pub fn roam_plugin_list(&self) -> Result<srx_proto::RoamPluginListResp, SurfaceError> {
         let mut client = self.connect()?;
-        call_json(&mut client, srx_proto::CMD_ROAM_PLUGIN_LIST, &serde_json::json!({}))
+        call_json(
+            &mut client,
+            srx_proto::CMD_ROAM_PLUGIN_LIST,
+            &serde_json::json!({}),
+        )
     }
 
     #[cfg(not(unix))]
@@ -4113,7 +4115,11 @@ impl DesktopDaemonClient {
     #[cfg(unix)]
     pub fn roam_plugin_apply(&self) -> Result<srx_proto::RoamPluginApplyResp, SurfaceError> {
         let mut client = self.connect()?;
-        call_json(&mut client, srx_proto::CMD_ROAM_PLUGIN_APPLY, &serde_json::json!({}))
+        call_json(
+            &mut client,
+            srx_proto::CMD_ROAM_PLUGIN_APPLY,
+            &serde_json::json!({}),
+        )
     }
 
     #[cfg(not(unix))]
@@ -4145,7 +4151,11 @@ impl DesktopDaemonClient {
     #[cfg(unix)]
     pub fn roam_inbox_list(&self) -> Result<Vec<srx_proto::RoamInboxItemDto>, SurfaceError> {
         let mut client = self.connect()?;
-        call_json(&mut client, srx_proto::CMD_ROAM_INBOX_LIST, &serde_json::json!({}))
+        call_json(
+            &mut client,
+            srx_proto::CMD_ROAM_INBOX_LIST,
+            &serde_json::json!({}),
+        )
     }
 
     #[cfg(not(unix))]
@@ -4177,7 +4187,11 @@ impl DesktopDaemonClient {
     #[cfg(unix)]
     pub fn roam_invite_list(&self) -> Result<srx_proto::RoamInviteListResp, SurfaceError> {
         let mut client = self.connect()?;
-        call_json(&mut client, srx_proto::CMD_ROAM_INVITE_LIST, &serde_json::json!({}))
+        call_json(
+            &mut client,
+            srx_proto::CMD_ROAM_INVITE_LIST,
+            &serde_json::json!({}),
+        )
     }
 
     #[cfg(not(unix))]
@@ -4734,22 +4748,16 @@ mod ipc_worker_tests {
         });
 
         let client = DesktopDaemonClient::new(dir.clone());
-        let s1 = client
-            .refresh()
-            .unwrap_or_else(|e| panic!("refresh1: {e}"));
+        let s1 = client.refresh().unwrap_or_else(|e| panic!("refresh1: {e}"));
         assert_eq!(s1.quota_summary.as_ref().map(|q| q.quota_revision), Some(3));
         assert_eq!(pool_calls.load(Ordering::SeqCst), 1);
 
-        let s2 = client
-            .refresh()
-            .unwrap_or_else(|e| panic!("refresh2: {e}"));
+        let s2 = client.refresh().unwrap_or_else(|e| panic!("refresh2: {e}"));
         assert_eq!(s2.quota_summary.as_ref().map(|q| q.quota_revision), Some(3));
         assert_eq!(pool_calls.load(Ordering::SeqCst), 1);
 
         rev.store(4, Ordering::SeqCst);
-        let s3 = client
-            .refresh()
-            .unwrap_or_else(|e| panic!("refresh3: {e}"));
+        let s3 = client.refresh().unwrap_or_else(|e| panic!("refresh3: {e}"));
         assert_eq!(s3.quota_summary.as_ref().map(|q| q.quota_revision), Some(4));
         assert_eq!(pool_calls.load(Ordering::SeqCst), 2);
 
@@ -4763,9 +4771,7 @@ mod ipc_worker_tests {
                 surface_kind: Some("desktop_gui".to_owned()),
             }))
             .unwrap_or_else(|e| panic!("pool action: {e}"));
-        let _s4 = client
-            .refresh()
-            .unwrap_or_else(|e| panic!("refresh4: {e}"));
+        let _s4 = client.refresh().unwrap_or_else(|e| panic!("refresh4: {e}"));
         assert_eq!(pool_calls.load(Ordering::SeqCst), 3);
 
         let evs = client

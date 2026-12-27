@@ -546,8 +546,7 @@ fn is_valid_mesh_peer_id(peer_id: &str) -> bool {
             .chars()
             .any(|c| c.is_control() || is_invisible_format(c))
         && peer_id.bytes().all(|b| {
-            b.is_ascii_alphanumeric()
-                || matches!(b, b'.' | b'_' | b':' | b'@' | b'/' | b'-')
+            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'@' | b'/' | b'-')
         })
 }
 

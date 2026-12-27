@@ -332,7 +332,7 @@ impl GatewayAttestationVerifier {
                 detail: "no trusted gateway attestation keys configured".to_owned(),
             });
         }
-        let verified = srx_policy::verify_route_attestation_header(
+        let verified = srx_proto::verify_route_attestation_header(
             raw,
             &self.trusted_keys,
             &self.revoked_keys,

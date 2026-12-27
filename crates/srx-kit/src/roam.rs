@@ -11,7 +11,9 @@ use srx_proto::{
 };
 use std::collections::BTreeMap;
 
-pub use srx_proto::{BUILTIN_ROAM_PLUGINS as ROAM_BUILTIN_PLUGINS, BuiltinRoamPluginSpec as RoamBuiltinPluginSpec};
+pub use srx_proto::{
+    BUILTIN_ROAM_PLUGINS as ROAM_BUILTIN_PLUGINS, BuiltinRoamPluginSpec as RoamBuiltinPluginSpec,
+};
 
 /// Resolves which Roam app draws (`apps.md`): `?view=` > `?app=` > deepest `opens_with` > home.
 pub fn pick_app<'a>(
@@ -299,9 +301,15 @@ mod roam_kit_tests {
             "acme.hidden"
         );
         assert_eq!(
-            pick_app(&apps, None, None, &[Some("acme.invalid")], Some("srx.coding.app"))
-                .unwrap()
-                .app_id,
+            pick_app(
+                &apps,
+                None,
+                None,
+                &[Some("acme.invalid")],
+                Some("srx.coding.app")
+            )
+            .unwrap()
+            .app_id,
             "srx.coding.app"
         );
         let mut reg = RoamUiExtensionRegistry::default();

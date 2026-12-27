@@ -8,16 +8,16 @@ use srx_llm::{
     GrammarConstraint, HyperLocalClient, LlmRequest, LlmTransport, LocalEndpointProbe,
     ModelCatalog, ModelIntent, OverrideModelCatalog, SpendLeaseLedger, StaticModelCatalog,
 };
-use srx_policy::{
-    OrgQuorumTrustRoot, validate_org_quorum_trust_root, verify_pricing_rate_card_v1,
-    verify_spend_lease_v1,
-};
 use srx_proto::{
     ContentDigest, EgressTier, IdempotencyKey, LlmStatusResponse, PricingRateCardV1, SessionId,
     SpendLeaseV1,
 };
 #[cfg(unix)]
 use srx_proto::{LlmEngineMode, StandardProfile};
+use srx_proto::{
+    OrgQuorumTrustRoot, validate_org_quorum_trust_root, verify_pricing_rate_card_v1,
+    verify_spend_lease_v1,
+};
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;

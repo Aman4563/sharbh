@@ -2,7 +2,7 @@
 
 use ed25519_dalek::SigningKey;
 use serde_json::{Value, json};
-use srx_policy::sign_pricing_rate_card_v1;
+use srx_proto::sign_pricing_rate_card_v1;
 use srx_proto::{
     ModelPriceOverride, OrgKeySig, PRICING_RATE_CARD_V1_SCHEMA_VER, PricingRateCardV1,
 };
@@ -189,7 +189,7 @@ fn catalog_applies_verified_pricing_rate_card_and_fails_closed_on_tamper() -> Te
 #[cfg(unix)]
 #[test]
 fn serve_rejects_invalid_finops_envelopes_before_socket_connect() -> TestResult {
-    use srx_policy::sign_spend_lease_v1;
+    use srx_proto::sign_spend_lease_v1;
     use srx_proto::{SPEND_LEASE_V1_SCHEMA_VER, SpendLeaseV1};
 
     let now_ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as i64;

@@ -1264,12 +1264,15 @@ pub struct WorkloadsSuiteReport {
     pub ver_surf_78: VerSurf78Report,
     #[serde(default)]
     pub ver_surf_79: VerSurf79Report,
+    #[cfg(feature = "index-workloads")]
     #[serde(default)]
     pub ver_surf_85: VerSurf85Report,
     #[serde(default)]
     pub ver_surf_86: VerSurf86Report,
+    #[cfg(feature = "index-workloads")]
     #[serde(default)]
     pub ver_surf_87: VerSurf87Report,
+    #[cfg(feature = "index-workloads")]
     #[serde(default)]
     pub ver_surf_88: VerSurf88Report,
     #[serde(default)]
@@ -1280,8 +1283,10 @@ pub struct WorkloadsSuiteReport {
     pub ver_surf_91: VerSurf91Report,
     #[serde(default)]
     pub ver_surf_92: VerSurf92Report,
+    #[cfg(feature = "index-workloads")]
     #[serde(default)]
     pub ver_surf_94: VerSurf94Report,
+    #[cfg(feature = "index-workloads")]
     #[serde(default)]
     pub ver_surf_95: VerSurf95Report,
     #[serde(default)]
@@ -7349,6 +7354,7 @@ foreground = "#333333"
         })
     }
 
+    #[cfg(feature = "index-workloads")]
     pub fn run_ver_surf_85(&self) -> Result<VerSurf85Report, DriveError> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -7423,6 +7429,7 @@ foreground = "#333333"
         })
     }
 
+    #[cfg(feature = "index-workloads")]
     pub fn run_ver_surf_87(&self) -> Result<VerSurf87Report, DriveError> {
         use srx_index::OfflineEmbedder;
         use srx_index::graph::{graph_backlinks, index_vault_text};
@@ -7510,6 +7517,7 @@ foreground = "#333333"
         })
     }
 
+    #[cfg(feature = "index-workloads")]
     pub fn run_ver_surf_88(&self) -> Result<VerSurf88Report, DriveError> {
         use srx_index::OfflineEmbedder;
         use srx_index::graph::index_vault_file;
@@ -7871,6 +7879,7 @@ foreground = "#333333"
         })
     }
 
+    #[cfg(feature = "index-workloads")]
     pub fn run_ver_surf_94(&self) -> Result<VerSurf94Report, DriveError> {
         let idx = srx_index::SqliteSearchIndex::open_in_memory(std::sync::Arc::new(
             srx_index::OfflineEmbedder::unavailable(),
@@ -7940,6 +7949,7 @@ foreground = "#333333"
         })
     }
 
+    #[cfg(feature = "index-workloads")]
     pub fn run_ver_surf_95(&self) -> Result<VerSurf95Report, DriveError> {
         let now = 1_766_000_000i64;
         let again = srx_index::sm2_transition(1_350, 10, 2, 0, srx_proto::SrsRating::Again, now);
@@ -8540,15 +8550,20 @@ foreground = "#333333"
         let ver_surf_77 = self.run_ver_surf_77()?;
         let ver_surf_78 = self.run_ver_surf_78()?;
         let ver_surf_79 = self.run_ver_surf_79()?;
+        #[cfg(feature = "index-workloads")]
         let ver_surf_85 = self.run_ver_surf_85()?;
         let ver_surf_86 = self.run_ver_surf_86()?;
+        #[cfg(feature = "index-workloads")]
         let ver_surf_87 = self.run_ver_surf_87()?;
+        #[cfg(feature = "index-workloads")]
         let ver_surf_88 = self.run_ver_surf_88()?;
         let ver_surf_89 = self.run_ver_surf_89()?;
         let ver_surf_90 = self.run_ver_surf_90()?;
         let ver_surf_91 = self.run_ver_surf_91()?;
         let ver_surf_92 = self.run_ver_surf_92()?;
+        #[cfg(feature = "index-workloads")]
         let ver_surf_94 = self.run_ver_surf_94()?;
+        #[cfg(feature = "index-workloads")]
         let ver_surf_95 = self.run_ver_surf_95()?;
         let ver_surf_96 = self.run_ver_surf_96()?;
         let ver_surf_97 = self.run_ver_surf_97()?;
@@ -8560,7 +8575,8 @@ foreground = "#333333"
         let ver_surf_103 = self.run_ver_surf_103()?;
         let ver_surf_104 = self.run_ver_surf_104()?;
         let ver_surf_105 = self.run_ver_surf_105()?;
-        let all_passed = w1.passed
+        #[allow(unused_mut)]
+        let mut all_passed = w1.passed
             && w2.passed
             && w3.passed
             && w4.passed
@@ -8643,16 +8659,11 @@ foreground = "#333333"
             && ver_surf_77.passed
             && ver_surf_78.passed
             && ver_surf_79.passed
-            && ver_surf_85.passed
             && ver_surf_86.passed
-            && ver_surf_87.passed
-            && ver_surf_88.passed
             && ver_surf_89.passed
             && ver_surf_90.passed
             && ver_surf_91.passed
             && ver_surf_92.passed
-            && ver_surf_94.passed
-            && ver_surf_95.passed
             && ver_surf_96.passed
             && ver_surf_97.passed
             && ver_surf_98.passed
@@ -8663,6 +8674,15 @@ foreground = "#333333"
             && ver_surf_103.passed
             && ver_surf_104.passed
             && ver_surf_105.passed;
+        #[cfg(feature = "index-workloads")]
+        {
+            all_passed = all_passed
+                && ver_surf_85.passed
+                && ver_surf_87.passed
+                && ver_surf_88.passed
+                && ver_surf_94.passed
+                && ver_surf_95.passed;
+        }
         Ok(WorkloadsSuiteReport {
             w1,
             w2,
@@ -8747,15 +8767,20 @@ foreground = "#333333"
             ver_surf_77,
             ver_surf_78,
             ver_surf_79,
+            #[cfg(feature = "index-workloads")]
             ver_surf_85,
             ver_surf_86,
+            #[cfg(feature = "index-workloads")]
             ver_surf_87,
+            #[cfg(feature = "index-workloads")]
             ver_surf_88,
             ver_surf_89,
             ver_surf_90,
             ver_surf_91,
             ver_surf_92,
+            #[cfg(feature = "index-workloads")]
             ver_surf_94,
+            #[cfg(feature = "index-workloads")]
             ver_surf_95,
             ver_surf_96,
             ver_surf_97,

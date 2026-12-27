@@ -30,10 +30,9 @@ pub use app::{
     ApprovalDecisionOption, ApprovalModal, ComposerCycleMode, ComposerState, ContextAuditOverlay,
     ContextSegment, ContextSegmentKind, DEFAULT_UNDO_TOAST_TTL_MS, DiffReviewController,
     DiffScopeMode, IdeOverlayTab, LayoutMode, LeaderGroup, LeaderHud, McpAppManifest,
-    NerdFontGlyphAudit,
-    PlanViewMode, ResourceMetricKind, ResourceSparkline, SlashCommandResult, SubmitAction, TuiApp,
-    TuiDiffReview, TuiDiffSection, TuiError, TuiOverlay, TuiPane, UndoToast, WorkerDiagState,
-    composer_newline_hint, density_clamp_notice, effective_density_for_tui_layout,
+    NerdFontGlyphAudit, PlanViewMode, ResourceMetricKind, ResourceSparkline, SlashCommandResult,
+    SubmitAction, TuiApp, TuiDiffReview, TuiDiffSection, TuiError, TuiOverlay, TuiPane, UndoToast,
+    WorkerDiagState, composer_newline_hint, density_clamp_notice, effective_density_for_tui_layout,
     sanitize_terminal_text, verify_nerd_font_glyph_palette,
 };
 pub use daemon::DaemonBridge;

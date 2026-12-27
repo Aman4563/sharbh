@@ -3775,8 +3775,8 @@ async fn hyper_client_verifies_ed25519_route_attestation_and_fails_closed_on_tam
  {
     use ed25519_dalek::SigningKey;
     use srx_llm::GatewayAttestationVerifier;
-    use srx_policy::{encode_route_attestation_header, sign_route_attestation};
     use srx_proto::RouteAttestationPayload;
+    use srx_proto::{encode_route_attestation_header, sign_route_attestation};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     fn hex_lower_32(bytes: &[u8; 32]) -> String {
@@ -4429,8 +4429,8 @@ async fn hyper_client_fails_closed_preflight_when_all_pinned_gateway_keys_are_re
 async fn hyper_client_clears_stale_gateway_meta_and_rejects_duplicate_or_non_utf8_attestation() {
     use ed25519_dalek::SigningKey;
     use srx_llm::GatewayAttestationVerifier;
-    use srx_policy::{encode_route_attestation_header, sign_route_attestation};
     use srx_proto::RouteAttestationPayload;
+    use srx_proto::{encode_route_attestation_header, sign_route_attestation};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     fn hex_lower_32(bytes: &[u8; 32]) -> String {

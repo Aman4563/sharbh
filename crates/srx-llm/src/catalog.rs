@@ -768,7 +768,7 @@ pub struct OverrideModelCatalog<B: ModelCatalog> {
 }
 
 fn compute_pricing_rev_sha256(card: &PricingRateCardV1) -> [u8; 32] {
-    let digest = Sha256::digest(srx_policy::pricing_rate_card_v1_signing_bytes(card));
+    let digest = Sha256::digest(srx_proto::pricing_rate_card_v1_signing_bytes(card));
     let mut sha = [0u8; 32];
     sha.copy_from_slice(&digest);
     sha
@@ -777,7 +777,7 @@ fn compute_pricing_rev_sha256(card: &PricingRateCardV1) -> [u8; 32] {
 impl<B: ModelCatalog> OverrideModelCatalog<B> {
     /// Wraps `base` with a caller-verified [`PricingRateCardV1`] override table.
     pub fn new(base: B, rate_card: PricingRateCardV1) -> Result<Self, crate::LlmError> {
-        srx_policy::validate_pricing_rate_card_v1_fields(&rate_card).map_err(|e| {
+        srx_proto::validate_pricing_rate_card_v1_fields(&rate_card).map_err(|e| {
             crate::LlmError::SpendLeaseStoreFailed {
                 detail: format!("invalid PricingRateCardV1: {e}"),
             }
@@ -794,11 +794,11 @@ impl<B: ModelCatalog> OverrideModelCatalog<B> {
     pub fn from_verified(
         base: B,
         rate_card: PricingRateCardV1,
-        root: &srx_policy::OrgQuorumTrustRoot,
+        root: &srx_proto::OrgQuorumTrustRoot,
         min_revision_epoch: u64,
         now_ns: i64,
     ) -> Result<Self, crate::LlmError> {
-        srx_policy::verify_pricing_rate_card_v1(&rate_card, root, min_revision_epoch, now_ns)
+        srx_proto::verify_pricing_rate_card_v1(&rate_card, root, min_revision_epoch, now_ns)
             .map_err(|e| crate::LlmError::SpendLeaseStoreFailed {
                 detail: format!("PricingRateCardV1 verification failed: {e}"),
             })?;
@@ -813,7 +813,7 @@ impl<B: ModelCatalog> OverrideModelCatalog<B> {
                 >= self
                     .rate_card
                     .issued_ns
-                    .saturating_sub(srx_policy::SPEND_LEASE_CLOCK_SKEW_NS)
+                    .saturating_sub(srx_proto::SPEND_LEASE_CLOCK_SKEW_NS)
     }
 
     /// Returns the lowercase 64-hex `pricing_rev` digest matching `FinOpsExtV1.pricing_rev`.
@@ -935,7 +935,7 @@ mod override_catalog_tests {
     #[test]
     fn override_catalog_enforces_ttl_and_safe_identifiers() {
         let mut long_ttl = sample_card(true, 1_000_000);
-        long_ttl.expires_ns = long_ttl.issued_ns + srx_policy::MAX_PRICING_RATE_CARD_TTL_NS + 1;
+        long_ttl.expires_ns = long_ttl.issued_ns + srx_proto::MAX_PRICING_RATE_CARD_TTL_NS + 1;
         assert!(OverrideModelCatalog::new(StaticModelCatalog::new(), long_ttl).is_err());
 
         for bad_scope in [
@@ -969,12 +969,12 @@ mod override_catalog_tests {
             );
         }
 
-        let high_in = sample_card(true, srx_policy::MAX_PRICING_RATE_MICRO_USD_PER_MTOK + 1);
+        let high_in = sample_card(true, srx_proto::MAX_PRICING_RATE_MICRO_USD_PER_MTOK + 1);
         assert!(OverrideModelCatalog::new(StaticModelCatalog::new(), high_in).is_err());
 
         let mut high_out = sample_card(true, 1_000_000);
         if let Some(entry) = high_out.overrides.get_mut("gpt-5") {
-            entry.output_micro_usd_per_mtok = srx_policy::MAX_PRICING_RATE_MICRO_USD_PER_MTOK + 1;
+            entry.output_micro_usd_per_mtok = srx_proto::MAX_PRICING_RATE_MICRO_USD_PER_MTOK + 1;
         }
         assert!(OverrideModelCatalog::new(StaticModelCatalog::new(), high_out).is_err());
     }
@@ -985,7 +985,7 @@ mod override_catalog_tests {
         let key = SigningKey::from_bytes(&[7u8; 32]);
         let mut keys = BTreeMap::new();
         keys.insert("k1".to_owned(), key.verifying_key().to_bytes());
-        let root = srx_policy::OrgQuorumTrustRoot {
+        let root = srx_proto::OrgQuorumTrustRoot {
             signer_set_epoch: 1,
             keys,
         };
@@ -995,7 +995,7 @@ mod override_catalog_tests {
         let mut card = sample_card(true, 1_500_000);
         card.issued_ns = issued_ns;
         card.expires_ns = expires_ns;
-        card.signature = srx_policy::sign_pricing_rate_card_v1(&card, "k1", &key);
+        card.signature = srx_proto::sign_pricing_rate_card_v1(&card, "k1", &key);
 
         let catalog = OverrideModelCatalog::from_verified(
             StaticModelCatalog::new(),
@@ -1006,9 +1006,9 @@ mod override_catalog_tests {
         )?;
         assert_eq!(
             catalog.pricing_rev_sha256_hex(),
-            srx_policy::pricing_rate_card_v1_sha256_hex(&card)
+            srx_proto::pricing_rate_card_v1_sha256_hex(&card)
         );
-        assert!(catalog.is_active_at(issued_ns - srx_policy::SPEND_LEASE_CLOCK_SKEW_NS));
+        assert!(catalog.is_active_at(issued_ns - srx_proto::SPEND_LEASE_CLOCK_SKEW_NS));
         assert!(catalog.is_active_at(expires_ns));
         assert!(!catalog.is_active_at(expires_ns + 1));
         assert!(!catalog.is_active_at(0));
@@ -1060,7 +1060,7 @@ mod override_catalog_tests {
                 card,
                 &root,
                 3,
-                issued_ns - srx_policy::SPEND_LEASE_CLOCK_SKEW_NS - 1,
+                issued_ns - srx_proto::SPEND_LEASE_CLOCK_SKEW_NS - 1,
             )
             .is_err()
         );

@@ -114,7 +114,7 @@ jobs:
           cargo run -p srx-drive -- swatches
           cargo run -p srx-drive -- swatches --cvd-safe
           cargo run -p srx-drive -- bench --frames 120
-          cargo run -p srx-drive -- workloads --json
+          cargo run -p srx-drive --features index-workloads -- workloads --json
           cargo run -p srx-drive -- def005 --json
           cargo run -p srx-drive -- ver-plug-01 --json
 

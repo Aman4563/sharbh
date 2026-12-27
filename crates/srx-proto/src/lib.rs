@@ -11,6 +11,8 @@ pub mod blob;
 pub mod codec;
 pub mod daemon_rpc;
 pub mod gateway;
+#[cfg(feature = "ed25519")]
+pub mod gateway_attestation;
 pub mod hub;
 pub mod identity;
 pub mod ids;
@@ -23,6 +25,8 @@ pub mod osc;
 pub mod plan;
 pub mod policy;
 pub mod ptc;
+#[cfg(feature = "ed25519")]
+pub mod quorum_crypto;
 pub mod report;
 pub mod roam;
 pub mod secret;
@@ -42,6 +46,8 @@ pub use codec::{
 };
 pub use daemon_rpc::*;
 pub use gateway::*;
+#[cfg(feature = "ed25519")]
+pub use gateway_attestation::*;
 pub use hub::*;
 pub use identity::*;
 pub use ids::*;
@@ -61,6 +67,8 @@ pub use osc::{MAX_OSC_BYTES, Osc133Marker, Osc7501State, OscEvent, parse_osc_seq
 pub use plan::*;
 pub use policy::*;
 pub use ptc::*;
+#[cfg(feature = "ed25519")]
+pub use quorum_crypto::*;
 pub use report::*;
 pub use roam::*;
 pub use secret::SecretDigest;

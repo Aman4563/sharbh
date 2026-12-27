@@ -1003,7 +1003,16 @@ pub fn run_tier0(repo_root: &Path) -> Result<(), String> {
 /// Runs `srx-drive workloads --json` and asserts `"all_passed":true`.
 pub fn run_workloads(repo_root: &Path) -> Result<(), String> {
     let mut cmd = Command::new("cargo");
-    cmd.args(["run", "-p", "srx-drive", "--", "workloads", "--json"])
+    cmd.args([
+        "run",
+        "-p",
+        "srx-drive",
+        "--features",
+        "index-workloads",
+        "--",
+        "workloads",
+        "--json",
+    ])
         .current_dir(repo_root);
     let output = run_command_bounded(
         &mut cmd,

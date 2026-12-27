@@ -1,6 +1,6 @@
 //! Daemon RPC handlers for Sharbh Identity core and vault sync (`0x0D70..=0x0D7F`).
 //!
-//! Keeps `srxd` free of HTTP, TLS, `iroh`, `ring`, and `argon2` (`K-INV-15`).
+//! Keeps `srxd` free of HTTP, TLS, `iroh`, and `argon2` (`K-INV-15`); permits `ring` strictly for stateless signature verification.
 
 use crate::{DaemonError, DaemonRuntime};
 use ed25519_dalek::SigningKey;

@@ -293,7 +293,11 @@ mod roam_ui_tests {
         assert_eq!(st.plugins.iter().filter(|p| p.required).count(), 6);
         assert!(st.toggle_plugin("srx.auth", false).is_err());
         assert!(st.toggle_plugin("srx.canvas", false).is_ok());
-        assert!(!st.plugins.iter().any(|p| p.name == "srx.canvas" && p.enabled));
+        assert!(
+            !st.plugins
+                .iter()
+                .any(|p| p.name == "srx.canvas" && p.enabled)
+        );
         st.kiosk_tv = true;
         assert!(st.toggle_plugin("srx.canvas", true).is_err());
     }
