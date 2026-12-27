@@ -48,7 +48,7 @@ jobs:
 
       - name: Run srx-sys hardware probe unit tests
         shell: bash
-        run: cargo test -p srx-sys hardware
+        run: cargo test -p srx-sys --lib hardware
 
       - name: Run Adaptive Fidelity probe and benchmark
         shell: bash
