@@ -6,3 +6,7 @@ kata: 02-ste100-lint|developer|beginner|rustc_test|main.rs|flags_contraction_out
 hint: 02-ste100-lint|Toggle an in_code flag on each backtick before checking prose tokens.
 kata: 03-fence-verify|architect|intermediate|rustc_test|main.rs|rejects_untagged_shell_fence_and_parent_escape|Validate Verify Fence Tags and Paths|Reject untagged sh fences and parent-directory path escapes fail-closed.
 hint: 03-fence-verify|Require verify=cmd, verify=external, or verify=output and reject any .. component.
+kata: 04-cas-undo|developer|intermediate|rustc_test|main.rs|restores_exact_cas_digest_and_rejects_unknown|Restore Verified CAS Snapshot|Verify snapshot hash before restoring content and fail closed on unknown digests.
+hint: 04-cas-undo|Check lookup(&snapshots, digest) and verify fnv_hash(bytes) == digest before returning Some(bytes).
+kata: 05-prompt-budget|architect|intermediate|rustc_test|main.rs|enforces_prompt_budget_and_scrubs_secret_prefix|Enforce Prompt Budget and Scrub Secrets|Cap rendered prompt bytes to max_bytes and redact lines starting with SECRET_ fail-closed.
+hint: 05-prompt-budget|Skip lines starting with "SECRET_" and stop appending before total bytes exceed max_bytes.

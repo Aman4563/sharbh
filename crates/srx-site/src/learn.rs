@@ -469,6 +469,7 @@ pub fn render_learn_hub(
 <a class=\"btn\" href=\"{}#ai-assisted-contributors\">{} Work With an AI Agent</a> \
 <a class=\"btn\" href=\"{}\">{} Katas</a> \
 <a class=\"btn\" href=\"{}\">{} Cookbooks</a> \
+<a class=\"btn\" href=\"{}\">{} Policy Cookbook</a> \
 <a class=\"btn\" href=\"{}\">{} Troubleshooting</a> \
 <a class=\"btn\" href=\"{}\">{} Reference</a>\
 </p>\n\
@@ -498,6 +499,8 @@ pub fn render_learn_hub(
         icon("terminal"),
         href("/learn/cookbook-wrap/"),
         icon("book-open"),
+        href("/learn/cookbook-policy/"),
+        icon("shield"),
         href("/learn/troubleshooting/"),
         icon("shield-alert"),
         href("/reference/"),
