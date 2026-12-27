@@ -1560,14 +1560,37 @@ fn dispatch(
             }
         }
         ("GET", "/notes") => {
-            let empty_pages = srx_proto::GraphPageListResp {
-                graph_rev: 0,
-                pages: Vec::new(),
-                next_cursor: None,
-                has_more: false,
-                cas_overflow_digest: None,
-            };
-            HttpResponse::html(200, crate::outliner::render_notes_page(&empty_pages, None))
+            if let Some((state_dir, vault_root)) =
+                authenticated_outliner_ctx(req, cfg, auth, now_ns)
+                && let Ok(pages) = crate::daemon::list_daemon_graph_pages(
+                    state_dir,
+                    &srx_proto::GraphPageListReq {
+                        vault_root: vault_root.clone(),
+                        namespace_prefix: None,
+                        cursor: None,
+                        limit: 100,
+                    },
+                )
+            {
+                let status = crate::daemon::query_daemon_graph_status(
+                    state_dir,
+                    &srx_proto::GraphStatusReq { vault_root },
+                )
+                .ok();
+                HttpResponse::html(
+                    200,
+                    crate::outliner::render_notes_page(&pages, status.as_ref()),
+                )
+            } else {
+                let empty_pages = srx_proto::GraphPageListResp {
+                    graph_rev: 0,
+                    pages: Vec::new(),
+                    next_cursor: None,
+                    has_more: false,
+                    cas_overflow_digest: None,
+                };
+                HttpResponse::html(200, crate::outliner::render_notes_page(&empty_pages, None))
+            }
         }
         ("GET", "/journal") => {
             let rel_path = req
@@ -1584,28 +1607,80 @@ fn dispatch(
             }
         }
         ("GET", "/agenda") => {
-            let empty_q = srx_proto::GraphQueryResp {
-                graph_rev: 0,
-                rows: Vec::new(),
-                next_cursor: None,
-                has_more: false,
-                cas_overflow_digest: None,
-                diagnostic: None,
-            };
-            HttpResponse::html(200, crate::outliner::render_agenda_page(&empty_q))
+            let q = req
+                .query
+                .get("q")
+                .map(String::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("(task TODO)");
+            if q.len() > 4_096 {
+                HttpResponse::err_json(&WebError::BadRequest(
+                    "Agenda query exceeds 4096 bytes.".to_owned(),
+                ))
+            } else if let Some((state_dir, vault_root)) =
+                authenticated_outliner_ctx(req, cfg, auth, now_ns)
+                && let Ok(resp) = crate::daemon::run_daemon_graph_query(
+                    state_dir,
+                    &srx_proto::GraphQueryReq {
+                        vault_root,
+                        query_expr: q.to_owned(),
+                        cursor: None,
+                        limit: 100,
+                    },
+                )
+            {
+                HttpResponse::html(200, crate::outliner::render_agenda_page(&resp))
+            } else {
+                let empty_q = srx_proto::GraphQueryResp {
+                    graph_rev: 0,
+                    rows: Vec::new(),
+                    next_cursor: None,
+                    has_more: false,
+                    cas_overflow_digest: None,
+                    diagnostic: None,
+                };
+                HttpResponse::html(200, crate::outliner::render_agenda_page(&empty_q))
+            }
         }
         ("GET", "/neighbors") => {
             let center = req.query.get("slug").map(String::as_str).unwrap_or("index");
+            let depth = req
+                .query
+                .get("depth")
+                .and_then(|s| s.parse::<u8>().ok())
+                .unwrap_or(2)
+                .clamp(1, 2);
             match validate_outliner_slug(center) {
                 Ok(safe_slug) => {
-                    let model = srx_kit::NeighborTreeModel {
-                        center_slug: safe_slug.to_owned(),
-                        max_depth: 1,
-                        nodes: Vec::new(),
-                        edges: Vec::new(),
-                        truncated: false,
-                    };
-                    HttpResponse::html(200, crate::outliner::render_neighbors_page(&model))
+                    if let Some((state_dir, vault_root)) =
+                        authenticated_outliner_ctx(req, cfg, auth, now_ns)
+                        && let Ok(resp) = crate::daemon::query_daemon_graph_neighbors(
+                            state_dir,
+                            &srx_proto::GraphNeighborsReq {
+                                vault_root,
+                                center_slug: safe_slug.to_owned(),
+                                depth,
+                                cursor: None,
+                                limit: 100,
+                            },
+                        )
+                    {
+                        let model = srx_kit::NeighborTreeModel::from_proto(
+                            &resp,
+                            safe_slug.to_owned(),
+                            depth,
+                        );
+                        HttpResponse::html(200, crate::outliner::render_neighbors_page(&model))
+                    } else {
+                        let model = srx_kit::NeighborTreeModel {
+                            center_slug: safe_slug.to_owned(),
+                            max_depth: 1,
+                            nodes: Vec::new(),
+                            edges: Vec::new(),
+                            truncated: false,
+                        };
+                        HttpResponse::html(200, crate::outliner::render_neighbors_page(&model))
+                    }
                 }
                 Err(err) => HttpResponse::err_json(&err),
             }

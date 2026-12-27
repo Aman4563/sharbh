@@ -609,5 +609,73 @@ mod unix_web_outliner_live_e2e {
             "{}",
             graph_ssr_auth.body
         );
+
+        // 5. Verify GET /notes, /agenda, and /neighbors enforce zero-leak unauth and live auth SSR.
+        let notes_unauth = call_one_shot(&server, addr, "GET", "/notes", &[], "");
+        assert_strict_zero_js_csp(&notes_unauth, "GET /notes unauth");
+        assert!(
+            notes_unauth
+                .body
+                .contains("No indexed pages in this vault.")
+        );
+        assert!(!notes_unauth.body.contains("arch"));
+
+        let notes_auth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/notes",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&notes_auth, "GET /notes auth");
+        assert!(
+            notes_auth.body.contains("arch") && notes_auth.body.contains("2026_12_27"),
+            "{}",
+            notes_auth.body
+        );
+
+        let agenda_unauth = call_one_shot(&server, addr, "GET", "/agenda", &[], "");
+        assert_strict_zero_js_csp(&agenda_unauth, "GET /agenda unauth");
+        assert!(agenda_unauth.body.contains("No matching tasks."));
+        assert!(!agenda_unauth.body.contains("Ship Wave 9"));
+
+        let agenda_auth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/agenda",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&agenda_auth, "GET /agenda auth");
+        assert!(
+            agenda_auth.body.contains("Ship Wave 9"),
+            "{}",
+            agenda_auth.body
+        );
+
+        let nbr_unauth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/neighbors?slug=arch&depth=2",
+            &[],
+            "",
+        );
+        assert_strict_zero_js_csp(&nbr_unauth, "GET /neighbors unauth");
+        assert!(nbr_unauth.body.contains("0 node(s)"));
+        assert!(!nbr_unauth.body.contains("2026_12_27"));
+
+        let nbr_auth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/neighbors?slug=arch&depth=2",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&nbr_auth, "GET /neighbors auth");
+        assert!(nbr_auth.body.contains("2026_12_27"), "{}", nbr_auth.body);
     }
 }
