@@ -15,6 +15,7 @@ Sibling Trinity repositories enforce matching `Apache-2.0` Section 6 policies:
 
 * [Shulni Trademark Policy](https://github.com/SharbhDev/shulni/blob/main/TRADEMARKS.md) (`crates/sn-base` adds `Apache-2.0 WITH LLVM-exception` with zero `NOTICE` redistribution duty for compiled binaries).
 * [Prangri Trademark Policy](https://github.com/SharbhDev/prangri/blob/main/TRADEMARKS.md) (covers `Prangri`, `pn-*`, and `srx-sbc` distributions).
+* [Mandrh Trademark Policy](https://github.com/SharbhDev/mandrh/blob/main/TRADEMARKS.md) (covers `Mandrh` and `mn-*` Agentic OS substrate distributions).
 
 ## 2. Covered Marks
 
@@ -23,24 +24,25 @@ The project anchors brand identity on three coined names and human-authored geom
 * **Sharbh** (product and organization name)
 * **Shulni** (programming language name)
 * **Prangri** (GUI toolkit name)
+* **Mandrh** (Agentic Operating System substrate name)
 * Human-authored geometric SVG masters under `brand/assets/` and print-flattened derivatives under `brand/print/`
 
-### Technical Prefix Notice (`srx`, `sn`, `pn`, and `prx` Ban)
+### Technical Prefix Notice (`srx`, `sn`, `pn`, `mn`, and `prx`/`mnx` Bans)
 
 * **`srx` prefix:** `srx` serves strictly as a technical CLI, daemon, and crate prefix (`srx`, `srxd`, `srx-*`) pending formal Juniper Networks Class 9/42 trademark clearance (`OQ-S3`). Do not market `srx` as a standalone brand mark. If clearance flags a conflict, the project triggers a pre-`v0.1.0` prefix rename.
-* **`sn` and `pn` prefixes:** `sn` (`Shulni`, `.sn`) and `pn` (`Prangri`) serve strictly as technical crate and file prefixes pending trademark clearance.
-* **`prx` regression ban:** Do not use `prx` as a binary, crate, or documentation prefix.
+* **`sn`, `pn`, and `mn` prefixes:** `sn` (`Shulni`, `.sn`), `pn` (`Prangri`), and `mn` (`Mandrh`) serve strictly as technical crate and file prefixes pending trademark clearance.
+* **`prx` and `mnx` regression bans:** Do not use `prx` or `mnx` as a binary, crate, or documentation prefix.
 
 ## 3. Permitted Uses
 
-* State truthful compatibility, such as "plugin for Sharbh", "compatible with Shulni", or "built on Prangri".
-* Reference official repository URLs (`https://github.com/SharbhDev/sharbh`, `https://github.com/SharbhDev/shulni`, `https://github.com/SharbhDev/prangri`).
+* State truthful compatibility, such as "plugin for Sharbh", "compatible with Shulni", "built on Prangri", or "built on Mandrh".
+* Reference official repository URLs (`https://github.com/SharbhDev/sharbh`, `https://github.com/SharbhDev/shulni`, `https://github.com/SharbhDev/prangri`, `https://github.com/SharbhDev/mandrh`).
 * Display unmodified badges or links to official releases.
 * **Personal and non-commercial community printing:** Individuals and non-profit meetups may print unmodified official Register A vector marks from `brand/assets/` or `brand/print/` for personal laptop stickers or free giveaways while keeping original proportions and clear-space. Commercial resale and modified marks remain restricted under Section 4.
 
 ## 4. Restricted Uses
 
-* Do not name a fork, commercial service, or incompatible build `Sharbh`, `Shulni`, or `Prangri`.
+* Do not name a fork, commercial service, or incompatible build `Sharbh`, `Shulni`, `Prangri`, or `Mandrh`.
 * Do not use `Sharbh` logos or wordmarks to imply official endorsement without written approval.
 * Do not register confusingly similar domains or trademarks.
 

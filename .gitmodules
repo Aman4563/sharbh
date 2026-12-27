@@ -23,3 +23,7 @@
 	url = https://github.com/SharbhDev/catalog.git
 	branch = main
 	update = merge
+[submodule "mandrh"]
+	path = mandrh
+	url = https://github.com/SharbhDev/mandrh.git
+	branch = main

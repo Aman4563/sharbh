@@ -66,6 +66,7 @@ exclude = [
     "crates/srx-island-sys",
     "shulni",
     "prangri",
+    "mandrh",
     "gateway",
     "hub",
     "vendor/gpui_platform_apple",

@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Accepted Records:** 32 | **Version:** `0.0.1`
+* **Accepted Records:** 33 | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -45,6 +45,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0030](./0030-quota.md) | Subscription Quota Tracking and Multi-Account Rotation | **Accepted** | `CapFlags::QUOTA_POOL_V1`, `0x032C..=0x032F` RPCs, `KERNEL_V9_DDL`, `TrustRing` routing, `Draining` hysteresis, `quota-panel.v1.json`, `srx-relay` `O_NOFOLLOW` range media, and tail-only `srx-mobile` `SyncBatch`. |
 | [ADR-0031](./0031-federation.md) | Post-Quantum X-Wing Envelopes, Stateless Federation, and Multi-Profile Isolation | **Accepted** | `X-Wing` `envelope_ver = 2` (`identity-pqc`), stateless `OIDC/JWKS` (`EdDSA` and `ES256`) and `did:web` federation (`RFC 8628`), `Cedar` `inv-16g`, `srx-identity.db` `v3`, multi-profile isolation, `0x0D7C..=0x0D7F` RPCs, and `FF-226`–`FF-228`. |
 | [ADR-0032](./0032-codemode.md) | Code Mode v0.2.0 Mutations, Encrypted Resume, Trace UI, and BYO MCP | **Accepted** | `v0.2.0` extensions to pure-Rust `srx-ptc` `Code Mode` (`NG-1`–`NG-4`, `design/codemode.md`): sequential in-script mutations with LIFO `CAS` rollback, AEAD `srx-ptc-ckpt-v1` suspend/resume (`CapFlags::PTC_V2 = 1 << 33`, `CMD_PTC_RESUME = 0x0331`, `0x033A..=0x033C`, `KERNEL_V11_DDL` `ptc_checkpoints`), Client-plane operator controls (`CMD_PTC_ROLLBACK = 0x033D`, `CMD_PTC_READ_SPAN = 0x033E`, `srx ptc`, TUI `/ptc`, Web `/api/v1/ptc/*` and Operator forms), headless five-surface `srx-kit::ptc_trace::PtcTraceViewModel`, opt-in inbound BYO MCP (`srxd::ptc_mcp`, `srx mcp serve-ptc`), and syntax-only `ptc-js/v1` Lark grammar (`srx-llm/src/ptc_grammar.lark`). |
+| [ADR-0033](./0033-mandrh.md) | Mandrh Agentic Operating System Substrate and Sharbh Vyuha Boundary | **Accepted** | One-way `mandrh -> sharbh` consumption, `./mandrh` submodule isolation, Two-Ring ABI, two-tier `fork_world()`, hardened zero-SSH Linux `UKI`, `Sharbh Vyuha` Zone-2 taxonomy, `Padmaraga` + `Sphatika` (`345°`) brand anchor, and reserved `srx-proto` wire hooks (`MN-0`–`MN-3`). |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -91,6 +92,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0030](./0030-quota.md) | Subscription Quota Tracking and Multi-Account Rotation | **Accepted** | `CapFlags::QUOTA_POOL_V1`, `0x032C..=0x032F`, `KERNEL_V9_DDL`, `TrustRing`, `Draining`, `quota-panel.v1.json`, `SyncBatch < 256 KiB` | `Apache-2.0` | [design/quota.md](../design/quota.md) |
 | [ADR-0031](./0031-federation.md) | Post-Quantum X-Wing Envelopes, Stateless Federation, and Multi-Profile Isolation | **Accepted** | `X-Wing` `v2` (`identity-pqc`), stateless `OIDC/JWKS` + `did:web`, `Cedar` `inv-16g`, `srx-identity.db` `v3`, multi-profile isolation | `Apache-2.0` | [design/identity.md](../design/identity.md) |
 | [ADR-0032](./0032-codemode.md) | Code Mode v0.2.0 Mutations, Encrypted Resume, Trace UI, and BYO MCP | **Accepted** | `CapFlags::PTC_V2 = 1 << 33`, `0x0331`/`0x033A..=0x033C`, `KERNEL_V11` `ptc_checkpoints`, 5-surface `PtcTraceViewModel`, `srxd::ptc_mcp`, `ptc_grammar.lark` | `Apache-2.0` | [design/codemode.md](../design/codemode.md) |
+| [ADR-0033](./0033-mandrh.md) | Mandrh Agentic Operating System Substrate and Sharbh Vyuha Boundary | **Accepted** | Excluded `./mandrh` submodule, Two-Ring ABI, two-tier `fork_world()`, hardened `UKI`, `Sharbh Vyuha`, `CapFlags::MANDRH_HOST_V1`, `0x0D90..=0x0D9F` | `Apache-2.0` | [design/mandrh.md](../design/mandrh.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -128,6 +130,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0030](./0030-quota.md) | Off-device usage drifts `Estimated` counters; one-time `TrustRing` tagging required | Official `2xx`/`429` headers, `Draining` hysteresis, `Cedar` `TrustRing` isolation, `KERNEL_V9_DDL` | First-party `srx-llm` `QuotaTracker`/`StickyCredentialPool`, `O_NOFOLLOW` `pread` range media | `v0.2.0` `srx-webview` Browser/Media, `v0.4.0` `srx-mesh` spillover, Mobile ABI `v2` |
 | [ADR-0031](./0031-federation.md) | `srx-pqc-sys` archive needed for `X-Wing`; `EdDSA` only for `OIDC/JWKS` | `enforce_min_envelope_ver`, `inv-16g`, revoke-only `federated_bindings`, strict slug dirs | Opt-in `identity-pqc` + `srx-identity.db` `v3` | `ES256`/`Sigstore`, online `srx-proxy` JWKS refresh, mobile ABI `v2` |
 | [ADR-0032](./0032-codemode.md) | `Promise.all` stays read-only; external mutations cannot auto-rollback | LIFO `CAS` rollback, `HKDF-SHA256`+`AES-256-GCM` `srx-ptc-ckpt-v1`, `E011` drift check, `INV-SURF-10` | `srx-kit::ptc_trace`, `srxd::ptc_crypto`/`ptc_mcp`, `srx-llm/src/ptc_grammar.lark` | `v0.4.0` `wasmtime` AOT durable plugins (`FF-172`) |
+| [ADR-0033](./0033-mandrh.md) | Prebuilt `UKI` waits on post-`MN-1` legal lane; `THEME_COUNT` promotion deferred | One-way `sharbh-binaries.lock`, user-side `mn-xtask` `UKI` recipes, zero `GPL-2.0` in repo | Excluded `./mandrh` (`mn-abi`, `mn-sim`, `mn-vmm`, `mn-init`, `mn-attest`, `mn-site`) | Post-`MN-1` `CCS` mirror, `bhyve` gate, `22 -> 24` theme promotion |
 
 ## Dependency Map to Normative Specs
 
@@ -165,6 +168,7 @@ flowchart LR
     ADR30["ADR-0030: Quota & Multi-Account"] --> S30["QUOTA_POOL_V1 + KERNEL_V9 + 3-tool canvas"]
     ADR31["ADR-0031: X-Wing, Federation & Profiles"] --> S31["X-Wing v2 + OIDC/JWKS + inv-16g + FF-226..228"]
     ADR32["ADR-0032: Code Mode v0.2.0"] --> S32["PTC_V2 + AEAD Resume + 5-Surface Trace + BYO MCP"]
+    ADR33["ADR-0033: Mandrh OS Substrate"] --> S33["./mandrh + Two-Ring ABI + 0x0D90..0x0D9F"]
 ```
 
 ## Cross-References

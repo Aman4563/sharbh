@@ -1371,6 +1371,7 @@ fn check_cleanroom_assets(repo_root: &Path, errors: &mut Vec<String>) {
         ".srx",
         "shulni",
         "prangri",
+        "mandrh",
         "gateway",
         "hub",
         "catalog",
@@ -2350,6 +2351,7 @@ fn check_codeowners(repo_root: &Path, errors: &mut Vec<String>) {
 pub const ALLOWED_SUBMODULES: &[(&str, &str)] = &[
     ("shulni", "https://github.com/SharbhDev/shulni.git"),
     ("prangri", "https://github.com/SharbhDev/prangri.git"),
+    ("mandrh", "https://github.com/SharbhDev/mandrh.git"),
     ("gateway", "https://github.com/SharbhDev/gateway.git"),
     ("hub", "https://github.com/SharbhDev/hub.git"),
     ("catalog", "https://github.com/SharbhDev/catalog.git"),
@@ -2601,11 +2603,13 @@ const PROHIBITED_ENTITLEMENT_TOKENS: &[&str] = &[
     "RegisterUsage",
 ];
 
-const ZERO_ENTITLEMENT_SUBMODULES: &[&str] = &["shulni", "prangri", "gateway", "hub", "catalog"];
+const ZERO_ENTITLEMENT_SUBMODULES: &[&str] =
+    &["shulni", "prangri", "mandrh", "gateway", "hub", "catalog"];
 const SELF_VALIDATOR_RELPATHS: &[&str] = &[
     "crates/srx-xtask/src/validate.rs",
     "shulni/crates/sn-xtask/src/gates.rs",
     "prangri/crates/pn-xtask/src/gates.rs",
+    "mandrh/crates/mn-xtask/src/gates.rs",
 ];
 
 pub fn check_zero_entitlement_boundary(repo_root: &Path, errors: &mut Vec<String>) {
@@ -2821,6 +2825,11 @@ fn check_trinity_nx_parity(repo_root: &Path, errors: &mut Vec<String>) {
             "shulni/Cargo.toml",
             "shulni/crates/sn-site/assets/nx.css",
             "shulni/crates/sn-site/src/nx.rs",
+        ),
+        (
+            "mandrh/Cargo.toml",
+            "mandrh/crates/mn-site/assets/nx.css",
+            "mandrh/crates/mn-site/src/nx.rs",
         ),
     ];
     for &(sentinel, css_rel, rs_rel) in targets {

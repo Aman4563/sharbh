@@ -36,7 +36,7 @@ impl Violation {
 }
 
 const SKIP_DIRS: &[&str] = &[
-    ".git", "target", "dist", "shulni", "prangri", "gateway", "hub", "catalog", "plan",
+    ".git", "target", "dist", "shulni", "prangri", "mandrh", "gateway", "hub", "catalog", "plan",
 ];
 
 const MAX_WALK_DEPTH: usize = 64;
@@ -271,7 +271,7 @@ fn check_narrative(root: &Path, facts: &RepoFacts, out: &mut Vec<Violation>) -> 
 /// Opt-in maintainer audit checking cross-links inside local Track B wing submodules (ADR-0009).
 pub fn check_trinity_links(root: &Path) -> io::Result<Vec<Violation>> {
     let mut violations = Vec::new();
-    for wing in ["shulni/README.md", "prangri/README.md"] {
+    for wing in ["shulni/README.md", "prangri/README.md", "mandrh/README.md"] {
         let path = root.join(wing);
         if !path.is_file() {
             continue;

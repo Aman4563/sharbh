@@ -215,6 +215,7 @@ bitflags! {
         const INLINE_EDIT_V1        = 1 << 34;
         const MORPH_FIDELITY_V2     = 1 << 35;
         const OUTLINER_V4_EXT       = 1 << 36;
+        const MANDRH_HOST_V1        = 1 << 37;
     }
 }
 
@@ -235,6 +236,9 @@ pub const EXT_TAG_MESH_JOB_CTX: u16 = 0x0005;
 
 /// Non-critical extension TLV tag carrying 40 raw bytes (`srx_id[32]` then `vault_epoch: u64` LE).
 pub const EXT_TAG_IDENTITY_CTX: u16 = 0x0006;
+
+/// Non-critical extension TLV tag identifying a Mandrh host attestation quote (`ADR-0033`).
+pub const EXT_TAG_MANDRH_ATTEST: u16 = 0x0007;
 
 /// Typed exit code emitted when a job or turn ends in `AvailabilityHold` (`specs/compute.md`).
 pub const HOLD_EXIT_CODE: i32 = 75;
@@ -454,6 +458,16 @@ pub mod rpc_kind {
     pub const PUSH_START: u16 = 0x0D60;
     pub const CMD_RELAY_STATUS: u16 = crate::daemon_rpc::CMD_RELAY_STATUS;
     pub const CMD_RELAY_PROBE: u16 = crate::daemon_rpc::CMD_RELAY_PROBE;
+    // Mandrh Agentic OS host substrate RPCs (`ADR-0033`, `CapFlags::MANDRH_HOST_V1 = 1 << 37`, `0x0D90..=0x0D9F`).
+    pub const MANDRH_RANGE_START: u16 = 0x0D90;
+    pub const CMD_MN_HOST_STATUS: u16 = 0x0D90;
+    pub const CMD_MN_WORLD_FORK: u16 = 0x0D91;
+    pub const CMD_MN_WORLD_COMMIT: u16 = 0x0D92;
+    pub const CMD_MN_WORLD_ABORT: u16 = 0x0D93;
+    pub const CMD_MN_ATTEST_QUOTE: u16 = 0x0D94;
+    pub const CMD_MN_UKI_STATUS: u16 = 0x0D95;
+    pub const CMD_MN_UKI_BLESS: u16 = 0x0D96;
+    pub const MANDRH_RANGE_END: u16 = 0x0D9F;
     pub const DRIVE_RANGE_START: u16 = 0x0E00;
     pub const DRIVE_RANGE_END: u16 = 0x0EFF;
     // Unified plugin ecosystem (`ADR-0015`, `FF-169`, `0x0F00..=0x0FFF`).
@@ -477,4 +491,35 @@ pub mod rpc_kind {
     pub const MARKET_SHARD_LIST: u16 = 0x0F82;
     pub const MARKET_RANGE_END: u16 = 0x0F9F;
     pub const PLUGIN_RANGE_END: u16 = 0x0FFF;
+}
+
+#[cfg(test)]
+mod mandrh_reservation_tests {
+    use super::{CapFlags, EXT_TAG_MANDRH_ATTEST, rpc_kind};
+
+    #[test]
+    fn mandrh_wire_constants_are_disjoint_from_existing_ranges() {
+        assert_eq!(CapFlags::MANDRH_HOST_V1.bits(), 1 << 37);
+        assert_eq!(EXT_TAG_MANDRH_ATTEST, 0x0007);
+        assert_eq!(rpc_kind::MANDRH_RANGE_START, 0x0D90);
+        assert_eq!(rpc_kind::MANDRH_RANGE_END, 0x0D9F);
+        assert!(rpc_kind::MANDRH_RANGE_START > rpc_kind::PUSH_START);
+        assert!(rpc_kind::MANDRH_RANGE_START > 0x0D8F);
+        assert!(rpc_kind::MANDRH_RANGE_END < rpc_kind::DRIVE_RANGE_START);
+        let ops = [
+            rpc_kind::CMD_MN_HOST_STATUS,
+            rpc_kind::CMD_MN_WORLD_FORK,
+            rpc_kind::CMD_MN_WORLD_COMMIT,
+            rpc_kind::CMD_MN_WORLD_ABORT,
+            rpc_kind::CMD_MN_ATTEST_QUOTE,
+            rpc_kind::CMD_MN_UKI_STATUS,
+            rpc_kind::CMD_MN_UKI_BLESS,
+        ];
+        for (i, &op) in ops.iter().enumerate() {
+            assert!((rpc_kind::MANDRH_RANGE_START..=rpc_kind::MANDRH_RANGE_END).contains(&op));
+            for &other in &ops[i + 1..] {
+                assert_ne!(op, other);
+            }
+        }
+    }
 }

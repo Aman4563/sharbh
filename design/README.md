@@ -34,6 +34,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [gui.md](./gui.md) | Active Pointer to `prangri/design/gui.md` (Rust GUI stack audit). |
 | [renderer.md](./renderer.md) | Active Pointer to `prangri/design/renderer.md` (GPU renderer and `StranglerSeam`). |
 | [shulini.md](./shulini.md) | Active Pointer to `shulni/design/shulni.md` (Track B language and SBC architecture). |
+| [mandrh.md](./mandrh.md) | Active Pointer to `mandrh/design/mandrh.md` (Agentic OS substrate, Two-Ring ABI, and hardened UKI architecture). |
 | [brand.md](./brand.md) | Design-token system specification backing `brand/`. |
 | [manikya.md](./manikya.md) | Manikya (ruby) obsidian and burnished molten-gold identity for Sharbh (`sharbh-dark`, `sharbh-light`, `sharbh.dev`, `mark.svg`, Foundry 3D), `nalanda` to `patra` retirement, `loha` neutral fallback, and `TOKEN_DIFF_WASHOUT` / `TOKEN_ACCENT_WARN_COLLISION` gates. |
 | [font.md](./font.md) | First-party clean-room `Apache-2.0` Nerd Font suite (`Normal`, `Mono`, `Symbols`, patcher, `PUA`) and 6-framework analysis. |
