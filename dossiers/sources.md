@@ -64,7 +64,7 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `swe-agent/swe-agent` | [mini-swe-agent](./mini-swe-agent/README.md) | Track 2 legacy monolith + minimal sibling |
 | `langchain-ai/langgraph` | [langgraph-deepagents-dbos](./langgraph-deepagents-dbos/README.md) | Track 8B grouped SDK dossier |
 | `openai/openai-agents-python`, `openai/openai-agents-js` | [cross-lang-agent-sdks](./cross-lang-agent-sdks/README.md) | Track 8B cross-language SDKs |
-| `huggingface/smolagents`, `pydantic/pydantic-ai`, `strands-agents/harness-sdk` | [cross-lang-agent-sdks](./cross-lang-agent-sdks/README.md) | Track 8B cross-language SDKs |
+| `huggingface/smolagents`, `strands-agents/harness-sdk` | [cross-lang-agent-sdks](./cross-lang-agent-sdks/README.md) | Track 8B cross-language SDKs (`pydantic/pydantic-ai` promoted to [pydantic-ai](./pydantic-ai/README.md)) |
 | `eyaltoledano/claude-task-master` | [taskmaster](./taskmaster/README.md) | Track 7 (`Disqualified`, Commons Clause) |
 | `agentsmd/agents.md` | [agents-md](./agents-md/README.md) | Track 7 open convention |
 | `github/copilot-cli` | [github-copilot-cli](./github-copilot-cli/README.md) | Track 4 vendor CLI (`Interop`) |

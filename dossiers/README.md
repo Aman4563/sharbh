@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 930 (7 manual source-level audits + 923 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 273 | `Foundation`: 64 | `Interop`: 473 | `Disqualified`: 120
+* **Total Tool Dossiers:** 932 (7 manual source-level audits + 925 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 473 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 34 ADRs | 20 feature docs (16 subsystem) | 434 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -183,6 +183,7 @@
 | Fleet Swarms & Loops Cluster (114 repos) | [fleet-swarms](./fleet-swarms/README.md) | Mixed *(grouped cluster)* | **Supersede** |
 | MyAgents | [myagents](./myagents/README.md) | Open-source, **Apache-2.0** *(since v0.6.0)* | **Supersede** |
 | Agentastic.dev | [agentastic](./agentastic/README.md) | **Split / Proprietary** desktop/cloud (`0.24.0`); `agentastic` CLI (`0.28.0`) formula declares `Apache-2.0` (no public source repo) | **Supersede** |
+| Poracode | [poracode](./poracode/README.md) | Open-source, **Apache-2.0** *(multi-agent desktop/server/mobile orchestrator)* | **Supersede** |
 | OpenChamber | [openchamber](./openchamber/README.md) | Open-source, **MIT** | **Supersede** |
 | Nimbalyst | [nimbalyst](./nimbalyst/README.md) | Open-source, **MIT** | **Supersede** |
 | Emdash | [emdash](./emdash/README.md) | Open-source, **Apache-2.0** | **Supersede** |
@@ -506,6 +507,7 @@
 | adk-rust | [adk-rust](./adk-rust/README.md) | **Apache-2.0** *(optional vision codec uses SAM License)* | **Supersede** |
 | LangGraph / DeepAgents / DBOS | [langgraph-deepagents-dbos](./langgraph-deepagents-dbos/README.md) | **MIT / Apache-2.0** *(LangGraph Platform **Proprietary**)* | **Supersede** |
 | OpenAI Agents SDK / Google ADK / AWS Strands / PydanticAI / Smolagents | [cross-lang-agent-sdks](./cross-lang-agent-sdks/README.md) | **MIT / Apache-2.0** | **Supersede** |
+| Pydantic AI | [pydantic-ai](./pydantic-ai/README.md) | Open-source, **MIT** *(typed Python AI SDK, Harness & Pax TUI)* | **Supersede** |
 | Temporal | [temporal](./temporal/README.md) | **MIT** (`sdk-core` Rust) | **Interop** |
 | async-openai | [async-openai](./async-openai/README.md) | **MIT** | **Disqualified** |
 | Restate | [restate](./restate/README.md) | **BSL-1.1** | **Disqualified** |

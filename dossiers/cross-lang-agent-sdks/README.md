@@ -224,6 +224,7 @@ flowchart LR
 
 ## Cross-References
 
+* [Pydantic AI Dossier](../pydantic-ai/README.md)
 * [ADE Landscape Matrix](../../design/landscape.md) (Section 8B)
 * [Sharbh Modular Rust ADE Concept Brief](../../design/sharbh.md)
 * [Design Directory Index](../README.md)

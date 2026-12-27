@@ -8160,6 +8160,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: poracode
+    name: Poracode
+    track: Section 2. Multi-Agent Orchestrators & Worktree Control Planes
+    verdict: Supersede
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified, Copyright 2025-present Serhii Vecherenko)"
+    dossier_path: dossiers/poracode/README.md
+    local_checkout: null
+    upstream_repo: Porabuild/Poracode
+    poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: portainer
     name: Portainer
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -8313,6 +8325,18 @@ sources:
     local_checkout: null
     upstream_repo: pulumi/pulumi
     poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: pydantic-ai
+    name: Pydantic AI
+    track: Section 8B. Rust Agent SDKs & Cross-Language Frameworks
+    verdict: Supersede
+    license: "Open-source permissive, MIT (LICENSE verified)"
+    dossier_path: dossiers/pydantic-ai/README.md
+    local_checkout: null
+    upstream_repo: pydantic/pydantic-ai
+    poll_tier: tier2-supersede
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -221321,6 +221345,266 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9aa922a67db9ae06
+  - id: FEAT-PORACODE-001
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "Multi-agent side-by-side orchestrator (src/, tui/)"
+    summary: "Drives 14+ coding agents (Claude, Codex, OpenCode, Gemini, Grok Build, Kimi Code, Qwen Code, Pi, Qoder, Factory Droid, Antigravity, Command Code, Copilot, fx) plus any ACP regis..."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L39
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1dae4500cbd97dab
+  - id: FEAT-PORACODE-002
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Infinite threads and split layouts
+    summary: Mixes terminal-native TUI sessions and structured chat panes across arbitrary horizontal and vertical splits while background threads continue running.
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L40
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0836c2b388b7f199
+  - id: FEAT-PORACODE-003
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Crossagents delegation
+    summary: Routes subtasks from one provider thread into another with streaming subagent output and per-task-type routing rules.
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L41
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e811c239e069e752
+  - id: FEAT-PORACODE-004
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: VCS and Worktrees
+    title: Built-in MCP app controls (mcp-relay)
+    summary: "Exposes internal MCP servers so agents create threads, manage Git worktrees, commit, open/merge PRs, schedule runs, install skills, and change app settings."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L42
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f476222936c63781
+  - id: FEAT-PORACODE-005
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: VCS and Worktrees
+    title: Agent Experiments and AI judge
+    summary: "Dispatches one prompt across parallel worktrees, scores diffs and answers with an AI judge, and merges or opens a PR for the winner."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L43
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3cf0e5e656be41ab
+  - id: FEAT-PORACODE-006
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "Standalone headless server (dist/main/server.cjs, hostd)"
+    summary: "Runs the backend without Electron or Node.js so desktop, PWA, ios/, and android/ clients share one host."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L44
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0fe88bf9d9f87f01
+  - id: FEAT-PORACODE-007
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "Remote SSH and WSL routing (wslfs, wslexec)"
+    summary: Installs the runtime over SSH onto remote hosts and routes Windows/WSL commands through separate filesystem and exec helpers.
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L45
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0c58a8677ee1db19
+  - id: FEAT-PORACODE-008
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Checkpoints and rollback
+    summary: "Rewinds conversation state and file trees to earlier turns, warning when another active thread shares the same checkout."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L46
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 517c3e6c2cc0067c
+  - id: FEAT-PORACODE-009
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: On-device voice and live usage (packages/agents-usage)
+    summary: Runs local Whisper dictation with optional GPU acceleration and tracks session/weekly provider quotas across subscriptions.
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L47
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d9a52b599c0cbd8f
+  - id: FEAT-PORACODE-010
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "Built-in browser, Monaco, and extension (chrome-extension/, chrome-native-host)"
+    summary: "Pairs an in-app browser, Monaco editor with LSP, and Chrome native messaging bridge inside the desktop shell."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L48
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f22150e74cbfa88
+  - id: FEAT-PORACODE-011
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Token Optimization
+    title: "Relay-bound remote security (protocol/, SECURITY.md)"
+    summary: "Uses loopback-only default bind, scope presets (operator/viewer), rotating 24h/30-day tokens, QR leaf SHA-256 pinning (native clients only), and relay-bound tokens (lcb1_...)."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L49
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f1bd27a0fd674192
+  - id: FEAT-PORACODE-012
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Why Sharbh supersedes it
+    summary: "Sharbh replaces Electron + Monaco + Bun/Node.js + separate Swift/Kotlin/Chrome codebases with one pure-Rust Apache-2.0 6-surface srx-kit/srxd runtime, replaces acknowledged-MITM..."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L50
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 112bbd0ed873fd34
+  - id: FEAT-PORACODE-013
+    kind: feature
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "Delivers rare Apache-2.0 multi-surface breadth (desktop, TUI, server, iOS, Android, SSH..."
+    summary: "Delivers rare Apache-2.0 multi-surface breadth (desktop, TUI, server, iOS, Android, SSH, WSL, Whisper) paired with a sharp, honest SECURITY.md remote-access threat model."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L203
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0e995e7139c2fae1
   - id: FEAT-PORTAINER-001
     kind: feature
     source_slug: portainer
@@ -225221,6 +225505,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 09a3e87b74e25e22
+  - id: FEAT-PYDANTIC-AI-001
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Type-safe agent loop (pydantic_ai_slim/, Agent)"
+    summary: "Pairs typed deps_type injection via RunContext with Pydantic BaseModel output_type validation, automatic retries, and string-swappable providers plus model-fallback."
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L39
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ae8d3fb6437a2070
+  - id: FEAT-PYDANTIC-AI-002
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Function tools and test doubles (@agent.tool, @agent.tool_plain, TestModel)"
+    summary: "Derives tool schemas from Python type hints and docstrings while offering a key-free 'test' model for unit tests."
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L40
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98b8379e18880e3d
+  - id: FEAT-PYDANTIC-AI-003
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Pydantic AI Harness (pydantic-ai-harness[coder])"
+    summary: "Composes reusable capabilities (Coder, FileSystem, Shell, RepoContext, SubAgents, ClearToolResults, ToolOutputLimits, RepairToolArguments, WebSearch, WebFetch, Advisor, MCP)."
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L41
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6d08c4cc9a6283eb
+  - id: FEAT-PYDANTIC-AI-004
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: Pluggable workspace backends
+    summary: "Separates agent logic from LocalWorkspace, DockerContainer, E2BSandbox, ModalSandbox, Daytona, and Render execution targets."
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L42
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "0b57febe4f50789f"
+  - id: FEAT-PYDANTIC-AI-005
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Pax coding TUI (clai/, pydantic-ai-pax)"
+    summary: Runs Coder (or custom --agent) interactively in the terminal; remains explicitly beta (clai2-bleeding).
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L43
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a3355b8b677fb95b
+  - id: FEAT-PYDANTIC-AI-006
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Durable execution engines (TemporalDurability, StepPersistence)"
+    summary: "Wraps model and tool calls inside PydanticAIWorkflow for Temporal, DBOS, Prefect, Restate, AWS Lambda, Airflow, Absurd, pgtask, and Azure Durable Task."
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L44
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 99d446326792a9ec
+  - id: FEAT-PYDANTIC-AI-007
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Realtime voice sessions (agent.realtime, FishAudioAgentsRealtimeModel)"
+    summary: Reuses identical MCP and tool capabilities over live WebRTC voice streams with session audio/image caps.
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L45
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3a3bc521259d30c8
+  - id: FEAT-PYDANTIC-AI-008
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Evaluation and graph packages (pydantic_evals, pydantic_graph)"
+    summary: Grades final outputs and tool-call trajectories on datasets or live traffic and expresses multi-step typed graph control flow.
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L46
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 54ff563e2cb8b757
+  - id: FEAT-PYDANTIC-AI-009
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: "SSRF & browser egress guards (pydantic_ai_slim/pydantic_ai/_ssrf.py, EgressPolicy)"
+    summary: Enforces safe_download (50 MiB default cap) and 3-layer PlaywrightBrowser/CDPBrowser egress checks across HTTP and WebSocket redirects.
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L47
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72e133f65f13f98e
+  - id: FEAT-PYDANTIC-AI-010
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Client-history sanitization (sanitize_messages, manage_message_history='server')"
+    summary: Strips reserved pydantic_ai metadata and provider state from client-submitted history across UI adapters.
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L48
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dee384b7e9db9288
+  - id: FEAT-PYDANTIC-AI-011
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Why Sharbh supersedes it
+    summary: "Sharbh replaces the CPython runtime (2,600 open issues, JSON validation retry loops, commercial Logfire/Gateway funnel, advisory-only local filters) with pure-Rust Apache-2.0 sr..."
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L49
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1461953ca8c81260
+  - id: FEAT-PYDANTIC-AI-012
+    kind: feature
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Leads typed Python agent development (21,959 stars, 3,611 forks, v2.84.0) with composab..."
+    summary: "Leads typed Python agent development (21,959 stars, 3,611 forks, v2.84.0) with composable Harness capabilities, Temporal/DBOS durability, realtime voice, and a notably honest TH..."
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L201
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7c9b59086d8b6bcc
   - id: FEAT-PYDANTIC-DEEPAGENTS-001
     kind: feature
     source_slug: pydantic-deepagents
@@ -411481,6 +412005,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a89dba9003ec21e4
+  - id: PAIN-PORACODE-001
+    kind: pain-point
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Multi-runtime sprawl vs. single Rust binary
+    summary: "Coordinating Electron, Bun/Node.js, 15+ native helpers, Monaco, Swift, Kotlin, and a Chrome extension carries steep maintenance cost compared with Sharbh's single pure-Rust work..."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L110
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ab5557680ef1b879
+  - id: PAIN-PORACODE-002
+    kind: pain-point
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: Wrapping external CLIs vs. native kernel
+    summary: "Brings 14+ BYO agent CLIs fast, yet inherits inconsistent sandboxes, token formats, and Node.js/glibc dependencies (libatomic1)."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L111
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1c8fa14a216bf97e
+  - id: PAIN-PORACODE-003
+    kind: pain-point
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: AI-judge Experiments vs. deterministic verification
+    summary: "LLM judges help quick ranking, though they remain non-deterministic and vulnerable to persuasion compared with Sharbh's sealed Blind Oracle (srx-oracle)."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L112
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3ee1f49dd791e75c
+  - id: PAIN-PORACODE-004
+    kind: pain-point
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Terminating TLS on an intermediate relay server that can read or hijack live agent sess...
+    summary: Terminating TLS on an intermediate relay server that can read or hijack live agent sessions.
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L213
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ee8c863421072974
+  - id: PAIN-PORACODE-005
+    kind: pain-point
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: "Letting agents rewrite application settings, install marketplace code, and merge PRs wi..."
+    summary: "Letting agents rewrite application settings, install marketplace code, and merge PRs without Cedar/TrustRank boundaries."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L214
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 758b4109edfd7262
+  - id: PAIN-PORACODE-006
+    kind: pain-point
+    source_slug: poracode
+    source_name: Poracode
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "Shipping heavyweight multi-runtime desktop shells dependent on Node.js 20.11+, Electron..."
+    summary: "Shipping heavyweight multi-runtime desktop shells dependent on Node.js 20.11+, Electron, and libatomic1."
+    origin: dossier
+    origin_ref: dossiers/poracode/README.md#L215
+    sharbh_owner: srx-oracle
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5191fca1b714a757
   - id: PAIN-PORTAINER-001
     kind: pain-point
     source_slug: portainer
@@ -413621,6 +414265,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 887b40b8464d7891
+  - id: PAIN-PYDANTIC-AI-001
+    kind: pain-point
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Python ergonomics vs. runtime safety
+    summary: "Delivers rapid typed Python prototyping, yet lacks Rust memory safety, native single-binary deployment, and low idle RSS."
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L108
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 15b736efd1751de6
+  - id: PAIN-PYDANTIC-AI-002
+    kind: pain-point
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Token Optimization
+    title: Retry-on-validation vs. constrained decoding
+    summary: Re-prompting models on Pydantic schema errors spends extra tokens and latency compared with single-pass llguidance grammar enforcement in srx-llm.
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L109
+    sharbh_owner: srx-llm
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f47ada0bc61a51fb
+  - id: PAIN-PYDANTIC-AI-003
+    kind: pain-point
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Commercial stack gravity
+    summary: MIT SDK sits at the top of a funnel toward paid Pydantic Logfire and Pydantic AI Gateway services.
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L110
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 05bf7f84d9e6f9f3
+  - id: PAIN-PYDANTIC-AI-004
+    kind: pain-point
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: "Requiring Python, uv, or external Temporal clusters inside the local ADE control loop."
+    summary: "Requiring Python, uv, or external Temporal clusters inside the local ADE control loop."
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L211
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 16bb52951b67d6d8
+  - id: PAIN-PYDANTIC-AI-005
+    kind: pain-point
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Presenting advisory LLM judges or user-space path filters as security boundaries.
+    summary: Presenting advisory LLM judges or user-space path filters as security boundaries.
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L212
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a485b19f8ea32938
+  - id: PAIN-PYDANTIC-AI-006
+    kind: pain-point
+    source_slug: pydantic-ai
+    source_name: Pydantic AI
+    verdict: Supersede
+    domain: Ecosystem and Interop
+    title: Exposing unauthenticated loopback Chrome DevTools ports to co-located local processes (...
+    summary: Exposing unauthenticated loopback Chrome DevTools ports to co-located local processes (#14329).
+    origin: dossier
+    origin_ref: dossiers/pydantic-ai/README.md#L213
+    sharbh_owner: srx-kernel
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3de516e67db75ad2
   - id: PAIN-PYDANTIC-DEEPAGENTS-001
     kind: pain-point
     source_slug: pydantic-deepagents

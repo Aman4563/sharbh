@@ -30,14 +30,14 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 
 | Metric | Count |
 | :--- | ---: |
-| Total `dossiers/` entries | 930 |
-| Sources with GitHub `owner/repo` | 850 |
-| Verdict `Supersede` | 273 |
+| Total `dossiers/` entries | 932 |
+| Sources with GitHub `owner/repo` | 852 |
+| Verdict `Supersede` | 275 |
 | Verdict `Foundation` | 64 |
 | Verdict `Interop` | 473 |
 | Verdict `Disqualified` | 120 |
 | Poll tier `tier1-submodule` | 0 |
-| Poll tier `tier2-supersede` | 240 |
+| Poll tier `tier2-supersede` | 242 |
 | Poll tier `tier3-foundation` | 58 |
 | Poll tier `tier4-interop` | 433 |
 | Poll tier `none` | 199 |
@@ -46,17 +46,17 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 
 | Kind | Pending | Approved | In Progress | Implemented | Deferred | Rejected | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `feature` | 8671 | 3597 | 0 | 0 | 1875 | 158 | 14301 |
-| `pain-point` | 3056 | 4821 | 0 | 0 | 1 | 39 | 7917 |
+| `feature` | 8696 | 3597 | 0 | 0 | 1875 | 158 | 14326 |
+| `pain-point` | 3068 | 4821 | 0 | 0 | 1 | 39 | 7929 |
 | `feature-request` | 0 | 160 | 0 | 0 | 85 | 18 | 263 |
 | `anti-feature` | 0 | 0 | 0 | 0 | 0 | 18 | 18 |
-| **Total** | **11727** | **8578** | **0** | **0** | **1961** | **233** | **22499** |
+| **Total** | **11764** | **8578** | **0** | **0** | **1961** | **233** | **22536** |
 
 ---
 
 ## 2. Pending Approval Queue
 
-11727 items wait for maintainer approval before implementation.
+11764 items wait for maintainer approval before implementation.
 Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track reject <ID> --note <reason>` to reject it.
 
 | ID | Kind | Source | Title | Origin | Approve Command |
@@ -1650,6 +1650,19 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-PODMAN-DESKTOP-009` | `feature` | [podman-desktop](../dossiers/podman-desktop/README.md) | Extension auth bypass lesson (CVE-2026-24835) | `dossier` | `cargo xtask track approve FEAT-PODMAN-DESKTOP-009` |
 | `FEAT-PODMAN-DESKTOP-010` | `feature` | [podman-desktop](../dossiers/podman-desktop/README.md) | Why Sharbh supersedes Podman Desktop | `dossier` | `cargo xtask track approve FEAT-PODMAN-DESKTOP-010` |
 | `FEAT-PODMAN-DESKTOP-011` | `feature` | [podman-desktop](../dossiers/podman-desktop/README.md) | Provides an accessible Apache-2.0 GUI (8,293 stars, v1.31.0) unifying podman, docker, c... | `dossier` | `cargo xtask track approve FEAT-PODMAN-DESKTOP-011` |
+| `FEAT-PORACODE-001` | `feature` | [poracode](../dossiers/poracode/README.md) | Multi-agent side-by-side orchestrator (src/, tui/) | `dossier` | `cargo xtask track approve FEAT-PORACODE-001` |
+| `FEAT-PORACODE-002` | `feature` | [poracode](../dossiers/poracode/README.md) | Infinite threads and split layouts | `dossier` | `cargo xtask track approve FEAT-PORACODE-002` |
+| `FEAT-PORACODE-003` | `feature` | [poracode](../dossiers/poracode/README.md) | Crossagents delegation | `dossier` | `cargo xtask track approve FEAT-PORACODE-003` |
+| `FEAT-PORACODE-004` | `feature` | [poracode](../dossiers/poracode/README.md) | Built-in MCP app controls (mcp-relay) | `dossier` | `cargo xtask track approve FEAT-PORACODE-004` |
+| `FEAT-PORACODE-005` | `feature` | [poracode](../dossiers/poracode/README.md) | Agent Experiments and AI judge | `dossier` | `cargo xtask track approve FEAT-PORACODE-005` |
+| `FEAT-PORACODE-006` | `feature` | [poracode](../dossiers/poracode/README.md) | Standalone headless server (dist/main/server.cjs, hostd) | `dossier` | `cargo xtask track approve FEAT-PORACODE-006` |
+| `FEAT-PORACODE-007` | `feature` | [poracode](../dossiers/poracode/README.md) | Remote SSH and WSL routing (wslfs, wslexec) | `dossier` | `cargo xtask track approve FEAT-PORACODE-007` |
+| `FEAT-PORACODE-008` | `feature` | [poracode](../dossiers/poracode/README.md) | Checkpoints and rollback | `dossier` | `cargo xtask track approve FEAT-PORACODE-008` |
+| `FEAT-PORACODE-009` | `feature` | [poracode](../dossiers/poracode/README.md) | On-device voice and live usage (packages/agents-usage) | `dossier` | `cargo xtask track approve FEAT-PORACODE-009` |
+| `FEAT-PORACODE-010` | `feature` | [poracode](../dossiers/poracode/README.md) | Built-in browser, Monaco, and extension (chrome-extension/, chrome-native-host) | `dossier` | `cargo xtask track approve FEAT-PORACODE-010` |
+| `FEAT-PORACODE-011` | `feature` | [poracode](../dossiers/poracode/README.md) | Relay-bound remote security (protocol/, SECURITY.md) | `dossier` | `cargo xtask track approve FEAT-PORACODE-011` |
+| `FEAT-PORACODE-012` | `feature` | [poracode](../dossiers/poracode/README.md) | Why Sharbh supersedes it | `dossier` | `cargo xtask track approve FEAT-PORACODE-012` |
+| `FEAT-PORACODE-013` | `feature` | [poracode](../dossiers/poracode/README.md) | Delivers rare Apache-2.0 multi-surface breadth (desktop, TUI, server, iOS, Android, SSH... | `dossier` | `cargo xtask track approve FEAT-PORACODE-013` |
 | `FEAT-PR-AGENT-QODO-014` | `feature` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Discrete PR workflow commands | `dossier` | `cargo xtask track approve FEAT-PR-AGENT-QODO-014` |
 | `FEAT-PR-AGENT-QODO-015` | `feature` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Heuristic diff compression | `dossier` | `cargo xtask track approve FEAT-PR-AGENT-QODO-015` |
 | `FEAT-PR-AGENT-QODO-016` | `feature` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Multi-host Git API integration | `dossier` | `cargo xtask track approve FEAT-PR-AGENT-QODO-016` |
@@ -1661,6 +1674,18 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-PR-AGENT-QODO-022` | `feature` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Historical AGPL-3.0 contamination hazard | `dossier` | `cargo xtask track approve FEAT-PR-AGENT-QODO-022` |
 | `FEAT-PR-AGENT-QODO-023` | `feature` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Sharbh native closure | `dossier` | `cargo xtask track approve FEAT-PR-AGENT-QODO-023` |
 | `FEAT-PR-AGENT-QODO-024` | `feature` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Clean separation of PR review ergonomics into discrete commands (/describe, /review, /i... | `dossier` | `cargo xtask track approve FEAT-PR-AGENT-QODO-024` |
+| `FEAT-PYDANTIC-AI-001` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Type-safe agent loop (pydantic_ai_slim/, Agent) | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-001` |
+| `FEAT-PYDANTIC-AI-002` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Function tools and test doubles (@agent.tool, @agent.tool_plain, TestModel) | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-002` |
+| `FEAT-PYDANTIC-AI-003` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Pydantic AI Harness (pydantic-ai-harness[coder]) | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-003` |
+| `FEAT-PYDANTIC-AI-004` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Pluggable workspace backends | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-004` |
+| `FEAT-PYDANTIC-AI-005` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Pax coding TUI (clai/, pydantic-ai-pax) | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-005` |
+| `FEAT-PYDANTIC-AI-006` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Durable execution engines (TemporalDurability, StepPersistence) | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-006` |
+| `FEAT-PYDANTIC-AI-007` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Realtime voice sessions (agent.realtime, FishAudioAgentsRealtimeModel) | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-007` |
+| `FEAT-PYDANTIC-AI-008` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Evaluation and graph packages (pydantic_evals, pydantic_graph) | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-008` |
+| `FEAT-PYDANTIC-AI-009` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | SSRF & browser egress guards (pydantic_ai_slim/pydantic_ai/_ssrf.py, EgressPolicy) | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-009` |
+| `FEAT-PYDANTIC-AI-010` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Client-history sanitization (sanitize_messages, manage_message_history='server') | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-010` |
+| `FEAT-PYDANTIC-AI-011` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Why Sharbh supersedes it | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-011` |
+| `FEAT-PYDANTIC-AI-012` | `feature` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Leads typed Python agent development (21,959 stars, 3,611 forks, v2.84.0) with composab... | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-AI-012` |
 | `FEAT-PYDANTIC-DEEPAGENTS-001` | `feature` | [pydantic-deepagents](../dossiers/pydantic-deepagents/README.md) | Live Run Forking | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-DEEPAGENTS-001` |
 | `FEAT-PYDANTIC-DEEPAGENTS-002` | `feature` | [pydantic-deepagents](../dossiers/pydantic-deepagents/README.md) | Dual CLI + SDK repository | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-DEEPAGENTS-002` |
 | `FEAT-PYDANTIC-DEEPAGENTS-003` | `feature` | [pydantic-deepagents](../dossiers/pydantic-deepagents/README.md) | Model-agnostic provider strings | `dossier` | `cargo xtask track approve FEAT-PYDANTIC-DEEPAGENTS-003` |
@@ -2561,9 +2586,21 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `PAIN-PODMAN-DESKTOP-004` | `pain-point` | [podman-desktop](../dossiers/podman-desktop/README.md) | Shipping Electron (44.4.3) and Node.js (>=24) just to display container lists and logs. | `dossier` | `cargo xtask track approve PAIN-PODMAN-DESKTOP-004` |
 | `PAIN-PODMAN-DESKTOP-005` | `pain-point` | [podman-desktop](../dossiers/podman-desktop/README.md) | Running embedded WebView extension servers vulnerable to auth bypass or local exposure. | `dossier` | `cargo xtask track approve PAIN-PODMAN-DESKTOP-005` |
 | `PAIN-PODMAN-DESKTOP-006` | `pain-point` | [podman-desktop](../dossiers/podman-desktop/README.md) | Mixing UI framework migrations (Svelte 5) directly with SSH/engine control paths. | `dossier` | `cargo xtask track approve PAIN-PODMAN-DESKTOP-006` |
+| `PAIN-PORACODE-001` | `pain-point` | [poracode](../dossiers/poracode/README.md) | Multi-runtime sprawl vs. single Rust binary | `dossier` | `cargo xtask track approve PAIN-PORACODE-001` |
+| `PAIN-PORACODE-002` | `pain-point` | [poracode](../dossiers/poracode/README.md) | Wrapping external CLIs vs. native kernel | `dossier` | `cargo xtask track approve PAIN-PORACODE-002` |
+| `PAIN-PORACODE-003` | `pain-point` | [poracode](../dossiers/poracode/README.md) | AI-judge Experiments vs. deterministic verification | `dossier` | `cargo xtask track approve PAIN-PORACODE-003` |
+| `PAIN-PORACODE-004` | `pain-point` | [poracode](../dossiers/poracode/README.md) | Terminating TLS on an intermediate relay server that can read or hijack live agent sess... | `dossier` | `cargo xtask track approve PAIN-PORACODE-004` |
+| `PAIN-PORACODE-005` | `pain-point` | [poracode](../dossiers/poracode/README.md) | Letting agents rewrite application settings, install marketplace code, and merge PRs wi... | `dossier` | `cargo xtask track approve PAIN-PORACODE-005` |
+| `PAIN-PORACODE-006` | `pain-point` | [poracode](../dossiers/poracode/README.md) | Shipping heavyweight multi-runtime desktop shells dependent on Node.js 20.11+, Electron... | `dossier` | `cargo xtask track approve PAIN-PORACODE-006` |
 | `PAIN-PR-AGENT-QODO-008` | `pain-point` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Zero code or prompt reuse from PR-Agent (blocking any historical AGPL-3.0 contamination). | `dossier` | `cargo xtask track approve PAIN-PR-AGENT-QODO-008` |
 | `PAIN-PR-AGENT-QODO-009` | `pain-point` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Never couples developer review feedback to remote Git-host webhooks or Python service c... | `dossier` | `cargo xtask track approve PAIN-PR-AGENT-QODO-009` |
 | `PAIN-PR-AGENT-QODO-010` | `pain-point` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Never locks core repository rule enforcement behind proprietary SaaS tiers. | `dossier` | `cargo xtask track approve PAIN-PR-AGENT-QODO-010` |
+| `PAIN-PYDANTIC-AI-001` | `pain-point` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Python ergonomics vs. runtime safety | `dossier` | `cargo xtask track approve PAIN-PYDANTIC-AI-001` |
+| `PAIN-PYDANTIC-AI-002` | `pain-point` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Retry-on-validation vs. constrained decoding | `dossier` | `cargo xtask track approve PAIN-PYDANTIC-AI-002` |
+| `PAIN-PYDANTIC-AI-003` | `pain-point` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Commercial stack gravity | `dossier` | `cargo xtask track approve PAIN-PYDANTIC-AI-003` |
+| `PAIN-PYDANTIC-AI-004` | `pain-point` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Requiring Python, uv, or external Temporal clusters inside the local ADE control loop. | `dossier` | `cargo xtask track approve PAIN-PYDANTIC-AI-004` |
+| `PAIN-PYDANTIC-AI-005` | `pain-point` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Presenting advisory LLM judges or user-space path filters as security boundaries. | `dossier` | `cargo xtask track approve PAIN-PYDANTIC-AI-005` |
+| `PAIN-PYDANTIC-AI-006` | `pain-point` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Exposing unauthenticated loopback Chrome DevTools ports to co-located local processes (... | `dossier` | `cargo xtask track approve PAIN-PYDANTIC-AI-006` |
 | `PAIN-PYDANTIC-DEEPAGENTS-001` | `pain-point` | [pydantic-deepagents](../dossiers/pydantic-deepagents/README.md) | Python runtime vs native Rust | `dossier` | `cargo xtask track approve PAIN-PYDANTIC-DEEPAGENTS-001` |
 | `PAIN-PYDANTIC-DEEPAGENTS-002` | `pain-point` | [pydantic-deepagents](../dossiers/pydantic-deepagents/README.md) | Self-judged confidence scores | `dossier` | `cargo xtask track approve PAIN-PYDANTIC-DEEPAGENTS-002` |
 | `PAIN-PYDANTIC-DEEPAGENTS-003` | `pain-point` | [pydantic-deepagents](../dossiers/pydantic-deepagents/README.md) | No full ADE surface | `dossier` | `cargo xtask track approve PAIN-PYDANTIC-DEEPAGENTS-003` |
@@ -13896,7 +13933,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-ZENTERM-009` | [zenterm](../dossiers/zenterm/README.md) | [v2.1.0] Add a Linux machine over SSH, and work in its workspaces, panes and agents fro... | `Supersede` | `approved` | `srx-ui` |
 | `FEAT-ZENTERM-010` | [zenterm](../dossiers/zenterm/README.md) | [v2.1.0] Open a site, a local dev server or a file as a page in a pane, tab, drawer or ... | `Supersede` | `approved` | `srx-ui` |
 
-### 3.3 Multi-Agent Orchestration (1230 features)
+### 3.3 Multi-Agent Orchestration (1240 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -14971,6 +15008,16 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-PASEO-018` | [paseo](../dossiers/paseo/README.md) | Validated huge demand (28,470 stars, v0.22.1) for a zero-telemetry, self-hosted daemon ... | `Supersede` | `pending-approval` | `srx-oracle` |
 | `FEAT-PASEO-019` | [paseo](../dossiers/paseo/README.md) | Ships local-first bidirectional voice (Parakeet STT, Kokoro TTS) and 30+ agent support ... | `Supersede` | `pending-approval` | `srx-oracle` |
 | `FEAT-PASEO-020` | [paseo](../dossiers/paseo/README.md) | Exposes programmatic agent-to-agent orchestration and fast Docker hosting. | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-PORACODE-001` | [poracode](../dossiers/poracode/README.md) | Multi-agent side-by-side orchestrator (src/, tui/) | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-PORACODE-002` | [poracode](../dossiers/poracode/README.md) | Infinite threads and split layouts | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-PORACODE-003` | [poracode](../dossiers/poracode/README.md) | Crossagents delegation | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-PORACODE-006` | [poracode](../dossiers/poracode/README.md) | Standalone headless server (dist/main/server.cjs, hostd) | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-PORACODE-007` | [poracode](../dossiers/poracode/README.md) | Remote SSH and WSL routing (wslfs, wslexec) | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-PORACODE-008` | [poracode](../dossiers/poracode/README.md) | Checkpoints and rollback | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-PORACODE-009` | [poracode](../dossiers/poracode/README.md) | On-device voice and live usage (packages/agents-usage) | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-PORACODE-010` | [poracode](../dossiers/poracode/README.md) | Built-in browser, Monaco, and extension (chrome-extension/, chrome-native-host) | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-PORACODE-012` | [poracode](../dossiers/poracode/README.md) | Why Sharbh supersedes it | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-PORACODE-013` | [poracode](../dossiers/poracode/README.md) | Delivers rare Apache-2.0 multi-surface breadth (desktop, TUI, server, iOS, Android, SSH... | `Supersede` | `pending-approval` | `srx-oracle` |
 | `FEAT-PR-AGENT-QODO-011` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | [v0.51.0] "tool" is now "command" with no aliases: pr_agent.tools is pr_agent.commands,... | `Supersede` | `approved` | `srx-kernel` |
 | `FEAT-RANCHER-001` | [rancher](../dossiers/rancher/README.md) | Multi-cluster control plane (pkg/apis/, pkg/client/, pkg/plan/) | `Interop` | `pending-approval` | `srx-policy` |
 | `FEAT-RANCHER-002` | [rancher](../dossiers/rancher/README.md) | Management-cluster shell and proxy | `Interop` | `pending-approval` | `srx-policy` |
@@ -15131,7 +15178,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-ZOT-011` | [zot](../dossiers/zot/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-policy` |
 | `FEAT-ZOT-012` | [zot](../dossiers/zot/README.md) | Packs strict OCI Distribution compliance, Trivy v0.77.0 scanning, GraphQL search, and m... | `Interop` | `pending-approval` | `srx-policy` |
 
-### 3.4 Token Optimization (522 features)
+### 3.4 Token Optimization (523 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -15540,6 +15587,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-PLANDEX-019` | [plandex](../dossiers/plandex/README.md) | Tree-sitter structural maps and role-based model packs curb token waste across large co... | `Supersede` | `approved` | `srx-sandbox` |
 | `FEAT-PLAYWRIGHT-MCP-002` | [playwright-mcp](../dossiers/playwright-mcp/README.md) | Fast, deterministic, Apache-2.0 accessibility-tree browser automation requiring zero vi... | `Interop` | `deferred` | `srx-mcp` |
 | `FEAT-PLAYWRIGHT-MCP-003` | [playwright-mcp](../dossiers/playwright-mcp/README.md) | [v0.0.88] fix(mcp): preserve isolated context during crash recovery — after a tab crash... | `Interop` | `deferred` | `unassigned` |
+| `FEAT-PORACODE-011` | [poracode](../dossiers/poracode/README.md) | Relay-bound remote security (protocol/, SECURITY.md) | `Supersede` | `pending-approval` | `srx-oracle` |
 | `FEAT-PR-AGENT-QODO-002` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Token-budgeted diff compression | `Supersede` | `approved` | `srx-oracle` |
 | `FEAT-PR-AGENT-QODO-013` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | [v0.51.0] New defaults: max_model_tokens 256000 (was 32000, may raise cost); /review po... | `Supersede` | `approved` | `srx-agent` |
 | `FEAT-PR-AGENT-QODO-015` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Heuristic diff compression | `Supersede` | `pending-approval` | `srx-oracle` |
@@ -15669,7 +15717,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-OPENCODE-AUTH-PLUGINS-016` | [opencode-auth-plugins](../dossiers/opencode-auth-plugins/README.md) | Keeps multi-agent runs alive across HTTP 429 and 5xx outages via cooldown quarantine an... | `Supersede` | `approved` | `srx-llm` |
 | `FEAT-OPENCODE-AUTH-PLUGINS-023` | [opencode-auth-plugins](../dossiers/opencode-auth-plugins/README.md) | Concurrent OAuth refresh race | `Supersede` | `pending-approval` | `srx-sandbox` |
 
-### 3.6 Security and Sandboxing (1853 features)
+### 3.6 Security and Sandboxing (1855 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -17027,6 +17075,8 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-PROTO-002` | [proto](../dossiers/proto/README.md) | WASM plugin isolation (plugins/, registry/, warpgate) | `Interop` | `pending-approval` | `srx-sandbox` |
 | `FEAT-PROTO-011` | [proto](../dossiers/proto/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-sandbox` |
 | `FEAT-PULUMI-006` | [pulumi](../dossiers/pulumi/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-sandbox` |
+| `FEAT-PYDANTIC-AI-004` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Pluggable workspace backends | `Supersede` | `pending-approval` | `srx-kernel` |
+| `FEAT-PYDANTIC-AI-009` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | SSRF & browser egress guards (pydantic_ai_slim/pydantic_ai/_ssrf.py, EgressPolicy) | `Supersede` | `pending-approval` | `srx-kernel` |
 | `FEAT-QODER-012` | [qoder](../dossiers/qoder/README.md) | Why Sharbh supersedes it | `Supersede` | `pending-approval` | `srx-sandbox` |
 | `FEAT-QWEN-CODE-002` | [qwen-code](../dossiers/qwen-code/README.md) | Multi-model MCP & inherited sandboxing | `Interop` | `deferred` | `srx-sandbox` |
 | `FEAT-QWEN-CODE-005` | [qwen-code](../dossiers/qwen-code/README.md) | Key workflows | `Interop` | `deferred` | `srx-sandbox` |
@@ -19140,7 +19190,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-ZEP-CE-014` | [zep-ce](../dossiers/zep-ce/README.md) | Demonstrated the value of separating short-term session windows from long-term structur... | `Disqualified` | `approved` | `srx-kernel` |
 | `FEAT-ZEP-CE-015` | [zep-ce](../dossiers/zep-ce/README.md) | Showed the value of separating short-term session windows from long-term structured ent... | `Disqualified` | `pending-approval` | `srx-kernel` |
 
-### 3.8 VCS and Worktrees (397 features)
+### 3.8 VCS and Worktrees (399 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -19432,6 +19482,8 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-PARALLEL-CODE-018` | [parallel-code](../dossiers/parallel-code/README.md) | Makes parallel Git worktrees approachable with one-click merge/PR/discard and Ctrl+Tab ... | `Supersede` | `pending-approval` | `srx-oracle` |
 | `FEAT-PENCIL-DEV-004` | [pencil-dev](../dossiers/pencil-dev/README.md) | Treats design files as first-class repository artifacts (.pen JSON) versioned alongside... | `Supersede` | `approved` | `srx-vcs` |
 | `FEAT-PI-009` | [pi](../dossiers/pi/README.md) | Community GUIs | `Supersede` | `approved` | `srx-sandbox` |
+| `FEAT-PORACODE-004` | [poracode](../dossiers/poracode/README.md) | Built-in MCP app controls (mcp-relay) | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-PORACODE-005` | [poracode](../dossiers/poracode/README.md) | Agent Experiments and AI judge | `Supersede` | `pending-approval` | `srx-oracle` |
 | `FEAT-PORTKEY-GATEWAY-006` | [portkey-gateway](../dossiers/portkey-gateway/README.md) | [v1.15.2] Qualifire / Update Guardrails by @yuval-qf in https://github.com/Portkey-AI/g... | `Interop` | `deferred` | `unassigned` |
 | `FEAT-PORTKEY-GATEWAY-007` | [portkey-gateway](../dossiers/portkey-gateway/README.md) | [v1.15.2] feat: update readme by removing 2024 report and AI engineering hours by @sidd... | `Interop` | `deferred` | `unassigned` |
 | `FEAT-PORTKEY-GATEWAY-008` | [portkey-gateway](../dossiers/portkey-gateway/README.md) | [v1.15.2] fix: support azure blob for batches by @b4s36t4 in https://github.com/Portkey... | `Interop` | `deferred` | `unassigned` |
@@ -23640,7 +23692,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-XCODE-MCPBRIDGE-017` | [xcode-mcpbridge](../dossiers/xcode-mcpbridge/README.md) | Strict macOS + Apple Silicon boundary | `Interop` | `pending-approval` | `srx-ui` |
 | `FEAT-XCODE-MCPBRIDGE-018` | [xcode-mcpbridge](../dossiers/xcode-mcpbridge/README.md) | Closed EULA license boundary | `Interop` | `pending-approval` | `srx-ui` |
 
-### 3.15 Ecosystem and Interop (2526 features)
+### 3.15 Ecosystem and Interop (2536 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -25540,6 +25592,16 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-PULUMI-004` | [pulumi](../dossiers/pulumi/README.md) | Policy-as-code proxy (policy_proxy.go) | `Interop` | `pending-approval` | `srx-sandbox` |
 | `FEAT-PULUMI-005` | [pulumi](../dossiers/pulumi/README.md) | HCL/PCL interoperability | `Interop` | `pending-approval` | `srx-sandbox` |
 | `FEAT-PULUMI-007` | [pulumi](../dossiers/pulumi/README.md) | Provides an Apache-2.0 multi-language IaC engine (26,050 stars, v3.282.0) with JSON-def... | `Interop` | `pending-approval` | `srx-sandbox` |
+| `FEAT-PYDANTIC-AI-001` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Type-safe agent loop (pydantic_ai_slim/, Agent) | `Supersede` | `pending-approval` | `srx-kernel` |
+| `FEAT-PYDANTIC-AI-002` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Function tools and test doubles (@agent.tool, @agent.tool_plain, TestModel) | `Supersede` | `pending-approval` | `srx-kernel` |
+| `FEAT-PYDANTIC-AI-003` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Pydantic AI Harness (pydantic-ai-harness[coder]) | `Supersede` | `pending-approval` | `srx-kernel` |
+| `FEAT-PYDANTIC-AI-005` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Pax coding TUI (clai/, pydantic-ai-pax) | `Supersede` | `pending-approval` | `srx-kernel` |
+| `FEAT-PYDANTIC-AI-006` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Durable execution engines (TemporalDurability, StepPersistence) | `Supersede` | `pending-approval` | `srx-kernel` |
+| `FEAT-PYDANTIC-AI-007` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Realtime voice sessions (agent.realtime, FishAudioAgentsRealtimeModel) | `Supersede` | `pending-approval` | `srx-kernel` |
+| `FEAT-PYDANTIC-AI-008` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Evaluation and graph packages (pydantic_evals, pydantic_graph) | `Supersede` | `pending-approval` | `srx-kernel` |
+| `FEAT-PYDANTIC-AI-010` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Client-history sanitization (sanitize_messages, manage_message_history='server') | `Supersede` | `pending-approval` | `srx-kernel` |
+| `FEAT-PYDANTIC-AI-011` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Why Sharbh supersedes it | `Supersede` | `pending-approval` | `srx-kernel` |
+| `FEAT-PYDANTIC-AI-012` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Leads typed Python agent development (21,959 stars, 3,611 forks, v2.84.0) with composab... | `Supersede` | `pending-approval` | `srx-kernel` |
 | `FEAT-QODER-001` | [qoder](../dossiers/qoder/README.md) | Proprietary multi-surface agent (qoder.com) | `Supersede` | `pending-approval` | `srx-sandbox` |
 | `FEAT-QODER-002` | [qoder](../dossiers/qoder/README.md) | Repository knowledge wiki (RepoWiki) | `Supersede` | `pending-approval` | `srx-sandbox` |
 | `FEAT-QODER-003` | [qoder](../dossiers/qoder/README.md) | Quest and Agent modes | `Supersede` | `pending-approval` | `srx-sandbox` |
@@ -26175,7 +26237,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 
 ## 4. Unified ADE Pain-Points Register
 
-This register lists 7917 pain points across analyzed ADEs, community reports, and upstream bug issues.
+This register lists 7929 pain points across analyzed ADEs, community reports, and upstream bug issues.
 
 | ID | Source | Pain Point | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- |
@@ -31894,6 +31956,12 @@ This register lists 7917 pain points across analyzed ADEs, community reports, an
 | `PAIN-POLARS-003` | [polars](../dossiers/polars/README.md) | Mixing py-*, rs-*, and polars-cli-* release streams in one ambiguous GitHub tag feed. | `pending-approval` | `srx-policy` |
 | `PAIN-POLARS-004` | [polars](../dossiers/polars/README.md) | Shipping frequent breaking expression changes without long-term stability branches. | `pending-approval` | `srx-policy` |
 | `PAIN-POLARS-005` | [polars](../dossiers/polars/README.md) | Leaving FFI extension boundaries unguarded against untrusted native plugins. | `pending-approval` | `srx-policy` |
+| `PAIN-PORACODE-001` | [poracode](../dossiers/poracode/README.md) | Multi-runtime sprawl vs. single Rust binary | `pending-approval` | `srx-oracle` |
+| `PAIN-PORACODE-002` | [poracode](../dossiers/poracode/README.md) | Wrapping external CLIs vs. native kernel | `pending-approval` | `srx-oracle` |
+| `PAIN-PORACODE-003` | [poracode](../dossiers/poracode/README.md) | AI-judge Experiments vs. deterministic verification | `pending-approval` | `srx-oracle` |
+| `PAIN-PORACODE-004` | [poracode](../dossiers/poracode/README.md) | Terminating TLS on an intermediate relay server that can read or hijack live agent sess... | `pending-approval` | `srx-oracle` |
+| `PAIN-PORACODE-005` | [poracode](../dossiers/poracode/README.md) | Letting agents rewrite application settings, install marketplace code, and merge PRs wi... | `pending-approval` | `srx-oracle` |
+| `PAIN-PORACODE-006` | [poracode](../dossiers/poracode/README.md) | Shipping heavyweight multi-runtime desktop shells dependent on Node.js 20.11+, Electron... | `pending-approval` | `srx-oracle` |
 | `PAIN-PORTAINER-001` | [portainer](../dossiers/portainer/README.md) | All-in-one GUI convenience vs. blast radius | `pending-approval` | `srx-sandbox` |
 | `PAIN-PORTAINER-002` | [portainer](../dossiers/portainer/README.md) | TypeScript + Go monolith vs. native Rust | `pending-approval` | `srxd` |
 | `PAIN-PORTAINER-003` | [portainer](../dossiers/portainer/README.md) | Open-core CE (Zlib) vs. full Apache-2.0 | `pending-approval` | `srx-sandbox` |
@@ -32001,6 +32069,12 @@ This register lists 7917 pain points across analyzed ADEs, community reports, an
 | `PAIN-PULUMI-001` | [pulumi](../dossiers/pulumi/README.md) | Coupling local coding-agent orchestration to a vendor SaaS (Pulumi Cloud). | `pending-approval` | `srx-sandbox` |
 | `PAIN-PULUMI-002` | [pulumi](../dossiers/pulumi/README.md) | Executing untrusted TypeScript, Python, or Go preview scripts with ambient host cloud c... | `pending-approval` | `srx-sandbox` |
 | `PAIN-PULUMI-003` | [pulumi](../dossiers/pulumi/README.md) | Importing raw cloud secrets into version-controlled state or source files. | `pending-approval` | `srx-sandbox` |
+| `PAIN-PYDANTIC-AI-001` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Python ergonomics vs. runtime safety | `pending-approval` | `srx-kernel` |
+| `PAIN-PYDANTIC-AI-002` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Retry-on-validation vs. constrained decoding | `pending-approval` | `srx-llm` |
+| `PAIN-PYDANTIC-AI-003` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Commercial stack gravity | `pending-approval` | `srx-kernel` |
+| `PAIN-PYDANTIC-AI-004` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Requiring Python, uv, or external Temporal clusters inside the local ADE control loop. | `pending-approval` | `srx-kernel` |
+| `PAIN-PYDANTIC-AI-005` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Presenting advisory LLM judges or user-space path filters as security boundaries. | `pending-approval` | `srx-kernel` |
+| `PAIN-PYDANTIC-AI-006` | [pydantic-ai](../dossiers/pydantic-ai/README.md) | Exposing unauthenticated loopback Chrome DevTools ports to co-located local processes (... | `pending-approval` | `srx-kernel` |
 | `PAIN-PYDANTIC-DEEPAGENTS-001` | [pydantic-deepagents](../dossiers/pydantic-deepagents/README.md) | Python runtime vs native Rust | `pending-approval` | `srxd` |
 | `PAIN-PYDANTIC-DEEPAGENTS-002` | [pydantic-deepagents](../dossiers/pydantic-deepagents/README.md) | Self-judged confidence scores | `pending-approval` | `srx-kernel` |
 | `PAIN-PYDANTIC-DEEPAGENTS-003` | [pydantic-deepagents](../dossiers/pydantic-deepagents/README.md) | No full ADE surface | `pending-approval` | `srx-kernel` |
@@ -34398,7 +34472,7 @@ Sharbh rejects these 18 patterns based on developer feedback and security rules.
 
 ---
 
-## 7. Complete 930-Tool Design Coverage Matrix
+## 7. Complete 932-Tool Design Coverage Matrix
 
 Every analyzed dossier in `dossiers/` has one row below with live counts from `features/ledger.yaml`.
 
@@ -35084,6 +35158,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [podman-desktop](../dossiers/podman-desktop/README.md) | `Supersede` | [podman-desktop/podman-desktop](https://github.com/podman-desktop/podman-desktop) | `tier2-supersede` | 11 | 6 | 0 | 17 | 0 |
 | [polaris](../dossiers/polaris/README.md) | `Interop` | [polaris-catalog/polaris](https://github.com/polaris-catalog/polaris) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
 | [polars](../dossiers/polars/README.md) | `Interop` | [pola-rs/polars](https://github.com/pola-rs/polars) | `tier4-interop` | 12 | 5 | 0 | 17 | 0 |
+| [poracode](../dossiers/poracode/README.md) | `Supersede` | [Porabuild/Poracode](https://github.com/Porabuild/Poracode) | `tier2-supersede` | 13 | 6 | 0 | 19 | 0 |
 | [portainer](../dossiers/portainer/README.md) | `Interop` | [portainer/portainer](https://github.com/portainer/portainer) | `tier4-interop` | 11 | 6 | 0 | 17 | 0 |
 | [portkey-gateway](../dossiers/portkey-gateway/README.md) | `Interop` | [Portkey-AI/gateway](https://github.com/Portkey-AI/gateway) | `tier4-interop` | 24 | 14 | 0 | 0 | 14 |
 | [posthog](../dossiers/posthog/README.md) | `Disqualified` | [PostHog/posthog](https://github.com/PostHog/posthog) | `none` | 12 | 5 | 0 | 17 | 0 |
@@ -35097,6 +35172,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [psychoscript](../dossiers/psychoscript/README.md) | `Foundation` | [anomalyco/psychoscript](https://github.com/anomalyco/psychoscript) | `tier3-foundation` | 19 | 13 | 0 | 0 | 31 |
 | [pulsar](../dossiers/pulsar/README.md) | `Interop` | — | `none` | 12 | 5 | 0 | 17 | 0 |
 | [pulumi](../dossiers/pulumi/README.md) | `Interop` | [pulumi/pulumi](https://github.com/pulumi/pulumi) | `tier4-interop` | 7 | 3 | 0 | 10 | 0 |
+| [pydantic-ai](../dossiers/pydantic-ai/README.md) | `Supersede` | [pydantic/pydantic-ai](https://github.com/pydantic/pydantic-ai) | `tier2-supersede` | 12 | 6 | 0 | 18 | 0 |
 | [pydantic-deepagents](../dossiers/pydantic-deepagents/README.md) | `Supersede` | [vstorm-co/pydantic-deepagents](https://github.com/vstorm-co/pydantic-deepagents) | `tier2-supersede` | 16 | 6 | 0 | 22 | 0 |
 | [pyroscope](../dossiers/pyroscope/README.md) | `Disqualified` | [grafana/pyroscope](https://github.com/grafana/pyroscope) | `none` | 12 | 5 | 0 | 17 | 0 |
 | [qdrant](../dossiers/qdrant/README.md) | `Interop` | [qdrant/qdrant](https://github.com/qdrant/qdrant) | `tier4-interop` | 18 | 3 | 0 | 21 | 0 |
