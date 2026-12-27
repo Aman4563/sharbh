@@ -405,6 +405,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Ingests Track H Rings literature with PRISMA-S receipts, marks 8-repo consolidation implemented and migrates design/toolkit.md to Tantrh (0f239e21e), and unifies Density inside #morph-popover with 44 px mobile targets (50b640481).",
         local_cmd: "cargo xtask research check",
     },
+    Act1ProofAnchor {
+        title: "Live VRAM_PRESSURE Clamping via UiPressurePush",
+        commit_ref: "5f9837479",
+        anchor_rel: "crates/srx-kit/src/lib.rs",
+        boundary: "Wires live VRAM_PRESSURE clamping across srx-proto, srx-sys, srx-kit, srxd, and srx-ui.",
+        local_cmd: "cargo test -p srx-kit",
+    },
+    Act1ProofAnchor {
+        title: "Outliner Parser, Durable SRS, Fresh Index & Strict Sidecars",
+        commit_ref: "8436aadee",
+        anchor_rel: "crates/srx-editor/src/outliner.rs",
+        boundary: "Fixes outliner core parser, durable SRS persistence, fresh index refresh, strict sidecars, and CLI parity.",
+        local_cmd: "cargo test -p srx-editor",
+    },
+    Act1ProofAnchor {
+        title: "G13 & Tritan-Safe Neutral shulni-light Palette & Full-Site Blueprint Grid",
+        commit_ref: "5abfabfa6",
+        anchor_rel: "brand/themes/shulni.toml",
+        boundary: "Tunes neutral shulni-light palette for G13 and tritan safety checks and expands the blueprint grid and ambient backdrop across the full website (32659c845).",
+        local_cmd: "cargo xtask docs check",
+    },
+    Act1ProofAnchor {
+        title: "17 Excluded Tooling, Sys & Showcase Crates Relocated to tools/",
+        commit_ref: "5559a293a",
+        anchor_rel: "tools/srx-site/src/proofs.rs",
+        boundary: "Relocates 17 excluded tooling, sys, and showcase crates from crates/ to tools/, keeping crates/ strictly core ADE packages.",
+        local_cmd: "cargo xtask arch check",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -451,7 +479,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 56);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 60);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -514,6 +542,10 @@ mod tests {
             "device-policy loading",
             "cache-dir, and terminal-output",
             "Track H Rings",
+            "VRAM_PRESSURE",
+            "durable SRS",
+            "shulni-light",
+            "Relocates 17 excluded",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
