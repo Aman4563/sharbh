@@ -777,7 +777,7 @@ impl SharbhDesktopView {
             .to_settings_update_req(self.shell.workspace_trusted());
         match self
             .shell
-            .dispatch_live_action(DesktopLiveAction::SettingsUpdate(req))
+            .dispatch_live_action(DesktopLiveAction::SettingsUpdate(Box::new(req)))
         {
             Ok(DesktopLiveResult::Settings(dto)) => {
                 self.settings_desk.apply_settings_dto(&dto);

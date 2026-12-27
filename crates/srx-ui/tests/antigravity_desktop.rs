@@ -102,7 +102,7 @@ mod unix_antigravity_desktop_e2e {
             .execute(DesktopLiveAction::SettingsGet)
             .unwrap_or_else(|e| panic!("SettingsGet: {e}"));
         let saved = client
-            .execute(DesktopLiveAction::SettingsUpdate(
+            .execute(DesktopLiveAction::SettingsUpdate(Box::new(
                 AntigravitySettingsUpdateReq {
                     active_model: Some("gemini-4-neon".to_owned()),
                     thinking_level: Some("xhigh".to_owned()),
@@ -112,14 +112,14 @@ mod unix_antigravity_desktop_e2e {
                     internet_access: Some("ask".to_owned()),
                     ..AntigravitySettingsUpdateReq::default()
                 },
-            ))
+            )))
             .unwrap_or_else(|e| panic!("SettingsUpdate: {e}"));
         assert!(matches!(
             saved,
             DesktopLiveResult::Settings(ref dto) if dto.active_model == "gemini-4-neon"
         ));
         let clamped = client
-            .execute(DesktopLiveAction::SettingsUpdate(
+            .execute(DesktopLiveAction::SettingsUpdate(Box::new(
                 AntigravitySettingsUpdateReq {
                     preset: Some("auto".to_owned()),
                     sandbox_enabled: Some(false),
@@ -128,7 +128,7 @@ mod unix_antigravity_desktop_e2e {
                     trusted_workspace: false,
                     ..AntigravitySettingsUpdateReq::default()
                 },
-            ))
+            )))
             .unwrap_or_else(|e| panic!("SettingsUpdate clamp: {e}"));
         assert!(matches!(
             clamped,

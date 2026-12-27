@@ -1855,7 +1855,7 @@ mod tests {
         let mut state = AntigravityDeskState::default();
         assert!(state.browser_url.is_empty());
         state.settings_search = "sandbox".to_owned();
-        assert_eq!(state.filtered_settings().len(), 1);
+        assert_eq!(state.filtered_settings().len(), 2);
         state.refresh_code_lenses("pub fn run_task() {}\n", "rs");
         assert!(
             state

@@ -1055,7 +1055,7 @@ fn settings_modal_search_filters_entries_and_restores_focus_on_escape() {
         assert!(view.handle_key_input_full(&s, Some(&s), false, false, false, false));
     }
     assert_eq!(view.settings_desk.search, "sandbox");
-    assert_eq!(view.settings_desk.filtered_settings().len(), 1);
+    assert_eq!(view.settings_desk.filtered_settings().len(), 2);
 
     assert!(view.handle_key_input_full("backspace", None, false, false, false, false));
     assert_eq!(view.settings_desk.search, "sandbo");

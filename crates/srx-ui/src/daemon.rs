@@ -1278,7 +1278,7 @@ pub enum DesktopLiveAction {
     DraftWorktreePr(srx_proto::WorktreePrDraftReq),
     ApprovePairDevice(srx_proto::PairApproveReq),
     SettingsGet,
-    SettingsUpdate(srx_proto::AntigravitySettingsUpdateReq),
+    SettingsUpdate(Box<srx_proto::AntigravitySettingsUpdateReq>),
     MeshIntent(srx_kit::MeshUiIntent),
     PoolAction(srx_proto::PoolActionReq),
     BlobStatus(Option<String>),
@@ -1767,7 +1767,7 @@ pub enum DesktopLiveResult {
     WorktreeCommitted(srx_proto::WorktreeCommitResp),
     WorktreePushed(srx_proto::WorktreePushResp),
     WorktreePrDraft(srx_proto::WorktreePrDraftResp),
-    Settings(srx_proto::AntigravitySettingsDto),
+    Settings(Box<srx_proto::AntigravitySettingsDto>),
     MeshBanner(srx_kit::MeshBannerState),
     PoolAction(srx_proto::PoolActionResp),
     BlobSurface(srx_kit::BlobSurfaceView),
@@ -2784,15 +2784,13 @@ fn execute_on_client(
             CMD_PAIR_APPROVE,
             &req,
         )?)),
-        DesktopLiveAction::SettingsGet => Ok(DesktopLiveResult::Settings(call_empty(
+        DesktopLiveAction::SettingsGet => Ok(DesktopLiveResult::Settings(Box::new(call_empty(
             client,
             CMD_SETTINGS_GET,
-        )?)),
-        DesktopLiveAction::SettingsUpdate(req) => Ok(DesktopLiveResult::Settings(call_json(
-            client,
-            CMD_SETTINGS_UPDATE,
-            &req,
-        )?)),
+        )?))),
+        DesktopLiveAction::SettingsUpdate(req) => Ok(DesktopLiveResult::Settings(Box::new(
+            call_json(client, CMD_SETTINGS_UPDATE, req.as_ref())?,
+        ))),
         DesktopLiveAction::MeshIntent(intent) => {
             match intent {
                 srx_kit::MeshUiIntent::EnableMesh => {

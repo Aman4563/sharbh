@@ -47,9 +47,11 @@ pub struct RoamDesktopState {
 
 impl Default for RoamDesktopState {
     fn default() -> Self {
-        let mut ws = RoamWorkspaceState::default();
-        ws.active_app = "home".to_owned();
-        ws.active_place_id = "global".to_owned();
+        let mut ws = RoamWorkspaceState {
+            active_app: "home".to_owned(),
+            active_place_id: "global".to_owned(),
+            ..RoamWorkspaceState::default()
+        };
         ws.places.push(RoamPlaceDto {
             place_id: "global".to_owned(),
             parent_id: None,
