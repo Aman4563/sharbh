@@ -71,6 +71,8 @@ Pure-Rust Phase-B `F5 Optical` pipeline code and local macOS verification baseli
 | `macos-latest` | `6m38s` | `balanced` (`reduced_motion`) | `6–20` | `9–22` | `10–41` | `3.8` | `5010795178` (`4.67 GiB`) |
 
 * **Non-`D3cold` pure-Rust VRAM probes (`srx-sys`, `srx-ui`, `srx doctor --json`):** Linux reads DRM `device/mem_info_vram_total` and `device/mem_info_vram_used`. macOS computes Apple Silicon unified memory budget from `iogpu.wired_limit_mb` and `hw.memsize` (`25769803776` bytes on local `32 GiB` M2 Max; `5010795178` bytes on CI `7.0 GiB` runner). Windows reads `HardwareInformation.qwMemorySize` or `HardwareInformation.MemorySize` from the display-class registry key. Cloud runners without dedicated physical VRAM report `null`.
+* **Live `VRAM_PRESSURE` clamp (`5f9837479`, `5843a65`):** `srx-sys` runs subprocess-free `detect_host_vram_fast()` and `srxd` forwards optional VRAM fields in `UiPressurePush`. `srx-kit::morph` and `Tantrh/prangri` `pn-core` cap elevated pressure (`<= 1 GiB` free or `>= 80%` used) to `<= F3`. Critical pressure (`<= 512 MiB` free or `>= 90%` used) caps to `<= F1`.
+* **Unified four-site `#morph-popover` (`50b640481`, `6ea6461f8`, `b39a1b89a`, `ca2f08a1f`):** All four Vyuha portals combine `FX` and `Spacing` inside `#morph-popover` with zero standalone `.density-trigger`. Mobile headers expose `44 px` touch targets on `sharbh.dev`, `prangri.dev`, `shulni.dev`, and `mandrh.dev`.
 * **Status:** `Status` stays `Proposed` until physical Linux Vulkan and Windows DX11 `1440p`/`4K` native RSS and VRAM deltas finish. Windows 11 `Mica` latency at `144 Hz` versus `240 Hz` also stays open.
 
 ## Consequences
