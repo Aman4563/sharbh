@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Draft
+* **Status:** Implemented (Batches 1–5 Across Sharbh, Shulni, Prangri, and Mandrh)
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** 2026-12-26
 * **References:** [Design Index](./README.md) | [Onboarding](./onboarding.md) | [AGENTS.md](../AGENTS.md) | [Sharbh Principles](../principles/README.md) | [Shulni](https://github.com/SharbhDev/shulni) | [Prangri](https://github.com/SharbhDev/prangri)
@@ -477,6 +477,21 @@ Work inside a portable worktree: `${SRX_WORKTREE_ROOT:-../worktrees}/<repo>-<slu
   * Open `/docs/search/` on each portal.
   * Press `Ctrl+F` for `EFF_LEAK` (`shulni`), `SRX_CORE_BACKEND` (`prangri`), and `srx wrap` (`sharbh`).
   * Confirm each result matches without any panel expansion.
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** Batches 1–5 source-verified reference docs and zero-JS search portals are live across four repositories.
+* **Delivered scope:**
+  * `.srx/reference-facts.yaml`, `srx-docgen::refcheck`, `learn/cookbook-wrap.md`, and `learn/troubleshooting.md` serve Path A reference checks.
+  * Zero-JS `/reference/` and `/docs/search/` portals link across Sharbh, Shulni, Prangri, and Mandrh.
+* **Key commits:** `773a8a82c`, `2d8d5b2b8`, `1052c34b4`, and `5f91004cf`.
+* **Live verification:**
+  * `srx --test reference_facts` passes `1/1` after the `.srx/reference-facts.yaml` refresh.
+  * `srx-docgen -- refcheck` passes `3/3`.
+  * `cargo xtask docs check` exits `0`.
+  * `SRX_NO_PREBUILT=1 cargo xtask site check --verify-target website --verify-target gh-pages` exits `0`.
 
 ---
 

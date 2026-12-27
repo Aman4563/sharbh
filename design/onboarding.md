@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-26
 * **Version:** `0.0.1`
-* **Status:** Draft
+* **Status:** Implemented (Phase 1A, Phase 1B Katas, Phase 2 Under-the-Hood, and Mandrh Parity)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Master Architecture](./architecture.md) | [Tier-2 Flagship Arcade](./flagship.md) | [Arcade Design](./arcade.md) | [Web Platform Design](./portal.md) | [Roadmap](./roadmap.md) | [Workspace Rules](../AGENTS.md)
 
@@ -353,6 +353,21 @@ Run these checks independently inside each standalone repository (`sharbh`, `pra
   * `sharbh`: `cargo xtask site check --verify-target website --verify-target gh-pages`.
   * `prangri` and `shulni`: `cargo xtask site check`.
   * Confirm `/learn/`, `/learn/quickstart/`, `/learn/play/` hub, and all `gh-pages` routes emit `0 B` JS and `0 B` WASM under `script-src 'none'`, `site.css <= 32 KiB` gzip, and `prangri.dev/docs/learn/` emits `<link rel="canonical">`.
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** Phase 1A, Phase 1B katas, Phase 2 Under-the-Hood, and Mandrh four-repo parity are live.
+* **Delivered scope:**
+  * Phase 1A (`2ae6650ba`) delivers contributor `README.md`, `CONTRIBUTING.md`, `learn/` guides, and `.agents/doors/` front-doors.
+  * Phase 1B (`851d115a9`) delivers `learn/katas.yaml`, three starter/solution katas, `/onboard`, and `/learn/katas`.
+  * Phase 2 (`9e8dace92`) and Mandrh parity (`1052c34b4`, `5f91004cf`) wire flagship routes across all four repositories.
+* **Live verification:**
+  * `srx-xtask -- learn` passes `5/5`.
+  * `cargo xtask flow agents check` passes (`13` doors, rules, and hooks across `6` runtimes).
+  * `cargo xtask docs check` exits `0`.
+  * `SRX_NO_PREBUILT=1 cargo xtask site check --verify-target website --verify-target gh-pages` exits `0`.
 
 ---
 
