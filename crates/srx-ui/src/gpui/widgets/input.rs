@@ -5,6 +5,7 @@ use gpui::{
     Bounds, InteractiveElement, Pixels, Rgba, Styled, canvas, div, prelude::FluentBuilder, px,
 };
 use gpui::{IntoElement, ParentElement};
+use srx_kit::{FocusModality, TextFieldModel, TextFieldValidation, should_show_focus_ring};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -68,5 +69,85 @@ impl SrxTextInput<'_> {
                     slot.set(Some(bounds));
                 },
             )))
+    }
+}
+
+/// Presenter backed by `srx_kit::TextFieldModel` with IME preedit, validation, and focus ring.
+pub struct SrxTextField<'a> {
+    pub model: &'a TextFieldModel,
+    pub fg: Rgba,
+    pub muted: Rgba,
+    pub accent: Rgba,
+    pub border: Rgba,
+    pub danger: Rgba,
+    pub radius_px: f32,
+    pub high_contrast: bool,
+    pub tv_10ft: bool,
+    pub focus_modality: FocusModality,
+}
+
+impl SrxTextField<'_> {
+    /// Renders the text field with IME preedit span, validation message, and focus policy.
+    pub fn render(self) -> impl IntoElement {
+        let model = self.model;
+        let show_ring =
+            should_show_focus_ring(self.focus_modality, self.high_contrast, self.tv_10ft, true);
+        let invalid_msg = match model.validation() {
+            TextFieldValidation::Valid => None,
+            TextFieldValidation::Invalid { message } => Some(message.clone()),
+        };
+        let border_color = if invalid_msg.is_some() {
+            self.danger
+        } else if model.is_focused() && show_ring {
+            self.accent
+        } else {
+            self.border
+        };
+        let is_empty = model.text().is_empty() && model.preedit().is_empty();
+        let selector = format!("text-field:{}", model.widget_id());
+        let mut row = div()
+            .debug_selector(move || selector.clone())
+            .flex()
+            .flex_row()
+            .items_center()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .px(px(8.0))
+            .py(px(4.0))
+            .border_1()
+            .border_color(border_color)
+            .rounded(px(self.radius_px))
+            .text_color(if is_empty { self.muted } else { self.fg });
+
+        if is_empty {
+            row = row.child(model.placeholder().to_owned());
+        } else {
+            if !model.text().is_empty() {
+                row = row.child(model.text().to_owned());
+            }
+            if !model.preedit().is_empty() {
+                let preedit_text = model.preedit().text().to_owned();
+                row = row.child(
+                    div()
+                        .border_b_1()
+                        .border_color(self.accent)
+                        .child(preedit_text),
+                );
+            }
+        }
+        if model.is_focused() && !model.is_disabled() {
+            row = row.child(div().w(px(1.5)).h(px(14.0)).flex_shrink_0().bg(self.accent));
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .min_w_0()
+            .child(row)
+            .when_some(invalid_msg, |el, msg| {
+                el.child(div().text_color(self.danger).child(msg))
+            })
     }
 }

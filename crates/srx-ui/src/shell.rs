@@ -129,6 +129,8 @@ pub struct DesktopShell {
     pub boot_state: FirstFrameBootState,
     pub active_wait_handles: Vec<srx_proto::WaitHandleId>,
     pub distraction_free: bool,
+    pub pointer_capture: srx_kit::PointerCapture,
+    pub focus_modality: srx_kit::FocusModality,
     last_orca_import_preview: Option<crate::OrcaImportPreview>,
 }
 
@@ -240,6 +242,8 @@ impl DesktopShell {
             boot_state: FirstFrameBootState::default(),
             active_wait_handles: Vec::new(),
             distraction_free: false,
+            pointer_capture: srx_kit::PointerCapture::new(),
+            focus_modality: srx_kit::FocusModality::Programmatic,
             last_orca_import_preview: None,
         }
     }
@@ -421,6 +425,56 @@ impl DesktopShell {
             vm.approval_banner = None;
         }
         let _ = self.overlays.dismiss(srx_kit::OverlayKind::ApprovalCard);
+        self.pointer_capture.on_safety_modal_dismiss();
+    }
+
+    /// Aborts active drags and arms the lazy `300 ms` approval-modal confirm cooldown.
+    pub fn notify_approval_modal_mounted(&mut self, now_ms: u64) {
+        self.pointer_capture.on_safety_modal_mount(now_ms);
+    }
+
+    /// Clears approval-modal cooldown state after dismissal.
+    pub fn notify_approval_modal_dismissed(&mut self) {
+        self.pointer_capture.on_safety_modal_dismiss();
+    }
+
+    /// Checks whether an approval confirm input clears the lazy `300 ms` cooldown.
+    pub fn allow_approval_confirm(
+        &mut self,
+        input: srx_kit::ModalConfirmInput,
+        now_ms: u64,
+    ) -> bool {
+        self.pointer_capture.allow_modal_confirm(input, now_ms)
+    }
+
+    /// Resolves `Esc` through the five-step `SafetyModal`-first precedence chain.
+    pub fn resolve_escape(
+        &mut self,
+        safety_minimized: bool,
+        focus_in_safety_modal: bool,
+        preedit_active: bool,
+        popover_open: bool,
+        has_filter_or_selection: bool,
+    ) -> (srx_kit::EscOutcome, Option<srx_kit::OverlayKind>) {
+        srx_kit::EscPrecedence::resolve_with_overlays(
+            &mut self.overlays,
+            safety_minimized,
+            focus_in_safety_modal,
+            preedit_active,
+            popover_open,
+            has_filter_or_selection,
+        )
+    }
+
+    /// Reports whether the active focus modality and surface require an outer focus ring.
+    #[must_use]
+    pub const fn show_focus_ring(&self, high_contrast: bool, is_text_control: bool) -> bool {
+        srx_kit::should_show_focus_ring(
+            self.focus_modality,
+            high_contrast,
+            self.kiosk_tv,
+            is_text_control,
+        )
     }
 
     /// Explicitly dismisses the active PTC rollback `UndoToast`.

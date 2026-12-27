@@ -1,0 +1,125 @@
+//! Integration tests for code-level Prangri M1-M3A components wired into `srx-ui`.
+
+use srx_icons::theme::ThemeId;
+use srx_kit::{APPROVAL_ESC_HINT, EscOutcome, FocusModality, ModalConfirmInput, OverlayKind};
+use srx_ui::{DesktopShell, GpuBackend, HeadlessDesktopBackend};
+
+#[test]
+fn desktop_shell_enforces_approval_cooldown_esc_precedence_and_focus_ring() {
+    let backend = Box::new(HeadlessDesktopBackend::new(
+        640,
+        360,
+        GpuBackend::VulkanLavapipe,
+    ));
+    let mut shell = DesktopShell::new(backend, false, ThemeId::SharbhDark);
+
+    // Focus ring follows modality on desktop; always on for TV kiosk or HC.
+    assert!(shell.show_focus_ring(false, false));
+    shell.focus_modality = FocusModality::Pointer;
+    assert!(!shell.show_focus_ring(false, true));
+    assert!(shell.show_focus_ring(true, true));
+
+    let tv_backend = Box::new(HeadlessDesktopBackend::new(
+        1280,
+        720,
+        GpuBackend::VulkanLavapipe,
+    ));
+    let mut tv_shell = DesktopShell::new(tv_backend, true, ThemeId::SharbhDark);
+    tv_shell.focus_modality = FocusModality::Pointer;
+    assert!(tv_shell.show_focus_ring(false, true));
+
+    // Mid-drag safety modal mount aborts drag and arms lazy 300 ms cooldown.
+    shell.pointer_capture.begin_capture(42, 10, 10);
+    assert!(shell.pointer_capture.update_pointer(14, 10));
+    shell.notify_approval_modal_mounted(500);
+    assert!(!shell.pointer_capture.is_dragging());
+    assert!(!shell.allow_approval_confirm(ModalConfirmInput::PointerDown, 799));
+    assert!(!shell.allow_approval_confirm(ModalConfirmInput::PointerUp, 800));
+    assert!(shell.allow_approval_confirm(ModalConfirmInput::PointerDown, 800));
+    assert!(shell.allow_approval_confirm(ModalConfirmInput::PointerUp, 801));
+
+    // ApprovalCard blocks Esc with canonical micro-hint until minimized or dismissed.
+    shell.overlays.push(OverlayKind::Palette);
+    shell.overlays.push(OverlayKind::ApprovalCard);
+    let (blocked, _) = shell.resolve_escape(false, false, false, false, false);
+    assert_eq!(blocked, EscOutcome::BlockedBySafetyModal(APPROVAL_ESC_HINT));
+
+    shell.dismiss_ptc_approval();
+    assert_eq!(shell.pointer_capture.modal_cooldown_until_ms(), None);
+    let (dismissed, kind) = shell.resolve_escape(false, false, false, false, false);
+    assert_eq!(dismissed, EscOutcome::DismissedOverlay);
+    assert_eq!(kind, Some(OverlayKind::Palette));
+}
+
+#[cfg(feature = "gpui-headless")]
+#[test]
+fn gpui_prangri_control_presenters_compile_and_build_elements() {
+    use gpui::{IntoElement, Rgba, div};
+    use srx_kit::{
+        ActionItemModel, ActionListModel, ActionListOrientation, SplitTabItem, SplitTabOrientation,
+        SplitTabStripModel, TextFieldModel,
+    };
+    use srx_ui::gpui::widgets::{
+        ControlStyle, SrxTextField, render_action_list, render_button_bar, render_split_tab_strip,
+    };
+
+    let c = Rgba {
+        r: 0.2,
+        g: 0.2,
+        b: 0.2,
+        a: 1.0,
+    };
+    let style = ControlStyle {
+        bg: c,
+        fg: c,
+        muted: c,
+        accent: c,
+        border: c,
+        danger: c,
+        radius_px: 8.0,
+        high_contrast: false,
+        tv_10ft: false,
+        touch: false,
+        focus_modality: FocusModality::Keyboard,
+    };
+    let mut tf = TextFieldModel::new(1, "Filter", "Type", 64);
+    tf.set_focused(true);
+    let _ = SrxTextField {
+        model: &tf,
+        fg: c,
+        muted: c,
+        accent: c,
+        border: c,
+        danger: c,
+        radius_px: 6.0,
+        high_contrast: false,
+        tv_10ft: false,
+        focus_modality: FocusModality::Keyboard,
+    }
+    .render();
+
+    let actions = ActionListModel::new(
+        2,
+        "Actions",
+        vec![ActionItemModel::new(1, "Run", "exec")],
+        ActionListOrientation::Vertical,
+    );
+    let _ = render_action_list("test-list", &actions, &style);
+    let _ = render_button_bar("test-bar", &actions, &style);
+
+    let strip = SplitTabStripModel::new(
+        3,
+        "Tabs",
+        vec![SplitTabItem::new(1, "Code"), SplitTabItem::new(2, "Diff")],
+        SplitTabOrientation::Row,
+        5_000,
+    );
+    let _ = render_split_tab_strip(
+        "test-strip",
+        &strip,
+        480,
+        &style,
+        div().into_any_element(),
+        div().into_any_element(),
+    );
+}

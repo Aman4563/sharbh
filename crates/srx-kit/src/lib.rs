@@ -6,6 +6,8 @@
 pub mod airgap;
 pub mod blobs;
 pub mod breakpoints;
+pub mod components;
+pub mod controls;
 pub mod density;
 pub mod eval;
 pub mod fonts;
@@ -58,6 +60,19 @@ pub use blobs::{
     MAX_BLOB_REASON_BYTES, MAX_BLOB_SURFACE_ENTRIES, sanitize_blob_display,
 };
 pub use breakpoints::{BreakpointClass, LayoutMetrics, LayoutPane, LayoutTree};
+pub use components::{
+    APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,
+    MAX_LOCAL_EDIT_BYTES, MAX_PREEDIT_CLAUSES, MAX_SELECTED_ITEMS, MAX_TEXT_FIELD_BYTES,
+    MAX_TEXT_FIELD_META_BYTES, MODAL_COOLDOWN_MS, ModalConfirmInput, PointerCapture, PreeditClause,
+    PreeditState, SelectionModel, TextFieldModel, TextFieldValidation, fold_text_ascii,
+    is_unsafe_ui_char, should_show_focus_ring, strip_unsafe_ui_chars,
+};
+pub use controls::{
+    ActionItemModel, ActionListModel, ActionListOrientation, ButtonBarModel,
+    MAX_ACTION_LABEL_BYTES, MAX_ACTION_LIST_ITEMS, MAX_SPLIT_RATIO_BP, MAX_SPLIT_TABS,
+    MAX_TAB_LABEL_BYTES, MIN_SPLIT_RATIO_BP, SPLIT_COLLAPSE_WIDTH_PX, SplitTabItem,
+    SplitTabOrientation, SplitTabStripModel,
+};
 pub use density::{
     AppearanceResolvedEvent, CANONICAL_SURFACE_DEFAULTS, DENSITY_UNIT_PX, DensityClampReason,
     DensityMetrics, DensityResolution, DensitySource, DensityTransitionRecord,
@@ -115,22 +130,22 @@ pub use morph::{
     CRITICAL_VRAM_USAGE_BPS, ClampReason, DEFAULT_REFRESH_MHZ, DisplayColorSpace,
     EFFECT_MIX_FULL_BPS, ELEVATED_AVAILABLE_RAM_BYTES, ELEVATED_PSI_BPS, ELEVATED_VRAM_FREE_BYTES,
     ELEVATED_VRAM_USAGE_BPS, EWMA_WEIGHT_BPS, EffectIntent, EffectiveBackdropPresentation,
-    ExternalPressureEvent,
-    FidelityAdapterKind, FidelityBackdropMode, FidelityClampMask, FidelityControlState,
-    FidelityEffectIntent, FidelityHostSnapshot, FidelityMode, FidelityPolicyKernel,
-    FidelityPowerSource, FidelityPressureEvent, FidelityProbeHealth, FidelityProbeHealthMap,
-    FidelityProfile, FidelityRemoteKind, FidelityShaderPass, FidelityStartupVerdict,
-    FidelityThermalLevel, FidelityTransitionRecord, GpuAdapterKind, HISTOGRAM_BINS,
-    HostCapabilitySnapshot, HostPolicyCeiling, LatchedBackdropCap, MAX_MORPH_TRANSITION_RECORDS,
-    MAX_MOTION_HORIZON_MS, MIN_MODAL_BLUR_APCA_LC, MorphDiagnosticsSnapshot, MorphPolicyEngine,
-    MorphSliderState, MorphTransitionRecord, NON_CRITICAL_RATE_LIMIT_MS, OffscreenTargetBudget,
-    PowerSource, ProbeHealth, ProbeHealthMap, RefreshRate, RemoteKind, SOFT_FADE_MS,
-    STABILITY_STEP_UP_MS, SUSTAINED_MISS_MS, ShaderFaultBreaker, ShaderPassId,
-    SurfaceFidelityBounds, SurfaceProfilePref, THEME_COUNT, THEME_SCRIM_MIN_BPS, ThermalLevel,
-    TierCapabilities, TierRange, TumblingHistogram, UserSurfaceConfig, VrrTearingMode, WINDOW_MS,
-    YieldSignal, evaluate_phase_b_shader_pass, format_golden_vectors_yaml, latch_backdrop_cap,
-    read_user_global_surface_config_from_text, resolve_backdrop_vibrancy, resolve_vrr_tearing_mode,
-    target_budget_us, theme_scrim_min_bps, tier_capabilities, update_surface_config_toml,
+    ExternalPressureEvent, FidelityAdapterKind, FidelityBackdropMode, FidelityClampMask,
+    FidelityControlState, FidelityEffectIntent, FidelityHostSnapshot, FidelityMode,
+    FidelityPolicyKernel, FidelityPowerSource, FidelityPressureEvent, FidelityProbeHealth,
+    FidelityProbeHealthMap, FidelityProfile, FidelityRemoteKind, FidelityShaderPass,
+    FidelityStartupVerdict, FidelityThermalLevel, FidelityTransitionRecord, GpuAdapterKind,
+    HISTOGRAM_BINS, HostCapabilitySnapshot, HostPolicyCeiling, LatchedBackdropCap,
+    MAX_MORPH_TRANSITION_RECORDS, MAX_MOTION_HORIZON_MS, MIN_MODAL_BLUR_APCA_LC,
+    MorphDiagnosticsSnapshot, MorphPolicyEngine, MorphSliderState, MorphTransitionRecord,
+    NON_CRITICAL_RATE_LIMIT_MS, OffscreenTargetBudget, PowerSource, ProbeHealth, ProbeHealthMap,
+    RefreshRate, RemoteKind, SOFT_FADE_MS, STABILITY_STEP_UP_MS, SUSTAINED_MISS_MS,
+    ShaderFaultBreaker, ShaderPassId, SurfaceFidelityBounds, SurfaceProfilePref, THEME_COUNT,
+    THEME_SCRIM_MIN_BPS, ThermalLevel, TierCapabilities, TierRange, TumblingHistogram,
+    UserSurfaceConfig, VrrTearingMode, WINDOW_MS, YieldSignal, evaluate_phase_b_shader_pass,
+    format_golden_vectors_yaml, latch_backdrop_cap, read_user_global_surface_config_from_text,
+    resolve_backdrop_vibrancy, resolve_vrr_tearing_mode, target_budget_us, theme_scrim_min_bps,
+    tier_capabilities, update_surface_config_toml,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use morph::{
