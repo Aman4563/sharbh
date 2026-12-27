@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Accepted (Phase 0A, Phase 1 Storage/Handover, and Phase 2A Implemented; Decoupling, Phase 2B, Phase 3, and Track H Planned; [ADR-0034](../adr/0034-rings.md))
+* **Status:** Accepted (Phase 0A, Phase 1 Storage/Handover, Phase 2A, and Phase 3 Gates Implemented; Decoupling, Phase 2B, and Track H Planned; [ADR-0034](../adr/0034-rings.md))
 * **Date:** 2026-12-27
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Master Architecture](./architecture.md) | [Release Roadmap](./roadmap.md) | [Concept Brief](./sharbh.md) | [Go-to-Market](./gtm.md) | [Business Model](./business.md) | [Landscape](./landscape.md) | [Core Principles](../principles/README.md) | [Normative Specs](../specs/README.md) | [ADR Index](../adr/README.md) | [Feature Freeze](../features/freeze.md) | [Dossier Catalog](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
@@ -398,15 +398,17 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
 
 ## Delivery Ledger
 
-* **Status summary:** Phase 0A, Phase 1 storage and handover, and Phase 2A are live. Decoupling, Phase 2B, Phase 3, and Track H remain planned.
+* **Status summary:** Phase 0A, Phase 1 storage and handover, Phase 2A, and Phase 3 gates are live. Decoupling, Phase 2B, and Track H remain planned.
 * **Delivered scope:**
   * Phase 0A (`c84f25fab`, `87a1e7412`) lands `srx-proto` Unicode unification, `crates/srx-xtask/src/arch.rs`, and [ADR-0034](../adr/0034-rings.md).
   * Phase 1 storage and handover (`4c03b8bc1`) lands `KERNEL_V13`, `worktree_leases_v13.rs`, OS CoW pre-DDL backup, and `crates/srx-pty/tests/handover.rs`.
-  * Phase 2A adds `StreamEvent`, `UsageSource`, `FinishReason`, `trace_ctx`, `LlmDiagSink` (`local.rs`), `AgentStreamHandle`, `stream_events()`, `srx-agent::decision`, and gates `2-1` and `2-2`.
+  * Phase 2A (`676a7ae61`, `d0858fff2`, `5bb07b692`) adds `StreamEvent`, `UsageSource`, `FinishReason`, `trace_ctx`, `LlmDiagSink`, `AgentStreamHandle`, `stream_events()`, `srx-agent::decision`, and gates `2-1` and `2-2`.
+  * Phase 3 adds `srx-verify::antigaming` (`10/10` bypass patches rejected, Gate `3-1`) and `srx-sandbox::byok_guard` (`0` secret bytes exposed, Gate `3-2`).
 * **Live verification:**
-  * `srx-proto --no-default-features --test unicode` passes `1/1`, and `srx-proto --test llm_proto` passes `5/5`.
+  * `srx-proto --lib` passes `70/70`, `unicode` passes `1/1`, and `llm_proto` passes `5/5`.
   * `srx-llm --test llm` passes `37/37` with zero `eprintln!` calls in `local.rs` and zero `srx-telemetry` edge.
   * `srx-agent` passes `decision` `3/3`, `abort` `4/4`, `agent` `14/14`, `agent_runtime` `13/13`, and `contract_dispatch` `3/3`.
   * `srxd --test llm_relay_backpressure` passes `3/3`.
+  * `srx-verify --test antigaming` passes `3/3`, and `srx-sandbox` passes `proxy_leak` `4/4` and `sandbox` `12/12`.
   * `cargo xtask arch check` reports `mapped=44`, `upward_ratcheted=21`, `new_violations=0`, and `forbidden=0`.
-* **Planned scope:** Phase 1 items 7–8 decoupling, Phase 2B (`loop_exec`, `srx init`, `srx doctor --bundle --redact`), Phase 3 (`antigaming.rs`, `proxy_leak.rs`), and Track H (`tools/` move) remain open.
+* **Planned scope:** Phase 1 items 7–8 decoupling, Phase 2B (`loop_exec`, `srx init`, `srx doctor --bundle --redact`), and Track H (`tools/` move) remain open.
