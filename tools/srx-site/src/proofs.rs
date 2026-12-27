@@ -461,6 +461,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Adds the first-PR cookbook and flagship core SLOC cleanup (c29c1d7c5), separates #density-popover with unified pill spacing (71e843bdf), and promotes .page-backdrop with body stacking context (b129c684c).",
         local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
     },
+    Act1ProofAnchor {
+        title: "Live Multi-Cursor Editing, Word-Under-Cursor Selection & Tab Snippets",
+        commit_ref: "72d85a41d",
+        anchor_rel: "crates/srx-ui/src/gpui/editor.rs",
+        boundary: "Adds multi-cursor edit builders and word-under-cursor match selection (0d8462c08) and wires live multi-cursor editing, Tab snippets, and TUI keymap dispatch across srx-ui and srx-tui (72d85a41d).",
+        local_cmd: "cargo test -p srx-editor",
+    },
+    Act1ProofAnchor {
+        title: "Cyber Maze 3D Neon Maze (52 Games, 13 Genres) & Canonical Navbar",
+        commit_ref: "94ba11d0b",
+        anchor_rel: "tools/srx-flagship/src/core/maze.rs",
+        boundary: "Ships the Cyber Maze 3D neon maze completing the 52-game 13-genre Vyuha suite (94ba11d0b) and applies the unified canonical navbar spec in srx-site (e026478d1).",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
+    Act1ProofAnchor {
+        title: "Logseq pages_directory & Workspace srx-proxy PQC/OCI Feature Assertions",
+        commit_ref: "f3278172c",
+        anchor_rel: "crates/srx/tests/platforms_cli.rs",
+        boundary: "Aligns Logseq pages_directory verification and workspace srx-proxy PQC and OCI feature assertions in srx.",
+        local_cmd: "cargo test -p srx --test platforms_cli",
+    },
+    Act1ProofAnchor {
+        title: "Persistent Teammates & ProfileSpace Design (980 Audited Dossiers)",
+        commit_ref: "faea464c5",
+        anchor_rel: "design/bots.md",
+        boundary: "Documents persistent teammates and ProfileSpace architecture in design/bots.md alongside 980 audited clean-room dossiers and converged Tantrh submodule tips (eea921f7e).",
+        local_cmd: "cargo xtask docs check",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -507,7 +535,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 64);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 68);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -578,6 +606,10 @@ mod tests {
             "cluster burst guards",
             "wide glyphs",
             ".page-backdrop",
+            "multi-cursor editing",
+            "Cyber Maze",
+            "pages_directory",
+            "ProfileSpace",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
