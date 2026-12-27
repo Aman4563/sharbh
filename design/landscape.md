@@ -1110,6 +1110,14 @@
 | **Apache Polaris** (`polaris`) | Open-source, **Apache-2.0** | Java REST catalog | ASF Iceberg REST catalog (`1.10.0`, `2,158` stars). | **Interop** | Remote scoped vending only (see [polaris](../dossiers/polaris/README.md)). |
 | **Project Nessie** (`nessie`) | Open-source, **Apache-2.0** | Java catalog | Git-like Iceberg catalog (`0.110.2`, `gc/`, `1,533` stars). | **Interop** | Remote GC-guarded catalog only (see [nessie](../dossiers/nessie/README.md)). |
 | **JuiceFS** (`juicefs`) | Open-source, **Apache-2.0** | Go FUSE + SDK | POSIX over S3 (`v1.4.2`/`v1.3.4`, no `SECURITY.md`, `14,876` stars). | **Interop** | Remote backed-up POSIX only (see [juicefs](../dossiers/juicefs/README.md)). |
+| **Argo Events** (`argo-events`) | Open-source, **Apache-2.0** | Go K8s controller | Event-driven workflows (`v1.9.14`, `144` issues, `2,726` stars). | **Interop** | Remote K8s event automation (see [argo-events](../dossiers/argo-events/README.md)). |
+| **Flagger** (`flagger`) | Open-source, **Apache-2.0** | Go K8s operator | Progressive delivery (`v1.45.0`, no `SECURITY.md`, `5,454` stars). | **Interop** | Remote canary rollout controller (see [flagger](../dossiers/flagger/README.md)). |
+| **Kubebuilder** (`kubebuilder`) | Open-source, **Apache-2.0** | Go CLI + SDK | Operator scaffolding (`v4.16.0`, `34` issues, `9,399` stars). | **Interop** | External K8s API scaffolding (see [kubebuilder](../dossiers/kubebuilder/README.md)). |
+| **Operator SDK** (`operator-sdk`) | Open-source, **Apache-2.0** | Go CLI | Operator/OLM toolkit (`v1.42.3`, ~6mo tag gap, `7,700` stars). | **Interop** | External OLM operator tooling (see [operator-sdk](../dossiers/operator-sdk/README.md)). |
+| **kOps** (`kops`) | Open-source, **Apache-2.0** | Go CLI + nodeup | Cloud cluster lifecycle (`v1.37.0`/`v1.36.3`, `16,747` stars). | **Interop** | Remote cloud cluster provisioning (see [kops](../dossiers/kops/README.md)). |
+| **Kubespray** (`kubespray`) | Open-source, **Apache-2.0** | Ansible + YAML | Bare-metal/cloud K8s (`v2.32.0`, `104` issues, `18,909` stars). | **Interop** | Remote Ansible cluster lifecycle (see [kubespray](../dossiers/kubespray/README.md)). |
+| **KubeRay** (`kuberay`) | Open-source, **Apache-2.0** | Go operator + CLI | Ray on K8s (`v1.8.0`/`v1.7.3`, `547` issues, `2,807` stars). | **Interop** | Remote K8s Ray cluster control (see [kuberay](../dossiers/kuberay/README.md)). |
+| **KubeEdge** (`kubeedge`) | Open-source, **Apache-2.0** | Go cloud/edge | Edge K8s (`v1.23.1`, no `SECURITY.md`, ~5mo gap, `7,659` stars). | **Interop** | Remote edge node runtime only (see [kubeedge](../dossiers/kubeedge/README.md)). |
 
 ---
 

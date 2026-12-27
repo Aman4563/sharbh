@@ -277,6 +277,9 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `alauda/kube-ovn` | [kube-ovn](./kube-ovn/README.md) | Transferred to `kubeovn/kube-ovn` (verified 2026-12-27) |
 | `kubernetes-incubator/descheduler` | [descheduler](./descheduler/README.md) | Transferred to `kubernetes-sigs/descheduler` (verified 2026-12-27) |
 | `polaris-catalog/polaris` | [polaris](./polaris/README.md) | Transferred to `apache/polaris` (verified 2026-12-27) |
+| `weaveworks/flagger` | [flagger](./flagger/README.md) | Transferred to `fluxcd/flagger` (verified 2026-12-27) |
+| `kubernetes-incubator/kubespray` | [kubespray](./kubespray/README.md) | Transferred to `kubernetes-sigs/kubespray` (verified 2026-12-27) |
+| `ray-project/kuberay` | [kuberay](./kuberay/README.md) | Transferred to `kuberay-project/kuberay` (verified 2026-12-27) |
 
 ---
 

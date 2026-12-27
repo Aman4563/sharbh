@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 932 (7 manual source-level audits + 925 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 473 | `Disqualified`: 120
+* **Total Tool Dossiers:** 940 (7 manual source-level audits + 933 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 481 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 34 ADRs | 20 feature docs (16 subsystem) | 434 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1141,3 +1141,11 @@
 | Apache Polaris | [polaris](./polaris/README.md) | Open-source, **Apache-2.0** *(Iceberg REST catalog)* | **Interop** |
 | Project Nessie | [nessie](./nessie/README.md) | Open-source, **Apache-2.0** *(Git-like lakehouse catalog)* | **Interop** |
 | JuiceFS | [juicefs](./juicefs/README.md) | Open-source, **Apache-2.0** *(POSIX over object storage)* | **Interop** |
+| Argo Events | [argo-events](./argo-events/README.md) | Open-source, **Apache-2.0** *(Kubernetes event-driven workflows)* | **Interop** |
+| Flagger | [flagger](./flagger/README.md) | Open-source, **Apache-2.0** *(Kubernetes progressive delivery)* | **Interop** |
+| Kubebuilder | [kubebuilder](./kubebuilder/README.md) | Open-source, **Apache-2.0** *(Kubernetes API & operator SDK)* | **Interop** |
+| Operator SDK | [operator-sdk](./operator-sdk/README.md) | Open-source, **Apache-2.0** *(Kubernetes operator framework CLI)* | **Interop** |
+| kOps | [kops](./kops/README.md) | Open-source, **Apache-2.0** *(Kubernetes cloud cluster lifecycle)* | **Interop** |
+| Kubespray | [kubespray](./kubespray/README.md) | Open-source, **Apache-2.0** *(Ansible Kubernetes deployment)* | **Interop** |
+| KubeRay | [kuberay](./kuberay/README.md) | Open-source, **Apache-2.0** *(Kubernetes Ray operator)* | **Interop** |
+| KubeEdge | [kubeedge](./kubeedge/README.md) | Open-source, **Apache-2.0** *(cloud-to-edge Kubernetes runtime)* | **Interop** |
