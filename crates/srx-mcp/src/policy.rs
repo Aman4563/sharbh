@@ -118,12 +118,7 @@ pub enum McpError {
     ServerQuarantined { server_id: String },
 }
 
-/// Approximate token estimate for stub budget checks.
-pub fn estimate_tokens(text: &str) -> usize {
-    let words = text.split_whitespace().count();
-    let chars = text.chars().count().div_ceil(4);
-    words.max(chars)
-}
+pub use srx_kernel::mcp_wire::{estimate_tokens, is_blocked_mcp_env_key};
 
 pub(crate) const fn is_bidi_or_invisible_control(c: char) -> bool {
     matches!(
@@ -145,116 +140,6 @@ pub(crate) const fn is_bidi_or_invisible_control(c: char) -> bool {
             | '\u{FFA0}'
             | '\u{E0000}'..='\u{E007F}'
     )
-}
-
-/// Returns `true` when an environment variable key can hijack execution or expose credentials.
-pub fn is_blocked_mcp_env_key(key: &str) -> bool {
-    // Reject leading/trailing whitespace so `" PATH "` cannot slip past exact checks.
-    if key.is_empty()
-        || key != key.trim()
-        || key
-            .bytes()
-            .any(|b| b == b'=' || b == 0 || b.is_ascii_whitespace() || b.is_ascii_control())
-    {
-        return true;
-    }
-    let upper = key.to_ascii_uppercase();
-    const BLOCKED_PREFIXES: &[&str] = &[
-        "LD_",
-        "DYLD_",
-        "GIT_",
-        "AWS_",
-        "AZURE_",
-        "OPENAI_",
-        "ANTHROPIC_",
-        "GEMINI_",
-        "XDG_",
-        "SRX_MASTER_",
-        "SRX_RECONNECT_",
-    ];
-    if BLOCKED_PREFIXES.iter().any(|p| upper.starts_with(p)) {
-        return true;
-    }
-    const BLOCKED_EXACT: &[&str] = &[
-        "PATH",
-        "IFS",
-        "SHELL",
-        "HOME",
-        "TMPDIR",
-        "PYTHONPATH",
-        "PYTHONHOME",
-        "PYTHONSTARTUP",
-        "NODE_OPTIONS",
-        "NODE_PATH",
-        "NODE_EXTRA_CA_CERTS",
-        "NODE_TLS_REJECT_UNAUTHORIZED",
-        "SSL_CERT_FILE",
-        "SSL_CERT_DIR",
-        "CURL_CA_BUNDLE",
-        "REQUESTS_CA_BUNDLE",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "ALL_PROXY",
-        "NO_PROXY",
-        "JAVA_TOOL_OPTIONS",
-        "_JAVA_OPTIONS",
-        "DOTNET_STARTUP_HOOKS",
-        "PERL5LIB",
-        "PERL5OPT",
-        "RUBYLIB",
-        "RUBYOPT",
-        "GLIBC_TUNABLES",
-        "GCONV_PATH",
-        "LOCPATH",
-        "HOSTALIASES",
-        "RUSTC_WRAPPER",
-        "RUSTFLAGS",
-        "CARGO_HOME",
-        "CC",
-        "CXX",
-        "CFLAGS",
-        "LDFLAGS",
-        "ASAN_OPTIONS",
-        "LSAN_OPTIONS",
-        "UBSAN_OPTIONS",
-        "TSAN_OPTIONS",
-        "COMSPEC",
-        "PATHEXT",
-        "BASH_ENV",
-        "ENV",
-        "ZDOTDIR",
-        "EDITOR",
-        "SSH_AUTH_SOCK",
-        "DATABASE_URL",
-        "REDIS_URL",
-        "PGPASSFILE",
-        "PGSSLKEY",
-        "MYSQL_PWD",
-        "DOCKER_HOST",
-        "DOCKER_CONFIG",
-        "KUBECONFIG",
-        "GITHUB_TOKEN",
-        "GH_TOKEN",
-    ];
-    if BLOCKED_EXACT.contains(&upper.as_str()) {
-        return true;
-    }
-    const BLOCKED_SUBSTRINGS: &[&str] = &[
-        "SECRET",
-        "TOKEN",
-        "PASSWORD",
-        "PASSWD",
-        "PRIVATE_KEY",
-        "API_KEY",
-        "CREDENTIAL",
-        "AUTH",
-        "COOKIE",
-        "BEARER",
-        "_KEY",
-        "_PWD",
-        "_DSN",
-    ];
-    BLOCKED_SUBSTRINGS.iter().any(|s| upper.contains(s))
 }
 
 /// Rejects unpinned launchers, shells, wrapper trampolines, traversal, and blocked env allowlists.

@@ -1,7 +1,7 @@
 //! Hierarchical `.agents/` customization discovery, plugin marketplace registry,
 //! fail-closed lifecycle hooks, and sidecar manifest validation.
 
-use crate::policy::{McpError, is_bidi_or_invisible_control, is_blocked_mcp_env_key};
+use crate::policy::{McpError, is_bidi_or_invisible_control};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,18 +15,10 @@ pub const MAX_CUSTOMIZATION_MANIFEST_BYTES: u64 = 256 * 1024;
 pub const MAX_DISCOVERY_ANCESTORS: usize = 32;
 /// Maximum plugins held in [`PluginRegistry`].
 pub const MAX_REGISTERED_PLUGINS: usize = 1_024;
-/// Maximum entries in `skills`, `rules`, or `mcp_servers` on a plugin manifest.
-pub const MAX_PLUGIN_ITEMS_PER_FIELD: usize = 128;
-/// Maximum sidecar manifests bundled inside one plugin.
-pub const MAX_PLUGIN_SIDECARS: usize = 16;
-/// Maximum CLI arguments permitted on one sidecar manifest.
-pub const MAX_SIDECAR_ARGS: usize = 64;
-/// Maximum byte length of a single sidecar argument.
-pub const MAX_SIDECAR_ARG_BYTES: usize = 1_024;
-/// Maximum env key entries permitted on one sidecar manifest.
-pub const MAX_SIDECAR_ENV_KEYS: usize = 64;
-/// Maximum permission entries permitted on one sidecar manifest.
-pub const MAX_SIDECAR_PERMISSIONS: usize = 64;
+pub use srx_kernel::plugin::manifest::{
+    MAX_PLUGIN_ITEMS_PER_FIELD, MAX_PLUGIN_SIDECARS, MAX_SIDECAR_ARG_BYTES, MAX_SIDECAR_ARGS,
+    MAX_SIDECAR_ENV_KEYS, MAX_SIDECAR_PERMISSIONS, PluginBundleManifest, SidecarManifest,
+};
 /// Maximum hook commands emitted for one lifecycle event.
 pub const MAX_HOOK_COMMANDS: usize = 64;
 /// Maximum byte length of one lifecycle hook command.
@@ -107,11 +99,6 @@ const fn unix_o_nonblock() -> i32 {
 ))]
 const fn unix_o_nonblock() -> i32 {
     0
-}
-
-#[cfg(unix)]
-pub(crate) const fn customizations_o_nofollow_flag() -> i32 {
-    unix_o_nofollow()
 }
 
 /// Trigger mode controlling progressive disclosure for rules.
@@ -533,115 +520,6 @@ pub fn discover_customizations(
     snapshot
 }
 
-/// Validated `plugins/<name>/plugin.json` bundle manifest (zero install-time script execution).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PluginBundleManifest {
-    pub id: String,
-    pub name: String,
-    pub version: String,
-    pub description: String,
-    #[serde(default)]
-    pub kind: String,
-    #[serde(default)]
-    pub skills: Vec<String>,
-    #[serde(default)]
-    pub rules: Vec<String>,
-    #[serde(default)]
-    pub mcp_servers: Vec<String>,
-    #[serde(default)]
-    pub sidecars: Vec<SidecarManifest>,
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-}
-
-const fn default_true() -> bool {
-    true
-}
-
-impl PluginBundleManifest {
-    /// Validates schema bounds and sidecar constraints without running scripts.
-    pub fn validate(&self) -> Result<(), McpError> {
-        if self.id.trim().is_empty()
-            || self.name.trim().is_empty()
-            || self.version.trim().is_empty()
-        {
-            return Err(McpError::PolicyDenied {
-                reason: "plugin manifest requires non-empty id, name, and version".to_owned(),
-            });
-        }
-        if self.id.len() > 128
-            || self.id.contains('/')
-            || self.id.contains('\\')
-            || self.id.contains("..")
-            || self.id.chars().any(char::is_whitespace)
-            || has_unsafe_char(&self.id)
-        {
-            return Err(McpError::PolicyDenied {
-                reason: "plugin manifest id is invalid or exceeds 128 bytes".to_owned(),
-            });
-        }
-        if self.name.len() > 128 || has_unsafe_char(&self.name) {
-            return Err(McpError::PolicyDenied {
-                reason: "plugin manifest name exceeds 128 bytes or contains unsafe chars"
-                    .to_owned(),
-            });
-        }
-        if self.version.len() > 64 || has_unsafe_char(&self.version) {
-            return Err(McpError::PolicyDenied {
-                reason: "plugin manifest version exceeds 64 bytes or contains unsafe chars"
-                    .to_owned(),
-            });
-        }
-        if self.description.len() > 1_024 || has_unsafe_char(&self.description) {
-            return Err(McpError::PolicyDenied {
-                reason: "plugin manifest description exceeds 1024 bytes or contains unsafe chars"
-                    .to_owned(),
-            });
-        }
-        if self.kind.len() > 64 || has_unsafe_char(&self.kind) {
-            return Err(McpError::PolicyDenied {
-                reason: "plugin manifest kind exceeds 64 bytes or contains unsafe chars".to_owned(),
-            });
-        }
-        for (field, items) in [
-            ("skills", &self.skills),
-            ("rules", &self.rules),
-            ("mcp_servers", &self.mcp_servers),
-        ] {
-            if items.len() > MAX_PLUGIN_ITEMS_PER_FIELD {
-                return Err(McpError::PolicyDenied {
-                    reason: format!(
-                        "plugin manifest {field} exceeds {MAX_PLUGIN_ITEMS_PER_FIELD} entries"
-                    ),
-                });
-            }
-            for item in items {
-                if item.trim().is_empty()
-                    || item.len() > 256
-                    || item.contains("..")
-                    || item.starts_with('/')
-                    || item.starts_with('\\')
-                    || has_unsafe_char(item)
-                {
-                    return Err(McpError::PolicyDenied {
-                        reason: format!("plugin manifest {field} contains invalid entry"),
-                    });
-                }
-            }
-        }
-        if self.sidecars.len() > MAX_PLUGIN_SIDECARS {
-            return Err(McpError::PolicyDenied {
-                reason: format!("plugin manifest sidecars exceeds {MAX_PLUGIN_SIDECARS} entries"),
-            });
-        }
-        for s in &self.sidecars {
-            validate_sidecar_manifest(s)?;
-        }
-        Ok(())
-    }
-}
-
 /// In-memory plugin registry supporting enable/disable and marketplace substring search.
 #[derive(Clone, Debug, Default)]
 pub struct PluginRegistry {
@@ -660,7 +538,11 @@ impl PluginRegistry {
 
     /// Registers one validated plugin bundle.
     pub fn register(&mut self, manifest: PluginBundleManifest) -> Result<(), McpError> {
-        manifest.validate()?;
+        manifest
+            .validate()
+            .map_err(|e| McpError::PolicyDenied {
+                reason: e.to_string(),
+            })?;
         if !self.plugins.contains_key(&manifest.id) && self.plugins.len() >= MAX_REGISTERED_PLUGINS
         {
             return Err(McpError::PolicyDenied {
@@ -813,177 +695,13 @@ pub fn evaluate_hooks_for_event(
     HookDecision::Execute(commands)
 }
 
-/// Background sidecar process manifest bundled inside a global plugin.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SidecarManifest {
-    pub name: String,
-    pub command: String,
-    #[serde(default)]
-    pub args: Vec<String>,
-    #[serde(default)]
-    pub env_keys: Vec<String>,
-    #[serde(default)]
-    pub permissions: Vec<String>,
-    #[serde(default)]
-    pub trigger_schedule_cron: Option<String>,
-}
-
-const BLOCKED_SHELL_WRAPPERS: &[&str] = &[
-    "sh",
-    "bash",
-    "zsh",
-    "dash",
-    "ash",
-    "csh",
-    "tcsh",
-    "ksh",
-    "fish",
-    "cmd",
-    "powershell",
-    "pwsh",
-    "env",
-    "sudo",
-    "su",
-    "doas",
-    "xargs",
-    "osascript",
-    "wscript",
-    "cscript",
-    "mshta",
-    "rundll32",
-    "regsvr32",
-    "wsl",
-];
-
-fn is_valid_cron_expr(cron: &str) -> bool {
-    let trimmed = cron.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > 128
-        || !trimmed.bytes().all(|b| (0x20..=0x7E).contains(&b))
-    {
-        return false;
-    }
-    if matches!(
-        trimmed,
-        "@hourly" | "@daily" | "@weekly" | "@monthly" | "@yearly" | "@annually"
-    ) {
-        return true;
-    }
-    let fields: Vec<&str> = trimmed.split_whitespace().collect();
-    if fields.len() != 5 {
-        return false;
-    }
-    fields.iter().all(|f| {
-        !f.is_empty()
-            && f.bytes()
-                .all(|b| b.is_ascii_digit() || matches!(b, b'*' | b'/' | b',' | b'-'))
-    })
-}
-
 /// Validates a [`SidecarManifest`], blocking shell wrappers, traversal paths, and forbidden env vars.
 pub fn validate_sidecar_manifest(manifest: &SidecarManifest) -> Result<(), McpError> {
-    if manifest.name.trim().is_empty() || manifest.command.trim().is_empty() {
-        return Err(McpError::PolicyDenied {
-            reason: "sidecar manifest requires non-empty name and command".to_owned(),
-        });
-    }
-    if manifest.name.len() > 128 || has_unsafe_char(&manifest.name) {
-        return Err(McpError::PolicyDenied {
-            reason: "sidecar name exceeds 128 bytes or contains unsafe chars".to_owned(),
-        });
-    }
-    if manifest.command.len() > 512
-        || has_unsafe_char(&manifest.command)
-        || manifest.command.chars().any(char::is_whitespace)
-        || manifest
-            .command
-            .chars()
-            .any(|c| matches!(c, ';' | '|' | '&' | '`' | '$' | '<' | '>'))
-    {
-        return Err(McpError::PolicyDenied {
-            reason: "sidecar command contains disallowed characters or exceeds 512 bytes"
-                .to_owned(),
-        });
-    }
-    if manifest.command.split(['/', '\\']).any(|seg| seg == "..") {
-        return Err(McpError::PolicyDenied {
-            reason: "sidecar command must not contain '..' traversal".to_owned(),
-        });
-    }
-    let base_raw = manifest
-        .command
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(&manifest.command)
-        .to_ascii_lowercase();
-    let base_stripped = base_raw
-        .strip_suffix(".exe")
-        .or_else(|| base_raw.strip_suffix(".bat"))
-        .or_else(|| base_raw.strip_suffix(".cmd"))
-        .unwrap_or(&base_raw);
-    if BLOCKED_SHELL_WRAPPERS.contains(&base_raw.as_str())
-        || BLOCKED_SHELL_WRAPPERS.contains(&base_stripped)
-    {
-        return Err(McpError::PolicyDenied {
-            reason: format!("sidecar command shell wrapper '{base_stripped}' is blocked"),
-        });
-    }
-    if manifest.args.len() > MAX_SIDECAR_ARGS {
-        return Err(McpError::PolicyDenied {
-            reason: format!("sidecar args exceed {MAX_SIDECAR_ARGS} entries"),
-        });
-    }
-    for arg in &manifest.args {
-        if arg.len() > MAX_SIDECAR_ARG_BYTES || has_unsafe_char(arg) {
-            return Err(McpError::PolicyDenied {
-                reason: "sidecar arg exceeds size limit or contains unsafe chars".to_owned(),
-            });
+    srx_kernel::plugin::manifest::validate_sidecar_manifest(manifest).map_err(|e| {
+        McpError::PolicyDenied {
+            reason: e.to_string(),
         }
-    }
-    if manifest.env_keys.len() > MAX_SIDECAR_ENV_KEYS {
-        return Err(McpError::PolicyDenied {
-            reason: format!("sidecar env_keys exceed {MAX_SIDECAR_ENV_KEYS} entries"),
-        });
-    }
-    for key in &manifest.env_keys {
-        if key.trim().is_empty()
-            || key.len() > 128
-            || key.contains('=')
-            || key.chars().any(char::is_whitespace)
-            || has_unsafe_char(key)
-        {
-            return Err(McpError::PolicyDenied {
-                reason: "sidecar env key is empty, oversized, or contains unsafe chars".to_owned(),
-            });
-        }
-        if is_blocked_mcp_env_key(key) {
-            return Err(McpError::PolicyDenied {
-                reason: format!("sidecar env key '{key}' is blocked"),
-            });
-        }
-    }
-    if manifest.permissions.len() > MAX_SIDECAR_PERMISSIONS {
-        return Err(McpError::PolicyDenied {
-            reason: format!("sidecar permissions exceed {MAX_SIDECAR_PERMISSIONS} entries"),
-        });
-    }
-    for perm in &manifest.permissions {
-        if perm.trim().is_empty() || perm.len() > 128 || has_unsafe_char(perm) {
-            return Err(McpError::PolicyDenied {
-                reason: "sidecar permission is empty, oversized, or contains unsafe chars"
-                    .to_owned(),
-            });
-        }
-    }
-    if let Some(ref cron) = manifest.trigger_schedule_cron
-        && !is_valid_cron_expr(cron)
-    {
-        return Err(McpError::PolicyDenied {
-            reason: "sidecar trigger_schedule_cron is invalid".to_owned(),
-        });
-    }
-    Ok(())
+    })
 }
 
 #[cfg(test)]

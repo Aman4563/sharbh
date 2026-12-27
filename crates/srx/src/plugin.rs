@@ -4,7 +4,7 @@ use clap::{Subcommand, ValueEnum};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use srx_kit::{PluginApprovalBuckets, PluginApprovalPrompt, plan_plugin_approval_for_surface};
-use srx_mcp::{
+use srx_kernel::plugin::{
     DEFAULT_AGE_GATE_SECS, ForeignImportReport, ForeignVendor, PluginLockfile, WitnessAgeGateInput,
     build_plugin_lock_entry, compute_bundle_merkle_blake3, evaluate_witness_age_gate,
     import_foreign_bundle, parse_plugin_toml, parse_plugins_lock, parse_repo_plugins_toml,
@@ -775,7 +775,7 @@ pub enum PluginAction {
         #[arg(long = "allow-redirect-host")]
         allow_redirect_hosts: Vec<String>,
         /// Maximum artifact size in bytes (1..=104857600).
-        #[arg(long, default_value_t = srx_mcp::MAX_BUNDLE_TOTAL_BYTES)]
+        #[arg(long, default_value_t = srx_kernel::plugin::MAX_BUNDLE_TOTAL_BYTES)]
         max_bytes: u64,
         /// Maximum HTTPS CDN redirects (0..=5).
         #[arg(long, default_value_t = 5)]
@@ -895,8 +895,8 @@ pub fn doctor_plugin_summary(state_dir: &Path, safe_mode: bool) -> DoctorPluginS
         stale_crl: 0,
         cas_digests_valid: 0,
         cas_digests_invalid: 0,
-        zone0_max_stubs: srx_mcp::MAX_ZONE0_SKILL_STUBS,
-        zone0_max_tokens: srx_mcp::MAX_ZONE0_SKILL_TOKENS,
+        zone0_max_stubs: srx_kernel::plugin::MAX_ZONE0_SKILL_STUBS,
+        zone0_max_tokens: srx_kernel::plugin::MAX_ZONE0_SKILL_TOKENS,
         cedar_plugin_policy_ids: Vec::new(),
         legacy_plugin_json_warnings: Vec::new(),
     };
@@ -1037,8 +1037,8 @@ pub fn doctor_plugin_summary(state_dir: &Path, safe_mode: bool) -> DoctorPluginS
         stale_crl,
         cas_digests_valid,
         cas_digests_invalid,
-        zone0_max_stubs: srx_mcp::MAX_ZONE0_SKILL_STUBS,
-        zone0_max_tokens: srx_mcp::MAX_ZONE0_SKILL_TOKENS,
+        zone0_max_stubs: srx_kernel::plugin::MAX_ZONE0_SKILL_STUBS,
+        zone0_max_tokens: srx_kernel::plugin::MAX_ZONE0_SKILL_TOKENS,
         cedar_plugin_policy_ids: policy_ids.into_iter().collect(),
         legacy_plugin_json_warnings,
     }
@@ -1075,7 +1075,7 @@ fn open_kernel_store(state_dir: Option<PathBuf>) -> Result<KernelStore, String> 
 }
 
 fn build_dev_json_payload(
-    parsed: &srx_mcp::ParsedPluginManifest,
+    parsed: &srx_kernel::plugin::ParsedPluginManifest,
     merkle: &str,
     event: Option<&str>,
     reload_count: Option<u32>,
@@ -1122,7 +1122,7 @@ fn build_dev_json_payload(
 
 fn print_dev_summary(
     label: &str,
-    parsed: &srx_mcp::ParsedPluginManifest,
+    parsed: &srx_kernel::plugin::ParsedPluginManifest,
     merkle: &str,
     daemon_resp: Option<&PluginActionResp>,
 ) {
@@ -1143,7 +1143,7 @@ fn print_dev_summary(
 fn stage_dev_bundle_via_daemon(
     state_dir: &Path,
     bundle_path: &Path,
-    parsed: &srx_mcp::ParsedPluginManifest,
+    parsed: &srx_kernel::plugin::ParsedPluginManifest,
     merkle: &str,
 ) -> Result<PluginActionResp, String> {
     let _cas_dir = stage_and_commit_plugin_cas(state_dir, bundle_path, merkle)?;
@@ -1170,7 +1170,7 @@ fn emit_dev_watch_ok(
     json: bool,
     event: &str,
     reload_count: u32,
-    parsed: &srx_mcp::ParsedPluginManifest,
+    parsed: &srx_kernel::plugin::ParsedPluginManifest,
     merkle: &str,
     daemon_resp: Option<&PluginActionResp>,
 ) -> Result<(), String> {
@@ -1216,14 +1216,14 @@ fn emit_dev_watch_err(json: bool, event: &str, reload_count: u32, err: &str) -> 
         .map_err(|e| format!("flush stdout failed: {e}"))
 }
 
-fn load_and_verify_bundle(path: &Path) -> Result<(srx_mcp::ParsedPluginManifest, String), String> {
+fn load_and_verify_bundle(path: &Path) -> Result<(srx_kernel::plugin::ParsedPluginManifest, String), String> {
     let toml_path = path.join("plugin.toml");
     let json_path = path.join("plugin.json");
     let known = BTreeSet::new();
     let parsed = if fs::symlink_metadata(&toml_path).is_ok() {
         let raw_bytes = crate::hub::read_regular_bounded(
             &toml_path,
-            srx_mcp::MAX_PLUGIN_MANIFEST_BYTES,
+            srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES,
             "plugin.toml",
         )?;
         let raw = String::from_utf8(raw_bytes)
@@ -1232,17 +1232,17 @@ fn load_and_verify_bundle(path: &Path) -> Result<(srx_mcp::ParsedPluginManifest,
     } else if fs::symlink_metadata(&json_path).is_ok() {
         let raw_bytes = crate::hub::read_regular_bounded(
             &json_path,
-            srx_mcp::MAX_PLUGIN_MANIFEST_BYTES,
+            srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES,
             "plugin.json",
         )?;
-        let legacy: srx_mcp::PluginBundleManifest = serde_json::from_slice(&raw_bytes)
+        let legacy: srx_kernel::plugin::PluginBundleManifest = serde_json::from_slice(&raw_bytes)
             .map_err(|e| format!("invalid legacy plugin.json: {e}"))?;
-        srx_mcp::from_legacy_plugin_json(&legacy, "legacy", "Apache-2.0", &known)
+        srx_kernel::plugin::from_legacy_plugin_json(&legacy, "legacy", "Apache-2.0", &known)
             .map_err(|e| format!("invalid legacy plugin.json: {e}"))?
     } else {
         let raw_bytes = crate::hub::read_regular_bounded(
             &toml_path,
-            srx_mcp::MAX_PLUGIN_MANIFEST_BYTES,
+            srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES,
             "plugin.toml",
         )?;
         let raw = String::from_utf8(raw_bytes)
@@ -1250,15 +1250,15 @@ fn load_and_verify_bundle(path: &Path) -> Result<(srx_mcp::ParsedPluginManifest,
         parse_plugin_toml(&raw, &known, false).map_err(|e| format!("invalid plugin.toml: {e}"))?
     };
     if !parsed.manifest.languages.is_empty() {
-        srx_mcp::validate_language_plugin_bundle(path, &parsed).map_err(|e| format!("{e}"))?;
+        srx_kernel::plugin::validate_language_plugin_bundle(path, &parsed).map_err(|e| format!("{e}"))?;
     }
     if !parsed.manifest.themes.is_empty() {
-        srx_mcp::validate_theme_plugin_bundle(path, &parsed).map_err(|e| format!("{e}"))?;
+        srx_kernel::plugin::validate_theme_plugin_bundle(path, &parsed).map_err(|e| format!("{e}"))?;
     }
     if !parsed.manifest.wasm_components.is_empty() {
-        srx_mcp::validate_wasm_components_bundle(path, &parsed).map_err(|e| format!("{e}"))?;
+        srx_kernel::plugin::validate_wasm_components_bundle(path, &parsed).map_err(|e| format!("{e}"))?;
     }
-    srx_mcp::validate_declarative_plugin_assets_bundle(path, &parsed)
+    srx_kernel::plugin::validate_declarative_plugin_assets_bundle(path, &parsed)
         .map_err(|e| format!("{e}"))?;
     let merkle =
         compute_bundle_merkle_blake3(path).map_err(|e| format!("merkle check failed: {e}"))?;
@@ -1294,10 +1294,10 @@ fn copy_bundle_dir_safe(
     file_count: &mut usize,
     total_bytes: &mut u64,
 ) -> Result<(), String> {
-    if depth > srx_mcp::MAX_BUNDLE_DEPTH {
+    if depth > srx_kernel::plugin::MAX_BUNDLE_DEPTH {
         return Err(format!(
             "plugin bundle nesting exceeds max depth ({})",
-            srx_mcp::MAX_BUNDLE_DEPTH
+            srx_kernel::plugin::MAX_BUNDLE_DEPTH
         ));
     }
     let entries = fs::read_dir(src_dir).map_err(|e| format!("read bundle dir failed: {e}"))?;
@@ -1339,17 +1339,17 @@ fn copy_bundle_dir_safe(
             }
         }
         *file_count += 1;
-        if *file_count > srx_mcp::MAX_BUNDLE_FILES {
+        if *file_count > srx_kernel::plugin::MAX_BUNDLE_FILES {
             return Err(format!(
                 "plugin bundle exceeds max file count ({})",
-                srx_mcp::MAX_BUNDLE_FILES
+                srx_kernel::plugin::MAX_BUNDLE_FILES
             ));
         }
         *total_bytes = total_bytes.saturating_add(meta.len());
-        if *total_bytes > srx_mcp::MAX_BUNDLE_TOTAL_BYTES {
+        if *total_bytes > srx_kernel::plugin::MAX_BUNDLE_TOTAL_BYTES {
             return Err(format!(
                 "plugin bundle exceeds max total size ({} bytes)",
-                srx_mcp::MAX_BUNDLE_TOTAL_BYTES
+                srx_kernel::plugin::MAX_BUNDLE_TOTAL_BYTES
             ));
         }
         let mut src_opts = OpenOptions::new();
@@ -1365,7 +1365,7 @@ fn copy_bundle_dir_safe(
             .map_err(|e| format!("open bundle file {} failed: {e}", src_path.display()))?;
         let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
         src_file
-            .take(srx_mcp::MAX_BUNDLE_TOTAL_BYTES + 1)
+            .take(srx_kernel::plugin::MAX_BUNDLE_TOTAL_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|e| format!("read bundle file {} failed: {e}", src_path.display()))?;
         let mut dst_opts = OpenOptions::new();
@@ -1512,7 +1512,7 @@ fn load_repo_plugins_toml_trusted(
         let output = run_command_bounded(
             &mut cmd,
             GIT_SHOW_TIMEOUT,
-            srx_mcp::MAX_PLUGIN_MANIFEST_BYTES,
+            srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES,
             MAX_SUBPROCESS_STDERR_BYTES,
         )
         .map_err(|e| format!("failed to run git show HEAD:.srx/plugins.toml: {e}"))?;
@@ -1523,10 +1523,10 @@ fn load_repo_plugins_toml_trusted(
                 stderr.trim()
             ));
         }
-        if output.stdout_truncated || output.stdout.len() > srx_mcp::MAX_PLUGIN_MANIFEST_BYTES {
+        if output.stdout_truncated || output.stdout.len() > srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES {
             return Err(format!(
                 "HEAD:.srx/plugins.toml exceeds {} bytes",
-                srx_mcp::MAX_PLUGIN_MANIFEST_BYTES
+                srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES
             ));
         }
         let raw = String::from_utf8(output.stdout)
@@ -1542,7 +1542,7 @@ fn load_repo_plugins_toml_trusted(
     let cfg_path = repo.join(".srx").join("plugins.toml");
     let raw_bytes = crate::hub::read_regular_bounded(
         &cfg_path,
-        srx_mcp::MAX_PLUGIN_MANIFEST_BYTES,
+        srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES,
         "plugins.toml",
     )?;
     let raw = String::from_utf8(raw_bytes)
@@ -2852,7 +2852,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                         }
                         let raw_bytes = crate::hub::read_regular_bounded(
                             out_path,
-                            srx_mcp::MAX_PLUGIN_MANIFEST_BYTES,
+                            srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES,
                             "plugins.lock",
                         )?;
                         let raw = String::from_utf8(raw_bytes)
@@ -2860,14 +2860,14 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                         parse_plugins_lock(&raw).map_err(|e| format!("{e}"))?
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => PluginLockfile {
-                        schema_version: srx_mcp::PLUGIN_MANIFEST_SCHEMA_VERSION,
+                        schema_version: srx_kernel::plugin::PLUGIN_MANIFEST_SCHEMA_VERSION,
                         plugins: BTreeMap::new(),
                     },
                     Err(e) => return Err(format!("stat plugins.lock failed: {e}")),
                 }
             } else {
                 PluginLockfile {
-                    schema_version: srx_mcp::PLUGIN_MANIFEST_SCHEMA_VERSION,
+                    schema_version: srx_kernel::plugin::PLUGIN_MANIFEST_SCHEMA_VERSION,
                     plugins: BTreeMap::new(),
                 }
             };
@@ -2894,7 +2894,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
         PluginAction::Mirror { url, config, json } => {
             let raw_bytes = crate::hub::read_regular_bounded(
                 &config,
-                srx_mcp::MAX_PLUGIN_MANIFEST_BYTES,
+                srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES,
                 "mirrors.toml",
             )?;
             let raw = String::from_utf8(raw_bytes)
@@ -2938,7 +2938,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
         } => {
             let lock_bytes = crate::hub::read_regular_bounded(
                 &lockfile,
-                srx_mcp::MAX_PLUGIN_MANIFEST_BYTES,
+                srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES,
                 "plugins.lock",
             )?;
             let lock_raw = String::from_utf8(lock_bytes)
@@ -3149,7 +3149,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 import_foreign_bundle(from.into(), &path, !write).map_err(|e| format!("{e}"))?;
             let lock_bytes = crate::hub::read_regular_bounded(
                 &lockfile,
-                srx_mcp::MAX_PLUGIN_MANIFEST_BYTES,
+                srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES,
                 "plugins.lock",
             )?;
             let lock_raw = String::from_utf8(lock_bytes)
@@ -3364,7 +3364,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             }
         },
         PluginAction::ParseOci { uri, json } => {
-            let parsed = srx_mcp::parse_oci_plugin_ref(&uri).map_err(|e| format!("{e}"))?;
+            let parsed = srx_kernel::plugin::parse_oci_plugin_ref(&uri).map_err(|e| format!("{e}"))?;
             if json {
                 emit_json(&serde_json::json!({
                     "registry": parsed.registry,
@@ -3601,12 +3601,12 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             json,
         } => {
             let egress_tier = parse_oci_egress_tier(&egress)?;
-            let parsed_ref = srx_mcp::parse_oci_plugin_ref(&uri)
+            let parsed_ref = srx_kernel::plugin::parse_oci_plugin_ref(&uri)
                 .map_err(|e| format!("invalid OCI plugin reference: {e}"))?;
-            if max_bytes == 0 || max_bytes > srx_mcp::MAX_BUNDLE_TOTAL_BYTES {
+            if max_bytes == 0 || max_bytes > srx_kernel::plugin::MAX_BUNDLE_TOTAL_BYTES {
                 return Err(format!(
                     "--max-bytes must be within 1..={}",
-                    srx_mcp::MAX_BUNDLE_TOTAL_BYTES
+                    srx_kernel::plugin::MAX_BUNDLE_TOTAL_BYTES
                 ));
             }
             if max_redirects > 5 {
@@ -4164,7 +4164,7 @@ fn stage_hub_coordinate_bundle(
     }
     let max_art_bytes = usize::try_from(manifest.byte_size)
         .unwrap_or(16 * 1024 * 1024)
-        .max(srx_mcp::MAX_PLUGIN_MANIFEST_BYTES);
+        .max(srx_kernel::plugin::MAX_PLUGIN_MANIFEST_BYTES);
     let bytes = match crate::hub::read_regular_bounded(&art_dest, max_art_bytes, &rel_path) {
         Ok(b) => b,
         Err(e) => return cleanup(e),

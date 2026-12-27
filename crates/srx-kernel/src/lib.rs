@@ -14,7 +14,7 @@ mod lease;
 pub mod mcp_wire;
 mod mdm;
 mod plan;
-mod plugin;
+pub mod plugin;
 mod report;
 mod swarm;
 mod sync_queue;
@@ -74,7 +74,7 @@ pub use mcp_wire::{
     JsonRpcError, JsonRpcRequest, JsonRpcResponse, MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES,
     MCP_PROTOCOL_VERSION, McpControlMethod, McpMethod, McpServerSpec, McpToolEntry,
     McpWorkerCallReq, McpWorkerCallResp, McpWorkerProbeReq, McpWorkerProbeResp,
-    REDACTED_ENCODED_SECRET, ToolStub,
+    REDACTED_ENCODED_SECRET, ToolStub, estimate_tokens, is_blocked_mcp_env_key,
 };
 pub use mdm::*;
 pub use plan::*;

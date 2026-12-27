@@ -548,3 +548,9 @@ mod tests {
         assert!(stored.len() <= MAX_PLUGIN_FAULT_REASON_BYTES);
     }
 }
+
+pub mod frontmatter;
+pub mod manifest;
+
+pub use frontmatter::*;
+pub use manifest::*;
