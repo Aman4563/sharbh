@@ -913,8 +913,8 @@ Sharbh propagates 128-bit `TraceId` and 64-bit `SpanId` across `srx-agent -> srx
     * `host_ram_gib`, `duration_secs`, `peak_rss_mib`, `swap_in_mib_per_s_1m_mean_max`, `oom_kills`, `ttft_p95_ms`, `cancel_p95_ms`, `decode_tok_per_s`, `soft_unload_p95_ms`, `reap_max_ms`, `valid_tool_json_pct`, `semantic_accuracy_pct`, `per_intent`, and `passed`.
     * `per_intent` stores `ttft_p95_ms` and `decode_tok_per_s` for each intent.
   * Exit `0` on pass or `1` on breach.
-* [crates/srx-xtask/src/lib.rs](../crates/srx-xtask/src/lib.rs) (`Modify` — add `pub mod bench;`)
-* [crates/srx-xtask/src/main.rs](../crates/srx-xtask/src/main.rs) (`Modify` — dispatch `bench local-16gb`; `Cargo.toml` excludes `crates/srx-xtask` from the workspace root)
+* [crates/srx-xtask/src/lib.rs](../tools/srx-xtask/src/lib.rs) (`Modify` — add `pub mod bench;`)
+* [crates/srx-xtask/src/main.rs](../tools/srx-xtask/src/main.rs) (`Modify` — dispatch `bench local-16gb`; `Cargo.toml` excludes `crates/srx-xtask` from the workspace root)
 
 | ID | Test File | Test Function | Input / Scenario | Pass Assertion |
 | :--- | :--- | :--- | :--- | :--- |

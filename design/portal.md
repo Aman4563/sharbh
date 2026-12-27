@@ -395,7 +395,7 @@ Existing repository files use relative Markdown links; new files use exact repos
 ##### 2. [.gitignore](../.gitignore) (Modify)
 * Add `/dist/` to ignore `dist/gh-pages/`, `dist/website/`, `dist/site-a/`, `dist/site-b/`, and dry-run packages.
 
-##### 3. [crates/srx-docgen/src/check.rs](../crates/srx-docgen/src/check.rs) (Modify)
+##### 3. [crates/srx-docgen/src/check.rs](../tools/srx-docgen/src/check.rs) (Modify)
 * Add `"dist"` to `SKIP_DIRS` so `srx-docgen check` skips generated output.
 * Extract `pub fn check_public_jargon_text(rel: &str, text: &str) -> Vec<Violation>` and call it from private `check_public_jargon` (preserving fenced-code skipping).
 
@@ -513,8 +513,8 @@ Existing repository files use relative Markdown links; new files use exact repos
 * Emit `dist/v<VERSION>/releases/v<VERSION>.json` (`schema_version: 1`, `version`, `tag`, `published_at`, `artifacts[]` with `os`, `arch`, `filename`, `bytes`, `sha256`, `url`) next to `SHA256SUMS` and `SHA256SUMS.sig`, supporting `--dry-run`.
 * Check in `.srx/allowed_signers` so `website.yml` verifies `SHA256SUMS.sig` with `ssh-keygen -Y verify` before passing `--release-manifest`.
 
-##### 21. `learn/{intern,developer,architect,manager}.md`, [crates/srx-docgen/src/check.rs](../crates/srx-docgen/src/check.rs), `crates/srx-site/src/routes.rs`, and `crates/srx-site/src/markdown.rs` (Create / Modify Post-`0C` and `v0.2.0`)
-* Add `"learn"` to `HEADER_DIRS` in [crates/srx-docgen/src/check.rs](../crates/srx-docgen/src/check.rs).
+##### 21. `learn/{intern,developer,architect,manager}.md`, [crates/srx-docgen/src/check.rs](../tools/srx-docgen/src/check.rs), `crates/srx-site/src/routes.rs`, and `crates/srx-site/src/markdown.rs` (Create / Modify Post-`0C` and `v0.2.0`)
+* Add `"learn"` to `HEADER_DIRS` in [crates/srx-docgen/src/check.rs](../tools/srx-docgen/src/check.rs).
 * Create `learn/intern.md`, `learn/developer.md`, `learn/architect.md`, and `learn/manager.md` once Checkpoint `0C` delivers runnable `srx` binaries.
 * Enable `--mode full` to emit `/specs/<slug>/`, `/adr/<slug>/`, `/features/<slug>/`, `/audit/<slug>/`, normative-only `/llms-full.txt`, and `/rss.xml` (from [CHANGELOG.md](../CHANGELOG.md)).
 * At `v0.2.0`, link `srx-kit`'s pure-Rust Sugiyama engine to replace manual SVGs with CI zero-overlap checks.

@@ -196,13 +196,13 @@ Only doc-level and CI-gate changes belong in this plan. Commercial runtime seams
 
 #### Phase B — `M0` Hygiene and Dependency Isolation Gates
 
-3. **[crates/srx-docgen/src/check.rs](../crates/srx-docgen/src/check.rs) and [crates/srx-docgen/tests/docgen.rs](../crates/srx-docgen/tests/docgen.rs)** (Modify): Add error rule `DESIGN_INDEX_MISSING`. Check that each top-level `design/*.md` file (except `README.md`) has a `./<file>` link in [design/README.md](./README.md). Add pass and fail unit tests.
+3. **[crates/srx-docgen/src/check.rs](../tools/srx-docgen/src/check.rs) and [crates/srx-docgen/tests/docgen.rs](../tools/srx-docgen/tests/docgen.rs)** (Modify): Add error rule `DESIGN_INDEX_MISSING`. Check that each top-level `design/*.md` file (except `README.md`) has a `./<file>` link in [design/README.md](./README.md). Add pass and fail unit tests.
 4. **[.github/workflows/ci.yml](../.github/workflows/ci.yml)** (Modify): Extend the blocking `workspace-check` `K-INV-15` `cargo tree` loop to all `44` active crates (add `srx-debug`). Verify zero edges to `srx-sn`, `sn-base`, `sn-sys`, `pn-sbc`, or `srx-pqc-sys`.
 
 #### Phase C — `M1`–`M4` Proof Drops (Owned by Linked Docs)
 
-5. **[crates/srx-xtask/src/sn.rs](../crates/srx-xtask/src/sn.rs)** (CLI Wired; Local Model Runner Pending): Tri-state reporting (`Measured | Blocked_MissingPrereq | Failed`), `--require-hardware`, and `--require-models` are wired with quarterly/manual workflow [m4-track-b.yml](../.github/workflows/m4-track-b.yml). The automated local 7B/14B model inference loop remains pending (`sn.rs:198-206`).
-6. **[crates/srx-site/src/routes.rs](../crates/srx-site/src/routes.rs) and [design/portal.md](./portal.md)** (Implemented): Non-arcade `/benchmarks/` and `/labs/` routes, `bench hooks --out --bin-dir`, `release assemble --bench-receipt`, and `release.yml`/`website.yml` signed receipt verification are wired. Plain-text `pilots@sharbh.dev` stays wrapped in `<!--email_off-->`.
+5. **[crates/srx-xtask/src/sn.rs](../tools/srx-xtask/src/sn.rs)** (CLI Wired; Local Model Runner Pending): Tri-state reporting (`Measured | Blocked_MissingPrereq | Failed`), `--require-hardware`, and `--require-models` are wired with quarterly/manual workflow [m4-track-b.yml](../.github/workflows/m4-track-b.yml). The automated local 7B/14B model inference loop remains pending (`sn.rs:198-206`).
+6. **[crates/srx-site/src/routes.rs](../tools/srx-site/src/routes.rs) and [design/portal.md](./portal.md)** (Implemented): Non-arcade `/benchmarks/` and `/labs/` routes, `bench hooks --out --bin-dir`, `release assemble --bench-receipt`, and `release.yml`/`website.yml` signed receipt verification are wired. Plain-text `pilots@sharbh.dev` stays wrapped in `<!--email_off-->`.
 
 ### Verification Plan
 

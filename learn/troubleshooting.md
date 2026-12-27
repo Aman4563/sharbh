@@ -2,8 +2,8 @@
 diataxis: troubleshooting
 scope: shipped_001
 paths:
-  - "crates/srx-xtask/src/hook.rs"
-  - "crates/srx-docgen/src/refcheck.rs"
+  - "tools/srx-xtask/src/hook.rs"
+  - "tools/srx-docgen/src/refcheck.rs"
   - ".srx/ste-glossary.toml"
 symbols:
   - "srx"

@@ -34,45 +34,45 @@ jobs:
 
       - name: Check srx-xtask formatting, clippy, and tests
         run: |
-          cargo fmt --manifest-path crates/srx-xtask/Cargo.toml --check
-          cargo clippy --manifest-path crates/srx-xtask/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path crates/srx-xtask/Cargo.toml
+          cargo fmt --manifest-path tools/srx-xtask/Cargo.toml --check
+          cargo clippy --manifest-path tools/srx-xtask/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path tools/srx-xtask/Cargo.toml
 
       - name: Check srx-docgen formatting, clippy, and tests
         run: |
-          cargo fmt --manifest-path crates/srx-docgen/Cargo.toml --check
-          cargo clippy --manifest-path crates/srx-docgen/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path crates/srx-docgen/Cargo.toml
+          cargo fmt --manifest-path tools/srx-docgen/Cargo.toml --check
+          cargo clippy --manifest-path tools/srx-docgen/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path tools/srx-docgen/Cargo.toml
 
       - name: Check srx-track formatting, clippy, and tests
         run: |
-          cargo fmt --manifest-path crates/srx-track/Cargo.toml --check
-          cargo clippy --manifest-path crates/srx-track/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path crates/srx-track/Cargo.toml
+          cargo fmt --manifest-path tools/srx-track/Cargo.toml --check
+          cargo clippy --manifest-path tools/srx-track/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path tools/srx-track/Cargo.toml
 
       - name: Check srx-flow formatting, clippy, and tests
         run: |
-          cargo fmt --manifest-path crates/srx-flow/Cargo.toml --check
-          cargo clippy --manifest-path crates/srx-flow/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path crates/srx-flow/Cargo.toml
+          cargo fmt --manifest-path tools/srx-flow/Cargo.toml --check
+          cargo clippy --manifest-path tools/srx-flow/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path tools/srx-flow/Cargo.toml
 
       - name: Check srx-research formatting, clippy, and tests
         run: |
-          cargo fmt --manifest-path crates/srx-research/Cargo.toml --check
-          cargo clippy --manifest-path crates/srx-research/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path crates/srx-research/Cargo.toml
+          cargo fmt --manifest-path tools/srx-research/Cargo.toml --check
+          cargo clippy --manifest-path tools/srx-research/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path tools/srx-research/Cargo.toml
 
       - name: Check srx-dossier formatting, clippy, and tests
         run: |
-          cargo fmt --manifest-path crates/srx-dossier/Cargo.toml --check
-          cargo clippy --manifest-path crates/srx-dossier/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path crates/srx-dossier/Cargo.toml
+          cargo fmt --manifest-path tools/srx-dossier/Cargo.toml --check
+          cargo clippy --manifest-path tools/srx-dossier/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path tools/srx-dossier/Cargo.toml
 
       - name: Check srx-pitch formatting, clippy, tests, and deck validation
         run: |
-          cargo fmt --manifest-path crates/srx-pitch/Cargo.toml --check
-          cargo clippy --manifest-path crates/srx-pitch/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path crates/srx-pitch/Cargo.toml
+          cargo fmt --manifest-path tools/srx-pitch/Cargo.toml --check
+          cargo clippy --manifest-path tools/srx-pitch/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path tools/srx-pitch/Cargo.toml
           SRX_NO_PREBUILT=1 cargo xtask pitch check
 
       - name: Check design dossiers
@@ -129,7 +129,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-xtask/Cargo.toml
+          manifest-path: tools/srx-xtask/Cargo.toml
 
       - name: Check srx-docgen against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -137,7 +137,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-docgen/Cargo.toml
+          manifest-path: tools/srx-docgen/Cargo.toml
 
       - name: Check srx-track against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -145,7 +145,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-track/Cargo.toml
+          manifest-path: tools/srx-track/Cargo.toml
 
       - name: Check srx-flow against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -153,7 +153,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-flow/Cargo.toml
+          manifest-path: tools/srx-flow/Cargo.toml
 
       - name: Check srx-research against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -161,7 +161,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-research/Cargo.toml
+          manifest-path: tools/srx-research/Cargo.toml
 
       - name: Check srx-dossier against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -169,7 +169,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-dossier/Cargo.toml
+          manifest-path: tools/srx-dossier/Cargo.toml
 
       - name: Check srx-site against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -177,7 +177,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-site/Cargo.toml
+          manifest-path: tools/srx-site/Cargo.toml
 
       - name: Check srx-pitch against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -185,7 +185,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-pitch/Cargo.toml
+          manifest-path: tools/srx-pitch/Cargo.toml
 
       - name: Check srx-arcade against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -193,7 +193,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-arcade/Cargo.toml
+          manifest-path: tools/srx-arcade/Cargo.toml
 
       - name: Check srx-arcade-sys against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -201,7 +201,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-arcade-sys/Cargo.toml
+          manifest-path: tools/srx-arcade-sys/Cargo.toml
 
       - name: Check srx-island against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -209,7 +209,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-island/Cargo.toml
+          manifest-path: tools/srx-island/Cargo.toml
 
       - name: Check srx-island-sys against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -217,7 +217,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-island-sys/Cargo.toml
+          manifest-path: tools/srx-island-sys/Cargo.toml
 
       - name: Check srx-flagship against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -225,7 +225,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-flagship/Cargo.toml
+          manifest-path: tools/srx-flagship/Cargo.toml
 
       - name: Check srx-flagship-sys against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -233,7 +233,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-flagship-sys/Cargo.toml
+          manifest-path: tools/srx-flagship-sys/Cargo.toml
 
   site-check:
     runs-on: ubuntu-latest
@@ -259,33 +259,33 @@ jobs:
 
       - name: Check srx-arcade and srx-arcade-sys formatting, clippy, and tests
         run: |
-          cargo fmt --manifest-path crates/srx-arcade/Cargo.toml --check
-          cargo fmt --manifest-path crates/srx-arcade-sys/Cargo.toml --check
-          cargo clippy --manifest-path crates/srx-arcade/Cargo.toml --all-targets -- -D warnings
-          cargo clippy --manifest-path crates/srx-arcade-sys/Cargo.toml --all-targets -- -D warnings
-          cargo clippy --manifest-path crates/srx-arcade-sys/Cargo.toml --target wasm32-unknown-unknown --lib -- -D warnings
-          cargo test --manifest-path crates/srx-arcade/Cargo.toml
-          cargo test --manifest-path crates/srx-arcade-sys/Cargo.toml
+          cargo fmt --manifest-path tools/srx-arcade/Cargo.toml --check
+          cargo fmt --manifest-path tools/srx-arcade-sys/Cargo.toml --check
+          cargo clippy --manifest-path tools/srx-arcade/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --manifest-path tools/srx-arcade-sys/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --manifest-path tools/srx-arcade-sys/Cargo.toml --target wasm32-unknown-unknown --lib -- -D warnings
+          cargo test --manifest-path tools/srx-arcade/Cargo.toml
+          cargo test --manifest-path tools/srx-arcade-sys/Cargo.toml
 
       - name: Check srx-island and srx-island-sys formatting, clippy, and tests
         run: |
-          cargo fmt --manifest-path crates/srx-island/Cargo.toml --check
-          cargo fmt --manifest-path crates/srx-island-sys/Cargo.toml --check
-          cargo clippy --manifest-path crates/srx-island/Cargo.toml --all-targets -- -D warnings
-          cargo clippy --manifest-path crates/srx-island-sys/Cargo.toml --all-targets -- -D warnings
-          cargo clippy --manifest-path crates/srx-island-sys/Cargo.toml --target wasm32-unknown-unknown --lib -- -D warnings
-          cargo test --manifest-path crates/srx-island/Cargo.toml
-          cargo test --manifest-path crates/srx-island-sys/Cargo.toml
+          cargo fmt --manifest-path tools/srx-island/Cargo.toml --check
+          cargo fmt --manifest-path tools/srx-island-sys/Cargo.toml --check
+          cargo clippy --manifest-path tools/srx-island/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --manifest-path tools/srx-island-sys/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --manifest-path tools/srx-island-sys/Cargo.toml --target wasm32-unknown-unknown --lib -- -D warnings
+          cargo test --manifest-path tools/srx-island/Cargo.toml
+          cargo test --manifest-path tools/srx-island-sys/Cargo.toml
 
       - name: Check srx-flagship and srx-flagship-sys formatting, clippy, and tests
         run: |
-          cargo fmt --manifest-path crates/srx-flagship/Cargo.toml --check
-          cargo fmt --manifest-path crates/srx-flagship-sys/Cargo.toml --check
-          cargo clippy --manifest-path crates/srx-flagship/Cargo.toml --all-targets -- -D warnings
-          cargo clippy --manifest-path crates/srx-flagship-sys/Cargo.toml --all-targets -- -D warnings
-          cargo clippy --manifest-path crates/srx-flagship-sys/Cargo.toml --target wasm32-unknown-unknown --lib -- -D warnings
-          cargo test --manifest-path crates/srx-flagship/Cargo.toml
-          cargo test --manifest-path crates/srx-flagship-sys/Cargo.toml
+          cargo fmt --manifest-path tools/srx-flagship/Cargo.toml --check
+          cargo fmt --manifest-path tools/srx-flagship-sys/Cargo.toml --check
+          cargo clippy --manifest-path tools/srx-flagship/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --manifest-path tools/srx-flagship-sys/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --manifest-path tools/srx-flagship-sys/Cargo.toml --target wasm32-unknown-unknown --lib -- -D warnings
+          cargo test --manifest-path tools/srx-flagship/Cargo.toml
+          cargo test --manifest-path tools/srx-flagship-sys/Cargo.toml
 
       - name: Build and budget-check srx-flagship
         run: |
@@ -299,16 +299,16 @@ jobs:
 
       - name: Check srx-site formatting, clippy, and tests
         run: |
-          cargo fmt --manifest-path crates/srx-site/Cargo.toml --check
-          cargo clippy --manifest-path crates/srx-site/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path crates/srx-site/Cargo.toml
+          cargo fmt --manifest-path tools/srx-site/Cargo.toml --check
+          cargo clippy --manifest-path tools/srx-site/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path tools/srx-site/Cargo.toml
 
       - name: Build srx-island WASM studio assets
         run: |
           mkdir -p target/island
-          cargo build --manifest-path crates/srx-island-sys/Cargo.toml --target wasm32-unknown-unknown --release
-          cp crates/srx-island-sys/target/wasm32-unknown-unknown/release/srx_island_sys.wasm target/island/srx_island.wasm
-          cargo run --manifest-path crates/srx-island/Cargo.toml --bin srx-island-boot -- --out target/island/boot.js
+          cargo build --manifest-path tools/srx-island-sys/Cargo.toml --target wasm32-unknown-unknown --release
+          cp tools/srx-island-sys/target/wasm32-unknown-unknown/release/srx_island_sys.wasm target/island/srx_island.wasm
+          cargo run --manifest-path tools/srx-island/Cargo.toml --bin srx-island-boot -- --out target/island/boot.js
 
       - name: Verify dual-target static builds (gh-pages and website)
         run: |

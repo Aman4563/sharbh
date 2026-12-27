@@ -100,7 +100,7 @@ Run each Sharbh agent task in a dedicated Git worktree under `~/Knowledge/worktr
 
 ## Parallel Refinery Mode
 
-When running multiple concurrent workers, use `cargo xtask flow` (`crates/srx-flow`, standalone zero-dependency tool):
+When running multiple concurrent workers, use `cargo xtask flow` (`tools/srx-flow`, standalone zero-dependency tool):
 
 ```bash
 cargo xtask flow start <slug>

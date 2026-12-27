@@ -398,7 +398,7 @@ Clone the repository and use the live research catalog, normative specs, fonts, 
 git clone https://github.com/Tantrh/sharbh.git && cd sharbh
 cargo xtask docs check                                     # Verify links, counts, and style rules
 cargo xtask validate                                       # Check pure-Rust layout, TOML, SVGs, and hooks
-cargo test --manifest-path crates/srx-docgen/Cargo.toml    # Run zero-dependency pure-Rust doc tests
+cargo test --manifest-path tools/srx-docgen/Cargo.toml     # Run zero-dependency pure-Rust doc tests
 cargo build -p srx -p srx-oracle && cargo build -p srx-sandbox --bins --features proxy,jail
 ./target/debug/srx scan --path .                           # Audit local agent key, MCP, dotenv, and sandbox exposure
 ./target/debug/srx init --dry-run                          # Preview tighten-only .srx/policy.cedar and .srx/config.toml
@@ -540,7 +540,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/workflows.md](./design/workflows.md) — Parallel agentic development workflows and merge choreography.
 * [design/fix.md](./design/fix.md) — Lean unified `/fix` workflow and pure-Rust `srx-flow` issue and read-only PR pipeline across the Trika.
 * [design/brand.md](./design/brand.md) — Dedicated design system specification backing `./brand/`.
-* [design/font.md](./design/font.md) — Clean-room `Apache-2.0` Nerd Font suite specification (`crates/srx-font`, `ADR-0012`).
+* [design/font.md](./design/font.md) — Clean-room `Apache-2.0` Nerd Font suite specification (`tools/srx-font`, `ADR-0012`).
 * [design/manikya.md](./design/manikya.md) — Sharbh Manikya (Ruby) brand identity, palette rules, and surface marks.
 * [design/onboarding.md](./design/onboarding.md) — Trika open-source developer onboarding across `sharbh`, `prangri`, and `shulni`.
 * [design/reference.md](./design/reference.md) — Source-verified reference and task documentation design.

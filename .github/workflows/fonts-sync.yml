@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "crates/srx-font/**"
+      - "tools/srx-font/**"
       - "crates/srx-icons/**"
       - "brand/fonts/**"
       - ".github/workflows/fonts-sync.yml"

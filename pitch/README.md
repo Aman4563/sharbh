@@ -68,7 +68,7 @@ Git history stores text and small geometric SVGs only. Binary `.pdf`, `.pptx`, a
 
 ## Build and Media Commands
 
-Run `crates/srx-pitch` through `cargo xtask pitch`:
+Run `tools/srx-pitch` through `cargo xtask pitch`:
 
 ```text
 cargo xtask pitch check

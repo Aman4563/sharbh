@@ -1,5 +1,5 @@
 [alias]
-xtask = "run --quiet --manifest-path crates/srx-xtask/Cargo.toml --"
+xtask = "run --quiet --manifest-path tools/srx-xtask/Cargo.toml --"
 
 [target.'cfg(target_env = "msvc")']
 rustflags = ["-C", "link-arg=/STACK:8388608"]

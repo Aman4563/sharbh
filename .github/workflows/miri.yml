@@ -9,8 +9,8 @@ on:
       - 'crates/srx-proto-sys/**'
       - 'crates/srx-pty-sys/**'
       - 'crates/srx-sandbox-sys/**'
-      - 'crates/srx-pqc-sys/**'
-      - 'crates/srx-arcade-sys/**'
+      - 'tools/srx-pqc-sys/**'
+      - 'tools/srx-arcade-sys/**'
       - 'crates/srx-mobile/**'
       - 'crates/srx-verify/**'
       - 'crates/srx-proto/**'
@@ -73,8 +73,8 @@ jobs:
           run_miri_crate srx-pty-sys -p srx-pty-sys
           run_miri_crate srx-sandbox-sys -p srx-sandbox-sys
           run_miri_crate srx-mobile -p srx-mobile
-          run_miri_crate srx-pqc-sys --manifest-path crates/srx-pqc-sys/Cargo.toml
-          run_miri_crate srx-arcade-sys --manifest-path crates/srx-arcade-sys/Cargo.toml
+          run_miri_crate srx-pqc-sys --manifest-path tools/srx-pqc-sys/Cargo.toml
+          run_miri_crate srx-arcade-sys --manifest-path tools/srx-arcade-sys/Cargo.toml
 
       - name: Run Miri on pure-logic core crates (v1.0.0 gate)
         shell: bash

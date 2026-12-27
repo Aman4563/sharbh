@@ -2,8 +2,8 @@
 diataxis: howto
 scope: shipped_001
 paths:
-  - "crates/srx-site/Cargo.toml"
-  - "crates/srx-site/src/learn.rs"
+  - "tools/srx-site/Cargo.toml"
+  - "tools/srx-site/src/learn.rs"
 symbols:
   - "cargo xtask site check"
   - "cargo xtask docs check"

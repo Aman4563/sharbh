@@ -859,7 +859,7 @@ fn pqc_decode_hex(hex: &str) -> Result<Vec<u8>, String> {
 #[cfg(feature = "pqc-archive")]
 fn load_slhdsa_fips205_oracle() -> Result<(Vec<u8>, Vec<u8>), String> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../srx-pqc-sys/tests/vectors/slhdsa_192s_vec.rs");
+        .join("../../tools/srx-pqc-sys/tests/vectors/slhdsa_192s_vec.rs");
     let src = std::fs::read_to_string(&path)
         .map_err(|e| format!("failed reading '{}': {e}", path.display()))?;
     let mut pk_hex = String::new();

@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "brand/**"
-      - "crates/srx-brand/**"
+      - "tools/srx-brand/**"
       - ".github/workflows/brand-sync.yml"
   workflow_dispatch:
 
@@ -32,8 +32,8 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
-            crates/srx-brand
-            crates/srx-xtask
+            tools/srx-brand
+            tools/srx-xtask
 
       - name: Verify Sharbh brand manifest and derived assets
         run: SRX_NO_PREBUILT=1 cargo xtask brand check --pillar sharbh --repo .

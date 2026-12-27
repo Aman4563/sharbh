@@ -10,7 +10,7 @@ description: >-
 
 # Design Dossier Refresh Workflow
 
-Use `cargo xtask design` (alias `cargo xtask dossiers`, `crates/srx-dossier`, zero external crates) as the single front-door to inspect, refresh, and validate `./dossiers/`.
+Use `cargo xtask design` (alias `cargo xtask dossiers`, `tools/srx-dossier`, zero external crates) as the single front-door to inspect, refresh, and validate `./dossiers/`.
 
 ## Core Commands
 

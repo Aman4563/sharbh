@@ -3723,12 +3723,23 @@ fn run_cli_scan_allow(args: &[String]) -> Result<ExitCode, String> {
     }
     let root_dir = root.ok_or_else(|| "missing required --root <path>".to_owned())?;
     let crates_dir = root_dir.join("crates");
-    let scan_dir = match fs::symlink_metadata(&crates_dir) {
-        Ok(m) if !m.file_type().is_symlink() && m.file_type().is_dir() => crates_dir,
-        _ => root_dir.clone(),
-    };
+    let has_crates = matches!(
+        fs::symlink_metadata(&crates_dir),
+        Ok(m) if !m.file_type().is_symlink() && m.file_type().is_dir()
+    );
     let mut files = Vec::new();
-    collect_rs_files_under(&scan_dir, &mut files)?;
+    if has_crates {
+        collect_rs_files_under(&crates_dir, &mut files)?;
+        let tools_dir = root_dir.join("tools");
+        if matches!(
+            fs::symlink_metadata(&tools_dir),
+            Ok(m) if !m.file_type().is_symlink() && m.file_type().is_dir()
+        ) {
+            collect_rs_files_under(&tools_dir, &mut files)?;
+        }
+    } else {
+        collect_rs_files_under(&root_dir, &mut files)?;
+    }
     let mut violations = Vec::new();
     for path in files {
         let rel = path
@@ -3928,7 +3939,13 @@ fn run_cli_miri(args: &[String]) -> Result<ExitCode, String> {
             findings: Vec::new(),
         };
         for leaf in ALLOWED_UNSAFE_LEAF_CRATES {
-            let src_dir = root.join("crates").join(leaf).join("src");
+            let crates_src = root.join("crates").join(leaf).join("src");
+            let tools_src = root.join("tools").join(leaf).join("src");
+            let src_dir = if crates_src.is_dir() {
+                crates_src
+            } else {
+                tools_src
+            };
             let mut paths = Vec::new();
             collect_rs_files_under(&src_dir, &mut paths)?;
             let mut loaded: Vec<(String, String)> = Vec::new();

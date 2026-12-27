@@ -307,7 +307,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-arcade/Cargo.toml
+          manifest-path: tools/srx-arcade/Cargo.toml
 
       - name: Check srx-arcade-sys against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -315,7 +315,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-arcade-sys/Cargo.toml
+          manifest-path: tools/srx-arcade-sys/Cargo.toml
 
       - name: Check srx-island against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -323,7 +323,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-island/Cargo.toml
+          manifest-path: tools/srx-island/Cargo.toml
 
       - name: Check srx-island-sys against root deny.toml
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
@@ -331,7 +331,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-island-sys/Cargo.toml
+          manifest-path: tools/srx-island-sys/Cargo.toml
 
   tdd-replay:
     name: tdd-replay
@@ -357,7 +357,7 @@ jobs:
           shared-key: srx-tdd-gate
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           cache-on-failure: false
-          key: ${{ hashFiles('Cargo.lock', 'crates/srx-verify/**', 'crates/srx-proto/**', 'crates/srx-proto-sys/**', 'crates/srx-policy/**', 'crates/srx-sys/**', 'crates/srx-lint/**', 'crates/srx-xtask/**') }}
+          key: ${{ hashFiles('Cargo.lock', 'crates/srx-verify/**', 'crates/srx-proto/**', 'crates/srx-proto-sys/**', 'crates/srx-policy/**', 'crates/srx-sys/**', 'crates/srx-lint/**', 'tools/srx-xtask/**') }}
 
       - name: Build trusted merge_base judge binaries
         timeout-minutes: 5
@@ -385,7 +385,7 @@ jobs:
           rm -rf "$GATE_SRC" "$GATE_BIN"
           mkdir -p "$GATE_SRC" "$GATE_BIN"
           git --git-dir="$(git rev-parse --git-dir)" --work-tree="$GATE_SRC" checkout "$MERGE_BASE" -- .
-          cargo build --manifest-path "$GATE_SRC/crates/srx-xtask/Cargo.toml" --target-dir "$GATE_TARGET"
+          cargo build --manifest-path "$GATE_SRC/tools/srx-xtask/Cargo.toml" --target-dir "$GATE_TARGET"
           cargo build --manifest-path "$GATE_SRC/Cargo.toml" -p srx-verify --bin srx-verify --target-dir "$GATE_TARGET"
           cp "$GATE_TARGET/debug/srx-xtask" "$GATE_BIN/srx-xtask"
           cp "$GATE_TARGET/debug/srx-verify" "$GATE_BIN/srx-verify"
@@ -433,7 +433,7 @@ jobs:
         with:
           workspaces: |
             .
-            crates/srx-pqc-sys
+            tools/srx-pqc-sys
 
       - name: Check srx-pqc-sys
         run: cargo xtask pqc check
@@ -455,8 +455,8 @@ jobs:
 
       - name: Clippy srx-pqc-sys
         run: |
-          cargo clippy --manifest-path crates/srx-pqc-sys/Cargo.toml --all-targets -- -D warnings
-          cargo clippy --manifest-path crates/srx-pqc-sys/Cargo.toml --features rustls-provider --all-targets -- -D warnings
+          cargo clippy --manifest-path tools/srx-pqc-sys/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --manifest-path tools/srx-pqc-sys/Cargo.toml --features rustls-provider --all-targets -- -D warnings
 
       - name: Clippy opt-in PQC seams (srx-sandbox-sys, srx-verify, srx-sandbox, srx-collab, srx)
         run: |
@@ -473,7 +473,7 @@ jobs:
           command: check
           arguments: --config deny.toml
           command-arguments: ""
-          manifest-path: crates/srx-pqc-sys/Cargo.toml
+          manifest-path: tools/srx-pqc-sys/Cargo.toml
 
   track-b-sn:
     name: track-b-sn (${{ matrix.os }})

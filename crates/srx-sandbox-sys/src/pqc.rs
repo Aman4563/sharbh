@@ -775,7 +775,7 @@ mod tests {
     #[cfg(srx_pqc_sys_linked)]
     fn load_slhdsa_oracle_vector() -> Result<(Vec<u8>, Vec<u8>), SandboxSysError> {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../srx-pqc-sys/tests/vectors/slhdsa_192s_vec.rs");
+            .join("../../tools/srx-pqc-sys/tests/vectors/slhdsa_192s_vec.rs");
         let src = std::fs::read_to_string(&path).map_err(|e| {
             SandboxSysError::Unsupported(format!("failed reading '{}': {e}", path.display()))
         })?;

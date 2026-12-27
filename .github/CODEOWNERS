@@ -19,7 +19,7 @@
 /crates/srx-sandbox/ @sarvex
 /crates/srx-sandbox-sys/ @sarvex
 /crates/srx-policy/ @sarvex
-/crates/srx-pqc-sys/ @sarvex
+/tools/srx-pqc-sys/ @sarvex
 **/build.rs @sarvex
 
 # Default code owner for Sharbh

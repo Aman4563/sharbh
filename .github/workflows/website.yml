@@ -22,23 +22,23 @@ on:
       - "learn/**"
       - "scenarios/**"
       - "pitch/**"
-      - "crates/srx-docgen/**"
-      - "crates/srx-research/**"
-      - "crates/srx-track/**"
+      - "tools/srx-docgen/**"
+      - "tools/srx-research/**"
+      - "tools/srx-track/**"
       - "crates/srx-policy/policies/**"
-      - "crates/srx-pitch/**"
+      - "tools/srx-pitch/**"
       - ".srx/allowed_signers"
-      - "crates/srx-font/**"
-      - "crates/srx-brand/**"
+      - "tools/srx-font/**"
+      - "tools/srx-brand/**"
       - "crates/srx-icons/**"
-      - "crates/srx-site/**"
-      - "crates/srx-arcade/**"
-      - "crates/srx-arcade-sys/**"
-      - "crates/srx-island/**"
-      - "crates/srx-island-sys/**"
-      - "crates/srx-flagship/**"
-      - "crates/srx-flagship-sys/**"
-      - "crates/srx-xtask/**"
+      - "tools/srx-site/**"
+      - "tools/srx-arcade/**"
+      - "tools/srx-arcade-sys/**"
+      - "tools/srx-island/**"
+      - "tools/srx-island-sys/**"
+      - "tools/srx-flagship/**"
+      - "tools/srx-flagship-sys/**"
+      - "tools/srx-xtask/**"
       - ".github/workflows/website.yml"
   release:
     types: [published]
@@ -253,7 +253,7 @@ jobs:
 
       - name: Verify Sharbh brand manifest and derived assets
         shell: bash
-        run: cargo run --release --manifest-path crates/srx-brand/Cargo.toml -- check --pillar sharbh --repo .
+        run: cargo run --release --manifest-path tools/srx-brand/Cargo.toml -- check --pillar sharbh --repo .
 
       - name: Build dedicated website (sharbh.dev)
         env:
@@ -334,13 +334,13 @@ jobs:
 
       - name: Build srx-site release deployer binary
         shell: bash
-        run: cargo build --release --manifest-path crates/srx-site/Cargo.toml
+        run: cargo build --release --manifest-path tools/srx-site/Cargo.toml
 
       - name: Upload srx-site deployer binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: srx-site-bin
-          path: crates/srx-site/target/release/srx-site
+          path: tools/srx-site/target/release/srx-site
           if-no-files-found: error
           retention-days: 1
 

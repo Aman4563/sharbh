@@ -41,16 +41,16 @@ At `M0`, all LinkedIn posts contain technical content only. Operators do not pla
 Four verified `M0` gaps affect the `Tantrh` LinkedIn setup:
 
 1. **Missing umbrella copy slots:** [brand/VOICE.md](../brand/VOICE.md) defines `bio_linkedin_co` and `bio_linkedin_about` for `Sharbh`, but omits a dedicated `bio_linkedin_product` slot and `Tantrh` Company overview text.
-2. **Unverified cover dimensions:** [brand/social/README.md](../brand/social/README.md) lists `linkedin-banner-company.jpg` as `1128x191` (`Register B`), while [crates/srx-brand/src/lib.rs](../crates/srx-brand/src/lib.rs) checks `1584x396` personal banners only.
-3. **Policy check coverage:** In [crates/srx-docgen/src/check.rs](../crates/srx-docgen/src/check.rs), `"brand/VOICE.md"` is already in `STYLE_STRICT_DOCS`, but `is_investor_surface()` omits `brand/VOICE.md` and `design/linkedin.md`.
+2. **Unverified cover dimensions:** [brand/social/README.md](../brand/social/README.md) lists `linkedin-banner-company.jpg` as `1128x191` (`Register B`), while [crates/srx-brand/src/lib.rs](../tools/srx-brand/src/lib.rs) checks `1584x396` personal banners only.
+3. **Policy check coverage:** In [crates/srx-docgen/src/check.rs](../tools/srx-docgen/src/check.rs), `"brand/VOICE.md"` is already in `STYLE_STRICT_DOCS`, but `is_investor_surface()` omits `brand/VOICE.md` and `design/linkedin.md`.
 4. **Cross-document wording drift:** `brand/VOICE.md` uses the unclear phrase `"hidden test checks"`. [design/pitch.md](./pitch.md) states a blanket ban on `resvg` and `usvg`, whereas [deny.toml](../deny.toml) bans only versions below `0.45.0`.
 
 ## Goals
 
 * Launch one `Tantrh` Company Page (`/company/tantrh`) and one staged `Sharbh` Product Page at `M0`.
 * Keep `Sharbh Vyuha` in Zone-2 and write LinkedIn body copy in plain English per [ADR-0033](../adr/0033-mandrh.md).
-* Reuse existing `Register A` assets from [crates/srx-brand](../crates/srx-brand/src/lib.rs) (`image` `0.25.10`) without new dependencies.
-* Add `brand/VOICE.md` and `design/linkedin.md` to `is_investor_surface()` in [crates/srx-docgen/src/check.rs](../crates/srx-docgen/src/check.rs).
+* Reuse existing `Register A` assets from [crates/srx-brand](../tools/srx-brand/src/lib.rs) (`image` `0.25.10`) without new dependencies.
+* Add `brand/VOICE.md` and `design/linkedin.md` to `is_investor_surface()` in [crates/srx-docgen/src/check.rs](../tools/srx-docgen/src/check.rs).
 * Provide a clear human setup checklist and account-continuity steps for one maintainer.
 * Gate post-`M0` Showcase Pages and Product Pages behind `ADR-0009` and `ADR-0033` stop-loss checks.
 
@@ -135,7 +135,7 @@ Apply these wording rules:
 * **License wording:** Follow [design/voice.md](./voice.md) §4 and [ADR-0019](../adr/0019-licensing.md). Explain `LLVM-exception` as a link exception for `sn-base` in long descriptions only.
 * **Author string:** Use plain ASCII `Sarvex Jatasra` in brand copy ([design/voice.md](./voice.md) §4). Note `check_public_ascii_author` covers `PUBLIC_DOCS`, `brand/*`, and `TRADEMARKS.md`, not `design/linkedin.md`.
 
-In [crates/srx-docgen/src/check.rs](../crates/srx-docgen/src/check.rs), `check_pitch_solicitation` scans raw Markdown lines without code-fence stripping. Keep prohibited terms out of `brand/VOICE.md` and `design/linkedin.md` prose and code blocks.
+In [crates/srx-docgen/src/check.rs](../tools/srx-docgen/src/check.rs), `check_pitch_solicitation` scans raw Markdown lines without code-fence stripping. Keep prohibited terms out of `brand/VOICE.md` and `design/linkedin.md` prose and code blocks.
 
 ### 3. `Register A` Assets and `srx-brand` Reuse
 

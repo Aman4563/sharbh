@@ -47,7 +47,7 @@ Five live repository gaps block safe air-gapped operation today:
   * Cut the duplicate `SRXB\x01` container format.
   * Defer `bao-tree` verified streaming to `v0.3.0+` lossy wireless links.
 * **Hybrid PQC manifest signatures:**
-  * Sign every bundle manifest with detached `id-MLDSA65-Ed25519-SHA512` (`G17.5`, `COMPSIG_SIG_BYTES = 3,405` bytes) via `srx-pqc-sys` ([composite.rs](../crates/srx-pqc-sys/src/composite.rs)).
+  * Sign every bundle manifest with detached `id-MLDSA65-Ed25519-SHA512` (`G17.5`, `COMPSIG_SIG_BYTES = 3,405` bytes) via `srx-pqc-sys` ([composite.rs](../tools/srx-pqc-sys/src/composite.rs)).
   * Isolate the `unsafe` FFI wrapper outside `#![forbid(unsafe_code)]` crates `srx` and `srx-sys`.
 * **Pre-pack secret screening and replay-safe receipts:**
   * Reuse `StreamingSecretScrubber` (`crates/srx-sandbox/src/scrub.rs`) across staged files, Git commit/tag metadata, ref names, `loro` op-log history, and `.crate` archives.
@@ -199,7 +199,7 @@ Required `manifest.toml` fields:
 * `entries` (ordered array of `{ kind, path, license_spdx, slice_ref }`)
 
 **Signature FFI boundary:**
-[srx-pqc-sys](../crates/srx-pqc-sys/src/composite.rs#L3) stays in `[workspace].exclude` (`-fno-lto` archive). Add one narrow `#[allow(unsafe_code)]` FFI wrapper module/binary seam outside `#![forbid(unsafe_code)]` `srx` and `srx-sys`. Call `srx_pqc_compsig_keypair`, `srx_pqc_compsig_sign`, and `srx_pqc_compsig_verify` with domain context `b"SRX-BUNDLE-MANIFEST-V1\0"`. Fail closed if the prebuilt `.a` archive is missing or signature length does not equal `COMPSIG_SIG_BYTES` (`3,405`).
+[srx-pqc-sys](../tools/srx-pqc-sys/src/composite.rs#L3) stays in `[workspace].exclude` (`-fno-lto` archive). Add one narrow `#[allow(unsafe_code)]` FFI wrapper module/binary seam outside `#![forbid(unsafe_code)]` `srx` and `srx-sys`. Call `srx_pqc_compsig_keypair`, `srx_pqc_compsig_sign`, and `srx_pqc_compsig_verify` with domain context `b"SRX-BUNDLE-MANIFEST-V1\0"`. Fail closed if the prebuilt `.a` archive is missing or signature length does not equal `COMPSIG_SIG_BYTES` (`3,405`).
 
 ---
 

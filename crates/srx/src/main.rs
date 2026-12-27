@@ -3959,7 +3959,7 @@ fn cmd_font_install(from: Option<PathBuf>, to: Option<PathBuf>) -> Result<ExitCo
         return Ok(ExitCode::SUCCESS);
     }
 
-    if Path::new("crates/srx-font/Cargo.toml").is_file() {
+    if Path::new("tools/srx-font/Cargo.toml").is_file() {
         let mut cmd = std::process::Command::new("cargo");
         cmd.env("SRX_NO_PREBUILT", "1").args(["xtask", "font"]);
         if let Some(dst) = &to {
@@ -3990,7 +3990,7 @@ fn cmd_font_install(from: Option<PathBuf>, to: Option<PathBuf>) -> Result<ExitCo
 }
 
 fn cmd_font_specimen(out: Option<PathBuf>) -> Result<ExitCode, String> {
-    if Path::new("crates/srx-font/Cargo.toml").is_file() {
+    if Path::new("tools/srx-font/Cargo.toml").is_file() {
         let mut cmd = std::process::Command::new("cargo");
         cmd.env("SRX_NO_PREBUILT", "1")
             .args(["xtask", "font", "specimen"]);
@@ -6641,7 +6641,7 @@ fn run_llm_kv_quant(
 fn find_repo_root(start: &Path) -> Option<PathBuf> {
     let mut cur = start;
     loop {
-        if cur.join("Cargo.toml").is_file() && cur.join("crates/srx-xtask/Cargo.toml").is_file() {
+        if cur.join("Cargo.toml").is_file() && cur.join("tools/srx-xtask/Cargo.toml").is_file() {
             return Some(cur.to_path_buf());
         }
         cur = cur.parent()?;
@@ -7466,7 +7466,7 @@ mod cli_docs_parity_tests {
 
         let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
         let readme = std::fs::read_to_string(manifest_dir.join("../../README.md"))?;
-        let routes = std::fs::read_to_string(manifest_dir.join("../srx-site/src/routes.rs"))?;
+        let routes = std::fs::read_to_string(manifest_dir.join("../../tools/srx-site/src/routes.rs"))?;
         for banned in [
             "srx request",
             "srx /undo --stage",

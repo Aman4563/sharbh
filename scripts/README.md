@@ -8,10 +8,10 @@
 * **References:** [Surfaces Spec](../features/surfaces.md) | [README](../README.md) | [ADRs](../adr/README.md)
 
 <!-- srx:sync:start:scripts_index_summary -->
-* **Version:** `0.0.1` | **Pure-Rust Tooling and Manifests:** 2 (`crates/srx-xtask`, `sharbh.wxs`)
+* **Version:** `0.0.1` | **Pure-Rust Tooling and Manifests:** 2 (`sharbh.wxs`, `tools/srx-xtask`)
 <!-- srx:sync:end:scripts_index_summary -->
 
-Sharbh runs all repository automation and packaging through pure Rust in `crates/srx-xtask` (`cargo xtask`). Shell and PowerShell scripts are forbidden under `scripts/`. Only the WiX XML manifest [sharbh.wxs](./sharbh.wxs) remains in this directory.
+Sharbh runs all repository automation and packaging through pure Rust in `tools/srx-xtask` (`cargo xtask`). Shell and PowerShell scripts are forbidden under `scripts/`. Only the WiX XML manifest [sharbh.wxs](./sharbh.wxs) remains in this directory.
 
 > **Release Note:** Run `cargo xtask release dist --publish` locally to build every target and publish via `gh` with zero CI minutes. Push a signed `v*` tag to run the free-tier GitHub Actions workflow (`.github/workflows/release.yml`).
 
@@ -193,7 +193,7 @@ git push origin v<VERSION>
 
 ## Packaging Invariants
 
-* **Pure-Rust tooling:** Keep all automation and packaging inside zero-dependency `crates/srx-xtask`. Keep `.githooks/*` as 4-line POSIX trampolines.
+* **Pure-Rust tooling:** Keep all automation and packaging inside zero-dependency `tools/srx-xtask`. Keep `.githooks/*` as 4-line POSIX trampolines.
 * **Three isolated Cargo passes:** Build `srxd`, `srx-sandbox --bins --features proxy,jail`, and pass-3 binaries separately to block feature unification.
 * **Pure-Rust `.deb`, `.rpm`, and Arch packages:** `package/deb.rs` writes `.deb` and `.pkg.tar.zst` archives. `package/rpm.rs` writes `.rpm` packages with gzip CPIO payloads when `rpmbuild` is absent.
 * **Usable-ADE and working-code gates:** `release readiness` checks usable-ADE crates and tasks for `0.1.0-alpha.N+`. `release prepare` and `release publish` also block stable `0.1.0+` until milestone tasks close and smoke tests pass.

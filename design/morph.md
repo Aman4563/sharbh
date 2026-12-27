@@ -50,7 +50,7 @@ Six verified codebase, hardware, and policy gaps block Sharbh from scaling acros
    * Under `M-01` ([principles/README.md](../principles/README.md)), Rank 3 (`P-07`, `P-13`) vetoes Rank 4 (`P-14`). `P-07` sets `<= 180 MiB` PSS and `<= 250 MiB` `VmRSS` across all hosts. `P-14` mandates static status glyphs, and `VER-SURF-28` / `W1` fail any `> 0 Hz` idle redraw.
 
 5. **Backdrop blur breaks gamma-flawed static contrast proofs and exposes `SafetyCapsule`:**
-   * `srx_docgen::tokens::blend_srgb` ([brand_tokens.rs](../crates/srx-docgen/tests/brand_tokens.rs), lines `127–135`) composites in gamma-encoded sRGB instead of linear light. For `#0A0C10` at `alpha = 0.75` over `#FFFFFF`, gamma-sRGB reports `9.05:1`, while true linear-light compositing yields `3.47:1` (muted text falls to `1.37:1`).
+   * `srx_docgen::tokens::blend_srgb` ([brand_tokens.rs](../tools/srx-docgen/tests/brand_tokens.rs), lines `127–135`) composites in gamma-encoded sRGB instead of linear light. For `#0A0C10` at `alpha = 0.75` over `#FFFFFF`, gamma-sRGB reports `9.05:1`, while true linear-light compositing yields `3.47:1` (muted text falls to `1.37:1`).
    * `gpui/chrome.rs` renders approval beacons in the titlebar and status bar, inside the region blurred by `WindowBackgroundAppearance::Blurred`.
 
 6. **OS probes are incomplete, repo lockdown has gaps, and strict structs reject unknown fields:**

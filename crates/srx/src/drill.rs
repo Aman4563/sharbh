@@ -3332,7 +3332,7 @@ mod tests {
 
         let expected = build_replay_sample_fixture_json()?;
         let replay_rs = fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../srx-site/src/replay.rs"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/srx-site/src/replay.rs"),
         )?;
         let marker = "const REPLAY_SAMPLE_FIXTURE_JSON: &str = r##\"";
         let start = replay_rs
@@ -3451,7 +3451,7 @@ mod tests {
         assert!(vk.verify_strict(&bad, &sig).is_err());
 
         let replay_rs = fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../srx-site/src/replay.rs"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/srx-site/src/replay.rs"),
         )?;
         if let Some(pos) = replay_rs.find("const REPLAY_FINOPS_SAMPLE_FIXTURE_JSON: &str = r##\"") {
             let rest =
@@ -3502,7 +3502,7 @@ mod tests {
         assert!(vk.verify_strict(&bad, &sig).is_err());
 
         let replay_rs = fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../srx-site/src/replay.rs"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/srx-site/src/replay.rs"),
         )?;
         if let Some(pos) = replay_rs.find("const REPLAY_TOCTOU_SAMPLE_FIXTURE_JSON: &str = r##\"") {
             let rest =

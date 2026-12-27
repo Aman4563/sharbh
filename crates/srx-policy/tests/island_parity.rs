@@ -1,8 +1,8 @@
 //! CI parity proof between real `CedarPolicyEngine` (`baseline.cedar`) and
-//! the zero-dependency WASM studio micro-evaluator (`crates/srx-island`).
+//! the zero-dependency WASM studio micro-evaluator (`tools/srx-island`).
 
 #[allow(dead_code)]
-#[path = "../../srx-island/src/lib.rs"]
+#[path = "../../../tools/srx-island/src/lib.rs"]
 mod srx_island;
 
 use ed25519_dalek::{Signer, SigningKey};

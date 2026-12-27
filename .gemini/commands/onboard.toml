@@ -4,9 +4,9 @@ This command is read-only. Do NOT edit files, create branches, or run `git commi
 
 1. Summarize the Sharbh layout:
    - `crates/srx/`: terminal UI and scriptable CLI (`srx doctor`, `srx demo --json`, `srx wrap`).
-   - `crates/srx-docgen/`: zero-dependency doc sync, ASD-STE100, and refcheck validator.
-   - `crates/srx-xtask/`: zero-dependency hooks, release, validation, and kata runner.
-   - `crates/srx-site/`: static portal generator for `sharbh.dev` and `gh-pages`.
+   - `tools/srx-docgen/`: zero-dependency doc sync, ASD-STE100, and refcheck validator.
+   - `tools/srx-xtask/`: zero-dependency hooks, release, validation, and kata runner.
+   - `tools/srx-site/`: static portal generator for `sharbh.dev` and `gh-pages`.
    - `learn/`: quickstart, persona handbooks, troubleshooting cards, cookbooks, and katas.
 2. Run read-only checks to orient the contributor:
    ```sh

@@ -16,15 +16,15 @@ One `/fix` door runs issue intake checks, stale-claim reclaim, read-only pull-re
 Standalone doors `/triage`, `/review`, and `/land` stay separate.
 All four modified doors, along with the other eight unchanged canonical doors in [workflows.md](./workflows.md), stay at most `3,500` bytes (`MAX_DOOR_BYTES`).
 
-One canonical zero-dependency Rust binary ([srx-flow](../crates/srx-flow/Cargo.toml)) owns worktrees, Refinery queues, door output, issue commands, and read-only PR commands.
+One canonical zero-dependency Rust binary ([srx-flow](../tools/srx-flow/Cargo.toml)) owns worktrees, Refinery queues, door output, issue commands, and read-only PR commands.
 `prangri` and `shulni` invoke that binary through `flow` dispatchers inside `pn-xtask` and `sn-xtask`.
 At `v0.0.1`, issue intake uses aligned GitHub Issue Forms (`type: Bug` and `type: Feature`) plus lazy validation inside `srx-flow` with static repository profiles.
 Automated external-fork `pr merge`, `ADR-0019` Decision #6 amendments, persistent EGM receipt files, custom YAML parsers, and `issues` Actions workflows stay deferred past `v0.1.0`.
 
 ## Terminology
 
-* **`.agents/doors/*`:** Markdown command templates capped at `3,500` bytes by [doors.rs](../crates/srx-flow/src/doors.rs).
-* **`AdeSpanEvent`:** Structured JSONL audit schema owned by [queue.rs](../crates/srx-flow/src/queue.rs) in `<common_git_dir>/srx-flow/events.jsonl`.
+* **`.agents/doors/*`:** Markdown command templates capped at `3,500` bytes by [doors.rs](../tools/srx-flow/src/doors.rs).
+* **`AdeSpanEvent`:** Structured JSONL audit schema owned by [queue.rs](../tools/srx-flow/src/queue.rs) in `<common_git_dir>/srx-flow/events.jsonl`.
 * **`ADR-0019`:** Accepted licensing and custody record ([0019-licensing.md](../adr/0019-licensing.md)) for sole `Apache-2.0` (`sn-base` adds `LLVM-exception`), DCO 1.1, and linear SSH-signed `main`.
 * **`AirgapLocal`:** Offline startup mode with zero network access (defined in [workflows.md](./workflows.md)).
 * **`AvailabilityHold`:** Non-passing gate state when a required check or remote API is unreachable.
@@ -51,7 +51,7 @@ Automated external-fork `pr merge`, `ADR-0019` Decision #6 amendments, persisten
 Maintainers across `sharbh`, `prangri`, and `shulni` switch manually between GitHub issues, external pull requests, worktrees, and mismatched templates.
 Three concrete gaps reduce throughput and safety:
 
-1. **Four live bugs in [issue.rs](../crates/srx-flow/src/issue.rs):**
+1. **Four live bugs in [issue.rs](../tools/srx-flow/src/issue.rs):**
    * `claim_issue` compares literal `"@me"` against resolved GitHub logins, so maintainers cannot re-claim their own issues.
    * `claim_issue --reclaim` checks zero timestamps and replaces active claims younger than 4 hours.
    * `ci_status` fails on un-fetched commits, treats `skipped` or `neutral` alone as `Green`, ignores Check Runs and Commit Statuses, drops `gh issue edit` errors, and prints raw `gh` stderr.
@@ -60,8 +60,8 @@ Three concrete gaps reduce throughput and safety:
 3. **Cross-repository drift across `sharbh`, `prangri`, and `shulni`:**
    * `sharbh/.github/ISSUE_TEMPLATE/bug.yml` omits `type: Bug` and `symptom_kind` and differs from `report.rs`.
    * `prangri` uses legacy Markdown issue forms (`bug_report.md`, `feature_request.md`), and `shulni` has no issue or PR templates.
-   * `pn-xtask` and `sn-xtask` duplicate an outdated copy of [doors.rs](../crates/srx-flow/src/doors.rs) without `MAX_DOOR_BYTES`, `manual: true`, or Gemini `BeforeTool`.
-   * [worktree.rs](../crates/srx-flow/src/worktree.rs) hardcodes `sharbh-{slug}` and [queue.rs](../crates/srx-flow/src/queue.rs) hardcodes `sharbh-refinery-stage`.
+   * `pn-xtask` and `sn-xtask` duplicate an outdated copy of [doors.rs](../tools/srx-flow/src/doors.rs) without `MAX_DOOR_BYTES`, `manual: true`, or Gemini `BeforeTool`.
+   * [worktree.rs](../tools/srx-flow/src/worktree.rs) hardcodes `sharbh-{slug}` and [queue.rs](../tools/srx-flow/src/queue.rs) hardcodes `sharbh-refinery-stage`.
 
 ---
 
@@ -69,10 +69,10 @@ Three concrete gaps reduce throughput and safety:
 
 * **Single-command issue and PR flow:** One `/fix` door handles intake checks, stale-claim reclaim, read-only PR review, or Red-First local fixes across all three repositories.
 * **Four separate doors at most `3,500` bytes:** Keep `/triage`, `/review`, `/land`, and `/fix` separate. Bare `/fix` and `--plan-only` never write to GitHub or Git.
-* **Fixed `issue.rs` bugs and unified helpers:** Fix all four bugs in [issue.rs](../crates/srx-flow/src/issue.rs). Reuse `queue::emit_event`, `guard::redact_secrets`, `report::sha256_hex`, and unified `BiDi` checks.
+* **Fixed `issue.rs` bugs and unified helpers:** Fix all four bugs in [issue.rs](../tools/srx-flow/src/issue.rs). Reuse `queue::emit_event`, `guard::redact_secrets`, `report::sha256_hex`, and unified `BiDi` checks.
 * **Read-only PR inspection and pinned review:** Add `srx-flow pr inspect` and `srx-flow pr review` with zero local fork checkout, full-diff `Bucket D` scans, and REST `commit_id` review pins.
 * **Uniform issue and PR templates:** Align `.github/ISSUE_TEMPLATE/{config,bug,feature,dossier}.yml` and `.github/PULL_REQUEST_TEMPLATE.md` (`Refs #n`, DCO 1.1, accurate license terms) across all three repositories.
-* **One canonical binary for both `flow` and `agents`:** Parameterize [doors.rs](../crates/srx-flow/src/doors.rs), [worktree.rs](../crates/srx-flow/src/worktree.rs), and [queue.rs](../crates/srx-flow/src/queue.rs). Delegate `flow` and `agents` from `pn-xtask` and `sn-xtask` to `srx-flow`.
+* **One canonical binary for both `flow` and `agents`:** Parameterize [doors.rs](../tools/srx-flow/src/doors.rs), [worktree.rs](../tools/srx-flow/src/worktree.rs), and [queue.rs](../tools/srx-flow/src/queue.rs). Delegate `flow` and `agents` from `pn-xtask` and `sn-xtask` to `srx-flow`.
 
 ---
 
@@ -178,10 +178,10 @@ Use `cargo xtask flow <subcommand>` as the canonical invocation across all three
 #### A. Existing `start` and Upgraded `issue` Subcommands
 
 1. **`srx-flow start <slug> [--base <ref>] [--branch] [--owner <id>] [--repo <path>]`**
-   * Existing command in [worktree.rs](../crates/srx-flow/src/worktree.rs).
+   * Existing command in [worktree.rs](../tools/srx-flow/src/worktree.rs).
    * Derives `<repo-prefix>` from the primary repository's `origin` remote name (fallback: sanitized lowercase directory basename) and creates `~/Knowledge/worktrees/<repo-prefix>-<slug>`.
    * Keeps `.srx-worktree.meta` lookup compatible with current `sharbh-*` worktrees.
-   * Updates `STAGE_WORKTREE_NAME` in [queue.rs](../crates/srx-flow/src/queue.rs) to `<repo-prefix>-refinery-stage`.
+   * Updates `STAGE_WORKTREE_NAME` in [queue.rs](../tools/srx-flow/src/queue.rs) to `<repo-prefix>-refinery-stage`.
 
 2. **`srx-flow issue fetch`**
    ```text
@@ -258,9 +258,9 @@ Use `cargo xtask flow <subcommand>` as the canonical invocation across all three
 
 #### C. `srx-flow doctor`, Audit Logging, and `srx-flow report`
 
-* **`srx-flow doctor` ([guard.rs](../crates/srx-flow/src/guard.rs)):** Verifies `gh >= 2.65.0`, active `gh auth status`, repository workflow labels (`claimed`, `verifying`, `clarify`, `blocked`), absence of `under-review`, and organization native Issue Types (`Bug`, `Feature`). Exit `0` when all checks pass or when offline under `AirgapLocal` (printing `[warn]`), exit `1` on missing/old `gh`, missing labels, or banned `under-review`.
-* **Audit logging ([queue.rs](../crates/srx-flow/src/queue.rs)):** Reuse `queue::emit_event` directly (writing redacted JSONL entries to `worktree::common_git_dir(repo)/srx-flow/events.jsonl`). Do not invent a second `events.jsonl` schema.
-* **`srx-flow report` ([report.rs](../crates/srx-flow/src/report.rs)):** Pass `--type Bug` or `--type Feature` in `file_report` (falling back to GraphQL `createIssue` if `gh` lacks `--type`), redact `gh` stderr via `guard::redact_secrets`, and align length checks on `MAX_BODY_BYTES = 65_536`.
+* **`srx-flow doctor` ([guard.rs](../tools/srx-flow/src/guard.rs)):** Verifies `gh >= 2.65.0`, active `gh auth status`, repository workflow labels (`claimed`, `verifying`, `clarify`, `blocked`), absence of `under-review`, and organization native Issue Types (`Bug`, `Feature`). Exit `0` when all checks pass or when offline under `AirgapLocal` (printing `[warn]`), exit `1` on missing/old `gh`, missing labels, or banned `under-review`.
+* **Audit logging ([queue.rs](../tools/srx-flow/src/queue.rs)):** Reuse `queue::emit_event` directly (writing redacted JSONL entries to `worktree::common_git_dir(repo)/srx-flow/events.jsonl`). Do not invent a second `events.jsonl` schema.
+* **`srx-flow report` ([report.rs](../tools/srx-flow/src/report.rs)):** Pass `--type Bug` or `--type Feature` in `file_report` (falling back to GraphQL `createIssue` if `gh` lacks `--type`), redact `gh` stderr via `guard::redact_secrets`, and align length checks on `MAX_BODY_BYTES = 65_536`.
 
 ### 4. Issue and PR State Machine
 
@@ -287,7 +287,7 @@ Rows evaluate top-to-bottom on open issues.
    * `pn-xtask` (`prangri`) and `sn-xtask` (`shulni`) add a `flow.rs` dispatcher that resolves `srx-flow` in deterministic order: `$SRX_FLOW_BIN` (regular non-symlink executable check) -> `~/.local/bin/srx-flow` -> `~/.cargo/bin/srx-flow`.
    * On miss or version skew (`srx-flow --version < MIN_SRX_FLOW_VERSION`), exit non-zero and print: `cargo install --path crates/srx-flow --locked --force --root ~/.local`.
    * `flow.rs` never prepends `--repo` before the subcommand and appends `--repo <root>` only for subcommands that accept `--repo` (skipping `-h`, `--help`, `--version`, `check-ref-tx`, `report schema`, or calls that already pass `--repo`).
-   * Parameterize [doors.rs](../crates/srx-flow/src/doors.rs) on repository profile (`sharbh`, `prangri`, `shulni`: rule filename, hook command, `.claude/skills/` mirror and orphan scan). Delegate both `cargo xtask flow` and `cargo xtask agents render|check` in `pn-xtask` and `sn-xtask` to `srx-flow`, deleting duplicated renderer code.
+   * Parameterize [doors.rs](../tools/srx-flow/src/doors.rs) on repository profile (`sharbh`, `prangri`, `shulni`: rule filename, hook command, `.claude/skills/` mirror and orphan scan). Delegate both `cargo xtask flow` and `cargo xtask agents render|check` in `pn-xtask` and `sn-xtask` to `srx-flow`, deleting duplicated renderer code.
 2. **Static Repository Profiles (Zero YAML Parser):**
    * `sharbh`: surfaces `[cli, tui, gui, web, mobile, tablet, tv, docs]`.
    * `prangri`: surfaces `[desktop, web, mobile, tablet, tv, sbc, docs]`; triage classes `[OracleDrift, AbiMismatch, SteViolation, BudgetExceeded, CspLeak, HardwarePending]` (advisory for `/triage`, not required on web bug forms).
@@ -333,7 +333,7 @@ Rows evaluate top-to-bottom on open issues.
 
 * **Pros:** Lets `prangri` and `shulni` render doors without `srx-flow`.
 * **Cons:** Duplicates 843 lines of renderer and lint rules across three repositories (already drifted on `.claude/skills/` and Gemini `BeforeTool`).
-* **Reason for Rejection:** Parameterizing [doors.rs](../crates/srx-flow/src/doors.rs) and delegating `agents render|check` via `flow.rs` keeps one audited renderer.
+* **Reason for Rejection:** Parameterizing [doors.rs](../tools/srx-flow/src/doors.rs) and delegating `agents render|check` via `flow.rs` keeps one audited renderer.
 
 ### Alternative F: Compile `srx-flow` or Run `intake.yml` in GitHub Actions on Every `issues` Event
 
