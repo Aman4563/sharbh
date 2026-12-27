@@ -213,6 +213,16 @@ const VER_SURF_GATES: &[GateStep] = &[
     },
     GateStep {
         gate: "VER-SURF-74",
+        label: "srx-proto UiPressurePush VRAM wire roundtrip and legacy JSON",
+        args: &[
+            "test",
+            "-p",
+            "srx-proto",
+            "ui_pressure_push_roundtrips_vram_and_accepts_legacy_json",
+        ],
+    },
+    GateStep {
+        gate: "VER-SURF-74",
         label: "srx-ui Phase-B UiEffectsYield reclaim and Flat ceiling",
         args: &[
             "test",

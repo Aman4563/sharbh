@@ -608,6 +608,7 @@ fn parse_bp(val: &str, field: &str) -> Result<u16, String> {
     Ok(parsed)
 }
 
+#[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
 fn edn_num_to_bp(val: &crate::logseq::EdnValue) -> Option<u16> {
     match val {
         crate::logseq::EdnValue::Int(n) => Some((*n).clamp(0, 10_000) as u16),
@@ -619,6 +620,7 @@ fn edn_num_to_bp(val: &crate::logseq::EdnValue) -> Option<u16> {
     }
 }
 
+#[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
 fn collect_edn_whiteboard_shapes(
     val: &crate::logseq::EdnValue,
     shapes: &mut Vec<WhiteboardShape>,
@@ -801,6 +803,7 @@ fn collect_edn_whiteboard_shapes(
 ///
 /// Uses the real EDN AST parser (`crate::logseq::parse_edn_stream`), preserves real coordinates
 /// on minified single-line boards, and strips `:script`, `:custom-js`, `:html`, and SVG per node.
+#[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
 pub fn import_logseq_edn_whiteboard(
     title: &str,
     edn_raw: &str,
@@ -1084,6 +1087,7 @@ mod tests {
         assert!(render_whiteboard_yaml(&too_many).is_err());
     }
 
+    #[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
     #[test]
     fn passive_edn_import_strips_script_and_svg_nodes() {
         let edn = r#"
@@ -1173,14 +1177,17 @@ mod tests {
             );
         }
 
-        assert!(import_logseq_edn_whiteboard("<script>x</script>", "{:shapes []}").is_err());
-        let (doc, warnings) = import_logseq_edn_whiteboard(
-            "Clean",
-            "{:shapes [\n  {:text \"Quoted \\\"ok\\\"\"}\n  {:page-name \"../../.env\"}\n]}\n",
-        )
-        .unwrap_or_else(|e| panic!("edn import: {e}"));
-        assert_eq!(doc.shapes.len(), 1);
-        assert_eq!(doc.shapes[0].label, "Quoted \"ok\"");
-        assert_eq!(warnings.len(), 1);
+        #[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
+        {
+            assert!(import_logseq_edn_whiteboard("<script>x</script>", "{:shapes []}").is_err());
+            let (doc, warnings) = import_logseq_edn_whiteboard(
+                "Clean",
+                "{:shapes [\n  {:text \"Quoted \\\"ok\\\"\"}\n  {:page-name \"../../.env\"}\n]}\n",
+            )
+            .unwrap_or_else(|e| panic!("edn import: {e}"));
+            assert_eq!(doc.shapes.len(), 1);
+            assert_eq!(doc.shapes[0].label, "Quoted \"ok\"");
+            assert_eq!(warnings.len(), 1);
+        }
     }
 }

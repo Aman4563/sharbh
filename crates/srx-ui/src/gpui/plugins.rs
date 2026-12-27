@@ -906,9 +906,7 @@ pub fn render_live_daemon_plugins_section(
                 .text_color(rgba8(chrome.accent_primary))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(dir) =
-                        this.shell.daemon_state_dir().map(std::path::Path::to_path_buf)
-                    {
+                    if let Some(dir) = this.shell.daemon_state_dir() {
                         let req = srx_proto::RoamInviteCreateReq {
                             scope_place_id: active_place.clone(),
                             scope_thing_id: None,
@@ -920,7 +918,8 @@ pub fn render_live_daemon_plugins_section(
                         spawn_plugin_rpc(
                             cx,
                             move || {
-                                crate::daemon::UiDaemonBridge::new(dir).roam_invite_create(&req)
+                                crate::daemon::DesktopDaemonClient::new(dir)
+                                    .roam_invite_create(&req)
                             },
                             |this, res| {
                                 this.status_message = match res {
