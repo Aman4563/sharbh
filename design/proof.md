@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Accepted (Implemented — Waves 1–5)
+* **Status:** Implemented (Waves 1–5 and 32 Act-1 Anchors)
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Showcase Design](./showcase.md) | [Venture Readiness](./venture.md) | [Diligence Guide](./diligence.md) | [Business Model](./business.md) | [Web Platform](./portal.md) | [Release Roadmap](./roadmap.md) | [Specs Index](../specs/README.md) | [Verify Spec](../specs/verify.md) | [Surfaces Spec](../specs/surfaces.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Workspace Rules](../AGENTS.md)
@@ -412,6 +412,19 @@ All outcomes below are required post-implementation acceptance criteria (`< 5,00
    * `cargo xtask docs check && cargo xtask track check && cargo xtask validate` — exits `0`.
    * `cargo xtask release readiness --version 0.1.0-alpha.1` runs `cargo xtask bench proof --json` after workspace tests and blocks release preparation on any containment failure.
    * `build-linux-x64` reports `Strict` (Landlock ABI `>= 4`) or `BestEffort` (`< 4`); `build-macos` reports `seatbelt` / `BestEffort`; `build-windows-x64` reports `job_object` / `BestEffort`; `release assemble` succeeds if macOS or Windows skip.
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** Waves 1–5 containment drills and 32 Act-1 proof anchors are live.
+* **Delivered scope:**
+  * Waves 1–5 deliver `srx verify drill`, `cargo xtask bench proof`, and `sharbh.attack-proof/v1` DSSE bundle verification.
+  * `srx-site` exposes 32 Act-1 proof anchors on `/benchmarks/` and `/docs/guides/proof/`.
+* **Key commits:** `61e79505f`, `5f259e5a4`, `25ae09dd8`, and `4e1dbbf51`.
+* **Live verification:**
+  * `cargo xtask bench proof --json` returns `passed: true` and `canary_leaked_bytes: 0` across `a1a`–`a4`.
+  * `cargo test --manifest-path crates/srx-site/Cargo.toml -- proof` passes `4/4`.
 
 ---
 

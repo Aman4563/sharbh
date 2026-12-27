@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Accepted (ADR-0025; v0.2.0 Core Slice Implemented)
+* **Status:** Implemented (v0.2.0 Core, v0.3.0 Vaults, and v0.4.0 Federation)
 * **Date:** `2026-12-24`
 * **Standard:** ASD-STE100 Issue 9
 * **Target Release:** `v0.2.0` (accepted [ADR-0025](../adr/0025-identity.md); amends [ADR-0002](../adr/0002-crdt.md) and [ADR-0010](../adr/0010-pqc.md) follow-on symbols)
@@ -412,7 +412,7 @@ All paths are repository-relative. `ConfigLayer`, `srx-audit.db` (`v1`), `SRX_MO
 
 ### Verification Plan
 
-* `cargo deny check --all-features` (verify zero `webauthn-rs*`, `samael`, `reqwest`, `openssl-sys`, `aws-lc-rs`)
+* `cargo deny --all-features check` (verify zero `webauthn-rs*`, `samael`, `reqwest`, `openssl-sys`, `aws-lc-rs`)
 * `cargo check -p srx-proto --no-default-features` and `cargo tree -p srx-proto --no-default-features` (verify `#![no_std]`)
 * `cargo tree -p srxd --no-default-features` and `cargo tree -p srxd --all-features` (verify zero HTTP, TLS, `iroh`, `argon2`)
 * `cargo tree -p srx-ui --edges no-dev` (verify zero `srx-pqc-sys`, `iroh`, `argon2`)
@@ -426,3 +426,22 @@ All paths are repository-relative. `ConfigLayer`, `srx-audit.db` (`v1`), `SRX_MO
 * `cargo xtask research check`
 * `cargo xtask track check`
 * `cargo xtask validate`
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** The `v0.2.0` identity core, `v0.3.0` vaults, and `v0.4.0` federation are live in Track A.
+* **Delivered scope:**
+  * `v0.2.0` (`ADR-0025`) delivers local `SrxId`, `IdLog`, recovery kits, Cedar rules, SQLite storage, and relay mailboxes.
+  * `v0.3.0` (`ADR-0027`) delivers five-vault rotation and monotonic `envelope_ver` downgrade checks.
+  * `v0.4.0` (`ADR-0031`) delivers X-Wing v2, RS256 and ES256 OIDC/JWKS federation, profiles, and six-surface parity.
+* **Key commits:** `a9bb8d4e3`, `6fe6ebf45`, `680bb6d38`, `883ba8959`, `116aaaf4f`, `8c611657c`, `1c6eb000f`, and `1e92ecf59`.
+* **Live verification:**
+  * `cargo check -p srx-proto --no-default-features` exits `0`.
+  * `srx-policy --test identity_cedar` passes `10/10`.
+  * `srx-store --test identity_db` passes `5/5`.
+  * `srx-collab --test identity_envelope` passes `6/6`.
+  * `srx-relay --test identity_mailbox` passes `3/3`.
+  * `srxd --test identity_rpc` passes `10/10`.
+  * `srx --test identity_cli` passes `8/8`.

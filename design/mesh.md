@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Accepted (Phase 1, Phase 1.5, and Phase 2 Core Implemented; ADR-0022)
+* **Status:** Implemented (Phase 1, Phase 1.5, and Phase 2 Core; Physical Multi-Host LAN Soak Manual)
 * **Date:** `2026-12-23`
 * **Standard:** ASD-STE100 Issue 9
 * **Target Release:** `v0.4.0+` ([ADR-0022](../adr/0022-mesh.md); amends [ADR-0011](../adr/0011-inference.md) and extends [ADR-0016](../adr/0016-blobs.md); follows `v0.4.0` `srx-remote`)
@@ -717,7 +717,7 @@ Build Phase 1 whole-job and whole-request offload solely on `ssh` and direct TLS
   * `cargo tree -p srx-llm --no-default-features`
   * `cargo tree -p srx-collab --no-default-features` (confirm zero `iroh`)
   * `cargo deny check`
-  * `cargo deny check --manifest-path crates/srx-collab/Cargo.toml --all-features`
+  * `cargo deny --manifest-path crates/srx-collab/Cargo.toml --all-features check`
 * **Unit and integration tests:**
   * `cargo test -p srx-policy --test mesh_cedar`
   * `cargo test -p srx-store --test mesh_broker_v7`
@@ -771,3 +771,22 @@ Use this procedure to validate Phase 1.5 and Phase 2 across physical `PersonalFl
 * The failover run reports `failover_count: 1` and identical `emitted_tokens` as the baseline run.
 * `srx-mesh` keeps active CPU under `5%` of logical cores and idle RSS under `40 MiB`.
 * Disabled hosts run zero `srx-mesh` processes (`0 MiB` idle RSS).
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** Phase 1, Phase 1.5, and Phase 2 core compute mesh features are live in Track A.
+* **Delivered scope:**
+  * Phase 1 delivers `srx-mesh`, Cedar policy checks, SQLite lease broker, remote dispatch, CLI commands, and web parity.
+  * Phase 1.5 and Phase 2 deliver pipeline planning, speculative verification, `RelayUsageLedger`, and UDS cancellation forwarding.
+* **Key commits:** `56da9366a`, `771095691`, and `1d659f25d`.
+* **Live verification:**
+  * `srx-policy --test mesh_cedar` passes `8/8`.
+  * `srx-store --test mesh_broker_v7` passes `5/5`.
+  * `srx-llm --test mesh_infer` passes `6/6`.
+  * `srx-llm --test mesh_pipeline` passes `7/7`.
+  * `srx-llm --test mesh_speculative` passes `3/3`.
+  * `srx-remote --test mesh_dispatch` passes `11/11`.
+  * `srx --test mesh_cli` passes `4/4`.
+* **Manual runbook:** The physical LAN and Thunderbolt soak runbook requires physical multi-host hardware.

@@ -3,7 +3,7 @@
 * **Author:** Sarvex Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-23
 * **Version:** `0.0.1`
-* **Status:** Active
+* **Status:** Implemented (Active Verbal Identity Specification)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Narrative Playbook](./narrative.md) | [Brand Design System](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Social Kit](../brand/social/README.md) | [Trademark Policy](../TRADEMARKS.md) | [ADR-0019](../adr/0019-licensing.md) | [Sovereignty](./sovereignty.md) | [Landscape](./landscape.md) | [Workspace Rules](../AGENTS.md)
 
@@ -260,3 +260,15 @@ Add a `* **References:** [Verbal Identity Kit](../VOICE.md)` header bullet (use 
 * **Prose and link checks:**
   * Check non-denylist prose against [AGENTS.md](../AGENTS.md) §4 (zero contractions, filler verbs, promotional adjectives, unquoted `prx`, or `#RRGGBB` hex literals).
   * After merge, check sibling `https://github.com/SharbhDev/.../brand/VOICE.md` URLs with `curl -fsSI`. (All three repository link checkers skip `https://` URLs.)
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** Phase 1 verbal identity rules are live across `sharbh`, `shulni`, and `prangri`.
+* **Delivered scope:**
+  * `brand/VOICE.md` sets canonical `SHAHRB` phonetics, `Apache-2.0` precedence, and locked surface copy budgets.
+  * Cross-references align `design/narrative.md`, `brand/DESIGN.md`, `brand/ICONOGRAPHY.md`, and `brand/social/README.md`.
+* **Live verification:**
+  * `srx-docgen` `linkedin_and_voice_enforce_strict_style_and_non_solicitation` passes `1/1`.
+  * `cargo xtask docs check` exits `0`.
