@@ -711,6 +711,9 @@ All tests run automatically in CI with zero live cloud credentials required. Rem
 * **Pure-Rust Two-Class `srx-telemetry` (`v0.4.0`):** Split Class A (lossless -> `srx-audit.db`) from Class B (`4096`-ring -> rotating JSONL + 1-min micro-rollups). Ship `srx diag top` (`<10 ms`, `<5 MB`), pointer-by-digest `srx.cas.ref`, and typed `W-11` `IncidentSummary`. Cut default C++ `libduckdb-sys` and `OpenInference`.
 * **`srx-mcp` pure-Rust alignment (`ADR-0035`):** Retire `rmcp` and `reqwest-tls-no-provider`. Use clean-room pure-Rust `srx-mcp` (`default = []`, `MCP 2025-11-25` with `2025-03-26` fallback) and keep `DbIntrospect` read-only under `CMP-20`.
 
+> [!NOTE]
+> **Implementation note (`FF-172` verified Hub WASI cluster burst, 2026-12-27):** `K8sJobTarget::prepare_wasi_plugin_burst` enforces `wasmtime`, `wasmcloud`, or `spin` runtime classes, portable images without `.cwasm`, and bounded fuel and 64 KiB-aligned linear memory limits. `K8sJobTarget::prepare_verified_hub_wasi_burst` verifies `HubArtifactClass::WasiPlugin` manifests, `WasiCapabilityProof` ceilings, forbid-only `Cedar` overlays, `TufRevocationMetadata` CRL revocations, and constant-time `@sha256:` image digest pins before job emission.
+
 ### 5.2 Property-Based and Determinism Targets
 
 * Run `proptest` on `RouteResolver` precedence merge logic to prove no lower-trust input widens caps or disables host-key pin checks.

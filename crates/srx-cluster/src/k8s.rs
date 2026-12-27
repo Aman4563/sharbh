@@ -3,19 +3,50 @@
 use crate::cache::{CachePartitionKey, TenantId};
 use crate::fsm::ClusterOfflineFsm;
 use crate::spiffe::SpiffePinRegistry;
-use crate::types::HoldReason;
+use crate::types::{HOLD_EXIT_CODE, HoldReason};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use srx_proto::{PlatformTag, TrustRank};
+use srx_proto::{HubManifest, PlatformTag, TrustRank, TufRevocationMetadata};
+use std::collections::BTreeSet;
+use subtle::ConstantTimeEq;
 
 /// Hard maximum `activeDeadlineSeconds` allowed on any cluster job (`1 h`).
 pub const MAX_JOB_DEADLINE_SECONDS: u32 = 3_600;
 /// Allowed Kubernetes `runtimeClassName` values for WASI plugin burst execution (`FF-172`).
 pub const ALLOWED_WASI_RUNTIME_CLASSES: &[&str] = &["wasmtime", "wasmcloud", "spin"];
+/// Canonical `sharbh:core@2.0.0` plugin worlds permitted for verified Hub WASI cluster bursts (`FF-172`).
+pub const ALLOWED_HUB_WASI_V2_WORLDS: &[&str] = &[
+    "sharbh:core/ui-slot-provider@2.0.0",
+    "sharbh:core/tool-provider@2.0.0",
+    "sharbh:core/hook-observer@2.0.0",
+    "sharbh:core/codemode-runner@2.0.0",
+    "sharbh:core/outliner-extension@2.0.0",
+];
 /// Hard maximum fuel budget permitted for one remote WASI plugin burst job.
 pub const MAX_WASI_BURST_FUEL_BUDGET: u64 = 100_000_000;
 /// Hard maximum linear memory permitted for one remote WASI plugin burst job (`128 MiB`).
 pub const MAX_WASI_BURST_MEMORY_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Verified Hub `WasiPlugin` cluster burst request validated by
+/// [`K8sJobTarget::prepare_verified_hub_wasi_burst`] (`FF-172`).
+#[derive(Debug, Clone)]
+pub struct VerifiedHubWasiBurstRequest<'a> {
+    pub job: &'a K8sJobSpec,
+    pub hub_manifest: &'a HubManifest,
+    pub cedar_policy_src: &'a str,
+    pub allowed_capabilities: &'a BTreeSet<String>,
+    pub allow_wasi_plugins: bool,
+    pub revocation: Option<&'a TufRevocationMetadata>,
+}
+
+fn ct_eq_ascii_lower(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let la: Vec<u8> = a.bytes().map(|c| c.to_ascii_lowercase()).collect();
+    let lb: Vec<u8> = b.bytes().map(|c| c.to_ascii_lowercase()).collect();
+    bool::from(la.as_slice().ct_eq(lb.as_slice()))
+}
 
 /// Input specification validated by [`K8sJobTarget::prepare_wasi_plugin_burst`] (`FF-172`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -537,6 +568,152 @@ impl K8sJobTarget {
                 "sharbh.dev/wasi-max-memory-bytes".to_owned(),
                 json!(spec.max_linear_memory_bytes.to_string()),
             );
+        }
+        Ok(manifest)
+    }
+
+    /// Verifies a Hub `WasiPlugin` manifest, `WasiCapabilityProof`, forbid-only `Cedar` overlay,
+    /// `TUF` CRL revocation list, and `@sha256:` image pin before rendering a hardened K8s burst Job (`FF-172`).
+    pub fn prepare_verified_hub_wasi_burst(
+        &self,
+        fsm: &mut ClusterOfflineFsm,
+        network_up: bool,
+        user_opt_in: bool,
+        req: &VerifiedHubWasiBurstRequest<'_>,
+    ) -> Result<HardenedK8sManifest, (i32, HoldReason)> {
+        if !req.allow_wasi_plugins {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(
+                    "Hub WASI 0.3 plugins are disabled (allow_wasi_plugins=false)".to_owned(),
+                ),
+            ));
+        }
+        if req.hub_manifest.is_blind_holdout {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(format!(
+                    "manifest '{}' is a blind holdout and cannot be scheduled",
+                    req.hub_manifest.id
+                )),
+            ));
+        }
+        srx_policy::verify_wasi_plugin_capability_proof(
+            req.hub_manifest,
+            req.cedar_policy_src,
+            req.allowed_capabilities,
+        )
+        .map_err(|e| (HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(e.to_string())))?;
+
+        let metas = srx_policy::inspect_cedar_policies(req.cedar_policy_src)
+            .map_err(|e| (HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(e.to_string())))?;
+        if metas.iter().any(|m| !m.is_forbid) {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(
+                    "Hub WASI Cedar overlay must contain forbid rules only".to_owned(),
+                ),
+            ));
+        }
+
+        if let Some(crl) = req.revocation {
+            let revoked = crl
+                .revoked_manifest_sha256s
+                .iter()
+                .any(|rev| ct_eq_ascii_lower(rev.trim(), &req.hub_manifest.sha256));
+            if revoked {
+                return Err((
+                    HOLD_EXIT_CODE,
+                    HoldReason::InvalidJobSpec(format!(
+                        "Hub WASI plugin '{}' is revoked by TUF CRL epoch {}",
+                        req.hub_manifest.id, crl.epoch
+                    )),
+                ));
+            }
+        }
+
+        let Some((_, image_digest)) = req.job.image.split_once("@sha256:") else {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(
+                    "Hub WASI burst image must be pinned with @sha256:<64-hex>".to_owned(),
+                ),
+            ));
+        };
+        if !ct_eq_ascii_lower(image_digest, &req.hub_manifest.sha256) {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(
+                    "K8s job image @sha256 digest does not match verified Hub manifest sha256"
+                        .to_owned(),
+                ),
+            ));
+        }
+
+        let Some(proof) = req.hub_manifest.wasi_capability_proof.as_ref() else {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec("missing wasi_capability_proof".to_owned()),
+            ));
+        };
+        if !ALLOWED_HUB_WASI_V2_WORLDS.contains(&proof.wit_world.as_str()) {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(format!(
+                    "unsupported Hub WASI v2 wit_world '{}'",
+                    proof.wit_world
+                )),
+            ));
+        }
+
+        let version = req.hub_manifest.version.as_str();
+        let version_valid = (1..=64).contains(&version.len())
+            && version.trim() == version
+            && version
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'));
+        if !version_valid {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(format!("invalid Hub manifest version '{version}'")),
+            ));
+        }
+
+        let burst = WasiPluginBurstSpec {
+            job: req.job.clone(),
+            plugin_id: req.hub_manifest.id.clone(),
+            wit_world: proof.wit_world.clone(),
+            max_fuel_budget: proof.max_fuel_budget,
+            max_linear_memory_bytes: proof.max_linear_memory_bytes,
+        };
+        let mut manifest = self.prepare_wasi_plugin_burst(fsm, network_up, user_opt_in, &burst)?;
+        let caps_csv = proof
+            .declared_capabilities
+            .iter()
+            .map(String::as_str)
+            .collect::<BTreeSet<&str>>()
+            .into_iter()
+            .collect::<Vec<&str>>()
+            .join(",");
+        if let Some(annotations) = manifest.job_json["metadata"]["annotations"].as_object_mut() {
+            annotations.insert(
+                "sharbh.dev/hub-manifest-sha256".to_owned(),
+                json!(req.hub_manifest.sha256.to_ascii_lowercase()),
+            );
+            annotations.insert("sharbh.dev/hub-version".to_owned(), json!(version));
+            annotations.insert(
+                "sharbh.dev/cedar-policy-sha256".to_owned(),
+                json!(proof.cedar_policy_sha256.to_ascii_lowercase()),
+            );
+            annotations.insert(
+                "sharbh.dev/wasi-wall-timeout-ms".to_owned(),
+                json!(proof.max_wall_timeout_ms.to_string()),
+            );
+            annotations.insert(
+                "sharbh.dev/wasi-max-table-elements".to_owned(),
+                json!(proof.max_table_elements.to_string()),
+            );
+            annotations.insert("sharbh.dev/wasi-capabilities".to_owned(), json!(caps_csv));
         }
         Ok(manifest)
     }

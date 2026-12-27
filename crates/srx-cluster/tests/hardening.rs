@@ -531,3 +531,209 @@ fn cluster_pass2_wasi_world_spiffe_quantity_bus_fence_and_cache_hardening()
     ));
     Ok(())
 }
+
+#[test]
+fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_cluster::VerifiedHubWasiBurstRequest;
+    use srx_proto::{HubArtifactClass, HubManifest, TufRevocationMetadata, WasiCapabilityProof};
+    use std::collections::BTreeSet;
+
+    let id_str = "spiffe://sharbh.internal/ns/srx/sa/wasi-hub";
+    let mut pins = SpiffePinRegistry::new();
+    pins.pin(SpiffeId::parse(id_str)?, digest(0xCD))?;
+    let target = K8sJobTarget::new(pins);
+    let mut fsm = ClusterOfflineFsm::new();
+
+    let artifact_hex = "a".repeat(64);
+    let forbid_cedar = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"forbidden.tool"
+);"#;
+    let forbid_sha256 = srx_policy::sha256_hex_lower(forbid_cedar.as_bytes());
+    let permit_cedar = r#"permit (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"allowed.tool"
+);"#;
+    let permit_sha256 = srx_policy::sha256_hex_lower(permit_cedar.as_bytes());
+
+    let caps = vec![
+        "sharbh:core/cas-store@2.0.0".to_owned(),
+        "sharbh:core/event-stream@2.0.0".to_owned(),
+    ];
+    let allowlist: BTreeSet<String> = caps.iter().cloned().collect();
+
+    let mut job = base_spec(TenantId::parse("tenant-a")?, id_str, digest(0xCD));
+    job.runtime_class = "wasmtime".to_owned();
+    job.image = format!("ghcr.io/tantrh/lint-plugin@sha256:{artifact_hex}");
+
+    let make_manifest = |world: &str, cedar_sha: &str, blind: bool| HubManifest {
+        schema_version: 1,
+        id: "acme/lint-plugin".to_owned(),
+        class: HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: artifact_hex.clone(),
+        byte_size: 1024,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![artifact_hex.clone()],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: blind,
+        wasi_capability_proof: Some(WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: caps.clone(),
+            cedar_policy_sha256: cedar_sha.to_owned(),
+            max_fuel_budget: 1_000_000,
+            max_linear_memory_bytes: 1_048_576,
+            max_wall_timeout_ms: 30_000,
+            max_table_elements: 1024,
+        }),
+    };
+
+    let valid_manifest = make_manifest("sharbh:core/tool-provider@2.0.0", &forbid_sha256, false);
+
+    // 1. Disabled allow_wasi_plugins fails closed.
+    let disabled = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: false,
+        revocation: None,
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &disabled),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 2. Blind holdout manifest fails closed.
+    let blind_manifest = make_manifest("sharbh:core/tool-provider@2.0.0", &forbid_sha256, true);
+    let blind_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &blind_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &blind_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 3. Permit Cedar overlay rejected by forbid-only check.
+    let permit_manifest = make_manifest("sharbh:core/tool-provider@2.0.0", &permit_sha256, false);
+    let permit_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &permit_manifest,
+        cedar_policy_src: permit_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &permit_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 4. Revoked manifest digest in TUF CRL fails closed.
+    let crl = TufRevocationMetadata {
+        epoch: 7,
+        expires_utc_secs: 4_102_444_800,
+        revoked_key_ids: Vec::new(),
+        revoked_manifest_sha256s: vec![artifact_hex.clone()],
+    };
+    let revoked_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: Some(&crl),
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &revoked_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 5. Mismatched image @sha256 digest fails closed.
+    let mut bad_img_job = job.clone();
+    bad_img_job.image = format!("ghcr.io/tantrh/lint-plugin@sha256:{}", "c".repeat(64));
+    let mismatch_req = VerifiedHubWasiBurstRequest {
+        job: &bad_img_job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &mismatch_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 6. Unallowlisted capability fails closed.
+    let mut narrow_caps = allowlist.clone();
+    narrow_caps.remove("sharbh:core/event-stream@2.0.0");
+    let unallowed_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &narrow_caps,
+        allow_wasi_plugins: true,
+        revocation: None,
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &unallowed_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 7. Non-canonical v2 wit_world fails closed.
+    let bad_world_manifest = make_manifest("sharbh:core/custom-world@2.0.0", &forbid_sha256, false);
+    let bad_world_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &bad_world_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &bad_world_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 8. Valid request emits all verified annotations.
+    let ok_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+    };
+    let manifest = target
+        .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &ok_req)
+        .map_err(|(_, reason)| reason)?;
+    let ann = &manifest.job_json["metadata"]["annotations"];
+    assert_eq!(ann["sharbh.dev/plugin-id"], "acme/lint-plugin");
+    assert_eq!(
+        ann["sharbh.dev/wit-world"],
+        "sharbh:core/tool-provider@2.0.0"
+    );
+    assert_eq!(ann["sharbh.dev/hub-manifest-sha256"], artifact_hex);
+    assert_eq!(ann["sharbh.dev/hub-version"], "2.0.0");
+    assert_eq!(ann["sharbh.dev/cedar-policy-sha256"], forbid_sha256);
+    assert_eq!(ann["sharbh.dev/wasi-fuel-budget"], "1000000");
+    assert_eq!(ann["sharbh.dev/wasi-max-memory-bytes"], "1048576");
+    assert_eq!(ann["sharbh.dev/wasi-wall-timeout-ms"], "30000");
+    assert_eq!(ann["sharbh.dev/wasi-max-table-elements"], "1024");
+    assert_eq!(
+        ann["sharbh.dev/wasi-capabilities"],
+        "sharbh:core/cas-store@2.0.0,sharbh:core/event-stream@2.0.0"
+    );
+    Ok(())
+}
