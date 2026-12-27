@@ -1,290 +1,500 @@
-# Sharbh Native GPUI Desktop Workbench Redesign
+# Sharbh Native GPUI Desktop Workbench (Single-Authority Design)
 
 * **Author:** Sarvex ☠ Jatasra
-* **Date:** 2026-12-26
+* **Date:** 2026-12-27
 * **Version:** `0.0.1`
-* **Status:** Implemented (Waves 1–3 Complete; `VER-SURF-79` Verified)
-* **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Brand Design](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Icons Spec](./icons.md) | [Morph Spec](./morph.md) | [Sublime Parity](./sublime.md) | [OpenCode Surfaces](./opencode.md) | [T3 Code Parity](./t3code.md) | [Zed Parity](./zed.md) | [Antigravity Workbench](./antigravity.md) | [Shell Delta](./shell.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [Feature Freeze](../features/freeze.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0005](../adr/0005-vt.md) | [Zed Dossier](../dossiers/zed/README.md) | [Zed Delta Dossier](../dossiers/zed-delta/README.md) | [Google Antigravity Dossier](../dossiers/google-antigravity/README.md) | [Design Index](./README.md)
-
-## Overview
-
-This RFC replaces the flat 7,800-line `crates/srx-ui/src/gpui_app.rs` prototype with a modular native GPUI desktop workbench. It combines an ORCA worktree and terminal command center with a Zed-style code workbench. The target user runs local repositories, multiple Git worktrees, live shell sessions, and agent runs on macOS, Linux, or Windows.
-
-The redesigned desktop provides four visual zones:
-
-1. A unified macOS titlebar with native traffic-light clearance on macOS and native window chrome on Linux and Windows. It holds the workspace indicator, `Cmd+K` command pill, and minimal layout toggles.
-2. A collapsible left worktree and file rail. Each worktree binds its own root directory, open files, and shell sessions.
-3. A center tiled workbench with a 1-or-2-pane horizontal or vertical split. It hosts GPU-painted monospace terminal panes alongside syntax-highlighted code panes.
-4. A collapsible right inspector for agent runs, diff review, plan DAG, and pending approvals. Secondary tools (`Proposals`, `Report`, `Pairing`, worker diagnostics, theme, font, and CVD toggles) move into `Settings` and the `Cmd+K` command palette.
-
-```mermaid
-flowchart LR
-  Title["Unified Titlebar (Cmd+K, Worktree)"] --> Rail["Left Rail (Worktrees, Files)"]
-  Rail --> Stage["Center Stage (1 or 2 H/V Split)"]
-  Stage --> Term["PTY Pane (alacritty_terminal + GPUI Element)"]
-  Stage --> Code["Code Pane (StyledText + 20 SyntaxTokens)"]
-  Stage --> Inspector["Right Inspector (Agent, Diff, Plan, Approvals)"]
-```
-
-## Analysis
-
-Seven parallel Goldfish reviews (`egm-design`, `egm-codebase-details`, `egm-zoom-out`, `egm-comprehension`, `egm-implementation-readiness`, `egm-structural`, and `egm-inventive-catalyst`) audited the repository. They flagged six structural blockers:
-
-### 1. GPUI Flex-`div()` Explosion, Root Repaints, and Proportional Font Bug
-
-* `render_terminal_canvas` emits one nested flex `div()` per row and per `TerminalSpan`. Across tiled terminals, this creates 1,500 to 3,500 layout nodes and notifies one root `SharbhDesktopView` entity every 50 ms. That breaks frame-time budgets and `INV-SURF-14` (`VER-SURF-05` keystroke-scoped damage).
-* Under default `DesktopFontProfile::SystemNative`, `gpui_app.rs` skips `.font_family(...)`, so code and terminal render in a proportional UI font. `ResolvedFontProfile::default().mono_family` uses `"ui-monospace"`, which is a CSS generic keyword and not a CoreText family name.
-* **Resolution:** Paint each terminal grid with one custom GPUI `Element` (`window.paint_quad` plus cached `shape_line` runs supporting bold, italic, dim, underline, and exact pixel-to-cell `(row, col)` math). Render code panes with `uniform_list` and `StyledText::with_highlights(...)`. Resolve an OS monospace font (`Menlo` or `SF Mono` on macOS, `DejaVu Sans Mono` on Linux, `Consolas` on Windows, or verified `Sharbh Mono Nerd Font`) and notify only the target pane on PTY updates.
-
-### 2. Synchronous UI-Thread UDS Polling Breaks Tiled Terminals
-
-* `DesktopDaemonClient::execute()` opens a new Unix domain socket and runs a 3-frame handshake per RPC call. `start_live_stream_loop` calls `poll_selected_session_incremental()` synchronously on the GPUI main thread for only one selected session.
-* With multiple visible tiled terminals, unselected panes appear frozen while synchronous socket connects stall frames.
-* **Resolution:** Move daemon IPC (`CMD_SESSION_READ` across all visible sessions, `CMD_SESSION_WRITE`, and debounced `CMD_SESSION_RESIZE`) off the UI thread onto a persistent-socket worker on `cx.background_executor()`. Pace updates with `AdaptiveFramePacer` (`0 Hz` dormant, `<= 60 Hz` focused pane, `<= 10-15 Hz` background panes). Keep `ShmViewportReader` (`crates/srx-ui/src/shm.rs`) for Phase 2 zero-copy transport.
-
-### 3. Modifier Conflation, `Cmd+K` Collision, and Multi-Pane Focus
-
-* `handle_key_input_with_modifiers` merges `ctrl || platform` into `mod_primary` and intercepts `b/f/p/j/\`/s/k` before `TerminalLive`. This steals POSIX, Readline, Vim, and `tmux` shortcuts (`Ctrl+B`, `Ctrl+P`, `Ctrl+K`, `Ctrl+F`) from shells and agents.
-* Existing tests also assert `Ctrl+K` clears `editor_line_buf`, and macOS terminals bind `Cmd+K` to clear scrollback.
-* **Resolution:** On macOS, bind workbench, palette, split, and clipboard actions strictly to `Cmd+*` (`Cmd+C` copies selection when present; `Ctrl+C` sends `SIGINT` `0x03`). Pass `Ctrl+*` raw to focused terminals. On Linux and Windows, require `Ctrl+Shift+*` for workbench actions when a terminal pane has focus. Assign one GPUI `FocusHandle` per pane, restore focus on modal close, and route `Cmd+K` and `Settings` through `DesktopShell::overlays` (`OverlayDispatcher`) so LIFO `Esc` never dismisses pending `Cedar` approvals or `UndoToast`.
-
-### 4. Theme, ANSI, Icon, 4 px Grid, and Sealed `SafetyCapsule` Drift
-
-* `terminal.rs` and `gpui_app.rs` hardcode dark RGB and ANSI-16 palettes instead of reading `ThemeSpec::ansi()` from `srx-icons`. This violates `shunya-dark` (`#000000` OLED canvas), `hc-dark`/`hc-light` (`>= 7.0:1` contrast), and all 44 `cvd_safe` states.
-* `gpui_app.rs` renders ASCII strings (`"</>"`, `"[]"`, `">_"`) instead of `srx-icons`'s 55 embedded SVGs (`DefaultIconRegistry`). It also mixes non-4 px pixel dimensions and renders approvals with plain chrome instead of the 4 hoisted sealed `SafetyCapsuleSet` statics.
-* **Resolution:** Bind `tokens.rs` and `pty.rs` strictly to `ThemeSpec::{chrome, ansi, syntax, diff, safety}()` with zero hardcoded RGB fallbacks. Serve embedded `srx-icons` SVGs through a zero-disk `gpui::AssetSource` plus a small clean-room `Apache-2.0` chrome icon map. Align spacing to the 4 px grid and render pending approvals and gates with `SafetyCapsuleSet` tokens even when the right inspector is collapsed.
-
-### 5. Memory Duplication, PTY Dimension Mismatch, and Terminal Gaps
-
-* `SharbhDesktopView` keeps three copies of terminal output (`session_output`, `session_scrollbacks`, `terminal_emulators`) and never evicts exited sessions. This threatens the `180 MiB` PSS cap (`INV-SURF-14`).
-* `gpui_app.rs` spawns PTYs at `120×36` against a `120×24` `TerminalScreen` and never calls the already-wired `CMD_SESSION_RESIZE`. `TerminalScreen` clamps to `240×80`, whereas `srxd` clamps to `20..=400 × 5..=200`. It also lacks DEC `?2004` bracketed paste, DECSTBM scroll margins (`CSI top;bot r`), wide CJK/emoji widths, line reflow, `Alt`/`Option` encoding, and `extract_selection`.
-* **Resolution:** Wrap `alacritty_terminal = "0.26"` (`Apache-2.0`, approved as `Foundation` in `ADR-0005`) behind `crates/srx-ui/src/terminal.rs` as the single source of truth. Evict closed sessions immediately, align bounds with `srxd`, debounce `CMD_SESSION_RESIZE` (`50-75 ms` or drag-end), keep `OSC 52` hard-dropped, route `OSC 8` through `Osc8LinkGuard`, and run pastes through `DropPasteGuard::sanitize_text`.
-
-### 6. Backward Compatibility, Security Boundaries, and Module Layout
-
-* `UiStateStore` (`ui-state.v1.json`) uses `#[serde(deny_unknown_fields)]` with `schema_ver == 1`. Persist new workbench geometry in an additive sibling file `workbench-layout.v1.json` (`0o600`, `O_NOFOLLOW`, `.bak` rotation) so rollback remains lossless.
-* Over 20 existing GPUI unit and live IPC tests import `srx_ui::gpui_app::{DesktopTab, InputTarget, SharbhDesktopView}`. Keep `gpui_app` as a stable Strangler compatibility facade delegating into headless controllers and thin GPUI presenters.
-* `gpui_app.rs` calls `Command::new("git")` directly on the UI thread. Move all Git diff and hunk actions into `srxd` RPCs off the UI thread. Gate every new mutating action through one fail-closed `kiosk_tv` read-only check.
-* Place GPUI presenters under single-word `crates/srx-ui/src/gpui/` (`mod`, `tokens`, `assets`, `chrome`, `rail`, `splits`, `pty`, `code`, `inspector`, `palette`, `kiosk`), gated behind `#[cfg(feature = "gpui-native")]` to preserve `K-INV-15` and `cargo xtask gui wall`.
-
-## Goals vs. Non-Goals
-
-* **In-Scope Goals (Phase 1):**
-  * Modular decomposition of `gpui_app.rs` behind a compatible facade with zero regression in existing tests.
-  * 3-zone ORCA + Zed hybrid layout: unified macOS titlebar, worktree-bound left rail, center 1-or-2-pane H/V split, collapsible right inspector, `Cmd+K` palette, and `Settings` modal.
-  * `alacritty_terminal` adapter rendered via one batched GPUI `Element` (`shape_line` + `paint_quad`), `ThemeSpec::ansi()` colors, real OS/sidecar monospace fonts, bold/italic/dim/underline, selection, copy/paste, wheel scrollback, off-UI-thread multi-pane polling, and debounced `CMD_SESSION_RESIZE`.
-  * Syntax-highlighted multi-tab code viewer and quick-edit (`uniform_list` + `StyledText` + pure-Rust Rust/TOML/YAML/JSON/Markdown/Cedar/Shell lexer mapped to 20 `SyntaxTokens`).
-  * Zero-disk `gpui::AssetSource` for `srx-icons` embedded SVGs, 4 px grid, sealed `SafetyCapsuleSet`, additive `workbench-layout.v1.json`, and strict `INV-SURF-10` TV kiosk read-only enforcement.
-* **Out-of-Scope Non-Goals (Deferred to Phase 2+):**
-  * Arbitrary recursive N-pane `SplitTree` and drag-out multi-window docking.
-  * Live `ShmViewportReader` (`PackedViewportFrameV1`) zero-copy transport.
-  * External Tree-sitter C grammar crates, LSP semantic tokens, and full direct multi-line inline canvas editing.
-  * Custom Linux/Windows client-side titlebars and Kitty graphics protocol.
-  * Track B `Prangri` (`./prangri/`) changes.
-
-## Alternatives Weighed
-
-* **Patch `gpui_app.rs` styles in place:** Rejected because flex-`div()` explosion, proportional `SystemNative` fonts, synchronous single-session UDS polling, and 10 top-level chrome tabs cannot meet frame-time budgets or Day-0 usability.
-* **Switch Track A desktop away from GPUI:** Rejected because GPUI 0.3 is vendored, audited (`zero-cbindgen`, `zero-option-ext`), and passes `cargo xtask gui linked-libs`.
-* **Keep hand-rolled `TerminalScreen` in Phase 1:** Rejected because `alacritty_terminal` (`ADR-0005` `Foundation`) provides reflow, wide CJK/emoji widths, DECSTBM, `?2004`, and selection without duplicate parser code.
-* **Build recursive N-pane `SplitTree` and full inline code editor in Phase 1:** Rejected to limit Phase 1 scope to visual craft and terminal fidelity before recursive docking.
-* **Mutate `ui-state.v1.json` in place:** Rejected because `#[serde(deny_unknown_fields)]` and `schema_ver == 1` break rollback.
-* **Name GPUI modules `crates/srx-ui/src/ui/*`:** Rejected because `srx_ui::ui::*` stutters, collides with `terminal.rs`, and breaks single-word naming.
-
-## Key Decisions & Implementation Phases
-
-1. **Phase 0 — Mechanical Decomposition:** Split `gpui_app.rs` behind its existing public facade into `crates/srx-ui/src/gpui/{mod,tokens,assets,chrome,rail,splits,pty,code,inspector,palette,kiosk}.rs` (`#[cfg(feature = "gpui-native")]`).
-2. **Phase 1 — Tokens, Monospace Fonts, and SVG Assets:** Bind `ThemeSpec::{chrome,ansi,syntax,diff,safety}()`, resolve OS/sidecar monospace fonts, and add zero-disk `gpui::AssetSource` for `srx-icons`.
-3. **Phase 2 — Background IPC and 3-Zone Hybrid Layout:** Move daemon IPC off the UI thread onto a persistent-socket worker (`AdaptiveFramePacer`), implement the 3-zone + 2-slot H/V split with persistent `ScrollHandle`s, drag-resize state machine, and unified macOS `TitlebarOptions`.
-4. **Phase 3 — `alacritty_terminal` Adapter and Batched Terminal Element:** Wrap `alacritty_terminal` in `terminal.rs`, paint with one custom GPUI `Element` (`shape_line` + `paint_quad`), add selection, `DropPasteGuard`-sanitized copy/paste, wheel scrollback, and debounced `CMD_SESSION_RESIZE`.
-5. **Phase 4 — Code Pane, `Cmd+K` Palette, and Daemon Isolation:** Wire multi-tab syntax-highlighted `code.rs`, route `Cmd+K` and `Settings` through `OverlayDispatcher` (with `Cmd` vs `Ctrl` separation and `kiosk_tv` gating), and move direct `Command::new("git")` calls into `srxd` RPCs.
-6. **Phase 5 — Layout Persistence and Live Test Parity:** Persist layout in additive `workbench-layout.v1.json` and add `CMD_SESSION_RESIZE` handling and assertions to `crates/srx-ui/tests/live_desktop.rs`.
-
-## Wave 2 Polish & Antigravity / Zed Delta Parity (Audited Against `4e18a26f`)
-
-An audit of `origin/main` (`4e18a26f`) confirmed that Phase 1 modules under `crates/srx-ui/src/gpui/` now exist alongside `crates/srx-ui/src/antigravity.rs` (`2,266` lines) and `design/icons.md` (clean-room `Apache-2.0` icon IR that supersedes Lucide `ISC`). Eight verified polish and architecture gaps remain before the desktop workbench matches Zed, Zed Delta, and Google Antigravity 2.0 craft.
-
-### Verified `origin/main` (`4e18a26f`) Polish Gaps
-
-1. **Broken brand icon and static titlebar inset (`gpui/chrome.rs`, `gpui/assets.rs`):** `icon("sharbh-mark", ...)` falls through `resolve_ui_icon` to `UiIcon::Info`. Map `"sharbh-mark"` to `IconId::Trinity(TrinityIcon::SharbhMark)` with monochrome fill for titlebar clarity. Compute the macOS traffic-light inset dynamically (`76 px` windowed, `12 px` fullscreen via `window.is_fullscreen()`). Keep the native OS titlebar plus slim top bar through Checkpoint `0D` Phase B1 (`W1`–`W4`). Defer 3-OS custom CSD titlebars until `gpui 0.3.0` passes `0D`.
-2. **Flat file rail without `FileIconResolver` (`gpui/rail.rs`):** `rail.rs` renders a flat 48-item list with generic `icon("file", ...)`. It bypasses the `100` clean-room `Apache-2.0` file icons and BiDi-safe `FileIconResolver` specified in [icons.md](./icons.md). Upgrade the rail to a collapsible directory tree with `FileIconResolver` icons. Tint file icons with `SyntaxTokens` roles only (zero alarm colors per `INV-SURF-13`).
-3. **Legacy 13-tab dead end (`gpui_app.rs`, `9,679` lines):** `Board`, `Chat`, `Preview`, `Diff`, `Roadmap`, `Proposals`, `Approvals`, `Pairing`, `Report`, `Schedules`, `Plugins`, `Browser`, and `Settings` replace the center stage with unstyled legacy views (`0` `.hover()` states) under a `"<- Back to Workbench"` bar. Move `Chat`, `/btw`, `Schedules`, `Plugins`, `Browser`, and `Settings Search` (`antigravity.rs::filtered_settings()`, unused in `gpui/palette.rs`) into the modular `gpui/` shell and searchable `Cmd+,` Settings overlay (`Appearance`, `Editor & Keymap`, `Agent & Permissions`, `Devices & Pairing` with `< 1 s` `Revoke`, and `Diagnostics & Report`).
-4. **True `ThreadFirst <-> IdeFull` dual-mode morph (`WorkspaceMode`):** Wire `WorkspaceMode::ThreadFirst` (default) and `WorkspaceMode::IdeFull` as an `O(1)` visibility, ratio, and `DensityProfile` (`Spacious` vs `Compact`) preset over `6` long-lived `PartRegion` GPUI sub-entities (`TopBar`, `WorkspaceRail`, `MainStage`, `DiffDrawer`, `TerminalDock`, `StatusBar`). This preserves cursor, PTY, and `ChangeId` state with `0` leaked observers (`VER-SURF-26`). Ship `ThreadFirst` immediately over live `srxd` worktrees, runs, plans, proposals, artifacts, diffs, and PTY sessions. Upgrade smoothly when `ThreadTimeline` turn-streaming RPCs land. Keep collapsible fixed-ratio docks (`Cmd+B`, `Cmd+J`, `Cmd+Alt+B`) through `0D` Phase B1.
-5. **Zed Delta structured cards and `Agent Blame` provenance:** Replace plain `Vec<String>` chat transcripts with typed `ThreadCard` views (`Prompt`, `ToolCall`, `CommandBlock`, `DiffSummary`, `Approval`, `Handoff`). Add worktree-scoped conversation forking. Remove `hunk_index` from `compute_hunk_change_id` so hunk acceptance does not shift downstream IDs. Render clickable `ChangeId` provenance chips (`Turn N · title · short_id`) that jump from diff hunks to the source prompt.
-6. **Real `EntityInputHandler`, virtualization, and visual craft:** Replace fake `"|"` `on_key_down` buffers (`gpui/palette.rs`, `InputTarget`) with one reusable GPUI `EntityInputHandler` `TextInput` wired to `srx_editor::ImePreedit`, `DefaultModalEngine::ime_suspended()`, and `DropPasteGuard` (`VER-SURF-36`). Replace the `MAX_CODE_RENDER_LINES = 600` cap in `gpui/code.rs` with `uniform_list` or `srx-grid` virtualization. Add typography hierarchy (`FontWeight::SEMIBOLD` headings and active tabs), active-pane border indicators, contrast-checked `focus_ring`, `shunya-dark` zero-shadow rules, `hc-*` `border_default`, and `:focus-within` parity for hover actions.
-7. **Two-tier non-stealing `Cedar` approval contract and `OverlayDispatcher` dismiss API:** Pending approvals appear in a non-stealing titlebar Approval Beacon (`Alt+A`) without stealing keyboard focus. Opening the sealed `SafetyCapsule` (`SealedDark`, `SealedLight`, `SealedHcDark`, `SealedHcLight`) keeps `Esc` strictly blocked (`VER-SURF-27`) and shows this micro-hint: `"Approval pending. Press Alt+A to minimize, or choose Allow or Deny."` `Alt+A` minimizes the card back to the beacon without approval or denial. Add explicit `dismiss(kind)` and `pop_protected()` methods to `srx_kit::OverlayDispatcher`.
-8. **Kiosk isolation, `RenderGuard` / `0 Hz` dormant, and `deny.toml` `gpui-native` gate:** Implement `gpui/kiosk.rs` as a separate read-only `TvWallboardView` (`NormalizedTileGrid`, `5%` overscan, `2 Hz` max). Wire `PartViewHost::flush_dirty` and `RenderGuard` per `PartRegion` entity with `AdaptiveFramePacer` `PacingTier::InteractiveNative { refresh_mhz }` (uncapped `> 120 Hz` VRR, `Dormant0Hz` idle halt per [morph.md](./morph.md) and [ADR-0021](../adr/0021-morph.md)). Pass a real `GpuiSurfaceBackend` descriptor into `DesktopShell::new`. Gate CI on `cargo deny check --features srx-ui/gpui-native`, because `all-features = false` in `deny.toml` currently skips optional `gpui-native` crates.
-
-```mermaid
-flowchart TD
-    Daemon["srxd Daemon (Background Async Worker via srx-proto)"]
-    Store["WorkbenchController + DesktopShell (srx-kit StranglerSeam)"]
-    Icons["srx-icons (Clean-Room MIT IR + 22 Themes + 4 SafetyCapsules)"]
-    Daemon -->|"Snapshots + Wakeups"| Store
-    Icons --> Shell["6 Long-Lived PartRegion Entities (ThreadFirst / IdeFull)"]
-    Store --> Shell
-    Store --> Overlays["OverlayHost (Palette, Searchable Settings, SafetyCapsule)"]
-    Store --> Kiosk["Read-Only TvWallboardView (--kiosk-tv, 2 Hz max)"]
-    Shell --> Top["TopBar (Brand Mark, Mode Toggle, Beacon, Health)"]
-    Shell --> Rail["WorkspaceRail (Worktrees, Dir Tree, FileIconResolver)"]
-    Shell --> Stage["MainStage (ThreadCard, Code, Terminal, PlanDag)"]
-    Shell --> Right["DiffDrawer (ChangeId Agent Blame, Hunk Review)"]
-    Shell --> Bottom["TerminalDock (alacritty_terminal, PTY Raw Lock)"]
-    Shell --> Foot["StatusBar (Posture, Keymap, Cursor, Health)"]
-```
-
-### Wave 2 Delivery Phases (Phases 6–9)
-
-6. **Phase 6 — Visual Craft, Brand Icon, Tree Rail, and Focus Hierarchy:** Fix `"sharbh-mark"` resolution in `gpui/assets.rs`, add dynamic macOS fullscreen inset in `gpui/chrome.rs`, upgrade `gpui/rail.rs` to a collapsible tree with `FileIconResolver`, and apply `FontWeight::SEMIBOLD` hierarchy, `focus_ring`, `shunya-dark` zero-shadow rules, `hc-*` `border_default`, and `:focus-within` parity.
-7. **Phase 7 — Six-Region `ThreadFirst / IdeFull` Morph and Provenance:** Mount `6` long-lived `PartRegion` entities with `DensityProfile` morphing and collapsible fixed-ratio docks (`Cmd+B`, `Cmd+J`, `Cmd+Alt+B`). Replace plain chat strings with typed `ThreadCard` views, add worktree-scoped conversation forking, remove `hunk_index` from `compute_hunk_change_id`, and render clickable `ChangeId` provenance chips.
-8. **Phase 8 — `EntityInputHandler`, Searchable Settings, and Non-Stealing `SafetyCapsule`:** Build the reusable `EntityInputHandler` `TextInput` (`ImePreedit`, `DropPasteGuard`), consolidate legacy views into the searchable `Cmd+,` Settings overlay (with `antigravity.rs::filtered_settings()` and `< 1 s` device `Revoke`), add `dismiss` / `pop_protected` to `OverlayDispatcher`, and enforce the non-stealing `Alt+A` Approval Beacon plus `Esc`-blocked `SafetyCapsule` micro-hint.
-9. **Phase 9 — Kiosk, Virtualization, `0 Hz` Pacing, and Verification Gates:** Implement `gpui/kiosk.rs`, wire `RenderGuard`, `AdaptiveFramePacer` `Dormant0Hz` halt, and `GpuiSurfaceBackend` telemetry, replace the `600`-line code cap with `uniform_list` / `srx-grid`, add `#[gpui::test]` (`VisualTestContext`) checks, and enforce `cargo deny check --features srx-ui/gpui-native` in CI.
-
-### Trinity Alignment (Prangri and Shulni)
-
-Wave 2 UI parity spans all three Trinity repositories:
-
-* **Prangri ([Tantrh/prangri](https://github.com/Tantrh/prangri)):** `pn-core::OverlayDispatcher::pop_protected` blocks `Esc` on `SafetyModal`. `pn-widgets::SafetyCapsuleCard` omits shadows on `ShunyaDark`, supports `Alt+A` minimize, and shows `APPROVAL_ESC_MICRO_HINT`. `pn-widgets::ThreadTimelineWidget` provides `DensityProfile`, typed `ThreadCard` items, and `ChangeProvenance` chips. `pn-shell::PrangriWorkbench` exposes `density_profile` and `handle_escape`.
-* **Shulni ([Tantrh/shulni](https://github.com/Tantrh/shulni)):** `sn-lsp` serves `textDocument/semanticTokens/full` and `textDocument/inlayHint`. Inlay hints show effect rows, `@crypto_leaf`, and contract counts inline. Track A `srx-ui` highlights `.sn` syntax directly in [syntax.rs](../crates/srx-ui/src/syntax.rs).
-* **Cross-surface Wave 2 parity (`srx-kit`, `srx-tui`, `srx-web`):** `srx-kit::overlay` owns the shared `APPROVAL_ESC_MICRO_HINT` constant for `srx-ui` and `srx-tui`. `srx-tui::ApprovalModal` blocks `Esc`, toggles with `Alt+A`, and shows a header beacon. `srx-web` highlights `.sn` files, emits `--syn-attr`, `--syn-tag`, and `--syn-doc`, sets zero shadows on `shunya-dark` and `hc-*`, and renders a `0 B` JS approval beacon.
+* **Status:** Proposed (Single Desktop Shell Authority; Replaces Waves 1–3)
+* **Standard:** ASD-STE100 Issue 9
+* **References:** [Brand Design](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Icons Spec](./icons.md) | [Morph Spec](./morph.md) | [Shell Pointer](./shell.md) | [Antigravity Pointer](./antigravity.md) | [OpenCode Surfaces](./opencode.md) | [T3 Code Parity](./t3code.md) | [Zed Parity](./zed.md) | [Sublime Parity](./sublime.md) | [Surfaces Spec](../specs/surfaces.md) | [Protocol Spec](../specs/proto.md) | [Feature Freeze](../features/freeze.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0005](../adr/0005-vt.md) | [Rune Dossier](../dossiers/opencode-rune/README.md) | [Rex Dossier](../dossiers/rex/README.md) | [Antigravity Dossier](../dossiers/google-antigravity/README.md) | [Design Index](./README.md)
 
 ---
 
-## Wave 3: Single-Authority Minimal Default Shell and Unified Tool Contract
+## Glossary and Invariants
 
-### Single-Authority Boundary
-
-This section is the single authority for the Sharbh `v0.1.0` default shell, `PartRegion` topology, `v2` layout file, `srx-webview` boundary, `srx-proto` drawer opcodes, and `srx-mobile` `postcard` tail order. It supersedes conflicting shell sections in [shell.md](./shell.md), [opencode.md](./opencode.md), [t3code.md](./t3code.md), [zed.md](./zed.md), and [antigravity.md](./antigravity.md). Domain parity specs stay scoped to their own features ([sublime.md](./sublime.md) owns `FF-175`–`FF-178`).
-
-### Six `PartRegion` Topology and Default Preset
-
-Keep six long-lived `PartRegion` entities: `TopBar`, `WorkspaceRail`, `MainStage`, `ToolDrawer` (evolved from `DiffDrawer`), `TerminalDock`, and `StatusBar`.
-
-* **Cold start (`WorkspaceMode::ThreadFirst`):** Close `ToolDrawer` and `TerminalDock` (`drawer_open = false`, `terminal_drawer_open = false`). Show zero persistent shell or tool tab bars.
-* **Peer `MainStage`:** Open `Thread` on zero-argument launch. Open `Editor` on cold `srx edit <file>` without a full repo scan. Warm attach switches to split view on wide windows (`>= 768 px`) and swaps on `NarrowDesktop` (`600–767 px`).
-* **Progressive editor tabs:** Hide the Editor buffer strip when one clean buffer is open in `ThreadFirst`. Show a 1-line Sublime buffer strip when two or more buffers, dirty drafts, or `FF-176` split tabs exist.
-* **Mode morph:** Switch between `ThreadFirst` and `IdeFull` in `O(1)` through `Cmd+Alt+M` / `Ctrl+Alt+M` (`SPC w m` in SSH TUI, `VER-SURF-26`).
-* **Orthogonal docks:** Keep bottom `TerminalDock` (`Cmd+J`) separate from right `ToolDrawer` so `Review` and `Terminal` stay open together.
-* **`TopBar` (Zone 0):** Keep native macOS clearance (`76 px` windowed, `12 px` fullscreen in `gpui/chrome.rs`), the non-stealing `Alt+A` Approval Beacon (`Esc`-immune `SafetyCapsuleLock`), the mode toggle, and the `Tools` pill (`Cmd+Shift+P` / `Ctrl+Shift+P`). Update numeric health badges through `srxd` push wakeups (`0 Hz` dormant).
-
-### Unified Tool Routing
-
-| Tool | Mount Location | `v0.1.0` Behavior |
-| :--- | :--- | :--- |
-| **`Open File`** | `MainStage` Editor (`Cmd+P`) | Fuzzy `CompoundGotoQuery` picker; loads into the center Editor stage. |
-| **`Review`** | Right `ToolDrawer` | Shared `HeadlessDiffReview` with hunk provenance and `UndoToast`. |
-| **`Terminal`** | Bottom `TerminalDock` (`Cmd+J`) | `alacritty_terminal` batched GPUI `Element` (`2,000`-line cap, `50–75 ms` resize debounce, `PTY Raw Lock`, `Shift+Esc` exit). |
-| **`Browser`** | Right `ToolDrawer` | `@eN` accessibility snapshot over `LoopbackPreviewProxy` (`<branch>-<hash>.localhost`, fail-closed under `AirgapLocal`) plus OS `"Open in Browser"`. |
-| **`Media`** | Right `ToolDrawer` | EXIF-stripped PNG, JPEG, and WebP rasters (`<= 10 MiB` input, distinct from `MAX_MEDIA_FILE_BYTES = 512 MiB`, downscaled to `<= 2048×2048`, `<= 16 MiB` decoded RGBA, evict on close). PDF, audio, and video use OS `"Open in Viewer"`. |
-| **`Plugins`** | Right `ToolDrawer` slot or `Cmd+,` | `UiSlotTree` summary (`TuiFallbackNode` on SSH TUI). |
-| **`Background Tasks`** | Right `ToolDrawer` slot or `Cmd+,` | Unified rollup across `runs`, `tasks`, `schedules`, `subagents`, and `processes`. |
-
-### `v0.1.0` `srx-webview` Boundary (`ADR-0001`)
-
-Honor accepted [ADR-0001](../adr/0001-ui.md): `v0.1.0` ships zero embedded WebViews and zero DNS resolution in `srxd`. `crates/srx-webview/src/pdf.rs` currently paints synthetic hash stripes, so PDF, audio, and video hand off to OS viewers in `v0.1.0`. Pass confirmed confined local file paths (`O_NOFOLLOW`) to OS media players; external players cannot resolve custom `srx-media://` URIs. Live embedded browser frames (`srx-webview` or `Interop` Chromium SHM) and visual PDF rendering land in `v0.2.0`. Reconcile [surfaces.md](../specs/surfaces.md) §1.1, §1.4, §3.6, §6.1, and §6.4 to match this boundary.
-
-For `v0.2.0` media and browser isolation, run two separate OS process roles from one `srx-webview` binary:
-
-* **`srx-webview serve --mode media`:** Stateless, zero-network, zero-vault rasterizer for PDF (`hayro`, `Apache-2.0 OR MIT`) and untrusted SVG (`resvg >= 0.45`, `features = ["text"]`, bundled in-memory font bytes, `system-fonts` disabled). Ban `resvg:<0.45.0` and `usvg:<0.45.0` in `deny.toml`. Scan `FORBIDDEN_PDF_ACTIONS` across decompressed objects.
-* **`srx-webview serve --mode browser`:** Stateful browser profile host with vault-domain network policy and independent lifecycle.
-* **Limits and framing:** Use OS resident memory limits (Linux cgroup or `RLIMIT_DATA`, macOS RSS watchdog, Windows Job Object; never `RLIMIT_AS 64 MiB`), supervisor `500 ms` timeout kill and respawn, and `30 s` idle reap on `--mode media`. Separate IPC framing with a 1-byte tag (`0x01` JSON, `0x02` binary PNG/WebP with `u32` big-endian length).
-
-### Single `v2` Layout File
-
-Persist layout state in one additive file: `workbench-layout.v2.json` (`0o600`, `O_NOFOLLOW`, `flock`/`LockFileEx`, atomic rename, `.bak` rotation, `<= 16 KiB`). Key records by `repo_root_hash` (matching `UiStateStore`) so concurrent windows never overwrite each other. Keep `ui-state.v1.json` and `workbench-layout.v1.json` immutable as read-only migration sources. On conflict between `v1` files, `workbench-layout.v1.json` wins. Force `drawer_open = false` and `terminal_drawer_open = false` on every cold start.
-
-### Disjoint `srx-proto` Opcodes and `CapFlags`
-
-Reserve `CapFlags::SHELL_DRAWER_V1 = 1 << 29` immediately after `QUOTA_POOL_V1 = 1 << 28` (`crates/srx-proto/src/version.rs:209`). Intersect it inside `DaemonRuntime::handshake`. Reuse `EXT_TAG_TRACE_CTX` (`0x0001`, 128-bit `trace_id` validated on `X-Srx-Trace-Id`) and `EXT_TAG_REQ_ID` (`0x0002`, `u64` request ID).
-
-| Opcode | Name | Notes |
-| :--- | :--- | :--- |
-| `0x00C2` | `CMD_WORKSPACE_FILE_LIST` | Confined directory listing for drawers and thin clients. |
-| `0x00C3` | `CMD_WORKSPACE_FILE_READ` | Confined paged file read (`<= 64 KiB` inline cap). |
-| `0x00C4` | `CMD_WORKTREE_DIFF_SUMMARY` | Lazy worktree diff summary list. |
-| `0x00C5` | `CMD_WORKTREE_DIFF_FILE` | Per-file diff hunks with canonical `srxd` hashes. |
-| `0x00C6..=0x00C9` | `CMD_BROWSER_{RESIZE,INPUT,HISTORY,CLOSE}` | Reserved for `v0.2.0` live browser control. |
-| `0x00CA` | `CMD_MEDIA_STAT_RANGE` | Unified bounded media metadata and byte-range descriptor. |
-| `0x00CB` | `CMD_BG_TASKS_SUMMARY` | Rollup (`<= 64 KiB` inline): `runs`, `tasks`, `schedules`, `subagents`, `processes`. |
-| `0x00CC` | `CMD_WEBVIEW_HEALTH` | Separate from LLM worker opcodes (`0x031F..=0x0323`). |
-| `0x00CD` | `CMD_WEBVIEW_RESTART` | Gated by `Cedar` and `TvKioskReadOnly`. |
-
-Slots `0x00B7` and `0x00CE..=0x00CF` remain free.
-
-### Frozen `srx-mobile` C-ABI and Two-Lane Queue
-
-Keep `SRX_MOBILE_ABI_VERSION = 1` and the exact 8 exported symbols in `srx_mobile.h`. Serialize positional `postcard` tail appends in this strict order:
-
-1. `IngestDeltaChunk`, `SessionDeltaBatch`, `TerminalGridPatch`.
-2. `BgTasksSummary`, `MediaMeta`, `WorkerHealth`.
-
-Add golden `postcard` byte-vector tests. Split `MobileSession::events` (`crates/srx-mobile/src/ffi.rs`) into a non-droppable Control lane (`ApprovalReady`) and a coalescing Delta lane. Keep the `PartRegion` ID enum free of `srx-editor` dependencies so `srx-kit --no-default-features --features std` and `srx-mobile` compile.
-
-### Six-Surface Matrix and `srx-web` Zero-JS Media
-
-| Surface | Default Posture and Key Bounds |
+| Term or ID | Definition |
 | :--- | :--- |
-| **`CLI` (`srx`)** | `srx edit [-w] <file>` passes the OS wait pipe through `srxd`; `srx import sublime` parses passive JSON/JSONC. |
-| **`Desktop` (`srx-ui`)** | Six `PartRegion` entities, `ThreadFirst` default, `<= 180 MiB` PSS, `0 Hz` dormant, `tokio`-free `DaemonWorker`. |
-| **`SSH TUI` (`srx-tui`)** | Two-zone layout at `>= 100` cols (`Mini` overlay `< 100` cols), shared `HeadlessDiffReview`, `< 30 MiB` RSS, `Tab` isolated in Editor. |
-| **`Web` (`srx-web`)** | Static SSR drawers use `script-src 'none'` (`0 B` JS) and same-origin `GET /api/v1/media/blob` (`Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff`, `img-src 'self'`; zero `blob:` URLs, zero `media-src`, zero inline SVG in user media responses). `/editor` keeps the Document-vs-Worker CSP `wasm32` island (`FF-106` `<= 2.0 MiB` cap, `FF-185` zero browser storage; `VER-SURF-77` baseline `305,763 B` / `298.6 KiB` `dist` gzip). |
-| **`Mobile` (`srx-mobile`)** | Frozen 8-symbol C-ABI, compact bottom sheets (`Compact`), tablet slide-overs (`Medium`, `768–1023 px`), read-only `Open File` or `<= 64 KiB` capped drafts per route, OS-native `Media` viewers over HTTP `206`. |
-| **`TV` (`--kiosk-tv`)** | Read-only 2×2 `NormalizedTileGrid` (`5%` overscan, OLED shift, `60 s` stale lock, zero mutations, `INV-SURF-10`). |
+| `INV-SURF-02` | Blocks untrusted repository configs from enabling egress, ACP paths, or theme/font overrides. |
+| `INV-SURF-10` | Locks `--kiosk-tv` to read-only `TvWallboardView` (`<= 2 Hz`, `5%` overscan, zero gestures). |
+| `VER-SURF-27` | Keeps active `SafetyCapsule` opaque, `Esc`-immune, and guarded by `500 ms` dwell. |
+| `SafetyCapsule` | Zone-0 approval prompt bound to server-side `payload_blake3` for `Allow` or `Deny` decisions. |
+| `Zone-0` | Highest-priority opaque optical layer that never blurs, dims, or yields to drawers. |
+| `Tier-3 Cedar` | High-risk command or file-mutation policy tier that requires explicit user approval. |
+| `AirgapLocal` | Default `EgressTier` that allows only local loopback traffic and blocks internet egress. |
+| `EgressTier` | User-global network policy (`AirgapLocal`, cloud proxy tiers, or `OrgMdm` enterprise cap). |
+| `CAS` | Content-addressed local blob store indexed by `ContentDigest` for large prompts and tool outputs. |
+| `BYO` | Bring-your-own external subscription or CLI authenticated outside Sharbh. |
+| `ACP` | Agent Client Protocol (`JSON-RPC` over confined stdio) for external CLI agents. |
+| `Interop` | Optional external runtime target invoked behind confinement and provenance labels. |
+| `ByoExecutionTier` | Execution provenance tag for turns handled by an external `BYO` `ACP` process. |
+| `ChangeId` | Immutable content hash identity for a workspace diff revision or checkpoint. |
+| `ChatNodeRecord` | Persisted turn record stored in daemon SQLite with sequence, provenance, and `CAS` refs. |
+| `.srxcap` | Local secret-scrubbed diagnostic trace bundle format for session troubleshooting. |
+| `StranglerSeam` | Trait boundary isolating legacy views from Track B replacement modules. |
+| `Track A` / `Track B` | Track A is the pure-Rust GPUI host; Track B is the `Prangri` GUI toolkit submodule. |
+| `Prangri` | Separate Sharbh GUI toolkit (`./prangri`) outside the Track A build graph. |
+| `Checkpoint 0D` | First multi-surface desktop readiness gate before docking or custom window chrome. |
+| `3-Lane RPC` | Priority IPC split: Lane 0 (`SafetyInput`), Lane 1 (control), Lane 2 (bulk reads). |
+| `Dormant0Hz` | Idle render state with zero frame ticks and zero wakeups per minute. |
+| `CUA` | Common User Access keyboard chord mode for editor actions (`Cmd+K` / `Ctrl+K` leader). |
+| `PTY Raw Lock` | Terminal focus mode that forwards keys and wheel gestures to the child shell. |
+| `CVD` / `DeltaE_OK` | Color-vision-deficiency mode and minimum OKLab perceptual separation (`>= 0.12`). |
+| `CIA` | Command-injection attack delivered through terminal control sequences or crafted clipboard text. |
+| `ttft_ms` | Time to first streamed response token in milliseconds. |
+| `mode` | Chat execution profile selected in the composer (`Agent`, `Plan`, or `Fast`). |
 
-### Keybindings, Pacing, and Execution Priority
+---
 
-Inherit [surfaces.md](../specs/surfaces.md) §3.7 for shortcuts: `Cmd+Shift+P` / `Ctrl+Shift+P` command and tool launcher, `Cmd+P` / `Ctrl+P` `Open File`, `Cmd+Alt+M` / `Ctrl+Alt+M` / `SPC w m` mode morph, `Cmd+J` `TerminalDock`, `Alt+A` Approval Beacon, and `Primary+K` strictly for two-stroke chords. Inherit [morph.md](./morph.md) for pacing (`InteractiveNative { refresh_mhz }` on active input or transitions; `Dormant0Hz` once settled or occluded).
+## Overview
 
-Prioritize runtime root-cause fixes before new drawer tools:
+This document is the single authority for Sharbh Desktop (`srx-ui`). It replaces Waves 1–3 of `design/workbench.md` in place. It reconciles conflicting chrome, shortcut, and layout rules across `design/opencode.md`, `design/t3code.md`, `design/zed.md`, `design/shell.md`, `design/antigravity.md`, and `specs/surfaces.md`.
 
-1. Persistent `tokio`-free `DaemonWorker` UDS thread (`0` UI-thread socket calls).
-2. Batched GPUI `Element` terminal renderer (`gpui/pty.rs`) and single scrollback source (`2,000`-line active cap).
-3. Deferred Frame-0 boot (`SystemNative` fonts, background `sync_daemon()` and `workspace.rescan()`).
-4. Retire `self.ag` mock cards and legacy `DesktopTab` renderers.
-5. Extract `PartRegion` IDs from `#[cfg(feature = "editor")]`.
+The goal is a calm, native GPUI daily-driver workspace for full-time software work. The resting layout uses OpenCode's low-chrome quiet, Antigravity's on-demand drawers and artifacts, and Rex's configurable vertical or horizontal auto-hiding session strip with sidebar gestures. Behind one off-thread daemon stream, out-of-process workers execute local models, OS-keychain cloud APIs, and confined `BYO` `ACP` agents.
 
-### Runtime State Reuse and `DaemonWorker` Contract
+---
 
-* **Single state host:** Reuse `DesktopShell` (`crates/srx-ui/src/shell.rs`) as the sole desktop state host; do not add a separate `WorkbenchStore`. Lazy-box `ide: Option<Box<IdeWorkbenchController>>` and `subsystems: Option<Box<IdeSubsystemsState>>` as the presenters for `WorkspaceMode::IdeFull` (`Board`, `Roadmap`, `Proposals`, `Plan`, `Debug`, `Tests`, `Notebooks`, `Problems`, `Output`, `DebugConsole`).
-* **Shared workspace primitives:** Reuse `srx_proto::SurfaceKind`, `KeybindingResolver`, `CommandPalette::builtin_actions()`, `srx_kit::PartViewHost` (all six `PartRegion` slots), and `crates/srx-drive` for SLO verification.
-* **Split `DaemonWorker` threads:** Run one persistent RPC dispatch thread plus one blocking push-subscription reader thread across UDS and Windows Named Pipes (`OwnedIpcHandle`). Route ingress through three lanes on one socket: Lane 0 non-droppable safety and input (`Cedar` decisions, `SESSION_WRITE`), Lane 1 latest-wins coalesced (`SESSION_RESIZE`, active fetch), and Lane 2 sheddable background (`sync`, rescans, `UiSlotTree` refreshes) with non-blocking `try_send`.
-* **Scoped stream routing:** Route stateful PTY and daemon responses by `(WorktreeId, SessionId, stream_seq)` directly into owning state. Restrict `worktree_epoch` discarding to ephemeral view queries. Exempt global control-plane events (`Approvals`, `UiPressurePush`, `Settings`, `Schedules`).
-* **IPC thread guard:** Enforce `ui.ipc.main_thread_calls_total == 0` at `srx-ui`'s IPC boundary (`DesktopDaemonClient` and `UiDaemonBridge`, never inside headless `srx-proto::LocalRpcClient`). Count in all builds and panic in debug/test only after UI-thread calls move off the main thread.
-* **Approval and pill integrity:** Bind `payload_blake3: [u8; 32]` in `ApprovalDecideReq` and verify it in `srxd` before execution to prevent TOCTOU. Generate `<= 2 KiB` inline pill summaries and `blake3` CAS handles in `srxd` or `srx-agent`.
-* **Off-thread raster decode and font epoch:** Decode local `v0.1.0` PNG, JPEG, and WebP rasters (`image 0.25`, `default-features = false`, `["png", "jpeg", "webp"]`) on GPUI's background executor within one shared `<= 32 MiB` decode and LRU cap (`<= 2048×2048`, `<= 16 MiB` RGBA8 per image). Read cached `doc.token_store` spans in `gpui/code.rs`, defer `EditorDocument::refresh_derived()` off file open, run `bg_font_verify` before `workspace.rescan()`, and tag terminal `ShapedLine` caches with a monotonic `font_profile_epoch`.
-* **Build-safe deletion order:** Migrate callers and tests in the same phase that deletes each legacy enum (`BottomPanelTab`, `DockPanelKind`, `InspectorTab`, `BottomDrawerTab`, `AuxPaneTab`, legacy `DesktopTab` renderers).
+## The Problem
 
-### Wave 3 Risks and Mitigations
+Sharbh Desktop currently contains visual clutter and incomplete daily workflows. Five root causes block full-time adoption:
 
-| Risk | Mitigation |
-| :--- | :--- |
-| `v1` rollback corruption | Keep `ui-state.v1.json` and `workbench-layout.v1.json` read-only; write `workbench-layout.v2.json` with `O_NOFOLLOW`, `flock`, atomic rename, and `.bak` rotation. |
-| Stale `FocusRestoreStack` tokens | Validate focus target existence on pop; fall back to `MainStage` when a drawer closes or worktree switches. |
-| `ApprovalReady` eviction on Mobile | Split `MobileSession::events` into a non-droppable Control lane and a coalescing Delta lane. |
-| `DaemonWorker` queue saturation or `srxd` restart | Three-lane priority ingress, non-blocking `try_send`, zero auto-retry on non-idempotent mutations, and reconnect resync. |
-| Approval payload TOCTOU | Verify `payload_blake3: [u8; 32]` server-side in `srxd` before execution and render Zone-0 opaque `alpha = 1.0` `SafetyCapsule`. |
-| Local image decode PSS spike or UI stall | Decode off-thread on GPUI background executor, downscale to `<= 2048×2048` (`<= 16 MiB` RGBA8), and enforce one `<= 32 MiB` shared decode and LRU cap. |
-| `NarrowDesktop` (`600–767 px`) split overflow | Swap `MainStage` instead of splitting on warm `srx edit` below `768 px`. |
-| `srx-webview` version drift | Reconcile `specs/surfaces.md` §1.1, §1.4, §3.6, §6.1, and §6.4 with `ADR-0001` (`v0.1.0` zero embedded WebViews). |
-| Security boundaries | Reuse `specs/surfaces.md` and `specs/sandbox.md` for `INV-GUI-07`, `O_NOFOLLOW`, `AirgapLocal`, `LinearSecretMatcher`, `TrustRank::UntrustedExternal`, and `Authorization: Bearer`. |
+1. **Additive chrome across competing specs:** `srx-ui` accumulated four overlapping chat models, 16 desktop tabs, 8 inspector tabs, and four local state files. The top bar packs duplicate `Files`, `Review`/`Diff`, and `Terminal` buttons. The thread view stacks a `Mission Control` header, a six-button Delta toolbar, an artifacts strip, and a redundant `< Workbench / Chat` wrapper.
+2. **Broken multiline input and code corruption:** Plain-text input and paste pass through HTML tag removal, which deletes text between `<` and `>`. Generics (`Vec<T>`, `Result<T, E>`), JSX, and comparison operators break silently. Shaping and hit-testing stop at line zero, selection stays collapsed at the end, OS input-method popups anchor at the top-left corner, and the composer caps input far below daemon limits.
+3. **Mock chat and unfinished live backends:** The thread view submits prompts to in-memory mock cards. The daemon chat handler returns a placeholder string instead of dispatching to worker processes. The daemon forbids LLM and TLS linkage, the cloud proxy lacks full provider headers and timeout errors, keychain storage lacks an audited FFI leaf, and UI chat helpers call the daemon synchronously on the render thread.
+4. **Unvirtualized plain-text timeline and missing visual gates:** Messages paint as raw unformatted text in an unvirtualized column with no Markdown parser, syntax highlighting, or collapsible thinking and tool rows. Desktop tests lack headless geometric layout assertions, multi-theme contrast audits, and live streaming end-to-end tests.
+5. **Cold-start dead end and state sprawl:** Under fail-closed `AirgapLocal` with zero backends configured, a fresh user hits an immediate error on the first prompt. Four overlapping state files duplicate desktop layout and quota panel settings.
 
-### Wave 3 Verification Commands
+---
 
-* Run `cargo fmt --check`.
-* Run `cargo check -p srx-kit --no-default-features --features std`.
-* Run `cargo check -p srx-mobile`.
-* Run `cargo build -p srx-web --target wasm32-unknown-unknown --release --no-default-features`.
-* Run `cargo deny check`.
-* Run `cargo test --release -p srx-drive --features gpui-native --test drive`.
-* Run `cargo xtask docs check`, `cargo xtask research check`, `cargo xtask track check`, `cargo xtask design check --strict`, and `cargo xtask site check --verify-target gh-pages --verify-target website`.
+## Goals
+
+* **Quiet resting shell:** Show a minimal top bar (`<= 40 px`), a centered `760 px` reading column, and a bottom composer. Keep Diff review, Files, Artifacts, and the Terminal dock closed at rest.
+* **Delete dead chrome:** Remove the mock Antigravity chat model, the legacy Zed agent model, the `Mission Control` header, the six-button Delta toolbar, the artifacts strip, duplicate top-bar pills, and the `< Workbench / Chat` wrapper. Move secondary views (`Board`, `Roadmap`, `Proposals`, `Debug`, `Tests`, `Notebooks`, `Plugins`, `Schedules`, `Pairing`, `Report`) to the command palette and Settings.
+* **Configurable session strip and gestures:** Provide a sessions-first strip (`Project -> Worktree -> Session`). Share the active worktree on `+ New Session`, and offer an explicit `New Worktree Session` action for Git isolation. Support vertical sidebar and horizontal integrated top-bar orientations, auto-hide overlay reveal in both orientations, a 2-finger trackpad swipe gesture, edge hover reveal, and `Cmd+B` / `Ctrl+B`.
+* **Multiline composer and safe paste:** Restrict HTML stripping strictly to HTML clipboard payloads. Preserve `<` and `>` on plain text, anchor OS input-method popups to the real composer bounds, support up to `256 KiB` prompts, add `@file` and `/` completions, and expose a live `Stop` button.
+* **Virtualized Markdown timeline:** Parse Markdown with `pulldown-cmark` into immutable sealed blocks plus one mutable streaming tail block. Virtualize rows with variable-height list layout, highlight fenced code blocks, sanitize links and BiDi controls, and collapse thinking and tool outputs.
+* **Three live backend families in Phase 1:** Ship one canonical off-thread push stream backed by supervised workers for local loopback engines (`Ollama`, `MLX`, `llama.cpp`, `mistral.rs`), direct OS-keychain cloud APIs (`Anthropic`, `OpenAI`, `Google`, `OpenRouter`), and confined `BYO` `ACP` agents (`Claude Code`, `Codex`, `Gemini CLI`, `OpenCode`). Keep daemon idle memory under `50 MiB` with zero LLM and zero TLS linkage.
+* **No vendor GPUI edits in Phase 1:** Keep GPUI `0.3.0` unmodified inside `vendor/gpui_platform_apple/`. Solve gesture, hover, IME, and tab geometry requirements with public GPUI events and first-party Sharbh code.
+* **Stable layout persistence:** Keep `workbench-layout.v2.json` unchanged on disk for per-repository geometry. Store the four user-global preferences in `~/.config/srx/config.toml`. Retire `quota-panel.v1.json`.
+* **Hard quality gates:** Meet `< 100 ms` Frame 0, `<= 180 MiB` idle PSS for the UI process, `Dormant0Hz` at rest, `INV-SURF-10` kiosk isolation, `VER-SURF-27` `Esc`-immune approvals, `INV-SURF-02` workspace config isolation, and automated geometry, contrast, live E2E, and linkage gates.
+
+---
+
+## Non-Goals
+
+* This design does not create a fifth standalone desktop RFC or a `workbench-layout.v3.json` file.
+* This design does not link LLM SDKs, `rustls`, HTTP clients, or WebViews into `srxd` or `srx-ui`.
+* This design does not link the 22-crate `anomalyco/rune` workspace alongside GPUI `0.3.0`, add a second GPU renderer, or embed JavaScript runtimes.
+* This design does not patch `vendor/gpui_platform_apple/` or port `rune-motion`, `rune-justify`, or AppKit 3-finger swipe hooks in Phase 1.
+* This design does not alter `srx-mobile`'s frozen C-ABI, `srx-web`'s zero-storage boundary, or Track B `Prangri` isolation.
+* This design does not add arbitrary recursive N-pane docking, multi-window drag-out tabs, or custom Linux and Windows window decorations before Checkpoint `0D`.
+
+---
+
+## Open Questions
+
+None.
+
+---
+
+## Critical User Journeys (CUJs)
+
+### CUJ 1: Cold-Start Onboarding Under `AirgapLocal`
+
+* **Given:** A developer launches Sharbh Desktop in a Git repository with zero API keys, no cloud allowlist, and default `AirgapLocal` policy.
+* **When:** The window opens or the developer submits a first prompt.
+* **Then:** Frame 0 paints in `< 100 ms` with all drawers closed. The `760 px` reading column shows an inline setup card that probes local loopback engines and installed `ACP` CLIs with zero external network calls. The developer selects one of three paths: connect a local model, add a cloud API key with explicit egress opt-in, or attach an external `ACP` CLI. Unsent composer text stays intact across setup.
+
+### CUJ 2: Daily Coding Conversation and Multiline Composition
+
+* **Given:** An active session connects to a local, cloud, or `ACP` backend under any of the 22 built-in themes and 44 `CVD`-safe states.
+* **When:** The developer types or pastes a multiline prompt containing Rust generics (`Result<Vec<T>, E>`), stack traces up to `256 KiB`, and IME input, then presses `Enter` (`Shift+Enter` inserts a newline).
+* **Then:** Characters between `<` and `>` stay intact. OS IME popups anchor directly at the caret. Paste guards strip terminal escape hazards and flag detected secrets. Streamed tokens coalesce off the UI thread at `<= 60 Hz` into sealed Markdown blocks and one tail block. Fenced code blocks show syntax colors and a copy button. Thinking and tool outputs collapse cleanly with a live `Stop` button. Pacing drops to `Dormant0Hz` when the turn ends.
+
+### CUJ 3: Vertical or Horizontal Session Strip, Auto-Hide, and Swipe Reveal
+
+* **Given:** The developer works across sessions grouped as `Project -> Worktree -> Session`.
+* **When:** The developer creates a session, switches between vertical sidebar and horizontal integrated top-bar tabs, enables auto-hide, and triggers a 2-finger trackpad swipe, edge hover, or `Cmd+B` / `Ctrl+B`.
+* **Then:** `+ New Session` shares the active worktree without creating Git state; `New Worktree Session` creates an isolated worktree. In auto-hide mode, reveal paints as a matte overlay sheet without shifting the `760 px` reading column. Reveal avoids macOS traffic lights and the drag corridor, avoids hijacking horizontal scroll inside code blocks, diffs, or terminals, and respects `reduced_motion`. Preferences persist in `~/.config/srx/config.toml`.
+
+### CUJ 4: On-Demand Diff Review, Files, Terminal Dock, and Approval Beacon
+
+* **Given:** The developer works in the quiet resting shell while an agent edits files and requests a `Tier-3 Cedar` approval in the active or a background session.
+* **When:** The Approval Beacon appears in the top bar, the developer presses `Alt+A` or clicks the beacon, presses `Esc`, selects `Allow` or `Deny`, and then opens Diff review, Files (`Cmd+P`), and Terminal (`Cmd+J`).
+* **Then:** Clicking the beacon opens a non-destructive queue popover with a session jump link and preserves reading focus. An active `SafetyCapsule` blocks `Esc`, displays `Allow`, `Deny`, and `Alt+A` hints, applies the `500 ms` dwell guard, and blocks auto-hide and drawer toggles. Diff review shows canonical hunk hashes with apply and revert actions. Files opens in the main stage. Terminal restores composer focus on close.
+
+### CUJ 5: Multi-Backend Switching and Error Recovery
+
+* **Given:** Local, cloud API, and `BYO` `ACP` backends are configured.
+* **When:** The developer switches backends or hits an error (locked keychain, `AirgapLocal` deny, HTTP 401 or 429, offline local server, SSE timeout, or crashed `ACP` child).
+* **Then:** The composer and session header display the active trust tier (`Local`, `Cloud`, or `Interop / BYO`). Each error displays a plain-English inline banner with one recovery button (`Unlock Keychain`, `Allow Cloud Egress`, `Check Local Server`, `Re-authenticate CLI`, `Retry`, or `Switch Model`). Partial streamed text and composer drafts stay intact, and a secret-scrubbed trace ID records to `.srxcap`.
+
+### CUJ 6: TV Kiosk Isolation and Safe Layout Upgrade
+
+* **Given:** A user holds an existing `workbench-layout.v2.json` file or launches `--kiosk-tv`.
+* **When:** The updated desktop binary starts on a workstation or TV display, or rolls back to an earlier release.
+* **Then:** Desktop loads `workbench-layout.v2.json` directly for per-repository geometry and stores the four new global preferences in `~/.config/srx/config.toml`. Legacy `quota-panel.v1.json` stops receiving writes. Dead mock chat models (`self.ag` and `self.zed_agent`) are absent; `self.zed_delta` remains strictly as a non-resting Diff provenance adapter; `self.oc` is the sole chat model. TV kiosk mounts read-only `TvWallboardView` with gestures, composer, and drawer mutations disabled.
+
+---
+
+## Technical Plan (Architecture)
+
+```mermaid
+flowchart LR
+  subgraph UIProc["srx-ui Process (GPUI 0.3.0, Unmodified Vendor)"]
+    Shell["DesktopShell + 6 PartRegion Slots"]
+    Entities["Child Entities: Timeline / Composer / TerminalDock"]
+    Worker["DaemonWorker (3-Lane RPC + 1 Push Thread)"]
+    Shell <--> Entities
+    Shell <--> Worker
+  end
+
+  subgraph OutOfProc["Out-of-Process Control Plane and Workers"]
+    Daemon["srxd (Zero-LLM / Zero-TLS, SQLite + CAS + Cedar)"]
+    Agent["srx-agent (AgentLoopRunner + ACP Adapter)"]
+    Llm["srx-llm serve (Loopback Local Engines)"]
+    Proxy["srx-proxy (rustls + Keychain Sole Owner)"]
+    Acp["BYO ACP CLIs (Confined via srx-sandbox-sys)"]
+  end
+
+  Worker <-->|"Client Socket max 64 KiB"| Daemon
+  Daemon <-->|"Worker Socket 0x0350..=0x0353"| Agent
+  Agent -->|"AirgapLocal HTTP/1.1"| Llm
+  Agent -->|"Loopback HTTP + Signed Receipt"| Proxy
+  UIProc -->|"Private stdin pipe: --keychain-set / --keychain-delete"| Proxy
+  Agent -->|"Confined stdio JSON-RPC"| Acp
+```
+
+### 1. System Topology and Secrets Boundary
+
+`srxd` remains a zero-LLM, zero-TLS control plane (`< 50 MiB` idle RSS). All inference, keychain access, TLS egress, and `ACP` subprocesses run out of process.
+
+* **Audited keychain leaf (`srx-sandbox-sys::keychain`):** `crates/srx-sys/src/lib.rs` enforces `#![forbid(unsafe_code)]`, so native `SecItem*` and `DPAPI` FFI cannot live there. Add a feature-gated `keychain` module inside `crates/srx-sandbox-sys` (`#![deny(unsafe_code)]`, `undocumented_unsafe_blocks = "deny"`, `libc`, `windows-sys`). Do not add `tokio` or unconditional keychain dependencies to `srx-sys`, `srx-ui`, or `srxd`.
+* **Sole keychain owner (`srx-proxy`):** `srx-proxy` is the only binary that reads, writes, or deletes OS keychain secrets. This prevents macOS Keychain ACL prompts across multiple binaries and keeps raw secrets out of `srxd`. `srx-ui` sends new or deleted secrets directly to `srx-proxy --keychain-set` or `--keychain-delete` over a private stdin pipe. `srx-ui` then registers only the opaque URI (`keychain://<service>/<account>`) with `srxd` via existing `CMD_AUTH_PROVIDER` (`0x0094`). Unify all keychain references on `keychain://` to match `crates/srx-sandbox/src/broker.rs`. Drop `0x00D9`.
+* **Direct cloud egress (`srx-proxy`):** Require explicit user-global `EgressTier != AirgapLocal` (never settable from repo `.srx/config.toml` per `INV-SURF-02`). Add a per-provider route, hostname, and header table inside `crates/srx-sandbox/src/proxy_server.rs` and `crates/srx-sandbox/src/bin/srx_proxy.rs`:
+
+| Provider | Allowed Host | Auth Header | Required Extra Header or Policy |
+| :--- | :--- | :--- | :--- |
+| `Anthropic` | `api.anthropic.com` | `x-api-key` | `anthropic-version: 2023-06-01` |
+| `OpenAI` | `api.openai.com` | `Authorization: Bearer` | Standard JSON SSE streaming |
+| `Google` | `generativelanguage.googleapis.com` | `x-goog-api-key` | Standard SSE streaming (`alt=sse`) |
+| `OpenRouter` | `openrouter.ai` | `Authorization: Bearer` | `AggregatorGuardPolicy` (`provider.data_collection = "deny"`) |
+
+* **Receipt binding, reload, and timeouts:** Authenticate every `srx-agent -> srx-proxy` loopback request with a signed `X-Srx-Declassification-Receipt` that binds `credential_slot` and `target_host`. When `srx-proxy --keychain-set` or `--keychain-delete` finishes, `srxd::sup` triggers a clean `srx-proxy` reload or restart so `BrokerSecretResolver` (`keychain://`) serves updated keys without stale `InMemoryBrokerResolver` boot snapshots. Emit an explicit SSE error frame (`TurnFailed` with `SseIdleTimeout` or `SseMaxDuration`) on `60 s` idle or `300 s` max timeout instead of exiting cleanly with zero error.
+* **Confined `BYO` `ACP` workers (`srx-agent` -> `srx-sandbox-sys`):** Depend directly on `srx-sandbox-sys` (not `srx-sandbox`) in `crates/srx-agent/Cargo.toml` with tokio feature `"process"`. Spawn each `ACP` CLI via `srx_sandbox_sys::spawn_confined_process` and `scrub_child_env` after `srx_sys::resolve_helper_bin` validation:
+  * **Filesystem:** Read-write strictly inside the active Git worktree; read-only or denied elsewhere.
+  * **Allowlist:** Per-CLI executable, credential-file, and outbound host allowlists for `claude`, `codex`, `gemini`, and `opencode`.
+  * **Approval mediation:** Map every `ACP` `session/request_permission` call to a `SafetyCapsule` approval request (`VER-SURF-27`).
+  * **Lifecycle:** Spawn workers lazily (`0 B` boot RSS). Cap concurrent `ACP` children at `2` per session. Reap idle workers after `60 s` via `srx_sandbox_sys::terminate_process_group`.
+
+### 2. Canonical Wire Protocol and Off-Thread Push Streaming
+
+Reuse existing opcodes and add only one client opcode (`0x00F1`) plus one capability flag (`CapFlags::CHAT_STREAM_V1 = 1 << 41` after `PROTOCOL_WAVE2_V1 = 1 << 40`). Mirror all new opcodes in `rpc_kind` inside `crates/srx-proto/src/version.rs`. Carry `EXT_TAG_TRACE_CTX` (`0x0001`, 24 bytes) solely in `RpcEnvelope::ext_bytes` (never duplicated inside DTO payloads).
+
+#### Client-Plane Opcodes (`SocketPlane::Client`)
+
+| Opcode | Name | Direction | SocketPlane | Status | Body Codec and Purpose |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `0x0087` | `CMD_CHAT_PROMPT` | `Client -> srxd` | `Client` | Reused | JSON. Starts a turn. Inline UTF-8 prompt `<= 48 KiB`; prompts `> 48 KiB` store a local `CAS` blob and pass `ContentDigest`. Returns `turn_id`. |
+| `0x0089` | `CMD_CHAT_INTERRUPT` | `Client -> srxd` | `Client` | Reused | JSON. Cancels an active `turn_id` and interrupts the worker or `ACP` child. |
+| `0x0094` | `CMD_AUTH_PROVIDER` | `Client -> srxd` | `Client` | Reused | JSON. Registers or removes an opaque `keychain://<service>/<account>` URI. Never carries raw secrets. |
+| `0x00CE` | `CMD_EVENTS_SUBSCRIBE` | `Client -> srxd` | `Client` | Reused | JSON. Subscribes to `"chat"` and `"approval"` topics on one push reader thread with a `256`-event replay ring and `SnapshotReset` resync. |
+| `0x00F1` | `CMD_CHAT_BACKEND_LIST` | `Client -> srxd` | `Client` | New | JSON. Lists local loopback models, registered `keychain://` profiles, and allowlisted `ACP` binaries. |
+
+* **`64 KiB` client cap rule:** `SocketPlane::Client` rejects payloads above `64 KiB` (`INLINE_PAYLOAD_CAP`). `srx-ui` sends prompts `<= 48 KiB` inline inside `CMD_CHAT_PROMPT`. For prompts `> 48 KiB` and `<= 256 KiB`, `srx-ui` writes the UTF-8 payload to the local `CAS` store and transmits the `ContentDigest` handle.
+* **`CMD_CHAT_BACKEND_LIST` safety:** `srxd` makes zero HTTP requests and executes zero external binaries before consent. It uses `srx_sys::LoopbackPortScanner` plus `listener_pid_for_port` UID verification within a `150 ms` deadline, and `srx_sys::resolve_helper_bin` path checks only.
+* **Push stream backpressure:** One dedicated push-reader socket thread inside `crates/srx-ui/src/daemon.rs` handles `"chat"` and `"approval"` frames so long turns never block Lane 0 (`SafetyInput`) approvals or PTY writes. Bound the `srxd` per-session replay ring to `256` events (`<= 48 KiB` per frame). When a subscriber lags past the ring head, emit `SnapshotReset` so the UI re-reads authoritative state from SQLite.
+
+#### Worker-Plane Opcodes (`SocketPlane::Worker`, `WORKER_ID_CHAT_AGENT`)
+
+| Opcode | Name | Direction | Codec and Purpose |
+| :--- | :--- | :--- | :--- |
+| `0x0350` | `CMD_CHAT_WORKER_REGISTER` | `srx-agent -> srxd` | JSON. Registers `WORKER_ID_CHAT_AGENT` capabilities and session scope. |
+| `0x0351` | `CMD_CHAT_WORKER_TURN_START` | `srxd -> srx-agent` | JSON. Dispatches `session_id`, `turn_id`, `prompt_or_digest`, `backend_profile`, `mode`, `egress_tier`. |
+| `0x0352` | `CMD_CHAT_WORKER_CANCEL` | `srxd -> srx-agent` | JSON. Cancels `turn_id` and terminates any active `ACP` turn child group. |
+| `0x0353` | `CMD_CHAT_WORKER_EVENT` | `srx-agent -> srxd` | `postcard` or JSON frame (`<= 48 KiB`) carrying `ChatStreamEventKind` (`TextDelta`, `ReasoningDelta`, `ToolCallStart`, `ToolCallOutput`, `ToolCallDone`, `ApprovalRequired`, `TurnCompleted`, `TurnFailed`, `TurnCancelled`). |
+
+#### Closed `ChatErrorCode` Taxonomy
+
+| `ChatErrorCode` | Cause | Recovery Action Button |
+| :--- | :--- | :--- |
+| `AirgapDenied` | Request targets cloud host under `AirgapLocal` | `Allow Cloud Egress` |
+| `KeychainLocked` | OS keychain requires unlock or user consent | `Unlock Keychain` |
+| `KeyMissing` | `keychain://` reference has no stored secret | `Add Cloud API Key` |
+| `AuthRejected` | Upstream returned HTTP `401` or `403` | `Update API Key` |
+| `RateLimited` | Upstream returned HTTP `429` | `Retry` |
+| `LocalOffline` | Loopback inference server is unreachable | `Check Local Server` |
+| `LocalOom` | Local runtime ran out of memory | `Switch Model` |
+| `AcpMissing` | Allowlisted `ACP` binary is missing | `Install or Switch` |
+| `AcpAuthRequired` | `BYO` `ACP` CLI session expired | `Re-authenticate CLI` |
+| `AcpCrashed` | `ACP` subprocess exited abnormally | `Retry` |
+| `SseIdleTimeout` | `srx-proxy` idle timer (`60 s`) expired | `Retry` |
+| `SseMaxDuration` | `srx-proxy` turn cap (`300 s`) expired | `Retry` |
+| `StreamReset` | Replay ring overflow triggered `SnapshotReset` | `Reload Session` |
+| `PolicyBlocked` | `Cedar` or `OrgMdm` denied the action | `Switch Model` |
+| `CapabilityMissing` | Older `srxd` lacks `CapFlags::CHAT_STREAM_V1` | `Upgrade Daemon` |
+
+### 3. Resting Shell, Integrated Titlebar Tabs, Auto-Hide, and Input Precedence
+
+Keep `DesktopShell` (`crates/srx-ui/src/shell.rs`) as the desktop host over six `PartRegion` slots: `TopBar`, `WorkspaceRail`, `MainStage`, `DiffDrawer` (`PartRegion::TOOL_DRAWER`), `TerminalDock`, and `StatusBar`. Isolate hot rendering paths into three child GPUI entities (`Entity<TimelineView>`, `Entity<ComposerView>`, `Entity<TerminalDockView>`) so streaming tokens, typing, and PTY output do not re-render `SharbhDesktopView` or sibling slots.
+
+* **Legacy model disposition:**
+  * Delete `self.ag` mock chat (`thread_cards`, `chat_composer`, `submit_chat_composer()`). Move `view.ag.usage` to Settings/Command Palette.
+  * Delete `self.zed_agent`.
+  * Keep `self.zed_delta` strictly as a non-resting Diff provenance adapter behind `ToolDrawer`.
+  * Keep `self.oc` as the sole chat state model. Keep `provenance` and `thread_forks` accessible through `self.oc` session actions.
+  * Collapse `DesktopTab` and `InspectorTab` so primary rest shows only the conversation stage; route secondary tabs (`Board`, `Roadmap`, `Proposals`, `Debug`, `Tests`, `Notebooks`, `Plugins`, `Schedules`, `Pairing`, `Report`) through the command palette and Settings.
+* **Resting top bar (`40 px` base, scales to `200%` Dynamic Type):** Show macOS traffic-light clearance (`76 px` windowed, `12 px` fullscreen), repo/branch or integrated horizontal tabs, a dedicated `WindowControlArea::Drag` spacer child (`>= 80 px`), a width-isolated Approval Beacon (visible only when `pending > 0`), exactly three right tool toggles (`Files`, `Diff`, `Terminal`), and one Command/Settings button.
+* **Horizontal tab math (integrated inside the `40 px` top bar):**
+  * Compute `visible_tabs = floor((bar_width - fixed_chrome_px - 80.0) / min_tab_px)` with `min_tab_px = 120.0`.
+  * Reserve a fixed max width slot for the Approval Beacon so pending approvals never reflow tab geometry mid-session.
+  * Place `WindowControlArea::Drag` only on a dedicated spacer child element, never on the parent container wrapping tab buttons.
+  * When `available_tab_width < 2 * min_tab_px`, collapse horizontal tabs into one active session pill with an overflow picker.
+  * Scale top-bar height proportionally up to `200%` Dynamic Type so text never clips.
+* **Vertical rail and auto-hide overlay:** Vertical width defaults to `248 px` (`200..=360 px`). Both orientations support `AutoHide`. Reveal renders as a matte `bg_overlay` sheet over the outer margin (below `y = 40 px` for horizontal mode) with zero reading-column shift. Switch to click-outside slide-over whenever `((viewport_width - reading_col_width) / 2.0) < rail_width_px || main_stage_is_split`.
+* **Event-driven reveal triggers (zero `vendor/gpui_platform_apple/` edits in Phase 1):**
+  * **2-finger trackpad swipe:** Detect horizontal `gpui::ScrollEvent` (`ScrollDelta::Pixels`, `TouchPhase::Started/Moved/Ended`) in `crates/srx-ui/src/gpui/tabs.rs`. Latch only when `scroll_x == 0` at `TouchPhase::Started` and `|dx| > 2 * |dy|`. Ignore momentum tails, reject vertical-dominant pans, reset on window blur, and suppress entirely inside `PTY Raw Lock`.
+  * **Edge hot-zone:** Use `MouseMoveEvent` / `.on_hover` on an `8 px` edge strip with one-shot `150 ms` open and `300 ms` close timers. Disable the top `8 px` hot-zone in macOS fullscreen so it does not collide with the OS menu bar reveal.
+  * **Keyboard and affordance:** `Cmd+B` / `Ctrl+B` toggles the active strip. Render an unread or approval dot when a hidden session needs attention.
+* **Tool routing (`srx_kit::ToolId`):** Align drawer and stage toggles to `srx_kit::ToolId::{OpenFile, Review, Terminal, Browser, Media, Plugins, BackgroundTasks}`. `Files` (`OpenFile`, `Cmd+P`) mounts in `MainStage` (split alongside chat at `>= 1024 px`, swap below `1024 px`). `Diff` (`Review`) and Artifacts mount in `PartRegion::DiffDrawer` (`TOOL_DRAWER`). `Terminal` (`Cmd+J`) mounts in `PartRegion::TerminalDock` with `ResizeHandle::TerminalDock` (`120..=640 px`) and restores composer focus on close. `Browser`, `Media`, `Plugins`, and `BackgroundTasks` open lazily in `TOOL_DRAWER` from the command palette.
+* **Keyboard precedence (`specs/surfaces.md` §3.7 reconciliation):**
+  * `Cmd+Shift+P` / `Ctrl+Shift+P` always opens the Command Palette in every context.
+  * `Cmd+K` / `Ctrl+K` opens the Command Palette outside `Editor` chord contexts and enters `CUA` two-stroke chords inside active `Editor` buffers.
+  * `Alt+A` toggles the Approval Beacon popover (or minimizes/focuses active `SafetyCapsule`). `Esc` never dismisses `SafetyCapsule` (`VER-SURF-27`).
+  * `Shift+Esc` exits `PTY Raw Lock`. Mac uses `Cmd+*` shell chords; Linux and Windows use `Ctrl+Shift+*`.
+
+### 4. Multiline Composer, `DropPasteGuard`, and Virtualized Markdown
+
+* **Plain-text paste safety (`crates/srx-ui/src/security.rs`, `crates/srx-ui/src/gpui/input.rs`):** Split `DropPasteGuard` into `sanitize_plain_text` returning `PlainTextSanitizeResult` and `sanitize_html_clipboard`. Prefer `text/plain` over `text/html` on mixed clipboards. Restrict `strip_html_tags` strictly to `text/html`. On plain text, preserve `<` and `>`, strip ANSI C0/C1 sequences, `\x1b[200~`, `\x1b[201~`, and Trojan Source BiDi controls, and collapse large pastes into inspectable chips. Update the existing unit test at `crates/srx-ui/src/gpui/input.rs:568`.
+* **Secret override policy:** Allow user override of a detected secret warning strictly for `AirgapLocal` local models. Forbid unredacted secret override under `Cloud`, `Interop`, and `OrgMdm` tiers. Re-scan the complete prompt at submit time against the active target `EgressTier`.
+* **Multiline editor and IME anchor (`crates/srx-ui/src/gpui/composer.rs`):** Back the composer with concrete `srx_editor::RopeBuffer` and `EditorSession` (not trait `TextBuffer`) capped at `256 KiB`. Shape every wrapped visual line for `bounds_for_range` and `character_index_for_point`. Attach `window.handle_input` to the composer's painted `Bounds<Pixels>` and delete the `0×0` dummy canvas at `gpui_app.rs:13049-13054`. Block `Enter` submission during active `ImePreedit`.
+* **Virtualized Markdown (`crates/srx-ui/src/gpui/markdown.rs`):** Add `pulldown-cmark` (`MIT`, `default-features = false`) to `crates/srx-ui/Cargo.toml`. Parse each turn into immutable sealed blocks plus one mutable streaming tail block. Render blocks with `gpui::list` (`ListState`, `ListAlignment::Bottom`). Do not use `gpui::uniform_list` and do not build a parallel `HeightIndex`.
+* **Syntax highlighting and tool spill:** Add a synthetic fence-tag-to-extension mapper (`"rust" -> ".rs"`, `"typescript" -> ".ts"`, and similar) before calling `crate::syntax::tokenize_line`. Sanitize links with `Osc8LinkGuard` and strip BiDi controls. Declare `TOOL_OUTPUT_CAS_SPILL_BYTES: usize = 4_096` in `crates/srx-proto/src/daemon_rpc.rs` and expand spilled tool rows on demand via existing `CAS` blob fetch RPC.
+
+### 5. Configuration, Layout State, and Four-Layer Spec Authority
+
+Keep `workbench-layout.v2.json` unchanged on disk for per-repository geometry. Do not create `workbench-layout.v3.json` or `v2 -> v3` migration code.
+
+* **Per-repository geometry (`workbench-layout.v2.json`):** Normalize tool values to `srx_kit::ToolId`. Remove dead always-false `drawer_open` and `terminal_drawer_open` persistence writes; force drawers closed on cold start. Persist atomically with `0o600`, `O_NOFOLLOW`, `create_new`, `sync_all`, and `rename` (no `flock`/`LockFileEx` claim). Reconcile the duplicate `WorkbenchLayoutV2` definitions in `crates/srx-kit/src/shell.rs:264` and `crates/srx-ui/src/state.rs:825`.
+* **User-global preferences (`~/.config/srx/config.toml`):** Store `UserSurfaceConfig` with four fields: `tabs_orientation` (`"vertical"` | `"horizontal"`), `tabs_auto_hide` (`bool`), `send_on_enter` (`bool`), and `gestures_enabled` (`bool`).
+* **Retired sidecar:** Stop writing `quota-panel.v1.json` and remove its re-exports in `crates/srx-ui/src/lib.rs:84-99`.
+* **Four-layer documentation map:**
+  1. Visual grammar: [brand/DESIGN.md](../brand/DESIGN.md) and `brand/tokens.toml`.
+  2. Cross-surface normative specs: [specs/surfaces.md](../specs/surfaces.md) and [specs/proto.md](../specs/proto.md).
+  3. Desktop shell authority: `design/workbench.md` (this file).
+  4. Domain parity and pointer docs: [design/opencode.md](./opencode.md), [design/t3code.md](./t3code.md), [design/zed.md](./zed.md), [design/shell.md](./shell.md), [design/antigravity.md](./antigravity.md), [design/sublime.md](./sublime.md), and [design/README.md](./README.md).
+  Add a `srx-docgen` retired-token lint rejecting `workbench-layout.v3.json`, `shell-layout.v2.json`, `quota-panel.v1.json`, and `0x00D9` in active normative docs.
+
+### 6. Cold-Start Onboarding, Error Recovery, Pacing, and Observability
+
+* **Zero-backend state:** Show an inline setup card in the `760 px` column when `CMD_CHAT_BACKEND_LIST` returns zero usable backends. Keep composer text intact across setup.
+* **Unified `Dormant0Hz` pacing:** Drive repaints strictly from dirty-frame arrival (`active_chat_stream_count > 0 || pty_dirty_frame_pending`), never `|| terminal_drawer_open`. Cap the live turn elapsed-time label to `<= 1 Hz` only while the window is unoccluded. Drop immediately to `Dormant0Hz` when idle or occluded. Use `srx_ui::daemon::WorkerWakeupFn` (do not expose private `WakeupFlag` from `gpui_app.rs:403-439`).
+* **Traceability:** Generate a 24-byte `EXT_TAG_TRACE_CTX` in `RpcEnvelope::ext_bytes` across `srx-ui -> srxd -> srx-agent -> worker`. Log secret-scrubbed `backend_kind`, `provider_id`, `model_id`, `ttft_ms`, `tokens_in`, `tokens_out`, `tool_calls`, and `egress_tier` in `.srxcap`.
+
+---
+
+## Alternatives Considered
+
+* **Fifth standalone desktop RFC or Wave 4 append:** Rejected because append-only stacking across multiple RFCs caused the current chrome duplication and spec drift.
+* **Visual restyle only:** Rejected because keeping 14+ titlebar controls, the `Mission Control` header, Delta toolbar, and mock chat blocks daily work.
+* **Keep `self.ag` behind a feature flag:** Rejected because retaining four overlapping chat models keeps dead maintenance paths inside `gpui_app.rs`.
+* **Run cloud TLS inside `srxd`:** Rejected because `srxd` forbids LLM and TLS linkage (`< 50 MiB` idle RSS) and `srx-proxy` already owns `rustls` and `PinnedAllowRule`.
+* **Add `srx-sys/src/keychain.rs` or route raw secrets via `0x00D9`:** Rejected because `srx-sys` enforces `#![forbid(unsafe_code)]`, routing raw secrets through `srxd` breaks zero-secret isolation, and multi-binary Keychain access triggers repeated macOS ACL prompts.
+* **Create `workbench-layout.v3.json` with migration code:** Rejected because moving four user-global fields to `~/.config/srx/config.toml` leaves zero new per-repository layout fields and preserves `workbench-layout.v2.json` unchanged.
+* **Mint five new opcodes `0x00F1..=0x00D9`:** Rejected because `0x0087`, `0x0089`, `0x0094`, and `0x00CE` already cover prompt, interrupt, auth ref, and push subscribe; only `CMD_CHAT_BACKEND_LIST` (`0x00F1`) is missing.
+* **Use `gpui::uniform_list` or a parallel `HeightIndex`:** Rejected because `uniform_list` clips variable-height Markdown blocks, and `gpui::list` (`ListState`) already manages variable heights natively.
+* **Link the 22-crate `anomalyco/rune` workspace or port `rune-motion`/`rune-justify`:** Rejected because `deny.toml` denies unknown git dependencies, fat-LTO builds cost excessive time and RAM, and Phase 1 requires zero speculative motion or justification ports.
+* **Dedicated `32 px` horizontal tab sub-strip:** Rejected because integrated horizontal tabs inside the `40 px` top bar save vertical viewport height while keeping a `>= 80 px` drag corridor.
+* **Patch `vendor/gpui_platform_apple/` for 3-finger AppKit swipe:** Rejected for Phase 1 because public GPUI 2-finger `ScrollEvent`, edge hover, and `Cmd+B` deliver the reveal workflow with zero vendor fork debt.
+* **Auto-create a Git worktree on every `+ New Session`:** Rejected because sharing the active worktree avoids disk churn for quick chats while `New Worktree Session` offers explicit isolation.
+
+---
+
+## Non-Functional Requirements
+
+### Multi-Process PSS Budget Table
+
+| Process | Startup Mode | Idle PSS Budget | Active PSS Budget | Idle Reap TTL |
+| :--- | :--- | :--- | :--- | :--- |
+| `srx-ui` | Immediate | `<= 180 MiB` | `<= 320 MiB` | N/A |
+| `srxd` | Immediate | `< 50 MiB` RSS | `< 80 MiB` RSS | N/A |
+| `srx-agent` | Lazy on first turn | `0 B` at boot | `<= 64 MiB` (excl. child) | `60 s` |
+| `srx-proxy` | Lazy on cloud opt-in | `0 B` at boot | `<= 24 MiB` | `60 s` |
+| `srx-llm serve` | Lazy on local turn | `0 B` at boot | Model-dependent | `60 s` |
+
+### Performance, Security, and Accessibility
+
+* **Latency:** Frame 0 paints in `< 100 ms`. Warm session switch stays `< 16 ms` (`< 4 ms` inside the 4-entry LRU). Keystroke-to-glass stays `< 8 ms`.
+* **Memory caps:** Enforce `2,000`-line terminal scrollback, `4_096`-byte `CAS` tool output spill, `256 KiB` composer cap, `256`-event replay ring, and `<= 32 MiB` raster decode LRU.
+* **Security:** Fail closed in `AirgapLocal`. Enforce `INV-SURF-02`, `VER-SURF-27` (`500 ms` dwell, `Esc`-immune, `payload_blake3` TOCTOU check), `Osc8LinkGuard`, BiDi stripping, and `keychain://` sole ownership in `srx-proxy`.
+* **Accessibility:** Bind all tokens to [brand/DESIGN.md](../brand/DESIGN.md) (`22` themes, `44` `CVD`-safe states, `4 px` grid, `hc-*` contrast `>= 7.0:1`, `DeltaE_OK >= 0.12`, `200%` Dynamic Type scaling on the top bar). Extract `RovingTabIndex` outside `#[cfg(feature = "editor")]`.
+* **Multi-surface walls:** Preserve `srx-mobile` frozen C-ABI (`SRX_MOBILE_ABI_VERSION = 1`), `srx-web` `0 B` JS storage, `INV-SURF-10` TV kiosk, Track B `Prangri` isolation, and zero WebView or `libssl` linkage.
+
+---
+
+## Risks, STRIDE, and FMEA
+
+| Risk or Threat | STRIDE / Class | Failure Mode | Mitigation |
+| :--- | :--- | :--- | :--- |
+| `srx-agent` or `ACP` worker crash | Availability / Reliability | Orphaned child holds worktree lock or leaves spinner stuck | `srxd::sup` runs `terminate_process_group`, marks turn `TurnFailed(AcpCrashed)`, preserves partial output, drops to `Dormant0Hz`. |
+| Cancel races with `Tier-3` edit | Tampering / Race | `CMD_CHAT_INTERRUPT` arrives after edit approval executes | Daemon serializes turn cancel and `payload_blake3` approval commit under one transaction; stale approvals return error and show actual diff. |
+| Approval popover-to-capsule transition | Spoofing / UX | `Esc` or `Alt+A` dismisses an active approval accidentally | Popover closes on `Esc`; promoted `SafetyCapsule` ignores `Esc`, binds `Alt+A` strictly to minimize without deciding, enforces `500 ms` dwell. |
+| Local process abuses `srx-proxy` | Elevation of Privilege | Rogue loopback client reads `keychain://` API key | Require signed `X-Srx-Declassification-Receipt` binding `credential_slot` and `target_host` on every `srx-proxy` egress request. |
+| Mixed MIME or ANSI clipboard paste | Tampering / `CIA` | Crafted HTML or escape codes corrupt code or inject shell commands | Prefer `text/plain`, limit HTML stripping to `text/html`, strip ANSI C0/C1, `\x1b[200~`/`\x1b[201~`, and BiDi controls. |
+| Secret paste sent to cloud model | Information Disclosure | User overrides secret warning on a cloud or `Interop` session | Allow override only under `AirgapLocal`; re-scan full prompt at submit time against active `EgressTier`. |
+| Spec drift reintroduces old chrome | Governance / FMEA | Companion docs cite retired `v3`, `quota-panel.v1.json`, or `0x00D9` | `srx-docgen` retired-token lint fails CI when banned tokens appear in active normative docs. |
+
+---
+
+## History (Superseded Waves 1–3)
+
+* **Wave 1 (2026-12-25):** Decomposed initial `7,800`-line `gpui_app.rs` prototype into `crates/srx-ui/src/gpui/*`, added `alacritty_terminal` batched rendering, `srx-icons` SVG assets, and `workbench-layout.v1.json`.
+* **Wave 2 (2026-12-26):** Added six `PartRegion` slots, `SafetyCapsule` beacon, `FileIconResolver`, `ChangeId` provenance, and `TvWallboardView`.
+* **Wave 3 (2026-12-26):** Established `workbench-layout.v2.json`, zero-WebView boundary, `CapFlags::SHELL_DRAWER_V1 = 1 << 29`, opcodes `0x00C2..=0x00CD`, and 3-lane `DaemonWorker` IPC. Superseded in place by this document.
 
 ## Research Evidence Base
 
 | Paper | Relation | Domain | Grounding in This Document |
 | :--- | :--- | :--- | :--- |
-| [`10.1145/1073204.1073303`](https://doi.org/10.1145/1073204.1073303) | `baseline` | [editor](../research/editor.md) | Loop-Blinn curve rendering informs crisp GPU text and pane vector output. |
-| [`10.1145/344949.344959`](https://doi.org/10.1145/344949.344959) | `counterpoint` | [editor](../research/editor.md) | UI toolkit survey highlights maintenance risks in bespoke widget stacks. |
-| [`10.1145/1476589.1476628`](https://doi.org/10.1145/1476589.1476628) | `adopt` | [editor](../research/editor.md) | Response-time thresholds (`100 ms`) motivate moving daemon IPC off the UI render thread. |
-| [`2412.06090v1`](https://arxiv.org/abs/2412.06090v1) | `threat` | [terminal](../research/terminal.md) | Terminal CIA injection risks require `DropPasteGuard` and escape sanitization. |
-| [`2111.00169v2`](https://arxiv.org/abs/2111.00169v2) | `threat` | [editor](../research/editor.md) | Trojan Source BiDi risks require stripping BiDi and control characters from untrusted snapshots. |
+| [`10.1145/1073204.1073303`](https://doi.org/10.1145/1073204.1073303) | `baseline` | [editor](../research/editor.md) | Loop-Blinn curves guide crisp GPU glyph and vector rendering. |
+| [`10.1145/344949.344959`](https://doi.org/10.1145/344949.344959) | `counterpoint` | [editor](../research/editor.md) | UI toolkit survey documents maintenance costs in bespoke widget stacks. |
+| [`10.1145/1476589.1476628`](https://doi.org/10.1145/1476589.1476628) | `adopt` | [editor](../research/editor.md) | `100 ms` response threshold motivates off-UI-thread daemon IPC. |
+| [`2412.06090v1`](https://arxiv.org/abs/2412.06090v1) | `threat` | [terminal](../research/terminal.md) | Terminal `CSI` and escape-sequence `CIA` risks require `DropPasteGuard` sanitization. |
+| [`2111.00169v2`](https://arxiv.org/abs/2111.00169v2) | `threat` | [editor](../research/editor.md) | Trojan Source BiDi risks require stripping BiDi and control characters. |
+
+---
+
+## Detailed Implementation Plan
+
+Milestone 1 freezes the wire contract, mock echo seam, and `BackendDriver` trait. UI Milestones 3–5 run in parallel against the mock seam while Milestone 2 implements out-of-process backends.
+
+### Target Files to Create or Modify
+
+#### Milestone 1: Wire Protocol Freeze, Mock Seam, and Audited Keychain Leaf
+
+1. [crates/srx-proto/src/version.rs](../crates/srx-proto/src/version.rs) (Modify)
+   * Add `CapFlags::CHAT_STREAM_V1 = 1 << 41` after `PROTOCOL_WAVE2_V1 = 1 << 40`.
+   * Mirror `CMD_CHAT_BACKEND_LIST` (`0x00F1`) and worker opcodes `0x0350..=0x0353` in `rpc_kind`.
+2. [crates/srx-proto/src/daemon_rpc.rs](../crates/srx-proto/src/daemon_rpc.rs) (Modify)
+   * Reuse `0x0087`, `0x0089`, `0x0094`, and `0x00CE`; add only `CMD_CHAT_BACKEND_LIST` (`0x00F1`).
+   * Add worker opcodes `0x0350..=0x0353` for `WORKER_ID_CHAT_AGENT`.
+   * Define `TOOL_OUTPUT_CAS_SPILL_BYTES: usize = 4_096` and closed `ChatErrorCode` enum.
+   * Keep `EXT_TAG_TRACE_CTX` solely in `RpcEnvelope::ext_bytes`.
+3. [crates/srx-sandbox-sys/Cargo.toml](../crates/srx-sandbox-sys/Cargo.toml) (Modify), `crates/srx-sandbox-sys/src/keychain.rs` (Create), and [crates/srx-sandbox-sys/src/lib.rs](../crates/srx-sandbox-sys/src/lib.rs) (Modify)
+   * Add feature-gated `keychain` leaf under `#![deny(unsafe_code)]` and `undocumented_unsafe_blocks = "deny"`.
+   * Expose `KeychainRef` (`keychain://<service>/<account>`) and `KeychainStore` returning `Zeroizing<String>`.
+4. [crates/srx-ui/src/daemon.rs](../crates/srx-ui/src/daemon.rs) (Modify)
+   * Define `BackendDriver` trait and deterministic mock echo seam so UI Milestones 3–5 compile independently.
+   * Reuse exported `WorkerWakeupFn` for push-thread wakeups.
+
+#### Milestone 2: Out-of-Process Live Backends (`srx-sandbox`, `srx-agent`, `srxd`; `srx-llm` Reused Unchanged)
+
+5. [crates/srx-sandbox/Cargo.toml](../crates/srx-sandbox/Cargo.toml), [crates/srx-sandbox/src/broker.rs](../crates/srx-sandbox/src/broker.rs), [crates/srx-sandbox/src/proxy_server.rs](../crates/srx-sandbox/src/proxy_server.rs), and [crates/srx-sandbox/src/bin/srx_proxy.rs](../crates/srx-sandbox/src/bin/srx_proxy.rs) (Modify)
+   * Enable `srx-sandbox-sys/keychain` behind the `proxy` feature.
+   * Implement `--keychain-set` and `--keychain-delete` over a private stdin pipe.
+   * Wire `BrokerSecretResolver` to `keychain://` with signed `X-Srx-Declassification-Receipt` `credential_slot` binding.
+   * Add Anthropic (`anthropic-version`), OpenAI, Google (`x-goog-api-key`), and OpenRouter (`provider.data_collection = "deny"`) routes.
+   * Emit explicit SSE timeout and truncation error frames (`SseIdleTimeout`, `SseMaxDuration`).
+6. [crates/srx-agent/Cargo.toml](../crates/srx-agent/Cargo.toml), `crates/srx-agent/src/acp_client.rs` (Create), [crates/srx-agent/src/lib.rs](../crates/srx-agent/src/lib.rs), and [crates/srx-agent/src/main.rs](../crates/srx-agent/src/main.rs) (Modify)
+   * Depend directly on `srx-sandbox-sys` (not `srx-sandbox`) and enable tokio feature `"process"`.
+   * Execute native turns against unchanged `srx-llm serve` (`AirgapLocal`) or `srx-proxy` (cloud APIs).
+   * Spill tool outputs above `4_096` bytes to local `CAS`.
+   * Confine `ACP` children to worktree RW with per-CLI allowlists, `session/request_permission -> SafetyCapsule`, max `2` children, and `60 s` reap via `terminate_process_group`.
+7. [crates/srxd/src/lib.rs](../crates/srxd/src/lib.rs), [crates/srxd/src/server.rs](../crates/srxd/src/server.rs), [crates/srxd/src/rpc_lanes.rs](../crates/srxd/src/rpc_lanes.rs), [crates/srxd/src/sup.rs](../crates/srxd/src/sup.rs), and [crates/srxd/src/opencode.rs](../crates/srxd/src/opencode.rs) (Modify)
+   * Register `0x00F1` and worker opcodes `0x0350..=0x0353` in `server.rs` and `rpc_lanes.rs`.
+   * Supervise lazy `srx-agent`, `srx-proxy`, and `srx-llm` workers with `60 s` idle reap and key-reload restarts.
+   * Implement `CMD_CHAT_BACKEND_LIST` using `LoopbackPortScanner`, `listener_pid_for_port` UID checks (`<= 150 ms`), and `resolve_helper_bin`.
+   * Back `CMD_EVENTS_SUBSCRIBE` (`0x00CE`) with a `256`-event replay ring and `SnapshotReset`.
+   * Persist `ChatNodeRecord` and `ChangeId` entries in SQLite with zero raw secrets.
+
+#### Milestone 3: Headless `srx-kit` Tab Geometry and Existing `v2` Layout Hygiene
+
+8. `crates/srx-kit/src/tabs.rs` (Create), [crates/srx-kit/src/part.rs](../crates/srx-kit/src/part.rs), [crates/srx-kit/src/shell.rs](../crates/srx-kit/src/shell.rs), [crates/srx-kit/src/morph.rs](../crates/srx-kit/src/morph.rs), and [crates/srx-kit/src/lib.rs](../crates/srx-kit/src/lib.rs) (Modify)
+   * Extract `RovingTabIndex` out of `#[cfg(feature = "editor")]` so `--no-default-features --features std` compiles.
+   * Add pure-geometry `TabStripState` and `ChromeLayoutSolver` (zero `Instant::now` or `SystemTime::now` per `check_kit_clock_hygiene`).
+   * Enforce `visible_tabs`, pill collapse (`< 2 * min_tab_px`), `80 px` drag corridor, geometric slide-over predicate, and kiosk clamps.
+   * Reconcile duplicate `WorkbenchLayoutV2` definitions in `crates/srx-kit/src/shell.rs:264` and `crates/srx-ui/src/state.rs:825`.
+9. [crates/srx-ui/src/state.rs](../crates/srx-ui/src/state.rs) and [crates/srx-ui/src/lib.rs](../crates/srx-ui/src/lib.rs) (Modify)
+   * Keep `workbench-layout.v2.json` unchanged on disk; drop always-false `drawer_open` and `terminal_drawer_open` writes.
+   * Add `UserSurfaceConfig` in `~/.config/srx/config.toml` for `tabs_orientation`, `tabs_auto_hide`, `send_on_enter`, and `gestures_enabled`.
+   * Retire `quota-panel.v1.json` writes and remove its re-exports at `crates/srx-ui/src/lib.rs:84-99`.
+
+#### Milestone 4: Multiline Composer, `DropPasteGuard`, and Virtualized Markdown
+
+10. [Cargo.toml](../Cargo.toml), [crates/srx-ui/Cargo.toml](../crates/srx-ui/Cargo.toml), [deny.toml](../deny.toml), and [NOTICE](../NOTICE) (Modify)
+    * Add `pulldown-cmark` (`MIT`, `default-features = false`) to `crates/srx-ui/Cargo.toml`.
+    * Record `MIT` attribution for `pulldown-cmark` only in `NOTICE`.
+11. [crates/srx-ui/src/security.rs](../crates/srx-ui/src/security.rs) and [crates/srx-ui/src/gpui/input.rs](../crates/srx-ui/src/gpui/input.rs) (Modify)
+    * Split `DropPasteGuard` into `sanitize_plain_text` (`PlainTextSanitizeResult`) and `sanitize_html_clipboard`.
+    * Prefer `text/plain` over `text/html`; strip ANSI C0/C1, `\x1b[200~`, `\x1b[201~`, and BiDi controls on plain text.
+    * Allow secret override only in `AirgapLocal` and re-scan at submit time against active `EgressTier`.
+    * Update `crates/srx-ui/src/gpui/input.rs:568` unit test.
+    * Upgrade input to `srx_editor::RopeBuffer` and `EditorSession` (`256 KiB` cap) with painted `Bounds<Pixels>` IME anchor.
+12. `crates/srx-ui/src/gpui/composer.rs` (Create) and `crates/srx-ui/src/gpui/markdown.rs` (Create)
+    * Build `ComposerView` child entity with IME-safe `Enter` / `Shift+Enter`, grouped backend picker, `@file`/`/` completions, and `Stop` button.
+    * Build `TimelineView` with `pulldown-cmark` sealed blocks, one tail block, and `gpui::list` (`ListState`, `ListAlignment::Bottom`).
+    * Map fence info strings to synthetic extensions for `crate::syntax::tokenize_line`.
+    * Sanitize links with `Osc8LinkGuard` and collapse thinking and tool outputs above `4_096` bytes.
+
+#### Milestone 5: Quiet Shell Purge, Off-Thread Streaming, Tabs, and Drawers
+
+13. `crates/srx-ui/src/gpui/chat_stream.rs` (Create) and [crates/srx-ui/src/daemon.rs](../crates/srx-ui/src/daemon.rs) (Modify)
+    * Subscribe to `"chat"` and `"approval"` on one push thread (`0x00CE`) with `256`-event ring resync.
+    * Coalesce deltas at `16–33 ms` (`<= 60 Hz`) via `WorkerWakeupFn`.
+    * Drive `Dormant0Hz` strictly on dirty-frame arrival and cap elapsed timer at `<= 1 Hz` unoccluded.
+    * Enforce `set_strict_main_thread_ipc_guard(true)` in debug and test builds.
+14. `crates/srx-ui/src/gpui/tabs.rs` (Create), [crates/srx-ui/src/gpui/chrome.rs](../crates/srx-ui/src/gpui/chrome.rs), [crates/srx-ui/src/gpui/rail.rs](../crates/srx-ui/src/gpui/rail.rs), [crates/srx-ui/src/gpui/thread.rs](../crates/srx-ui/src/gpui/thread.rs), [crates/srx-ui/src/gpui/splits.rs](../crates/srx-ui/src/gpui/splits.rs), [crates/srx-ui/src/gpui/inspector.rs](../crates/srx-ui/src/gpui/inspector.rs), [crates/srx-ui/src/gpui/capsule.rs](../crates/srx-ui/src/gpui/capsule.rs), [crates/srx-ui/src/gpui/palette.rs](../crates/srx-ui/src/gpui/palette.rs), and [crates/srx-ui/src/gpui/mod.rs](../crates/srx-ui/src/gpui/mod.rs) (Modify)
+    * Render integrated `40 px` top bar with dedicated `WindowControlArea::Drag` spacer, pill collapse, width-isolated Approval Beacon, and `Files`, `Diff`, `Terminal` toggles.
+    * Add 2-finger `ScrollEvent` swipe detector, `8 px` hover hot-zone (`150 ms`/`300 ms`, disabled in macOS fullscreen), and `Cmd+B` toggle in `tabs.rs`.
+    * Delete `Mission Control` header, six-button Delta toolbar, artifacts strip, and mock card rendering from `thread.rs`.
+    * Wire `Cmd+Shift+P` vs `Cmd+K` precedence in `palette.rs`.
+    * Scope `PartRegion::DiffDrawer` (`TOOL_DRAWER`) to `srx_kit::ToolId` and add `ResizeHandle::TerminalDock` with composer focus return.
+    * Enforce `SafetyCapsule` `Esc`-immunity and `Allow`/`Deny`/`Alt+A` hints in `capsule.rs`.
+15. [crates/srx-ui/src/gpui_app.rs](../crates/srx-ui/src/gpui_app.rs), [crates/srx-ui/src/opencode_desk.rs](../crates/srx-ui/src/opencode_desk.rs), [crates/srx-ui/src/antigravity.rs](../crates/srx-ui/src/antigravity.rs), [crates/srx-ui/src/shell.rs](../crates/srx-ui/src/shell.rs), and [crates/srx-ui/src/main.rs](../crates/srx-ui/src/main.rs) (Modify)
+    * Delete `self.ag` mock chat, `self.zed_agent`, `< Workbench / Chat` wrapper, and `0×0` dummy IME canvas (`gpui_app.rs:13049-13054`).
+    * Keep `self.zed_delta` as a non-resting Diff provenance adapter and `self.oc` as the sole chat model.
+    * Mount `TimelineView`, `ComposerView`, and `TerminalDockView` as child GPUI entities.
+    * Remove synchronous UI-thread `DesktopDaemonClient` calls from `opencode_desk.rs` and `gpui_app.rs`.
+
+#### Milestone 6: Spec Consolidation and Verification Suites
+
+16. [design/opencode.md](./opencode.md), [design/t3code.md](./t3code.md), [design/zed.md](./zed.md), [design/shell.md](./shell.md), [design/antigravity.md](./antigravity.md), [specs/surfaces.md](../specs/surfaces.md), [specs/proto.md](../specs/proto.md), and [design/README.md](./README.md) (Modify)
+    * Remove contradictory `shell-layout.v2.json`, stale opcodes, and conflicting rail rules from companion docs.
+    * Reconcile `specs/surfaces.md` §3.7 `Cmd+K` precedence and remove duplicate §6.5/§6.6 headings.
+    * Register `CMD_CHAT_BACKEND_LIST` (`0x00F1`), `CapFlags::CHAT_STREAM_V1`, and `0x0350..=0x0353` in `specs/proto.md`.
+    * Add `srx-docgen` retired-token lint rules and update [design/README.md](./README.md).
+17. [crates/srx-ui/src/gpui/tests.rs](../crates/srx-ui/src/gpui/tests.rs), [crates/srx-ui/tests/live_desktop.rs](../crates/srx-ui/tests/live_desktop.rs), [crates/srx-drive/Cargo.toml](../crates/srx-drive/Cargo.toml), [crates/srx-drive/src/lib.rs](../crates/srx-drive/src/lib.rs), and [crates/srx-drive/tests/drive.rs](../crates/srx-drive/tests/drive.rs) (Modify)
+    * Update stale selector tests while keeping all `INV-SURF-10`, `VER-SURF-27`, `INV-SURF-02`, and `Dormant0Hz` assertions.
+    * Add paste fixtures for `Vec<T>`, `a < b && c > d`, HTML comments, ANSI escapes, BiDi controls, and mixed MIME clipboards.
+    * Add `VisualTestContext` bounds checks for top bar, pill collapse, `760 px` column, `200%` Dynamic Type, and multiline IME anchor.
+    * Extend `srx-drive` (screenshot and contrast harness owner) for `sharbh-dark`, `sharbh-light`, `shunya-dark`, and `hc-dark` contact sheets.
+    * Keep `srx-xtask` as the owner of static hygiene, docs, linkage, and `gui wall` checks.
+    * Add live loopback E2E coverage inside `tests/live_desktop.rs` against pre-built worker binaries.
+
+---
+
+### Verification Plan
+
+Run each command separately and confirm zero errors:
+
+1. `cargo fmt --all -- --check`
+2. `cargo clippy --workspace --all-targets -- -D warnings`
+3. `cargo check -p srx-kit --no-default-features --features std`
+4. `cargo check -p srx-mobile`
+5. `cargo build -p srx-web --target wasm32-unknown-unknown --release --no-default-features`
+6. `cargo tree -p srxd --no-default-features`
+7. `cargo deny --config deny.toml check`
+8. `cargo deny --config deny.toml --manifest-path crates/srx-ui/Cargo.toml --features gpui-native check`
+9. `cargo xtask gui wall`
+10. `cargo test -p srx-proto -p srx-sandbox-sys -p srx-kit -p srx-sandbox -p srx-agent -p srxd`
+11. `cargo test -p srx-ui --features gpui-headless`
+12. `cargo test --release -p srx-drive --features gpui-native --test drive`
+13. `cargo build -p srxd -p srx-agent -p srx-sandbox --features srx-sandbox/proxy`
+14. `cargo test -p srx-ui --features gpui-headless --test live_desktop`
+15. `cargo build -p srx-ui --features gpui-native`
+16. `cargo xtask gui linked-libs target/debug/srx-ui`
+17. `cargo run -p srx-ui --features gpui-native -- --headless-bench`
+18. `cargo xtask docs sync && cargo xtask docs check`
+19. `cargo xtask research check`
+20. `cargo xtask track check`
+
+* **Benchmark note:** `crates/srx-ui/src/main.rs` `--headless-bench` currently runs `HeadlessDesktopBackend` and prints `rss_bytes`. Extend it in Milestone 6 to report GPUI Frame 0 latency, PSS, and `Dormant0Hz` idle wakeup counts.
+* **`cargo xtask track check`:** Confirms Track A crates hold zero build or runtime dependency on Track B (`./prangri` or `./shulni`).
