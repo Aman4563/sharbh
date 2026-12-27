@@ -1899,8 +1899,10 @@ fn append_llama_kv_quant_args(args: &mut Vec<String>, help_text: &str, kv_quant:
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 const DEFAULT_METAL_COMPUTE_PER_BUFFER: &str = "512";
 
+#[cfg(any(target_os = "macos", test))]
 fn resolve_metal_compute_per_buffer(raw: Option<&str>) -> String {
     if let Some(val) = raw.map(str::trim)
         && !val.is_empty()

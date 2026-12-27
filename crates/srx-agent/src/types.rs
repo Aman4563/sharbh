@@ -578,107 +578,6 @@ fn parse_anthropic_tools_json(raw: Option<&str>) -> Option<Vec<serde_json::Value
     Some(converted)
 }
 
-#[cfg(test)]
-mod tools_json_tests {
-    use super::*;
-
-    #[test]
-    fn loopback_request_body_emits_tools_for_openai_and_anthropic() {
-        let req = LlmRequest {
-            session: SessionId([1u8; 16]),
-            idempotency_key: IdempotencyKey([2u8; 16]),
-            prefix_hash: BlobDigest(ContentDigest([0u8; 32])),
-            model_id: "m".to_owned(),
-            intent: ModelIntent::Standard,
-            cache_retention: CacheRetention::Default,
-            grammar: GrammarConstraint::None,
-            max_output_tokens: 64,
-            messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
-            tools_json: Some(crate::prompt::zone0_tools_json()),
-        };
-        let oai: serde_json::Value = serde_json::from_str(
-            &build_loopback_request_body(WireProtocol::OpenAiChat, &req, false)
-                .unwrap_or_else(|e| panic!("oai body: {e}")),
-        )
-        .unwrap_or_else(|e| panic!("oai json: {e}"));
-        assert_eq!(oai["tools"].as_array().map(Vec::len), Some(9));
-        let anth: serde_json::Value = serde_json::from_str(
-            &build_loopback_request_body(WireProtocol::AnthropicMessages, &req, false)
-                .unwrap_or_else(|e| panic!("anth body: {e}")),
-        )
-        .unwrap_or_else(|e| panic!("anth json: {e}"));
-        assert_eq!(anth["tools"].as_array().map(Vec::len), Some(9));
-        assert!(anth["tools"][0].get("input_schema").is_some());
-        assert!(anth["tools"][0].get("name").is_some());
-        assert_eq!(anth["tools"][8]["cache_control"]["type"], "ephemeral");
-
-        let mut eph_req = req.clone();
-        eph_req.cache_retention = CacheRetention::None;
-        let anth_none: serde_json::Value = serde_json::from_str(
-            &build_loopback_request_body(WireProtocol::AnthropicMessages, &eph_req, false)
-                .unwrap_or_else(|e| panic!("anth none body: {e}")),
-        )
-        .unwrap_or_else(|e| panic!("anth none json: {e}"));
-        assert!(anth_none["tools"][8].get("cache_control").is_none());
-
-        let mut g_req = req.clone();
-        g_req.grammar = GrammarConstraint::JsonObject;
-        let oai_obj: serde_json::Value = serde_json::from_str(
-            &build_loopback_request_body(WireProtocol::OpenAiChat, &g_req, false)
-                .unwrap_or_else(|e| panic!("oai json_object: {e}")),
-        )
-        .unwrap_or_else(|e| panic!("parse oai json_object: {e}"));
-        assert_eq!(oai_obj["response_format"]["type"], "json_object");
-
-        g_req.grammar = GrammarConstraint::JsonSchema(r#"{"type":"object"}"#.to_owned());
-        let oai_sch: serde_json::Value = serde_json::from_str(
-            &build_loopback_request_body(WireProtocol::OpenAiChat, &g_req, false)
-                .unwrap_or_else(|e| panic!("oai json_schema: {e}")),
-        )
-        .unwrap_or_else(|e| panic!("parse oai json_schema: {e}"));
-        assert_eq!(oai_sch["response_format"]["type"], "json_schema");
-        assert_eq!(oai_sch["response_format"]["json_schema"]["strict"], true);
-
-        for bad in [
-            GrammarConstraint::Ebnf("root ::= \"a\"".to_owned()),
-            GrammarConstraint::JsonSchema("{bad".to_owned()),
-            GrammarConstraint::JsonSchema("123".to_owned()),
-        ] {
-            let mut bad_req = req.clone();
-            bad_req.grammar = bad;
-            assert!(matches!(
-                build_loopback_request_body(WireProtocol::OpenAiChat, &bad_req, false),
-                Err(LlmError::GrammarRejected)
-            ));
-            assert!(matches!(
-                build_loopback_request_body(WireProtocol::AnthropicMessages, &bad_req, false),
-                Err(LlmError::GrammarRejected)
-            ));
-        }
-    }
-
-    #[test]
-    fn decode_http_chunked_handles_extensions_and_rejects_bad_frames() {
-        let ok = decode_http_chunked(b"5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\n\r\n", 64)
-            .unwrap_or_else(|e| panic!("chunked ok: {e}"));
-        assert_eq!(ok, b"hello world");
-
-        let with_trailer = decode_http_chunked(b"2\r\nok\r\n0\r\nX-End: 1\r\n\r\n", 64)
-            .unwrap_or_else(|e| panic!("chunked trailer: {e}"));
-        assert_eq!(with_trailer, b"ok");
-
-        assert!(decode_http_chunked(b"5\r\nhi\r\n0\r\n\r\n", 64).is_err());
-        assert!(decode_http_chunked(b"5\r\nhello\r\n", 64).is_err());
-        assert!(decode_http_chunked(b"5\r\nhello\r\n0\r\n\r\n", 4).is_err());
-        assert!(decode_http_chunked(b"zz\r\nhello\r\n0\r\n\r\n", 64).is_err());
-        assert!(decode_http_chunked(b"2\r\nok\r\n0\r\n\r\nEXTRA\r\n\r\n", 64).is_err());
-        assert!(decode_http_chunked(b"2\r\nok\r\n0\r\nX-A: 1\r\n\r\nSMUGGLE\r\n\r\n", 64).is_err());
-        assert!(decode_http_chunked(b" 2\r\nok\r\n0\r\n\r\n", 64).is_err());
-        assert!(decode_http_chunked(b"2;ext=\rbad\r\nok\r\n0\r\n\r\n", 64).is_err());
-        assert!(decode_http_chunked(b"2\r\nok\r\n0\r\nBad Trailer\r\n\r\n", 64).is_err());
-    }
-}
-
 fn json_u32(val: &serde_json::Value, key: &str) -> u32 {
     val.get(key)
         .and_then(serde_json::Value::as_u64)
@@ -1808,4 +1707,105 @@ pub struct MapQueryResponse {
 #[async_trait]
 pub trait MapProvider: Send + Sync + 'static {
     async fn query_map(&self, req: &MapQueryRequest) -> Result<MapQueryResponse, AgentError>;
+}
+
+#[cfg(test)]
+mod tools_json_tests {
+    use super::*;
+
+    #[test]
+    fn loopback_request_body_emits_tools_for_openai_and_anthropic() {
+        let req = LlmRequest {
+            session: SessionId([1u8; 16]),
+            idempotency_key: IdempotencyKey([2u8; 16]),
+            prefix_hash: BlobDigest(ContentDigest([0u8; 32])),
+            model_id: "m".to_owned(),
+            intent: ModelIntent::Standard,
+            cache_retention: CacheRetention::Default,
+            grammar: GrammarConstraint::None,
+            max_output_tokens: 64,
+            messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+            tools_json: Some(crate::prompt::zone0_tools_json()),
+        };
+        let oai: serde_json::Value = serde_json::from_str(
+            &build_loopback_request_body(WireProtocol::OpenAiChat, &req, false)
+                .unwrap_or_else(|e| panic!("oai body: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("oai json: {e}"));
+        assert_eq!(oai["tools"].as_array().map(Vec::len), Some(9));
+        let anth: serde_json::Value = serde_json::from_str(
+            &build_loopback_request_body(WireProtocol::AnthropicMessages, &req, false)
+                .unwrap_or_else(|e| panic!("anth body: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("anth json: {e}"));
+        assert_eq!(anth["tools"].as_array().map(Vec::len), Some(9));
+        assert!(anth["tools"][0].get("input_schema").is_some());
+        assert!(anth["tools"][0].get("name").is_some());
+        assert_eq!(anth["tools"][8]["cache_control"]["type"], "ephemeral");
+
+        let mut eph_req = req.clone();
+        eph_req.cache_retention = CacheRetention::None;
+        let anth_none: serde_json::Value = serde_json::from_str(
+            &build_loopback_request_body(WireProtocol::AnthropicMessages, &eph_req, false)
+                .unwrap_or_else(|e| panic!("anth none body: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("anth none json: {e}"));
+        assert!(anth_none["tools"][8].get("cache_control").is_none());
+
+        let mut g_req = req.clone();
+        g_req.grammar = GrammarConstraint::JsonObject;
+        let oai_obj: serde_json::Value = serde_json::from_str(
+            &build_loopback_request_body(WireProtocol::OpenAiChat, &g_req, false)
+                .unwrap_or_else(|e| panic!("oai json_object: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("parse oai json_object: {e}"));
+        assert_eq!(oai_obj["response_format"]["type"], "json_object");
+
+        g_req.grammar = GrammarConstraint::JsonSchema(r#"{"type":"object"}"#.to_owned());
+        let oai_sch: serde_json::Value = serde_json::from_str(
+            &build_loopback_request_body(WireProtocol::OpenAiChat, &g_req, false)
+                .unwrap_or_else(|e| panic!("oai json_schema: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("parse oai json_schema: {e}"));
+        assert_eq!(oai_sch["response_format"]["type"], "json_schema");
+        assert_eq!(oai_sch["response_format"]["json_schema"]["strict"], true);
+
+        for bad in [
+            GrammarConstraint::Ebnf("root ::= \"a\"".to_owned()),
+            GrammarConstraint::JsonSchema("{bad".to_owned()),
+            GrammarConstraint::JsonSchema("123".to_owned()),
+        ] {
+            let mut bad_req = req.clone();
+            bad_req.grammar = bad;
+            assert!(matches!(
+                build_loopback_request_body(WireProtocol::OpenAiChat, &bad_req, false),
+                Err(LlmError::GrammarRejected)
+            ));
+            assert!(matches!(
+                build_loopback_request_body(WireProtocol::AnthropicMessages, &bad_req, false),
+                Err(LlmError::GrammarRejected)
+            ));
+        }
+    }
+
+    #[test]
+    fn decode_http_chunked_handles_extensions_and_rejects_bad_frames() {
+        let ok = decode_http_chunked(b"5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\n\r\n", 64)
+            .unwrap_or_else(|e| panic!("chunked ok: {e}"));
+        assert_eq!(ok, b"hello world");
+
+        let with_trailer = decode_http_chunked(b"2\r\nok\r\n0\r\nX-End: 1\r\n\r\n", 64)
+            .unwrap_or_else(|e| panic!("chunked trailer: {e}"));
+        assert_eq!(with_trailer, b"ok");
+
+        assert!(decode_http_chunked(b"5\r\nhi\r\n0\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"5\r\nhello\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"5\r\nhello\r\n0\r\n\r\n", 4).is_err());
+        assert!(decode_http_chunked(b"zz\r\nhello\r\n0\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"2\r\nok\r\n0\r\n\r\nEXTRA\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"2\r\nok\r\n0\r\nX-A: 1\r\n\r\nSMUGGLE\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b" 2\r\nok\r\n0\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"2;ext=\rbad\r\nok\r\n0\r\n\r\n", 64).is_err());
+        assert!(decode_http_chunked(b"2\r\nok\r\n0\r\nBad Trailer\r\n\r\n", 64).is_err());
+    }
 }

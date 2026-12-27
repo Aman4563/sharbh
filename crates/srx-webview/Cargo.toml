@@ -7,6 +7,8 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "Isolated out-of-process browser, visual PDF preview, trusted-chrome vault, and @eN accessibility-ref worker."
+# Binary worker depending on excluded srx-font; not published to crates.io.
+publish = false
 
 [lib]
 path = "src/lib.rs"

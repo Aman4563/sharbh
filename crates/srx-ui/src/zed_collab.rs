@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_UI_FOLLOW_PEERS: usize = 256;
 
 /// Decodes an exact 64-character ASCII hex peer node ID, rejecting all-zero IDs.
+#[cfg(any(feature = "gpui-native", feature = "gpui-headless"))]
 pub(crate) fn parse_peer_node_id(hex: &str) -> Option<[u8; 32]> {
     let bytes = hex.as_bytes();
     if bytes.len() != 64 {

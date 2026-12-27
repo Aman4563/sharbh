@@ -225,6 +225,7 @@ fn fetch_identity_detail(
     )
 }
 
+#[cfg(any(unix, test))]
 fn validate_blob_filter(raw: &str) -> Result<String, SurfaceError> {
     let clean = raw.trim();
     if clean.is_empty()
@@ -243,6 +244,7 @@ fn validate_blob_filter(raw: &str) -> Result<String, SurfaceError> {
     Ok(clean.to_owned())
 }
 
+#[cfg(any(unix, test))]
 fn validate_blob_stop_id(raw: &str) -> Result<String, SurfaceError> {
     let clean = raw.trim();
     if clean.is_empty()
@@ -261,6 +263,7 @@ fn validate_blob_stop_id(raw: &str) -> Result<String, SurfaceError> {
     Ok(clean.to_owned())
 }
 
+#[cfg(any(unix, test))]
 fn validate_blob_explain_target(raw: &str) -> Result<String, SurfaceError> {
     let clean = raw.trim();
     if clean.is_empty()
