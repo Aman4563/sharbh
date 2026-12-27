@@ -377,6 +377,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Ships Cyber Rink 3D air hockey and the 44-game Vyuha directory, PBR v2 shaders/sculpted meshes/volumetric VFX (26f571300), and 10 katas with 4 cookbooks (ebe775e80).",
         local_cmd: "cargo test --manifest-path crates/srx-flagship/Cargo.toml",
     },
+    Act1ProofAnchor {
+        title: "srx-mcp Worker Timeout, BiDi Tool Guard & Pipe Deadlock Fix",
+        commit_ref: "868ed9ef5",
+        anchor_rel: "crates/srx-mcp/src/lib.rs",
+        boundary: "Hardens srx-mcp worker timeout, BiDi tool names, risk ceiling, JSON depth, and bounded output, and eliminates srxd pipe deadlock with bounded timeout and path checks (861bd5217).",
+        local_cmd: "cargo test -p srx-mcp",
+    },
+    Act1ProofAnchor {
+        title: "Roam Plugin, Device-Policy & Docs Reader Symlink/FIFO Guards",
+        commit_ref: "74d6607c2",
+        anchor_rel: "crates/srxd/src/roam.rs",
+        boundary: "Hardens Roam plugin scanning, device-policy loading, and docs reader against symlinks, FIFOs, and unbounded reads.",
+        local_cmd: "cargo test -p srxd",
+    },
+    Act1ProofAnchor {
+        title: "Hub WASI Plugin Invocation, Cache-Dir & Terminal Output Guards",
+        commit_ref: "ec0c8da8c",
+        anchor_rel: "crates/srx-wasm/src/lib.rs",
+        boundary: "Hardens Hub WASI plugin invocation argument, cache-dir, and terminal-output validation.",
+        local_cmd: "cargo test -p srx-wasm",
+    },
+    Act1ProofAnchor {
+        title: "Track H Rings PRISMA-S Ingestion, Vyuha Consolidation & Unified Density",
+        commit_ref: "d387e5b3d",
+        anchor_rel: "research/catalog.yaml",
+        boundary: "Ingests Track H Rings literature with PRISMA-S receipts, marks 8-repo consolidation implemented and migrates design/toolkit.md to Tantrh (0f239e21e), and unifies Density inside #morph-popover with 44 px mobile targets (50b640481).",
+        local_cmd: "cargo xtask research check",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -423,7 +451,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 52);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 56);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -482,6 +510,10 @@ mod tests {
             ".worktreeinclude",
             "five-layer arch gate",
             "Cyber Rink",
+            "pipe deadlock",
+            "device-policy loading",
+            "cache-dir, and terminal-output",
+            "Track H Rings",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

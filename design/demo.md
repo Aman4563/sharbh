@@ -371,3 +371,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 33 — 52 Act-1 Anchors, PBR v2 Flagship Fix, and Vyuha Wave T Sync (Wave T)
 
 53. [x] Expand `proofs.rs` to `52` Act-1 build-verified anchors (`fe2631f4e`, `46cb60b57`, `96c4341e5`, `92612b527`), fix Prangri `pn-flagship` `bowl.rs` `ParticleDraw::streak`, and sync all five live Tantrh domains.
+
+### Phase 34 — 56 Act-1 Anchors, Tantrh fmt Unblock, and Vyuha Wave U Sync (Wave U)
+
+54. [x] Expand `proofs.rs` to `56` Act-1 build-verified anchors (`868ed9ef5`, `74d6607c2`, `ec0c8da8c`, `d387e5b3d`), run `cargo fmt` on `Tantrh/tantrh` `tn-site`, and sync all five live Tantrh domains.
