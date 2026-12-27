@@ -2892,16 +2892,12 @@ fn check_submodule_file_parity(repo_root: &Path, strict: bool, errors: &mut Vec<
                 Err(e) => Err(format!("Cannot read '{sub_rel}': {e}")),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!(
-                "Cross-Vyuha theme missing: '{sub_rel}' is required under --strict."
+                "Cross-Vyuha theme missing: '{sub_rel}' is required."
             )),
             Err(e) => Err(format!("Cannot inspect '{sub_rel}': {e}")),
         };
         if let Err(msg) = result {
-            if strict {
-                errors.push(msg);
-            } else {
-                println!("NOTE: {msg} (deferred to Wave 4 / --strict)");
-            }
+            errors.push(msg);
         }
     }
 }
@@ -4560,8 +4556,16 @@ mod validate_hardening_tests {
         let mut non_strict_errs = Vec::new();
         super::check_submodule_file_parity(&dir, false, &mut non_strict_errs);
         assert!(
-            non_strict_errs.is_empty(),
-            "wave 1 default mode must defer theme parity: {non_strict_errs:?}"
+            non_strict_errs
+                .iter()
+                .any(|m| m.contains("Cross-Vyuha theme drift")),
+            "default mode must reject drifted mandrh.toml: {non_strict_errs:?}"
+        );
+        assert!(
+            !non_strict_errs
+                .iter()
+                .any(|m| m.contains("Uninitialized submodule 'mandrh'")),
+            "default mode must not reject uninitialized submodules: {non_strict_errs:?}"
         );
 
         let mut strict_errs = Vec::new();
@@ -4569,6 +4573,12 @@ mod validate_hardening_tests {
         assert!(
             strict_errs.iter().any(|m| m.contains("Cross-Vyuha theme drift")),
             "strict mode must reject drifted mandrh.toml: {strict_errs:?}"
+        );
+        assert!(
+            strict_errs
+                .iter()
+                .any(|m| m.contains("Uninitialized submodule 'mandrh'")),
+            "strict mode must reject uninitialized mandrh: {strict_errs:?}"
         );
 
         assert_eq!(super::contains_forbidden_shop_prefix("mn hoodie"), Some("mn"));
