@@ -79,6 +79,12 @@ pub const TRINITY_FAMILIES: &[(&str, &str, ThemeId, ThemeId)] = &[
         ThemeId::PrangriDark,
         ThemeId::PrangriLight,
     ),
+    (
+        "mandrh",
+        "Mandrh",
+        ThemeId::MandrhDark,
+        ThemeId::MandrhLight,
+    ),
     ("hc", "HC", ThemeId::HcDark, ThemeId::HcLight),
 ];
 

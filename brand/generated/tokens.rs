@@ -2,10 +2,10 @@
 // Zero-relocation .rodata tables, no_std-friendly Rust library.
 
 /// SHA-256 of LF-normalized `brand/tokens.toml` + sorted `brand/themes/*.toml`.
-pub const TOKENS_SCHEMA_SHA256: &str = "dfd3a1a431bd013520a1a3d5315cc19b0f0cd5baf03532431daee434217ea831";
+pub const TOKENS_SCHEMA_SHA256: &str = "3b2b19b83b87acb528201e038331a6aab573f7eb605160531f0ee9494f150246";
 
-pub const FAMILY_COUNT: usize = 10;
-pub const THEME_COUNT: usize = 22;
+pub const FAMILY_COUNT: usize = 11;
+pub const THEME_COUNT: usize = 24;
 pub const SAFETY_CAPSULE_COUNT: usize = 4;
 
 /// 8-bit sRGB color with alpha channel.
@@ -76,6 +76,7 @@ pub enum ThemeFamily {
     Yantra = 7,
     Shulni = 8,
     Prangri = 9,
+    Mandrh = 10,
 }
 
 impl ThemeFamily {
@@ -90,6 +91,7 @@ impl ThemeFamily {
         Self::Yantra,
         Self::Shulni,
         Self::Prangri,
+        Self::Mandrh,
     ];
 
     pub const fn slug(self) -> &'static str {
@@ -104,6 +106,7 @@ impl ThemeFamily {
             Self::Yantra => "yantra",
             Self::Shulni => "shulni",
             Self::Prangri => "prangri",
+            Self::Mandrh => "mandrh",
         }
     }
 
@@ -119,6 +122,7 @@ impl ThemeFamily {
             "yantra" => Some(Self::Yantra),
             "shulni" => Some(Self::Shulni),
             "prangri" => Some(Self::Prangri),
+            "mandrh" => Some(Self::Mandrh),
             _ => None,
         }
     }
@@ -135,6 +139,7 @@ impl ThemeFamily {
             Self::Yantra => ThemeId::YantraDark,
             Self::Shulni => ThemeId::ShulniDark,
             Self::Prangri => ThemeId::PrangriDark,
+            Self::Mandrh => ThemeId::MandrhDark,
         }
     }
 
@@ -150,6 +155,7 @@ impl ThemeFamily {
             Self::Yantra => ThemeId::YantraLight,
             Self::Shulni => ThemeId::ShulniLight,
             Self::Prangri => ThemeId::PrangriLight,
+            Self::Mandrh => ThemeId::MandrhLight,
         }
     }
 }
@@ -227,8 +233,10 @@ pub enum ThemeId {
     ShulniLight = 17,
     PrangriDark = 18,
     PrangriLight = 19,
-    HcDark = 20,
-    HcLight = 21,
+    MandrhDark = 20,
+    MandrhLight = 21,
+    HcDark = 22,
+    HcLight = 23,
 }
 
 impl ThemeId {
@@ -253,6 +261,8 @@ impl ThemeId {
         Self::ShulniLight,
         Self::PrangriDark,
         Self::PrangriLight,
+        Self::MandrhDark,
+        Self::MandrhLight,
         Self::HcDark,
         Self::HcLight,
     ];
@@ -283,6 +293,8 @@ impl ThemeId {
             Self::ShulniLight => "shulni-light",
             Self::PrangriDark => "prangri-dark",
             Self::PrangriLight => "prangri-light",
+            Self::MandrhDark => "mandrh-dark",
+            Self::MandrhLight => "mandrh-light",
             Self::HcDark => "hc-dark",
             Self::HcLight => "hc-light",
         }
@@ -310,6 +322,8 @@ impl ThemeId {
             "shulni-light" => Some(Self::ShulniLight),
             "prangri-dark" => Some(Self::PrangriDark),
             "prangri-light" => Some(Self::PrangriLight),
+            "mandrh-dark" => Some(Self::MandrhDark),
+            "mandrh-light" => Some(Self::MandrhLight),
             "hc-dark" => Some(Self::HcDark),
             "hc-light" => Some(Self::HcLight),
             _ => None,
@@ -328,6 +342,7 @@ impl ThemeId {
             | Self::YantraDark
             | Self::ShulniDark
             | Self::PrangriDark
+            | Self::MandrhDark
             | Self::HcDark => ThemePolarity::Dark,
             _ => ThemePolarity::Light,
         }
@@ -353,6 +368,7 @@ impl ThemeId {
             Self::YantraDark | Self::YantraLight => Some(ThemeFamily::Yantra),
             Self::ShulniDark | Self::ShulniLight => Some(ThemeFamily::Shulni),
             Self::PrangriDark | Self::PrangriLight => Some(ThemeFamily::Prangri),
+            Self::MandrhDark | Self::MandrhLight => Some(ThemeFamily::Mandrh),
             Self::HcDark | Self::HcLight => None,
         }
     }
@@ -379,6 +395,8 @@ impl ThemeId {
             Self::ShulniLight => Self::ShulniDark,
             Self::PrangriDark => Self::PrangriLight,
             Self::PrangriLight => Self::PrangriDark,
+            Self::MandrhDark => Self::MandrhLight,
+            Self::MandrhLight => Self::MandrhDark,
             Self::HcDark => Self::HcLight,
             Self::HcLight => Self::HcDark,
         }
@@ -715,12 +733,12 @@ impl ResolvedTheme {
 }
 
 /// Combined static `.rodata` footprint in bytes (zero PIE relocations).
-pub const STATIC_TABLE_BYTES: usize = core::mem::size_of::<[ChromeTokens; 44]>()
-    + core::mem::size_of::<[SafetyCapsuleSet; 4]>()
-    + core::mem::size_of::<[DiffTokens; 44]>()
-    + core::mem::size_of::<[AnsiTokens; 22]>()
-    + core::mem::size_of::<[SyntaxTokens; 22]>()
-    + core::mem::size_of::<[ThemeSpec; 44]>()
+pub const STATIC_TABLE_BYTES: usize = core::mem::size_of::<[ChromeTokens; THEME_COUNT * 2]>()
+    + core::mem::size_of::<[SafetyCapsuleSet; SAFETY_CAPSULE_COUNT]>()
+    + core::mem::size_of::<[DiffTokens; THEME_COUNT * 2]>()
+    + core::mem::size_of::<[AnsiTokens; THEME_COUNT]>()
+    + core::mem::size_of::<[SyntaxTokens; THEME_COUNT]>()
+    + core::mem::size_of::<[ThemeSpec; THEME_COUNT * 2]>()
     + core::mem::size_of::<[[u8; 2]; 22]>();
 
 /// Headless, zero-I/O 3-axis theme resolver.
@@ -731,6 +749,9 @@ impl ThemeResolver {
             "dark" => (Some("sharbh-dark"), false),
             "eink" => (Some("shunya-light"), false),
             "light" => (Some("sharbh-light"), false),
+            "mn" => (Some("mandrh"), false),
+            "mn-dark" => (Some("mandrh-dark"), false),
+            "mn-light" => (Some("mandrh-light"), false),
             "oled" => (Some("shunya-dark"), false),
             "parchment" => (Some("patra-light"), false),
             "pn" => (Some("prangri"), false),
@@ -2133,6 +2154,114 @@ pub static CHROME: [ChromeTokens; THEME_COUNT * 2] = [
         mermaid_accent: Rgba8::rgb(7, 89, 133),
     },
     ChromeTokens {
+        bg_canvas: Rgba8::rgb(24, 16, 30),
+        bg_recessed: Rgba8::rgb(11, 13, 20),
+        bg_elevated: Rgba8::rgb(26, 29, 43),
+        bg_overlay: Rgba8::rgb(35, 38, 56),
+        bg_hover: Rgba8::rgba(46, 50, 73, 89),
+        bg_selection: Rgba8::rgba(74, 29, 56, 115),
+        fg_primary: Rgba8::rgb(248, 250, 252),
+        fg_secondary: Rgba8::rgb(226, 215, 227),
+        fg_muted: Rgba8::rgb(167, 162, 182),
+        fg_inverse: Rgba8::rgb(24, 16, 30),
+        fg_disabled: Rgba8::rgb(117, 111, 133),
+        border_subtle: Rgba8::rgb(110, 104, 128),
+        border_default: Rgba8::rgb(133, 125, 150),
+        focus_ring: Rgba8::rgb(249, 168, 212),
+        focus_ring_outer: Rgba8::rgb(24, 16, 30),
+        accent_primary: Rgba8::rgb(244, 114, 182),
+        accent_on_primary: Rgba8::rgb(27, 11, 20),
+        status_pass: Rgba8::rgb(74, 222, 128),
+        status_warn: Rgba8::rgb(253, 230, 138),
+        status_fail: Rgba8::rgb(248, 113, 113),
+        status_info: Rgba8::rgb(125, 211, 252),
+        mermaid_bg: Rgba8::rgb(26, 29, 43),
+        mermaid_fg: Rgba8::rgb(248, 250, 252),
+        mermaid_edge: Rgba8::rgb(133, 125, 150),
+        mermaid_accent: Rgba8::rgb(244, 114, 182),
+    },
+    ChromeTokens {
+        bg_canvas: Rgba8::rgb(24, 16, 30),
+        bg_recessed: Rgba8::rgb(11, 13, 20),
+        bg_elevated: Rgba8::rgb(26, 29, 43),
+        bg_overlay: Rgba8::rgb(35, 38, 56),
+        bg_hover: Rgba8::rgba(46, 50, 73, 89),
+        bg_selection: Rgba8::rgba(74, 29, 56, 115),
+        fg_primary: Rgba8::rgb(248, 250, 252),
+        fg_secondary: Rgba8::rgb(226, 215, 227),
+        fg_muted: Rgba8::rgb(167, 162, 182),
+        fg_inverse: Rgba8::rgb(24, 16, 30),
+        fg_disabled: Rgba8::rgb(117, 111, 133),
+        border_subtle: Rgba8::rgb(110, 104, 128),
+        border_default: Rgba8::rgb(133, 125, 150),
+        focus_ring: Rgba8::rgb(249, 168, 212),
+        focus_ring_outer: Rgba8::rgb(24, 16, 30),
+        accent_primary: Rgba8::rgb(244, 114, 182),
+        accent_on_primary: Rgba8::rgb(27, 11, 20),
+        status_pass: Rgba8::rgb(56, 189, 248),
+        status_warn: Rgba8::rgb(253, 230, 138),
+        status_fail: Rgba8::rgb(248, 113, 113),
+        status_info: Rgba8::rgb(196, 181, 253),
+        mermaid_bg: Rgba8::rgb(26, 29, 43),
+        mermaid_fg: Rgba8::rgb(248, 250, 252),
+        mermaid_edge: Rgba8::rgb(133, 125, 150),
+        mermaid_accent: Rgba8::rgb(244, 114, 182),
+    },
+    ChromeTokens {
+        bg_canvas: Rgba8::rgb(250, 240, 245),
+        bg_recessed: Rgba8::rgb(245, 233, 239),
+        bg_elevated: Rgba8::rgb(238, 220, 230),
+        bg_overlay: Rgba8::rgb(229, 204, 217),
+        bg_hover: Rgba8::rgba(218, 185, 203, 89),
+        bg_selection: Rgba8::rgba(251, 207, 232, 115),
+        fg_primary: Rgba8::rgb(30, 19, 32),
+        fg_secondary: Rgba8::rgb(61, 43, 63),
+        fg_muted: Rgba8::rgb(99, 76, 102),
+        fg_inverse: Rgba8::rgb(250, 240, 245),
+        fg_disabled: Rgba8::rgb(125, 102, 128),
+        border_subtle: Rgba8::rgb(125, 102, 128),
+        border_default: Rgba8::rgb(94, 72, 97),
+        focus_ring: Rgba8::rgb(174, 25, 91),
+        focus_ring_outer: Rgba8::rgb(250, 240, 245),
+        accent_primary: Rgba8::rgb(174, 25, 91),
+        accent_on_primary: Rgba8::rgb(255, 255, 255),
+        status_pass: Rgba8::rgb(20, 83, 45),
+        status_warn: Rgba8::rgb(120, 53, 15),
+        status_fail: Rgba8::rgb(153, 27, 27),
+        status_info: Rgba8::rgb(10, 93, 148),
+        mermaid_bg: Rgba8::rgb(238, 220, 230),
+        mermaid_fg: Rgba8::rgb(30, 19, 32),
+        mermaid_edge: Rgba8::rgb(94, 72, 97),
+        mermaid_accent: Rgba8::rgb(174, 25, 91),
+    },
+    ChromeTokens {
+        bg_canvas: Rgba8::rgb(250, 240, 245),
+        bg_recessed: Rgba8::rgb(245, 233, 239),
+        bg_elevated: Rgba8::rgb(238, 220, 230),
+        bg_overlay: Rgba8::rgb(229, 204, 217),
+        bg_hover: Rgba8::rgba(218, 185, 203, 89),
+        bg_selection: Rgba8::rgba(251, 207, 232, 115),
+        fg_primary: Rgba8::rgb(30, 19, 32),
+        fg_secondary: Rgba8::rgb(61, 43, 63),
+        fg_muted: Rgba8::rgb(99, 76, 102),
+        fg_inverse: Rgba8::rgb(250, 240, 245),
+        fg_disabled: Rgba8::rgb(125, 102, 128),
+        border_subtle: Rgba8::rgb(125, 102, 128),
+        border_default: Rgba8::rgb(94, 72, 97),
+        focus_ring: Rgba8::rgb(174, 25, 91),
+        focus_ring_outer: Rgba8::rgb(250, 240, 245),
+        accent_primary: Rgba8::rgb(174, 25, 91),
+        accent_on_primary: Rgba8::rgb(255, 255, 255),
+        status_pass: Rgba8::rgb(3, 105, 161),
+        status_warn: Rgba8::rgb(120, 53, 15),
+        status_fail: Rgba8::rgb(153, 27, 27),
+        status_info: Rgba8::rgb(109, 40, 217),
+        mermaid_bg: Rgba8::rgb(238, 220, 230),
+        mermaid_fg: Rgba8::rgb(30, 19, 32),
+        mermaid_edge: Rgba8::rgb(94, 72, 97),
+        mermaid_accent: Rgba8::rgb(174, 25, 91),
+    },
+    ChromeTokens {
         bg_canvas: Rgba8::rgb(0, 0, 0),
         bg_recessed: Rgba8::rgb(5, 7, 10),
         bg_elevated: Rgba8::rgb(13, 17, 23),
@@ -3045,6 +3174,86 @@ pub static DIFF: [DiffTokens; THEME_COUNT * 2] = [
         hunk_fg: Rgba8::rgb(12, 74, 110),
     },
     DiffTokens {
+        add_bg: Rgba8::rgba(20, 83, 45, 41),
+        add_fg: Rgba8::rgb(134, 239, 172),
+        add_word_bg: Rgba8::rgba(22, 101, 52, 71),
+        add_gutter: Rgba8::rgb(74, 222, 128),
+        del_bg: Rgba8::rgba(127, 29, 29, 41),
+        del_fg: Rgba8::rgb(252, 165, 165),
+        del_word_bg: Rgba8::rgba(153, 27, 27, 71),
+        del_gutter: Rgba8::rgb(248, 113, 113),
+        change_bg: Rgba8::rgba(120, 53, 15, 41),
+        change_fg: Rgba8::rgb(253, 230, 138),
+        change_word_bg: Rgba8::rgba(146, 64, 14, 71),
+        change_gutter: Rgba8::rgb(245, 158, 11),
+        conflict_bg: Rgba8::rgba(76, 29, 149, 51),
+        conflict_fg: Rgba8::rgb(221, 214, 254),
+        conflict_word_bg: Rgba8::rgba(91, 33, 182, 77),
+        conflict_gutter: Rgba8::rgb(196, 181, 253),
+        hunk_bg: Rgba8::rgba(30, 58, 95, 41),
+        hunk_fg: Rgba8::rgb(125, 211, 252),
+    },
+    DiffTokens {
+        add_bg: Rgba8::rgba(12, 74, 110, 41),
+        add_fg: Rgba8::rgb(56, 189, 248),
+        add_word_bg: Rgba8::rgba(22, 101, 52, 71),
+        add_gutter: Rgba8::rgb(56, 189, 248),
+        del_bg: Rgba8::rgba(127, 29, 29, 41),
+        del_fg: Rgba8::rgb(248, 113, 113),
+        del_word_bg: Rgba8::rgba(153, 27, 27, 71),
+        del_gutter: Rgba8::rgb(248, 113, 113),
+        change_bg: Rgba8::rgba(120, 53, 15, 41),
+        change_fg: Rgba8::rgb(253, 230, 138),
+        change_word_bg: Rgba8::rgba(146, 64, 14, 71),
+        change_gutter: Rgba8::rgb(253, 230, 138),
+        conflict_bg: Rgba8::rgba(76, 29, 149, 51),
+        conflict_fg: Rgba8::rgb(221, 214, 254),
+        conflict_word_bg: Rgba8::rgba(91, 33, 182, 77),
+        conflict_gutter: Rgba8::rgb(196, 181, 253),
+        hunk_bg: Rgba8::rgba(30, 58, 95, 41),
+        hunk_fg: Rgba8::rgb(125, 211, 252),
+    },
+    DiffTokens {
+        add_bg: Rgba8::rgba(220, 252, 231, 115),
+        add_fg: Rgba8::rgb(20, 83, 45),
+        add_word_bg: Rgba8::rgba(187, 247, 208, 166),
+        add_gutter: Rgba8::rgb(21, 128, 61),
+        del_bg: Rgba8::rgba(254, 226, 226, 115),
+        del_fg: Rgba8::rgb(127, 29, 29),
+        del_word_bg: Rgba8::rgba(254, 202, 202, 166),
+        del_gutter: Rgba8::rgb(185, 28, 28),
+        change_bg: Rgba8::rgba(254, 243, 199, 115),
+        change_fg: Rgba8::rgb(120, 53, 15),
+        change_word_bg: Rgba8::rgba(253, 230, 138, 166),
+        change_gutter: Rgba8::rgb(180, 83, 9),
+        conflict_bg: Rgba8::rgba(237, 233, 254, 128),
+        conflict_fg: Rgba8::rgb(76, 29, 149),
+        conflict_word_bg: Rgba8::rgba(221, 214, 254, 166),
+        conflict_gutter: Rgba8::rgb(109, 40, 217),
+        hunk_bg: Rgba8::rgba(224, 242, 254, 115),
+        hunk_fg: Rgba8::rgb(12, 74, 110),
+    },
+    DiffTokens {
+        add_bg: Rgba8::rgba(224, 242, 254, 115),
+        add_fg: Rgba8::rgb(12, 74, 110),
+        add_word_bg: Rgba8::rgba(187, 247, 208, 166),
+        add_gutter: Rgba8::rgb(3, 105, 161),
+        del_bg: Rgba8::rgba(254, 226, 226, 115),
+        del_fg: Rgba8::rgb(127, 29, 29),
+        del_word_bg: Rgba8::rgba(254, 202, 202, 166),
+        del_gutter: Rgba8::rgb(185, 28, 28),
+        change_bg: Rgba8::rgba(254, 243, 199, 115),
+        change_fg: Rgba8::rgb(120, 53, 15),
+        change_word_bg: Rgba8::rgba(253, 230, 138, 166),
+        change_gutter: Rgba8::rgb(180, 83, 9),
+        conflict_bg: Rgba8::rgba(237, 233, 254, 128),
+        conflict_fg: Rgba8::rgb(76, 29, 149),
+        conflict_word_bg: Rgba8::rgba(221, 214, 254, 166),
+        conflict_gutter: Rgba8::rgb(109, 40, 217),
+        hunk_bg: Rgba8::rgba(224, 242, 254, 115),
+        hunk_fg: Rgba8::rgb(12, 74, 110),
+    },
+    DiffTokens {
         add_bg: Rgba8::rgba(5, 46, 22, 41),
         add_fg: Rgba8::rgb(187, 247, 208),
         add_word_bg: Rgba8::rgba(20, 83, 45, 71),
@@ -3890,6 +4099,82 @@ pub static ANSI: [AnsiTokens; THEME_COUNT] = [
     },
     AnsiTokens {
         palette16: [
+            Rgba8::rgb(24, 16, 30),
+            Rgba8::rgb(248, 113, 113),
+            Rgba8::rgb(74, 222, 128),
+            Rgba8::rgb(253, 230, 138),
+            Rgba8::rgb(96, 165, 250),
+            Rgba8::rgb(244, 114, 182),
+            Rgba8::rgb(56, 189, 248),
+            Rgba8::rgb(226, 215, 227),
+            Rgba8::rgb(167, 162, 182),
+            Rgba8::rgb(252, 165, 165),
+            Rgba8::rgb(134, 239, 172),
+            Rgba8::rgb(254, 240, 138),
+            Rgba8::rgb(147, 197, 253),
+            Rgba8::rgb(249, 168, 212),
+            Rgba8::rgb(125, 211, 252),
+            Rgba8::rgb(248, 250, 252),
+        ],
+        palette256_indices: [233, 203, 78, 222, 75, 205, 75, 253, 248, 217, 121, 228, 117, 218, 117, 231],
+        terminal_bg: Rgba8::rgb(24, 16, 30),
+        terminal_fg: Rgba8::rgb(248, 250, 252),
+        cursor_bg: Rgba8::rgb(249, 168, 212),
+        cursor_fg: Rgba8::rgb(24, 16, 30),
+        selection_bg: Rgba8::rgb(74, 29, 56),
+        role_pass: 2,
+        role_warn: 3,
+        role_fail: 1,
+        role_info: 4,
+        role_accent: 3,
+        role_muted: 8,
+        role_tainted: 1,
+        role_diff_add: 2,
+        role_diff_del: 1,
+        role_diff_change: 3,
+        role_hunk: 6,
+        role_selection: -1,
+    },
+    AnsiTokens {
+        palette16: [
+            Rgba8::rgb(30, 19, 32),
+            Rgba8::rgb(153, 27, 27),
+            Rgba8::rgb(20, 83, 45),
+            Rgba8::rgb(120, 53, 15),
+            Rgba8::rgb(30, 64, 175),
+            Rgba8::rgb(174, 25, 91),
+            Rgba8::rgb(14, 107, 168),
+            Rgba8::rgb(94, 72, 97),
+            Rgba8::rgb(99, 76, 102),
+            Rgba8::rgb(185, 28, 28),
+            Rgba8::rgb(22, 101, 52),
+            Rgba8::rgb(146, 64, 14),
+            Rgba8::rgb(29, 78, 216),
+            Rgba8::rgb(157, 23, 77),
+            Rgba8::rgb(3, 105, 161),
+            Rgba8::rgb(30, 19, 32),
+        ],
+        palette256_indices: [234, 124, 22, 88, 25, 125, 25, 239, 240, 124, 22, 94, 26, 125, 25, 234],
+        terminal_bg: Rgba8::rgb(250, 240, 245),
+        terminal_fg: Rgba8::rgb(30, 19, 32),
+        cursor_bg: Rgba8::rgb(174, 25, 91),
+        cursor_fg: Rgba8::rgb(250, 240, 245),
+        selection_bg: Rgba8::rgb(251, 207, 232),
+        role_pass: 2,
+        role_warn: 3,
+        role_fail: 1,
+        role_info: 4,
+        role_accent: 3,
+        role_muted: 8,
+        role_tainted: 1,
+        role_diff_add: 2,
+        role_diff_del: 1,
+        role_diff_change: 3,
+        role_hunk: 6,
+        role_selection: -1,
+    },
+    AnsiTokens {
+        palette16: [
             Rgba8::rgb(0, 0, 0),
             Rgba8::rgb(252, 165, 165),
             Rgba8::rgb(134, 239, 172),
@@ -4409,6 +4694,50 @@ pub static SYNTAX: [SyntaxTokens; THEME_COUNT] = [
         tag: Rgba8::rgb(152, 4, 71),
     },
     SyntaxTokens {
+        keyword: Rgba8::rgb(244, 114, 182),
+        keyword_control: Rgba8::rgb(249, 168, 212),
+        function: Rgba8::rgb(125, 211, 252),
+        function_builtin: Rgba8::rgb(56, 189, 248),
+        type_name: Rgba8::rgb(253, 230, 138),
+        type_builtin: Rgba8::rgb(252, 211, 77),
+        string: Rgba8::rgb(134, 239, 172),
+        string_escape: Rgba8::rgb(74, 222, 128),
+        number: Rgba8::rgb(253, 164, 175),
+        constant: Rgba8::rgb(251, 207, 232),
+        comment: Rgba8::rgb(167, 162, 182),
+        comment_doc: Rgba8::rgb(226, 215, 227),
+        operator: Rgba8::rgb(248, 250, 252),
+        punctuation: Rgba8::rgb(167, 162, 182),
+        variable: Rgba8::rgb(248, 250, 252),
+        variable_parameter: Rgba8::rgb(254, 215, 170),
+        property: Rgba8::rgb(196, 181, 253),
+        attribute: Rgba8::rgb(253, 230, 138),
+        macro_call: Rgba8::rgb(244, 114, 182),
+        tag: Rgba8::rgb(252, 165, 165),
+    },
+    SyntaxTokens {
+        keyword: Rgba8::rgb(174, 25, 91),
+        keyword_control: Rgba8::rgb(131, 24, 67),
+        function: Rgba8::rgb(14, 107, 168),
+        function_builtin: Rgba8::rgb(3, 105, 161),
+        type_name: Rgba8::rgb(120, 53, 15),
+        type_builtin: Rgba8::rgb(146, 64, 14),
+        string: Rgba8::rgb(20, 83, 45),
+        string_escape: Rgba8::rgb(22, 101, 52),
+        number: Rgba8::rgb(157, 23, 77),
+        constant: Rgba8::rgb(109, 40, 217),
+        comment: Rgba8::rgb(99, 76, 102),
+        comment_doc: Rgba8::rgb(61, 43, 63),
+        operator: Rgba8::rgb(30, 19, 32),
+        punctuation: Rgba8::rgb(99, 76, 102),
+        variable: Rgba8::rgb(30, 19, 32),
+        variable_parameter: Rgba8::rgb(154, 52, 18),
+        property: Rgba8::rgb(76, 29, 149),
+        attribute: Rgba8::rgb(120, 53, 15),
+        macro_call: Rgba8::rgb(174, 25, 91),
+        tag: Rgba8::rgb(153, 27, 27),
+    },
+    SyntaxTokens {
         keyword: Rgba8::rgb(251, 207, 232),
         keyword_control: Rgba8::rgb(249, 168, 212),
         function: Rgba8::rgb(186, 230, 253),
@@ -4496,10 +4825,14 @@ pub static SPECS: [ThemeSpec; THEME_COUNT * 2] = [
     ThemeSpec { id: ThemeId::PrangriDark, polarity: ThemePolarity::Dark, cvd_safe: true, is_high_contrast: false, chrome_idx: 37, safety_idx: SafetyCapsuleVariant::Dark, diff_idx: 37, ansi_idx: 18, syntax_idx: 18, _pad: [0; 3] },
     ThemeSpec { id: ThemeId::PrangriLight, polarity: ThemePolarity::Light, cvd_safe: false, is_high_contrast: false, chrome_idx: 38, safety_idx: SafetyCapsuleVariant::Light, diff_idx: 38, ansi_idx: 19, syntax_idx: 19, _pad: [0; 3] },
     ThemeSpec { id: ThemeId::PrangriLight, polarity: ThemePolarity::Light, cvd_safe: true, is_high_contrast: false, chrome_idx: 39, safety_idx: SafetyCapsuleVariant::Light, diff_idx: 39, ansi_idx: 19, syntax_idx: 19, _pad: [0; 3] },
-    ThemeSpec { id: ThemeId::HcDark, polarity: ThemePolarity::Dark, cvd_safe: false, is_high_contrast: true, chrome_idx: 40, safety_idx: SafetyCapsuleVariant::HcDark, diff_idx: 40, ansi_idx: 20, syntax_idx: 20, _pad: [0; 3] },
-    ThemeSpec { id: ThemeId::HcDark, polarity: ThemePolarity::Dark, cvd_safe: true, is_high_contrast: true, chrome_idx: 41, safety_idx: SafetyCapsuleVariant::HcDark, diff_idx: 41, ansi_idx: 20, syntax_idx: 20, _pad: [0; 3] },
-    ThemeSpec { id: ThemeId::HcLight, polarity: ThemePolarity::Light, cvd_safe: false, is_high_contrast: true, chrome_idx: 42, safety_idx: SafetyCapsuleVariant::HcLight, diff_idx: 42, ansi_idx: 21, syntax_idx: 21, _pad: [0; 3] },
-    ThemeSpec { id: ThemeId::HcLight, polarity: ThemePolarity::Light, cvd_safe: true, is_high_contrast: true, chrome_idx: 43, safety_idx: SafetyCapsuleVariant::HcLight, diff_idx: 43, ansi_idx: 21, syntax_idx: 21, _pad: [0; 3] },
+    ThemeSpec { id: ThemeId::MandrhDark, polarity: ThemePolarity::Dark, cvd_safe: false, is_high_contrast: false, chrome_idx: 40, safety_idx: SafetyCapsuleVariant::Dark, diff_idx: 40, ansi_idx: 20, syntax_idx: 20, _pad: [0; 3] },
+    ThemeSpec { id: ThemeId::MandrhDark, polarity: ThemePolarity::Dark, cvd_safe: true, is_high_contrast: false, chrome_idx: 41, safety_idx: SafetyCapsuleVariant::Dark, diff_idx: 41, ansi_idx: 20, syntax_idx: 20, _pad: [0; 3] },
+    ThemeSpec { id: ThemeId::MandrhLight, polarity: ThemePolarity::Light, cvd_safe: false, is_high_contrast: false, chrome_idx: 42, safety_idx: SafetyCapsuleVariant::Light, diff_idx: 42, ansi_idx: 21, syntax_idx: 21, _pad: [0; 3] },
+    ThemeSpec { id: ThemeId::MandrhLight, polarity: ThemePolarity::Light, cvd_safe: true, is_high_contrast: false, chrome_idx: 43, safety_idx: SafetyCapsuleVariant::Light, diff_idx: 43, ansi_idx: 21, syntax_idx: 21, _pad: [0; 3] },
+    ThemeSpec { id: ThemeId::HcDark, polarity: ThemePolarity::Dark, cvd_safe: false, is_high_contrast: true, chrome_idx: 44, safety_idx: SafetyCapsuleVariant::HcDark, diff_idx: 44, ansi_idx: 22, syntax_idx: 22, _pad: [0; 3] },
+    ThemeSpec { id: ThemeId::HcDark, polarity: ThemePolarity::Dark, cvd_safe: true, is_high_contrast: true, chrome_idx: 45, safety_idx: SafetyCapsuleVariant::HcDark, diff_idx: 45, ansi_idx: 22, syntax_idx: 22, _pad: [0; 3] },
+    ThemeSpec { id: ThemeId::HcLight, polarity: ThemePolarity::Light, cvd_safe: false, is_high_contrast: true, chrome_idx: 46, safety_idx: SafetyCapsuleVariant::HcLight, diff_idx: 46, ansi_idx: 23, syntax_idx: 23, _pad: [0; 3] },
+    ThemeSpec { id: ThemeId::HcLight, polarity: ThemePolarity::Light, cvd_safe: true, is_high_contrast: true, chrome_idx: 47, safety_idx: SafetyCapsuleVariant::HcLight, diff_idx: 47, ansi_idx: 23, syntax_idx: 23, _pad: [0; 3] },
 ];
 
 /// Zero-relocation `[theme_id][cvd_safe]` index table into `SPECS`.
@@ -4526,4 +4859,6 @@ pub static THEMES: [[u8; 2]; THEME_COUNT] = [
     [38, 39],
     [40, 41],
     [42, 43],
+    [44, 45],
+    [46, 47],
 ];

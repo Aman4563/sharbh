@@ -7118,8 +7118,8 @@ impl DriveRunner {
             && tokens_toml.contains("families = [")
             && tokens_toml.contains("hc_baselines = [\"hc-dark\", \"hc-light\"]");
 
-        let counts_and_digest_ok = FAMILY_COUNT == 10
-            && THEME_COUNT == 22
+        let counts_and_digest_ok = FAMILY_COUNT == 11
+            && THEME_COUNT == 24
             && SAFETY_CAPSULE_COUNT == 4
             && SAFETY_CAPSULES.len() == 4
             && TOKENS_SCHEMA_SHA256.len() == 64

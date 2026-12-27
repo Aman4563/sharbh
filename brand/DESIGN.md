@@ -2,11 +2,11 @@
 # GENERATED FROM brand/tokens.toml + brand/themes/*.toml
 schema_version: 2
 version: "0.0.1"
-tokens_schema_sha256: "dfd3a1a431bd013520a1a3d5315cc19b0f0cd5baf03532431daee434217ea831"
+tokens_schema_sha256: "3b2b19b83b87acb528201e038331a6aab573f7eb605160531f0ee9494f150246"
 default_family: "sharbh"
 default_theme: "sharbh-dark"
-family_count: 10
-theme_count: 22
+family_count: 11
+theme_count: 24
 system_resolver: "system"
 cvd_preset_alias: "cvd-safe"
 brand_register_mode: "dual-register"
@@ -21,6 +21,7 @@ families:
   - "yantra"
   - "shulni"
   - "prangri"
+  - "mandrh"
 hc_baselines:
   - "hc-dark"
   - "hc-light"
@@ -102,6 +103,7 @@ Sharbh ships **10 symmetric light/dark Indic-Scholarly families (`20` themes)** 
 | `yantra` | `yantra-dark` | `yantra-light` | `triadic-cyanotype` | Verdigris Blueprint — clusters, CodeGraph, diffs |
 | `shulni` | `shulni-dark` | `shulni-light` | `algebraic-editorial` | Shulni (sn) — emerald obsidian & mint-emerald |
 | `prangri` | `prangri-dark` | `prangri-light` | `component-chiaroscuro` | Prangri (pn) — Indranila sapphire & flame-gold |
+| `mandrh` | `mandrh-dark` | `mandrh-light` | `alpenglow-contrast` | Mandrh (mn) — Alpenglow Rose, capability-isolated Agentic OS |
 <!-- srx:sync:end:brand_families_table -->
 
 <!-- srx:sync:start:brand_themes_table -->
@@ -127,6 +129,8 @@ Sharbh ships **10 symmetric light/dark Indic-Scholarly families (`20` themes)** 
 | `shulni-light` | `light` | `shulni` | `>= 4.5:1` | `#ECFDF5` | `#062016` | `#065F46` | `light` |
 | `prangri-dark` | `dark` | `prangri` | `>= 4.5:1` | `#051925` | `#EBF3F9` | `#ED9C0A` | `dark` |
 | `prangri-light` | `light` | `prangri` | `>= 4.5:1` | `#E4F4FF` | `#0D171E` | `#7F5600` | `light` |
+| `mandrh-dark` | `dark` | `mandrh` | `>= 4.5:1` | `#18101E` | `#F8FAFC` | `#F472B6` | `dark` |
+| `mandrh-light` | `light` | `mandrh` | `>= 4.5:1` | `#FAF0F5` | `#1E1320` | `#AE195B` | `light` |
 | `hc-dark` | `dark` | `baseline-hc` | `>= 7.0:1` | `#000000` | `#FFFFFF` | `#FB923C` | `hc-dark` |
 | `hc-light` | `light` | `baseline-hc` | `>= 7.0:1` | `#FFFFFF` | `#000000` | `#7C2D12` | `hc-light` |
 <!-- srx:sync:end:brand_themes_table -->

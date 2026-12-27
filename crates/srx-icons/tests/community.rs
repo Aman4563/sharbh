@@ -53,8 +53,8 @@ fn ratio(a: Rgba8, b: Rgba8) -> f64 {
 
 #[test]
 fn frozen_builtin_and_community_table_budgets() {
-    assert_eq!(FAMILY_COUNT, 10);
-    assert_eq!(THEME_COUNT, 22);
+    assert_eq!(FAMILY_COUNT, 11);
+    assert_eq!(THEME_COUNT, 24);
     const { assert!(STATIC_TABLE_BYTES < 20_480) };
 
     assert_eq!(COMMUNITY_FAMILY_COUNT, 20);

@@ -195,8 +195,8 @@ fn native_themes_match_all_22_schema_v2_slugs() {
     }
     assert_eq!(
         slugs.len(),
-        22,
-        "expected 22 schema v2 theme slugs, found {:?}",
+        24,
+        "expected 24 schema v2 theme slugs, found {:?}",
         slugs
     );
     for slug in slugs {

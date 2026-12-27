@@ -341,6 +341,14 @@ pub const THEME_FAMILIES: &[(&str, &str, &str, &str, &str, &str)] = &[
         "prangri-light",
     ),
     (
+        "fam-mandrh",
+        "mandrh",
+        "Mandrh",
+        "Alpenglow Rose",
+        "mandrh-dark",
+        "mandrh-light",
+    ),
+    (
         "fam-hc",
         "hc",
         "High Contrast",

@@ -28,6 +28,8 @@ enum class SrxThemeId(val slug: String, val isDark: Boolean) {
     SHULNI_LIGHT("shulni-light", false),
     PRANGRI_DARK("prangri-dark", true),
     PRANGRI_LIGHT("prangri-light", false),
+    MANDRH_DARK("mandrh-dark", true),
+    MANDRH_LIGHT("mandrh-light", false),
     HC_DARK("hc-dark", true),
     HC_LIGHT("hc-light", false);
 
@@ -48,6 +50,7 @@ enum class SrxThemeId(val slug: String, val isDark: Boolean) {
                 "yantra" -> YANTRA_DARK
                 "shulni" -> SHULNI_DARK
                 "prangri" -> PRANGRI_DARK
+                "mandrh", "mn" -> MANDRH_DARK
                 else -> SHARBH_DARK
             }
         }

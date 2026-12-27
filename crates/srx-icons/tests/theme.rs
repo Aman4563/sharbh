@@ -18,8 +18,8 @@ fn ver_surf_66_static_tables_fit_budget_and_schema_hash_is_valid() {
         bytes < 20_480,
         "static theme tables exceeded 20 KiB budget: {bytes} bytes"
     );
-    assert_eq!(FAMILY_COUNT, 10);
-    assert_eq!(THEME_COUNT, 22);
+    assert_eq!(FAMILY_COUNT, 11);
+    assert_eq!(THEME_COUNT, 24);
     assert_eq!(SAFETY_CAPSULE_COUNT, 4);
     assert_eq!(TOKENS_SCHEMA_SHA256.len(), 64);
     assert!(TOKENS_SCHEMA_SHA256.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -205,6 +205,8 @@ fn ver_surf_65_three_axis_precedence_and_aliases() {
         ("sn-light", ThemeId::ShulniLight),
         ("pn-dark", ThemeId::PrangriDark),
         ("pn-light", ThemeId::PrangriLight),
+        ("mn-dark", ThemeId::MandrhDark),
+        ("mn-light", ThemeId::MandrhLight),
     ] {
         assert_eq!(
             ThemeResolver::resolve(ResolveInput {

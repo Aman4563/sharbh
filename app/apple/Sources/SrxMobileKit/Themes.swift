@@ -22,6 +22,8 @@ public enum SrxThemeId: String, CaseIterable, Identifiable, Sendable {
     case shulniLight = "shulni-light"
     case prangriDark = "prangri-dark"
     case prangriLight = "prangri-light"
+    case mandrhDark = "mandrh-dark"
+    case mandrhLight = "mandrh-light"
     case hcDark = "hc-dark"
     case hcLight = "hc-light"
 
@@ -51,6 +53,7 @@ public enum SrxThemeId: String, CaseIterable, Identifiable, Sendable {
         case "yantra": return .yantraDark
         case "shulni": return .shulniDark
         case "prangri": return .prangriDark
+        case "mandrh", "mn": return .mandrhDark
         default: return .sharbhDark
         }
     }

@@ -8,14 +8,14 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 
-pub const FAMILY_COUNT: usize = 10;
-pub const THEME_COUNT: usize = 22;
+pub const FAMILY_COUNT: usize = 11;
+pub const THEME_COUNT: usize = 24;
 pub const SAFETY_CAPSULE_COUNT: usize = 4;
 pub const C8_LUT_MAX_ENTRIES: usize = 256;
 
 pub const FAMILY_SLUGS: &[&str] = &[
     "sharbh", "patra", "sandhya", "shunya", "sutra", "aranya", "nalanda", "yantra", "shulni",
-    "prangri",
+    "prangri", "mandrh",
 ];
 
 pub const HC_BASELINES: &[&str] = &["hc-dark", "hc-light"];
@@ -43,6 +43,8 @@ pub const POLARITY_THEMES: &[&str] = &[
     "shulni-light",
     "prangri-dark",
     "prangri-light",
+    "mandrh-dark",
+    "mandrh-light",
     "hc-dark",
     "hc-light",
 ];
@@ -3955,6 +3957,8 @@ fn slug_to_theme_variant(slug: &str) -> &'static str {
         "shulni-light" => "ThemeId::ShulniLight",
         "prangri-dark" => "ThemeId::PrangriDark",
         "prangri-light" => "ThemeId::PrangriLight",
+        "mandrh-dark" => "ThemeId::MandrhDark",
+        "mandrh-light" => "ThemeId::MandrhLight",
         "hc-dark" => "ThemeId::HcDark",
         _ => "ThemeId::HcLight",
     }
@@ -3980,7 +3984,8 @@ fn family_to_variant(fam: &str) -> &'static str {
         "nalanda" => "ThemeFamily::Nalanda",
         "yantra" => "ThemeFamily::Yantra",
         "shulni" => "ThemeFamily::Shulni",
-        _ => "ThemeFamily::Prangri",
+        "prangri" => "ThemeFamily::Prangri",
+        _ => "ThemeFamily::Mandrh",
     }
 }
 
@@ -3997,7 +4002,9 @@ impl BrandTokens {
     pub fn svg_known_hexes_for(&self, rel: &str) -> HashSet<String> {
         let mut set = HashSet::new();
         insert_anchor_and_ramp_hexes(self, &mut set);
-        let pair = if rel.contains("prangri-") {
+        let pair = if rel.contains("mandrh-") {
+            ["mandrh-dark", "mandrh-light"]
+        } else if rel.contains("prangri-") {
             ["prangri-dark", "prangri-light"]
         } else if rel.contains("shulni-") {
             ["shulni-dark", "shulni-light"]
@@ -4322,6 +4329,7 @@ pub enum ThemeFamily {
     Yantra = 7,
     Shulni = 8,
     Prangri = 9,
+    Mandrh = 10,
 }
 
 impl ThemeFamily {
@@ -4336,6 +4344,7 @@ impl ThemeFamily {
         Self::Yantra,
         Self::Shulni,
         Self::Prangri,
+        Self::Mandrh,
     ];
 
     pub const fn slug(self) -> &'static str {
@@ -4350,6 +4359,7 @@ impl ThemeFamily {
             Self::Yantra => "yantra",
             Self::Shulni => "shulni",
             Self::Prangri => "prangri",
+            Self::Mandrh => "mandrh",
         }
     }
 
@@ -4365,6 +4375,7 @@ impl ThemeFamily {
             "yantra" => Some(Self::Yantra),
             "shulni" => Some(Self::Shulni),
             "prangri" => Some(Self::Prangri),
+            "mandrh" => Some(Self::Mandrh),
             _ => None,
         }
     }
@@ -4381,6 +4392,7 @@ impl ThemeFamily {
             Self::Yantra => ThemeId::YantraDark,
             Self::Shulni => ThemeId::ShulniDark,
             Self::Prangri => ThemeId::PrangriDark,
+            Self::Mandrh => ThemeId::MandrhDark,
         }
     }
 
@@ -4396,6 +4408,7 @@ impl ThemeFamily {
             Self::Yantra => ThemeId::YantraLight,
             Self::Shulni => ThemeId::ShulniLight,
             Self::Prangri => ThemeId::PrangriLight,
+            Self::Mandrh => ThemeId::MandrhLight,
         }
     }
 }
@@ -4473,8 +4486,10 @@ pub enum ThemeId {
     ShulniLight = 17,
     PrangriDark = 18,
     PrangriLight = 19,
-    HcDark = 20,
-    HcLight = 21,
+    MandrhDark = 20,
+    MandrhLight = 21,
+    HcDark = 22,
+    HcLight = 23,
 }
 
 impl ThemeId {
@@ -4499,6 +4514,8 @@ impl ThemeId {
         Self::ShulniLight,
         Self::PrangriDark,
         Self::PrangriLight,
+        Self::MandrhDark,
+        Self::MandrhLight,
         Self::HcDark,
         Self::HcLight,
     ];
@@ -4529,6 +4546,8 @@ impl ThemeId {
             Self::ShulniLight => "shulni-light",
             Self::PrangriDark => "prangri-dark",
             Self::PrangriLight => "prangri-light",
+            Self::MandrhDark => "mandrh-dark",
+            Self::MandrhLight => "mandrh-light",
             Self::HcDark => "hc-dark",
             Self::HcLight => "hc-light",
         }
@@ -4556,6 +4575,8 @@ impl ThemeId {
             "shulni-light" => Some(Self::ShulniLight),
             "prangri-dark" => Some(Self::PrangriDark),
             "prangri-light" => Some(Self::PrangriLight),
+            "mandrh-dark" => Some(Self::MandrhDark),
+            "mandrh-light" => Some(Self::MandrhLight),
             "hc-dark" => Some(Self::HcDark),
             "hc-light" => Some(Self::HcLight),
             _ => None,
@@ -4574,6 +4595,7 @@ impl ThemeId {
             | Self::YantraDark
             | Self::ShulniDark
             | Self::PrangriDark
+            | Self::MandrhDark
             | Self::HcDark => ThemePolarity::Dark,
             _ => ThemePolarity::Light,
         }
@@ -4599,6 +4621,7 @@ impl ThemeId {
             Self::YantraDark | Self::YantraLight => Some(ThemeFamily::Yantra),
             Self::ShulniDark | Self::ShulniLight => Some(ThemeFamily::Shulni),
             Self::PrangriDark | Self::PrangriLight => Some(ThemeFamily::Prangri),
+            Self::MandrhDark | Self::MandrhLight => Some(ThemeFamily::Mandrh),
             Self::HcDark | Self::HcLight => None,
         }
     }
@@ -4625,6 +4648,8 @@ impl ThemeId {
             Self::ShulniLight => Self::ShulniDark,
             Self::PrangriDark => Self::PrangriLight,
             Self::PrangriLight => Self::PrangriDark,
+            Self::MandrhDark => Self::MandrhLight,
+            Self::MandrhLight => Self::MandrhDark,
             Self::HcDark => Self::HcLight,
             Self::HcLight => Self::HcDark,
         }
@@ -4961,12 +4986,12 @@ impl ResolvedTheme {
 }
 
 /// Combined static `.rodata` footprint in bytes (zero PIE relocations).
-pub const STATIC_TABLE_BYTES: usize = core::mem::size_of::<[ChromeTokens; 44]>()
-    + core::mem::size_of::<[SafetyCapsuleSet; 4]>()
-    + core::mem::size_of::<[DiffTokens; 44]>()
-    + core::mem::size_of::<[AnsiTokens; 22]>()
-    + core::mem::size_of::<[SyntaxTokens; 22]>()
-    + core::mem::size_of::<[ThemeSpec; 44]>()
+pub const STATIC_TABLE_BYTES: usize = core::mem::size_of::<[ChromeTokens; THEME_COUNT * 2]>()
+    + core::mem::size_of::<[SafetyCapsuleSet; SAFETY_CAPSULE_COUNT]>()
+    + core::mem::size_of::<[DiffTokens; THEME_COUNT * 2]>()
+    + core::mem::size_of::<[AnsiTokens; THEME_COUNT]>()
+    + core::mem::size_of::<[SyntaxTokens; THEME_COUNT]>()
+    + core::mem::size_of::<[ThemeSpec; THEME_COUNT * 2]>()
     + core::mem::size_of::<[[u8; 2]; 22]>();
 
 /// Headless, zero-I/O 3-axis theme resolver.

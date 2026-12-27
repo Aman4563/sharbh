@@ -489,7 +489,8 @@ fn page_shell_with_meta(
     }
     mobile_links.push_str(
         "<a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri (GUI)</a>\
-<a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni (.sn)</a>",
+<a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni (.sn)</a>\
+<a href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">Mandrh (OS)</a>",
     );
     mobile_links.push_str(
         "<a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a>",
@@ -709,7 +710,7 @@ fn page_shell_with_meta(
         format!(
             "<footer class=\"site-footer\"><div class=\"footer-bottom\"><div class=\"footer-inner\">\
 <span><strong>SHARBH</strong> v{} &middot; <code>{}</code> &middot; Apache-2.0 License</span>\
-<span class=\"nowrap\"><a href=\"{}\">{}</a> &middot; <a href=\"{}\">Docs</a> &middot; <a href=\"https://sharbh.dev/\">sharbh.dev</a> &middot; <a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri</a> &middot; <a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni</a></span>\
+<span class=\"nowrap\"><a href=\"{}\">{}</a> &middot; <a href=\"{}\">Docs</a> &middot; <a href=\"https://sharbh.dev/\">sharbh.dev</a> &middot; <a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri</a> &middot; <a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni</a> &middot; <a href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">Mandrh</a></span>\
 </div></div></footer>\n",
             html_escape(&data.facts.version),
             html_escape(&short_sha),
@@ -752,6 +753,7 @@ fn page_shell_with_meta(
 <li><a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Sharbh Marketplace</a></li>\
 <li><a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">Prangri</a></li>\
 <li><a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">Shulni</a></li>\
+<li><a href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">Mandrh</a></li>\
 <li><a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a></li>\
 <li><a href=\"{}\">llms.txt</a></li>\
 <li><a href=\"{}\">RSS Changelog</a></li>\
@@ -1838,6 +1840,7 @@ fn render_parity_hub_buttons(resolver: &UrlResolver, extra: &[(&str, &str)]) -> 
 pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
     match slug {
         "sharbh" => Some("Guide &middot; Concept Brief"),
+        "mandrh" => Some("Guide &middot; Agentic OS Substrate"),
         "gtm" => Some("Guide &middot; GTM Strategy"),
         "business" => Some("Guide &middot; Business Model"),
         "shop" => Some("Guide &middot; Community Shop"),
@@ -2206,7 +2209,8 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
 - [Shulni Marketplace (market.shulni.dev)](https://market.shulni.dev/)\n\
 - [Prangri (prangri.dev)](https://prangri.dev/)\n\
 - [Prangri Hub (hub.prangri.dev)](https://hub.prangri.dev/)\n\
-- [Prangri Marketplace (market.prangri.dev)](https://market.prangri.dev/)\n",
+- [Prangri Marketplace (market.prangri.dev)](https://market.prangri.dev/)\n\
+- [Mandrh (mandrh.dev)](https://mandrh.dev/)\n",
         );
     } else {
         llms.push_str(
@@ -2222,7 +2226,8 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
 - [Prangri (prangri.dev)](https://prangri.dev/)\n\
 - [Prangri Hub (hub.prangri.dev)](https://hub.prangri.dev/)\n\
 - [Prangri Marketplace (market.prangri.dev)](https://market.prangri.dev/)\n\
-- [Prangri App (app.prangri.dev)](https://app.prangri.dev/)\n",
+- [Prangri App (app.prangri.dev)](https://app.prangri.dev/)\n\
+- [Mandrh (mandrh.dev)](https://mandrh.dev/)\n",
         );
     }
     llms
@@ -3150,8 +3155,10 @@ fn build_website(
         trinity_cards_html = format!(
             "<div class=\"card card--active\"><div><div class=\"eyebrow\">ACT-1 PRODUCT &middot; sr / srx (Primary Focus)</div><h3>Sharbh</h3><p class=\"muted\">{}</p></div><span class=\"card-foot\">sharbh.dev</span></div>\n\
 <a class=\"card-link\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B GUI TOOLKIT &middot; pn</div><h3>Prangri</h3><p class=\"muted\">Security-hardened Apache-2.0 Shulni (.sn) UI toolkit for 512 MiB ARM boards, mobile, tablet, 120 Hz desktops, web, and TV.</p></div><span class=\"card-foot\">prangri.dev {}</span></a>\n\
-<a class=\"card-link\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B SYSTEMS LANGUAGE &middot; sn / .sn</div><h3>Shulni</h3><p class=\"muted\">Independent systems language that compiles explicit effects to strict ISO C11 for constrained hardware.</p></div><span class=\"card-foot\">shulni.dev {}</span></a>\n",
+<a class=\"card-link\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">TRACK B SYSTEMS LANGUAGE &middot; sn / .sn</div><h3>Shulni</h3><p class=\"muted\">Independent systems language that compiles explicit effects to strict ISO C11 for constrained hardware.</p></div><span class=\"card-foot\">shulni.dev {}</span></a>\n\
+<a class=\"card-link\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">ACT-2 AGENTIC OS &middot; mn</div><h3>Mandrh</h3><p class=\"muted\">Capability-isolated Agentic OS substrate with 12-op mn-abi-v1, sealed fork_world() branches, and zero-SSH Linux UKI.</p></div><span class=\"card-foot\">mandrh.dev {}</span></a>\n",
             html_escape(&nar.positioning.tagline),
+            icon("arrow-right"),
             icon("arrow-right"),
             icon("arrow-right"),
         );
@@ -4270,7 +4277,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <div class=\"grid grid-3\">\n\
 <article class=\"card\"><h3>Prangri (<code>pn</code>)</h3><p class=\"muted\"><code>SharbhDev/prangri</code> &mdash; {prangri_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev {}</a></p></article>\n\
 <article class=\"card\"><h3>Shulni (<code>sn</code> / <code>.sn</code>)</h3><p class=\"muted\"><code>SharbhDev/shulni</code> &mdash; {shulni_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev {}</a></p></article>\n\
-<article class=\"card\"><h3>Mandrh (<code>mn</code>)</h3><p class=\"muted\"><code>SharbhDev/mandrh</code> &mdash; Optional capability-isolated Agentic OS substrate (<code>ADR-0033</code>), one-way <code>mandrh -&gt; sharbh</code> consumption, Two-Ring ABI (<code>mn-abi-v1</code>), two-tier <code>fork_world()</code>, and hardened zero-SSH Linux <code>UKI</code>. Zero Track A Cargo edges.</p><p class=\"btn-row\"><a class=\"btn\" href=\"https://github.com/SharbhDev/mandrh\" rel=\"noopener noreferrer\">GitHub: SharbhDev/mandrh {}</a> <a class=\"btn\" href=\"{}\">ADR-0033 {}</a></p></article>\n\
+<article class=\"card\"><h3>Mandrh (<code>mn</code>)</h3><p class=\"muted\"><code>SharbhDev/mandrh</code> &mdash; Optional capability-isolated Agentic OS substrate (<code>ADR-0033</code>), one-way <code>mandrh -&gt; sharbh</code> consumption, Two-Ring ABI (<code>mn-abi-v1</code>), two-tier <code>fork_world()</code>, and hardened zero-SSH Linux <code>UKI</code>. Zero Track A Cargo edges.</p><p class=\"btn-row\"><a class=\"btn\" href=\"https://mandrh.dev/\" rel=\"noopener noreferrer\">mandrh.dev {}</a> <a class=\"btn\" href=\"https://github.com/SharbhDev/mandrh\" rel=\"noopener noreferrer\">GitHub {}</a> <a class=\"btn\" href=\"{}\">ADR-0033 {}</a></p></article>\n\
 </div>\n\
 <h2>Wave 0 Stop-Loss and Tri-State Gates</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Gate</th><th>Scope</th><th>Strict Runner Command</th><th>Tri-State Output</th></tr></thead><tbody>\
@@ -4286,6 +4293,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <div class=\"eyebrow\">ACT-2 LABS (&le; 10%) &middot; TRACK A ZERO-DEPENDENCY INDEPENDENCE (ADR-0009)</div>\n\
 <p class=\"muted\">Sharbh Track A stays permanently in pure Rust with zero Cargo edges to Track B. Explore optional federated studios separately: <a href=\"https://shulni.dev/learn/studio/\" rel=\"noopener noreferrer\">Shulni Compiler Studio</a> (<code>Real Compiler Front-End &middot; SMT Proof Runs Locally</code>) &middot; <a href=\"https://prangri.dev/play/studio/\" rel=\"noopener noreferrer\">Prangri SBC Studio</a> (<code>Real Software Framebuffer &middot; OS Bridges Run Locally</code>).</p>\n\
 </aside>\n",
+        icon("external-link"),
         icon("external-link"),
         icon("external-link"),
         icon("external-link"),
@@ -7391,7 +7399,7 @@ fn render_brand_page(
 </div>\n\
 <h2 id=\"origin\">Why the Name Sharbh?</h2>\n\
 <div class=\"card prose\"><p>In classical Indian iconography, <strong>Sharabha</strong> (<em>Sharabheshwara</em>) is an eight-armed winged guardian that calms unchecked force. In the Sharbh Trika, Sharbh governs parallel workers through one calm, fail-closed Rust kernel.</p>\
-<p class=\"muted\">Trika brand kits: <a href=\"https://shulni.dev/brand/\" rel=\"noopener noreferrer\">shulni.dev/brand/</a> &middot; <a href=\"https://prangri.dev/brand/\" rel=\"noopener noreferrer\">prangri.dev/brand/</a>. Exploration drafts and social media packs are excluded from public site builds.</p></div>\n"
+<p class=\"muted\">Brand kits: <a href=\"https://shulni.dev/brand/\" rel=\"noopener noreferrer\">shulni.dev/brand/</a> &middot; <a href=\"https://prangri.dev/brand/\" rel=\"noopener noreferrer\">prangri.dev/brand/</a> &middot; <a href=\"https://mandrh.dev/brand/\" rel=\"noopener noreferrer\">mandrh.dev/brand/</a>. Exploration drafts and social media packs are excluded from public site builds.</p></div>\n"
     ));
     if !data.community_themes.is_empty() {
         let mut rows = String::new();

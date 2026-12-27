@@ -2594,7 +2594,7 @@ backdrop_mode = \"vibrancy\"
 // ===========================================================================
 
 /// Number of canonical Trinity themes aligned with `THEME_SCRIM_MIN_BPS`.
-pub const THEME_COUNT: usize = 22;
+pub const THEME_COUNT: usize = 24;
 
 /// Duration of one tumbling frame-time measurement window in milliseconds.
 pub const WINDOW_DURATION_MS: u64 = 750;
@@ -2631,7 +2631,7 @@ pub const SCRIM_OPAQUE_SNAP_THRESHOLD_BPS: u16 = 9_200;
 /// Order mirrors canonical `SharbhDev/prangri` `pn-core::morph::THEME_SCRIM_MIN_BPS`.
 pub const THEME_SCRIM_MIN_BPS: [u16; THEME_COUNT] = [
     8_660, 8_780, 8_790, 8_740, 8_850, 8_810, 10_000, 8_490, 8_880, 8_730, 8_750, 8_730, 8_870,
-    8_890, 8_710, 8_780, 8_840, 8_860, 8_730, 8_750, 10_000, 10_000,
+    8_890, 8_710, 8_780, 8_840, 8_860, 8_730, 8_750, 8_780, 8_760, 10_000, 10_000,
 ];
 
 const fn profile_allows_shadows(p: FidelityProfile) -> bool {

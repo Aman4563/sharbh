@@ -82,6 +82,13 @@ trinity:
       repo: "https://github.com/SharbhDev/shulni"
       role: "SHARBH LABS · ACT-2 R&D"
       blurb: "Independent systems language that compiles explicit effects to strict ISO C11 for constrained hardware."
+    - id: "mandrh"
+      name: "Mandrh"
+      code: "mn"
+      url: "https://mandrh.dev/"
+      repo: "https://github.com/SharbhDev/mandrh"
+      role: "SHARBH LABS · ACT-2 R&D"
+      blurb: "Capability-isolated Agentic OS substrate with 12-op mn-abi-v1, sealed fork_world() branches, and zero-SSH Linux UKI."
 
 lint_rules:
   banned_hype_terms:

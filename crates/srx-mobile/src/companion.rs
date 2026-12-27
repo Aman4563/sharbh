@@ -4092,6 +4092,8 @@ const fn theme_display_name(id: srx_icons::theme::ThemeId) -> &'static str {
         ThemeId::ShulniLight => "Shulni Light",
         ThemeId::PrangriDark => "Prangri Dark",
         ThemeId::PrangriLight => "Prangri Light",
+        ThemeId::MandrhDark => "Mandrh Dark",
+        ThemeId::MandrhLight => "Mandrh Light",
         ThemeId::HcDark => "High Contrast Dark",
         ThemeId::HcLight => "High Contrast Light",
     }

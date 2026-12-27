@@ -19,7 +19,7 @@ Keeping Agentic OS hypervisor, `UKI` boot, attestation, and bare-metal kernel ex
 1. **Dedicated Submodule and One-Way Consumption:** Mount [SharbhDev/mandrh](https://github.com/SharbhDev/mandrh) as excluded submodule `./mandrh` (`Cargo.toml` `exclude`, `srx-docgen` `SKIP_DIRS`, `srx-xtask` `ALLOWED_SUBMODULES` and `ZERO_ENTITLEMENT_SUBMODULES`). Enforce one-way `mandrh -> sharbh` consumption via `mandrh/sharbh-binaries.lock`. Keep Track A with zero build or runtime dependency on `mandrh`. Keep `sharbh` frozen at `44` workspace crates and `srx-audit.db` frozen at `user_version = 1`.
 2. **Two-Ring ABI and `fork_world()` Membrane:** Separate the transport-free `12`-operation micro-core (`mn-abi-v1`, verified on `#![no_std]` `mn-sim`) from higher OS services (`mandrh:abi@0.1.0-preview`). Split `fork_world()` into Tier A (`Linux KVM` + `Firecracker >= 1.19.0`, quiesced `userfaultfd`, `VMGenID` + `PRNG` reseed barrier) and Tier B (storage + capability `CoW`). Keep unmerged branches sealed at `AirgapLocal` and emit declarative `IntentPatch` proposals. Defer FreeBSD `bhyve` behind a measured parity gate.
 3. **Hardened Zero-SSH Linux `UKI` and Two-Stage Legal Posture:** Lock `TPM PCR 11` unconditionally before mounting mutable state, bind `dm-crypt` + `dm-integrity` to a `TPM` NV monotonic counter, restrict break-glass to interactive `id-MLDSA65-Ed25519-SHA512`, and apply atomic A/B `VACUUM INTO` database rollback. Ship user-side pure-Rust `mn-xtask` `UKI` recipes on Day 1 with zero `GPL-2.0` kernel sources, proprietary firmware, `.uki`/`.erofs` images, or Python scripts in `Apache-2.0` repos. Stage optional segregated prebuilt `UKI` builds and `GPL-2.0` `CCS` mirrors after `MN-1`. Track B bare-metal `Substrate-K` stays `#![no_std]` stable Rust (preserving [ADR-0009](./0009-shulini.md) Decision #1).
-4. **Zone-2 Four-Pillar Taxonomy (`Sharbh Vyuha`):** Name the four-pillar ecosystem `Sharbh Vyuha` in Zone-2 taxonomy and internal docs while keeping plain English in Zone-1 front doors. Pair `Mandrh` (`mn`, `MAHN-dr`, `345°` Alpenglow Rose, `Padmaraga` + `Sphatika`) beside `Sharbh` (`Manikya`), `Shulni` (`Marakata`), and `Prangri` (`Indranila`). Defer promoting `mandrh-dark` / `mandrh-light` into `crates/srx-docgen/src/tokens.rs` (`THEME_COUNT` `22 -> 24`) to a dedicated follow-up commit.
+4. **Zone-2 Four-Pillar Taxonomy (`Sharbh Vyuha`):** Name the four-pillar ecosystem `Sharbh Vyuha` in Zone-2 taxonomy and internal docs while keeping plain English in Zone-1 front doors. Pair `Mandrh` (`mn`, `MAHN-dr`, `345°` Alpenglow Rose, `Padmaraga` + `Sphatika`) beside `Sharbh` (`Manikya`), `Shulni` (`Marakata`), and `Prangri` (`Indranila`). `brand/themes/mandrh.toml` promotes `mandrh-dark` and `mandrh-light` into `crates/srx-docgen/src/tokens.rs` (`FAMILY_COUNT` `10 -> 11`, `THEME_COUNT` `22 -> 24`).
 5. **Reserved Wire Hooks (`MN-0`–`MN-3`):** Reserve `CapFlags::MANDRH_HOST_V1 = 1 << 37`, `EXT_TAG_MANDRH_ATTEST = 0x0007`, and `rpc_kind` `0x0D90..=0x0D9F` (`CMD_MN_HOST_STATUS`..`CMD_MN_UKI_BLESS`) in `crates/srx-proto/src/version.rs`.
 
 ## Consequences
@@ -33,7 +33,7 @@ Keeping Agentic OS hypervisor, `UKI` boot, attestation, and bare-metal kernel ex
 ### Negative
 
 * Operators need `git submodule update --init mandrh` to inspect or build Mandrh artifacts locally.
-* `brand/themes/mandrh.toml` remains external to `sharbh` until the `THEME_COUNT` `22 -> 24` theme-table promotion lands.
+* `brand/themes/mandrh.toml` is validated across WCAG, APCA-W3, CVD, and G13 RGB565 quantization (`THEME_COUNT = 24`).
 * Prebuilt Linux `UKI` images wait until post-`MN-1` legal segregation and `CCS` mirror readiness.
 
 ## Alternatives Considered
@@ -48,7 +48,6 @@ Revisit this ADR when:
 
 * `MN-1` exits and the optional segregated prebuilt Linux `UKI` lane plus `GPL-2.0` `CCS` mirror are prepared.
 * FreeBSD `bhyve` passes the measured Tier A snapshot and reseed parity gate.
-* `srx-docgen/src/tokens.rs` promotes `mandrh-dark` and `mandrh-light` (`THEME_COUNT` `22 -> 24`).
 
 ## Research Evidence Base
 

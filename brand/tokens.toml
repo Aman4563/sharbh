@@ -8,7 +8,7 @@ default_theme = "sharbh-dark"
 system_resolver = "system"
 cvd_preset_alias = "cvd-safe"
 brand_register_mode = "dual-register"
-families = ["sharbh", "patra", "sandhya", "shunya", "sutra", "aranya", "nalanda", "yantra", "shulni", "prangri"]
+families = ["sharbh", "patra", "sandhya", "shunya", "sutra", "aranya", "nalanda", "yantra", "shulni", "prangri", "mandrh"]
 hc_baselines = ["hc-dark", "hc-light"]
 
 [meta.aliases]
@@ -33,6 +33,9 @@ pratyangira-light = "prangri-light"
 pn = "prangri"
 pn-dark = "prangri-dark"
 pn-light = "prangri-light"
+mn = "mandrh"
+mn-dark = "mandrh-dark"
+mn-light = "mandrh-light"
 
 [meta.deprecated_aliases]
 high-contrast-dark = "hc-dark"
@@ -100,6 +103,12 @@ dark = "prangri-dark"
 light = "prangri-light"
 subtitle = "Prangri (pn) — Indranila sapphire & flame-gold"
 syntax_strategy = "component-chiaroscuro"
+
+[families.mandrh]
+dark = "mandrh-dark"
+light = "mandrh-light"
+subtitle = "Mandrh (mn) — Alpenglow Rose, capability-isolated Agentic OS"
+syntax_strategy = "alpenglow-contrast"
 
 [anchors.oklch]
 obsidian-slate = [0.176, 0.014, 258.4]

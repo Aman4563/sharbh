@@ -224,7 +224,7 @@ fn renderer_workloads_w1_to_w4_all_pass() {
     assert!(suite.ver_surf_33.watchdog_sample_recorded);
     assert_eq!(suite.ver_surf_33.dormant_alerts, 0);
     assert!(suite.ver_surf_34.passed);
-    assert_eq!(suite.ver_surf_34.theme_specs_checked, 44);
+    assert_eq!(suite.ver_surf_34.theme_specs_checked, 48);
     assert_eq!(suite.ver_surf_34.glyphs_checked, 55);
     assert_eq!(suite.ver_surf_34.unique_glyph_ids, 55);
     assert!(suite.ver_surf_34.wcag_aa_all_passed);
