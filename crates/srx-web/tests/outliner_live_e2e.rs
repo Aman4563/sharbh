@@ -1,0 +1,567 @@
+#![forbid(unsafe_code)]
+#![deny(rust_2018_idioms)]
+
+//! Live `srxd` + `srx-index` E2E tests for `srx-web` `0x0818..=0x081F` API and authenticated SSR routes.
+
+#[cfg(unix)]
+mod unix_web_outliner_live_e2e {
+    use serde_json::{Value, json};
+    use srx_kit::{
+        PdfAnnotKind, PdfAnnotation, PdfAnnotationSidecar, WhiteboardDocument, WhiteboardShape,
+        WhiteboardShapeKind, render_pdf_annot_yaml, render_whiteboard_yaml,
+    };
+    use srx_proto::EgressTier;
+    use srx_web::{WebSecurityConfig, WebServer};
+    use std::fs;
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpStream};
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command};
+    use std::sync::Arc;
+    use std::thread;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    struct ChildGuard(Child);
+
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    struct TempDirGuard(PathBuf);
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct RawResp {
+        status: u16,
+        head: String,
+        body: String,
+    }
+
+    fn temp_dir(tag: &str) -> TempDirGuard {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+            % 1_000_000_000;
+        let dir = std::env::temp_dir().join(format!("srx-w9-{tag}-{nanos}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir {tag}: {e}"));
+        TempDirGuard(dir)
+    }
+
+    fn find_bin(name: &str) -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        for ancestor in exe.ancestors() {
+            let candidate = ancestor.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+
+    fn seed_vault(root: &Path) {
+        fs::create_dir_all(root.join(".srx")).unwrap_or_else(|e| panic!("mkdir .srx: {e}"));
+        fs::create_dir_all(root.join("journals")).unwrap_or_else(|e| panic!("mkdir journals: {e}"));
+        fs::create_dir_all(root.join("pages")).unwrap_or_else(|e| panic!("mkdir pages: {e}"));
+        fs::write(root.join(".srx/vault.toml"), "version = 1\n")
+            .unwrap_or_else(|e| panic!("write vault.toml: {e}"));
+        fs::write(
+            root.join("journals/2026_12_27.md"),
+            "- TODO Ship Wave 9 #card\n  - See [[arch]]\n",
+        )
+        .unwrap_or_else(|e| panic!("write journal: {e}"));
+        fs::write(
+            root.join("pages/arch.md"),
+            "- Architecture overview\n  - Back to [[2026_12_27]]\n",
+        )
+        .unwrap_or_else(|e| panic!("write arch.md: {e}"));
+    }
+
+    fn send_http(
+        addr: SocketAddr,
+        method: &str,
+        path: &str,
+        extra_headers: &[(&str, &str)],
+        body: &str,
+    ) -> RawResp {
+        let mut stream = TcpStream::connect(addr).unwrap_or_else(|e| panic!("connect: {e}"));
+        let mut req = format!(
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\nConnection: close\r\n",
+            body.len()
+        );
+        for (k, v) in extra_headers {
+            req.push_str(k);
+            req.push_str(": ");
+            req.push_str(v);
+            req.push_str("\r\n");
+        }
+        req.push_str("\r\n");
+        req.push_str(body);
+        stream
+            .write_all(req.as_bytes())
+            .unwrap_or_else(|e| panic!("write: {e}"));
+        let mut raw = String::new();
+        stream
+            .read_to_string(&mut raw)
+            .unwrap_or_else(|e| panic!("read: {e}"));
+        let (head, body_part) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+        let status = head
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(0);
+        RawResp {
+            status,
+            head: head.to_owned(),
+            body: body_part.to_owned(),
+        }
+    }
+
+    fn call_one_shot(
+        server: &Arc<WebServer>,
+        addr: SocketAddr,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> RawResp {
+        let srv = Arc::clone(server);
+        let h = thread::spawn(move || {
+            let _ = srv.serve_once();
+        });
+        let resp = send_http(addr, method, path, headers, body);
+        let _ = h.join();
+        resp
+    }
+
+    fn extract_form_token(html: &str) -> String {
+        let marker = "name=\"session_token\" value=\"";
+        let start = html
+            .find(marker)
+            .map(|i| i + marker.len())
+            .unwrap_or_else(|| panic!("missing session_token in HTML"));
+        let end = html[start..].find('"').map(|i| start + i).unwrap_or(start);
+        html[start..end].to_owned()
+    }
+
+    fn assert_strict_zero_js_csp(resp: &RawResp, label: &str) {
+        assert_eq!(resp.status, 200, "{label} status: {}", resp.body);
+        assert!(
+            resp.head.to_ascii_lowercase().contains("script-src 'none'"),
+            "{label} missing strict CSP: {}",
+            resp.head
+        );
+        assert!(
+            !resp.body.to_ascii_lowercase().contains("<script"),
+            "{label} emitted <script>"
+        );
+    }
+
+    fn percent_encode(input: &str) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::with_capacity(input.len() * 2);
+        for b in input.bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                out.push(char::from(b));
+            } else {
+                let _ = write!(&mut out, "%{b:02X}");
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn live_srxd_web_outliner_api_and_authenticated_ssr_zero_leak() {
+        let Some(srxd_bin) = find_bin("srxd") else {
+            panic!(
+                "missing srxd binary; run `cargo build -p srxd --no-default-features -p srx-index`"
+            );
+        };
+        let state = temp_dir("state");
+        let vault = temp_dir("vault");
+        seed_vault(&vault.0);
+        let vault_root = vault.0.to_string_lossy().into_owned();
+
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args([
+                    "--state-dir",
+                    &state.0.to_string_lossy(),
+                    "--workspace",
+                    &vault_root,
+                ])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+        let sock = state.0.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !sock.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(sock.exists(), "srxd client.sock did not appear");
+
+        let server = Arc::new(
+            WebServer::bind(WebSecurityConfig {
+                bind: "127.0.0.1:0".to_owned(),
+                root_dir: None,
+                workspace_dir: Some(vault.0.clone()),
+                state_dir: Some(state.0.clone()),
+                relay_urls: Vec::new(),
+                egress: EgressTier::AirgapLocal,
+                allow_remote: false,
+                surface_config_path: None,
+            })
+            .unwrap_or_else(|e| panic!("bind web server: {e}")),
+        );
+        let addr = server.local_addr();
+
+        let op_page = call_one_shot(&server, addr, "POST", "/pair/local", &[], "");
+        assert_eq!(op_page.status, 200);
+        let op_bearer = format!("Bearer {}", extract_form_token(&op_page.body));
+
+        let inv = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/workspace/invite",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            r#"{"role":"Observer","ttl_secs":60}"#,
+        );
+        assert_eq!(inv.status, 200);
+        let iv: Value = serde_json::from_str(&inv.body).unwrap_or_else(|e| panic!("inv json: {e}"));
+        let handoff = iv["handoff_path"].as_str().unwrap_or("").to_owned();
+        let obs_page = call_one_shot(&server, addr, "POST", &handoff, &[], "");
+        assert_eq!(obs_page.status, 200);
+        let obs_bearer = format!("Bearer {}", extract_form_token(&obs_page.body));
+
+        // 1. Whiteboard load -> patch (Operator 200, Observer 403) -> SSR leak check.
+        let wb_empty_resp = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/whiteboard/load",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &json!({ "vault_root": vault_root, "slug": "arch" }).to_string(),
+        );
+        assert_eq!(wb_empty_resp.status, 200, "{}", wb_empty_resp.body);
+        let wb_empty: Value =
+            serde_json::from_str(&wb_empty_resp.body).unwrap_or_else(|e| panic!("{e}"));
+        let wb_yaml = render_whiteboard_yaml(&WhiteboardDocument {
+            version: 1,
+            title: "Wave9Board".to_owned(),
+            shapes: vec![WhiteboardShape {
+                id: "s1".to_owned(),
+                kind: WhiteboardShapeKind::Rect,
+                x_bp: 500,
+                y_bp: 500,
+                w_bp: 1600,
+                h_bp: 900,
+                label: "Wave9Node".to_owned(),
+                target: "arch".to_owned(),
+            }],
+        })
+        .unwrap_or_else(|e| panic!("wb yaml: {e}"));
+        let wb_patch_body = json!({
+            "vault_root": vault_root,
+            "slug": "arch",
+            "expected_blake3": wb_empty["blake3"],
+            "yaml_body": wb_yaml,
+        })
+        .to_string();
+
+        let obs_wb_patch = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/whiteboard/patch",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &obs_bearer),
+            ],
+            &wb_patch_body,
+        );
+        assert_eq!(obs_wb_patch.status, 403);
+
+        let op_wb_patch = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/whiteboard/patch",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &wb_patch_body,
+        );
+        assert_eq!(op_wb_patch.status, 200, "{}", op_wb_patch.body);
+
+        let wb_loaded = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/whiteboard/load",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &json!({ "vault_root": vault_root, "slug": "arch" }).to_string(),
+        );
+        assert_eq!(wb_loaded.status, 200);
+        assert!(wb_loaded.body.contains("\"exists\":true"));
+
+        let wb_ssr_unauth = call_one_shot(&server, addr, "GET", "/whiteboard?slug=arch", &[], "");
+        assert_strict_zero_js_csp(&wb_ssr_unauth, "GET /whiteboard unauth");
+        assert!(wb_ssr_unauth.body.contains("No whiteboard loaded"));
+        assert!(!wb_ssr_unauth.body.contains("Wave9Node"));
+
+        let wb_ssr_auth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/whiteboard?slug=arch",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&wb_ssr_auth, "GET /whiteboard auth");
+        assert!(wb_ssr_auth.body.contains("<svg "));
+        assert!(wb_ssr_auth.body.contains("Wave9Node"));
+
+        // 2. PDF sidecar list -> upsert (Operator 200, Observer 403) -> SSR leak check.
+        let pdf_empty_resp = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/pdf/list",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &json!({ "vault_root": vault_root, "pdf_stem": "paper" }).to_string(),
+        );
+        assert_eq!(pdf_empty_resp.status, 200);
+        let pdf_empty: Value =
+            serde_json::from_str(&pdf_empty_resp.body).unwrap_or_else(|e| panic!("{e}"));
+        let pdf_yaml = render_pdf_annot_yaml(&PdfAnnotationSidecar {
+            version: 1,
+            pdf_stem: "paper".to_owned(),
+            annotations: vec![PdfAnnotation {
+                id: "a1".to_owned(),
+                page: 1,
+                kind: PdfAnnotKind::Highlight,
+                x_bp: 1000,
+                y_bp: 1000,
+                w_bp: 3000,
+                h_bp: 500,
+                color: "#f5c542".to_owned(),
+                note_redacted: "Wave9Lemma".to_owned(),
+            }],
+        })
+        .unwrap_or_else(|e| panic!("pdf yaml: {e}"));
+        let pdf_upsert_body = json!({
+            "vault_root": vault_root,
+            "pdf_stem": "paper",
+            "expected_blake3": pdf_empty["blake3"],
+            "yaml_body": pdf_yaml,
+        })
+        .to_string();
+
+        let obs_pdf_up = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/pdf/upsert",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &obs_bearer),
+            ],
+            &pdf_upsert_body,
+        );
+        assert_eq!(obs_pdf_up.status, 403);
+
+        let op_pdf_up = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/pdf/upsert",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &pdf_upsert_body,
+        );
+        assert_eq!(op_pdf_up.status, 200, "{}", op_pdf_up.body);
+
+        let pdf_loaded = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/pdf/list",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &json!({ "vault_root": vault_root, "pdf_stem": "paper" }).to_string(),
+        );
+        assert_eq!(pdf_loaded.status, 200);
+        assert!(pdf_loaded.body.contains("\"exists\":true"));
+
+        let pdf_ssr_unauth = call_one_shot(&server, addr, "GET", "/pdf?stem=paper", &[], "");
+        assert_strict_zero_js_csp(&pdf_ssr_unauth, "GET /pdf unauth");
+        assert!(
+            pdf_ssr_unauth
+                .body
+                .contains("No PDF annotation sidecar loaded")
+        );
+        assert!(!pdf_ssr_unauth.body.contains("Wave9Lemma"));
+
+        let pdf_ssr_auth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/pdf?stem=paper",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&pdf_ssr_auth, "GET /pdf auth");
+        assert!(pdf_ssr_auth.body.contains("Source PDF read-only"));
+        assert!(pdf_ssr_auth.body.contains("Wave9Lemma"));
+
+        // 3. Datalog API + authenticated SSR leak check.
+        let query_expr =
+            "#+BEGIN_QUERY {:query [:find ?b :where [?b :block/marker \"TODO\"]]} #+END_QUERY";
+        let dl_api = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/datalog",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &json!({
+                "vault_root": vault_root,
+                "query_expr": query_expr,
+                "preset": "compact",
+                "limit": 20,
+            })
+            .to_string(),
+        );
+        assert_eq!(dl_api.status, 200, "{}", dl_api.body);
+        assert!(dl_api.body.contains("Ship Wave 9"), "{}", dl_api.body);
+
+        let dl_path = format!("/datalog?q={}", percent_encode(query_expr));
+        let dl_ssr_unauth = call_one_shot(&server, addr, "GET", &dl_path, &[], "");
+        assert_strict_zero_js_csp(&dl_ssr_unauth, "GET /datalog unauth");
+        assert!(!dl_ssr_unauth.body.contains("Ship Wave 9"));
+
+        let dl_ssr_auth = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            &dl_path,
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&dl_ssr_auth, "GET /datalog auth");
+        assert!(
+            dl_ssr_auth.body.contains("Ship Wave 9"),
+            "{}",
+            dl_ssr_auth.body
+        );
+
+        // 4. SRS due/review (Operator 200, Observer 403) and Graph force layout.
+        let srs_due = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/srs/due",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &json!({
+                "vault_root": vault_root,
+                "now_epoch_s": 2_000_000_000,
+                "limit": 20,
+            })
+            .to_string(),
+        );
+        assert_eq!(srs_due.status, 200, "{}", srs_due.body);
+        let due_json: Value = serde_json::from_str(&srs_due.body).unwrap_or_else(|e| panic!("{e}"));
+        let block_id = due_json["cards"][0]["block_id"].as_i64().unwrap_or(0);
+        assert!(block_id > 0, "expected due card: {}", srs_due.body);
+
+        let review_body = json!({
+            "vault_root": vault_root,
+            "block_id": block_id,
+            "rating": "good",
+            "now_epoch_s": 2_000_000_000,
+        })
+        .to_string();
+        let obs_review = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/srs/review",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &obs_bearer),
+            ],
+            &review_body,
+        );
+        assert_eq!(obs_review.status, 403);
+        let op_review = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/srs/review",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &review_body,
+        );
+        assert_eq!(op_review.status, 200, "{}", op_review.body);
+
+        let graph_api = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/api/v1/outliner/graph",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            &json!({
+                "vault_root": vault_root,
+                "max_nodes": 64,
+                "max_edges": 128,
+                "iterations": 20,
+            })
+            .to_string(),
+        );
+        assert_eq!(graph_api.status, 200, "{}", graph_api.body);
+        let graph_json: Value =
+            serde_json::from_str(&graph_api.body).unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            graph_json["nodes"].as_array().is_some_and(|n| n.len() >= 2),
+            "{}",
+            graph_api.body
+        );
+    }
+}

@@ -1366,6 +1366,35 @@ fn validate_outliner_ssr_path(rel_path: &str) -> Result<&str, WebError> {
     Ok(rel_path)
 }
 
+fn hex_blake3(digest: &[u8; 32]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn authenticated_outliner_ctx<'a>(
+    req: &HttpRequest,
+    cfg: &'a WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> Option<(&'a Path, String)> {
+    let token = bearer_token(&req.headers)?;
+    let valid = auth
+        .lock()
+        .ok()
+        .and_then(|mut a| a.get_session(token, now_ns))
+        .is_some();
+    if !valid {
+        return None;
+    }
+    let state_dir = cfg.state_dir.as_deref()?;
+    let workspace_dir = cfg.workspace_dir.as_deref()?;
+    Some((state_dir, workspace_dir.to_string_lossy().into_owned()))
+}
+
 fn validate_outliner_slug(slug: &str) -> Result<&str, WebError> {
     if slug.is_empty()
         || slug.len() > 256
@@ -1569,7 +1598,25 @@ fn dispatch(
                     "Datalog query exceeds 4096 bytes.".to_owned(),
                 ))
             } else {
-                HttpResponse::html(200, crate::outliner::render_datalog_page(q, None))
+                let live = if !q.trim().is_empty()
+                    && let Some((state_dir, vault_root)) =
+                        authenticated_outliner_ctx(req, cfg, auth, now_ns)
+                {
+                    crate::daemon::run_daemon_datalog_query(
+                        state_dir,
+                        &srx_proto::GraphDatalogQueryReq {
+                            vault_root,
+                            query_expr: q.to_owned(),
+                            preset: Some(srx_proto::DatalogResultPreset::Compact),
+                            limit: 50,
+                            cursor: None,
+                        },
+                    )
+                    .ok()
+                } else {
+                    None
+                };
+                HttpResponse::html(200, crate::outliner::render_datalog_page(q, live.as_ref()))
             }
         }
         ("GET", "/whiteboard") => {
@@ -1579,20 +1626,72 @@ fn dispatch(
                 .map(String::as_str)
                 .unwrap_or("default");
             match validate_outliner_slug(slug) {
-                Ok(safe_slug) => HttpResponse::html(
-                    200,
-                    crate::outliner::render_whiteboard_page(safe_slug, None, false, ""),
-                ),
+                Ok(safe_slug) => {
+                    if let Some((state_dir, vault_root)) =
+                        authenticated_outliner_ctx(req, cfg, auth, now_ns)
+                        && let Ok(resp) = crate::daemon::load_daemon_whiteboard(
+                            state_dir,
+                            &srx_proto::WhiteboardLoadReq {
+                                vault_root,
+                                slug: safe_slug.to_owned(),
+                            },
+                        )
+                        && resp.exists
+                        && let Ok(doc) = srx_kit::parse_whiteboard_yaml(&resp.yaml_body)
+                    {
+                        let digest = hex_blake3(&resp.blake3);
+                        HttpResponse::html(
+                            200,
+                            crate::outliner::render_whiteboard_page(
+                                safe_slug,
+                                Some(&doc),
+                                true,
+                                &digest,
+                            ),
+                        )
+                    } else {
+                        HttpResponse::html(
+                            200,
+                            crate::outliner::render_whiteboard_page(safe_slug, None, false, ""),
+                        )
+                    }
+                }
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
         ("GET", "/pdf") => {
             let stem = req.query.get("stem").map(String::as_str).unwrap_or("notes");
             match validate_outliner_slug(stem) {
-                Ok(safe_stem) => HttpResponse::html(
-                    200,
-                    crate::outliner::render_pdf_notes_page(safe_stem, None, false, ""),
-                ),
+                Ok(safe_stem) => {
+                    if let Some((state_dir, vault_root)) =
+                        authenticated_outliner_ctx(req, cfg, auth, now_ns)
+                        && let Ok(resp) = crate::daemon::list_daemon_pdf_annotations(
+                            state_dir,
+                            &srx_proto::PdfAnnotationListReq {
+                                vault_root,
+                                pdf_stem: safe_stem.to_owned(),
+                            },
+                        )
+                        && resp.exists
+                        && let Ok(sidecar) = srx_kit::parse_pdf_annot_yaml(&resp.yaml_body)
+                    {
+                        let digest = hex_blake3(&resp.blake3);
+                        HttpResponse::html(
+                            200,
+                            crate::outliner::render_pdf_notes_page(
+                                safe_stem,
+                                Some(&sidecar),
+                                true,
+                                &digest,
+                            ),
+                        )
+                    } else {
+                        HttpResponse::html(
+                            200,
+                            crate::outliner::render_pdf_notes_page(safe_stem, None, false, ""),
+                        )
+                    }
+                }
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
