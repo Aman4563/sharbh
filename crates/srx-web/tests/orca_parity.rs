@@ -160,6 +160,10 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
             &format!("session_token={kiosk_tok}&run_id=r1&task_id=t1&agent=claude"),
         ),
         (
+            "/workspace/daemon/worker/done",
+            &format!("session_token={kiosk_tok}&task_id=t1&dispatch_id=d1&outcome=completed"),
+        ),
+        (
             "/workspace/daemon/inbox/send",
             &format!("session_token={kiosk_tok}&run_id=r1&recipient=@all&body=hi"),
         ),
@@ -235,6 +239,7 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(html.contains("name=\"cow_seed\""));
     assert!(html.contains("action=\"/workspace/daemon/task/create\""));
     assert!(html.contains("action=\"/workspace/daemon/worker/start\""));
+    assert!(html.contains("action=\"/workspace/daemon/worker/done\""));
     assert!(html.contains("action=\"/workspace/daemon/inbox/send\""));
     assert!(html.contains("action=\"/workspace/daemon/gate/create\""));
     assert!(!html.to_ascii_lowercase().contains("<script"));
@@ -270,6 +275,7 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     });
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/task/create\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/worker/start\""));
+    assert!(!kiosk_html.contains("action=\"/workspace/daemon/worker/done\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/inbox/send\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/gate/create\""));
 }

@@ -11,36 +11,36 @@ use srx_proto::{
     IndexStatusResp, LiveSessionInfo, LoopConfigDto, LoopStartRequest, LoopStartResponse,
     MailboxCheckReq, MailboxMessage, MailboxSendReq, MapRpcRequest, MapRpcResponse, McpCallReq,
     McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeResp,
-    McpRevokeReq, McpRevokeResp, McpStatusResp, OutlinerPatchFileReq, OutlinerPatchFileResp,
-    PdfAnnotationListReq, PdfAnnotationListResp, PdfAnnotationUpsertReq, PdfAnnotationUpsertResp,
-    PendingApprovalRecord, PlanListResponse, PlanMutationOp, PlanMutationResponse,
-    PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposalBatch, PlanProposeRequest,
-    PlanProposeResponse, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq,
-    SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq,
-    SrsDueListReq, SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp,
-    SwarmEventSubscribeRequest, SwarmPushEvent, TaskListReq, TaskRecord, VerifySelfTestResp,
-    VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq,
-    WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse, WorkerStartReq,
-    WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp,
-    WorktreeRecord, WorktreeRemoveReq,
+    McpRevokeReq, McpRevokeResp, McpStatusResp, OrchTaskStatus, OutlinerPatchFileReq,
+    OutlinerPatchFileResp, PdfAnnotationListReq, PdfAnnotationListResp, PdfAnnotationUpsertReq,
+    PdfAnnotationUpsertResp, PendingApprovalRecord, PlanListResponse, PlanMutationOp,
+    PlanMutationResponse, PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposalBatch,
+    PlanProposeRequest, PlanProposeResponse, RelayProbeResp, RelayStatusResp, RunCreateReq,
+    RunRecord, RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq,
+    SessionWriteReq, SrsDueListReq, SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp,
+    SwarmEventSubscribeRequest, SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord,
+    VerifySelfTestResp, VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp,
+    WhiteboardPatchReq, WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse,
+    WorkerDoneReq, WorkerStartReq, WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq,
+    WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord, WorktreeRemoveReq,
 };
 #[cfg(unix)]
 use srx_proto::{
-    CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_GRAPH_BACKLINKS,
-    CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_FORCE_LAYOUT, CMD_GRAPH_NEIGHBORS, CMD_GRAPH_PAGE_LIST,
-    CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF, CMD_GRAPH_STATUS,
-    CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_FEDERATION_BIND,
-    CMD_ID_FEDERATION_LIST, CMD_ID_FEDERATION_REVOKE, CMD_ID_LINK_TV, CMD_ID_PROFILE_LIST,
-    CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL,
-    CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS,
-    CMD_OUTLINER_PATCH_FILE, CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT, CMD_PING,
-    CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
+    CMD_APPROVAL_DECIDE, CMD_APPROVAL_LIST, CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE,
+    CMD_GRAPH_BACKLINKS, CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_FORCE_LAYOUT, CMD_GRAPH_NEIGHBORS,
+    CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF,
+    CMD_GRAPH_STATUS, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE,
+    CMD_ID_FEDERATION_BIND, CMD_ID_FEDERATION_LIST, CMD_ID_FEDERATION_REVOKE, CMD_ID_LINK_TV,
+    CMD_ID_PROFILE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
+    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
+    CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT,
+    CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
     CMD_RUN_UPDATE, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN,
-    CMD_SESSION_WRITE, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_TASK_LIST,
+    CMD_SESSION_WRITE, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_TASK_CREATE, CMD_TASK_LIST,
     CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH,
-    CMD_WORKER_START, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
-    CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateListReq, LocalRpcClient, McpProbeReq,
-    SocketPlane, rpc_kind,
+    CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
+    CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateCreateReq, GateListReq, LocalRpcClient,
+    McpProbeReq, SocketPlane, rpc_kind,
 };
 use std::path::{Path, PathBuf};
 
@@ -1664,6 +1664,28 @@ impl DaemonBridge {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
+    /// Sends `CMD_TASK_CREATE` to `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn create_task(&self, req: &TaskCreateReq) -> Result<TaskRecord, String> {
+        self.call_json(CMD_TASK_CREATE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn create_task(&self, _req: &TaskCreateReq) -> Result<TaskRecord, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Sends `CMD_GATE_CREATE` to `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn create_gate(&self, req: &GateCreateReq) -> Result<GateRecord, String> {
+        self.call_json(CMD_GATE_CREATE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn create_gate(&self, _req: &GateCreateReq) -> Result<GateRecord, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
     /// Sends `CMD_WORKER_START` to `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn start_worker(&self, req: &WorkerStartReq) -> Result<DispatchRecord, String> {
@@ -1672,6 +1694,17 @@ impl DaemonBridge {
 
     #[cfg(not(unix))]
     pub fn start_worker(&self, _req: &WorkerStartReq) -> Result<DispatchRecord, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Sends `CMD_WORKER_DONE` to `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn finish_worker(&self, req: &WorkerDoneReq) -> Result<DispatchRecord, String> {
+        self.call_json(CMD_WORKER_DONE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn finish_worker(&self, _req: &WorkerDoneReq) -> Result<DispatchRecord, String> {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
@@ -3261,27 +3294,16 @@ impl DaemonBridge {
             .unwrap_or((trimmed, ""));
         match cmd {
             "/wt-create" => {
-                let parts: Vec<&str> = rest.split_whitespace().collect();
-                let slug = parts
-                    .first()
-                    .copied()
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "usage: /wt-create <slug> [branch] [base_ref]".to_owned())?;
-                let branch = parts.get(1).copied().map(str::to_owned);
-                let base_ref = parts.get(2).copied().map(str::to_owned);
-                let rec = self.create_worktree(&WorktreeCreateReq {
-                    slug: slug.to_owned(),
-                    branch,
-                    base_ref,
-                    cow_seed: false,
-                })?;
+                let req = parse_wt_create_slash_args(rest)?;
+                let rec = self.create_worktree(&req)?;
                 let _ = Self::new(self.state_dir.clone()).sync_into(app);
                 let summary = app.scrub_text(&format!(
-                    "[srxd] wt created id={} slug={} branch={} state={}",
+                    "[srxd] wt created id={} slug={} branch={} state={} cow={}",
                     rec.id,
                     rec.slug,
                     rec.branch,
-                    rec.card_state.as_str()
+                    rec.card_state.as_str(),
+                    req.cow_seed
                 ));
                 app.push_chat_line(&summary);
                 Ok(summary)
@@ -3583,6 +3605,57 @@ impl DaemonBridge {
                 app.push_chat_line(&summary);
                 Ok(summary)
             }
+            "/task-create" => {
+                let mut it = rest.splitn(2, char::is_whitespace);
+                let run_id = it
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "usage: /task-create <run_id> <title...>".to_owned())?;
+                let title = it
+                    .next()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "usage: /task-create <run_id> <title...>".to_owned())?;
+                let rec = self.create_task(&TaskCreateReq {
+                    run_id: run_id.to_owned(),
+                    title: title.to_owned(),
+                    spec: String::new(),
+                    depends_on: Vec::new(),
+                })?;
+                let summary = app.scrub_text(&format!(
+                    "[srxd] task created id={} run={} status={} title={}",
+                    rec.id,
+                    rec.run_id,
+                    rec.status.as_str(),
+                    rec.title
+                ));
+                app.push_chat_line(&summary);
+                Ok(summary)
+            }
+            "/gate-create" => {
+                let mut it = rest.splitn(2, char::is_whitespace);
+                let run_id = it
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "usage: /gate-create <run_id> <question...>".to_owned())?;
+                let question = it
+                    .next()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "usage: /gate-create <run_id> <question...>".to_owned())?;
+                let rec = self.create_gate(&GateCreateReq {
+                    run_id: run_id.to_owned(),
+                    task_id: None,
+                    question: question.to_owned(),
+                    options: vec!["approve".to_owned(), "reject".to_owned()],
+                })?;
+                let summary = app.scrub_text(&format!(
+                    "[srxd] gate created id={} run={} status={:?}",
+                    rec.id, rec.run_id, rec.status
+                ));
+                app.push_chat_line(&summary);
+                Ok(summary)
+            }
             "/worker-start" => {
                 let req = parse_worker_start_slash_args(rest)?;
                 let disp = self.start_worker(&req)?;
@@ -3593,8 +3666,18 @@ impl DaemonBridge {
                 app.push_chat_line(&summary);
                 Ok(summary)
             }
+            "/worker-done" => {
+                let req = parse_worker_done_slash_args(rest)?;
+                let disp = self.finish_worker(&req)?;
+                let summary = app.scrub_text(&format!(
+                    "[srxd] worker settled dispatch={} task={} status={}",
+                    disp.dispatch_id, disp.task_id, disp.status
+                ));
+                app.push_chat_line(&summary);
+                Ok(summary)
+            }
             _ => Err(
-                "usage: /wt-create, /wt-card, /wt-remove, /pty-spawn, /pty-write, /pty-read, /pty-kill, /approve, /deny, /gates, /gate-resolve, /orca, /inbox, /inbox-send, or /worker-start"
+                "usage: /wt-create, /wt-card, /wt-remove, /pty-spawn, /pty-write, /pty-read, /pty-kill, /approve, /deny, /gates, /gate-create, /gate-resolve, /orca, /task-create, /inbox, /inbox-send, /worker-start, or /worker-done"
                     .to_owned(),
             ),
         }
@@ -4144,6 +4227,65 @@ pub const TUI_BUILTIN_SKILL_TOPICS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Parses `/wt-create <slug> [branch] [base_ref] [--cow]`.
+pub(crate) fn parse_wt_create_slash_args(rest: &str) -> Result<WorktreeCreateReq, String> {
+    let usage = "usage: /wt-create <slug> [branch] [base_ref] [--cow]";
+    let mut cow_seed = false;
+    let mut positional: Vec<&str> = Vec::new();
+    for tok in rest.split_whitespace() {
+        if tok == "--cow" {
+            cow_seed = true;
+        } else {
+            positional.push(tok);
+        }
+    }
+    let slug = positional
+        .first()
+        .copied()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| usage.to_owned())?;
+    let branch = positional.get(1).copied().map(str::to_owned);
+    let base_ref = positional.get(2).copied().map(str::to_owned);
+    Ok(WorktreeCreateReq {
+        slug: slug.to_owned(),
+        branch,
+        base_ref,
+        cow_seed,
+    })
+}
+
+/// Parses `/worker-done <task_id> <dispatch_id> <completed|failed|blocked> [summary...]`.
+pub(crate) fn parse_worker_done_slash_args(rest: &str) -> Result<WorkerDoneReq, String> {
+    let usage =
+        "usage: /worker-done <task_id> <dispatch_id> <completed|failed|blocked> [summary...]";
+    let mut it = rest.splitn(4, char::is_whitespace);
+    let task_id = it
+        .next()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| usage.to_owned())?;
+    let dispatch_id = it
+        .next()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| usage.to_owned())?;
+    let outcome_raw = it
+        .next()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| usage.to_owned())?;
+    let outcome = match outcome_raw.to_ascii_lowercase().as_str() {
+        "completed" => OrchTaskStatus::Completed,
+        "failed" => OrchTaskStatus::Failed,
+        "blocked" => OrchTaskStatus::Blocked,
+        _ => return Err(format!("invalid outcome '{outcome_raw}' — {usage}")),
+    };
+    let summary = it.next().map(str::trim).unwrap_or("").to_owned();
+    Ok(WorkerDoneReq {
+        task_id: task_id.to_owned(),
+        dispatch_id: dispatch_id.to_owned(),
+        outcome,
+        summary,
+    })
+}
+
 /// Parses `/worker-start <run_id> <task_id> <agent> [--on <server>] [--inject <prompt...>]`.
 pub fn parse_worker_start_slash_args(rest: &str) -> Result<WorkerStartReq, String> {
     let usage =
@@ -4275,6 +4417,61 @@ pub fn resolve_tui_skill_topic(
 #[cfg(test)]
 mod approval_binding_tests {
     use super::*;
+
+    #[test]
+    fn parse_wt_create_accepts_cow_flag_in_any_position() {
+        let plain =
+            parse_wt_create_slash_args("feat-a").unwrap_or_else(|e| panic!("plain failed: {e}"));
+        assert_eq!(plain.slug, "feat-a");
+        assert!(plain.branch.is_none());
+        assert!(plain.base_ref.is_none());
+        assert!(!plain.cow_seed);
+
+        let cow_first = parse_wt_create_slash_args("--cow feat-b task/b main")
+            .unwrap_or_else(|e| panic!("cow first failed: {e}"));
+        assert_eq!(cow_first.slug, "feat-b");
+        assert_eq!(cow_first.branch.as_deref(), Some("task/b"));
+        assert_eq!(cow_first.base_ref.as_deref(), Some("main"));
+        assert!(cow_first.cow_seed);
+
+        let cow_mid = parse_wt_create_slash_args("feat-c --cow task/c")
+            .unwrap_or_else(|e| panic!("cow mid failed: {e}"));
+        assert_eq!(cow_mid.slug, "feat-c");
+        assert_eq!(cow_mid.branch.as_deref(), Some("task/c"));
+        assert!(cow_mid.cow_seed);
+
+        let cow_last = parse_wt_create_slash_args("feat-d task/d main --cow")
+            .unwrap_or_else(|e| panic!("cow last failed: {e}"));
+        assert_eq!(cow_last.slug, "feat-d");
+        assert_eq!(cow_last.base_ref.as_deref(), Some("main"));
+        assert!(cow_last.cow_seed);
+
+        assert!(parse_wt_create_slash_args("").is_err());
+        assert!(parse_wt_create_slash_args("--cow").is_err());
+    }
+
+    #[test]
+    fn parse_worker_done_handles_all_outcomes_and_rejects_invalid() {
+        let ok = parse_worker_done_slash_args("t-1 d-2 Completed tests green")
+            .unwrap_or_else(|e| panic!("completed failed: {e}"));
+        assert_eq!(ok.task_id, "t-1");
+        assert_eq!(ok.dispatch_id, "d-2");
+        assert_eq!(ok.outcome, OrchTaskStatus::Completed);
+        assert_eq!(ok.summary, "tests green");
+
+        let failed = parse_worker_done_slash_args("t-1 d-2 FAILED")
+            .unwrap_or_else(|e| panic!("failed parse failed: {e}"));
+        assert_eq!(failed.outcome, OrchTaskStatus::Failed);
+        assert_eq!(failed.summary, "");
+
+        let blocked = parse_worker_done_slash_args("t-1 d-2 blocked waiting on gate")
+            .unwrap_or_else(|e| panic!("blocked failed: {e}"));
+        assert_eq!(blocked.outcome, OrchTaskStatus::Blocked);
+        assert_eq!(blocked.summary, "waiting on gate");
+
+        assert!(parse_worker_done_slash_args("t-1 d-2").is_err());
+        assert!(parse_worker_done_slash_args("t-1 d-2 pending").is_err());
+    }
 
     #[test]
     fn parse_worker_start_extracts_on_and_inject_and_rejects_short_args() {

@@ -85,12 +85,12 @@ use srx_proto::{
     ChatSessionUpdateReq, DiffCommentAddReq, DiffCommentListReq, DiffCommentResolveReq, EgressTier,
     GateCreateReq, GateResolveReq, InboxDeliveryMode, LearnApplyReq, LearnDraftReq, LoopConfigDto,
     LoopStartRequest, MachineManageReq, MailboxCheckReq, MailboxSendReq, McpCallReq, McpGrantReq,
-    McpGrantsListReq, McpProbeReq, McpRevokeReq, PairApproveReq, PairCreateReq, PairRevokeReq,
-    PairingTicket, PeerRole, PinSyncAction, PinSyncReq, PlanMutationOp, RevertPhaseDto,
-    RunCreateReq, RunUpdateReq, SandboxTier, ScheduleCreateReq, ScheduleIdReq, ScheduleToggleReq,
-    SessionForkReq, SessionId, SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq,
-    SessionWriteReq, SubagentKillReq, SubagentMessageReq, SubagentSpawnReq, SurfaceKind,
-    SwarmEventSubscribeRequest, TaskCreateReq, TaskUpdateReq, ThreadArchiveReq,
+    McpGrantsListReq, McpProbeReq, McpRevokeReq, OrchTaskStatus, PairApproveReq, PairCreateReq,
+    PairRevokeReq, PairingTicket, PeerRole, PinSyncAction, PinSyncReq, PlanMutationOp,
+    RevertPhaseDto, RunCreateReq, RunUpdateReq, SandboxTier, ScheduleCreateReq, ScheduleIdReq,
+    ScheduleToggleReq, SessionForkReq, SessionId, SessionKillReq, SessionReadReq, SessionReadResp,
+    SessionSpawnReq, SessionWriteReq, SubagentKillReq, SubagentMessageReq, SubagentSpawnReq,
+    SurfaceKind, SwarmEventSubscribeRequest, TaskCreateReq, TaskUpdateReq, ThreadArchiveReq,
     ThreadCheckpointCreateReq, ThreadCheckpointListReq, ThreadCheckpointRevertReq, ThreadCreateReq,
     ThreadEnvMode, ThreadHandoffReq, ThreadQueueListReq, ThreadQueuePushReq, ThreadSwitchModelReq,
     TrustRank, WorkDispatchManifest, WorkDispatchRequest, WorkTaskSpec, WorkerDoneReq,
@@ -3729,6 +3729,136 @@ fn dispatch(
                     }
                 },
                 None => (
+                    "alert-warn",
+                    "Standalone mode: pass --state-dir to bridge srxd.".to_owned(),
+                ),
+            };
+            render_ws_html(
+                cfg,
+                auth,
+                now_ns,
+                &session,
+                dir,
+                &entries,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "",
+                false,
+                &[],
+                &probe,
+                None,
+                None,
+                Some((notice_res.0, &notice_res.1)),
+            )
+        }
+        ("POST", "/workspace/daemon/worker/done") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or logged out.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_worker_done",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Only Operator sessions can finish workers.".to_owned()),
+                );
+            }
+            let dir = form.get("dir").map(String::as_str).unwrap_or("");
+            let entries = load_dir_entries(cfg, dir).unwrap_or_default();
+            let probe = PolicyProbeInput::default();
+            let task_id = form
+                .get("task_id")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let dispatch_id = form
+                .get("dispatch_id")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let outcome_raw = form
+                .get("outcome")
+                .map(|s| s.trim().to_ascii_lowercase())
+                .unwrap_or_default();
+            let summary = form
+                .get("summary")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let parsed_outcome = match outcome_raw.as_str() {
+                "completed" => Ok(OrchTaskStatus::Completed),
+                "failed" => Ok(OrchTaskStatus::Failed),
+                "blocked" => Ok(OrchTaskStatus::Blocked),
+                other => Err(WebError::BadRequest(format!(
+                    "Invalid worker outcome '{other}'; expected completed, failed, or blocked."
+                ))),
+            };
+            let notice_res = match (&cfg.state_dir, parsed_outcome) {
+                (Some(sd), Ok(outcome)) => match finish_daemon_worker(
+                    sd,
+                    &WorkerDoneReq {
+                        task_id,
+                        dispatch_id,
+                        outcome,
+                        summary,
+                    },
+                ) {
+                    Ok(disp) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_worker_done",
+                            &session.role,
+                            &disp.dispatch_id,
+                            "OK",
+                        );
+                        (
+                            "alert-ok",
+                            format!(
+                                "Worker dispatch '{}' settled ({}).",
+                                disp.dispatch_id, disp.status
+                            ),
+                        )
+                    }
+                    Err(e) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_worker_done",
+                            &session.role,
+                            "form",
+                            "DENY",
+                        );
+                        ("alert-bad", e.to_string())
+                    }
+                },
+                (Some(_), Err(e)) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_worker_done",
+                        &session.role,
+                        "form",
+                        "DENY",
+                    );
+                    ("alert-bad", e.to_string())
+                }
+                (None, _) => (
                     "alert-warn",
                     "Standalone mode: pass --state-dir to bridge srxd.".to_owned(),
                 ),

@@ -4984,3 +4984,76 @@ fn media_preview_zoom_clamps_and_guards_non_finite() {
     assert!((desk.zoom_media_preview(10.0) - 4.0).abs() < f32::EPSILON);
     assert!((desk.reset_media_preview_zoom() - 1.0).abs() < f32::EPSILON);
 }
+
+#[test]
+fn orca_gpui_methods_enforce_tv_kiosk_readonly_and_preview_import_fail_closed() {
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.create_quick_worktree_cow(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.create_orca_task("r1".to_owned(), "t".to_owned(), String::new(), Vec::new()),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.create_orca_gate(
+            "r1".to_owned(),
+            None,
+            "ship?".to_owned(),
+            vec!["approve".to_owned(), "reject".to_owned()],
+        ),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.start_orca_worker(
+            "r1".to_owned(),
+            "t1".to_owned(),
+            "claude".to_owned(),
+            None,
+            Some("local".to_owned()),
+            Some("check".to_owned()),
+        ),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.finish_orca_worker(
+            "t1".to_owned(),
+            "d1".to_owned(),
+            srx_proto::OrchTaskStatus::Completed,
+            "ok".to_owned(),
+        ),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.send_orca_mailbox("r1".to_owned(), "@all".to_owned(), "hi".to_owned()),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    // TV kiosk forces mark_read = false, so offline check returns Platform(_) rather than TvKioskReadOnly.
+    assert!(matches!(
+        kiosk.check_orca_mailbox("r1".to_owned(), "@all".to_owned(), true),
+        Err(SurfaceError::Platform(_))
+    ));
+
+    let mut desk = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let raw = "theme: sharbh-dark\nfont_size: 14\nhooks: echo pwned\ncommand: sh -c id\n";
+    let preview = desk
+        .preview_orca_yaml_import(raw)
+        .unwrap_or_else(|e| panic!("preview_orca_yaml_import: {e}"));
+    assert!(preview.auto_run_denied);
+    assert_eq!(desk.shell.last_orca_import_preview(), Some(&preview));
+    assert!(desk.status_message.contains("auto_run_denied=true"));
+    assert!(matches!(
+        desk.create_quick_worktree_cow(),
+        Err(SurfaceError::Platform(_))
+    ));
+    assert!(matches!(
+        desk.finish_orca_worker(
+            "t1".to_owned(),
+            "d1".to_owned(),
+            srx_proto::OrchTaskStatus::Completed,
+            "ok".to_owned(),
+        ),
+        Err(SurfaceError::Platform(_))
+    ));
+}

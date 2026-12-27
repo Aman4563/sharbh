@@ -2,6 +2,7 @@
 //! ops, plans, proposals, swarm events, outliner live IPC, MCP, and probes
 //! (`design/reliability.md` Phase 3 Slice 3).
 
+use crate::OrcaImportPreview;
 use crate::daemon::{DesktopLiveAction, DesktopLiveResult};
 use crate::gpui::daemon_bridge::{scrub_mcp_call_resp, scrub_mcp_grant_dto};
 use crate::gpui_app::SharbhDesktopView;
@@ -11,13 +12,15 @@ use srx_kit::{
     parse_swarm_slash_command,
 };
 use srx_proto::{
-    ApprovalDecideReq, GateResolveReq, LoopConfigDto, LoopStartRequest, MapRpcRequest, McpCallReq,
+    ApprovalDecideReq, DispatchRecord, GateCreateReq, GateRecord, GateResolveReq, LoopConfigDto,
+    LoopStartRequest, MailboxCheckReq, MailboxMessage, MailboxSendReq, MapRpcRequest, McpCallReq,
     McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq,
-    McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp, PairCreateReq, PairRevokeReq,
-    PlanGetRequest, PlanGetResponse, PlanListItem, PlanMutationOp, PlanProposalApplyResponse,
-    PlanProposeRequest, ProtoVersion, RelayProbeResp, ReportDraft, ReportKind, ReportSymptomKind,
-    ReportValidationResult, SurfaceKind, SwarmEventSubscribeRequest, SwarmPushEvent,
-    VerifySelfTestResp, WorkDispatchManifest, WorkDispatchRequest, WorkTaskSpec,
+    McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp, OrchTaskStatus, PairCreateReq,
+    PairRevokeReq, PlanGetRequest, PlanGetResponse, PlanListItem, PlanMutationOp,
+    PlanProposalApplyResponse, PlanProposeRequest, ProtoVersion, RelayProbeResp, ReportDraft,
+    ReportKind, ReportSymptomKind, ReportValidationResult, SurfaceKind, SwarmEventSubscribeRequest,
+    SwarmPushEvent, TaskCreateReq, TaskRecord, VerifySelfTestResp, WorkDispatchManifest,
+    WorkDispatchRequest, WorkTaskSpec, WorkerDoneReq, WorkerStartReq,
 };
 use std::fmt::Write as _;
 use std::path::Path;
@@ -103,6 +106,185 @@ impl SharbhDesktopView {
         }
         self.refresh_daemon();
         Ok(())
+    }
+
+    /// Creates an Orca orchestration task via `srxd` (blocked in TV kiosk mode).
+    pub fn create_orca_task(
+        &mut self,
+        run_id: String,
+        title: String,
+        spec: String,
+        depends_on: Vec<String>,
+    ) -> Result<TaskRecord, SurfaceError> {
+        let result = self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::CreateTask(TaskCreateReq {
+                run_id,
+                title,
+                spec,
+                depends_on,
+            }))?;
+        let DesktopLiveResult::Task(rec) = result else {
+            return Err(SurfaceError::Platform(
+                "unexpected srxd response for CreateTask".to_owned(),
+            ));
+        };
+        self.status_message = format!("Created task {}.", rec.id);
+        self.refresh_daemon();
+        Ok(rec)
+    }
+
+    /// Creates an Orca decision gate via `srxd` (blocked in TV kiosk mode).
+    pub fn create_orca_gate(
+        &mut self,
+        run_id: String,
+        task_id: Option<String>,
+        question: String,
+        options: Vec<String>,
+    ) -> Result<GateRecord, SurfaceError> {
+        let result = self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::CreateGate(GateCreateReq {
+                run_id,
+                task_id,
+                question,
+                options,
+            }))?;
+        let DesktopLiveResult::GateCreated(rec) = result else {
+            return Err(SurfaceError::Platform(
+                "unexpected srxd response for CreateGate".to_owned(),
+            ));
+        };
+        self.status_message = format!("Created gate {}.", rec.id);
+        self.refresh_daemon();
+        Ok(rec)
+    }
+
+    /// Starts an Orca worker dispatch via `srxd` (blocked in TV kiosk mode).
+    pub fn start_orca_worker(
+        &mut self,
+        run_id: String,
+        task_id: String,
+        agent: String,
+        worktree_id: Option<String>,
+        target_server: Option<String>,
+        inject_prompt: Option<String>,
+    ) -> Result<DispatchRecord, SurfaceError> {
+        let result = self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::StartWorker(WorkerStartReq {
+                run_id,
+                task_id,
+                worktree_id,
+                agent,
+                command: Vec::new(),
+                parent_depth: 0,
+                target_server,
+                inject_prompt,
+            }))?;
+        let DesktopLiveResult::Dispatch(rec) = result else {
+            return Err(SurfaceError::Platform(
+                "unexpected srxd response for StartWorker".to_owned(),
+            ));
+        };
+        self.status_message = format!("Started worker dispatch {}.", rec.dispatch_id);
+        self.refresh_daemon();
+        Ok(rec)
+    }
+
+    /// Settles an Orca worker dispatch via `srxd` (blocked in TV kiosk mode).
+    pub fn finish_orca_worker(
+        &mut self,
+        task_id: String,
+        dispatch_id: String,
+        outcome: OrchTaskStatus,
+        summary: String,
+    ) -> Result<DispatchRecord, SurfaceError> {
+        let result = self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::FinishWorker(WorkerDoneReq {
+                task_id,
+                dispatch_id,
+                outcome,
+                summary,
+            }))?;
+        let DesktopLiveResult::Dispatch(rec) = result else {
+            return Err(SurfaceError::Platform(
+                "unexpected srxd response for FinishWorker".to_owned(),
+            ));
+        };
+        self.status_message = format!(
+            "Settled worker dispatch {} ({}).",
+            rec.dispatch_id, rec.status
+        );
+        self.refresh_daemon();
+        Ok(rec)
+    }
+
+    /// Sends an Orca mailbox message via `srxd` (blocked in TV kiosk mode).
+    pub fn send_orca_mailbox(
+        &mut self,
+        run_id: String,
+        recipient: String,
+        body: String,
+    ) -> Result<MailboxMessage, SurfaceError> {
+        let result = self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::SendMailbox(MailboxSendReq {
+                run_id,
+                sender: "desktop-user".to_owned(),
+                recipient,
+                body,
+            }))?;
+        let DesktopLiveResult::MailboxMessage(msg) = result else {
+            return Err(SurfaceError::Platform(
+                "unexpected srxd response for SendMailbox".to_owned(),
+            ));
+        };
+        self.status_message = format!("Sent mailbox message {}.", msg.id);
+        Ok(msg)
+    }
+
+    /// Checks Orca mailbox messages via `srxd` (forces `mark_read = false` on TV kiosk).
+    pub fn check_orca_mailbox(
+        &mut self,
+        run_id: String,
+        recipient: String,
+        mark_read: bool,
+    ) -> Result<Vec<MailboxMessage>, SurfaceError> {
+        let effective_mark_read = if self.shell.is_kiosk_tv() {
+            false
+        } else {
+            mark_read
+        };
+        let result = self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::CheckMailbox(MailboxCheckReq {
+                run_id,
+                recipient,
+                mark_read: effective_mark_read,
+            }))?;
+        let DesktopLiveResult::MailboxMessages(msgs) = result else {
+            return Err(SurfaceError::Platform(
+                "unexpected srxd response for CheckMailbox".to_owned(),
+            ));
+        };
+        self.status_message = format!("Checked {} mailbox message(s).", msgs.len());
+        Ok(msgs)
+    }
+
+    /// Previews an `orca.yaml` import passively with `auto_run_denied = true`.
+    pub fn preview_orca_yaml_import(
+        &mut self,
+        raw: &str,
+    ) -> Result<OrcaImportPreview, srx_kit::TerminalImportError> {
+        let preview = self.shell.preview_orca_yaml(raw)?;
+        self.status_message = format!(
+            "Previewed orca.yaml ({} ignored unsafe key(s), auto_run_denied={}).",
+            preview.ignored_unsafe_keys.len(),
+            preview.auto_run_denied
+        );
+        Ok(preview)
     }
 
     /// Revokes one paired device record via `srxd` (blocked in TV kiosk mode).

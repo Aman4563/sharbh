@@ -159,6 +159,26 @@ impl SharbhDesktopView {
         Ok(())
     }
 
+    /// Creates a quick CoW-seeded worktree via `srxd` (blocked in TV kiosk mode).
+    pub fn create_quick_worktree_cow(&mut self) -> Result<(), SurfaceError> {
+        let slug = format!("wt-{}", self.worktree_counter);
+        let result = self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::CreateWorktree(WorktreeCreateReq {
+                slug: slug.clone(),
+                branch: Some(format!("task/{slug}")),
+                base_ref: None,
+                cow_seed: true,
+            }))?;
+        self.worktree_counter = self.worktree_counter.saturating_add(1);
+        if let DesktopLiveResult::Worktree(record) = result {
+            self.selected_worktree = Some(record.id);
+            self.status_message = format!("Created CoW worktree {}.", record.slug);
+        }
+        self.refresh_daemon();
+        Ok(())
+    }
+
     /// Spawns a shell PTY session via `srxd` (blocked in TV kiosk mode).
     pub fn spawn_shell_session(&mut self) -> Result<(), SurfaceError> {
         let result = self

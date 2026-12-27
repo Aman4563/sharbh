@@ -3285,6 +3285,19 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <input class=\"input\" type=\"text\" name=\"question\" placeholder=\"decision question\" required>\
 <input class=\"input\" type=\"text\" name=\"options\" placeholder=\"approve,reject\">\
 <button class=\"btn\" type=\"submit\">Create Gate</button></form>\
+<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/worker/done\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<label class=\"field-lbl\">Settle Worker</label>\
+<input class=\"input\" type=\"text\" name=\"task_id\" placeholder=\"task_id\" required>\
+<input class=\"input\" type=\"text\" name=\"dispatch_id\" placeholder=\"dispatch_id\" required>\
+<select class=\"input\" name=\"outcome\">\
+<option value=\"completed\">completed</option>\
+<option value=\"failed\">failed</option>\
+<option value=\"blocked\">blocked</option>\
+</select>\
+<input class=\"input\" type=\"text\" name=\"summary\" placeholder=\"settlement summary (optional)\">\
+<button class=\"btn\" type=\"submit\">Settle Worker</button></form>\
 </div></details>"
         )
     } else {
