@@ -1,22 +1,12 @@
-//! CLI handlers for `srx bots` (`FF-034`, `FF-099..FF-104`).
+//! Thin out-of-process CLI delegate for `srx bots` (`FF-034`, `FF-099..FF-104`).
+//!
+//! Invokes sibling `srx-bots` with `env_clear()` so `srx` (`L1`) holds zero link
+//! dependency on `srx-bots` (`L4`).
 
 use clap::{Subcommand, ValueEnum};
-use serde_json::json;
-use srx_bots::{
-    BotTemplateView, ImportFormat, MemoryEntry, MemoryUpkeepConfig, WebhookConfig, WebhookVerifier,
-    builtin_templates, default_offline_eval_suite, import_bot_dir, load_eval_suite,
-    run_memory_upkeep, run_offline_eval_suite,
-};
-use srx_policy::LinearSecretMatcher;
-use srx_proto::TrustRank;
-use std::fs::OpenOptions;
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-const MAX_CLI_FILE_BYTES: usize = 512 * 1024;
-const MAX_SECRET_FILE_BYTES: usize = 8 * 1024;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::{Command, ExitCode, Stdio};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ImportFormatArg {
@@ -25,12 +15,12 @@ pub enum ImportFormatArg {
     Openbot,
 }
 
-impl From<ImportFormatArg> for ImportFormat {
-    fn from(arg: ImportFormatArg) -> Self {
-        match arg {
-            ImportFormatArg::Openclaw => Self::OpenClaw,
-            ImportFormatArg::Hermes => Self::Hermes,
-            ImportFormatArg::Openbot => Self::OpenBot,
+impl ImportFormatArg {
+    fn as_cli_str(self) -> &'static str {
+        match self {
+            Self::Openclaw => "openclaw",
+            Self::Hermes => "hermes",
+            Self::Openbot => "openbot",
         }
     }
 }
@@ -88,144 +78,14 @@ pub enum BotsAction {
     },
 }
 
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x20000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0;
-
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
-    )
-}
-
-fn read_regular_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
-    if path.as_os_str().is_empty()
-        || path
-            .to_string_lossy()
-            .chars()
-            .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
-    {
-        return Err(format!(
-            "path '{}' is empty or contains control/BiDi characters",
-            path.display()
-        ));
-    }
-    let meta = std::fs::symlink_metadata(path)
-        .map_err(|e| format!("failed to stat {}: {e}", path.display()))?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-        return Err(format!(
-            "path '{}' must be a regular non-symlink file",
-            path.display()
-        ));
-    }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(UNIX_O_NOFOLLOW);
-    }
-    let file = opts
-        .open(path)
-        .map_err(|e| format!("failed to open {}: {e}", path.display()))?;
-    let fmeta = file
-        .metadata()
-        .map_err(|e| format!("failed to inspect {}: {e}", path.display()))?;
-    if !fmeta.file_type().is_file() {
-        return Err(format!(
-            "opened path '{}' is not a regular file",
-            path.display()
-        ));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (fmeta.dev(), fmeta.ino()) != (meta.dev(), meta.ino()) {
-            return Err(format!(
-                "path '{}' changed between stat and open",
-                path.display()
-            ));
-        }
-    }
-    let mut buf = Vec::new();
-    let limit = (max_bytes as u64).saturating_add(1);
-    file.take(limit)
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-    if buf.len() > max_bytes {
-        return Err(format!(
-            "file '{}' exceeds {max_bytes} byte limit",
-            path.display()
-        ));
-    }
-    Ok(buf)
-}
-
-fn now_unix_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
-}
-
-fn print_json(val: &serde_json::Value) -> ExitCode {
-    match serde_json::to_string_pretty(val) {
-        Ok(text) => {
-            println!("{text}");
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("ERROR: failed to encode JSON: {e}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-pub fn handle_bots_command(action: BotsAction) -> ExitCode {
+fn build_argv(action: BotsAction) -> Vec<OsString> {
+    let mut args = Vec::new();
     match action {
         BotsAction::Templates { json } => {
-            let views: Vec<BotTemplateView> = builtin_templates()
-                .iter()
-                .map(BotTemplateView::from)
-                .collect();
+            args.push(OsString::from("templates"));
             if json {
-                let Ok(val) = serde_json::to_value(&views) else {
-                    eprintln!("ERROR: failed to serialize templates");
-                    return ExitCode::FAILURE;
-                };
-                return print_json(&val);
+                args.push(OsString::from("--json"));
             }
-            for tpl in &views {
-                println!("{:<20} {:<12} {}", tpl.id, tpl.folder, tpl.summary);
-            }
-            ExitCode::SUCCESS
         }
         BotsAction::Import {
             format,
@@ -233,65 +93,26 @@ pub fn handle_bots_command(action: BotsAction) -> ExitCode {
             to,
             json,
         } => {
-            let matcher = LinearSecretMatcher::new();
-            match import_bot_dir(format.into(), &from, &to, &matcher) {
-                Ok(report) => {
-                    if json {
-                        let Ok(val) = serde_json::to_value(&report) else {
-                            eprintln!("ERROR: failed to serialize import report");
-                            return ExitCode::FAILURE;
-                        };
-                        return print_json(&val);
-                    }
-                    println!(
-                        "OK: imported={} refused={} secrets_scrubbed={}",
-                        report.imported_files.len(),
-                        report.refused_files.len(),
-                        report.secrets_scrubbed
-                    );
-                    ExitCode::SUCCESS
-                }
-                Err(e) => {
-                    eprintln!("ERROR: {e}");
-                    ExitCode::FAILURE
-                }
+            args.push(OsString::from("import"));
+            args.push(OsString::from("--format"));
+            args.push(OsString::from(format.as_cli_str()));
+            args.push(OsString::from("--from"));
+            args.push(from.into_os_string());
+            args.push(OsString::from("--to"));
+            args.push(to.into_os_string());
+            if json {
+                args.push(OsString::from("--json"));
             }
         }
         BotsAction::Eval { fixture, json } => {
-            let suite = match fixture {
-                Some(path) => match load_eval_suite(&path) {
-                    Ok(s) => s,
-                    Err(e) => {
-                        eprintln!("ERROR: {e}");
-                        return ExitCode::FAILURE;
-                    }
-                },
-                None => default_offline_eval_suite(),
-            };
-            let report = run_offline_eval_suite(&suite);
-            let exit = if report.failed == 0 {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            };
-            if json {
-                if let Ok(text) = serde_json::to_string_pretty(&report) {
-                    println!("{text}");
-                } else {
-                    eprintln!("ERROR: failed to serialize eval report");
-                    return ExitCode::FAILURE;
-                }
-                return exit;
+            args.push(OsString::from("eval"));
+            if let Some(path) = fixture {
+                args.push(OsString::from("--fixture"));
+                args.push(path.into_os_string());
             }
-            println!(
-                "{}: suite={} total={} passed={} failed={}",
-                if report.failed == 0 { "OK" } else { "FAIL" },
-                report.suite,
-                report.total,
-                report.passed,
-                report.failed
-            );
-            exit
+            if json {
+                args.push(OsString::from("--json"));
+            }
         }
         BotsAction::VerifyWebhook {
             secret_file,
@@ -302,64 +123,23 @@ pub fn handle_bots_command(action: BotsAction) -> ExitCode {
             now,
             json,
         } => {
-            let secret_raw = match read_regular_bounded(&secret_file, MAX_SECRET_FILE_BYTES) {
-                Ok(mut b) => {
-                    while matches!(b.last(), Some(b'\n' | b'\r')) {
-                        b.pop();
-                    }
-                    b
-                }
-                Err(e) => {
-                    eprintln!("ERROR: {e}");
-                    return ExitCode::FAILURE;
-                }
-            };
-            let body = match read_regular_bounded(&body_file, MAX_CLI_FILE_BYTES) {
-                Ok(b) => b,
-                Err(e) => {
-                    eprintln!("ERROR: {e}");
-                    return ExitCode::FAILURE;
-                }
-            };
-            let cfg = match WebhookConfig::new(secret_raw) {
-                Ok(c) => c,
-                Err(e) => {
-                    eprintln!("ERROR: {e}");
-                    return ExitCode::FAILURE;
-                }
-            };
-            let mut verifier = WebhookVerifier::new(cfg);
-            let check_now = now.unwrap_or_else(now_unix_secs);
-            let res = verifier
-                .verify_provider_header(&signature, timestamp, &nonce, &body, check_now)
-                .or_else(|_| verifier.verify(timestamp, &nonce, &signature, &body, check_now));
-            match res {
-                Ok(verified) => {
-                    if json {
-                        return print_json(&json!({
-                            "ok": true,
-                            "nonce": verified.nonce,
-                            "timestamp_secs": verified.timestamp_secs,
-                            "trust_rank": format!("{:?}", verified.trust_rank),
-                        }));
-                    }
-                    println!(
-                        "OK: webhook verified (trust_rank={:?})",
-                        verified.trust_rank
-                    );
-                    ExitCode::SUCCESS
-                }
-                Err(e) => {
-                    if json {
-                        let _ = print_json(&json!({
-                            "ok": false,
-                            "error": e.to_string(),
-                        }));
-                    } else {
-                        eprintln!("ERROR: {e}");
-                    }
-                    ExitCode::FAILURE
-                }
+            args.push(OsString::from("verify-webhook"));
+            args.push(OsString::from("--secret-file"));
+            args.push(secret_file.into_os_string());
+            args.push(OsString::from("--timestamp"));
+            args.push(OsString::from(timestamp.to_string()));
+            args.push(OsString::from("--nonce"));
+            args.push(OsString::from(nonce));
+            args.push(OsString::from("--signature"));
+            args.push(OsString::from(signature));
+            args.push(OsString::from("--body-file"));
+            args.push(body_file.into_os_string());
+            if let Some(n) = now {
+                args.push(OsString::from("--now"));
+                args.push(OsString::from(n.to_string()));
+            }
+            if json {
+                args.push(OsString::from("--json"));
             }
         }
         BotsAction::Upkeep {
@@ -367,63 +147,55 @@ pub fn handle_bots_command(action: BotsAction) -> ExitCode {
             max_tokens,
             json,
         } => {
-            let bytes = match read_regular_bounded(&memory, MAX_CLI_FILE_BYTES) {
-                Ok(b) => b,
-                Err(e) => {
-                    eprintln!("ERROR: {e}");
-                    return ExitCode::FAILURE;
-                }
-            };
-            let Ok(text) = String::from_utf8(bytes) else {
-                eprintln!("ERROR: memory file must be valid UTF-8");
-                return ExitCode::FAILURE;
-            };
-            let entries: Vec<MemoryEntry> = text
-                .lines()
-                .enumerate()
-                .filter_map(|(idx, line)| {
-                    let trimmed = line.trim().strip_prefix("- ").unwrap_or(line.trim());
-                    if trimmed.is_empty() {
-                        None
-                    } else {
-                        Some(MemoryEntry {
-                            text: trimmed.to_owned(),
-                            trust_rank: TrustRank::ToolOutput,
-                            updated_ns: idx as i64,
-                        })
-                    }
-                })
-                .collect();
-            let cfg = MemoryUpkeepConfig {
-                max_tokens,
-                max_entries: 128,
-                tools_enabled: false,
-                requested_tools: Vec::new(),
-            };
-            let matcher = LinearSecretMatcher::new();
-            match run_memory_upkeep(&entries, &cfg, &matcher) {
-                Ok(res) => {
-                    if json {
-                        let Ok(val) = serde_json::to_value(&res) else {
-                            eprintln!("ERROR: failed to serialize upkeep report");
-                            return ExitCode::FAILURE;
-                        };
-                        return print_json(&val);
-                    }
-                    println!(
-                        "OK: kept={} dropped={} tokens={} secrets_scrubbed={}",
-                        res.kept_entries.len(),
-                        res.dropped_entries,
-                        res.estimated_tokens,
-                        res.secrets_scrubbed
-                    );
-                    ExitCode::SUCCESS
-                }
-                Err(e) => {
-                    eprintln!("ERROR: {e}");
-                    ExitCode::FAILURE
-                }
+            args.push(OsString::from("upkeep"));
+            args.push(OsString::from("--memory"));
+            args.push(memory.into_os_string());
+            args.push(OsString::from("--max-tokens"));
+            args.push(OsString::from(max_tokens.to_string()));
+            if json {
+                args.push(OsString::from("--json"));
             }
+        }
+    }
+    args
+}
+
+pub fn handle_bots_command(action: BotsAction) -> ExitCode {
+    let bin = match crate::drill::resolve_sibling_bin("srx-bots", None) {
+        Ok(Some(path)) => path,
+        Ok(None) => {
+            eprintln!(
+                "ERROR: missing sibling binary 'srx-bots' (build with: cargo build -p srx-bots --bin srx-bots)"
+            );
+            return ExitCode::FAILURE;
+        }
+        Err(e) => {
+            eprintln!("ERROR: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let argv = build_argv(action);
+    match Command::new(&bin)
+        .env_clear()
+        .args(&argv)
+        .stdin(Stdio::null())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .status()
+    {
+        Ok(status) => {
+            if status.success() {
+                ExitCode::SUCCESS
+            } else {
+                status
+                    .code()
+                    .and_then(|c| u8::try_from(c).ok())
+                    .map_or(ExitCode::FAILURE, ExitCode::from)
+            }
+        }
+        Err(e) => {
+            eprintln!("ERROR: failed to launch sibling 'srx-bots': {e}");
+            ExitCode::FAILURE
         }
     }
 }

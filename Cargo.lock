@@ -9754,6 +9754,7 @@ dependencies = [
 name = "srx-bots"
 version = "0.0.1"
 dependencies = [
+ "clap",
  "ed25519-dalek 2.2.0",
  "hmac 0.12.1",
  "serde",

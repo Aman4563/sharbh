@@ -8,10 +8,18 @@ repository.workspace = true
 authors.workspace = true
 description = "Self-hosted pure-Rust bot runtime, SOUL/MEMORY upkeep, secret-scrub importers, HMAC webhooks, and bridges."
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "srx-bots"
+path = "src/main.rs"
+
 [lints]
 workspace = true
 
 [dependencies]
+clap = { version = "4", features = ["derive"] }
 srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 srx-store.workspace = true

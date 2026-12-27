@@ -36,7 +36,6 @@ blake3 = { workspace = true, features = ["std"] }
 srx-icons = { workspace = true, default-features = false }
 srx-sandbox = { workspace = true, default-features = false }
 srx-sandbox-sys = { workspace = true, features = ["pqc-compsig"] }
-srx-bots.workspace = true
 srx-tui.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
@@ -47,6 +46,9 @@ getrandom.workspace = true
 toml.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+srx-bots.workspace = true
 
 [package.metadata.binstall]
 pkg-url = "{ repo }/releases/download/v{ version }/sharbh-cli-v{ version }-{ target }.{ archive-format }"
