@@ -784,4 +784,58 @@ mod tests {
         assert!(!frame.refractive.is_empty());
         assert!(emit_boot_js().contains("gid===10"));
     }
+
+    #[test]
+    fn hockey_physics_mallet_hit_wall_bounce_ai_and_goal_scoring() {
+        use crate::core::hockey::HockeyGame;
+        use crate::core::protocol::{GAME_ID_HOCKEY, IN_SWAP};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_HOCKEY, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("hockey init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok());
+        assert!(eng.last_draw_calls() <= 40);
+
+        let mut g = HockeyGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        // Side-wall bounce inverts horizontal motion and keeps puck inside rink.
+        g.set_puck_for_test(3.0, 0.0, 8.0, 0.0);
+        for _ in 0..8 {
+            g.tick(1.0 / 60.0, InputState::default(), &mut aud);
+        }
+        assert!(g.puck_pos().0 < 3.0);
+
+        // Mallet strike triggers Laser Dash boost and sends puck upward.
+        let (mx, mz) = g.mallet_pos();
+        g.set_puck_for_test(mx, mz - 0.65, 0.0, 4.0);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_SWAP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        for _ in 0..6 {
+            g.tick(1.0 / 60.0, InputState::default(), &mut aud);
+        }
+        assert!(g.score() > 0);
+
+        // Scoring into upper goal increments player_goals and resets face-off.
+        for expected in 1..=7u8 {
+            g.set_puck_for_test(0.0, -5.2, 0.0, -14.0);
+            for _ in 0..6 {
+                g.tick(1.0 / 60.0, InputState::default(), &mut aud);
+            }
+            assert_eq!(g.player_goals(), expected);
+        }
+        assert!(g.hud().victory);
+
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(!frame.refractive.is_empty());
+        assert!(emit_boot_js().contains("gid===11"));
+    }
 }
