@@ -161,14 +161,14 @@ pub unsafe extern "C" fn srx_pqc_ct_eq(a: *const u8, b: *const u8, len: usize) -
     if a.is_null() || b.is_null() || !ptr_range_valid(a, len) || !ptr_range_valid(b, len) {
         return 0;
     }
+    // SAFETY: Caller guarantees both non-null pointers are valid for `len` readable bytes,
+    // and `ptr_range_valid` verified `len <= isize::MAX` without address wrap.
+    let slice_a = unsafe { core::slice::from_raw_parts(a, len) };
+    let slice_b = unsafe { core::slice::from_raw_parts(b, len) };
     let mut diff: u8 = 0;
     let mut i = 0usize;
     while i < len {
-        // SAFETY: Caller guarantees both non-null pointers are valid for `len` readable bytes.
-        let ba = unsafe { ptr::read_volatile(a.add(i)) };
-        // SAFETY: Caller guarantees both non-null pointers are valid for `len` readable bytes.
-        let bb = unsafe { ptr::read_volatile(b.add(i)) };
-        diff |= ba ^ bb;
+        diff |= slice_a[i] ^ slice_b[i];
         i += 1;
     }
     u8::from(black_box(diff) == 0)

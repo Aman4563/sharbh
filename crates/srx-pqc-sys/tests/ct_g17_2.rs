@@ -4,6 +4,7 @@
 //! for `srx-pqc-sys` (`ADR-0010` §7).
 
 use core::hint::black_box;
+use core::sync::atomic::{Ordering, compiler_fence};
 use std::time::Instant;
 
 use srx_pqc_sys::{
@@ -127,11 +128,13 @@ where
         let a_first = rng.next_bool();
         for choose_a in [a_first, !a_first] {
             prepare(state, choose_a);
+            compiler_fence(Ordering::SeqCst);
             let start = Instant::now();
             for _ in 0..batch {
                 op(state);
             }
             let ns = start.elapsed().as_nanos() as u64;
+            compiler_fence(Ordering::SeqCst);
             if choose_a {
                 class_a.push(ns);
             } else {
@@ -235,7 +238,7 @@ fn g17_2_ct_eq_constant_time() {
     let med = median_abs_t(
         "ct_eq_slices_4096b",
         samples,
-        32,
+        128,
         &mut state,
         |(_, b), is_a| {
             b[0] = if is_a { 0x5A } else { 0x5B };
@@ -303,7 +306,7 @@ fn g17_2_mcu_vault_ct_eq_constant_time() {
     let med = median_abs_t(
         "mcu_vault_ct_eq_secret_4096b",
         samples,
-        32,
+        128,
         &mut state,
         |(_, _, probe_buf), is_a| {
             probe_buf[0] = if is_a { 0xA5 } else { 0xA4 };
@@ -341,7 +344,7 @@ fn g17_2_host_os_slab_ct_eq_constant_time() {
     let med = median_abs_t(
         "host_os_slab_ct_eq_raw_4096b",
         samples,
-        32,
+        128,
         &mut state,
         |(_, _, probe_buf), is_a| {
             probe_buf[0] = if is_a { 0x5C } else { 0x5D };
@@ -373,7 +376,7 @@ fn g17_2_ct_eq_32b_tag_constant_time() {
     let med = median_abs_t(
         "ct_eq_slices_32b_tag",
         samples,
-        128,
+        1024,
         &mut state,
         |(_, b), is_a| {
             b[0] = if is_a { 0x5A } else { 0x5B };
@@ -392,9 +395,13 @@ fn g17_2_ct_eq_32b_tag_constant_time() {
 #[ignore = "G17.2 release constant-time Welch t-test; run via cargo xtask pqc ct"]
 fn g17_2_xwing_combine_constant_time() {
     let samples = samples_per_class();
+    let class_a_m = [0x00u8; XWING_COMPONENT_BYTES];
+    let class_a_x = [0x00u8; XWING_COMPONENT_BYTES];
+    let class_b_m = [0xA5u8; XWING_COMPONENT_BYTES];
+    let class_b_x = [0x5Au8; XWING_COMPONENT_BYTES];
     let mut state = (
-        [0x00u8; XWING_COMPONENT_BYTES],
-        [0x00u8; XWING_COMPONENT_BYTES],
+        class_a_m,
+        class_a_x,
         [0x33u8; XWING_COMPONENT_BYTES],
         [0x44u8; XWING_COMPONENT_BYTES],
     );
@@ -402,11 +409,16 @@ fn g17_2_xwing_combine_constant_time() {
     let med = median_abs_t(
         "xwing_combine",
         samples,
-        32,
+        64,
         &mut state,
         |(ss_m, ss_x, _, _), is_a| {
-            ss_m.fill(if is_a { 0x00 } else { 0xA5 });
-            ss_x.fill(if is_a { 0x00 } else { 0x5A });
+            if is_a {
+                ss_m.copy_from_slice(&class_a_m);
+                ss_x.copy_from_slice(&class_a_x);
+            } else {
+                ss_m.copy_from_slice(&class_b_m);
+                ss_x.copy_from_slice(&class_b_x);
+            }
         },
         |(ss_m, ss_x, ct_x, pk_x)| {
             let _ = black_box(xwing_combine(
