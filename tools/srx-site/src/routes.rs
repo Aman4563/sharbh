@@ -969,6 +969,7 @@ fn page_shell_with_meta(
 <nav class=\"nav-primary\" aria-label=\"Primary\">{nav_links}</nav>\n\
 <div class=\"nav-actions\">\n\
 <button type=\"button\" class=\"morph-trigger\" popovertarget=\"morph-popover\" title=\"Effects level\" aria-label=\"Effects level\">{}<span class=\"morph-trigger-dot\" aria-hidden=\"true\"></span><span class=\"sr-only\">FX</span><span class=\"morph-trigger-val sr-only\" aria-hidden=\"true\"></span></button>\n\
+<button type=\"button\" class=\"density-trigger\" popovertarget=\"density-popover\" title=\"Spacing density\" aria-label=\"Spacing density\">{}<span class=\"sr-only\">Density</span></button>\n\
 <div class=\"mode-switch\" role=\"group\" aria-label=\"Color mode\">\
 <label class=\"mode-opt\" for=\"theme-light\" title=\"Light mode (page preview)\">{}<span class=\"sr-only\">Light</span></label>\
 <label class=\"mode-opt\" for=\"theme-auto\" title=\"Follow system theme\">{}<span class=\"sr-only\">System</span></label>\
@@ -1003,15 +1004,15 @@ fn page_shell_with_meta(
 <span class=\"morph-cap morph-cap--f4\">F4 Layered: Display-P3 glass cards.</span>\
 <span class=\"morph-cap morph-cap--f5\">F5 Optical: deep frost and rim glow.</span>\
 </p>\
-<div class=\"morph-density-row\">\n\
-<div class=\"theme-section-lbl\">Spacing</div>\n\
+<a class=\"morph-pop-link\" href=\"{}\">Open Interactive Showcase &rarr;</a>\n\
+</div>\n\
+<div id=\"density-popover\" class=\"density-popover\" popover=\"auto\" aria-label=\"Spacing density\">\n\
+<div class=\"pop-head\"><strong>Spacing</strong><button type=\"button\" class=\"pop-close\" popovertarget=\"density-popover\" popovertargetaction=\"hide\">Esc</button></div>\n\
 <div class=\"density-slider\" role=\"group\" aria-label=\"Spacing density\">\n\
 <label class=\"density-opt\" for=\"density-compact\">Compact</label>\n\
 <label class=\"density-opt\" for=\"density-normal\">Normal</label>\n\
 <label class=\"density-opt\" for=\"density-comfortable\">Comfortable</label>\n\
 </div>\n\
-</div>\n\
-<a class=\"morph-pop-link\" href=\"{}\">Open Interactive Showcase &rarr;</a>\n\
 </div>\n\
 <main id=\"content\"><div class=\"container\">\n\
 {body_html}\n\
@@ -1032,6 +1033,7 @@ fn page_shell_with_meta(
         html_escape(&resolver.asset("brand/mark.svg")),
         html_escape(&pill_text),
         icon("sparkles"),
+        icon("sliders"),
         icon("sun"),
         icon("sun-moon"),
         icon("moon"),

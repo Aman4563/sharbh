@@ -6141,19 +6141,25 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
         assert!(home.contains("id=\"density-compact\""));
         assert!(home.contains("id=\"density-normal\" checked"));
         assert!(home.contains("id=\"density-comfortable\""));
-        assert!(!home.contains("class=\"density-trigger\""));
-        assert!(!home.contains("id=\"density-popover\""));
-        let pop_start = home
+        assert!(home.contains("class=\"density-trigger\""));
+        assert!(home.contains("id=\"density-popover\""));
+        let morph_start = home
             .find("id=\"morph-popover\"")
             .unwrap_or_else(|| panic!("{label} missing #morph-popover"));
-        let pop_end = home[pop_start..]
+        let morph_end = home[morph_start..]
+            .find("<div id=\"density-popover\"")
+            .unwrap_or_else(|| panic!("{label} missing #density-popover after #morph-popover"));
+        let morph_slice = &home[morph_start..morph_start + morph_end];
+        assert!(morph_slice.contains("for=\"morph-f5\""));
+        assert!(!morph_slice.contains("density-compact"));
+        let den_start = morph_start + morph_end;
+        let den_end = home[den_start..]
             .find("</div>\n<main")
-            .unwrap_or_else(|| panic!("{label} missing end of #morph-popover"));
-        let pop_slice = &home[pop_start..pop_start + pop_end];
-        assert!(pop_slice.contains("for=\"morph-f5\""));
-        assert!(pop_slice.contains("for=\"density-compact\">Compact</label>"));
-        assert!(pop_slice.contains("for=\"density-normal\">Normal</label>"));
-        assert!(pop_slice.contains("for=\"density-comfortable\">Comfortable</label>"));
+            .unwrap_or_else(|| panic!("{label} missing end of #density-popover"));
+        let den_slice = &home[den_start..den_start + den_end];
+        assert!(den_slice.contains("for=\"density-compact\">Compact</label>"));
+        assert!(den_slice.contains("for=\"density-normal\">Normal</label>"));
+        assert!(den_slice.contains("for=\"density-comfortable\">Comfortable</label>"));
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
                 std::path::Path::new("index.html"),
