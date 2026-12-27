@@ -1959,6 +1959,12 @@ const P256_FIELD_P: [u8; 32] = [
     0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
 ];
+#[cfg(feature = "identity-sync")]
+const P384_FIELD_P: [u8; 48] = [
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
+    0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff,
+];
 
 #[derive(Deserialize)]
 struct JwtHeaderView {
@@ -2049,9 +2055,13 @@ fn verify_rsa_jwk_jwt(
         .ok_or_else(|| invalid("matching JWK missing e RSA exponent"))?;
     let n_bytes = decode_base64url_nopad(n_b64)?;
     let e_bytes = decode_base64url_nopad(e_b64)?;
-    if !(256..=1024).contains(&n_bytes.len()) || n_bytes.first() == Some(&0) {
+    if !(256..=1024).contains(&n_bytes.len())
+        || n_bytes.first() == Some(&0)
+        || (n_bytes.len() == 256 && (n_bytes[0] & 0x80) == 0)
+        || n_bytes.last().is_none_or(|b| b & 1 == 0)
+    {
         return Err(invalid(
-            "RSA JWK n must be 2048-8192 bits without leading zero",
+            "RSA JWK n must be an odd 2048-8192 bit modulus without leading zero",
         ));
     }
     if e_bytes.is_empty()
@@ -2067,6 +2077,11 @@ fn verify_rsa_jwk_jwt(
     if sig_bytes.len() != n_bytes.len() {
         return Err(invalid(&format!(
             "{expected_alg} signature length must match RSA modulus"
+        )));
+    }
+    if sig_bytes.iter().all(|&b| b == 0) {
+        return Err(invalid(&format!(
+            "{expected_alg} signature must not be all zeros"
         )));
     }
     ring::signature::RsaPublicKeyComponents {
@@ -2312,6 +2327,9 @@ pub fn verify_oidc_jwt_with_jwks(
                     .map_err(|_| invalid("P-384 JWK y must decode to 48 bytes"))?;
                 if x_arr.iter().all(|&b| b == 0) || y_arr.iter().all(|&b| b == 0) {
                     return Err(invalid("P-384 JWK contains zero x or y coordinate"));
+                }
+                if x_arr >= P384_FIELD_P || y_arr >= P384_FIELD_P {
+                    return Err(invalid("P-384 JWK coordinate is outside field modulus"));
                 }
                 let mut uncompressed = [0u8; 97];
                 uncompressed[0] = 0x04;

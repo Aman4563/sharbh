@@ -1699,5 +1699,95 @@ fn oidc_batch_az_rejects_embedded_key_headers_bad_typ_private_jwk_and_bad_claims
             )
             .is_err()
         );
+
+        use ring::signature::ECDSA_P384_SHA384_FIXED_SIGNING;
+        let pkcs8_384 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &rng)
+            .unwrap_or_else(|e| panic!("gen p384: {e}"));
+        let kp_384 =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, pkcs8_384.as_ref(), &rng)
+                .unwrap_or_else(|e| panic!("from_pkcs8 p384: {e}"));
+        let pub_384 = kp_384.public_key().as_ref();
+        let p384_p: [u8; 48] = [
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+            0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0xff, 0xff, 0xff, 0xff,
+        ];
+        let oob_p384_jwks = serde_json::json!({
+            "keys": [{
+                "kty": "EC",
+                "crv": "P-384",
+                "use": "sig",
+                "kid": "es384-k1",
+                "x": base64url_nopad(&p384_p),
+                "y": base64url_nopad(&pub_384[49..97]),
+            }]
+        })
+        .to_string();
+        let h384 = base64url_nopad(
+            serde_json::json!({ "alg": "ES384", "typ": "JWT", "kid": "es384-k1" })
+                .to_string()
+                .as_bytes(),
+        );
+        let si384 = format!("{h384}.{p}");
+        let sig384 = kp_384
+            .sign(&rng, si384.as_bytes())
+            .unwrap_or_else(|e| panic!("sign es384: {e}"));
+        let es384_jwt = format!("{si384}.{}", base64url_nopad(sig384.as_ref()));
+        assert!(
+            verify_oidc_jwt_with_jwks(
+                &es384_jwt,
+                &oob_p384_jwks,
+                "https://idp.example.com",
+                "sharbh-cli",
+                None,
+                now
+            )
+            .is_err()
+        );
+
+        let e_b64 = base64url_nopad(&[0x01, 0x00, 0x01]);
+        let mut even_n = vec![0x80u8; 256];
+        even_n[255] = 0xfe;
+        let mut short_bits_n = vec![0x01u8; 256];
+        short_bits_n[255] = 0xff;
+        let mut valid_shape_n = vec![0x80u8; 256];
+        valid_shape_n[255] = 0xff;
+        let zero_sig = vec![0u8; 256];
+        let nonzero_sig = vec![0x01u8; 256];
+        for (alg, n, sig) in [
+            ("RS256", &even_n, &nonzero_sig),
+            ("RS256", &short_bits_n, &nonzero_sig),
+            ("RS256", &valid_shape_n, &zero_sig),
+            ("PS256", &even_n, &nonzero_sig),
+            ("PS256", &short_bits_n, &nonzero_sig),
+            ("PS256", &valid_shape_n, &zero_sig),
+        ] {
+            let rsa_jwks = serde_json::json!({
+                "keys": [{
+                    "kty": "RSA",
+                    "use": "sig",
+                    "kid": "rsa-bad",
+                    "n": base64url_nopad(n),
+                    "e": &e_b64,
+                }]
+            })
+            .to_string();
+            let hr = base64url_nopad(
+                serde_json::json!({ "alg": alg, "typ": "JWT", "kid": "rsa-bad" })
+                    .to_string()
+                    .as_bytes(),
+            );
+            let rsa_jwt = format!("{hr}.{p}.{}", base64url_nopad(sig));
+            let err = verify_oidc_jwt_with_jwks(
+                &rsa_jwt,
+                &rsa_jwks,
+                "https://idp.example.com",
+                "sharbh-cli",
+                None,
+                now,
+            );
+            assert!(err.is_err(), "expected {alg} rejection");
+        }
     }
 }
