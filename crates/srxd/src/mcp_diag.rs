@@ -675,9 +675,41 @@ fn collect_bounded_tools(
     tools
 }
 
+fn is_unsafe_worker_override_path(p: &std::path::Path) -> bool {
+    if p.components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return true;
+    }
+    let Some(s) = p.to_str() else {
+        return true;
+    };
+    s.is_empty()
+        || s.trim() != s
+        || s.len() > 4_096
+        || s.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{2028}'..='\u{202E}'
+                        | '\u{2060}'..='\u{206F}'
+                        | '\u{3164}'
+                        | '\u{FEFF}'
+                        | '\u{FFF9}'..='\u{FFFB}'
+                        | '\u{E0000}'..='\u{E007F}'
+                )
+        })
+}
+
 fn resolve_mcp_worker_bin() -> Result<std::path::PathBuf, String> {
     if let Some(raw) = std::env::var_os("SRX_MCP_BIN").filter(|v| !v.is_empty()) {
         let p = std::path::PathBuf::from(raw);
+        if is_unsafe_worker_override_path(&p) {
+            return Err("SRX_MCP_BIN contains unsafe path components or characters".to_owned());
+        }
         if srx_sys::is_safe_helper_file(&p) {
             return Ok(p);
         }
@@ -701,10 +733,16 @@ fn resolve_mcp_worker_bin() -> Result<std::path::PathBuf, String> {
 fn run_mcp_worker<Req: Serialize, Resp: DeserializeOwned>(
     subcmd: &str,
     req: &Req,
+    timeout: std::time::Duration,
 ) -> Result<Resp, String> {
-    let bin = resolve_mcp_worker_bin()?;
     let payload =
         serde_json::to_vec(req).map_err(|e| format!("serialize srx-mcp {subcmd} request: {e}"))?;
+    if payload.len() > MAX_JSONRPC_FRAME_BYTES {
+        return Err(format!(
+            "srx-mcp {subcmd} request exceeds {MAX_JSONRPC_FRAME_BYTES} bytes"
+        ));
+    }
+    let bin = resolve_mcp_worker_bin()?;
     let mut child = std::process::Command::new(&bin)
         .arg(subcmd)
         .env_clear()
@@ -713,6 +751,33 @@ fn run_mcp_worker<Req: Serialize, Resp: DeserializeOwned>(
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("spawn srx-mcp {subcmd}: {e}"))?;
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("srx-mcp stdout pipe unavailable".to_owned());
+    };
+    let Some(stderr) = child.stderr.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("srx-mcp stderr pipe unavailable".to_owned());
+    };
+    let (out_tx, out_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out_buf = Vec::new();
+        let limit = u64::try_from(MAX_JSONRPC_FRAME_BYTES)
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        let res = stdout
+            .take(limit)
+            .read_to_end(&mut out_buf)
+            .map(|_| out_buf);
+        let _ = out_tx.send(res);
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut err_buf = Vec::new();
+        let _ = stderr.take(4_096).read_to_end(&mut err_buf);
+        err_buf
+    });
     {
         use std::io::Write;
         let Some(mut stdin) = child.stdin.take() else {
@@ -727,32 +792,38 @@ fn run_mcp_worker<Req: Serialize, Resp: DeserializeOwned>(
             return Err(format!("write srx-mcp {subcmd} stdin: {err}"));
         }
     }
-    let Some(stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err("srx-mcp stdout pipe unavailable".to_owned());
+    let wait_budget = timeout.saturating_add(std::time::Duration::from_secs(5));
+    let out_buf = match out_rx.recv_timeout(wait_budget) {
+        Ok(Ok(buf)) => buf,
+        Ok(Err(err)) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("read srx-mcp {subcmd} stdout: {err}"));
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("srx-mcp {subcmd} timed out"));
+        }
     };
-    let mut out_buf = Vec::new();
-    let limit = u64::try_from(MAX_JSONRPC_FRAME_BYTES)
-        .unwrap_or(u64::MAX)
-        .saturating_add(1);
-    if let Err(err) = stdout.take(limit).read_to_end(&mut out_buf) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(format!("read srx-mcp {subcmd} stdout: {err}"));
+    let wait_deadline = Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => break,
+            Ok(None) if Instant::now() >= wait_deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
+        }
     }
+    let err_buf = err_handle.join().unwrap_or_default();
     if out_buf.len() > MAX_JSONRPC_FRAME_BYTES {
-        let _ = child.kill();
-        let _ = child.wait();
         return Err(format!(
             "srx-mcp {subcmd} output exceeds {MAX_JSONRPC_FRAME_BYTES} bytes"
         ));
     }
-    let mut err_buf = Vec::new();
-    if let Some(stderr) = child.stderr.take() {
-        let _ = stderr.take(4_096).read_to_end(&mut err_buf);
-    }
-    let _ = child.wait();
     if out_buf.is_empty() {
         let err_text = String::from_utf8_lossy(&err_buf);
         let detail = err_text.trim();
@@ -808,7 +879,8 @@ fn probe_single_entry(
         client_name: "srxd".to_owned(),
         client_version: env!("CARGO_PKG_VERSION").to_owned(),
     };
-    let worker_res: Result<McpWorkerProbeResp, String> = run_mcp_worker("probe", &worker_req);
+    let worker_res: Result<McpWorkerProbeResp, String> =
+        run_mcp_worker("probe", &worker_req, MCP_PROBE_TIMEOUT);
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     match worker_res {
         Ok(resp) if resp.ok => {
@@ -1570,7 +1642,7 @@ impl DaemonRuntime {
             expected_tool_fingerprint: grant.tool_fingerprint,
             expected_action_risk: grant.max_risk,
         };
-        let worker_resp: McpWorkerCallResp = run_mcp_worker("call", &worker_req)
+        let worker_resp: McpWorkerCallResp = run_mcp_worker("call", &worker_req, MCP_CALL_TIMEOUT)
             .map_err(|e| DaemonError::Io(scrub_bounded_prefix(&e, MAX_MCP_ERROR_BYTES)))?;
         if worker_resp.rug_pull_blocked {
             if let Ok(mut guard) = self.mcp_state.lock() {
@@ -1674,5 +1746,38 @@ impl DaemonRuntime {
             error: error_msg,
             stderr_tail,
         })
+    }
+}
+
+#[cfg(test)]
+mod worker_ipc_tests {
+    use super::*;
+
+    #[test]
+    fn worker_override_path_rejects_parent_dir_and_invisible_chars() {
+        assert!(!is_unsafe_worker_override_path(std::path::Path::new(
+            "/usr/local/bin/srx-mcp"
+        )));
+        for bad in [
+            "",
+            " /usr/local/bin/srx-mcp",
+            "/tmp/../bin/srx-mcp",
+            "/tmp/srx-mcp\n",
+            "/tmp/srx-\u{202E}mcp",
+            "/tmp/srx-\u{E0061}mcp",
+        ] {
+            assert!(
+                is_unsafe_worker_override_path(std::path::Path::new(bad)),
+                "expected unsafe override path rejected: {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn run_mcp_worker_rejects_oversized_request_before_spawning() {
+        let oversized = serde_json::json!({ "blob": "a".repeat(MAX_JSONRPC_FRAME_BYTES + 16) });
+        let res: Result<serde_json::Value, String> =
+            run_mcp_worker("probe", &oversized, std::time::Duration::from_secs(1));
+        assert!(res.is_err());
     }
 }
