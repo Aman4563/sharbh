@@ -433,6 +433,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Relocates 17 excluded tooling, sys, and showcase crates from crates/ to tools/, keeping crates/ strictly core ADE packages.",
         local_cmd: "cargo xtask arch check",
     },
+    Act1ProofAnchor {
+        title: "OpenCode Wave 9 /diff-comments Add & Filtered List with Live srxd E2E",
+        commit_ref: "8c4fa9e72",
+        anchor_rel: "crates/srx-tui/tests/opencode_live.rs",
+        boundary: "Adds OpenCode Wave 9 /diff-comments add and filtered list flows verified with live srxd end-to-end tests in srx-tui.",
+        local_cmd: "cargo test -p srx-tui --test opencode_live",
+    },
+    Act1ProofAnchor {
+        title: "Hub WASI Plugin Cluster Burst Guard & Compute Spec Sync",
+        commit_ref: "4f6bbfb3b",
+        anchor_rel: "crates/srx-cluster/tests/hardening.rs",
+        boundary: "Enforces verified Hub WASI plugin cluster burst guards in srx-cluster and syncs specs/compute.md.",
+        local_cmd: "cargo test -p srx-cluster --test hardening",
+    },
+    Act1ProofAnchor {
+        title: "Web Focus Rings, Wide-Glyph Cut Clearing & Replace-All Cursor Mapping",
+        commit_ref: "2b89c3a27",
+        anchor_rel: "crates/srx-editor/src/buffer.rs",
+        boundary: "Adds keyboard focus rings for pill and tab labels in srx-web, clears cut wide glyphs, and maps replace-all cursors across edits in srx-editor.",
+        local_cmd: "cargo test -p srx-editor",
+    },
+    Act1ProofAnchor {
+        title: "Flagship First-PR Cookbook, Standalone Density Popover & .page-backdrop",
+        commit_ref: "b129c684c",
+        anchor_rel: "learn/cookbook-pr.md",
+        boundary: "Adds the first-PR cookbook and flagship core SLOC cleanup (c29c1d7c5), separates #density-popover with unified pill spacing (71e843bdf), and promotes .page-backdrop with body stacking context (b129c684c).",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -479,7 +507,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 60);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 64);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -546,6 +574,10 @@ mod tests {
             "durable SRS",
             "shulni-light",
             "Relocates 17 excluded",
+            "/diff-comments",
+            "cluster burst guards",
+            "wide glyphs",
+            ".page-backdrop",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

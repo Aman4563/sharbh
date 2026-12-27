@@ -379,3 +379,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 35 — 60 Act-1 Anchors, tools/ Relocation CI Fix, and Vyuha Wave V Sync (Wave V)
 
 55. [x] Expand `tools/srx-site/src/proofs.rs` to `60` Act-1 build-verified anchors (`5f9837479`, `8436aadee`, `5abfabfa6`, `5559a293a`), update sibling `website.yml`/`pages.yml` paths to `tools/srx-font` and `tools/srx-brand`, and sync all five live Tantrh domains.
+
+### Phase 36 — 64 Act-1 Anchors, Diff-Comments/Burst-Guard Proofs, and Vyuha Wave W Sync (Wave W)
+
+56. [x] Expand `tools/srx-site/src/proofs.rs` to `64` Act-1 build-verified anchors (`8c4fa9e72`, `4f6bbfb3b`, `2b89c3a27`, `b129c684c`), align `12` offline katas across all `tantrh.com` stage panes and product cards, and sync all five live Tantrh domains.
