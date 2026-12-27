@@ -1263,8 +1263,35 @@ fn export_torrent_emits_spec_accurate_bep52_pieces_root_and_piece_layers() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+fn blob_worker_ready(test_name: &str) -> bool {
+    if resolve_blob_worker_bin().is_err() {
+        if std::env::var_os("SRX_BLOB_BIN").is_some() {
+            panic!("SRX_BLOB_BIN is set but invalid");
+        }
+        eprintln!("skipping {test_name} (srx-blob not built)");
+        return false;
+    }
+    true
+}
+
+fn bt_loopback_worker_ready(test_name: &str) -> bool {
+    if !blob_worker_ready(test_name) {
+        return false;
+    }
+    if std::env::var("SRX_BLOB_BT_ALLOW_LOOPBACK").as_deref() != Ok("1") {
+        eprintln!("skipping {test_name} (set SRX_BLOB_BT_ALLOW_LOOPBACK=1)");
+        return false;
+    }
+    true
+}
+
 #[test]
 fn live_srxd_fetches_multi_file_bep52_torrent_and_verifies_every_file_root_on_disk() {
+    if !bt_loopback_worker_ready(
+        "live_srxd_fetches_multi_file_bep52_torrent_and_verifies_every_file_root_on_disk",
+    ) {
+        return;
+    }
     use srx_collab::bencode::{
         Bep52FileEntry, compute_bep52_file_piece_hashes, encode_bep52_torrent_v2,
         parse_bep52_torrent,
@@ -1517,6 +1544,9 @@ fn live_srxd_fetches_multi_file_bep52_torrent_and_verifies_every_file_root_on_di
 }
 #[test]
 fn live_srxd_public_bt_seed_and_magnet_v2_fetch_round_trip() {
+    if !bt_loopback_worker_ready("live_srxd_public_bt_seed_and_magnet_v2_fetch_round_trip") {
+        return;
+    }
     let dir = unique_temp_dir("live-public-seed-magnet");
     let seed_dir = dir.join("seed");
     let fetch_dir = dir.join("fetch");
@@ -1689,6 +1719,11 @@ fn live_srxd_public_bt_seed_and_magnet_v2_fetch_round_trip() {
 
 #[test]
 fn live_srxd_import_directory_export_seed_and_fetch_multi_file_round_trip() {
+    if !bt_loopback_worker_ready(
+        "live_srxd_import_directory_export_seed_and_fetch_multi_file_round_trip",
+    ) {
+        return;
+    }
     use srx_collab::bencode::parse_bep52_torrent;
 
     let dir = unique_temp_dir("live-dir-multi-e2e");
@@ -1853,6 +1888,11 @@ fn live_srxd_import_directory_export_seed_and_fetch_multi_file_round_trip() {
 
 #[test]
 fn live_srxd_bare_magnet_without_xl_fetches_multi_file_directory_via_ut_metadata() {
+    if !bt_loopback_worker_ready(
+        "live_srxd_bare_magnet_without_xl_fetches_multi_file_directory_via_ut_metadata",
+    ) {
+        return;
+    }
     let dir = unique_temp_dir("live-bare-magnet-ut-meta");
     let seed_dir = dir.join("seed");
     let fetch_dir = dir.join("fetch");
@@ -1987,6 +2027,11 @@ fn live_srxd_bare_magnet_without_xl_fetches_multi_file_directory_via_ut_metadata
 
 #[test]
 fn live_srxd_udp_tracker_discovers_seeder_and_fetches_bare_magnet_end_to_end() {
+    if !bt_loopback_worker_ready(
+        "live_srxd_udp_tracker_discovers_seeder_and_fetches_bare_magnet_end_to_end",
+    ) {
+        return;
+    }
     let dir = unique_temp_dir("live-udp-tracker-magnet");
     let seed_dir = dir.join("seed");
     let fetch_dir = dir.join("fetch");
@@ -2166,6 +2211,10 @@ fn live_srxd_udp_tracker_discovers_seeder_and_fetches_bare_magnet_end_to_end() {
 
 #[test]
 fn live_srxd_iroh_private_multi_file_directory_pointer_fetch_and_reexport() {
+    if !blob_worker_ready("live_srxd_iroh_private_multi_file_directory_pointer_fetch_and_reexport")
+    {
+        return;
+    }
     let dir = unique_temp_dir("live-iroh-multi-cuj1");
     let alice_dir = dir.join("alice");
     let bob_dir = dir.join("bob");
@@ -2776,6 +2825,9 @@ fn import_with_sign_sshsig_signs_and_enforces_inv12b_and_hint_stripping() {
 
 #[test]
 fn live_srxd_have_blob_room_discovery_multi_file_e2e() {
+    if !blob_worker_ready("live_srxd_have_blob_room_discovery_multi_file_e2e") {
+        return;
+    }
     let dir = unique_temp_dir("live-have-blob-room-e2e");
     let alice_dir = dir.join("alice");
     let bob_dir = dir.join("bob");
@@ -2928,6 +2980,11 @@ fn live_srxd_have_blob_room_discovery_multi_file_e2e() {
 
 #[test]
 fn live_srxd_background_io_critical_pressure_soft_unloads_seeders_and_spares_llm() {
+    if !blob_worker_ready(
+        "live_srxd_background_io_critical_pressure_soft_unloads_seeders_and_spares_llm",
+    ) {
+        return;
+    }
     use srx_kernel::{
         LeaseState, PressureLevel, ResourceLeaseBroker, ResourcePriority, ResourceRequest, WorkerId,
     };
@@ -3082,6 +3139,9 @@ fn live_srxd_background_io_critical_pressure_soft_unloads_seeders_and_spares_llm
 
 #[test]
 fn daemon_cmd_pressure_update_soft_unloads_live_blob_seeder() {
+    if !blob_worker_ready("daemon_cmd_pressure_update_soft_unloads_live_blob_seeder") {
+        return;
+    }
     use srx_kernel::MemoryPressureSample;
     use srx_proto::rpc_kind::CMD_PRESSURE_UPDATE;
     use srx_proto::{ProtoVersion, RpcEnvelope, SocketPlane};
@@ -3185,6 +3245,11 @@ fn daemon_cmd_pressure_update_soft_unloads_live_blob_seeder() {
 
 #[test]
 fn live_srxd_fetch_seed_after_promotes_and_respawns_readonly_seeder_for_third_peer() {
+    if !blob_worker_ready(
+        "live_srxd_fetch_seed_after_promotes_and_respawns_readonly_seeder_for_third_peer",
+    ) {
+        return;
+    }
     use srx_kernel::ResourceLeaseBroker;
     use srx_store::KernelStore;
     use std::sync::Arc;
