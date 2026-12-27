@@ -4,6 +4,7 @@ pub mod arch;
 pub mod attest;
 pub mod backlog;
 pub mod bench;
+pub mod cuj1;
 pub mod dispatch;
 pub mod enterprise;
 pub mod flagship;
