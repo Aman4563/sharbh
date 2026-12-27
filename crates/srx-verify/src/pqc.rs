@@ -62,25 +62,6 @@ const MAX_MANIFEST_VERSION_BYTES: usize = 128;
 const MAX_MANIFEST_ID_BYTES: usize = 256;
 const MAX_SLH_PARAM_SET_BYTES: usize = 64;
 
-fn is_unsafe_pqc_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
-
 fn validate_manifest_text(
     field: &str,
     value: &str,
@@ -97,7 +78,7 @@ fn validate_manifest_text(
             "manifest field '{field}' exceeds {max_len} bytes"
         )));
     }
-    if value.chars().any(is_unsafe_pqc_char) {
+    if value.chars().any(srx_proto::is_invisible_or_control) {
         return Err(SupplyChainError::SignatureInvalid(format!(
             "manifest field '{field}' contains unsafe control or invisible characters"
         )));
@@ -326,7 +307,7 @@ pub fn composite_mldsa65_ed25519_prehash(
 fn validate_artifact_rel_path(path: &str) -> Result<String, SupplyChainError> {
     if path.is_empty()
         || path.len() > MAX_MANIFEST_REL_PATH_BYTES
-        || path.chars().any(is_unsafe_pqc_char)
+        || path.chars().any(srx_proto::is_invisible_or_control)
         || path.starts_with('/')
         || path.ends_with('/')
         || path.contains('\\')
@@ -558,6 +539,11 @@ pub fn verify_hybrid_release_manifest(
 
     let ed_vk = VerifyingKey::from_bytes(&signer_key.ed25519_vk)
         .map_err(|e| SupplyChainError::SignatureInvalid(format!("invalid Ed25519 key: {e}")))?;
+    if ed_vk.is_weak() {
+        return Err(SupplyChainError::SignatureInvalid(
+            "weak Ed25519 public key rejected".to_owned(),
+        ));
+    }
     let ed_sig = Signature::from_bytes(&ed_sig_arr);
     let ed_ok = ed_vk.verify_strict(&m_prime, &ed_sig).is_ok();
     let mldsa_ok = mldsa_verifier.verify_mldsa65(
@@ -587,7 +573,10 @@ pub fn verify_hybrid_release_manifest(
             )
         })?;
         if slh.parameter_set.len() > MAX_SLH_PARAM_SET_BYTES
-            || slh.parameter_set.chars().any(is_unsafe_pqc_char)
+            || slh
+                .parameter_set
+                .chars()
+                .any(srx_proto::is_invisible_or_control)
         {
             return Err(SupplyChainError::SignatureInvalid(format!(
                 "invalid SLH-DSA parameter set '{}'",
@@ -650,22 +639,19 @@ fn replay_sidecar_path(base: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
-fn is_bidi_override(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
-
 fn validate_replay_db_path(path: &Path) -> Result<(), SupplyChainError> {
     let raw = path.to_string_lossy();
+    let untrimmed_leaf = path.file_name().is_some_and(|n| {
+        let s = n.to_string_lossy();
+        s.trim() != s
+    });
     if raw.is_empty()
-        || raw
-            .chars()
-            .any(|ch| ch == '\0' || (ch as u32) < 0x20 || ch == '\x7f' || is_bidi_override(ch))
+        || raw.trim() != raw
+        || untrimmed_leaf
+        || raw.chars().any(srx_proto::is_invisible_or_control)
     {
         return Err(SupplyChainError::SignatureInvalid(format!(
-            "replay db path is empty or contains forbidden control/BiDi characters: {}",
+            "replay db path is empty, untrimmed, or contains forbidden control/invisible characters: {}",
             path.display()
         )));
     }
@@ -983,7 +969,10 @@ pub fn evaluate_pqc_constant_time(
     }
     if sample.target_arch.trim().is_empty()
         || sample.target_arch.len() > 128
-        || sample.target_arch.chars().any(is_unsafe_pqc_char)
+        || sample
+            .target_arch
+            .chars()
+            .any(srx_proto::is_invisible_or_control)
     {
         return Err(VerifyError::InvalidInput(
             "G17.2 target_arch must be 1..=128 safe characters".to_owned(),

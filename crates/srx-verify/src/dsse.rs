@@ -40,12 +40,6 @@ const NORMALIZED_FORBIDDEN_METADATA_KEYS: &[&str] = &[
     "refreshtoken",
 ];
 
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
 const FORBIDDEN_METADATA_VALUES: &[&str] = &[
     "sk-",
     "ghp_",
@@ -348,8 +342,8 @@ fn validate_no_raw_prompts_or_secrets(
 ) -> Result<(), SupplyChainError> {
     let matcher = LinearSecretMatcher::default();
     for (k, v) in metadata {
-        if k.chars().any(|c| c.is_control() || is_bidi_override(c))
-            || v.chars().any(|c| c.is_control() || is_bidi_override(c))
+        if k.chars().any(srx_proto::is_invisible_or_control)
+            || v.chars().any(srx_proto::is_invisible_or_control)
         {
             return Err(SupplyChainError::SignatureInvalid(
                 "control or Unicode BiDi character forbidden in bundle metadata".to_owned(),
@@ -391,11 +385,21 @@ fn index_trust_root_signers(
     let mut map: BTreeMap<&str, (&str, &[u8])> = BTreeMap::new();
     for signer in &trust_root.signers {
         if signer.key_id.trim().is_empty()
+            || signer.key_id.trim() != signer.key_id
+            || signer
+                .key_id
+                .chars()
+                .any(srx_proto::is_invisible_or_control)
             || signer.principal_nfc.trim().is_empty()
+            || signer.principal_nfc.trim() != signer.principal_nfc
+            || signer
+                .principal_nfc
+                .chars()
+                .any(srx_proto::is_invisible_or_control)
             || signer.public_key_bytes.is_empty()
         {
             return Err(SupplyChainError::SignatureInvalid(
-                "trust root signer entry has empty key_id, principal_nfc, or public_key_bytes"
+                "trust root signer entry has empty, untrimmed, or unsafe key_id, principal_nfc, or public_key_bytes"
                     .to_owned(),
             ));
         }
@@ -425,13 +429,15 @@ pub fn export_offline_proof_bundle(
     signers: &[(&str, &SigningKey)],
 ) -> Result<OfflineProofBundle, SupplyChainError> {
     if artifact_name.trim().is_empty()
+        || artifact_name.trim() != artifact_name
         || artifact_name.len() > MAX_ARTIFACT_NAME_BYTES
         || artifact_name
             .chars()
-            .any(|c| c.is_control() || is_bidi_override(c))
+            .any(srx_proto::is_invisible_or_control)
     {
         return Err(SupplyChainError::SignatureInvalid(
-            "artifact_name must be 1..=512 bytes and free of control/BiDi characters".to_owned(),
+            "artifact_name must be 1..=512 trimmed bytes and free of control/invisible characters"
+                .to_owned(),
         ));
     }
     validate_replay_nonce(replay_nonce)?;
@@ -612,6 +618,12 @@ pub fn verify_offline_proof_bundle(
         let vk = VerifyingKey::from_bytes(&pk_arr).map_err(|e| {
             SupplyChainError::SignatureInvalid(format!("invalid ed25519 public key: {e}"))
         })?;
+        if vk.is_weak() {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "weak ed25519 public key for {}",
+                entry.keyid
+            )));
+        }
         let sig_bytes = decode_base64_bounded(&entry.sig, 64)?;
         let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| {
             SupplyChainError::SignatureInvalid(format!(
@@ -990,6 +1002,12 @@ pub fn verify_release_attestation_bundle_json(
         let vk = VerifyingKey::from_bytes(&pk_arr).map_err(|e| {
             SupplyChainError::SignatureInvalid(format!("invalid ed25519 public key: {e}"))
         })?;
+        if vk.is_weak() {
+            return Err(SupplyChainError::SignatureInvalid(format!(
+                "weak ed25519 public key for {}",
+                entry.keyid
+            )));
+        }
         let sig_bytes = decode_base64_bounded(&entry.sig, 64)?;
         let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| {
             SupplyChainError::SignatureInvalid("ed25519 signature must be 64 bytes".to_owned())

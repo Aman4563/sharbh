@@ -539,3 +539,324 @@ fn sbom_rejects_oversized_metadata_and_purl_injection() {
         );
     }
 }
+
+fn weak_ed25519_identity_bytes() -> [u8; 32] {
+    let mut bytes = [0u8; 32];
+    bytes[0] = 1;
+    let vk = match ed25519_dalek::VerifyingKey::from_bytes(&bytes) {
+        Ok(k) => k,
+        Err(e) => panic!("identity point must decode as curve point: {e}"),
+    };
+    assert!(vk.is_weak(), "expected small-order weak Ed25519 key");
+    bytes
+}
+
+#[test]
+fn weak_ed25519_keys_are_rejected_across_verifiers() {
+    use srx_policy::CedarPolicyEngine;
+    use srx_verify::{
+        COMPSIG_MLDSA65_ED25519_LABEL, DsseEnvelope, DsseSignature, HybridManifestArtifact,
+        HybridReleaseManifest, HybridSignerKey, IN_TOTO_DSSE_PAYLOAD_TYPE, MLDSA65_SIG_BYTES,
+        MLDSA65_VK_BYTES, MlDsa65Verifier, NonceReplayStore, OFFLINE_BUNDLE_SCHEMA_VERSION,
+        OID_MLDSA65_ED25519_SHA512, OfflineProofBundle, PQC_RELEASE_MANIFEST_SCHEMA_V1,
+        ReleaseArtifactDigest, SupplyChainError, SuppressionActor, SuppressionEvent, TrustRoot,
+        TrustRootSigner, encode_base64, evaluate_suppression_event, verify_hybrid_release_manifest,
+        verify_offline_proof_bundle, verify_release_attestation_bundle_json,
+    };
+    use std::collections::BTreeSet;
+
+    struct AlwaysOkMlDsa;
+    impl MlDsa65Verifier for AlwaysOkMlDsa {
+        fn verify_mldsa65(
+            &self,
+            _vk: &[u8; MLDSA65_VK_BYTES],
+            _msg: &[u8],
+            _ctx: &[u8],
+            _sig: &[u8; MLDSA65_SIG_BYTES],
+        ) -> bool {
+            true
+        }
+    }
+
+    let weak_pk = weak_ed25519_identity_bytes();
+    let weak_trust = TrustRoot {
+        version: 1,
+        not_before_ns: 0,
+        expires_ns: i64::MAX,
+        quorum_m: 1,
+        signers: vec![TrustRootSigner {
+            key_id: "weak-k1".to_owned(),
+            principal_nfc: "maintainer".to_owned(),
+            public_key_bytes: weak_pk.to_vec(),
+        }],
+        revoked_key_ids: BTreeSet::new(),
+    };
+
+    // DSSE offline proof bundle verifier rejects weak small-order Ed25519 key.
+    let bundle = OfflineProofBundle {
+        schema_version: OFFLINE_BUNDLE_SCHEMA_VERSION,
+        trust_root: weak_trust.clone(),
+        envelope: DsseEnvelope {
+            payload_type: IN_TOTO_DSSE_PAYLOAD_TYPE.to_owned(),
+            payload: encode_base64(b"{}"),
+            signatures: vec![DsseSignature {
+                keyid: "weak-k1".to_owned(),
+                sig: encode_base64(&[1u8; 64]),
+            }],
+        },
+        offline_only: true,
+    };
+    let mut replay = NonceReplayStore::new(16);
+    assert!(matches!(
+        verify_offline_proof_bundle(&bundle, [0u8; 32], 1, 100, true, false, &mut replay),
+        Err(SupplyChainError::SignatureInvalid(ref msg)) if msg.contains("weak ed25519")
+    ));
+
+    // Release attestation DSSE bundle verifier rejects weak small-order Ed25519 key.
+    let bundle_json = match serde_json::to_vec(&bundle) {
+        Ok(j) => j,
+        Err(e) => panic!("serialize bundle: {e}"),
+    };
+    let expected_art = ReleaseArtifactDigest {
+        name: "srx".to_owned(),
+        sha256_hex: "00".repeat(32),
+    };
+    assert!(matches!(
+        verify_release_attestation_bundle_json(
+            &bundle_json,
+            &"00".repeat(32),
+            &[expected_art],
+            &mut replay,
+            100,
+        ),
+        Err(SupplyChainError::SignatureInvalid(ref msg)) if msg.contains("weak ed25519")
+    ));
+
+    // Hybrid PQC release manifest verifier rejects weak small-order Ed25519 key.
+    let manifest = HybridReleaseManifest {
+        schema_version: PQC_RELEASE_MANIFEST_SCHEMA_V1.to_owned(),
+        release_version: "0.0.1".to_owned(),
+        composite_oid: OID_MLDSA65_ED25519_SHA512.to_owned(),
+        composite_label: COMPSIG_MLDSA65_ED25519_LABEL.to_owned(),
+        min_envelope_version: 2,
+        eval_utc: "2026-12-21T08:00:00Z".to_owned(),
+        nonce: "weak-pqc-nonce-1".to_owned(),
+        context: "srx-release-v1".to_owned(),
+        key_id: "weak-k1".to_owned(),
+        artifacts: vec![HybridManifestArtifact {
+            rel_path: "bin/srx".to_owned(),
+            sha256: [1u8; 32],
+            sha384: Sha384Digest([2u8; 48]),
+            size_bytes: 128,
+        }],
+        ed25519_sig_b64: encode_base64(&[1u8; 64]),
+        mldsa65_sig_b64: encode_base64(&[1u8; MLDSA65_SIG_BYTES]),
+        slh_dsa: None,
+    };
+    let hybrid_key = HybridSignerKey {
+        key_id: "weak-k1".to_owned(),
+        ed25519_vk: weak_pk,
+        mldsa65_vk: vec![1u8; MLDSA65_VK_BYTES],
+        slh_dsa_vk: None,
+    };
+    assert!(matches!(
+        verify_hybrid_release_manifest(
+            &manifest,
+            &hybrid_key,
+            "0.0.1",
+            100,
+            &weak_trust,
+            1,
+            false,
+            &AlwaysOkMlDsa,
+            None,
+            &mut replay,
+        ),
+        Err(SupplyChainError::SignatureInvalid(ref msg)) if msg.contains("weak Ed25519")
+    ));
+
+    // Suppression event verifier rejects weak small-order Ed25519 key.
+    let cedar = match CedarPolicyEngine::new(weak_pk) {
+        Ok(c) => c,
+        Err(e) => panic!("init cedar: {e}"),
+    };
+    let event = SuppressionEvent {
+        waiver_id: "w-weak".to_owned(),
+        rule_id: "SEC-001".to_owned(),
+        path_glob: "src/*.rs".to_owned(),
+        target_digest: [3u8; 32],
+        repo_hash_algo: RepoHashAlgo::Sha256,
+        commit_oid_hex: None,
+        actor: SuppressionActor::Human,
+        signer_key_id: "weak-k1".to_owned(),
+        expires_ns: 5_000,
+        reason: "weak key check".to_owned(),
+        signature: [1u8; 64],
+    };
+    let verdict = evaluate_suppression_event(&event, 100, &weak_trust, 1, &cedar);
+    assert!(!verdict.suppressed);
+    assert_eq!(verdict.disposition, Disposition::Block);
+    assert_eq!(
+        verdict.denied_reason.as_deref(),
+        Some("WeakSignerPublicKey")
+    );
+}
+
+#[test]
+fn adr0034_invisible_and_untrimmed_inputs_are_rejected_in_verify() {
+    use ed25519_dalek::SigningKey;
+    use srx_sys::ConfinedDir;
+    use srx_verify::{
+        AdvisoryStore, Cvc5BinaryPin, DiffScopeCeiling, SqliteNonceReplayStore, TrustRoot,
+        TrustRootSigner, evaluate_diff_scope, export_offline_proof_bundle, ingest_sarif_bytes,
+        verify_cvc5_binary_pin, verify_trust_root,
+    };
+    use std::collections::BTreeSet;
+
+    let bad_chars = ['\u{3164}', '\u{FFF9}', '\u{E0001}'];
+    let sk = SigningKey::from_bytes(&[7u8; 32]);
+    let pk = sk.verifying_key().to_bytes().to_vec();
+    let dir = make_temp_dir("adr0034");
+    let confined = match ConfinedDir::open(&dir) {
+        Ok(d) => d,
+        Err(e) => panic!("open confined dir: {e}"),
+    };
+
+    let ceiling = DiffScopeCeiling {
+        max_files: 10,
+        max_changed_lines: 500,
+        forbidden_globs: vec!["**/*.key".to_owned()],
+        protected_paths: vec![".git/config".to_owned()],
+    };
+    let report = sample_cacheable_report(11, 100);
+
+    for ch in bad_chars {
+        let s = format!("src/{ch}lib.rs");
+        let scope = evaluate_diff_scope(&ceiling, std::slice::from_ref(&s), 1, 100);
+        assert_eq!(scope.disposition, Disposition::Block);
+
+        let root = TrustRoot {
+            version: 1,
+            not_before_ns: 0,
+            expires_ns: 1_000,
+            quorum_m: 1,
+            signers: vec![TrustRootSigner {
+                key_id: format!("k{ch}1"),
+                principal_nfc: "maintainer".to_owned(),
+                public_key_bytes: pk.clone(),
+            }],
+            revoked_key_ids: BTreeSet::new(),
+        };
+        assert!(verify_trust_root(&root, 1, 100, &[format!("k{ch}1")]).is_err());
+
+        let clean_root = TrustRoot {
+            version: 1,
+            not_before_ns: 0,
+            expires_ns: 1_000,
+            quorum_m: 1,
+            signers: vec![TrustRootSigner {
+                key_id: "k1".to_owned(),
+                principal_nfc: "maintainer".to_owned(),
+                public_key_bytes: pk.clone(),
+            }],
+            revoked_key_ids: BTreeSet::new(),
+        };
+        assert!(
+            export_offline_proof_bundle(
+                &report,
+                &format!("srx{ch}bin"),
+                [1u8; 32],
+                "nonce-inv",
+                clean_root,
+                &[("k1", &sk)],
+            )
+            .is_err()
+        );
+
+        let replay_path = dir.join(format!("replay{ch}.db"));
+        assert!(SqliteNonceReplayStore::open(&replay_path).is_err());
+
+        let adv_path = dir.join(format!("adv{ch}.db"));
+        assert!(AdvisoryStore::create_for_test(&adv_path, [0u8; 32], 100, &[]).is_err());
+
+        let pin = Cvc5BinaryPin {
+            binary_path: dir.join(format!("cvc5{ch}")),
+            expected_sha256_hex: "00".repeat(32),
+        };
+        assert!(verify_cvc5_binary_pin(&pin).is_err());
+
+        let sarif = serde_json::json!({
+            "version": "2.1.0",
+            "runs": [{
+                "tool": { "driver": { "name": "scanner" } },
+                "results": [{
+                    "ruleId": "R1",
+                    "message": { "text": "msg" },
+                    "locations": [{
+                        "physicalLocation": {
+                            "artifactLocation": { "uri": format!("src/{ch}lib.rs") }
+                        }
+                    }]
+                }]
+            }]
+        });
+        let sarif_bytes = match serde_json::to_vec(&sarif) {
+            Ok(b) => b,
+            Err(e) => panic!("serialize sarif: {e}"),
+        };
+        assert!(ingest_sarif_bytes(&sarif_bytes, &confined, false).is_err());
+    }
+
+    // Untrimmed whitespace checks.
+    assert_eq!(
+        evaluate_diff_scope(&ceiling, &[" src/lib.rs".to_owned()], 1, 100).disposition,
+        Disposition::Block
+    );
+    let untrimmed_root = TrustRoot {
+        version: 1,
+        not_before_ns: 0,
+        expires_ns: 1_000,
+        quorum_m: 1,
+        signers: vec![TrustRootSigner {
+            key_id: " k1 ".to_owned(),
+            principal_nfc: "maintainer".to_owned(),
+            public_key_bytes: pk.clone(),
+        }],
+        revoked_key_ids: BTreeSet::new(),
+    };
+    assert!(verify_trust_root(&untrimmed_root, 1, 100, &[" k1 ".to_owned()]).is_err());
+
+    let clean_root = TrustRoot {
+        version: 1,
+        not_before_ns: 0,
+        expires_ns: 1_000,
+        quorum_m: 1,
+        signers: vec![TrustRootSigner {
+            key_id: "k1".to_owned(),
+            principal_nfc: "maintainer".to_owned(),
+            public_key_bytes: pk,
+        }],
+        revoked_key_ids: BTreeSet::new(),
+    };
+    assert!(
+        export_offline_proof_bundle(
+            &report,
+            " srx ",
+            [1u8; 32],
+            "nonce-trim",
+            clean_root,
+            &[("k1", &sk)],
+        )
+        .is_err()
+    );
+    assert!(SqliteNonceReplayStore::open(&dir.join(" replay.db")).is_err());
+    assert!(AdvisoryStore::create_for_test(&dir.join("adv.db "), [0u8; 32], 100, &[]).is_err());
+    assert!(
+        verify_cvc5_binary_pin(&Cvc5BinaryPin {
+            binary_path: dir.join("cvc5 "),
+            expected_sha256_hex: "00".repeat(32),
+        })
+        .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

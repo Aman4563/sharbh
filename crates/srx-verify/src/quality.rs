@@ -436,6 +436,14 @@ pub fn evaluate_suppression_event(
             warnings,
         };
     };
+    if vk.is_weak() {
+        return SuppressionVerdict {
+            suppressed: false,
+            disposition: Disposition::Block,
+            denied_reason: Some("WeakSignerPublicKey".to_owned()),
+            warnings,
+        };
+    }
     let sig = Signature::from_bytes(&event.signature);
     let msg = suppression_signing_bytes(event);
     if vk.verify_strict(&msg, &sig).is_err() {

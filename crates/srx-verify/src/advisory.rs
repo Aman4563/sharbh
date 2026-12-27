@@ -16,13 +16,22 @@ fn sidecar_path(base: &Path, suffix: &str) -> PathBuf {
 }
 
 fn validate_advisory_path(path: &Path) -> Result<(), VerifyError> {
-    if path.to_string_lossy().chars().any(char::is_control)
+    let raw = path.to_string_lossy();
+    let untrimmed_leaf = path.file_name().is_some_and(|n| {
+        let s = n.to_string_lossy();
+        s.trim() != s
+    });
+    if raw.is_empty()
+        || raw.trim() != raw
+        || untrimmed_leaf
+        || raw.chars().any(srx_proto::is_invisible_or_control)
         || path
             .components()
             .any(|c| matches!(c, std::path::Component::ParentDir))
     {
         return Err(VerifyError::InvalidInput(
-            "advisory db path contains control char or parent traversal".to_owned(),
+            "advisory db path is empty, untrimmed, or contains control/invisible char or parent traversal"
+                .to_owned(),
         ));
     }
     Ok(())

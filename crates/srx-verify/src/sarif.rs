@@ -132,20 +132,9 @@ struct RawIncidentAlert {
     summary: String,
 }
 
-fn is_invisible_or_bidi(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
-
 fn has_unsafe_text_char(s: &str, allow_ws_ctrl: bool) -> bool {
     s.chars().any(|c| {
-        if c == '\0' || is_invisible_or_bidi(c) {
+        if c == '\0' || srx_proto::is_invisible_format(c) {
             return true;
         }
         if !c.is_control() {

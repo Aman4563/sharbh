@@ -102,17 +102,6 @@ const UNIX_O_NONBLOCK: i32 = 0x0800;
 ))]
 const UNIX_O_NONBLOCK: i32 = 0;
 
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
-
 fn is_baseline_invariant_id(id: &str) -> bool {
     id == BASELINE_ADVICE_INVARIANT_ID || BASELINE_FORBID_INVARIANT_IDS.contains(&id)
 }
@@ -298,12 +287,18 @@ fn validate_path_chars(path: &Path) -> Result<(), CedarSmtError> {
     let text = path.to_str().ok_or_else(|| {
         CedarSmtError::InvalidConfig("binary path must be valid UTF-8".to_owned())
     })?;
+    let untrimmed_leaf = path.file_name().is_some_and(|n| {
+        let s = n.to_string_lossy();
+        s.trim() != s
+    });
     if text.is_empty()
+        || text.trim() != text
+        || untrimmed_leaf
         || text.starts_with('-')
-        || text.chars().any(|c| c.is_control() || is_bidi_override(c))
+        || text.chars().any(srx_proto::is_invisible_or_control)
     {
         return Err(CedarSmtError::InvalidConfig(
-            "binary path must be non-empty, not start with '-', and be free of control/BiDi chars"
+            "binary path must be non-empty, trimmed, not start with '-', and be free of control/invisible chars"
                 .to_owned(),
         ));
     }
@@ -1102,10 +1097,9 @@ fn run_cvc5_process(
     }
     for arg in extra_args {
         if arg.trim().is_empty()
+            || arg.trim() != arg
             || arg.len() > MAX_CVC5_ARG_BYTES
-            || arg
-                .chars()
-                .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+            || arg.chars().any(srx_proto::is_invisible_or_control)
             || is_disallowed_cvc5_extra_arg(arg)
         {
             return Err(CedarSmtError::InvalidConfig(
@@ -1343,8 +1337,9 @@ fn validate_formal_runner_inputs(
     }
     if config.extra_args.iter().any(|a| {
         a.trim().is_empty()
+            || a.trim() != a
             || a.len() > MAX_CVC5_ARG_BYTES
-            || a.chars().any(|c| c.is_control() || is_bidi_override(c))
+            || a.chars().any(srx_proto::is_invisible_or_control)
             || is_disallowed_cvc5_extra_arg(a)
     }) {
         return Err(VerifyError::InvalidInput(format!(
@@ -1823,7 +1818,7 @@ pub fn verify_org_forbid_overlay_smt(
     }
     if overlay_cedar_src
         .chars()
-        .any(|c| c == '\0' || is_bidi_override(c))
+        .any(|c| c == '\0' || srx_proto::is_invisible_format(c))
     {
         return Ok(blocked_overlay_outcome(
             change_id,

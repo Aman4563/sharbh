@@ -45,7 +45,8 @@ fn glob_parts_match(pat: &[&str], path: &[&str]) -> bool {
 
 fn normalize_scope_path(raw: &str) -> Result<String, ()> {
     if raw.is_empty()
-        || raw.chars().any(char::is_control)
+        || raw.trim() != raw
+        || raw.chars().any(srx_proto::is_invisible_or_control)
         || raw.starts_with('/')
         || raw.starts_with('\\')
     {
@@ -353,11 +354,22 @@ pub fn verify_trust_root(
     let mut known: BTreeMap<&str, &str> = BTreeMap::new();
     for signer in &root.signers {
         if signer.key_id.trim().is_empty()
+            || signer.key_id.trim() != signer.key_id
+            || signer
+                .key_id
+                .chars()
+                .any(srx_proto::is_invisible_or_control)
             || signer.principal_nfc.trim().is_empty()
+            || signer.principal_nfc.trim() != signer.principal_nfc
+            || signer
+                .principal_nfc
+                .chars()
+                .any(srx_proto::is_invisible_or_control)
             || signer.public_key_bytes.is_empty()
         {
             return Err(SupplyChainError::SignatureInvalid(
-                "signer entry has empty key_id, principal_nfc, or public_key_bytes".to_owned(),
+                "signer entry has empty, untrimmed, or unsafe key_id, principal_nfc, or public_key_bytes"
+                    .to_owned(),
             ));
         }
         if known
