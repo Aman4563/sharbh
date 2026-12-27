@@ -34,6 +34,26 @@ pub const MAX_GQA_HEAD_DIM: usize = 4_096;
 /// Hard upper bound on sparse MoE experts accepted by [`ArchSpec::from_gguf`].
 pub const MAX_GQA_EXPERTS: usize = 512;
 
+/// Long-context RoPE frequency scaling configuration parsed from GGUF metadata.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RopeScaling {
+    None,
+    Linear {
+        factor: f64,
+    },
+    Yarn {
+        factor: f64,
+        orig_ctx: usize,
+        beta_fast: f64,
+        beta_slow: f64,
+        attn_factor: f64,
+    },
+    LongRope {
+        orig_ctx: usize,
+        attn_factor: f64,
+    },
+}
+
 /// Architecture hyperparameters extracted from GGUF metadata.
 #[derive(Clone, Debug)]
 pub struct ArchSpec {
@@ -48,6 +68,7 @@ pub struct ArchSpec {
     pub rms_norm_eps: f64,
     pub rope_freq_base: f64,
     pub rope_freq_base_local: Option<f64>,
+    pub rope_scaling: RopeScaling,
     pub rope_is_neox: bool,
     pub sliding_window: Option<usize>,
     pub sliding_window_pattern: Option<usize>,
@@ -187,6 +208,7 @@ impl ArchSpec {
         } else {
             None
         };
+        let rope_scaling = parse_rope_scaling(ct, prefix, context_length)?;
         let rope_is_neox = matches!(
             arch,
             "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe" | "phi3" | "gemma3"
@@ -238,6 +260,7 @@ impl ArchSpec {
             rms_norm_eps,
             rope_freq_base,
             rope_freq_base_local,
+            rope_scaling,
             rope_is_neox,
             sliding_window,
             sliding_window_pattern,
@@ -539,10 +562,19 @@ impl RopeTables {
     fn new(
         rope_dim: usize,
         freq_base: f64,
+        scaling: &RopeScaling,
+        freq_factors: Option<&[f32]>,
         max_rope_len: usize,
         device: &Device,
     ) -> candle_core::Result<Self> {
-        let (cos, sin) = precompute_rope_tables(rope_dim, freq_base, max_rope_len, device)?;
+        let (cos, sin) = precompute_rope_tables(
+            rope_dim,
+            freq_base,
+            scaling,
+            freq_factors,
+            max_rope_len,
+            device,
+        )?;
         let (cos_f16, sin_f16) = if device.is_metal() {
             (
                 Some(cos.to_dtype(DType::F16)?.contiguous()?),
@@ -582,13 +614,25 @@ impl RopeTables {
 fn build_local_rope_tables(
     spec: &ArchSpec,
     max_rope_len: usize,
+    has_global_factors: bool,
     device: &Device,
 ) -> candle_core::Result<Option<RopeTables>> {
-    match spec.rope_freq_base_local {
-        Some(local_f) if (local_f - spec.rope_freq_base).abs() > f64::EPSILON => Ok(Some(
-            RopeTables::new(spec.rope_dim, local_f, max_rope_len, device)?,
-        )),
-        _ => Ok(None),
+    let Some(local_f) = spec.rope_freq_base_local else {
+        return Ok(None);
+    };
+    let differs_base = (local_f - spec.rope_freq_base).abs() > f64::EPSILON;
+    let differs_scaling = spec.rope_scaling != RopeScaling::None;
+    if differs_base || differs_scaling || has_global_factors {
+        Ok(Some(RopeTables::new(
+            spec.rope_dim,
+            local_f,
+            &RopeScaling::None,
+            None,
+            max_rope_len,
+            device,
+        )?))
+    } else {
+        Ok(None)
     }
 }
 
@@ -713,8 +757,17 @@ impl GqaModel {
             MIN_ROPE_LEN.min(spec.context_length),
             SLOT_FG_MAX_CAP_TOKENS + ROPE_HEADROOM_TOKENS,
         );
-        let rope = RopeTables::new(spec.rope_dim, spec.rope_freq_base, max_rope_len, device)?;
-        let rope_local = build_local_rope_tables(&spec, max_rope_len, device)?;
+        let rope_factors = load_global_rope_factors(ct, reader, &spec, max_rope_len)?;
+        let rope = RopeTables::new(
+            spec.rope_dim,
+            spec.rope_freq_base,
+            &spec.rope_scaling,
+            rope_factors.as_deref(),
+            max_rope_len,
+            device,
+        )?;
+        let rope_local =
+            build_local_rope_tables(&spec, max_rope_len, rope_factors.is_some(), device)?;
 
         let layers = load_gqa_layers(ct, reader, &spec, 0, spec.block_count, device)?;
 
@@ -1270,8 +1323,17 @@ impl GqaStage {
             MIN_ROPE_LEN.min(spec.context_length),
             SLOT_FG_MAX_CAP_TOKENS + ROPE_HEADROOM_TOKENS,
         );
-        let rope = RopeTables::new(spec.rope_dim, spec.rope_freq_base, max_rope_len, device)?;
-        let rope_local = build_local_rope_tables(&spec, max_rope_len, device)?;
+        let rope_factors = load_global_rope_factors(ct, reader, &spec, max_rope_len)?;
+        let rope = RopeTables::new(
+            spec.rope_dim,
+            spec.rope_freq_base,
+            &spec.rope_scaling,
+            rope_factors.as_deref(),
+            max_rope_len,
+            device,
+        )?;
+        let rope_local =
+            build_local_rope_tables(&spec, max_rope_len, rope_factors.is_some(), device)?;
         let layers = load_gqa_layers(ct, reader, &spec, start_layer, end_layer, device)?;
 
         Ok(Self {
@@ -2830,23 +2892,242 @@ fn build_additive_causal_mask_f32(
     Tensor::from_vec(data, (1, 1, seq_len, eff_kv_len), device)
 }
 
+fn parse_rope_scaling(
+    ct: &gguf_file::Content,
+    prefix: &str,
+    context_length: usize,
+) -> candle_core::Result<RopeScaling> {
+    let raw_factor = meta_f32(ct, &format!("{prefix}.rope.scaling.factor")).map(f64::from);
+    if let Some(f) = raw_factor
+        && (!f.is_finite() || f <= 0.0)
+    {
+        candle_core::bail!("invalid rope.scaling.factor={f}");
+    }
+    let raw_orig_ctx = meta_u32(
+        ct,
+        &format!("{prefix}.rope.scaling.original_context_length"),
+    );
+    if raw_orig_ctx == Some(0) {
+        candle_core::bail!("invalid rope.scaling.original_context_length=0");
+    }
+    let orig_ctx = raw_orig_ctx.map(|v| v as usize);
+    let raw_attn_factor =
+        meta_f32(ct, &format!("{prefix}.rope.scaling.attn_factor")).map(f64::from);
+    if let Some(a) = raw_attn_factor
+        && (!a.is_finite() || a <= 0.0)
+    {
+        candle_core::bail!("invalid rope.scaling.attn_factor={a}");
+    }
+    let scaling_type =
+        meta_str(ct, &format!("{prefix}.rope.scaling.type")).map(|s| s.trim().to_ascii_lowercase());
+    match scaling_type.as_deref() {
+        None => match raw_factor {
+            Some(f) if (f - 1.0).abs() > f64::EPSILON => Ok(RopeScaling::Linear { factor: f }),
+            _ => Ok(RopeScaling::None),
+        },
+        Some("") | Some("none") => Ok(RopeScaling::None),
+        Some("linear") => {
+            let f = raw_factor.unwrap_or(1.0);
+            if (f - 1.0).abs() <= f64::EPSILON {
+                Ok(RopeScaling::None)
+            } else {
+                Ok(RopeScaling::Linear { factor: f })
+            }
+        }
+        Some("yarn") => {
+            let beta_fast = meta_f32(ct, &format!("{prefix}.rope.scaling.beta_fast"))
+                .or_else(|| meta_f32(ct, &format!("{prefix}.rope.scaling.yarn_beta_fast")))
+                .map(f64::from)
+                .unwrap_or(32.0);
+            if !beta_fast.is_finite() || beta_fast <= 0.0 {
+                candle_core::bail!("invalid rope.scaling.beta_fast={beta_fast}");
+            }
+            let beta_slow = meta_f32(ct, &format!("{prefix}.rope.scaling.beta_slow"))
+                .or_else(|| meta_f32(ct, &format!("{prefix}.rope.scaling.yarn_beta_slow")))
+                .map(f64::from)
+                .unwrap_or(1.0);
+            if !beta_slow.is_finite() || beta_slow <= 0.0 {
+                candle_core::bail!("invalid rope.scaling.beta_slow={beta_slow}");
+            }
+            Ok(RopeScaling::Yarn {
+                factor: raw_factor.unwrap_or(1.0),
+                orig_ctx: orig_ctx.unwrap_or(context_length),
+                beta_fast,
+                beta_slow,
+                attn_factor: raw_attn_factor.unwrap_or(1.0),
+            })
+        }
+        Some("longrope") | Some("su") => Ok(RopeScaling::LongRope {
+            orig_ctx: orig_ctx.unwrap_or(context_length),
+            attn_factor: raw_attn_factor.unwrap_or(1.0),
+        }),
+        Some(other) => candle_core::bail!("unsupported rope.scaling.type={other}"),
+    }
+}
+
+fn load_opt_rope_factors<R: Read + Seek>(
+    ct: &gguf_file::Content,
+    reader: &mut R,
+    name: &str,
+    expected_len: usize,
+) -> candle_core::Result<Option<Vec<f32>>> {
+    if !ct.tensor_infos.contains_key(name) {
+        return Ok(None);
+    }
+    let q = ct.tensor(reader, name, &Device::Cpu)?;
+    let t = q.dequantize(&Device::Cpu)?.to_dtype(DType::F32)?;
+    if t.dims() != [expected_len] {
+        candle_core::bail!(
+            "invalid {name} shape {:?} (expected [{expected_len}])",
+            t.dims()
+        );
+    }
+    let vals = t.to_vec1::<f32>()?;
+    if vals.iter().any(|&v| !v.is_finite() || v <= 0.0) {
+        candle_core::bail!("invalid {name} factor value (must be finite and > 0)");
+    }
+    Ok(Some(vals))
+}
+
+fn load_global_rope_factors<R: Read + Seek>(
+    ct: &gguf_file::Content,
+    reader: &mut R,
+    spec: &ArchSpec,
+    max_rope_len: usize,
+) -> candle_core::Result<Option<Vec<f32>>> {
+    let half_dim = spec.rope_dim / 2;
+    let rope_freqs = load_opt_rope_factors(ct, reader, "rope_freqs.weight", half_dim)?;
+    let longrope_orig_ctx = match spec.rope_scaling {
+        RopeScaling::LongRope { orig_ctx, .. } => orig_ctx,
+        _ => spec.context_length,
+    };
+    let lr_name = if max_rope_len > longrope_orig_ctx
+        && ct.tensor_infos.contains_key("rope_factors_long.weight")
+    {
+        Some("rope_factors_long.weight")
+    } else if ct.tensor_infos.contains_key("rope_factors_short.weight") {
+        Some("rope_factors_short.weight")
+    } else if ct.tensor_infos.contains_key("rope_factors_long.weight") {
+        Some("rope_factors_long.weight")
+    } else {
+        None
+    };
+    let lr_factors = match lr_name {
+        Some(name) => load_opt_rope_factors(ct, reader, name, half_dim)?,
+        None => None,
+    };
+    match (rope_freqs, lr_factors) {
+        (Some(a), Some(b)) => Ok(Some(a.iter().zip(b.iter()).map(|(x, y)| x * y).collect())),
+        (Some(a), None) => Ok(Some(a)),
+        (None, Some(b)) => Ok(Some(b)),
+        (None, None) => Ok(None),
+    }
+}
+
+fn compute_rope_inv_freqs_and_mscale(
+    rope_dim: usize,
+    freq_base: f64,
+    scaling: &RopeScaling,
+    freq_factors: Option<&[f32]>,
+) -> (Vec<f32>, f64) {
+    let half_dim = rope_dim / 2;
+    let mut inv_freqs = Vec::with_capacity(half_dim);
+    let mscale = match scaling {
+        RopeScaling::None => {
+            for k in 0..half_dim {
+                inv_freqs.push(1.0 / freq_base.powf((2 * k) as f64 / rope_dim as f64));
+            }
+            1.0
+        }
+        RopeScaling::Linear { factor } => {
+            for k in 0..half_dim {
+                let extra = 1.0 / freq_base.powf((2 * k) as f64 / rope_dim as f64);
+                inv_freqs.push(extra / factor);
+            }
+            1.0
+        }
+        RopeScaling::Yarn {
+            factor,
+            orig_ctx,
+            beta_fast,
+            beta_slow,
+            attn_factor,
+        } => {
+            let use_yarn = freq_base > 1.0 && *orig_ctx > 0 && (*factor - 1.0).abs() > f64::EPSILON;
+            let corr_dim = |rot: f64| -> f64 {
+                (rope_dim as f64) * ((*orig_ctx as f64) / (2.0 * std::f64::consts::PI * rot)).ln()
+                    / (2.0 * freq_base.ln())
+            };
+            let min_c = if use_yarn {
+                corr_dim(*beta_fast).floor().max(0.0)
+            } else {
+                0.0
+            };
+            let mut max_c = if use_yarn {
+                corr_dim(*beta_slow)
+                    .ceil()
+                    .min(half_dim.saturating_sub(1) as f64)
+            } else {
+                1.0
+            };
+            if use_yarn && (max_c - min_c).abs() < f64::EPSILON {
+                max_c += 0.001;
+            }
+            for k in 0..half_dim {
+                let extra = 1.0 / freq_base.powf((2 * k) as f64 / rope_dim as f64);
+                if use_yarn {
+                    let ramp = ((k as f64 - min_c) / (max_c - min_c)).clamp(0.0, 1.0);
+                    let extrap = 1.0 - ramp;
+                    inv_freqs.push(extra * extrap + (extra / factor) * (1.0 - extrap));
+                } else {
+                    inv_freqs.push(extra);
+                }
+            }
+            if *factor > 1.0 {
+                attn_factor * (0.1 * factor.ln() + 1.0)
+            } else {
+                *attn_factor
+            }
+        }
+        RopeScaling::LongRope { attn_factor, .. } => {
+            for k in 0..half_dim {
+                inv_freqs.push(1.0 / freq_base.powf((2 * k) as f64 / rope_dim as f64));
+            }
+            *attn_factor
+        }
+    };
+    if let Some(factors) = freq_factors {
+        for (inv, &div) in inv_freqs.iter_mut().zip(factors.iter()) {
+            *inv /= f64::from(div);
+        }
+    }
+    let out: Vec<f32> = inv_freqs.into_iter().map(|v| v as f32).collect();
+    (out, mscale)
+}
+
 fn precompute_rope_tables(
     head_dim: usize,
     freq_base: f64,
+    scaling: &RopeScaling,
+    freq_factors: Option<&[f32]>,
     max_seq_len: usize,
     device: &Device,
 ) -> candle_core::Result<(Tensor, Tensor)> {
-    let inv_freq: Vec<f32> = (0..head_dim)
-        .step_by(2)
-        .map(|i| (1.0 / freq_base.powf(i as f64 / head_dim as f64)) as f32)
-        .collect();
+    let (inv_freq, mscale) =
+        compute_rope_inv_freqs_and_mscale(head_dim, freq_base, scaling, freq_factors);
     let half_dim = inv_freq.len();
     let theta = Tensor::from_vec(inv_freq, (1, half_dim), device)?;
     let positions = Tensor::arange(0u32, max_seq_len as u32, device)?
         .to_dtype(DType::F32)?
         .reshape((max_seq_len, 1))?;
     let freqs = positions.matmul(&theta)?;
-    Ok((freqs.cos()?, freqs.sin()?))
+    let mut cos = freqs.cos()?;
+    let mut sin = freqs.sin()?;
+    if (mscale - 1.0).abs() > f64::EPSILON {
+        cos = (cos * mscale)?;
+        sin = (sin * mscale)?;
+    }
+    Ok((cos, sin))
 }
 
 fn add_bias(t: Tensor, b: Option<&Tensor>, seq_len: usize) -> candle_core::Result<Tensor> {
@@ -3110,6 +3391,13 @@ fn meta_f32(ct: &gguf_file::Content, key: &str) -> Option<f32> {
 fn meta_bool(ct: &gguf_file::Content, key: &str) -> Option<bool> {
     match ct.metadata.get(key)? {
         gguf_file::Value::Bool(v) => Some(*v),
+        _ => None,
+    }
+}
+
+fn meta_str<'a>(ct: &'a gguf_file::Content, key: &str) -> Option<&'a str> {
+    match ct.metadata.get(key)? {
+        gguf_file::Value::String(v) => Some(v.as_str()),
         _ => None,
     }
 }

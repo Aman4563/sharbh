@@ -179,6 +179,7 @@ fn gqa_stage_validates_bounds_and_quantized_handoff_shape() -> Result<(), Box<dy
         rms_norm_eps: 1e-5,
         rope_freq_base: 10_000.0,
         rope_freq_base_local: None,
+        rope_scaling: srx_llm::RopeScaling::None,
         rope_is_neox: true,
         sliding_window: None,
         sliding_window_pattern: None,
