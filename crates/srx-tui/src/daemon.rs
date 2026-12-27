@@ -174,6 +174,9 @@ pub struct DaemonBridge {
     last_pending_approvals: Option<usize>,
     #[cfg(unix)]
     conn: std::sync::Arc<std::sync::Mutex<Option<LocalRpcClient>>>,
+    #[cfg(unix)]
+    quota_pool_cache:
+        std::sync::Arc<std::sync::Mutex<Option<(u64, srx_proto::PoolStatusResp)>>>,
 }
 
 impl std::fmt::Debug for DaemonBridge {
@@ -193,6 +196,8 @@ impl DaemonBridge {
             last_pending_approvals: None,
             #[cfg(unix)]
             conn: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(unix)]
+            quota_pool_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -1792,11 +1797,72 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn quota_and_pool(
+        &self,
+    ) -> Result<(srx_proto::QuotaSummaryResp, srx_proto::PoolStatusResp), String> {
+        let quota = self.quota_summary()?;
+        if let Ok(guard) = self.quota_pool_cache.lock()
+            && let Some((rev, ref cached)) = *guard
+            && rev == quota.quota_revision
+        {
+            return Ok((quota, cached.clone()));
+        }
+        let pool = self.pool_status()?;
+        if let Ok(mut guard) = self.quota_pool_cache.lock() {
+            *guard = Some((quota.quota_revision, pool.clone()));
+        }
+        Ok((quota, pool))
+    }
+
+    #[cfg(unix)]
     pub fn pool_action(
         &self,
         req: &srx_proto::PoolActionReq,
     ) -> Result<srx_proto::PoolActionResp, String> {
-        self.call_json(srx_proto::rpc_kind::CMD_POOL_ACTION, req)
+        let res = self.call_json(srx_proto::rpc_kind::CMD_POOL_ACTION, req);
+        if let Ok(mut guard) = self.quota_pool_cache.lock() {
+            *guard = None;
+        }
+        res
+    }
+
+    /// Subscribes to `CMD_EVENTS_SUBSCRIBE` (`0x00CE`, topic `quota.updated`) and drains push frames.
+    #[cfg(unix)]
+    pub fn subscribe_quota_events(
+        &self,
+        last_seq: u64,
+        timeout: std::time::Duration,
+    ) -> Result<Vec<srx_proto::DaemonEventFrame>, String> {
+        const MAX_QUOTA_EVENT_DRAIN: usize = 16;
+        let sock = self.state_dir.join("client.sock");
+        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
+            .map_err(|e| format!("cannot connect to srxd at {}: {e}", sock.display()))?;
+        let body = serde_json::to_vec(&srx_proto::EventsSubscribeReq {
+            last_seq,
+            topics: vec!["quota.updated".to_owned()],
+        })
+        .map_err(|e| e.to_string())?;
+        let _ack = client
+            .call_raw(srx_proto::CMD_EVENTS_SUBSCRIBE, body)
+            .map_err(|e| e.to_string())?;
+        client
+            .set_read_timeout(Some(timeout))
+            .map_err(|e| e.to_string())?;
+        let mut events = Vec::new();
+        while events.len() < MAX_QUOTA_EVENT_DRAIN {
+            match client.try_recv_push() {
+                Ok(Some((_hdr, env))) if env.kind == srx_proto::CMD_EVENTS_SUBSCRIBE => {
+                    let ev: srx_proto::DaemonEventFrame = serde_json::from_slice(&env.body_bytes)
+                        .map_err(|e| format!("invalid quota event JSON: {e}"))?;
+                    events.push(ev);
+                }
+                Ok(Some(_)) => continue,
+                Ok(None) => break,
+                Err(_) if !events.is_empty() => break,
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(events)
     }
 
     #[cfg(unix)]
@@ -4535,5 +4601,227 @@ mod approval_binding_tests {
             format_pending_approval_summary(1, Some(&fallback)),
             "[srxd] 1 pending approval(s) [id=ap-9 thread=sess-1 digest=none risk=unspecified]"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tui_bridge_caches_pool_status_by_quota_revision_and_subscribes_quota_events() {
+        use srx_proto::{
+            FrameFlags, KIND_CLIENT_HELLO, KIND_SERVER_HELLO, ProtoVersion, RpcEnvelope,
+            ServerHello, SocketPlane, StreamSeqTracker, read_wire_frame, write_wire_frame,
+        };
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("tuiq-{nanos}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let sock = dir.join("client.sock");
+        let uds = std::os::unix::net::UnixListener::bind(&sock)
+            .unwrap_or_else(|e| panic!("bind uds: {e}"));
+        uds.set_nonblocking(true)
+            .unwrap_or_else(|e| panic!("nonblock: {e}"));
+
+        let rev = Arc::new(AtomicU64::new(5));
+        let pool_calls = Arc::new(AtomicU64::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let rev_s = Arc::clone(&rev);
+        let pool_calls_s = Arc::clone(&pool_calls);
+        let stop_s = Arc::clone(&stop);
+
+        let server = std::thread::spawn(move || {
+            while !stop_s.load(Ordering::Acquire) {
+                match uds.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let rev_c = Arc::clone(&rev_s);
+                        let pool_c = Arc::clone(&pool_calls_s);
+                        let stop_c = Arc::clone(&stop_s);
+                        std::thread::spawn(move || {
+                            let mut recv_seq = StreamSeqTracker::new();
+                            let Ok((_h, hello)) = read_wire_frame(&mut stream, true, &mut recv_seq)
+                            else {
+                                return;
+                            };
+                            if hello.kind != KIND_CLIENT_HELLO {
+                                return;
+                            }
+                            let sh = ServerHello {
+                                negotiated: ProtoVersion::CURRENT,
+                                daemon_nonce: [5u8; 32],
+                                requires_reconnect_mac: false,
+                                session_caps: 0,
+                            };
+                            let Ok(sh_bytes) = postcard::to_allocvec(&sh) else {
+                                return;
+                            };
+                            let sh_env = RpcEnvelope {
+                                proto_version: ProtoVersion::CURRENT,
+                                kind: KIND_SERVER_HELLO,
+                                body_bytes: sh_bytes,
+                                ext_bytes: Vec::new(),
+                            };
+                            if write_wire_frame(
+                                &mut stream,
+                                SocketPlane::Client,
+                                FrameFlags::empty(),
+                                0,
+                                &sh_env,
+                                true,
+                            )
+                            .is_err()
+                            {
+                                return;
+                            }
+                            if read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                                return;
+                            }
+                            let mut send_seq = 1u64;
+                            while let Ok((_h, env)) =
+                                read_wire_frame(&mut stream, false, &mut recv_seq)
+                            {
+                                let cur_rev = rev_c.load(Ordering::SeqCst);
+                                let body = match env.kind {
+                                    rpc_kind::CMD_QUOTA_SUMMARY => serde_json::json!({
+                                        "quota_revision": cur_rev,
+                                        "active_provider": "openai",
+                                        "active_account_fp": "a1b2c3d4e5f6",
+                                        "quarantined_accounts": 0,
+                                        "draining_accounts": 0,
+                                        "windows": []
+                                    })
+                                    .to_string()
+                                    .into_bytes(),
+                                    rpc_kind::CMD_POOL_STATUS => {
+                                        pool_c.fetch_add(1, Ordering::SeqCst);
+                                        serde_json::json!({
+                                            "quota_revision": cur_rev,
+                                            "accounts": []
+                                        })
+                                        .to_string()
+                                        .into_bytes()
+                                    }
+                                    rpc_kind::CMD_POOL_ACTION => serde_json::json!({
+                                        "ok": true,
+                                        "action": "drain",
+                                        "account_fp": "a1b2c3d4e5f6",
+                                        "token_epoch": 1,
+                                        "quota_revision": cur_rev,
+                                        "detail": "ok"
+                                    })
+                                    .to_string()
+                                    .into_bytes(),
+                                    srx_proto::CMD_EVENTS_SUBSCRIBE => {
+                                        br#"{"subscribed":true,"resync_required":false}"#.to_vec()
+                                    }
+                                    _ => b"{}".to_vec(),
+                                };
+                                let resp = RpcEnvelope {
+                                    proto_version: ProtoVersion::CURRENT,
+                                    kind: env.kind,
+                                    body_bytes: body,
+                                    ext_bytes: Vec::new(),
+                                };
+                                if write_wire_frame(
+                                    &mut stream,
+                                    SocketPlane::Client,
+                                    FrameFlags::empty(),
+                                    send_seq,
+                                    &resp,
+                                    false,
+                                )
+                                .is_err()
+                                {
+                                    break;
+                                }
+                                send_seq = send_seq.saturating_add(1);
+                                if env.kind == srx_proto::CMD_EVENTS_SUBSCRIBE {
+                                    let ev = srx_proto::DaemonEventFrame {
+                                        seq: 12,
+                                        topic: "quota.updated".to_owned(),
+                                        payload_json: format!(r#"{{"quota_revision":{cur_rev}}}"#),
+                                    };
+                                    if let Ok(eb) = serde_json::to_vec(&ev) {
+                                        let push = RpcEnvelope {
+                                            proto_version: ProtoVersion::CURRENT,
+                                            kind: srx_proto::CMD_EVENTS_SUBSCRIBE,
+                                            body_bytes: eb,
+                                            ext_bytes: Vec::new(),
+                                        };
+                                        let _ = write_wire_frame(
+                                            &mut stream,
+                                            SocketPlane::Client,
+                                            FrameFlags::empty(),
+                                            send_seq,
+                                            &push,
+                                            false,
+                                        );
+                                    }
+                                    while !stop_c.load(Ordering::Acquire) {
+                                        std::thread::sleep(Duration::from_millis(10));
+                                    }
+                                    break;
+                                }
+                            }
+                        });
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let bridge = DaemonBridge::new(dir.clone());
+        let (q1, _) = bridge
+            .quota_and_pool()
+            .unwrap_or_else(|e| panic!("qp1: {e}"));
+        assert_eq!(q1.quota_revision, 5);
+        assert_eq!(pool_calls.load(Ordering::SeqCst), 1);
+
+        let (q2, _) = bridge
+            .quota_and_pool()
+            .unwrap_or_else(|e| panic!("qp2: {e}"));
+        assert_eq!(q2.quota_revision, 5);
+        assert_eq!(pool_calls.load(Ordering::SeqCst), 1);
+
+        rev.store(6, Ordering::SeqCst);
+        let (q3, _) = bridge
+            .quota_and_pool()
+            .unwrap_or_else(|e| panic!("qp3: {e}"));
+        assert_eq!(q3.quota_revision, 6);
+        assert_eq!(pool_calls.load(Ordering::SeqCst), 2);
+
+        let _ = bridge
+            .pool_action(&srx_proto::PoolActionReq {
+                action: "drain".to_owned(),
+                provider: "openai".to_owned(),
+                account_fp: "a1b2c3d4e5f6".to_owned(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: Some("tui".to_owned()),
+            })
+            .unwrap_or_else(|e| panic!("pool action: {e}"));
+        let _ = bridge
+            .quota_and_pool()
+            .unwrap_or_else(|e| panic!("qp4: {e}"));
+        assert_eq!(pool_calls.load(Ordering::SeqCst), 3);
+
+        let evs = bridge
+            .subscribe_quota_events(0, Duration::from_millis(250))
+            .unwrap_or_else(|e| panic!("sub quota: {e}"));
+        assert_eq!(evs.len(), 1);
+        assert_eq!(evs[0].topic, "quota.updated");
+        assert_eq!(evs[0].seq, 12);
+
+        stop.store(true, Ordering::Release);
+        let _ = server.join();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
