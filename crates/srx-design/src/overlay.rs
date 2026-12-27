@@ -1,19 +1,13 @@
-//! Design Mode overlay state (`A`, `G`, and `D` modes, `FF-098`).
+//! Design Mode overlay state (`A`, `G`, and `D` modes, `FF-098`) wrapping `srx_kernel::design`.
 
 use crate::error::DesignError;
-use serde::{Deserialize, Serialize};
+pub use srx_kernel::design::overlay::{
+    AlignmentGuide, BoxRect, BoxSpacing, DimensionReadout, GuideAxis, MAX_ALIGNMENT_GUIDES,
+    MAX_ALIGNMENT_SIBLINGS, MAX_GRID_COLUMNS, OverlayGridConfig, OverlayMode,
+};
 #[cfg(feature = "webview")]
 use srx_webview::{ElementRef, parse_element_handle_index};
 use std::collections::BTreeSet;
-
-/// Maximum alignment guides emitted for one target rectangle.
-pub const MAX_ALIGNMENT_GUIDES: usize = 64;
-
-/// Maximum sibling boxes evaluated during alignment guide calculation.
-pub const MAX_ALIGNMENT_SIBLINGS: usize = 4_096;
-
-/// Maximum column count permitted in a layout grid overlay.
-pub const MAX_GRID_COLUMNS: u16 = 64;
 
 #[cfg(feature = "webview")]
 const MAX_ELEMENT_ROLE_BYTES: usize = 64;
@@ -29,10 +23,8 @@ fn has_unsafe_overlay_chars(s: &str) -> bool {
                 '\u{00AD}'
                     | '\u{034F}'
                     | '\u{061C}'
-                    | '\u{115F}'
-                    | '\u{1160}'
-                    | '\u{17B4}'
-                    | '\u{17B5}'
+                    | '\u{115F}'..='\u{1160}'
+                    | '\u{17B4}'..='\u{17B5}'
                     | '\u{180E}'
                     | '\u{200B}'..='\u{200F}'
                     | '\u{2028}'..='\u{202E}'
@@ -46,199 +38,10 @@ fn has_unsafe_overlay_chars(s: &str) -> bool {
     })
 }
 
-/// Keyboard-accessible Design Mode overlay layers (`specs/surfaces.md` Section 6.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum OverlayMode {
-    /// Alignment guides (`A`).
-    Alignment,
-    /// Layout grid (`G`).
-    Grid,
-    /// Dimension and spacing inspector (`D`).
-    Dimensions,
-}
-
-impl OverlayMode {
-    /// Maps an `A`, `G`, or `D` shortcut key (case-insensitive) to an overlay mode.
-    pub fn from_shortcut_key(key: char) -> Option<Self> {
-        match key.to_ascii_uppercase() {
-            'A' => Some(Self::Alignment),
-            'G' => Some(Self::Grid),
-            'D' => Some(Self::Dimensions),
-            _ => None,
-        }
-    }
-
-    /// Returns the uppercase keyboard shortcut for this overlay mode.
-    pub const fn shortcut_key(self) -> char {
-        match self {
-            Self::Alignment => 'A',
-            Self::Grid => 'G',
-            Self::Dimensions => 'D',
-        }
-    }
-}
-
-/// Finite, non-negative axis-aligned rectangle in CSS pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BoxRect {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
-impl BoxRect {
-    /// Validates finite coordinates and non-negative dimensions.
-    pub fn validate(&self) -> Result<(), DesignError> {
-        if !self.x.is_finite()
-            || !self.y.is_finite()
-            || !self.width.is_finite()
-            || !self.height.is_finite()
-            || self.width < 0.0
-            || self.height < 0.0
-            || !(self.x + self.width).is_finite()
-            || !(self.y + self.height).is_finite()
-        {
-            return Err(DesignError::InvalidOverlayConfig(
-                "box rect must have finite coordinates and non-negative dimensions".to_owned(),
-            ));
-        }
-        Ok(())
-    }
-
-    fn center_x(&self) -> f64 {
-        self.x + self.width / 2.0
-    }
-
-    fn right(&self) -> f64 {
-        self.x + self.width
-    }
-
-    fn middle_y(&self) -> f64 {
-        self.y + self.height / 2.0
-    }
-
-    fn bottom(&self) -> f64 {
-        self.y + self.height
-    }
-}
-
-/// Four-sided CSS box spacing in pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BoxSpacing {
-    pub top: f64,
-    pub right: f64,
-    pub bottom: f64,
-    pub left: f64,
-}
-
-impl BoxSpacing {
-    /// Validates that every spacing side is finite.
-    pub fn validate(&self) -> Result<(), DesignError> {
-        if !self.top.is_finite()
-            || !self.right.is_finite()
-            || !self.bottom.is_finite()
-            || !self.left.is_finite()
-            || !(self.left + self.right).is_finite()
-            || !(self.top + self.bottom).is_finite()
-        {
-            return Err(DesignError::InvalidOverlayConfig(
-                "box spacing values must be finite".to_owned(),
-            ));
-        }
-        Ok(())
-    }
-
-    fn horizontal(self) -> f64 {
-        self.left + self.right
-    }
-
-    fn vertical(self) -> f64 {
-        self.top + self.bottom
-    }
-}
-
-/// Grid overlay configuration for `OverlayMode::Grid`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OverlayGridConfig {
-    pub columns: u16,
-    pub gutter_px: f64,
-    pub margin_px: f64,
-    pub baseline_px: f64,
-}
-
-impl Default for OverlayGridConfig {
-    fn default() -> Self {
-        Self {
-            columns: 12,
-            gutter_px: 16.0,
-            margin_px: 24.0,
-            baseline_px: 8.0,
-        }
-    }
-}
-
-impl OverlayGridConfig {
-    /// Validates bounded column count and non-negative finite grid metrics.
-    pub fn validate(&self) -> Result<(), DesignError> {
-        if self.columns == 0 || self.columns > MAX_GRID_COLUMNS {
-            return Err(DesignError::InvalidOverlayConfig(format!(
-                "grid columns must be within 1..={MAX_GRID_COLUMNS}"
-            )));
-        }
-        if !self.gutter_px.is_finite()
-            || !self.margin_px.is_finite()
-            || !self.baseline_px.is_finite()
-            || self.gutter_px < 0.0
-            || self.margin_px < 0.0
-            || self.baseline_px <= 0.0
-        {
-            return Err(DesignError::InvalidOverlayConfig(
-                "grid spacing must be finite with gutter/margin >= 0 and baseline > 0".to_owned(),
-            ));
-        }
-        Ok(())
-    }
-}
-
-/// Orientation of an alignment guide line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum GuideAxis {
-    Horizontal,
-    Vertical,
-}
-
-/// Single snapped alignment guide between a selected element and a sibling box.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AlignmentGuide {
-    pub axis: GuideAxis,
-    pub position_px: f64,
-    pub delta_px: f64,
-    pub sibling_index: usize,
-    pub label: &'static str,
-}
-
-/// Computed box-model readout emitted when `OverlayMode::Dimensions` is active.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DimensionReadout {
-    pub content: BoxRect,
-    pub padding: BoxSpacing,
-    pub margin: BoxSpacing,
-    pub outer_width: f64,
-    pub outer_height: f64,
-}
-
 /// Zero-idle-RSS state machine governing Design Mode overlays and active `@eN` selection.
 #[derive(Debug, Clone, Default)]
 pub struct DesignOverlayState {
-    enabled: bool,
-    active_modes: BTreeSet<OverlayMode>,
-    grid: OverlayGridConfig,
+    core: srx_kernel::design::overlay::DesignOverlayState,
     #[cfg(feature = "webview")]
     selected_ref: Option<ElementRef>,
 }
@@ -251,14 +54,13 @@ impl DesignOverlayState {
 
     /// Returns whether Design Mode is currently enabled.
     pub fn is_enabled(&self) -> bool {
-        self.enabled
+        self.core.is_enabled()
     }
 
     /// Enables or disables Design Mode. Disabling clears active modes and selection.
     pub fn set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
+        self.core.set_enabled(enabled);
         if !enabled {
-            self.active_modes.clear();
             #[cfg(feature = "webview")]
             {
                 self.selected_ref = None;
@@ -269,43 +71,32 @@ impl DesignOverlayState {
     /// Toggles `mode` and auto-enables Design Mode when turning the mode on.
     /// Returns the new active state for `mode`.
     pub fn toggle_mode(&mut self, mode: OverlayMode) -> bool {
-        if self.active_modes.contains(&mode) {
-            self.active_modes.remove(&mode);
-            false
-        } else {
-            self.enabled = true;
-            self.active_modes.insert(mode);
-            true
-        }
+        self.core.toggle_mode(mode)
     }
 
     /// Dispatches an `A`, `G`, or `D` keyboard shortcut and returns the toggled mode if matched.
     pub fn handle_shortcut_key(&mut self, key: char) -> Option<OverlayMode> {
-        let mode = OverlayMode::from_shortcut_key(key)?;
-        let _ = self.toggle_mode(mode);
-        Some(mode)
+        self.core.handle_shortcut_key(key)
     }
 
     /// Returns whether `mode` is currently active.
     pub fn is_mode_active(&self, mode: OverlayMode) -> bool {
-        self.enabled && self.active_modes.contains(&mode)
+        self.core.is_mode_active(mode)
     }
 
     /// Returns the set of active overlay modes.
     pub fn active_modes(&self) -> &BTreeSet<OverlayMode> {
-        &self.active_modes
+        self.core.active_modes()
     }
 
     /// Returns the active layout grid configuration.
     pub fn grid_config(&self) -> &OverlayGridConfig {
-        &self.grid
+        self.core.grid_config()
     }
 
     /// Updates and validates the layout grid configuration.
     pub fn set_grid_config(&mut self, config: OverlayGridConfig) -> Result<(), DesignError> {
-        config.validate()?;
-        self.grid = config;
-        Ok(())
+        self.core.set_grid_config(config)
     }
 
     /// Selects a validated `@eN` reference if its `frame_epoch` matches `live_frame_epoch`.
@@ -335,7 +126,7 @@ impl DesignOverlayState {
                 got: elem.frame_epoch,
             });
         }
-        self.enabled = true;
+        self.core.set_enabled(true);
         self.selected_ref = Some(elem);
         Ok(())
     }
@@ -354,8 +145,7 @@ impl DesignOverlayState {
 
     /// Resets Design Mode back to its disabled zero-overhead default.
     pub fn reset(&mut self) {
-        self.enabled = false;
-        self.active_modes.clear();
+        self.core.reset();
         #[cfg(feature = "webview")]
         {
             self.selected_ref = None;
@@ -369,77 +159,8 @@ impl DesignOverlayState {
         siblings: &[BoxRect],
         snap_tolerance_px: f64,
     ) -> Result<Vec<AlignmentGuide>, DesignError> {
-        if !snap_tolerance_px.is_finite() || snap_tolerance_px < 0.0 {
-            return Err(DesignError::InvalidOverlayConfig(
-                "snap_tolerance_px must be finite and non-negative".to_owned(),
-            ));
-        }
-        if siblings.len() > MAX_ALIGNMENT_SIBLINGS {
-            return Err(DesignError::InvalidOverlayConfig(format!(
-                "sibling count {} exceeds limit {MAX_ALIGNMENT_SIBLINGS}",
-                siblings.len()
-            )));
-        }
-        target.validate()?;
-        for sib in siblings {
-            sib.validate()?;
-        }
-        if !self.is_mode_active(OverlayMode::Alignment) {
-            return Ok(Vec::new());
-        }
-
-        let target_x = [
-            ("left", target.x),
-            ("center-x", target.center_x()),
-            ("right", target.right()),
-        ];
-        let target_y = [
-            ("top", target.y),
-            ("middle-y", target.middle_y()),
-            ("bottom", target.bottom()),
-        ];
-
-        let mut guides = Vec::new();
-        for (idx, sib) in siblings.iter().enumerate() {
-            let sib_x = [sib.x, sib.center_x(), sib.right()];
-            let sib_y = [sib.y, sib.middle_y(), sib.bottom()];
-
-            for (label, tx) in target_x {
-                for sx in sib_x {
-                    let delta = (tx - sx).abs();
-                    if delta.is_finite() && delta <= snap_tolerance_px {
-                        guides.push(AlignmentGuide {
-                            axis: GuideAxis::Vertical,
-                            position_px: sx,
-                            delta_px: delta,
-                            sibling_index: idx,
-                            label,
-                        });
-                        if guides.len() >= MAX_ALIGNMENT_GUIDES {
-                            return Ok(guides);
-                        }
-                    }
-                }
-            }
-            for (label, ty) in target_y {
-                for sy in sib_y {
-                    let delta = (ty - sy).abs();
-                    if delta.is_finite() && delta <= snap_tolerance_px {
-                        guides.push(AlignmentGuide {
-                            axis: GuideAxis::Horizontal,
-                            position_px: sy,
-                            delta_px: delta,
-                            sibling_index: idx,
-                            label,
-                        });
-                        if guides.len() >= MAX_ALIGNMENT_GUIDES {
-                            return Ok(guides);
-                        }
-                    }
-                }
-            }
-        }
-        Ok(guides)
+        self.core
+            .compute_alignment_guides(target, siblings, snap_tolerance_px)
     }
 
     /// Computes a dimension readout when `OverlayMode::Dimensions` is active.
@@ -449,31 +170,7 @@ impl DesignOverlayState {
         padding: &BoxSpacing,
         margin: &BoxSpacing,
     ) -> Result<Option<DimensionReadout>, DesignError> {
-        rect.validate()?;
-        padding.validate()?;
-        if padding.top < 0.0 || padding.right < 0.0 || padding.bottom < 0.0 || padding.left < 0.0 {
-            return Err(DesignError::InvalidOverlayConfig(
-                "padding spacing values must be non-negative".to_owned(),
-            ));
-        }
-        margin.validate()?;
-        if !self.is_mode_active(OverlayMode::Dimensions) {
-            return Ok(None);
-        }
-        let outer_width = (rect.width + padding.horizontal() + margin.horizontal()).max(0.0);
-        let outer_height = (rect.height + padding.vertical() + margin.vertical()).max(0.0);
-        if !outer_width.is_finite() || !outer_height.is_finite() {
-            return Err(DesignError::InvalidOverlayConfig(
-                "dimension readout overflow".to_owned(),
-            ));
-        }
-        Ok(Some(DimensionReadout {
-            content: *rect,
-            padding: *padding,
-            margin: *margin,
-            outer_width,
-            outer_height,
-        }))
+        self.core.compute_dimension_readout(rect, padding, margin)
     }
 }
 
@@ -508,7 +205,6 @@ mod tests {
         );
         assert_eq!(state.active_modes().len(), 3);
 
-        // Toggling again turns the mode off.
         assert!(!state.toggle_mode(OverlayMode::Grid));
         assert!(!state.is_mode_active(OverlayMode::Grid));
 

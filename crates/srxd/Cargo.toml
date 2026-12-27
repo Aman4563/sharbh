@@ -21,7 +21,6 @@ workspace = true
 [dependencies]
 srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
-srx-design = { path = "../srx-design", default-features = false }
 srx-sys.workspace = true
 srx-kernel.workspace = true
 srx-store.workspace = true

@@ -25,6 +25,7 @@ name = "hardening"
 required-features = ["webview", "editor"]
 
 [dependencies]
+srx-kernel.workspace = true
 srx-webview = { workspace = true, optional = true }
 srx-editor = { workspace = true, features = ["native-ts"], optional = true }
 srx-policy = { workspace = true, optional = true }

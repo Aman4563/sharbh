@@ -2335,9 +2335,9 @@ impl DaemonRuntime {
         let mut parsed_modes = Vec::with_capacity(req.toggle_modes.len());
         for raw in &req.toggle_modes {
             let mode = match raw.trim().to_ascii_lowercase().as_str() {
-                "a" | "alignment" => srx_design::OverlayMode::Alignment,
-                "g" | "grid" => srx_design::OverlayMode::Grid,
-                "d" | "dimensions" => srx_design::OverlayMode::Dimensions,
+                "a" | "alignment" => srx_kernel::design::OverlayMode::Alignment,
+                "g" | "grid" => srx_kernel::design::OverlayMode::Grid,
+                "d" | "dimensions" => srx_kernel::design::OverlayMode::Dimensions,
                 other => {
                     return Err(DaemonError::BadRequest(format!(
                         "Unsupported design overlay mode '{other}'; expected A, G, or D."
@@ -2351,7 +2351,7 @@ impl DaemonRuntime {
             .lock()
             .map_err(|_| DaemonError::Store("design_overlay lock poisoned".to_owned()))?;
         if req.reset {
-            *guard = srx_design::DesignOverlayState::new();
+            *guard = srx_kernel::design::DesignOverlayState::new();
         }
         for mode in parsed_modes {
             let _ = guard.toggle_mode(mode);
@@ -2362,7 +2362,7 @@ impl DaemonRuntime {
             || req.grid_baseline_px.is_some()
         {
             let cur = *guard.grid_config();
-            let next = srx_design::OverlayGridConfig {
+            let next = srx_kernel::design::OverlayGridConfig {
                 columns: req.grid_columns.unwrap_or(cur.columns),
                 gutter_px: req.grid_gutter_px.map_or(cur.gutter_px, f64::from),
                 margin_px: req.grid_margin_px.map_or(cur.margin_px, f64::from),
@@ -2373,9 +2373,9 @@ impl DaemonRuntime {
                 .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
         }
         let grid = *guard.grid_config();
-        let alignment = guard.is_mode_active(srx_design::OverlayMode::Alignment);
-        let grid_active = guard.is_mode_active(srx_design::OverlayMode::Grid);
-        let dimensions = guard.is_mode_active(srx_design::OverlayMode::Dimensions);
+        let alignment = guard.is_mode_active(srx_kernel::design::OverlayMode::Alignment);
+        let grid_active = guard.is_mode_active(srx_kernel::design::OverlayMode::Grid);
+        let dimensions = guard.is_mode_active(srx_kernel::design::OverlayMode::Dimensions);
         let mut active_shortcuts = Vec::new();
         if alignment {
             active_shortcuts.push("A".to_owned());
@@ -2408,23 +2408,23 @@ impl DaemonRuntime {
         req: &DesignSourcemapResolveReq,
     ) -> Result<DesignSourcemapResolveResp, DaemonError> {
         let root = self.resolve_shell_worktree_root(&req.worktree_id)?;
-        let resolver = srx_design::WorkspaceSourceResolver::new(&root)
+        let resolver = srx_kernel::design::WorkspaceSourceResolver::new(&root)
             .map_err(|e| DaemonError::Policy(e.to_string()))?;
         let map_path = resolver
             .resolve_source_path(None, &req.map_rel_path)
             .map_err(|e| DaemonError::Policy(e.to_string()))?;
         let raw = read_regular_text_bounded(
             &map_path.canonical_path,
-            srx_design::MAX_SOURCE_MAP_BYTES as u64,
+            srx_kernel::design::MAX_SOURCE_MAP_BYTES as u64,
         )
         .ok_or_else(|| {
             DaemonError::BadRequest(format!(
                 "Source map unavailable or exceeds {} bytes: {}",
-                srx_design::MAX_SOURCE_MAP_BYTES,
+                srx_kernel::design::MAX_SOURCE_MAP_BYTES,
                 req.map_rel_path
             ))
         })?;
-        let map = srx_design::SourceMapV3::parse_bytes(raw.as_bytes())
+        let map = srx_kernel::design::SourceMapV3::parse_bytes(raw.as_bytes())
             .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
         match resolver.resolve_generated_position(&map, req.generated_line, req.generated_column) {
             Ok(target) => Ok(DesignSourcemapResolveResp {
@@ -2434,7 +2434,7 @@ impl DaemonRuntime {
                 column: Some(target.column),
                 symbol: target.symbol_name,
             }),
-            Err(srx_design::DesignError::SourceLocationNotFound { .. }) => {
+            Err(srx_kernel::design::DesignError::SourceLocationNotFound { .. }) => {
                 Ok(DesignSourcemapResolveResp {
                     found: false,
                     relative_path: None,

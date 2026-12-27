@@ -8,6 +8,7 @@ mod breaker;
 mod broker;
 mod config;
 mod dag;
+pub mod design;
 mod jcs;
 mod lease;
 pub mod mcp_wire;
