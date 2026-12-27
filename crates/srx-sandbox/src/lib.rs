@@ -4,6 +4,7 @@
 //! Sandbox facade, SSRF guard, `PreviewProxy`, and feature-gated `srx-proxy` / `srx-jail`.
 
 pub mod broker;
+pub mod byok_guard;
 #[cfg(feature = "proxy")]
 pub mod hub_download;
 #[cfg(feature = "proxy")]
@@ -24,6 +25,12 @@ pub mod updater;
 pub use broker::{
     BrokerSecretRef, BrokerSecretResolver, InMemoryBrokerResolver, MAX_BROKER_REF_BYTES,
     MAX_BROKER_SECRET_BYTES, parse_broker_secret_ref,
+};
+pub use byok_guard::{
+    ALLOWED_INFERENCE_PATHS, BLOCKED_EXFIL_PREFIXES, ByokRouteDecision, CedarGrantScope,
+    CoalescedGateOutcome, CoalescedRegistryGate, MAX_COALESCED_DENIAL_WAITS, RegistryMountDecision,
+    SENSITIVE_BYOK_ENV_KEYS, sanitize_tool_child_env, validate_byok_inference_route,
+    validate_registry_mount_path,
 };
 #[cfg(feature = "proxy")]
 pub use hub_download::{
