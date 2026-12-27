@@ -31,6 +31,92 @@ pub const MAX_INVOCATION_EVENTS: usize = 64;
 pub const MAX_EVENT_TOPIC_BYTES: usize = 128;
 /// Maximum byte length of one event JSON payload (`4 KiB`).
 pub const MAX_EVENT_PAYLOAD_BYTES: usize = 4 * 1024;
+/// Maximum accepted outliner patch proposals per plugin invocation (`FF-236`).
+pub const MAX_OUTLINER_PROPOSALS: usize = 16;
+/// Maximum byte length of one outliner patch target path (`FF-236`).
+pub const MAX_OUTLINER_PATH_BYTES: usize = 256;
+
+/// Bounded, policy- and CAS-mediated outliner patch host scoped to one `sharbh:core@2.0.0`
+/// invocation (`sharbh:core/outliner-host@2.0.0::propose-patch`, `FF-236`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InvocationOutlinerHost {
+    targets: BTreeMap<String, [u8; 32]>,
+    proposals: Vec<crate::module::OutlinerPatchProposal>,
+}
+
+impl InvocationOutlinerHost {
+    /// Creates an empty invocation-scoped outliner host.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            targets: BTreeMap::new(),
+            proposals: Vec::new(),
+        }
+    }
+
+    /// Registers a safe vault-relative target path and its current BLAKE3 digest.
+    pub fn register_target(
+        &mut self,
+        rel_path: impl Into<String>,
+        current_blake3: [u8; 32],
+    ) -> Result<(), WasmError> {
+        let path = rel_path.into();
+        if path.is_empty()
+            || path.len() > MAX_OUTLINER_PATH_BYTES
+            || !srx_policy::is_safe_vault_rel_path(&path)
+        {
+            return Err(WasmError::InvalidModule(format!(
+                "unsafe outliner target path '{path}'"
+            )));
+        }
+        if ct_eq_32(&current_blake3, &[0u8; 32]) {
+            return Err(WasmError::CasDigestMismatch);
+        }
+        self.targets.insert(path, current_blake3);
+        Ok(())
+    }
+
+    /// Returns all accepted patch proposals recorded during this invocation.
+    #[must_use]
+    pub fn proposals(&self) -> &[crate::module::OutlinerPatchProposal] {
+        &self.proposals
+    }
+
+    /// Validates a plugin patch proposal through `gate` and `mediate_outliner_plugin_patch`.
+    pub fn propose_patch(
+        &mut self,
+        rel_path: &str,
+        expected_blake3: [u8; 32],
+        patch_bytes: Vec<u8>,
+        gate: &dyn WasiV2PolicyGate,
+    ) -> Result<(), WasmError> {
+        if self.proposals.len() >= MAX_OUTLINER_PROPOSALS {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        if rel_path.is_empty() || rel_path.len() > MAX_OUTLINER_PATH_BYTES {
+            return Err(WasmError::InvalidModule(
+                "outliner patch path must be 1..=256 bytes".to_owned(),
+            ));
+        }
+        if patch_bytes.len() > crate::module::MAX_OUTLINER_PATCH_BYTES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        let actual_blake3 = *self.targets.get(rel_path).ok_or_else(|| {
+            WasmError::InvalidModule(format!("unregistered outliner target '{rel_path}'"))
+        })?;
+        let policy_verdict = gate.check_action("outliner_propose_patch", rel_path)?;
+        let proposal = crate::module::OutlinerPatchProposal {
+            rel_path: rel_path.to_owned(),
+            expected_blake3,
+            actual_blake3,
+            patch_bytes,
+            policy_verdict,
+        };
+        crate::module::mediate_outliner_plugin_patch(&proposal)?;
+        self.proposals.push(proposal);
+        Ok(())
+    }
+}
 
 /// One sanitized, secret-scrubbed event emitted by `sharbh:core/event-stream@2.0.0`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -635,6 +721,20 @@ impl SandboxedWasmHost {
         events: &mut InvocationEventLog,
         gate: Arc<dyn WasiV2PolicyGate>,
     ) -> Result<Vec<u8>, WasmError> {
+        let mut outliner = InvocationOutlinerHost::new();
+        self.invoke_v2_full(call, cas_table, events, &mut outliner, gate)
+    }
+
+    /// Invokes a loaded `sharbh:core@2.0.0` plugin with capability-gated `cas-store`,
+    /// `event-stream`, `monotonic-clock`, `outliner-host`, and four-state `policy-gate` imports.
+    pub fn invoke_v2_full(
+        &self,
+        call: &ExtensionCall,
+        cas_table: &mut InvocationCasHandleTable,
+        events: &mut InvocationEventLog,
+        outliner: &mut InvocationOutlinerHost,
+        gate: Arc<dyn WasiV2PolicyGate>,
+    ) -> Result<Vec<u8>, WasmError> {
         validate_plugin_id(&call.extension_id)?;
         call.limits
             .validate()
@@ -691,7 +791,7 @@ impl SandboxedWasmHost {
         };
         #[cfg(feature = "aot-wasmtime")]
         let exec = if let Some(ref host) = self.aot_host {
-            host.execute_i32_export_v2_with_events(
+            host.execute_i32_export_v2_full(
                 &wasm_bytes,
                 &call.export_name,
                 &args,
@@ -699,6 +799,7 @@ impl SandboxedWasmHost {
                 &caps,
                 cas_table,
                 events,
+                outliner,
                 gate,
             )?
         } else if has_imports {
@@ -723,7 +824,7 @@ impl SandboxedWasmHost {
         };
         #[cfg(not(feature = "aot-wasmtime"))]
         let exec = {
-            let _ = (wasm_bytes, caps, cas_table, events, gate);
+            let _ = (wasm_bytes, caps, cas_table, events, outliner, gate);
             if has_imports {
                 return Err(WasmError::UndeclaredCapability(
                     "v2 host imports require aot-wasmtime feature".to_owned(),
@@ -1239,6 +1340,74 @@ mod tests {
         }
         assert!(matches!(
             log.emit("audit.overflow", "{}"),
+            Err(WasmError::MemoryLimitExceeded)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn invocation_outliner_host_mediates_policy_cas_path_and_secrets() -> Result<(), WasmError> {
+        let mut outliner = InvocationOutlinerHost::new();
+        let digest = [0x42u8; 32];
+        assert!(matches!(
+            outliner.register_target("../escape.md", digest),
+            Err(WasmError::InvalidModule(_))
+        ));
+        assert!(matches!(
+            outliner.register_target("notes/plan.md", [0u8; 32]),
+            Err(WasmError::CasDigestMismatch)
+        ));
+        outliner.register_target("notes/plan.md", digest)?;
+
+        let deny_gate = FailClosedPolicyGate;
+        assert!(matches!(
+            outliner.propose_patch("notes/plan.md", digest, b"- item\n".to_vec(), &deny_gate),
+            Err(WasmError::UndeclaredCapability(_))
+        ));
+        assert!(outliner.proposals().is_empty());
+
+        let allow_gate = AllowlistPolicyGate::new(
+            ["outliner_propose_patch".to_owned()],
+            std::iter::empty(),
+            std::iter::empty(),
+        );
+        assert!(matches!(
+            outliner.propose_patch("notes/other.md", digest, b"- item\n".to_vec(), &allow_gate),
+            Err(WasmError::InvalidModule(_))
+        ));
+        assert!(matches!(
+            outliner.propose_patch(
+                "notes/plan.md",
+                [0x99u8; 32],
+                b"- item\n".to_vec(),
+                &allow_gate
+            ),
+            Err(WasmError::InvalidModule(_))
+        ));
+        assert!(matches!(
+            outliner.propose_patch(
+                "notes/plan.md",
+                digest,
+                b"ghp_abcdefghijklmnopqrstuvwxyz1234567890".to_vec(),
+                &allow_gate
+            ),
+            Err(WasmError::InvalidModule(_))
+        ));
+        outliner.propose_patch(
+            "notes/plan.md",
+            digest,
+            b"- verified\n".to_vec(),
+            &allow_gate,
+        )?;
+        assert_eq!(outliner.proposals().len(), 1);
+        assert_eq!(outliner.proposals()[0].rel_path, "notes/plan.md");
+        assert_eq!(outliner.proposals()[0].patch_bytes, b"- verified\n");
+
+        for _ in 1..MAX_OUTLINER_PROPOSALS {
+            outliner.propose_patch("notes/plan.md", digest, b"- item\n".to_vec(), &allow_gate)?;
+        }
+        assert!(matches!(
+            outliner.propose_patch("notes/plan.md", digest, b"- extra\n".to_vec(), &allow_gate),
             Err(WasmError::MemoryLimitExceeded)
         ));
         Ok(())

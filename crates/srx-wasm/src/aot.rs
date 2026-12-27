@@ -336,12 +336,19 @@ struct V2StoreState {
     limits: StoreLimits,
     cas_table: crate::runtime::InvocationCasHandleTable,
     events: crate::runtime::InvocationEventLog,
+    outliner: crate::runtime::InvocationOutlinerHost,
     policy_gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
     started_at: std::time::Instant,
 }
 
 fn has_policy_gate_cap(caps: &WitCapabilitySet) -> bool {
     WitInterfaceId::parse("sharbh:core/policy-gate@2.0.0")
+        .map(|id| caps.contains(&WitCapability::Custom(id)))
+        .unwrap_or(false)
+}
+
+fn has_outliner_host_cap(caps: &WitCapabilitySet) -> bool {
+    WitInterfaceId::parse("sharbh:core/outliner-host@2.0.0")
         .map(|id| caps.contains(&WitCapability::Custom(id)))
         .unwrap_or(false)
 }
@@ -533,6 +540,38 @@ impl WasmtimeAotHost {
         events: &mut crate::runtime::InvocationEventLog,
         gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
     ) -> Result<WasmExecResult, WasmError> {
+        let mut outliner = crate::runtime::InvocationOutlinerHost::new();
+        self.execute_i32_export_v2_full(
+            wasm_bytes,
+            export_name,
+            args,
+            limits,
+            caps,
+            cas_table,
+            events,
+            &mut outliner,
+            gate,
+        )
+    }
+
+    /// Executes an exported `i32` function with capability-gated `sharbh:core/cas-store@2.0.0`,
+    /// `event-stream@2.0.0`, `outliner-host@2.0.0`, `policy-gate@2.0.0`, and
+    /// `wasi:clocks/monotonic-clock@0.3.0`.
+    ///
+    /// Restores `cas_table`, `events`, and `outliner` on both success and failure.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_i32_export_v2_full(
+        &self,
+        wasm_bytes: &[u8],
+        export_name: &str,
+        args: &[i32],
+        limits: &ExtensionLimits,
+        caps: &WitCapabilitySet,
+        cas_table: &mut crate::runtime::InvocationCasHandleTable,
+        events: &mut crate::runtime::InvocationEventLog,
+        outliner: &mut crate::runtime::InvocationOutlinerHost,
+        gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
+    ) -> Result<WasmExecResult, WasmError> {
         if export_name.is_empty()
             || export_name.len() > MAX_EXPORT_NAME_BYTES
             || export_name.chars().any(is_unsafe_char)
@@ -560,6 +599,7 @@ impl WasmtimeAotHost {
             limits: store_limits,
             cas_table: std::mem::take(cas_table),
             events: std::mem::take(events),
+            outliner: std::mem::take(outliner),
             policy_gate: gate,
             started_at: std::time::Instant::now(),
         };
@@ -792,6 +832,69 @@ impl WasmtimeAotHost {
                         ))
                     })?;
             }
+            if has_outliner_host_cap(caps) {
+                linker
+                    .func_wrap(
+                        "sharbh:core/outliner-host@2.0.0",
+                        "propose-patch",
+                        |mut caller: Caller<'_, V2StoreState>,
+                         path_ptr: i32,
+                         path_len: i32,
+                         blake3_ptr: i32,
+                         patch_ptr: i32,
+                         patch_len: i32|
+                         -> i32 {
+                            let (Ok(pp), Ok(pl), Ok(bp), Ok(dp), Ok(dl)) = (
+                                usize::try_from(path_ptr),
+                                usize::try_from(path_len),
+                                usize::try_from(blake3_ptr),
+                                usize::try_from(patch_ptr),
+                                usize::try_from(patch_len),
+                            ) else {
+                                return -1;
+                            };
+                            if pl == 0
+                                || pl > crate::runtime::MAX_OUTLINER_PATH_BYTES
+                                || dl > crate::module::MAX_OUTLINER_PATCH_BYTES
+                            {
+                                return -1;
+                            }
+                            let Some(Extern::Memory(mem)) = caller.get_export("memory") else {
+                                return -1;
+                            };
+                            let mut path_buf = vec![0u8; pl];
+                            if mem.read(&caller, pp, &mut path_buf).is_err() {
+                                return -1;
+                            }
+                            let mut expected_blake3 = [0u8; 32];
+                            if mem.read(&caller, bp, &mut expected_blake3).is_err() {
+                                return -1;
+                            }
+                            let mut patch_buf = vec![0u8; dl];
+                            if mem.read(&caller, dp, &mut patch_buf).is_err() {
+                                return -1;
+                            }
+                            let Ok(rel_path) = core::str::from_utf8(&path_buf) else {
+                                return -1;
+                            };
+                            let gate = Arc::clone(&caller.data().policy_gate);
+                            match caller.data_mut().outliner.propose_patch(
+                                rel_path,
+                                expected_blake3,
+                                patch_buf,
+                                gate.as_ref(),
+                            ) {
+                                Ok(()) => 0,
+                                Err(_) => -1,
+                            }
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!(
+                            "bind outliner-host propose-patch failed: {e}"
+                        ))
+                    })?;
+            }
             Ok(linker)
         })();
         let res = match bind_res {
@@ -807,6 +910,7 @@ impl WasmtimeAotHost {
         };
         *cas_table = std::mem::take(&mut store.data_mut().cas_table);
         *events = std::mem::take(&mut store.data_mut().events);
+        *outliner = std::mem::take(&mut store.data_mut().outliner);
         res
     }
 
@@ -1475,6 +1579,195 @@ mod tests {
         assert_eq!(events.events()[0].topic, "audit.ping");
         assert!(events.events()[0].redacted_hits >= 1);
         assert!(!events.events()[0].payload_json.contains("ghp_"));
+        Ok(())
+    }
+
+    fn outliner_propose_patch_probe_wasm() -> Vec<u8> {
+        let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+        let push_sec = |buf: &mut Vec<u8>, id: u8, body: &[u8]| {
+            buf.push(id);
+            let mut n = body.len();
+            loop {
+                let mut byte = (n & 0x7f) as u8;
+                n >>= 7;
+                if n != 0 {
+                    byte |= 0x80;
+                }
+                buf.push(byte);
+                if n == 0 {
+                    break;
+                }
+            }
+            buf.extend_from_slice(body);
+        };
+        push_sec(
+            &mut out,
+            1,
+            &[
+                3, 0x60, 4, 0x7e, 0x7e, 0x7f, 0x7f, 1, 0x7f, 0x60, 5, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+                1, 0x7f, 0x60, 2, 0x7f, 0x7f, 1, 0x7f,
+            ],
+        );
+        let mut imp = vec![2u8];
+        for (mod_name, fname, ty_idx) in [
+            (&b"sharbh:core/cas-store@2.0.0"[..], &b"read-chunk"[..], 0u8),
+            (
+                &b"sharbh:core/outliner-host@2.0.0"[..],
+                &b"propose-patch"[..],
+                1u8,
+            ),
+        ] {
+            imp.push(mod_name.len() as u8);
+            imp.extend_from_slice(mod_name);
+            imp.push(fname.len() as u8);
+            imp.extend_from_slice(fname);
+            imp.push(0x00);
+            imp.push(ty_idx);
+        }
+        push_sec(&mut out, 2, &imp);
+        push_sec(&mut out, 3, &[1, 2]);
+        push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+        let mut exp = vec![2u8];
+        exp.push(6);
+        exp.extend_from_slice(b"memory");
+        exp.extend_from_slice(&[0x02, 0x00]);
+        exp.push(7);
+        exp.extend_from_slice(b"propose");
+        exp.extend_from_slice(&[0x00, 0x02]);
+        push_sec(&mut out, 7, &exp);
+        let func_body: &[u8] = &[
+            0x00, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0x00, 0x41, 0x80, 0x08, 0x10, 0x00, 0x1a,
+            0x41, 0x00, 0x41, 0x0d, 0x41, 0x0d, 0x41, 0x2d, 0x20, 0x01, 0x10, 0x01, 0x0b,
+        ];
+        let mut code = vec![1u8, func_body.len() as u8];
+        code.extend_from_slice(func_body);
+        push_sec(&mut out, 10, &code);
+        out
+    }
+
+    #[test]
+    fn aot_v2_outliner_propose_patch_enforces_cap_policy_cas_and_secret_mediation()
+    -> Result<(), WasmError> {
+        let host = WasmtimeAotHost::new()?;
+        let wasm = outliner_propose_patch_probe_wasm();
+        let limits = ExtensionLimits::default();
+        let rel_path = "notes/plan.md";
+        assert_eq!(rel_path.len(), 13);
+        let digest = [0x55u8; 32];
+        let clean_patch = b"- mediated task\n";
+        let mut clean_blob = Vec::with_capacity(45 + clean_patch.len());
+        clean_blob.extend_from_slice(rel_path.as_bytes());
+        clean_blob.extend_from_slice(&digest);
+        clean_blob.extend_from_slice(clean_patch);
+
+        let mut table = crate::runtime::InvocationCasHandleTable::new();
+        let clean_handle = table.create_handle(clean_blob)?;
+        let mut events = crate::runtime::InvocationEventLog::new();
+        let mut outliner = crate::runtime::InvocationOutlinerHost::new();
+        outliner.register_target(rel_path, digest)?;
+
+        let allow_gate = Arc::new(crate::runtime::AllowlistPolicyGate::new(
+            ["outliner_propose_patch".to_owned()],
+            std::iter::empty(),
+            std::iter::empty(),
+        ));
+        let deny_gate = Arc::new(crate::runtime::FailClosedPolicyGate);
+
+        let no_outliner_caps = WitCapabilitySet::from_declared(vec![WitCapability::BlobRead])
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        assert!(matches!(
+            host.execute_i32_export_v2_full(
+                &wasm,
+                "propose",
+                &[clean_handle.handle_id as i32, clean_patch.len() as i32],
+                &limits,
+                &no_outliner_caps,
+                &mut table,
+                &mut events,
+                &mut outliner,
+                allow_gate.clone(),
+            ),
+            Err(WasmError::UndeclaredCapability(_))
+        ));
+        assert!(outliner.proposals().is_empty());
+
+        let outliner_iface = WitInterfaceId::parse("sharbh:core/outliner-host@2.0.0")
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let full_caps = WitCapabilitySet::from_declared(vec![
+            WitCapability::BlobRead,
+            WitCapability::Custom(outliner_iface),
+        ])
+        .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+
+        let denied = host.execute_i32_export_v2_full(
+            &wasm,
+            "propose",
+            &[clean_handle.handle_id as i32, clean_patch.len() as i32],
+            &limits,
+            &full_caps,
+            &mut table,
+            &mut events,
+            &mut outliner,
+            deny_gate,
+        )?;
+        assert_eq!(denied.values, vec![-1]);
+        assert!(outliner.proposals().is_empty());
+
+        let mut bad_digest_blob = Vec::with_capacity(45 + clean_patch.len());
+        bad_digest_blob.extend_from_slice(rel_path.as_bytes());
+        bad_digest_blob.extend_from_slice(&[0x77u8; 32]);
+        bad_digest_blob.extend_from_slice(clean_patch);
+        let bad_digest_handle = table.create_handle(bad_digest_blob)?;
+        let conflict = host.execute_i32_export_v2_full(
+            &wasm,
+            "propose",
+            &[bad_digest_handle.handle_id as i32, clean_patch.len() as i32],
+            &limits,
+            &full_caps,
+            &mut table,
+            &mut events,
+            &mut outliner,
+            allow_gate.clone(),
+        )?;
+        assert_eq!(conflict.values, vec![-1]);
+        assert!(outliner.proposals().is_empty());
+
+        let secret_patch = b"ghp_abcdefghijklmnopqrstuvwxyz1234567890";
+        let mut secret_blob = Vec::with_capacity(45 + secret_patch.len());
+        secret_blob.extend_from_slice(rel_path.as_bytes());
+        secret_blob.extend_from_slice(&digest);
+        secret_blob.extend_from_slice(secret_patch);
+        let secret_handle = table.create_handle(secret_blob)?;
+        let blocked = host.execute_i32_export_v2_full(
+            &wasm,
+            "propose",
+            &[secret_handle.handle_id as i32, secret_patch.len() as i32],
+            &limits,
+            &full_caps,
+            &mut table,
+            &mut events,
+            &mut outliner,
+            allow_gate.clone(),
+        )?;
+        assert_eq!(blocked.values, vec![-1]);
+        assert!(outliner.proposals().is_empty());
+
+        let ok = host.execute_i32_export_v2_full(
+            &wasm,
+            "propose",
+            &[clean_handle.handle_id as i32, clean_patch.len() as i32],
+            &limits,
+            &full_caps,
+            &mut table,
+            &mut events,
+            &mut outliner,
+            allow_gate,
+        )?;
+        assert_eq!(ok.values, vec![0]);
+        assert_eq!(outliner.proposals().len(), 1);
+        assert_eq!(outliner.proposals()[0].rel_path, rel_path);
+        assert_eq!(outliner.proposals()[0].expected_blake3, digest);
+        assert_eq!(outliner.proposals()[0].patch_bytes, clean_patch);
         Ok(())
     }
 }

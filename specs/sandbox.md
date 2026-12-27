@@ -562,6 +562,9 @@ pub enum WasmError {
 }
 ```
 
+> [!NOTE]
+> **Implementation note (`FF-172` live `sharbh:core@2.0.0` host bindings, 2026-12-27):** Behind optional `--features aot-wasmtime`, `srx-wasm` binds `wasmtime =48.0.12` LTS with epoch interruption and safe `Memory::read`/`write` access only (`#![forbid(unsafe_code)]`). `SandboxedWasmHost::invoke_v2_full` drops its registry lock before guest execution. Live imports cover `policy-gate@2.0.0::check-action`, `cas-store@2.0.0::{byte-len, digest, read-chunk, create-handle}`, `wasi:clocks/monotonic-clock@0.3.0::now`, `event-stream@2.0.0::emit-event`, and `outliner-host@2.0.0::propose-patch`. `InvocationEventLog` strips control and invisible characters before secret redaction. `InvocationOutlinerHost` gates every patch proposal through `WasiV2PolicyGate` and `mediate_outliner_plugin_patch` (safe path, BLAKE3 CAS match, UTF-8, and secret scan).
+
 ---
 
 ## 3. Wire, Storage, and Configuration Contracts
