@@ -1289,3 +1289,561 @@ fn srx_wasm_cli_invoke_hub_plugin_seeds_cas_emits_scrubbed_event_and_rejects_bad
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+fn outliner_propose_patch_probe_wasm() -> Vec<u8> {
+    let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+    let push_sec = |buf: &mut Vec<u8>, id: u8, body: &[u8]| {
+        buf.push(id);
+        let mut n = body.len();
+        loop {
+            let mut byte = (n & 0x7f) as u8;
+            n >>= 7;
+            if n != 0 {
+                byte |= 0x80;
+            }
+            buf.push(byte);
+            if n == 0 {
+                break;
+            }
+        }
+        buf.extend_from_slice(body);
+    };
+    push_sec(
+        &mut out,
+        1,
+        &[
+            3, 0x60, 4, 0x7e, 0x7e, 0x7f, 0x7f, 1, 0x7f, 0x60, 5, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 1,
+            0x7f, 0x60, 2, 0x7f, 0x7f, 1, 0x7f,
+        ],
+    );
+    let mut imp = vec![2u8];
+    for (mod_name, fname, ty_idx) in [
+        (&b"sharbh:core/cas-store@2.0.0"[..], &b"read-chunk"[..], 0u8),
+        (
+            &b"sharbh:core/outliner-host@2.0.0"[..],
+            &b"propose-patch"[..],
+            1u8,
+        ),
+    ] {
+        imp.push(mod_name.len() as u8);
+        imp.extend_from_slice(mod_name);
+        imp.push(fname.len() as u8);
+        imp.extend_from_slice(fname);
+        imp.push(0x00);
+        imp.push(ty_idx);
+    }
+    push_sec(&mut out, 2, &imp);
+    push_sec(&mut out, 3, &[1, 2]);
+    push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+    let mut exp = vec![2u8];
+    exp.push(6);
+    exp.extend_from_slice(b"memory");
+    exp.extend_from_slice(&[0x02, 0x00]);
+    exp.push(7);
+    exp.extend_from_slice(b"propose");
+    exp.extend_from_slice(&[0x00, 0x02]);
+    push_sec(&mut out, 7, &exp);
+    let func_body: &[u8] = &[
+        0x00, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0x00, 0x41, 0x80, 0x08, 0x10, 0x00, 0x1a, 0x41,
+        0x00, 0x41, 0x0d, 0x41, 0x0d, 0x41, 0x2d, 0x20, 0x01, 0x10, 0x01, 0x0b,
+    ];
+    let mut code = vec![1u8, func_body.len() as u8];
+    code.extend_from_slice(func_body);
+    push_sec(&mut out, 10, &code);
+    out
+}
+
+fn ui_slot_host_probe_wasm() -> Vec<u8> {
+    let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+    let push_sec = |buf: &mut Vec<u8>, id: u8, body: &[u8]| {
+        buf.push(id);
+        let mut n = body.len();
+        loop {
+            let mut byte = (n & 0x7f) as u8;
+            n >>= 7;
+            if n != 0 {
+                byte |= 0x80;
+            }
+            buf.push(byte);
+            if n == 0 {
+                break;
+            }
+        }
+        buf.extend_from_slice(body);
+    };
+    push_sec(
+        &mut out,
+        1,
+        &[
+            3, 0x60, 4, 0x7e, 0x7e, 0x7f, 0x7f, 1, 0x7f, 0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f,
+            0x60, 3, 0x7f, 0x7f, 0x7f, 1, 0x7f,
+        ],
+    );
+    let mut imp = vec![2u8];
+    for (mod_name, fname, ty_idx) in [
+        (&b"sharbh:core/cas-store@2.0.0"[..], &b"read-chunk"[..], 0u8),
+        (
+            &b"sharbh:core/ui-slot-host@2.0.0"[..],
+            &b"patch-slot"[..],
+            1u8,
+        ),
+    ] {
+        imp.push(mod_name.len() as u8);
+        imp.extend_from_slice(mod_name);
+        imp.push(fname.len() as u8);
+        imp.extend_from_slice(fname);
+        imp.push(0x00);
+        imp.push(ty_idx);
+    }
+    push_sec(&mut out, 2, &imp);
+    push_sec(&mut out, 3, &[1, 2]);
+    push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+    let mut exp = vec![2u8];
+    exp.push(6);
+    exp.extend_from_slice(b"memory");
+    exp.extend_from_slice(&[0x02, 0x00]);
+    exp.push(5);
+    exp.extend_from_slice(b"patch");
+    exp.extend_from_slice(&[0x00, 0x02]);
+    push_sec(&mut out, 7, &exp);
+    let func_body: &[u8] = &[
+        0x00, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0x00, 0x41, 0x80, 0x08, 0x10, 0x00, 0x1a, 0x41,
+        0x00, 0x20, 0x01, 0x20, 0x01, 0x20, 0x02, 0x10, 0x01, 0x0b,
+    ];
+    let mut code = vec![1u8, func_body.len() as u8];
+    code.extend_from_slice(func_body);
+    push_sec(&mut out, 10, &code);
+    out
+}
+
+#[test]
+fn srx_wasm_cli_invoke_hub_plugin_roundtrips_outliner_proposals_and_enforces_cedar_and_secrets()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-wasm");
+    let dir = std::env::temp_dir().join(format!("srx-wasm-hub-outliner-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+
+    let sk = SigningKey::from_bytes(&[0x85u8; 32]);
+    let pk_hex: String = sk
+        .verifying_key()
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+
+    let wasm = outliner_propose_patch_probe_wasm();
+    let wasm_digest = sha256(&wasm);
+    let wasm_hex = srx_policy::sha256_hex_lower(&wasm);
+    let world = "sharbh:core/outliner-extension@2.0.0";
+    let cedar_src = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"WriteFile",
+    resource == Srx::File::"notes/lock.md"
+);"#;
+    let outliner_iface = srx_wit::WitInterfaceId::parse("sharbh:core/outliner-host@2.0.0")?;
+    let proof_caps = vec![
+        "sharbh:core/cas-store@2.0.0".to_owned(),
+        "sharbh:core/outliner-host@2.0.0".to_owned(),
+    ];
+
+    let mut plugin_manifest = PluginManifest {
+        plugin_id: "cli-hub-outliner".to_owned(),
+        version: "2.0.0".to_owned(),
+        wit_world: world.to_owned(),
+        wasm_sha256: wasm_digest,
+        declared_capabilities: vec![
+            WitCapability::BlobRead,
+            WitCapability::Custom(outliner_iface),
+        ],
+        limits: ExtensionLimits::default(),
+        sigstore_pin: SigstorePin {
+            oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+            subject: "repo:Tantrh/plugins".to_owned(),
+            repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
+            expected_sha256: wasm_digest,
+        },
+        signer_public_key: [0u8; 32],
+        signature: Vec::new(),
+    };
+    sign_plugin_manifest(&mut plugin_manifest, &sk)?;
+
+    let hub_manifest = srx_proto::HubManifest {
+        schema_version: 1,
+        id: "cli-hub-outliner".to_owned(),
+        class: srx_proto::HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: wasm_hex.clone(),
+        byte_size: wasm.len() as u64,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![wasm_hex],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: proof_caps.clone(),
+            cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+            max_fuel_budget: ExtensionLimits::default().fuel_budget,
+            max_linear_memory_bytes: ExtensionLimits::default().max_linear_memory_bytes,
+            max_wall_timeout_ms: ExtensionLimits::default().wall_timeout_ms,
+            max_table_elements: ExtensionLimits::default().max_table_elements,
+        }),
+    };
+
+    let target_blake3 = [0x55u8; 32];
+    let target_blake3_hex = "55".repeat(32);
+    let clean_patch = b"- mediated task\n";
+    let secret_patch = b"tok ghp_abcdefghijklmnopqrstuvwxyz0123456789\n";
+
+    let mut clean_blob = Vec::with_capacity(45 + clean_patch.len());
+    clean_blob.extend_from_slice(b"notes/plan.md");
+    clean_blob.extend_from_slice(&target_blake3);
+    clean_blob.extend_from_slice(clean_patch);
+
+    let mut locked_blob = Vec::with_capacity(45 + clean_patch.len());
+    locked_blob.extend_from_slice(b"notes/lock.md");
+    locked_blob.extend_from_slice(&target_blake3);
+    locked_blob.extend_from_slice(clean_patch);
+
+    let mut secret_blob = Vec::with_capacity(45 + secret_patch.len());
+    secret_blob.extend_from_slice(b"notes/plan.md");
+    secret_blob.extend_from_slice(&target_blake3);
+    secret_blob.extend_from_slice(secret_patch);
+
+    let wasm_path = dir.join("outliner.wasm");
+    let hub_path = dir.join("hub.json");
+    let plugin_path = dir.join("plugin.json");
+    let cedar_path = dir.join("overlay.cedar");
+    let cas_clean = dir.join("cas-clean.bin");
+    let cas_locked = dir.join("cas-locked.bin");
+    let cas_secret = dir.join("cas-secret.bin");
+    let spec_path = dir.join("spec.json");
+    std::fs::write(&wasm_path, &wasm)?;
+    std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
+    std::fs::write(&plugin_path, serde_json::to_vec(&plugin_manifest)?)?;
+    std::fs::write(&cedar_path, cedar_src)?;
+    std::fs::write(&cas_clean, &clean_blob)?;
+    std::fs::write(&cas_locked, &locked_blob)?;
+    std::fs::write(&cas_secret, &secret_blob)?;
+
+    let spec = json!({
+        "hub_manifest_path": hub_path,
+        "plugin_manifest_path": plugin_path,
+        "wasm_path": wasm_path,
+        "cedar_policy_path": cedar_path,
+        "trusted_signers_hex": [pk_hex],
+        "allowed_capabilities": proof_caps,
+        "allow_wasi_plugins": true,
+        "repo_id": "Tantrh/plugins",
+        "cas_inputs": [cas_clean, cas_locked, cas_secret],
+        "outliner_targets": [
+            { "rel_path": "notes/plan.md", "current_blake3_hex": target_blake3_hex },
+            { "rel_path": "notes/lock.md", "current_blake3_hex": target_blake3_hex },
+        ],
+    });
+    std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
+    let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
+
+    let verify_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(
+        verify_out.status.success(),
+        "verify-hub-plugin failed: {}",
+        String::from_utf8_lossy(&verify_out.stderr)
+    );
+    let verified: Value = serde_json::from_slice(&verify_out.stdout)?;
+    assert_eq!(verified["verified"], true);
+    assert_eq!(verified["world"], world);
+
+    #[cfg(feature = "aot-wasmtime")]
+    {
+        // 1. Clean proposal round-trips through outliner_proposals.
+        let clean_out = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "propose",
+                "--args-json",
+                "[1,16]",
+                "--json",
+            ])
+            .output()?;
+        assert!(
+            clean_out.status.success(),
+            "clean outliner invoke failed: {}",
+            String::from_utf8_lossy(&clean_out.stderr)
+        );
+        let clean_val: Value = serde_json::from_slice(&clean_out.stdout)?;
+        assert_eq!(clean_val["ok"], true);
+        assert_eq!(clean_val["values"], json!([0]));
+        assert_eq!(clean_val["outliner_proposals_count"], 1);
+        assert_eq!(
+            clean_val["outliner_proposals"][0]["rel_path"],
+            "notes/plan.md"
+        );
+        assert_eq!(
+            clean_val["outliner_proposals"][0]["expected_blake3"],
+            target_blake3_hex
+        );
+        assert_eq!(
+            clean_val["outliner_proposals"][0]["actual_blake3"],
+            target_blake3_hex
+        );
+        assert_eq!(
+            clean_val["outliner_proposals"][0]["patch_utf8"],
+            "- mediated task\n"
+        );
+
+        // 2. Cedar-forbidden path is denied.
+        let locked_out = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "propose",
+                "--args-json",
+                "[2,16]",
+                "--json",
+            ])
+            .output()?;
+        assert!(locked_out.status.success());
+        let locked_val: Value = serde_json::from_slice(&locked_out.stdout)?;
+        assert_eq!(locked_val["ok"], true);
+        assert_eq!(locked_val["values"], json!([-1]));
+        assert_eq!(locked_val["outliner_proposals_count"], 0);
+        assert_eq!(locked_val["outliner_proposals"], json!([]));
+
+        // 3. Secret-bearing patch is rejected.
+        let sec_args = format!("[3,{}]", secret_patch.len());
+        let sec_out = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "propose",
+                "--args-json",
+                &sec_args,
+                "--json",
+            ])
+            .output()?;
+        assert!(sec_out.status.success());
+        let sec_val: Value = serde_json::from_slice(&sec_out.stdout)?;
+        assert_eq!(sec_val["ok"], true);
+        assert_eq!(sec_val["values"], json!([-1]));
+        assert_eq!(sec_val["outliner_proposals_count"], 0);
+        assert_eq!(sec_val["outliner_proposals"], json!([]));
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn srx_wasm_cli_invoke_hub_plugin_roundtrips_ui_slot_patches_and_enforces_cedar_and_xss()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-wasm");
+    let dir = std::env::temp_dir().join(format!("srx-wasm-hub-uislot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+
+    let sk = SigningKey::from_bytes(&[0x89u8; 32]);
+    let pk_hex: String = sk
+        .verifying_key()
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+
+    let wasm = ui_slot_host_probe_wasm();
+    let wasm_digest = sha256(&wasm);
+    let wasm_hex = srx_policy::sha256_hex_lower(&wasm);
+    let world = "sharbh:core/ui-slot-provider@2.0.0";
+    let cedar_src = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"MountPluginSlot",
+    resource == Srx::Plugin::"panel.blocked"
+);"#;
+    let slot_iface = srx_wit::WitInterfaceId::parse("sharbh:core/ui-slot-host@2.0.0")?;
+    let proof_caps = vec![
+        "sharbh:core/cas-store@2.0.0".to_owned(),
+        "sharbh:core/ui-slot-host@2.0.0".to_owned(),
+    ];
+
+    let mut plugin_manifest = PluginManifest {
+        plugin_id: "cli-hub-uislot".to_owned(),
+        version: "2.0.0".to_owned(),
+        wit_world: world.to_owned(),
+        wasm_sha256: wasm_digest,
+        declared_capabilities: vec![WitCapability::BlobRead, WitCapability::Custom(slot_iface)],
+        limits: ExtensionLimits::default(),
+        sigstore_pin: SigstorePin {
+            oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+            subject: "repo:Tantrh/plugins".to_owned(),
+            repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
+            expected_sha256: wasm_digest,
+        },
+        signer_public_key: [0u8; 32],
+        signature: Vec::new(),
+    };
+    sign_plugin_manifest(&mut plugin_manifest, &sk)?;
+
+    let hub_manifest = srx_proto::HubManifest {
+        schema_version: 1,
+        id: "cli-hub-uislot".to_owned(),
+        class: srx_proto::HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: wasm_hex.clone(),
+        byte_size: wasm.len() as u64,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![wasm_hex],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: proof_caps.clone(),
+            cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+            max_fuel_budget: ExtensionLimits::default().fuel_budget,
+            max_linear_memory_bytes: ExtensionLimits::default().max_linear_memory_bytes,
+            max_wall_timeout_ms: ExtensionLimits::default().wall_timeout_ms,
+            max_table_elements: ExtensionLimits::default().max_table_elements,
+        }),
+    };
+
+    let clean_tree = br#"{"kind":"badge","text":"ready"}"#;
+    let xss_tree = br#"{"html":"<script>alert(1)</script>"}"#;
+
+    let mut clean_blob = Vec::with_capacity(12 + clean_tree.len());
+    clean_blob.extend_from_slice(b"panel.status");
+    clean_blob.extend_from_slice(clean_tree);
+
+    let mut blocked_blob = Vec::with_capacity(13 + clean_tree.len());
+    blocked_blob.extend_from_slice(b"panel.blocked");
+    blocked_blob.extend_from_slice(clean_tree);
+
+    let mut xss_blob = Vec::with_capacity(12 + xss_tree.len());
+    xss_blob.extend_from_slice(b"panel.status");
+    xss_blob.extend_from_slice(xss_tree);
+
+    let wasm_path = dir.join("uislot.wasm");
+    let hub_path = dir.join("hub.json");
+    let plugin_path = dir.join("plugin.json");
+    let cedar_path = dir.join("overlay.cedar");
+    let cas_clean = dir.join("cas-clean.bin");
+    let cas_blocked = dir.join("cas-blocked.bin");
+    let cas_xss = dir.join("cas-xss.bin");
+    let spec_path = dir.join("spec.json");
+    std::fs::write(&wasm_path, &wasm)?;
+    std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
+    std::fs::write(&plugin_path, serde_json::to_vec(&plugin_manifest)?)?;
+    std::fs::write(&cedar_path, cedar_src)?;
+    std::fs::write(&cas_clean, &clean_blob)?;
+    std::fs::write(&cas_blocked, &blocked_blob)?;
+    std::fs::write(&cas_xss, &xss_blob)?;
+
+    let spec = json!({
+        "hub_manifest_path": hub_path,
+        "plugin_manifest_path": plugin_path,
+        "wasm_path": wasm_path,
+        "cedar_policy_path": cedar_path,
+        "trusted_signers_hex": [pk_hex],
+        "allowed_capabilities": proof_caps,
+        "allow_wasi_plugins": true,
+        "repo_id": "Tantrh/plugins",
+        "cas_inputs": [cas_clean, cas_blocked, cas_xss],
+    });
+    std::fs::write(&spec_path, serde_json::to_vec(&spec)?)?;
+    let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
+
+    let verify_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(
+        verify_out.status.success(),
+        "verify-hub-plugin failed: {}",
+        String::from_utf8_lossy(&verify_out.stderr)
+    );
+    let verified: Value = serde_json::from_slice(&verify_out.stdout)?;
+    assert_eq!(verified["verified"], true);
+    assert_eq!(verified["world"], world);
+
+    #[cfg(feature = "aot-wasmtime")]
+    {
+        // 1. Clean UI slot patch round-trips through ui_slot_patches.
+        let clean_out = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "patch",
+                "--args-json",
+                "[1,12,31]",
+                "--json",
+            ])
+            .output()?;
+        assert!(
+            clean_out.status.success(),
+            "clean ui-slot invoke failed: {}",
+            String::from_utf8_lossy(&clean_out.stderr)
+        );
+        let clean_val: Value = serde_json::from_slice(&clean_out.stdout)?;
+        assert_eq!(clean_val["ok"], true);
+        assert_eq!(clean_val["values"], json!([0]));
+        assert_eq!(clean_val["ui_slot_patches_count"], 1);
+        assert_eq!(clean_val["ui_slot_patches"][0]["slot_id"], "panel.status");
+        assert_eq!(
+            clean_val["ui_slot_patches"][0]["tree_json"],
+            r#"{"kind":"badge","text":"ready"}"#
+        );
+
+        // 2. Cedar-forbidden slot is denied.
+        let blocked_out = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "patch",
+                "--args-json",
+                "[2,13,31]",
+                "--json",
+            ])
+            .output()?;
+        assert!(blocked_out.status.success());
+        let blocked_val: Value = serde_json::from_slice(&blocked_out.stdout)?;
+        assert_eq!(blocked_val["ok"], true);
+        assert_eq!(blocked_val["values"], json!([-1]));
+        assert_eq!(blocked_val["ui_slot_patches_count"], 0);
+        assert_eq!(blocked_val["ui_slot_patches"], json!([]));
+
+        // 3. Active-script XSS patch is rejected.
+        let xss_out = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "patch",
+                "--args-json",
+                "[3,12,37]",
+                "--json",
+            ])
+            .output()?;
+        assert!(xss_out.status.success());
+        let xss_val: Value = serde_json::from_slice(&xss_out.stdout)?;
+        assert_eq!(xss_val["ok"], true);
+        assert_eq!(xss_val["values"], json!([-1]));
+        assert_eq!(xss_val["ui_slot_patches_count"], 0);
+        assert_eq!(xss_val["ui_slot_patches"], json!([]));
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
