@@ -32,7 +32,7 @@ All deliverables stay at `VERSION 0.0.1`. Primary pages and `gh-pages` mirrors r
 | **`OQ-S3`** | Pending trademark review ([sovereignty.md](./sovereignty.md)) that keeps `srx`, `sn`, and `pn` out of brand copy. The `.sn` extension stays allowed for Prangri. |
 | **`Register A` / `Register B`** | `Register A` holds flat geometric marks and OG cards; `Register B` holds illustrative mythic raster artwork ([ICONOGRAPHY.md](../brand/ICONOGRAPHY.md)). |
 | **`Zone-1`** | Public front doors (`README.md`, `brand/VOICE.md`, emitted `/` HTML, OG metadata, and `llms.txt`). Zone-2 holds archival specs and ADRs. |
-| **`G13` / `G14` / `44-state`** | Prangri checks: `G13` tests color-vision deficiency (CVD) contrast across 22 themes (44 light/dark states); `G14` targets a physical Pi Zero 2 W board. |
+| **`G13` / `G14` / `48-state`** | Prangri checks: `G13` tests color-vision deficiency (CVD) contrast across 24 themes (48 light/dark states); `G14` targets a physical Pi Zero 2 W board. |
 | **`Checkpoint 0C`** | First release checkpoint that ships signed runnable Sharbh binaries ([roadmap.md](./roadmap.md)). |
 | **`Wave-0 effects` / `Wave 3`** | Shulni language effect set and Prangri `.sn` package set (distinct from Track 0 and Track 1). |
 | **`Cedar Gate` / `Tier-3 caveat`** | Fail-closed Cedar policy check with the same-UID / BestEffort caveat documented in [narrative.md](./narrative.md). |

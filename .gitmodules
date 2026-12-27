@@ -19,12 +19,12 @@
   branch = main
   update = merge
 [submodule "catalog"]
-	path = catalog
-	url = https://github.com/SharbhDev/catalog.git
-	branch = main
-	update = merge
+  path = catalog
+  url = https://github.com/SharbhDev/catalog.git
+  branch = main
+  update = merge
 [submodule "mandrh"]
-	path = mandrh
-	url = https://github.com/SharbhDev/mandrh.git
-	branch = main
-	update = merge
+  path = mandrh
+  url = https://github.com/SharbhDev/mandrh.git
+  branch = main
+  update = merge

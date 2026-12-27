@@ -55,7 +55,7 @@ max_flash_hz: 3
 
 This document defines the visual grammar, semantic colors, typography rules, and security contracts for all six Sharbh surfaces: `srx` CLI, `srx-tui`, `srx-ui`, `srx-web`, `srx-mobile`, and `srx-kit::tv`.
 
-Sharbh uses a multi-file `schema_version = 2` source layout: `brand/tokens.toml` (manifest, families, anchors, ramps, 4 sealed `Safety Capsule` palettes, shared defaults, typography, spacing, radii, and motion) plus 11 files under `brand/themes/*.toml` (10 symmetric family files and `contrast.toml`). Zero-dependency `crates/srx-docgen` checks all files, updates the YAML front matter above, updates [ICONOGRAPHY.md](./ICONOGRAPHY.md) Section 2, and generates zero-relocation `.rodata` tables in `brand/generated/tokens.rs`.
+Sharbh uses a multi-file `schema_version = 2` source layout: `brand/tokens.toml` (manifest, families, anchors, ramps, 4 sealed `Safety Capsule` palettes, shared defaults, typography, spacing, radii, and motion) plus 12 files under `brand/themes/*.toml` (11 symmetric family files and `contrast.toml`). Zero-dependency `crates/srx-docgen` checks all files, updates the YAML front matter above, updates [ICONOGRAPHY.md](./ICONOGRAPHY.md) Section 2, and generates zero-relocation `.rodata` tables in `brand/generated/tokens.rs`.
 
 Responsive breakpoints, TV safe areas, `AccessKit` cadence, and `OverlayDispatcher` rules stay in [surfaces.md](../specs/surfaces.md).
 
@@ -73,15 +73,16 @@ Do not use `Tier-1` or `Tier-2` for token layers. `Tier 1-3` names Sandbox Isola
 
 ---
 
-## 2. Sharbh Trika (`Sharbh -> Prangri -> Shulni`) and Path Alignment
+## 2. Sharbh Vyuha (`Sharbh -> Prangri -> Shulni -> Mandrh`) and Path Alignment
 
-The brand system unites three pillars derived from classical *Sharabheshwara* iconography:
+The brand system unites four pillars across independent `SharbhDev` repositories (`ADR-0009`, `ADR-0033`):
 
 | Pillar | Source & Path | CLI / Extension | Palette & Syntax Strategy | Architecture Boundary |
 | :--- | :--- | :--- | :--- | :--- |
-| **`Sharbh`** (Center) | *Sharabha* / *Sharabheshwara* — Sovereign Synthesis | `sharbh` / `sr` (`srx`) | Slate / White (`258°`), balanced hexadic 6-hue spectrum, marbled emerald-green and cosmic sapphire-blue wings. | Immutable `srxd` kernel and 6 native surfaces. |
-| **`Prangri`** (Left Wing; `viewer-right`) | *Pratyangira* — Left-Hand Path (`Vamacara` / `Aghora`) | `prangri` / `pn` | `Indranila` midnight-sapphire (`237°`), flame-gold (`L <= 0.76`), lion-crimson; component chiaroscuro. | Out-of-tree `Apache-2.0` GUI toolkit or conditional Phase B2 `srx-gui` behind `StranglerSeam`. |
-| **`Shulni`** (Right Wing; `viewer-left`) | *Shulini* — Right-Hand Path (`Dakshinacara`) | `shulni` / `sn` (`.sn`) | Emerald obsidian (`166°`), bright emerald, jade-teal; 4-anchor algebraic editorial. | External `Interop` language over frozen 20-role `SyntaxTokens` (dot-prefix fallback, zero invented `.sn` keywords). |
+| **`Sharbh`** (Center) | `Manikya` (ruby) obsidian and gold | `sharbh` / `sr` (`srx`) | Manikya ruby (`#180C10` / `#FFF3F7`), molten amber accent, balanced hexadic 6-hue spectrum. | Immutable `srxd` kernel and 6 native surfaces. |
+| **`Prangri`** (Wing) | `Indranila` sapphire and flame-gold | `prangri` / `pn` | `Indranila` midnight-sapphire (`237°`), flame-gold (`L <= 0.76`), crimson; component chiaroscuro. | Standalone `Apache-2.0` UI toolkit in Shulni (`.sn`) behind `StranglerSeam`. |
+| **`Shulni`** (Wing) | `Marakata` emerald obsidian | `shulni` / `sn` (`.sn`) | Emerald obsidian (`166°`), bright emerald, jade-teal; 4-anchor algebraic editorial. | External `Interop` language over frozen 20-role `SyntaxTokens`. |
+| **`Mandrh`** (Substrate) | `Padmaraga` + `Sphatika` alpenglow rose | `mandrh` / `mn` | Himalayan Alpenglow Rose (`345°`, `#181021` / `#F6E5F0`); alpenglow contrast. | Optional capability-isolated Agentic OS substrate (`ADR-0033`). |
 
 * **`Prangri` toolkit contract:** Consume `brand/tokens.toml` and `brand/themes/*.toml` via `From<Rgba8>`, enforce the 4 sealed `Safety Capsule` palettes, align to the `4 px` grid, and obey motion caps (`120/200 ms`, `<= 3 Hz`, `0 ms` reduced). Keep `pn` types out of `srx-kit`, `srx-tui`, `srx-mobile`, and `srx-web`.
 * **`Shulni` (`.sn`) syntax contract:** Bind future permissive `tree-sitter-shulini` captures strictly onto the 20 canonical `SyntaxTokens` roles (`keyword`, `keyword_control`, `type`, `type_builtin`, `function`, `function_builtin`, `string`, `string_escape`, `number`, `constant`, `comment`, `comment_doc`, `operator`, `punctuation`, `variable`, `variable_parameter`, `property`, `attribute`, `macro`, `tag`).
@@ -91,7 +92,7 @@ The brand system unites three pillars derived from classical *Sharabheshwara* ic
 
 ## 3. Theme Families, Polarity Themes, and `CVD` Mode
 
-Sharbh ships **10 symmetric light/dark Indic-Scholarly families (`20` themes)** plus **2 separate high-contrast baselines (`hc-dark`, `hc-light`)** = **`22` built-in themes** and **`44` materialized `cvd_safe` states**. All 44 states reside in pure zero-relocation `.rodata` (`13,164 B` / `12.86 KiB`, `< 20 KiB` cap).
+Sharbh ships **11 symmetric light/dark Indic-Scholarly families (`22` themes)** plus **2 separate high-contrast baselines (`hc-dark`, `hc-light`)** = **`24` built-in themes** and **`48` materialized `cvd_safe` states**. All 48 states reside in pure zero-relocation `.rodata` (`< 20 KiB` cap; exact byte count emitted by `STATIC_TABLE_BYTES` in `brand/generated/tokens.rs`).
 
 <!-- srx:sync:start:brand_families_table -->
 | Family | Dark Theme | Light Theme | Syntax Strategy | Role |

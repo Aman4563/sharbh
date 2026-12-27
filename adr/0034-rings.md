@@ -5,7 +5,7 @@
 * **Status:** Accepted
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** `2026-12-27`
-* **Amends:** [ADR-0002](./0002-crdt.md), [ADR-0019](./0019-licensing.md), [ADR-0029](./0029-ptc.md)
+* **Amends:** [ADR-0002](./0002-crdt.md), [ADR-0019](./0019-licensing.md), [ADR-0029](./0029-ptc.md), [ADR-0033](./0033-mandrh.md)
 * **Scope:** Five-layer monotonic crate topology (`L0`–`L4`), lean `v0.1.0` `18`-crate core (`CUJ 1`), `#![no_std]` Unicode guard unification in `srx-proto`, `srx-sys` Unix flag exports, `cargo xtask arch check` ratchet, and global `deny.toml` bans for `biscuit-auth`, `difftastic`, and `aya-ebpf`.
 
 ## Context
