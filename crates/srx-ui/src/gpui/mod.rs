@@ -18,6 +18,7 @@ pub mod palette;
 pub mod plugins;
 pub mod pty;
 pub mod rail;
+pub mod rpc;
 pub mod splits;
 pub mod state;
 pub mod subview;
