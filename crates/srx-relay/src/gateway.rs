@@ -842,11 +842,10 @@ async fn handle_client(
         let err = serde_json::json!({ "error": "unauthorized" });
         return write_json(&mut stream, 401, "Unauthorized", &err, origin.as_deref()).await;
     };
-    if let Some(surf) = req.headers.get("x-srx-surface") {
-        let s = surf.trim().to_ascii_lowercase();
-        if s == "tv" || s == "tv_kiosk" {
-            principal = AuthPrincipal::ReadOnlyKiosk;
-        }
+    if let Some(surf) = req.headers.get("x-srx-surface")
+        && is_kiosk_surface(surf)
+    {
+        principal = AuthPrincipal::ReadOnlyKiosk;
     }
 
     if req.method == "GET" && req.path == "/api/v1/models" {
@@ -1592,10 +1591,27 @@ fn is_kiosk_surface(raw: &str) -> bool {
 }
 
 fn is_kiosk_forbidden_get(path: &str) -> bool {
-    path.starts_with("/api/v1/identity/") && path != "/api/v1/identity/status"
+    let mut norm = String::with_capacity(path.len());
+    let mut prev_slash = false;
+    for ch in path.chars().map(|c| c.to_ascii_lowercase()) {
+        if ch == '/' {
+            if !prev_slash {
+                norm.push('/');
+            }
+            prev_slash = true;
+        } else {
+            norm.push(ch);
+            prev_slash = false;
+        }
+    }
+    norm == "/api/v1/identity"
+        || (norm.starts_with("/api/v1/identity/") && norm != "/api/v1/identity/status")
 }
 
 fn filter_kiosk_identity_status(resp_bytes: &[u8]) -> Option<Vec<u8>> {
+    if resp_bytes.len() > MAX_IDENTITY_BODY_BYTES {
+        return None;
+    }
     let mut status: srx_proto::IdStatusResp = serde_json::from_slice(resp_bytes).ok()?;
     status
         .vault_epochs
@@ -4592,6 +4608,12 @@ mod opencode_tests {
         assert!(is_kiosk_forbidden_get("/api/v1/identity/federation/list"));
         assert!(is_kiosk_forbidden_get("/api/v1/identity/profiles"));
         assert!(is_kiosk_forbidden_get("/api/v1/identity/mailbox/status"));
+        assert!(is_kiosk_forbidden_get("/api/v1/identity"));
+        assert!(is_kiosk_forbidden_get("/api/v1/identity/status/"));
+        assert!(is_kiosk_forbidden_get("//api/v1/identity/devices"));
+        assert!(is_kiosk_forbidden_get("/API/V1/IDENTITY/devices"));
+        assert!(is_kiosk_forbidden_get("/api/v1/identity/./devices"));
+        assert!(is_kiosk_forbidden_get("/api/v1/identity/%64evices"));
         assert!(!is_kiosk_forbidden_get("/api/v1/identity/status"));
         assert!(!is_kiosk_forbidden_get("/api/v1/status"));
 
@@ -4630,6 +4652,8 @@ mod opencode_tests {
             srx_proto::VaultId::AppearanceWallboard
         );
         assert!(filter_kiosk_identity_status(b"not-json").is_none());
+        let oversized_status = vec![b' '; MAX_IDENTITY_BODY_BYTES + 1];
+        assert!(filter_kiosk_identity_status(&oversized_status).is_none());
 
         for bad in [
             "../etc/passwd",
