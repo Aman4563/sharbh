@@ -472,6 +472,7 @@ pub fn render_learn_hub(
 <a class=\"btn\" href=\"{}\">{} Policy Cookbook</a> \
 <a class=\"btn\" href=\"{}\">{} Verify Cookbook</a> \
 <a class=\"btn\" href=\"{}\">{} Site Cookbook</a> \
+<a class=\"btn\" href=\"{}\">{} First PR Cookbook</a> \
 <a class=\"btn\" href=\"{}\">{} Troubleshooting</a> \
 <a class=\"btn\" href=\"{}\">{} Reference</a>\
 </p>\n\
@@ -507,6 +508,8 @@ pub fn render_learn_hub(
         icon("check"),
         href("/learn/cookbook-site/"),
         icon("globe"),
+        href("/learn/cookbook-pr/"),
+        icon("git-branch"),
         href("/learn/troubleshooting/"),
         icon("shield-alert"),
         href("/reference/"),

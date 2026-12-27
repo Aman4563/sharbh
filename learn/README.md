@@ -39,6 +39,7 @@ Choose the entry door that matches your goal today.
 | [cookbook-policy.md](./cookbook-policy.md) | Security and policy contributors | Inspect `baseline.cedar`, preview `srx init`, and verify katas offline. |
 | [cookbook-verify.md](./cookbook-verify.md) | All contributors | Verify docs, research citations, flagship budgets, and all ten katas. |
 | [cookbook-site.md](./cookbook-site.md) | Web and portal contributors | Verify agent sync, docs checks, and `srx-site` unit tests locally. |
+| [cookbook-pr.md](./cookbook-pr.md) | First-time contributors | Create a branch, run hooks, verify katas, and open a DCO PR in 15 minutes. |
 | [troubleshooting.md](./troubleshooting.md) | All contributors | Four-part cards for DCO hooks, `STE-001`, `SRX_NO_PREBUILT`, and macOS posture. |
 | [intern.md](./intern.md) | New contributors | Local-first mental model, verdict tiers, and safe fork PR loop. |
 | [developer.md](./developer.md) | Runtime and policy engineers | Prompt budgets, `/undo` checkpoints, and Cedar policy rules. |

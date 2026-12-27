@@ -52,7 +52,7 @@
 | **Run it in 5 minutes** | `cargo run -p srx -- demo --json` (offline, zero Docker, zero SSH keys) | [learn/quickstart.md](./learn/quickstart.md) |
 | **Submit your first PR** | Fork on GitHub, run `cargo xtask install-hooks`, commit with `git commit -s` | [CONTRIBUTING.md](./CONTRIBUTING.md) |
 | **Work with an AI agent** | Run `/start <slug>` in Claude Code, Codex, Cursor, Gemini CLI, OpenCode, or Antigravity | [.agents/doors/start.md](./.agents/doors/start.md) |
-| **Explore all tracks** | Browse role handbooks, plain-English terms, and sibling Vyuha portals | [learn/README.md](./learn/README.md) · [sharbh.dev/learn/](https://sharbh.dev/learn/) |
+| **Explore all tracks** | Browse role handbooks, 5 cookbooks, plain-English terms, and sibling Vyuha portals | [learn/README.md](./learn/README.md) · [sharbh.dev/learn/](https://sharbh.dev/learn/) |
 
 > **In one line:** One local-first pure-Rust runtime to run, isolate, and verify code agents across six native surfaces with zero Docker and zero leaked secrets.
 

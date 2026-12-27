@@ -36,6 +36,7 @@ Sharbh stores canonical agent rules and command prompts under `.agents/` and ren
 ## Next Steps
 
 * Open [cookbook-wrap.md](./cookbook-wrap.md) to run `srx doctor` and `srx wrap` offline.
+* Open [cookbook-pr.md](./cookbook-pr.md) to ship your first signed DCO pull request in 15 minutes.
 * Open [troubleshooting.md](./troubleshooting.md) to fix DCO, `STE-001`, or build errors.
 * Open the [Intern Handbook](./intern.md) to learn Sharbh terms and clean-room verdict tiers.
 * Open [CONTRIBUTING.md](../CONTRIBUTING.md) to submit your first DCO pull request.
