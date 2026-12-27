@@ -1296,6 +1296,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: calico
+    name: Calico
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE.md and licenses/ verified)"
+    dossier_path: dossiers/calico/README.md
+    local_checkout: null
+    upstream_repo: projectcalico/calico
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: camel
     name: CAMEL
     track: Section 8B. Rust Agent SDKs & Cross-Language Frameworks
@@ -1736,6 +1748,18 @@ sources:
     dossier_path: dossiers/clickhouse/README.md
     local_checkout: null
     upstream_repo: ClickHouse/ClickHouse
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: clickhouse-operator
+    name: Altinity ClickHouse Operator
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE, NOTICE, and THIRD_PARTY_NOTICES.md verified)"
+    dossier_path: dossiers/clickhouse-operator/README.md
+    local_checkout: null
+    upstream_repo: Altinity/clickhouse-operator
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -3564,6 +3588,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: flannel
+    name: Flannel
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/flannel/README.md
+    local_checkout: null
+    upstream_repo: flannel-io/flannel
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: fleet-swarms
     name: Multi-Agent Fleet Swarms and Loop Orchestrators
     track: "Section 2. Agentic Development Environments, Worktree Orchestrators and Multi-Agent Workspaces"
@@ -3792,6 +3828,30 @@ sources:
     last_checked_ref: null
     last_release_tag: v1.2.1
     last_polled_at: 2026-12-20
+  - slug: gatekeeper
+    name: OPA Gatekeeper
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and NOTICE verified)"
+    dossier_path: dossiers/gatekeeper/README.md
+    local_checkout: null
+    upstream_repo: open-policy-agent/gatekeeper
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: gateway-api
+    name: Kubernetes Gateway API
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/gateway-api/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/gateway-api
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: gemini-cli
     name: Gemini CLI (google-gemini/gemini-cli)
     track: Section 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
@@ -4185,6 +4245,18 @@ sources:
     local_checkout: null
     upstream_repo: gptme/gptme
     poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: gpu-operator
+    name: NVIDIA GPU Operator
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and THIRD_PARTY_NOTICES.md verified)"
+    dossier_path: dossiers/gpu-operator/README.md
+    local_checkout: null
+    upstream_repo: NVIDIA/gpu-operator
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -6405,6 +6477,18 @@ sources:
     local_checkout: null
     upstream_repo: MariaDB/server
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: mariadb-operator
+    name: MariaDB Operator
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE and licenses/ verified; Sharbh core remains strictly Apache-2.0)"
+    dossier_path: dossiers/mariadb-operator/README.md
+    local_checkout: null
+    upstream_repo: mariadb-operator/mariadb-operator
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -9633,6 +9717,18 @@ sources:
     local_checkout: null
     upstream_repo: null
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: spark-operator
+    name: Kubeflow Spark Operator
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/spark-operator/README.md
+    local_checkout: null
+    upstream_repo: kubeflow/spark-operator
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -46633,6 +46729,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: bac6119f6f875ca7
+  - id: FEAT-CALICO-001
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Per-node policy agent (felix/, node/, cni-plugin/)"
+    summary: Programs Linux routes and network-security enforcement rules locally on each cluster node.
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2af17351a498e14f
+  - id: FEAT-CALICO-002
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Control-plane fanout (typha/, kube-controllers/, apiserver/)"
+    summary: Scales datastore watches cleanly across large clusters without overloading the Kubernetes API server.
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5565ed082306cb15
+  - id: FEAT-CALICO-003
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Operator & CLI (operator/, calicoctl/, libcalico-go/)"
+    summary: "Standardizes installation, upgrades, and policy administration via typed Go client libraries."
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c6a6ee8b3c2ac9f2
+  - id: FEAT-CALICO-004
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Built-in flow observability (goldmane/, whisker/, whisker-backend/)"
+    summary: Aggregates and visualizes cluster network flow logs and policy verdicts natively.
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d87a3cc3a8a937b
+  - id: FEAT-CALICO-005
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Layer-7 & service-mesh tie-ins (app-policy/, istio/, pod2daemon/)"
+    summary: Extends network policy enforcement into workload-identity and Istio-integrated traffic paths.
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 501c1485621b6e42
+  - id: FEAT-CALICO-006
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "BGP & cert tooling (confd/, crypto/, key-cert-provisioner/, guardian/)"
+    summary: "Manages routing peers, TLS certificates, and cluster trust plumbing in-tree."
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 87c25592853c707e
+  - id: FEAT-CALICO-007
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Triple-branch active patching (v3.33.1, v3.32.4, v3.31.7)"
+    summary: Maintains three concurrent release series with brisk monthly updates.
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c5bc305e06186f42
+  - id: FEAT-CALICO-008
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Clean backlog (84 open issues, 7,464 stars)"
+    summary: Tight issue hygiene for a broad enterprise CNI monorepo.
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b93853b56018ab92
+  - id: FEAT-CALICO-009
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Packaging & tests (charts/, manifests/, e2e/, test-tools/, release/)"
+    summary: "Covers Helm, raw manifests, and end-to-end networking verification."
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 577b8921e1a7daa5
+  - id: FEAT-CALICO-010
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance & design records (DESIGN.md, design/, SECURITY.md, AI_POLICY.md, .oss-scanner)"
+    summary: Documents architectural changes and security policies transparently.
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e9cf272cf1f9e396
+  - id: FEAT-CALICO-011
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local developer workstations free of privileged CNI agents and BGP routers, and classifies Apache-2.0 Calico strictly as a remote Kubernetes networking and policy I..."
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 108a0279d21bdd0c
+  - id: FEAT-CALICO-012
+    kind: feature
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers enterprise Apache-2.0 CNI and network-security enforcement (v3.33.1, 7,464 stars..."
+    summary: "Offers enterprise Apache-2.0 CNI and network-security enforcement (v3.33.1, 7,464 stars, 84 issues) with typha/, calicoctl/, goldmane/, whisker/, and triple-branch patching."
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2dc461d56a67826b
   - id: FEAT-CAMEL-001
     kind: feature
     source_slug: camel
@@ -57953,6 +58289,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 92afdf3ab207d34c
+  - id: FEAT-CLICKHOUSE-OPERATOR-001
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative ClickHouse clusters (cmd/, pkg/)"
+    summary: "Provisions, scales, configures, and upgrades sharded and replicated ClickHouse clusters via Kubernetes custom resources."
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: da1181bf689ce05f
+  - id: FEAT-CLICKHOUSE-OPERATOR-002
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Operational manifests (deploy/, config/)"
+    summary: "Ships install YAML, RBAC templates, and sample cluster definitions ready for GitOps adoption."
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 68f759ab05fa188f
+  - id: FEAT-CLICKHOUSE-OPERATOR-003
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Observability dashboards (grafana-dashboard/)
+    summary: Bundles ClickHouse cluster metrics views compatible with Prometheus and Grafana.
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b75c8200d7e00158
+  - id: FEAT-CLICKHOUSE-OPERATOR-004
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Rapid release cadence (release-0.28.1, release-0.28.0, release-0.27.4)"
+    summary: Ships fresh patches right into late December 2026 (2026-12-25).
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6af05d97f751a0d7
+  - id: FEAT-CLICKHOUSE-OPERATOR-005
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Low open-issue backlog (58 open issues, 2,591 stars)"
+    summary: Clean day-to-day triage across 606 forks.
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 77542febb53bbcdf
+  - id: FEAT-CLICKHOUSE-OPERATOR-006
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Notice & dependency attribution (LICENSE, NOTICE, THIRD_PARTY_NOTICES.md)"
+    summary: Documents Apache-2.0 distribution and upstream notices transparently.
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f675814d3adab0cc
+  - id: FEAT-CLICKHOUSE-OPERATOR-007
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release history ledger (release/, releases/, CHANGELOG.md)"
+    summary: Tracks historical manifest snapshots and upgrade notes in-tree.
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4a98fb6747b051b0
+  - id: FEAT-CLICKHOUSE-OPERATOR-008
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Contributor loop (dev/, devspace.yaml, dockerfile/, tools/)"
+    summary: Uses DevSpace configs and container recipes for operator testing.
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b7b23e751f3e6aab
+  - id: FEAT-CLICKHOUSE-OPERATOR-009
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automated test suites (tests/, hack/, .yamllint.yaml)"
+    summary: "Validates cluster provisioning, scaling, and YAML syntax across releases."
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b5769caf4d55164
+  - id: FEAT-CLICKHOUSE-OPERATOR-010
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Secret hygiene (.gitsecret)
+    summary: Marks encrypted test/repo secret management explicitly in root.
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 106c764f058d29fd
+  - id: FEAT-CLICKHOUSE-OPERATOR-011
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh uses pure-Rust local storage for ADE state and classifies Apache-2.0 Altinity ClickHouse Operator strictly as an optional remote OLAP-database Interop operator (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 82bef5a703038750
+  - id: FEAT-CLICKHOUSE-OPERATOR-012
+    kind: feature
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a dependable Apache-2.0 ClickHouse Kubernetes operator (release-0.28.1, 2,591 st..."
+    summary: "Offers a dependable Apache-2.0 ClickHouse Kubernetes operator (release-0.28.1, 2,591 stars, 58 issues) with grafana-dashboard/, NOTICE, THIRD_PARTY_NOTICES.md, and fresh patches."
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5757df2ea24de4dc
   - id: FEAT-CLINE-001
     kind: feature
     source_slug: cline
@@ -105733,6 +106309,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 885fe8ace2498663
+  - id: FEAT-FLANNEL-001
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Simple L3 overlay fabric (main.go, cmd/, pkg/)"
+    summary: Assigns per-node pod subnets across Kubernetes hosts to deliver flat pod-to-pod routing with minimal configuration.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 821097cc27a84d88
+  - id: FEAT-FLANNEL-002
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Helm & raw manifests (chart/, dist/)"
+    summary: "Distributes ready-to-apply DaemonSet installs compatible with K3s, kubeadm, and bare-metal clusters."
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 86e9bdb7f27c5ccd
+  - id: FEAT-FLANNEL-003
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Continuous fuzzing (.clusterfuzzlite/)
+    summary: Hardens packet and subnet parsing paths via automated OSS-Fuzz/ClusterFuzzLite checks.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce8e13aeff3d9e70
+  - id: FEAT-FLANNEL-004
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Monthly patch cadence (v0.29.0, v0.28.11, v0.28.10)"
+    summary: Delivers steady security and Go dependency refreshes through December 2026.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e68984e9243fb1e1
+  - id: FEAT-FLANNEL-005
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Ultra-lean backlog (13 open issues, 9,590 stars)"
+    summary: "Exceptionally clean maintenance posture across nearly 10,000 stars and 2,877 forks."
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2ef781cd6c380516
+  - id: FEAT-FLANNEL-006
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Community governance (GOVERNANCE.md, OWNERS, DCO, ADOPTERS.md, ROADMAP.md)"
+    summary: Preserves neutral flannel-io stewardship after transfer from CoreOS.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 30cab6aa6a4192f3
+  - id: FEAT-FLANNEL-007
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security & scan hygiene (SECURITY.md, .trivyignore)"
+    summary: Publishes root vulnerability reporting instructions and tracked container-scan exceptions.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4cedab4debc74aa8
+  - id: FEAT-FLANNEL-008
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automated test suites (main_test.go, e2e/, functional/)"
+    summary: Validates backend subnet allocation and cluster connectivity regressions.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a59f9c32de404758
+  - id: FEAT-FLANNEL-009
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container image pipeline (images/, Makefile, go.mod, go.sum)"
+    summary: Builds compact cross-platform DaemonSet images cleanly.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 450c32ee94c8649e
+  - id: FEAT-FLANNEL-010
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Activity & contributor context (ACTIVITY_SUMMARY_2025.md, CLAUDE.md, Documentation/)"
+    summary: Documents annual maintenance output and agent-friendly repo guidance.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ec11e5557e97cb10
+  - id: FEAT-FLANNEL-011
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local developer laptops free of kernel overlay interfaces and CNI DaemonSets, and classifies Apache-2.0 Flannel strictly as a remote Kubernetes networking Interop b..."
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 86e982467e68759b
+  - id: FEAT-FLANNEL-012
+    kind: feature
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the simplest battle-tested Apache-2.0 Kubernetes overlay CNI (9,590 stars, 13 ..."
+    summary: "Provides the simplest battle-tested Apache-2.0 Kubernetes overlay CNI (9,590 stars, 13 open issues) with active v0.29.0 releases, .clusterfuzzlite/, and SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dd22aecf5caa8e04
   - id: FEAT-FLEET-SWARMS-001
     kind: feature
     source_slug: fleet-swarms
@@ -110713,6 +111529,486 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 700a387ddc127f8d
+  - id: FEAT-GATEKEEPER-001
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Validating & mutating admission controller (main.go, apis/, pkg/)"
+    summary: Evaluates Kubernetes API requests against reusable constraint templates and policies via OPA.
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L39
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b02c5a319dc5d599
+  - id: FEAT-GATEKEEPER-002
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offline testing CLI (gator.Dockerfile, cmd/)"
+    summary: Lets engineers verify policies against manifests in CI before hitting live clusters.
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 96a1d3a240dd703c
+  - id: FEAT-GATEKEEPER-003
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Template library (library/, example/, demo/)"
+    summary: "Ships curated starter policies for pod security, labels, registries, and resource bounds."
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d6df3ff60c77acc1
+  - id: FEAT-GATEKEEPER-004
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Staging & Helm packaging (charts/, config/, deploy/, manifest_staging/)"
+    summary: Manages CRD upgrades and chart installations safely via crd.Dockerfile and helm_migrate.sh.
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 33eeebec58b4c00a
+  - id: FEAT-GATEKEEPER-005
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Independent security audit (SECURITY.md, SECURITY_AUDIT.pdf, NOTICE)"
+    summary: Publishes formal third-party audit documentation directly in the repository.
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 69f1bd1e593f5993
+  - id: FEAT-GATEKEEPER-006
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Strong quarterly cadence (v3.24.0, v3.23.1, v3.23.0)"
+    summary: "Uses beta and RC stages (v3.24.0-beta.0, v3.24.0-rc.0) before stable minors."
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3ce5e3188950157d
+  - id: FEAT-GATEKEEPER-007
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release automation (cliff.toml, build/, hack/)"
+    summary: Standardizes changelogs and container builds across releases.
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c950172e39ac9715
+  - id: FEAT-GATEKEEPER-008
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes API lint checks (.golangci-kube-api-linter.yaml, .golangci.yaml, _typos.toml..."
+    summary: Guards CRD schema stability and Go style cleanly.
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a4a1c38964c9c1c4
+  - id: FEAT-GATEKEEPER-009
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Contributor guidance (AGENTS.md, Tiltfile, PROJECT, test/)"
+    summary: Supports human and agent contributors testing live admission webhooks.
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1e12755bb1b5a1c8
+  - id: FEAT-GATEKEEPER-010
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Moderate backlog (158 open issues, 910 forks)"
+    summary: "Steady, mature CNCF stewardship inside open-policy-agent/."
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L48
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c5509b5ed2ff9bf9
+  - id: FEAT-GATEKEEPER-011
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh runs local Cedar and WASI policy checks inside srx-policy with zero Kubernetes dependency, and classifies Apache-2.0 OPA Gatekeeper strictly as an optional remote Kuberne..."
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L49
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 16426e0f765de23c
+  - id: FEAT-GATEKEEPER-012
+    kind: feature
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a mature, audited CNCF Apache-2.0 admission controller (v3.24.0, 4,317 stars) wi..."
+    summary: "Offers a mature, audited CNCF Apache-2.0 admission controller (v3.24.0, 4,317 stars) with gator offline testing, library/, SECURITY.md, and SECURITY_AUDIT.pdf."
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L199
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 04bf3c1fb0ef8698
+  - id: FEAT-GATEWAY-API-001
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Role-oriented routing APIs (api/, apis/, apisx/, roles/)"
+    summary: "Replaces monolithic Ingress annotations with structured GatewayClass, Gateway, and route resources separated by team role."
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4df82d96c657088c
+  - id: FEAT-GATEWAY-API-002
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Conformance suite (conformance/, tests/)"
+    summary: "Provides vendor-neutral verification tests confirming that controllers like Envoy Gateway, Contour, or Cilium implement the spec faithfully."
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8a82caa7ee7fa48f
+  - id: FEAT-GATEWAY-API-003
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Enhancement proposals (geps/)
+    summary: Documents every API addition and graduation path openly under SIG-Network governance.
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b7a27f39f6a76294
+  - id: FEAT-GATEWAY-API-004
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Inspection CLI (gwctl/)
+    summary: "Helps platform engineers and developers debug cross-namespace routes, policies, and gateway attachments cleanly."
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3a7cc5eb1b20d0a1
+  - id: FEAT-GATEWAY-API-005
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CRD compatibility gating (crdify.yaml, crd-ref-docs.yaml)"
+    summary: Checks API diff safety automatically before shipping new CRD releases.
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fec411df917487a9
+  - id: FEAT-GATEWAY-API-006
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Wasm & experimental tracks (wasm/, apisx/)"
+    summary: Explores extensible filters and next-generation experimental routing features without destabilizing GA resources.
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 77e90ed806a5bb47
+  - id: FEAT-GATEWAY-API-007
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "OpenVEX vulnerability tracking (.openvex/, SECURITY_CONTACTS)"
+    summary: Publishes machine-readable vulnerability exploitability statements in-tree.
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2cd23ddc61d7d008
+  - id: FEAT-GATEWAY-API-008
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual-branch maintenance (v1.7.1, v1.6.3)"
+    summary: Keeps both current and previous stable minors patched through late 2026.
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ffbf3186cb546ab0
+  - id: FEAT-GATEWAY-API-009
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-module workspace (go.work, go.mod, applyconfiguration/)"
+    summary: "Separates API types, client helpers, and tooling cleanly."
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: de16032d3ae52337
+  - id: FEAT-GATEWAY-API-010
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance & AI policy (OWNERS, OWNERS_ALIASES, AI-POLICY.md, RELEASE_MANAGEMENT.md)"
+    summary: Follows official kubernetes-sigs stewardship rules.
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fe25b1a548488596
+  - id: FEAT-GATEWAY-API-011
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh uses pure-Rust HTTP/3 and transport layers locally, and classifies Apache-2.0 Kubernetes Gateway API strictly as the standard remote cluster ingress-API Interop specifica..."
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a159a64031ab4a94
+  - id: FEAT-GATEWAY-API-012
+    kind: feature
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the official SIG-Network Apache-2.0 routing specification (v1.7.1, 3,098 stars..."
+    summary: "Provides the official SIG-Network Apache-2.0 routing specification (v1.7.1, 3,098 stars) with conformance/, gwctl/, crdify.yaml, .openvex/, and roles/."
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b678432d1ae3e20
   - id: FEAT-GEMINI-CLI-001
     kind: feature
     source_slug: gemini-cli
@@ -121613,6 +122909,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 974457c49056bf48
+  - id: FEAT-GPU-OPERATOR-001
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automated GPU stack lifecycle (controllers/, cmd/, api/)"
+    summary: "Provisions and upgrades NVIDIA drivers, container runtimes, device plugins, and monitoring components across Kubernetes nodes declaratively."
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 22a433bbbc78ce47
+  - id: FEAT-GPU-OPERATOR-002
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Component version pinning (versions.mk, assets/)"
+    summary: "Keeps driver, toolkit, and plugin compatibility aligned within each CalVer release (v26.7.3)."
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2d2b7e9d1f5a4408
+  - id: FEAT-GPU-OPERATOR-003
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Self-check validation (validator/, tests/)"
+    summary: "Verifies that driver loading, container GPU passthrough, and toolkit hooks succeed on each node after rollout."
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8fef79ac78e0aef4
+  - id: FEAT-GPU-OPERATOR-004
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Deployment & OLM packaging (deployments/, manifests/, bundle/, examples/)"
+    summary: "Supports Helm, raw manifests, and OpenShift/OLM operator deployments."
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 174c1234d86d8b15
+  - id: FEAT-GPU-OPERATOR-005
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-arch builds (multi-arch.mk, native-only.mk, docker/)"
+    summary: Targets both amd64 and arm64 datacenter GPU nodes.
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ea633db55fc568ac
+  - id: FEAT-GPU-OPERATOR-006
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Monthly CalVer patch train (v26.7.3, v26.7.2, v26.7.1)"
+    summary: Delivers predictable monthly updates with RELEASE.md lifecycle tracking.
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fdc929f8957b5da3
+  - id: FEAT-GPU-OPERATOR-007
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Clean backlog (60 open issues, 3,023 stars)"
+    summary: Tight enterprise triage across 614 forks.
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 26c480610d45c285
+  - id: FEAT-GPU-OPERATOR-008
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Vendored Go dependencies (vendor/, go.mod, go.sum)"
+    summary: Locks operator build inputs directly in-tree.
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5eee4badd982e223
+  - id: FEAT-GPU-OPERATOR-009
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance & security (GOVERNANCE.md, SECURITY.md, CODEOWNERS, THIRD_PARTY_NOTICES.md)"
+    summary: Documents vendor ownership and disclosure channels clearly.
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1803999cea313050
+  - id: FEAT-GPU-OPERATOR-010
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CI & review tooling (aws-kube-ci/, .nvidia-ci.yml, .common-ci.yml, AGENTS.md)"
+    summary: Automates hardware-backed validation pipelines.
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b366b0d4879e554f
+  - id: FEAT-GPU-OPERATOR-011
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer workstations free of privileged kernel-driver operators and treats Apache-2.0 NVIDIA GPU Operator strictly as a remote datacenter GPU-node Interop o...
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 158e1ca002cd7448
+  - id: FEAT-GPU-OPERATOR-012
+    kind: feature
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the official Apache-2.0 Kubernetes GPU lifecycle operator (v26.7.3, 3,023 star..."
+    summary: "Provides the official Apache-2.0 Kubernetes GPU lifecycle operator (v26.7.3, 3,023 stars, 60 issues) with validator/, versions.mk, multi-arch.mk, and SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 18c6ce449410fb2e
   - id: FEAT-GPUI-RUST-ADES-001
     kind: feature
     source_slug: gpui-rust-ades
@@ -173873,6 +175409,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 708d8d784b032c5b
+  - id: FEAT-MARIADB-OPERATOR-001
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative MariaDB lifecycle (api/, cmd/, internal/, pkg/)"
+    summary: "Automates MariaDB provisioning, upgrades, backups, and day-2 operations via Kubernetes custom resources."
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f14ea0789a67f36f
+  - id: FEAT-MARIADB-OPERATOR-002
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Three-chart Helm split (deploy/)
+    summary: "Releases synchronized mariadb-operator-crds, mariadb-operator, and mariadb-cluster charts (26.10.2) to separate CRD upgrades from runtime restarts."
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3a34d4be0b53244b
+  - id: FEAT-MARIADB-OPERATOR-003
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Permissive MIT license (LICENSE, licenses/)"
+    summary: Ships an MIT-licensed operator alongside third-party license tracking (licenses/).
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b8f49e52f8bb7d8b
+  - id: FEAT-MARIADB-OPERATOR-004
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active CalVer releases (26.10.2, 26.10.1)"
+    summary: Delivers structured monthly/bi-monthly chart and image bundles with same-day main activity (2026-12-27).
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6e5ee4c3e2ed4d6a
+  - id: FEAT-MARIADB-OPERATOR-005
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Org graduation (mmontes11/mariadb-operator)
+    summary: Moves stewardship into a dedicated mariadb-operator organization backed by ADOPTERS.md.
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d200fd81cfe76a3
+  - id: FEAT-MARIADB-OPERATOR-006
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Demo & example blueprints (demos/, examples/, docs/)"
+    summary: "Documents reproducible cluster, failover, and backup patterns in-tree."
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 40e8f89316e533a1
+  - id: FEAT-MARIADB-OPERATOR-007
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Agent-aware developer setup (.agents/, .claude/, AGENTS.md, CLAUDE.md, .devcontainer/, ..."
+    summary: Provides thorough context for human and coding-agent contributors.
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b4887ab9d7fcee0a
+  - id: FEAT-MARIADB-OPERATOR-008
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release & static checks (.goreleaser.yml, .golangci.yml, .typos.toml, Dockerfile.test)"
+    summary: "Automates Go builds, lint rules, and spelling checks."
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31bf973e8dd6edc4
+  - id: FEAT-MARIADB-OPERATOR-009
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Build modularity (make/, hack/, Makefile, PROJECT)"
+    summary: Organizes Kubebuilder-style scaffolding cleanly across sub-packages.
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 52b565124010fb6e
+  - id: FEAT-MARIADB-OPERATOR-010
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Integration verification (test/, config/)"
+    summary: Exercises operator CRDs and lifecycle flows against test clusters.
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b501a56039718edb
+  - id: FEAT-MARIADB-OPERATOR-011
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh uses pure-Rust local storage internally under Apache-2.0 and classifies MIT MariaDB Operator strictly as an optional remote OLTP-database Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c0be103405a2e8ee
+  - id: FEAT-MARIADB-OPERATOR-012
+    kind: feature
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a clean MIT Go Kubernetes operator (26.10.2, 1,045 stars) with synchronized thre..."
+    summary: "Offers a clean MIT Go Kubernetes operator (26.10.2, 1,045 stars) with synchronized three-chart Helm packaging, .agents/, and ADOPTERS.md."
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5e49c64b25ca77c4
   - id: FEAT-MARKER-001
     kind: feature
     source_slug: marker
@@ -258233,6 +260009,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c623185d78c28cac
+  - id: FEAT-SPARK-OPERATOR-001
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative Spark lifecycle (api/, cmd/, internal/, pkg/)"
+    summary: "Manages Spark driver and executor pods, retries, and scheduled jobs through Kubernetes custom resources."
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d91a3c37cc7bc71
+  - id: FEAT-SPARK-OPERATOR-002
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Custom Spark images (spark-docker/, docker/, Dockerfile, entrypoint.sh)"
+    summary: Ships reference runtime images separating operator code from Spark execution payloads.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9263ae94d4aee051
+  - id: FEAT-SPARK-OPERATOR-003
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Helm & Kustomize install (charts/, config/, examples/)"
+    summary: Delivers production charts alongside ready-to-adapt batch and streaming job examples.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f59d08f891d7a6f
+  - id: FEAT-SPARK-OPERATOR-004
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active quarterly cadence (v2.6.1, v2.6.0, v2.5.2)"
+    summary: Ships steady RC-backed releases across 2026 with same-week master commits.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19281021a3cc1b6b
+  - id: FEAT-SPARK-OPERATOR-005
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "High fork engagement (1,583 forks vs. 3,165 stars)"
+    summary: Strong enterprise contribution base after moving into the Kubeflow organization.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 99d221a7fab00eaf
+  - id: FEAT-SPARK-OPERATOR-006
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Clean backlog (88 open issues)
+    summary: Focused maintenance discipline relative to large data-engineering ecosystems.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19dac99a2e69e4df
+  - id: FEAT-SPARK-OPERATOR-007
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Proposals & adopter list (proposals/, ADOPTERS.md, ROADMAP.md)"
+    summary: Documents API evolutions and real production deployments transparently.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c3df8b89394188e4
+  - id: FEAT-SPARK-OPERATOR-008
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Agent-ready docs (.agents/, AGENTS.md, CLAUDE.md, .coderabbit.yaml)"
+    summary: Gives human and coding-agent contributors crisp repository conventions.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e52d489210e0ae32
+  - id: FEAT-SPARK-OPERATOR-009
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Quality & lint checks (test/, .golangci.yaml, .pre-commit-config.yaml)"
+    summary: Tests controller reconciliation and webhook mutations continuously.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6dd8148acfd1ce7c
+  - id: FEAT-SPARK-OPERATOR-010
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security governance (SECURITY.md, OWNERS, CODE_OF_CONDUCT.md)"
+    summary: Publishes root vulnerability reporting procedures cleanly.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 36a4e3587133238d
+  - id: FEAT-SPARK-OPERATOR-011
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local developer laptops free of JVM Spark drivers and cluster operators, and classifies Apache-2.0 Kubeflow Spark Operator strictly as an optional remote analytics ..."
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 279ba0a45971689d
+  - id: FEAT-SPARK-OPERATOR-012
+    kind: feature
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers active Apache-2.0 Spark-on-Kubernetes lifecycle management (v2.6.1, 3,165 stars,..."
+    summary: "Offers active Apache-2.0 Spark-on-Kubernetes lifecycle management (v2.6.1, 3,165 stars, 88 issues) with charts/, SECURITY.md, proposals/, and 1,583 forks."
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3bcda0366e64b398
   - id: FEAT-SPEGEL-001
     kind: feature
     source_slug: spegel
@@ -323233,6 +325249,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 86dcdfea4efee04c
+  - id: PAIN-CALICO-001
+    kind: pain-point
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-dataplane CNI + policy vs. Flannel simplicity
+    summary: "Delivers rich BGP, network policy, and whisker/ observability compared to Flannel, with substantially higher moving-part count."
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bf820f1d77d73572
+  - id: PAIN-CALICO-002
+    kind: pain-point
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Mature BGP/iptables/eBPF support vs. Cilium
+    summary: "Broad enterprise portability including mixed Windows/VM lineages, competing closely against eBPF-first Cilium."
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b8dd01681776dc52
+  - id: PAIN-CALICO-003
+    kind: pain-point
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cluster CNI/policy stacks strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98d10435e6716248
+  - id: PAIN-CALICO-004
+    kind: pain-point
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing whisker/ observability consoles without SSO/RBAC authentication.
+    summary: Exposing whisker/ observability consoles without SSO/RBAC authentication.
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31db6920629f5725
+  - id: PAIN-CALICO-005
+    kind: pain-point
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Applying global deny policies without explicit DNS and control-plane exemptions.
+    summary: Applying global deny policies without explicit DNS and control-plane exemptions.
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0ad6dbdc8f14deeb
+  - id: PAIN-CALICO-006
+    kind: pain-point
+    source_slug: calico
+    source_name: Calico
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Embedding multi-daemon BGP/CNI stacks inside a local-first ADE runtime.
+    summary: Embedding multi-daemon BGP/CNI stacks inside a local-first ADE runtime.
+    origin: dossier
+    origin_ref: dossiers/calico/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e5155ce4ee315445
   - id: PAIN-CAMEL-001
     kind: pain-point
     source_slug: camel
@@ -329613,6 +331749,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e39dba446ddb3f0d
+  - id: PAIN-CLICKHOUSE-OPERATOR-001
+    kind: pain-point
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Self-hosted K8s operator vs. managed OLAP cloud
+    summary: "Full control over VPC, storage, and Apache-2.0 software without SaaS markup, while shifting backup, Keeper, and disk ops onto internal SREs."
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8372a640d46dae11
+  - id: PAIN-CLICKHOUSE-OPERATOR-002
+    kind: pain-point
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dedicated ClickHouse focus vs. general DB operators
+    summary: Specialized strictly for ClickHouse analytics clusters beside CloudNativePG (Postgres) and MariaDB Operator (OLTP).
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0021860164fdb2f6
+  - id: PAIN-CLICKHOUSE-OPERATOR-003
+    kind: pain-point
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps database operators strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 13591e630cb62402
+  - id: PAIN-CLICKHOUSE-OPERATOR-004
+    kind: pain-point
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Storing plaintext database passwords inside Git-tracked custom resources.
+    summary: Storing plaintext database passwords inside Git-tracked custom resources.
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b5c464e18a80826f
+  - id: PAIN-CLICKHOUSE-OPERATOR-005
+    kind: pain-point
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Upgrading sharded stateful databases without tested backups and Keeper quorum checks.
+    summary: Upgrading sharded stateful databases without tested backups and Keeper quorum checks.
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7820539db2419856
+  - id: PAIN-CLICKHOUSE-OPERATOR-006
+    kind: pain-point
+    source_slug: clickhouse-operator
+    source_name: Altinity ClickHouse Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing unauthenticated ClickHouse HTTP/native ports outside private VPCs.
+    summary: Exposing unauthenticated ClickHouse HTTP/native ports outside private VPCs.
+    origin: dossier
+    origin_ref: dossiers/clickhouse-operator/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 62659da8b09a99e7
   - id: PAIN-CLINE-001
     kind: pain-point
     source_slug: cline
@@ -355313,6 +357569,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f25ea3115b30cb54
+  - id: PAIN-FLANNEL-001
+    kind: pain-point
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Minimalist simplicity vs. full policy/observability
+    summary: "Much easier to operate and debug (13 open issues) than Calico or Cilium, while lacking native L3/L4/L7 network policy enforcement and flow UIs."
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aec47b1c4d7fbb4b
+  - id: PAIN-FLANNEL-002
+    kind: pain-point
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Overlay portability vs. native BGP
+    summary: Works cleanly across simple cloud/edge networks without BGP peering setup.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3b5fe2a08d321c62
+  - id: PAIN-FLANNEL-003
+    kind: pain-point
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cluster CNI DaemonSets strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d25667e2c690e67f
+  - id: PAIN-FLANNEL-004
+    kind: pain-point
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Assuming flat pod-to-pod networking provides multi-tenant security isolation.
+    summary: Assuming flat pod-to-pod networking provides multi-tenant security isolation.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e6c33df812b63012
+  - id: PAIN-FLANNEL-005
+    kind: pain-point
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running unencrypted overlays across untrusted public or cross-site networks.
+    summary: Running unencrypted overlays across untrusted public or cross-site networks.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ea5e762def94f0d8
+  - id: PAIN-FLANNEL-006
+    kind: pain-point
+    source_slug: flannel
+    source_name: Flannel
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local developer ADE workflows to Linux host-network DaemonSets.
+    summary: Coupling local developer ADE workflows to Linux host-network DaemonSets.
+    origin: dossier
+    origin_ref: dossiers/flannel/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 50663fdfdb532794
   - id: PAIN-FLEET-SWARMS-001
     kind: pain-point
     source_slug: fleet-swarms
@@ -357913,6 +360289,246 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 0a0a6900ae72539f
+  - id: PAIN-GATEKEEPER-001
+    kind: pain-point
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Mature OPA/Rego ecosystem vs. YAML/CEL simplicity
+    summary: "Integrates cleanly across teams already standardized on OPA, while carrying a steeper DSL curve than Kyverno or built-in Kubernetes CEL."
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L106
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e9866b9fd9624659
+  - id: PAIN-GATEKEEPER-002
+    kind: pain-point
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Strong CI dry-run (gator) vs. cluster-only runtime
+    summary: Still requires running Kubernetes API webhooks for enforcement.
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L107
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd379a1ccd4abc56
+  - id: PAIN-GATEKEEPER-003
+    kind: pain-point
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: External Interop vs. embedded runtime
+    summary: Sharbh runs Cedar/WASI locally inside srx-policy and keeps Gatekeeper strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L108
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 396ace3e6acbebd8
+  - id: PAIN-GATEKEEPER-004
+    kind: pain-point
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Enabling fail-closed admission constraints without gator CI testing and recovery exempt...
+    summary: Enabling fail-closed admission constraints without gator CI testing and recovery exemptions.
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L209
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: af7f3703a37ef7c4
+  - id: PAIN-GATEKEEPER-005
+    kind: pain-point
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Requiring Kubernetes clusters or Rego runtimes to enforce local workstation policy.
+    summary: Requiring Kubernetes clusters or Rego runtimes to enforce local workstation policy.
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L210
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e9626bae2fcd0efe
+  - id: PAIN-GATEKEEPER-006
+    kind: pain-point
+    source_slug: gatekeeper
+    source_name: OPA Gatekeeper
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Upgrading controller charts without verifying matching CRD schemas.
+    summary: Upgrading controller charts without verifying matching CRD schemas.
+    origin: dossier
+    origin_ref: dossiers/gatekeeper/README.md#L211
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1868032eb13f235e
+  - id: PAIN-GATEWAY-API-001
+    kind: pain-point
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Portable role-based spec vs. controller coupling
+    summary: "Eliminates vendor-specific Ingress annotations, while relying on external implementations (Envoy Gateway, Cilium, Contour) for actual packet handling."
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d99f64179d8f870a
+  - id: PAIN-GATEWAY-API-002
+    kind: pain-point
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Standard vs. experimental channels
+    summary: Preserves stability on GA types while gating emerging capabilities behind explicit channel opt-in.
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 356020bc7420f65f
+  - id: PAIN-GATEWAY-API-003
+    kind: pain-point
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps Kubernetes routing specs strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 58f3912d97aaa3ae
+  - id: PAIN-GATEWAY-API-004
+    kind: pain-point
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Letting multiple controllers install conflicting Gateway API CRD bundles.
+    summary: Letting multiple controllers install conflicting Gateway API CRD bundles.
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 549a138a35940ed4
+  - id: PAIN-GATEWAY-API-005
+    kind: pain-point
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Granting wildcard ReferenceGrant permissions across untrusted namespaces.
+    summary: Granting wildcard ReferenceGrant permissions across untrusted namespaces.
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c02f5696f5de4ed7
+  - id: PAIN-GATEWAY-API-006
+    kind: pain-point
+    source_slug: gateway-api
+    source_name: Kubernetes Gateway API
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running experimental apisx/ resources in production without explicit opt-in.
+    summary: Running experimental apisx/ resources in production without explicit opt-in.
+    origin: dossier
+    origin_ref: dossiers/gateway-api/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bca8ac199a6087f4
   - id: PAIN-GEMINI-CLI-001
     kind: pain-point
     source_slug: gemini-cli
@@ -364153,6 +366769,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: "0b9691ef9ac06d47"
+  - id: PAIN-GPU-OPERATOR-001
+    kind: pain-point
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Turnkey NVIDIA automation vs. vendor lock-in
+    summary: "Eliminates manual GPU node provisioning across clouds, while coupling cluster ops specifically to NVIDIA hardware and driver stacks."
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d3e2b8c522fcce7a
+  - id: PAIN-GPU-OPERATOR-002
+    kind: pain-point
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Driver containers vs. pre-baked node images
+    summary: "Simplifies day-1 onboarding compared to immutable OS images (Talos), adding runtime download/build complexity."
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a5e0bfe143155468
+  - id: PAIN-GPU-OPERATOR-003
+    kind: pain-point
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps datacenter GPU-driver operators strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 21abb386f85edcf8
+  - id: PAIN-GPU-OPERATOR-004
+    kind: pain-point
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Conflating the Apache-2.0 operator repo license with separate proprietary GPU driver te...
+    summary: Conflating the Apache-2.0 operator repo license with separate proprietary GPU driver terms.
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 91df65fb5356ec2d
+  - id: PAIN-GPU-OPERATOR-005
+    kind: pain-point
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Rolling out un-canaried driver updates simultaneously across every GPU node.
+    summary: Rolling out un-canaried driver updates simultaneously across every GPU node.
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 50bb468b43f98350
+  - id: PAIN-GPU-OPERATOR-006
+    kind: pain-point
+    source_slug: gpu-operator
+    source_name: NVIDIA GPU Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running privileged kernel-driver DaemonSets on non-GPU cluster nodes.
+    summary: Running privileged kernel-driver DaemonSets on non-GPU cluster nodes.
+    origin: dossier
+    origin_ref: dossiers/gpu-operator/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d0335267df4f8c78
   - id: PAIN-GPUI-RUST-ADES-001
     kind: pain-point
     source_slug: gpui-rust-ades
@@ -392253,6 +394989,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ce13240227537f93
+  - id: PAIN-MARIADB-OPERATOR-001
+    kind: pain-point
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Modern K8s-native MariaDB operator vs. Postgres CloudNativePG
+    summary: "Strong Go/Kubebuilder ergonomics for MariaDB estates, while smaller ecosystem (1,045 stars) than CloudNativePG."
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8294eaa3fbddbaec
+  - id: PAIN-MARIADB-OPERATOR-002
+    kind: pain-point
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Separate three-chart Helm design vs. single bundle
+    summary: Safer CRD lifecycle management at the cost of coordinating three synchronized chart versions.
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fbf28aa3e67f4c8b
+  - id: PAIN-MARIADB-OPERATOR-003
+    kind: pain-point
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps remote OLTP database operators strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1b2180c43bbf08f2
+  - id: PAIN-MARIADB-OPERATOR-004
+    kind: pain-point
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Upgrading operator runtimes without matching CRD chart releases (26.10.2).
+    summary: Upgrading operator runtimes without matching CRD chart releases (26.10.2).
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1adbd403b6057e8a
+  - id: PAIN-MARIADB-OPERATOR-005
+    kind: pain-point
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Conflating MIT operator code with separate server-container licensing terms.
+    summary: Conflating MIT operator code with separate server-container licensing terms.
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e7b04778c2f1049b
+  - id: PAIN-MARIADB-OPERATOR-006
+    kind: pain-point
+    source_slug: mariadb-operator
+    source_name: MariaDB Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on untested backups or inline plaintext database passwords.
+    summary: Relying on untested backups or inline plaintext database passwords.
+    origin: dossier
+    origin_ref: dossiers/mariadb-operator/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72f190c8e042e53b
   - id: PAIN-MARKER-001
     kind: pain-point
     source_slug: marker
@@ -436833,6 +439689,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d691c24da5eb6775
+  - id: PAIN-SPARK-OPERATOR-001
+    kind: pain-point
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Declarative K8s operator vs. spark-submit CLI
+    summary: "Better GitOps integration, retries, and cron scheduling than ad-hoc spark-submit, while adding operator CRD and webhook maintenance."
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d327e70958fc1026
+  - id: PAIN-SPARK-OPERATOR-002
+    kind: pain-point
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: JVM Spark ecosystem vs. Rust analytics
+    summary: "Essential for existing Spark/Iceberg estates (Polaris/Nessie), far heavier than local single-node Rust/Arrow tooling."
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3ea69af780be8b73
+  - id: PAIN-SPARK-OPERATOR-003
+    kind: pain-point
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps JVM analytics operators strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ee21af2e2546593
+  - id: PAIN-SPARK-OPERATOR-004
+    kind: pain-point
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running Spark driver pods with cluster-wide service-account permissions.
+    summary: Running Spark driver pods with cluster-wide service-account permissions.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3e446dc74e5c3617
+  - id: PAIN-SPARK-OPERATOR-005
+    kind: pain-point
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Launching unpinned third-party JARs or unpatched JVM base images.
+    summary: Launching unpinned third-party JARs or unpatched JVM base images.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 954777125305cd4a
+  - id: PAIN-SPARK-OPERATOR-006
+    kind: pain-point
+    source_slug: spark-operator
+    source_name: Kubeflow Spark Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Embedding heavy JVM data-plane operators into a local-first Rust ADE.
+    summary: Embedding heavy JVM data-plane operators into a local-first Rust ADE.
+    origin: dossier
+    origin_ref: dossiers/spark-operator/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c15b279a1a67fe34
   - id: PAIN-SPEGEL-001
     kind: pain-point
     source_slug: spegel

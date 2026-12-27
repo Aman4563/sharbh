@@ -1134,6 +1134,14 @@
 | **Koordinator** (`koordinator`) | Open-source, **Apache-2.0** | Go scheduler | QoS colocation (`v1.9.0`, `embargo-policy.md`, `1,800` stars). | **Interop** | Remote QoS scheduling only (see [koordinator](../dossiers/koordinator/README.md)). |
 | **Chainsaw** (`chainsaw`) | Open-source, **Apache-2.0** | Go CLI | Declarative K8s E2E (`v0.2.15`, no `SECURITY.md`, ~7mo gap, `640` stars). | **Interop** | Ephemeral CI K8s tests only (see [chainsaw](../dossiers/chainsaw/README.md)). |
 | **Kubewarden** (`kubewarden`) | Open-source, **Apache-2.0** | Go + Rust/Wasm | Admission controller (`v1.40.0`, `SECURITY-INSIGHTS.yml`, `251` stars). | **Interop** | Remote K8s Wasm policy only (see [kubewarden](../dossiers/kubewarden/README.md)). |
+| **Flannel** (`flannel`) | Open-source, **Apache-2.0** | Go DaemonSet | Flat L3 CNI fabric (`v0.29.0`, `13` issues, `9,590` stars). | **Interop** | Remote flat overlay CNI only (see [flannel](../dossiers/flannel/README.md)). |
+| **Calico** (`calico`) | Open-source, **Apache-2.0** | Go monorepo | BGP/policy CNI + `whisker/` (`v3.33.1`, `84` issues, `7,464` stars). | **Interop** | Remote zero-trust CNI only (see [calico](../dossiers/calico/README.md)). |
+| **OPA Gatekeeper** (`gatekeeper`) | Open-source, **Apache-2.0** | Go + Rego | Policy controller + `gator` (`v3.24.0`, `4,317` stars). | **Interop** | Remote K8s OPA admission only (see [gatekeeper](../dossiers/gatekeeper/README.md)). |
+| **Kubernetes Gateway API** (`gateway-api`) | Open-source, **Apache-2.0** | Go CRDs + `gwctl` | Routing API spec (`v1.7.1`, `SECURITY_CONTACTS`, `.openvex/`, `3,098` stars). | **Interop** | Remote K8s routing API spec (see [gateway-api](../dossiers/gateway-api/README.md)). |
+| **Kubeflow Spark Operator** (`spark-operator`) | Open-source, **Apache-2.0** | Go operator | Spark on K8s (`v2.6.1`, `88` issues, `3,165` stars). | **Interop** | Remote JVM analytics operator (see [spark-operator](../dossiers/spark-operator/README.md)). |
+| **NVIDIA GPU Operator** (`gpu-operator`) | Open-source, **Apache-2.0** | Go operator | GPU driver/plugin ops (`v26.7.3`, `60` issues, `3,023` stars). | **Interop** | Remote GPU-node lifecycle only (see [gpu-operator](../dossiers/gpu-operator/README.md)). |
+| **Altinity ClickHouse Operator** (`clickhouse-operator`) | Open-source, **Apache-2.0** | Go operator | ClickHouse OLAP (`release-0.28.1`, no `SECURITY.md`, `2,591` stars). | **Interop** | Remote OLAP DB operator only (see [clickhouse-operator](../dossiers/clickhouse-operator/README.md)). |
+| **MariaDB Operator** (`mariadb-operator`) | Open-source, **MIT** | Go operator | MariaDB OLTP (`26.10.2`, no `SECURITY.md`, `1,045` stars). | **Interop** | Remote OLTP DB operator only (see [mariadb-operator](../dossiers/mariadb-operator/README.md)). |
 
 ---
 

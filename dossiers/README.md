@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 956 (7 manual source-level audits + 949 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 497 | `Disqualified`: 120
+* **Total Tool Dossiers:** 964 (7 manual source-level audits + 957 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 505 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 34 ADRs | 20 feature docs (16 subsystem) | 434 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1165,3 +1165,11 @@
 | Koordinator | [koordinator](./koordinator/README.md) | Open-source, **Apache-2.0** *(QoS scheduling & colocation)* | **Interop** |
 | Chainsaw | [chainsaw](./chainsaw/README.md) | Open-source, **Apache-2.0** *(declarative K8s E2E testing)* | **Interop** |
 | Kubewarden | [kubewarden](./kubewarden/README.md) | Open-source, **Apache-2.0** *(Wasm admission controller)* | **Interop** |
+| Flannel | [flannel](./flannel/README.md) | Open-source, **Apache-2.0** *(flat L3 Kubernetes CNI)* | **Interop** |
+| Calico | [calico](./calico/README.md) | Open-source, **Apache-2.0** *(BGP/policy Kubernetes CNI)* | **Interop** |
+| OPA Gatekeeper | [gatekeeper](./gatekeeper/README.md) | Open-source, **Apache-2.0** *(Rego admission controller)* | **Interop** |
+| Kubernetes Gateway API | [gateway-api](./gateway-api/README.md) | Open-source, **Apache-2.0** *(role-based routing CRDs)* | **Interop** |
+| Kubeflow Spark Operator | [spark-operator](./spark-operator/README.md) | Open-source, **Apache-2.0** *(Kubernetes Spark operator)* | **Interop** |
+| NVIDIA GPU Operator | [gpu-operator](./gpu-operator/README.md) | Open-source, **Apache-2.0** *(GPU driver & plugin operator)* | **Interop** |
+| Altinity ClickHouse Operator | [clickhouse-operator](./clickhouse-operator/README.md) | Open-source, **Apache-2.0** *(ClickHouse OLAP operator)* | **Interop** |
+| MariaDB Operator | [mariadb-operator](./mariadb-operator/README.md) | Open-source, **MIT** *(MariaDB OLTP operator)* | **Interop** |
