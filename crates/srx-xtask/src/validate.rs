@@ -2948,6 +2948,7 @@ fn check_trinity_http_parity(repo_root: &Path, errors: &mut Vec<String>) {
             "prangri/crates/pn-site/src/core/http.rs",
         ),
         ("shulni/Cargo.toml", "shulni/crates/sn-site/src/http.rs"),
+        ("mandrh/Cargo.toml", "mandrh/crates/mn-site/src/http.rs"),
     ];
     for &(sentinel, rel) in targets {
         if !repo_root.join(sentinel).is_file() {
@@ -2995,20 +2996,27 @@ mod trinity_http_parity_tests {
         check_trinity_http_parity(&dir, &mut errs);
         assert!(errs.is_empty(), "unexpected errors: {errs:?}");
 
-        // Byte-identical mirror passes.
+        // Byte-identical mirrors pass (shulni + mandrh).
         let mirror = dir.join("shulni/crates/sn-site/src/http.rs");
         fs::create_dir_all(mirror.parent().ok_or("mirror http parent missing")?)?;
         fs::write(&mirror, b"// http\n")?;
+        fs::create_dir_all(dir.join("mandrh"))?;
+        fs::write(dir.join("mandrh/Cargo.toml"), "[workspace]\n")?;
+        let mn_mirror = dir.join("mandrh/crates/mn-site/src/http.rs");
+        fs::create_dir_all(mn_mirror.parent().ok_or("mandrh http parent missing")?)?;
+        fs::write(&mn_mirror, b"// http\n")?;
         let mut errs = Vec::new();
         check_trinity_http_parity(&dir, &mut errs);
         assert!(errs.is_empty(), "unexpected errors: {errs:?}");
 
-        // Drifted mirror fails.
+        // Drifted mirrors fail (shulni + mandrh).
         fs::write(&mirror, b"// drift\n")?;
+        fs::write(&mn_mirror, b"// drift-mn\n")?;
         let mut errs = Vec::new();
         check_trinity_http_parity(&dir, &mut errs);
-        assert_eq!(errs.len(), 1, "expected 1 error, got: {errs:?}");
-        assert!(errs[0].contains("http.rs drift"));
+        assert_eq!(errs.len(), 2, "expected 2 errors, got: {errs:?}");
+        assert!(errs[0].contains("shulni/crates/sn-site/src/http.rs"));
+        assert!(errs[1].contains("mandrh/crates/mn-site/src/http.rs"));
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())

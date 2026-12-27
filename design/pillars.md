@@ -3,7 +3,7 @@
 * **Author:** Sarvex Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-27
 * **Version:** `0.0.1`
-* **Status:** Implemented (Track 0, Track 1 Batches 1–6, live visual QA, and pure-Rust TLS deploy client complete)
+* **Status:** Implemented (Track 0, Track 1 Batches 1–6, Mandrh inclusion, live visual QA, and pure-Rust TLS deploy client complete)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Web Platform](./portal.md) | [Go-to-Market](./gtm.md) | [Verbal Identity Kit](./voice.md) | [Narrative Playbook](./narrative.md) | [Merchandise Store](./shop.md) | [Brand Specification](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Brand Voice](../brand/VOICE.md) | [Sovereignty](./sovereignty.md) | [Release Roadmap](./roadmap.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md)
 
@@ -27,6 +27,7 @@ All deliverables stay at `VERSION 0.0.1`. Primary pages and `gh-pages` mirrors r
 | **`Sharbh`** | Track A pure-Rust Agentic Development Environment (ADE) runtime (`Act-1` product per [ADR-0020](../adr/0020-commercial.md)). |
 | **`Shulni`** | Track B systems language compiler for `.sn` modules (`Act-2` R&D, optional Git submodule inside `sharbh` per [ADR-0009](../adr/0009-shulini.md)). |
 | **`Prangri`** | Track B UI toolkit written in Shulni (`.sn`) per `prangri/adr/0003-shulni-exclusive.md` (`Act-2` R&D, optional Git submodule). |
+| **`Mandrh`** | Optional Agentic OS substrate (`SharbhDev/mandrh`, `mandrh.dev`, [ADR-0033](../adr/0033-mandrh.md)) with one-way `mandrh -> sharbh` consumption. |
 | **`Sharbh Trika`** | Canonical public group label; internal filenames and YAML keys retain `trinity` for compatibility. |
 | **`OQ-S3`** | Pending trademark review ([sovereignty.md](./sovereignty.md)) that keeps `srx`, `sn`, and `pn` out of brand copy. The `.sn` extension stays allowed for Prangri. |
 | **`Register A` / `Register B`** | `Register A` holds flat geometric marks and OG cards; `Register B` holds illustrative mythic raster artwork ([ICONOGRAPHY.md](../brand/ICONOGRAPHY.md)). |
@@ -286,7 +287,7 @@ Post-deploy checks verify Cloudflare zone-level HSTS does not emit a duplicate `
 
 ## Future Improvements
 
-* **Pure-Rust `pages_deploy.rs` HTTP client — Completed:** All three site crates replace `curl` with a byte-identical `rustls` (`ring`) and `rustls-native-certs` client (`shulni` `8e7cd333`, `prangri` `88865117`, `sharbh` `f422bfb1`). `check_trinity_http_parity` in `srx-xtask` blocks cross-repo drift.
+* **Pure-Rust `pages_deploy.rs` HTTP client — Completed:** All four site crates (`srx-site`, `sn-site`, `pn-site`, `mn-site`) replace `curl` with a byte-identical `rustls` (`ring`) and `rustls-native-certs` client (`shulni` `8e7cd333`, `prangri` `88865117`, `mandrh` `42046c07`, `sharbh` `f422bfb1`). `check_trinity_http_parity` in `srx-xtask` blocks cross-repo drift.
 * **Optional CDP WebSocket `Interop` smoke runner:** Revisit automated Chromium checks over `127.0.0.1` if manual pre-tag inspections miss repeated layout defects.
 * **Post-`0C` `sharbh.shop` activation:** Activate commerce only after `Checkpoint 0C` ships signed binaries and [shop.md](./shop.md) gates close.
 
@@ -381,17 +382,17 @@ Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktree
 
 ### Delivery Ledger
 
-| Slice | Scope | `SharbhDev/shulni` | `SharbhDev/prangri` | `SharbhDev/sharbh` |
-| :--- | :--- | :--- | :--- | :--- |
-| **Track 0** | Minimal P0 trust, CSP, OG, and Zone-1 isolation patches | `c75d82cf` | `7cd23b40` | `c98e902b` |
-| **Track 1 Batch 1** | `ShellMeta` refactor, `sn_site_snippets`, `cargo xtask site serve` | `db8fa33e` | `520c192c` | `4754580f` |
-| **Track 1 Batch 2** | `srx-icons` IR mirror, Lucide removal, `check_trinity_icon_ir_parity` | `28ffaca5` / `9ee11a0a` | `43f2c34d` / `466b95a1` | `d16f289d` |
-| **Track 1 Batch 3** | Additive `build-manifest.json` keys, RFC 2822 RSS, JSON-LD | `1e7c6ff0` | `23d80aa5` | `f119e1a4` |
-| **Track 1 Batch 4** | `brand/messaging.yaml` to `brand/narrative.yaml` migration | `73fee150` | `168c8921` | `89f3e507` / `70006b64` |
-| **Track 1 Batch 5** | Shared RGB8 `og_card.rs` unification and parity gate | `a1198647` | `ffcc4254` | `96c735f0` |
-| **Track 1 Batch 6** | 3-track header, 5-band home, `Register A` alignment, `nx.css` parity | `04c9e18a` / `d6417434` | `a3f71464` / `abf12504` | `47382b8a` |
-| **Live QA Header Fix** | Single `FX` popover, `1280px` container, mobile `Menu` clearance | `9ee2b134` | `76e7848a` | `ee00bb1f` |
-| **Pure-Rust TLS Client** | Replace `curl` with `http.rs` (`rustls` + `rustls-native-certs`) and parity gate | `8e7cd333` | `88865117` | `f422bfb1` |
+| Slice | Scope | `SharbhDev/shulni` | `SharbhDev/prangri` | `SharbhDev/mandrh` | `SharbhDev/sharbh` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Track 0** | Minimal P0 trust, CSP, OG, and Zone-1 isolation patches | `c75d82cf` | `7cd23b40` | — | `c98e902b` |
+| **Track 1 Batch 1** | `ShellMeta` refactor, `sn_site_snippets`, `cargo xtask site serve` | `db8fa33e` | `520c192c` | — | `4754580f` |
+| **Track 1 Batch 2** | `srx-icons` IR mirror, Lucide removal, `check_trinity_icon_ir_parity` | `28ffaca5` / `9ee11a0a` | `43f2c34d` / `466b95a1` | — | `d16f289d` |
+| **Track 1 Batch 3** | Additive `build-manifest.json` keys, RFC 2822 RSS, JSON-LD | `1e7c6ff0` | `23d80aa5` | — | `f119e1a4` |
+| **Track 1 Batch 4** | `brand/messaging.yaml` to `brand/narrative.yaml` migration | `73fee150` | `168c8921` | — | `89f3e507` / `70006b64` |
+| **Track 1 Batch 5** | Shared RGB8 `og_card.rs` unification and parity gate | `a1198647` | `ffcc4254` | — | `96c735f0` |
+| **Track 1 Batch 6** | 3-track header, 5-band home, `Register A` alignment, `nx.css` parity | `04c9e18a` / `d6417434` | `a3f71464` / `abf12504` | `cb46253f` | `47382b8a` |
+| **Live QA Header Fix** | Single `FX` popover, `1280px` container, mobile `Menu` clearance | `9ee2b134` | `76e7848a` | — | `ee00bb1f` |
+| **Pure-Rust TLS Client** | Replace `curl` with `http.rs` (`rustls` + `rustls-native-certs`) and parity gate | `8e7cd333` | `88865117` | `42046c07` | `f422bfb1` |
 
 Live browser verification passed across `sharbh.dev`, `shulni.dev`, and `prangri.dev` at `1440x900` and `390x844` with zero overlap, zero horizontal overflow, zero console errors, and zero failed requests.
 
