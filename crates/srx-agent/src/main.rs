@@ -119,6 +119,7 @@ fn print_help() {
     println!("  srx-agent loop-tick --stdin-json");
     println!("  srx-agent soak --cycles <1..=10000> [--json]");
     println!("  srx-agent soak --serve");
+    println!("  srx-agent acp probe [--json]");
     println!("  srx-agent acp serve --dry-run");
     println!("  srx-agent a2a-serve");
     println!("  srx-agent ag-ui-check [--json]");
@@ -882,14 +883,52 @@ async fn main() -> ExitCode {
             }
         },
         "acp" => {
-            let serve = args.get(1).map(String::as_str) == Some("serve");
-            let dry_run = args.iter().any(|a| a == "--dry-run");
-            if serve && dry_run {
-                println!("srx-agent acp serve dry-run: protocol=acp-v2-interop ready");
+            let sub = args.get(1).map(String::as_str);
+            if sub == Some("probe") {
+                let entries: Vec<serde_json::Value> = srx_agent::AcpCliKind::ALL
+                    .iter()
+                    .map(|kind| {
+                        let resolved = kind.resolve_executable();
+                        serde_json::json!({
+                            "cli": kind.binary_name(),
+                            "installed": resolved.is_some(),
+                            "path": resolved.map(|p| p.display().to_string()),
+                            "allowed_hosts": kind.allowed_hosts(),
+                        })
+                    })
+                    .collect();
+                if as_json {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "max_children_per_session": srx_agent::MAX_ACP_CHILDREN_PER_SESSION,
+                            "idle_reap_secs": srx_agent::ACP_IDLE_REAP_SECS,
+                            "clis": entries,
+                        })
+                    );
+                } else {
+                    for kind in srx_agent::AcpCliKind::ALL {
+                        let status = if kind.resolve_executable().is_some() {
+                            "installed"
+                        } else {
+                            "missing"
+                        };
+                        println!("{}={status}", kind.binary_name());
+                    }
+                }
                 ExitCode::SUCCESS
             } else {
-                eprintln!("error: use 'srx-agent acp serve --dry-run'");
-                ExitCode::FAILURE
+                let serve = sub == Some("serve");
+                let dry_run = args.iter().any(|a| a == "--dry-run");
+                if serve && dry_run {
+                    println!("srx-agent acp serve dry-run: protocol=acp-v2-interop ready");
+                    ExitCode::SUCCESS
+                } else {
+                    eprintln!(
+                        "error: use 'srx-agent acp probe [--json]' or 'srx-agent acp serve --dry-run'"
+                    );
+                    ExitCode::FAILURE
+                }
             }
         }
         "a2a-serve" => {

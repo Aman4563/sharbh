@@ -8,10 +8,13 @@ use srx_proto::EgressTier;
 use srx_sandbox::kdf::{MIN_KDF_ITERATIONS, MIN_KDF_PARALLELISM, derive_sync};
 use srx_sandbox::proxy_server::{ProxyRunConfig, decode_hex_32, run_proxy_with_options};
 use srx_sandbox::{
-    BrokerSecretResolver, HubDownloadPolicy, HubDownloadTarget, HubFetchTarget,
-    InMemoryBrokerResolver, MAX_MIRROR_REDIRECTS, MIN_KDF_MEMORY_KIB, PinnedAllowRule,
-    WebSeedBep52Target, download_hub_artifact, download_verified_webseed, download_verified_weight,
+    BrokerSecretResolver, ChainedBrokerResolver, HubDownloadPolicy, HubDownloadTarget,
+    HubFetchTarget, InMemoryBrokerResolver, MAX_MIRROR_REDIRECTS, MIN_KDF_MEMORY_KIB,
+    OsKeychainBrokerResolver, PinnedAllowRule, WebSeedBep52Target, download_hub_artifact,
+    download_verified_webseed, download_verified_weight,
 };
+use srx_sandbox_sys::keychain::MAX_KEYCHAIN_SECRET_BYTES;
+use srx_sandbox_sys::{KeychainRef, KeychainStore, OsKeychainStore};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -111,6 +114,8 @@ fn print_help() {
     #[cfg(feature = "oci-fetch")]
     println!("  srx-proxy --oci-pull-json <path> [--pqc-strict-tls]");
     println!("  srx-proxy --kdf-helper");
+    println!("  srx-proxy --keychain-set <keychain://service/account>");
+    println!("  srx-proxy --keychain-delete <keychain://service/account>");
     println!("  srx-proxy --version");
     println!("  srx-proxy --help");
 }
@@ -119,6 +124,12 @@ enum ProxyMode {
     Help,
     Version,
     KdfHelper,
+    KeychainSet {
+        uri: String,
+    },
+    KeychainDelete {
+        uri: String,
+    },
     HubFetch {
         spec_path: String,
         pqc_strict_tls: bool,
@@ -140,6 +151,8 @@ fn parse_proxy_args(args: &[String]) -> Result<ProxyMode, String> {
     let mut help = false;
     let mut version = false;
     let mut kdf_helper = false;
+    let mut keychain_set: Option<String> = None;
+    let mut keychain_delete: Option<String> = None;
     let mut hub_fetch_path: Option<String> = None;
     #[cfg(feature = "oci-fetch")]
     let mut oci_pull_path: Option<String> = None;
@@ -162,6 +175,26 @@ fn parse_proxy_args(args: &[String]) -> Result<ProxyMode, String> {
             "--kdf-helper" => {
                 kdf_helper = true;
                 i += 1;
+            }
+            "--keychain-set" => {
+                if keychain_set.is_some() {
+                    return Err("duplicate flag: --keychain-set".to_owned());
+                }
+                let Some(val) = args.get(i + 1) else {
+                    return Err("missing value for --keychain-set".to_owned());
+                };
+                keychain_set = Some(val.clone());
+                i += 2;
+            }
+            "--keychain-delete" => {
+                if keychain_delete.is_some() {
+                    return Err("duplicate flag: --keychain-delete".to_owned());
+                }
+                let Some(val) = args.get(i + 1) else {
+                    return Err("missing value for --keychain-delete".to_owned());
+                };
+                keychain_delete = Some(val.clone());
+                i += 2;
             }
             "--hub-fetch-json" => {
                 if hub_fetch_path.is_some() {
@@ -238,15 +271,42 @@ fn parse_proxy_args(args: &[String]) -> Result<ProxyMode, String> {
         if pubkey_hex.is_some()
             || config_path.is_some()
             || hub_fetch_path.is_some()
+            || keychain_set.is_some()
+            || keychain_delete.is_some()
             || broker_stdin_json
             || pqc_strict_tls
         {
             return Err(
-                "--kdf-helper cannot be combined with --receipt-pubkey-hex, --config-json, --broker-stdin-json, --hub-fetch-json, or --pqc-strict-tls"
+                "--kdf-helper cannot be combined with --receipt-pubkey-hex, --config-json, --broker-stdin-json, --hub-fetch-json, --keychain-set, --keychain-delete, or --pqc-strict-tls"
                     .to_owned(),
             );
         }
         return Ok(ProxyMode::KdfHelper);
+    }
+    if keychain_set.is_some() && keychain_delete.is_some() {
+        return Err("--keychain-set cannot be combined with --keychain-delete".to_owned());
+    }
+    if let Some(uri) = keychain_set {
+        if pubkey_hex.is_some()
+            || config_path.is_some()
+            || hub_fetch_path.is_some()
+            || broker_stdin_json
+            || pqc_strict_tls
+        {
+            return Err("--keychain-set must be invoked alone".to_owned());
+        }
+        return Ok(ProxyMode::KeychainSet { uri });
+    }
+    if let Some(uri) = keychain_delete {
+        if pubkey_hex.is_some()
+            || config_path.is_some()
+            || hub_fetch_path.is_some()
+            || broker_stdin_json
+            || pqc_strict_tls
+        {
+            return Err("--keychain-delete must be invoked alone".to_owned());
+        }
+        return Ok(ProxyMode::KeychainDelete { uri });
     }
     #[cfg(feature = "oci-fetch")]
     if hub_fetch_path.is_some() && oci_pull_path.is_some() {
@@ -734,6 +794,32 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         ProxyMode::KdfHelper => return run_kdf_helper(),
+        ProxyMode::KeychainSet { uri } => {
+            let store = OsKeychainStore::new();
+            match run_keychain_set_with_store(&uri, std::io::stdin().lock(), &store) {
+                Ok(json) => {
+                    println!("{json}");
+                    return ExitCode::SUCCESS;
+                }
+                Err(err) => {
+                    eprintln!("ERROR: {err}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        ProxyMode::KeychainDelete { uri } => {
+            let store = OsKeychainStore::new();
+            match run_keychain_delete_with_store(&uri, &store) {
+                Ok(json) => {
+                    println!("{json}");
+                    return ExitCode::SUCCESS;
+                }
+                Err(err) => {
+                    eprintln!("ERROR: {err}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         ProxyMode::HubFetch {
             spec_path,
             pqc_strict_tls,
@@ -784,7 +870,7 @@ fn main() -> ExitCode {
     if cli_pqc_strict_tls {
         run_cfg.pqc_strict_tls = true;
     }
-    let resolver: Option<Arc<dyn BrokerSecretResolver>> = if broker_stdin_json {
+    let primary_resolver: Option<Arc<dyn BrokerSecretResolver>> = if broker_stdin_json {
         match read_broker_resolver_from_stdin() {
             Ok(map) => Some(Arc::new(map)),
             Err(err) => {
@@ -795,6 +881,9 @@ fn main() -> ExitCode {
     } else {
         None
     };
+    let resolver: Option<Arc<dyn BrokerSecretResolver>> = Some(Arc::new(
+        ChainedBrokerResolver::new(primary_resolver, Arc::new(OsKeychainBrokerResolver::new())),
+    ));
     let tls_preflight = if run_cfg.pqc_strict_tls {
         srx_sandbox::proxy_server::build_pqc_required_rustls_client_config()
     } else {
@@ -1113,6 +1202,48 @@ fn run_kdf_helper() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn run_keychain_set_with_store<R: Read, S: KeychainStore>(
+    uri: &str,
+    reader: R,
+    store: &S,
+) -> Result<String, String> {
+    let reference = KeychainRef::parse(uri).map_err(|e| e.to_string())?;
+    let max_read = (MAX_KEYCHAIN_SECRET_BYTES as u64).saturating_add(2);
+    let mut raw = Zeroizing::new(Vec::new());
+    reader
+        .take(max_read.saturating_add(1))
+        .read_to_end(&mut raw)
+        .map_err(|e| format!("failed to read secret from stdin: {e}"))?;
+    if raw.len() as u64 > max_read {
+        return Err("secret stdin exceeds maximum size".to_owned());
+    }
+    let text = Zeroizing::new(
+        String::from_utf8(raw.to_vec()).map_err(|_| "secret stdin must be valid UTF-8")?,
+    );
+    let trimmed = text.trim_end_matches(['\r', '\n']);
+    store
+        .write_secret(&reference, trimmed)
+        .map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "status": "stored",
+        "ref": reference.to_uri(),
+    })
+    .to_string())
+}
+
+fn run_keychain_delete_with_store<S: KeychainStore>(
+    uri: &str,
+    store: &S,
+) -> Result<String, String> {
+    let reference = KeychainRef::parse(uri).map_err(|e| e.to_string())?;
+    store.delete_secret(&reference).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "status": "deleted",
+        "ref": reference.to_uri(),
+    })
+    .to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{MAX_BROKER_STDIN_BYTES, ProxyMode, parse_broker_map_json, parse_proxy_args};
@@ -1352,5 +1483,55 @@ mod tests {
         let proxy_true: super::ProxyRunConfig = serde_json::from_value(proxy_true_json)?;
         assert!(proxy_true.pqc_strict_tls);
         Ok(())
+    }
+
+    #[test]
+    fn keychain_cli_modes_parse_and_roundtrip_without_echoing_secret() {
+        use super::{run_keychain_delete_with_store, run_keychain_set_with_store};
+        use srx_sandbox_sys::{InMemoryKeychainStore, KeychainRef, KeychainStore};
+
+        let set_args = vec![
+            "--keychain-set".to_owned(),
+            "keychain://sharbh.anthropic/work".to_owned(),
+        ];
+        assert!(matches!(
+            parse_proxy_args(&set_args),
+            Ok(ProxyMode::KeychainSet { .. })
+        ));
+        let del_args = vec![
+            "--keychain-delete".to_owned(),
+            "keychain://sharbh.anthropic/work".to_owned(),
+        ];
+        assert!(matches!(
+            parse_proxy_args(&del_args),
+            Ok(ProxyMode::KeychainDelete { .. })
+        ));
+        let conflict = vec![
+            "--keychain-set".to_owned(),
+            "keychain://a/b".to_owned(),
+            "--keychain-delete".to_owned(),
+            "keychain://a/b".to_owned(),
+        ];
+        assert!(parse_proxy_args(&conflict).is_err());
+
+        let store = InMemoryKeychainStore::new();
+        let secret = "sk-test-never-echo-me-12345";
+        let uri = "keychain://sharbh.anthropic/work";
+        let set_out = run_keychain_set_with_store(uri, format!("{secret}\n").as_bytes(), &store)
+            .unwrap_or_else(|e| panic!("keychain set: {e}"));
+        assert!(set_out.contains("\"status\":\"stored\""));
+        assert!(!set_out.contains(secret));
+
+        let kref = KeychainRef::parse(uri).unwrap_or_else(|e| panic!("parse ref: {e}"));
+        assert_eq!(
+            store.read_secret(&kref).ok().map(|s| s.as_str().to_owned()),
+            Some(secret.to_owned())
+        );
+
+        let del_out = run_keychain_delete_with_store(uri, &store)
+            .unwrap_or_else(|e| panic!("keychain delete: {e}"));
+        assert!(del_out.contains("\"status\":\"deleted\""));
+        assert!(!del_out.contains(secret));
+        assert!(store.read_secret(&kref).is_err());
     }
 }

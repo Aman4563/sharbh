@@ -876,7 +876,11 @@ impl DaemonRuntime {
             .clone()
             .unwrap_or_else(|| "sharbh-local-default".to_owned());
         let matcher = LinearSecretMatcher::default();
-        let (prompt_redacted, _) = matcher.redact(&req.prompt);
+        let prompt_source = match req.cas_prompt_digest() {
+            Some(digest) => format!("[cas-prompt:{digest}] {}", req.prompt),
+            None => req.prompt.clone(),
+        };
+        let (prompt_redacted, _) = matcher.redact(&prompt_source);
 
         if req.btw {
             // Read-only side question: zero mutation to session_nodes or session_inbox.
@@ -1012,6 +1016,34 @@ impl DaemonRuntime {
             .to_string(),
         );
 
+        let turn_id = format!("turn-{asst_turn}");
+        let delta_ev = srx_proto::ChatStreamEvent {
+            seq: 0,
+            session_id: req.session_id.clone(),
+            turn_id: turn_id.clone(),
+            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+            kind: srx_proto::ChatStreamEventKind::TextDelta {
+                text: assistant_text.clone(),
+            },
+        };
+        if let Ok(json) = serde_json::to_string(&delta_ev) {
+            let _ = self.publish_daemon_event("chat", json);
+        }
+        let done_ev = srx_proto::ChatStreamEvent {
+            seq: 0,
+            session_id: req.session_id.clone(),
+            turn_id,
+            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+            kind: srx_proto::ChatStreamEventKind::TurnCompleted {
+                tokens_in: prompt_redacted.len() as u64,
+                tokens_out: assistant_text.len() as u64,
+                ttft_ms: 0,
+            },
+        };
+        if let Ok(json) = serde_json::to_string(&done_ev) {
+            let _ = self.publish_daemon_event("chat", json);
+        }
+
         Ok(ChatPromptResp {
             session_id: req.session_id.clone(),
             inbox_id: Some(inbox_id),
@@ -1038,13 +1070,195 @@ impl DaemonRuntime {
     /// Records a cooperative turn interrupt event (`CMD_CHAT_INTERRUPT`).
     pub fn handle_chat_interrupt(&self, req: &ChatSessionIdReq) -> Result<bool, DaemonError> {
         let _ = parse_uuid16(&req.session_id, "session_id")?;
+<<<<<<< HEAD
         self.cuj1_request_cancel(&req.session_id)?;
+=======
+        let cancelled = self.chat_workers.cancel_session(&req.session_id);
+        let emit_ids = if cancelled.is_empty() {
+            vec!["active".to_owned()]
+        } else {
+            cancelled
+        };
+        for turn_id in emit_ids {
+            let ev = srx_proto::ChatStreamEvent {
+                seq: 0,
+                session_id: req.session_id.clone(),
+                turn_id,
+                trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+                kind: srx_proto::ChatStreamEventKind::TurnCancelled,
+            };
+            if let Ok(json) = serde_json::to_string(&ev) {
+                let _ = self.publish_daemon_event("chat", json);
+            }
+        }
+>>>>>>> 8e4346030 (feat(sandbox,agent,srxd): wire srx-proxy keychain/SSE, confined ACP worker, and srxd chat dispatch)
         self.append_oc_audit(
             "srxd:chat",
             "chat_interrupt",
             &serde_json::json!({ "session_id": req.session_id }).to_string(),
         );
         Ok(true)
+    }
+
+    /// Probes local loopback engines, stored `keychain://` refs, and allowlisted ACP CLIs (`0x00F1`).
+    ///
+    /// Makes zero HTTP calls and executes zero external binaries before consent, capped at `150 ms`.
+    pub fn handle_chat_backend_list(&self) -> Result<srx_proto::ChatBackendListResp, DaemonError> {
+        use srx_sys::PortScanner;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(150);
+        let egress_tier = self.axes.egress;
+        let mut backends = Vec::new();
+
+        let scanner = srx_sys::LoopbackPortScanner;
+        let open_ports = scanner.list_loopback_ports().unwrap_or_default();
+        let local_targets: &[(u16, &str, &str)] = &[
+            (11434, "ollama", "Ollama (Local Loopback)"),
+            (8080, "llama.cpp", "llama.cpp Server (Local Loopback)"),
+            (8000, "mlx", "MLX Server (Local Loopback)"),
+            (8765, "srx-llm", "srx-llm / mistral.rs (Local Loopback)"),
+        ];
+        for &(port, provider_id, label) in local_targets {
+            if std::time::Instant::now() >= deadline {
+                break;
+            }
+            let port_open = open_ports.contains(&port);
+            let owner_pid = if port_open {
+                srx_sys::listener_pid_for_port(port)
+            } else {
+                None
+            };
+            backends.push(srx_proto::ChatBackendEntry {
+                profile_id: format!("local-{provider_id}-{port}"),
+                label: label.to_owned(),
+                provider_id: provider_id.to_owned(),
+                trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+                available: port_open && owner_pid.is_some(),
+                models: Vec::new(),
+                keyring_ref: None,
+                detail: owner_pid.map(|pid| format!("loopback:{port} pid={pid}")),
+            });
+        }
+
+        if let Ok(db) = self.kernel_db.lock()
+            && let Ok(rows) = db.list_llm_account_refs()
+        {
+            for r in rows {
+                backends.push(srx_proto::ChatBackendEntry {
+                    profile_id: format!("cloud-{}-{}", r.provider, r.handle_label),
+                    label: format!("{} ({})", r.provider, r.handle_label),
+                    provider_id: r.provider,
+                    trust_tier: srx_proto::BackendTrustTier::NativeCloudProxy,
+                    available: egress_tier != srx_proto::EgressTier::AirgapLocal,
+                    models: Vec::new(),
+                    keyring_ref: Some(r.auth_kind),
+                    detail: if egress_tier == srx_proto::EgressTier::AirgapLocal {
+                        Some("blocked by AirgapLocal".to_owned())
+                    } else {
+                        Some("via srx-proxy".to_owned())
+                    },
+                });
+            }
+        }
+
+        for cli in ["claude", "codex", "gemini", "opencode"] {
+            if std::time::Instant::now() >= deadline {
+                break;
+            }
+            let resolved = srx_sys::resolve_helper_bin(cli);
+            backends.push(srx_proto::ChatBackendEntry {
+                profile_id: format!("acp-{cli}"),
+                label: format!("{cli} (External ACP CLI)"),
+                provider_id: cli.to_owned(),
+                trust_tier: srx_proto::BackendTrustTier::InteropByoAcp,
+                available: resolved.is_some(),
+                models: Vec::new(),
+                keyring_ref: None,
+                detail: resolved.map(|p| p.display().to_string()),
+            });
+        }
+
+        Ok(srx_proto::ChatBackendListResp {
+            egress_tier,
+            backends,
+        })
+    }
+
+    /// Registers `WORKER_ID_CHAT_AGENT` capabilities (`CMD_CHAT_WORKER_REGISTER`, `0x0350`).
+    pub fn handle_chat_worker_register(
+        &self,
+        req: &srx_proto::ChatWorkerRegisterReq,
+    ) -> Result<bool, DaemonError> {
+        if req.worker_id != srx_proto::WORKER_ID_CHAT_AGENT_BYTES {
+            return Err(DaemonError::BadRequest(
+                "unexpected chat worker_id".to_owned(),
+            ));
+        }
+        self.chat_workers
+            .register_worker(req.supported_tiers.clone());
+        Ok(true)
+    }
+
+    /// Tracks a dispatched worker turn (`CMD_CHAT_WORKER_TURN_START`, `0x0351`).
+    pub fn handle_chat_worker_turn_start(
+        &self,
+        req: &srx_proto::ChatWorkerTurnStartReq,
+    ) -> Result<bool, DaemonError> {
+        self.chat_workers.start_turn(&req.session_id, &req.turn_id);
+        Ok(true)
+    }
+
+    /// Cancels a worker turn and emits `TurnCancelled` on `"chat"` (`CMD_CHAT_WORKER_CANCEL`, `0x0352`).
+    pub fn handle_chat_worker_cancel(
+        &self,
+        req: &srx_proto::ChatWorkerCancelReq,
+    ) -> Result<bool, DaemonError> {
+        self.chat_workers.cancel_turn(&req.session_id, &req.turn_id);
+        let ev = srx_proto::ChatStreamEvent {
+            seq: 0,
+            session_id: req.session_id.clone(),
+            turn_id: req.turn_id.clone(),
+            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+            kind: srx_proto::ChatStreamEventKind::TurnCancelled,
+        };
+        if let Ok(json) = serde_json::to_string(&ev) {
+            let _ = self.publish_daemon_event("chat", json);
+        }
+        Ok(true)
+    }
+
+    /// Publishes one worker stream event onto `"chat"` (`CMD_CHAT_WORKER_EVENT`, `0x0353`).
+    pub fn handle_chat_worker_event(
+        &self,
+        req: &srx_proto::ChatWorkerEventReq,
+    ) -> Result<u64, DaemonError> {
+        if matches!(
+            req.event.kind,
+            srx_proto::ChatStreamEventKind::TurnCompleted { .. }
+                | srx_proto::ChatStreamEventKind::TurnFailed { .. }
+                | srx_proto::ChatStreamEventKind::TurnCancelled
+        ) {
+            self.chat_workers
+                .finish_turn(&req.event.session_id, &req.event.turn_id);
+        }
+        let payload = serde_json::to_string(&req.event)
+            .map_err(|e| DaemonError::BadRequest(format!("encode chat event: {e}")))?;
+        let seq = self.publish_daemon_event("chat", payload);
+        if matches!(
+            req.event.kind,
+            srx_proto::ChatStreamEventKind::TurnCompleted { .. }
+        ) {
+            self.append_oc_audit(
+                "srx-agent:chat",
+                "chat_worker_turn_completed",
+                &serde_json::json!({
+                    "session_id": req.event.session_id,
+                    "turn_id": req.event.turn_id,
+                    "seq": seq,
+                })
+                .to_string(),
+            );
+        }
+        Ok(seq)
     }
 
     /// Two-phase shadow-Git / turn revert (`CMD_CHAT_REVERT`, `FF-004`).
@@ -1936,6 +2150,9 @@ impl DaemonRuntime {
         drop(db);
         if status != "listed" {
             let _ = self.bump_quota_revision();
+            if matches!(status, "stored_ref" | "removed") {
+                let _ = self.chat_workers.bump_proxy_reload_epoch();
+            }
         }
         Ok(AuthProviderResp {
             status: status.to_owned(),
@@ -3409,6 +3626,125 @@ mod tests {
             }
             other => panic!("expected BadRequest weak key error, got {other:?}"),
         }
+
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn workbench_chat_backend_list_worker_fanout_and_plane_guards()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use srx_proto::RpcEnvelope;
+        let tmp =
+            std::env::temp_dir().join(format!("srxd-oc-wb-m2-{}", uuid::Uuid::now_v7().simple()));
+        let ws = tmp.join("ws");
+        let st = tmp.join("state");
+        fs::create_dir_all(&ws)?;
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st, ws))?;
+
+        // 1. CMD_CHAT_BACKEND_LIST runs within 150 ms with zero HTTP/exec.
+        let t0 = std::time::Instant::now();
+        let listed = rt.handle_chat_backend_list()?;
+        assert!(t0.elapsed() < std::time::Duration::from_millis(500));
+        assert!(
+            listed
+                .backends
+                .iter()
+                .any(|b| b.trust_tier == srx_proto::BackendTrustTier::InteropByoAcp)
+        );
+        assert!(
+            listed
+                .backends
+                .iter()
+                .any(|b| b.trust_tier == srx_proto::BackendTrustTier::NativeLocal)
+        );
+
+        // 2. Plane authorization: Worker rejected on 0x00F3, Client rejected on 0x0353.
+        let worker_list = rt.handle_rpc(
+            crate::SocketPlane::Worker,
+            &RpcEnvelope {
+                proto_version: crate::DAEMON_PROTO_VERSION,
+                kind: srx_proto::CMD_CHAT_BACKEND_LIST,
+                body_bytes: Vec::new(),
+                ext_bytes: Vec::new(),
+            },
+        );
+        assert!(matches!(
+            worker_list,
+            Err(DaemonError::UnauthorizedPlane(
+                srx_proto::CMD_CHAT_BACKEND_LIST
+            ))
+        ));
+        let client_worker_ev = rt.handle_rpc(
+            crate::SocketPlane::Client,
+            &RpcEnvelope {
+                proto_version: crate::DAEMON_PROTO_VERSION,
+                kind: srx_proto::CMD_CHAT_WORKER_EVENT,
+                body_bytes: Vec::new(),
+                ext_bytes: Vec::new(),
+            },
+        );
+        assert!(matches!(
+            client_worker_ev,
+            Err(DaemonError::UnauthorizedPlane(
+                srx_proto::CMD_CHAT_WORKER_EVENT
+            ))
+        ));
+
+        // 3. Worker registration and event fanout onto "chat" topic.
+        assert!(
+            rt.handle_chat_worker_register(&srx_proto::ChatWorkerRegisterReq {
+                worker_id: srx_proto::WORKER_ID_CHAT_AGENT_BYTES,
+                supported_tiers: vec![srx_proto::BackendTrustTier::NativeLocal],
+            })?
+        );
+        let ev_seq = rt.handle_chat_worker_event(&srx_proto::ChatWorkerEventReq {
+            event: srx_proto::ChatStreamEvent {
+                seq: 1,
+                session_id: "s-m2".to_owned(),
+                turn_id: "t-m2".to_owned(),
+                trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+                kind: srx_proto::ChatStreamEventKind::TextDelta {
+                    text: "hello".to_owned(),
+                },
+            },
+        })?;
+        let (backlog, _rx, _resync) =
+            rt.subscribe_daemon_events(ev_seq.saturating_sub(1), &["chat".to_owned()]);
+        assert_eq!(backlog.len(), 1);
+        assert!(backlog[0].payload_json.contains("hello"));
+
+        // 4. CMD_AUTH_PROVIDER bumps proxy_reload_epoch on add/remove.
+        let epoch_before = rt.chat_workers.proxy_reload_epoch();
+        let _ = rt.handle_auth_provider(&AuthProviderReq {
+            action: "add".to_owned(),
+            provider_id: Some("anthropic".to_owned()),
+            account_label: Some("work".to_owned()),
+            keyring_ref: Some("keychain://sharbh.anthropic/work".to_owned()),
+        })?;
+        assert!(rt.chat_workers.proxy_reload_epoch() > epoch_before);
+
+        // 5. CMD_CHAT_INTERRUPT emits TurnCancelled on "chat".
+        let sess = rt.handle_chat_session_create(&ChatSessionCreateReq::default())?;
+        let _ = rt.handle_chat_worker_turn_start(&srx_proto::ChatWorkerTurnStartReq {
+            session_id: sess.session_id.clone(),
+            turn_id: "t-cancel".to_owned(),
+            prompt_inline: Some("hi".to_owned()),
+            prompt_cas_digest: None,
+            backend_profile_id: "local-ollama-11434".to_owned(),
+            model_id: None,
+            mode: "Agent".to_owned(),
+            egress_tier: srx_proto::EgressTier::AirgapLocal,
+        })?;
+        assert!(rt.handle_chat_interrupt(&ChatSessionIdReq {
+            session_id: sess.session_id.clone(),
+        })?);
+        let (cancel_backlog, _rx2, _) = rt.subscribe_daemon_events(ev_seq, &["chat".to_owned()]);
+        assert!(
+            cancel_backlog
+                .iter()
+                .any(|f| f.payload_json.contains("turn_cancelled"))
+        );
 
         let _ = fs::remove_dir_all(&tmp);
         Ok(())

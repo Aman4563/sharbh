@@ -23,6 +23,7 @@ srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 srx-kernel.workspace = true
 srx-sandbox = { workspace = true, default-features = false }
+srx-sandbox-sys.workspace = true
 srx-sys.workspace = true
 postcard.workspace = true
 schemars.workspace = true
@@ -35,7 +36,7 @@ ed25519-dalek.workspace = true
 getrandom.workspace = true
 subtle.workspace = true
 thiserror = { workspace = true, features = ["std"] }
-tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "sync", "time", "macros", "net", "io-util"] }
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "sync", "time", "macros", "net", "io-util", "process"] }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

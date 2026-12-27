@@ -9997,6 +9997,7 @@ dependencies = [
  "srx-policy",
  "srx-proto",
  "srx-sandbox",
+ "srx-sandbox-sys",
  "srx-sys",
  "subtle",
  "thiserror 2.0.21",

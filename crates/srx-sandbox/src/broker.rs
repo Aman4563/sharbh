@@ -66,3 +66,93 @@ impl BrokerSecretResolver for InMemoryBrokerResolver {
             })
     }
 }
+
+/// Resolves `keychain://<service>/<account>` references through any [`srx_sandbox_sys::KeychainStore`].
+#[cfg(feature = "proxy")]
+pub struct KeychainStoreBrokerResolver<S: srx_sandbox_sys::KeychainStore> {
+    store: S,
+}
+
+#[cfg(feature = "proxy")]
+impl<S: srx_sandbox_sys::KeychainStore> KeychainStoreBrokerResolver<S> {
+    /// Creates a broker resolver backed by `store`.
+    pub const fn new(store: S) -> Self {
+        Self { store }
+    }
+}
+
+#[cfg(feature = "proxy")]
+impl<S: srx_sandbox_sys::KeychainStore> BrokerSecretResolver for KeychainStoreBrokerResolver<S> {
+    fn resolve(&self, reference: &BrokerSecretRef) -> Result<String, SandboxError> {
+        let BrokerSecretRef::OsKeychain { service, account } = reference else {
+            return Err(SandboxError::PolicyDenied(
+                "OS keychain resolver handles only keychain:// references".to_owned(),
+            ));
+        };
+        let uri = format!("keychain://{service}/{account}");
+        let parsed = srx_sandbox_sys::KeychainRef::parse(&uri)
+            .map_err(|e| SandboxError::PolicyDenied(format!("invalid keychain ref: {e}")))?;
+        self.store
+            .read_secret(&parsed)
+            .map(|s| s.as_str().to_owned())
+            .map_err(|e| SandboxError::PolicyDenied(format!("keychain lookup failed: {e}")))
+    }
+}
+
+/// Live OS keychain [`BrokerSecretResolver`] owned exclusively by `srx-proxy`.
+#[cfg(feature = "proxy")]
+pub struct OsKeychainBrokerResolver(KeychainStoreBrokerResolver<srx_sandbox_sys::OsKeychainStore>);
+
+#[cfg(feature = "proxy")]
+impl Default for OsKeychainBrokerResolver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(feature = "proxy")]
+impl OsKeychainBrokerResolver {
+    /// Creates a live OS keychain broker resolver.
+    pub const fn new() -> Self {
+        Self(KeychainStoreBrokerResolver::new(
+            srx_sandbox_sys::OsKeychainStore::new(),
+        ))
+    }
+}
+
+#[cfg(feature = "proxy")]
+impl BrokerSecretResolver for OsKeychainBrokerResolver {
+    fn resolve(&self, reference: &BrokerSecretRef) -> Result<String, SandboxError> {
+        self.0.resolve(reference)
+    }
+}
+
+/// Chains an optional primary resolver (e.g. `--broker-stdin-json`) before a fallback resolver.
+#[cfg(feature = "proxy")]
+pub struct ChainedBrokerResolver {
+    primary: Option<std::sync::Arc<dyn BrokerSecretResolver>>,
+    fallback: std::sync::Arc<dyn BrokerSecretResolver>,
+}
+
+#[cfg(feature = "proxy")]
+impl ChainedBrokerResolver {
+    /// Creates a chained resolver querying `primary` first, then `fallback`.
+    pub fn new(
+        primary: Option<std::sync::Arc<dyn BrokerSecretResolver>>,
+        fallback: std::sync::Arc<dyn BrokerSecretResolver>,
+    ) -> Self {
+        Self { primary, fallback }
+    }
+}
+
+#[cfg(feature = "proxy")]
+impl BrokerSecretResolver for ChainedBrokerResolver {
+    fn resolve(&self, reference: &BrokerSecretRef) -> Result<String, SandboxError> {
+        if let Some(ref primary) = self.primary
+            && let Ok(val) = primary.resolve(reference)
+        {
+            return Ok(val);
+        }
+        self.fallback.resolve(reference)
+    }
+}

@@ -1630,6 +1630,36 @@ fn dispatch_inbound(
                         return;
                     }
                     let mut last_seq = req.last_seq;
+                    let wants_chat =
+                        topic_filter.is_empty() || topic_filter.iter().any(|t| t == "chat");
+                    if resync_required && wants_chat {
+                        let latest_seq = backlog.last().map_or(req.last_seq, |ev| ev.seq);
+                        let reset_ev = srx_proto::ChatStreamEvent {
+                            seq: latest_seq,
+                            session_id: String::new(),
+                            turn_id: String::new(),
+                            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+                            kind: srx_proto::ChatStreamEventKind::SnapshotReset { latest_seq },
+                        };
+                        if let Ok(payload_json) = serde_json::to_string(&reset_ev) {
+                            let frame = srx_proto::DaemonEventFrame {
+                                seq: latest_seq,
+                                topic: "chat".to_owned(),
+                                payload_json,
+                            };
+                            if let Ok(body_bytes) = serde_json::to_vec(&frame) {
+                                let _ = push_tx.try_send(OutboundFrame {
+                                    flags: FrameFlags::empty(),
+                                    env: RpcEnvelope {
+                                        proto_version: proto_ver,
+                                        kind: CMD_EVENTS_SUBSCRIBE,
+                                        body_bytes,
+                                        ext_bytes: Vec::new(),
+                                    },
+                                });
+                            }
+                        }
+                    }
                     for ev in backlog {
                         if ev.seq <= last_seq {
                             continue;

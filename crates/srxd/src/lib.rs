@@ -1156,6 +1156,7 @@ pub struct DaemonRuntime {
     inline_edit_sessions: Mutex<BTreeMap<String, InlineEditSessionState>>,
     pub(crate) viewport_sessions: Mutex<viewport::ViewportSessionRegistry>,
     pub(crate) frontier_state: Mutex<frontier::FrontierState>,
+    pub(crate) chat_workers: Arc<sup::ChatWorkerRegistry>,
 }
 
 struct InlineEditSessionState {
@@ -1581,6 +1582,7 @@ impl DaemonRuntime {
             inline_edit_sessions: Mutex::new(BTreeMap::new()),
             viewport_sessions: Mutex::new(viewport::ViewportSessionRegistry::new()),
             frontier_state: Mutex::new(frontier::FrontierState::new()),
+            chat_workers: Arc::new(sup::ChatWorkerRegistry::new()),
         };
         cuj1::reap_worktree_leases(&runtime);
         Ok(runtime)
@@ -2246,7 +2248,8 @@ impl DaemonRuntime {
             | CapFlags::REPLAY_TAPE_V2.bits()
             | CapFlags::SHADOW_OUTBOX_V1.bits()
             | CapFlags::CONTEXT_IR_V1.bits()
-            | CapFlags::LOCAL_RULES_V1.bits(),
+            | CapFlags::LOCAL_RULES_V1.bits()
+            | CapFlags::CHAT_STREAM_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -4323,6 +4326,58 @@ impl DaemonRuntime {
             CMD_AUTH_PROVIDER => {
                 let req: srx_proto::AuthProviderReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_auth_provider(&req)?)
+            }
+            srx_proto::CMD_CHAT_BACKEND_LIST => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_CHAT_BACKEND_LIST,
+                    ));
+                }
+                encode_json(&self.handle_chat_backend_list()?)
+            }
+            srx_proto::CMD_CHAT_WORKER_REGISTER => {
+                if plane != SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_CHAT_WORKER_REGISTER,
+                    ));
+                }
+                let req: srx_proto::ChatWorkerRegisterReq = decode_json(&env.body_bytes)?;
+                encode_json(&serde_json::json!({
+                    "registered": self.handle_chat_worker_register(&req)?
+                }))
+            }
+            srx_proto::CMD_CHAT_WORKER_TURN_START => {
+                if plane != SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_CHAT_WORKER_TURN_START,
+                    ));
+                }
+                let req: srx_proto::ChatWorkerTurnStartReq = decode_json(&env.body_bytes)?;
+                encode_json(&serde_json::json!({
+                    "started": self.handle_chat_worker_turn_start(&req)?
+                }))
+            }
+            srx_proto::CMD_CHAT_WORKER_CANCEL => {
+                if plane != SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_CHAT_WORKER_CANCEL,
+                    ));
+                }
+                let req: srx_proto::ChatWorkerCancelReq = decode_json(&env.body_bytes)?;
+                encode_json(&serde_json::json!({
+                    "cancelled": self.handle_chat_worker_cancel(&req)?
+                }))
+            }
+            srx_proto::CMD_CHAT_WORKER_EVENT => {
+                if plane != SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_CHAT_WORKER_EVENT,
+                    ));
+                }
+                let req: srx_proto::ChatWorkerEventReq = decode_json(&env.body_bytes)?;
+                encode_json(&serde_json::json!({
+                    "seq": self.handle_chat_worker_event(&req)?
+                }))
             }
             CMD_MACHINE_LIST => encode_json(&self.handle_machine_list()?),
             CMD_MACHINE_MANAGE => {

@@ -51,6 +51,31 @@ const UPSTREAM_SSE_MAX_DURATION: Duration = Duration::from_secs(300);
 const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
 const SSE_CHANNEL_CAPACITY: usize = 32;
 const MAX_CORRELATION_HEADER_BYTES: usize = 128;
+const ANTHROPIC_VERSION_DEFAULT: &str = "2023-06-01";
+const CREDENTIAL_SLOT_HEADER: &str = "x-srx-credential-slot";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SseExitReason {
+    Eof,
+    IdleTimeout,
+    MaxDuration,
+    Truncated,
+}
+
+fn format_sse_error_frame(reason: SseExitReason) -> Option<&'static [u8]> {
+    match reason {
+        SseExitReason::Eof => None,
+        SseExitReason::IdleTimeout => Some(
+            b"event: error\ndata: {\"code\":\"sse_idle_timeout\",\"message\":\"upstream SSE stream idle timeout (60s)\"}\n\n",
+        ),
+        SseExitReason::MaxDuration => Some(
+            b"event: error\ndata: {\"code\":\"sse_max_duration\",\"message\":\"upstream SSE stream max duration (300s)\"}\n\n",
+        ),
+        SseExitReason::Truncated => Some(
+            b"event: error\ndata: {\"code\":\"sse_truncated\",\"message\":\"upstream SSE stream exceeded size limit\"}\n\n",
+        ),
+    }
+}
 
 fn is_valid_correlation_header(raw: &str) -> bool {
     let trimmed = raw.trim();
@@ -810,6 +835,73 @@ fn make_opaque_request_id(session_id: SessionId, now_ns: i64) -> String {
     hex.as_str()[..32].to_owned()
 }
 
+/// Expected target scope and optional credential-slot binding for [`verify_proxy_receipt_with_slot`].
+#[derive(Debug, Clone, Copy)]
+pub struct ReceiptSlotCheck<'a> {
+    pub expected_scope: &'a str,
+    pub credential_slot: &'a str,
+    pub claimed_slot_header: Option<&'a str>,
+}
+
+/// Verifies receipt against either canonical `expected_scope` or slot-bound `expected_scope#slot=<slot>`.
+pub fn verify_proxy_receipt_with_slot(
+    receipt_b64: Option<&str>,
+    body_bytes: &[u8],
+    pubkey: &[u8; 32],
+    slot_check: ReceiptSlotCheck<'_>,
+    consumed: &Mutex<BTreeMap<[u8; 16], i64>>,
+    now_ns: i64,
+) -> Result<(), SandboxError> {
+    if let Some(claimed) = slot_check.claimed_slot_header
+        && claimed.trim() != slot_check.credential_slot
+    {
+        return Err(SandboxError::PolicyDenied(
+            "x-srx-credential-slot mismatch".into(),
+        ));
+    }
+    if slot_check.credential_slot.is_empty() {
+        return verify_proxy_receipt(
+            receipt_b64,
+            body_bytes,
+            pubkey,
+            slot_check.expected_scope,
+            consumed,
+            now_ns,
+        );
+    }
+    let slot_scope = format!(
+        "{}#slot={}",
+        slot_check.expected_scope, slot_check.credential_slot
+    );
+    if verify_proxy_receipt(
+        receipt_b64,
+        body_bytes,
+        pubkey,
+        &slot_scope,
+        consumed,
+        now_ns,
+    )
+    .is_ok()
+    {
+        return Ok(());
+    }
+    verify_proxy_receipt(
+        receipt_b64,
+        body_bytes,
+        pubkey,
+        slot_check.expected_scope,
+        consumed,
+        now_ns,
+    )
+}
+
+fn is_google_target(host: &str, clean_path: &str) -> bool {
+    let lower = host.trim().to_ascii_lowercase();
+    let norm = lower.strip_suffix('.').unwrap_or(&lower);
+    norm == "generativelanguage.googleapis.com"
+        || (norm.ends_with(".googleapis.com") && clean_path.contains(":streamGenerateContent"))
+}
+
 fn is_anthropic_target(host: &str, clean_path: &str) -> bool {
     let lower = host.trim().to_ascii_lowercase();
     let norm = lower.strip_suffix('.').unwrap_or(&lower);
@@ -1016,11 +1108,20 @@ async fn handle_proxy_request(
         ));
     }
 
-    if let Err(err) = verify_proxy_receipt(
+    let claimed_slot = parts
+        .headers
+        .get(CREDENTIAL_SLOT_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    if let Err(err) = verify_proxy_receipt_with_slot(
         saved_receipt.as_deref(),
         &body_bytes,
         &state.pubkey,
-        &expected_scope,
+        ReceiptSlotCheck {
+            expected_scope: &expected_scope,
+            credential_slot: &matched_rule.credential_slot,
+            claimed_slot_header: claimed_slot.as_deref(),
+        },
         &state.consumed,
         now_ns,
     ) {
@@ -1062,6 +1163,8 @@ async fn handle_proxy_request(
         injected_secret = Some(Zeroizing::new(secret.as_str().to_owned()));
         if is_anthropic_target(&host, clean_path) {
             injected_auth = Some(("x-api-key", secret));
+        } else if is_google_target(&host, clean_path) {
+            injected_auth = Some(("x-goog-api-key", secret));
         } else {
             injected_auth = Some((
                 "authorization",
@@ -1273,6 +1376,7 @@ async fn handle_proxy_request(
     let mut connection_nominated: Vec<String> = Vec::new();
     let mut has_user_agent = false;
     let mut has_request_id = false;
+    let mut has_anthropic_version = false;
     for (name, val) in &header_vec {
         if name.eq_ignore_ascii_case(CONNECTION.as_str()) {
             for tok in val.split(',') {
@@ -1288,9 +1392,13 @@ async fn handle_proxy_request(
         if name.eq_ignore_ascii_case("x-request-id") && !val.trim().is_empty() {
             has_request_id = true;
         }
+        if name.eq_ignore_ascii_case("anthropic-version") && !val.trim().is_empty() {
+            has_anthropic_version = true;
+        }
     }
 
     let strip_client_auth = injected_auth.is_some();
+    let needs_anthropic_version = is_anthropic_target(&host, clean_path) && !has_anthropic_version;
     let is_bodyless_read =
         matches!(parts.method, hyper::Method::GET | hyper::Method::HEAD) && body_bytes.is_empty();
     let mut out_builder = Request::builder().method(parts.method).uri(raw_path);
@@ -1309,7 +1417,12 @@ async fn handle_proxy_request(
                 | "upgrade"
                 | "proxy-connection"
                 | "content-length"
-        ) || (strip_client_auth && matches!(lower.as_str(), "authorization" | "x-api-key"))
+        ) || (strip_client_auth
+            && matches!(
+                lower.as_str(),
+                "authorization" | "x-api-key" | "x-goog-api-key"
+            ))
+            || lower == CREDENTIAL_SLOT_HEADER
             || connection_nominated.iter().any(|h| h == &lower)
         {
             continue;
@@ -1318,6 +1431,9 @@ async fn handle_proxy_request(
     }
     if let Some((hdr_name, hdr_val)) = injected_auth {
         out_builder = out_builder.header(hdr_name, hdr_val.as_str());
+    }
+    if needs_anthropic_version {
+        out_builder = out_builder.header("anthropic-version", ANTHROPIC_VERSION_DEFAULT);
     }
     if !has_user_agent {
         out_builder = out_builder.header(
@@ -1387,11 +1503,12 @@ async fn handle_proxy_request(
                         .as_deref()
                         .map(|s| strip_bearer_token(s.as_str()));
                     let stream_deadline = tokio::time::Instant::now() + UPSTREAM_SSE_MAX_DURATION;
-                    let mut eof = false;
+                    let mut exit_reason = SseExitReason::MaxDuration;
                     'sse_loop: while let Some(remaining) =
                         stream_deadline.checked_duration_since(tokio::time::Instant::now())
                     {
                         if remaining.is_zero() {
+                            exit_reason = SseExitReason::MaxDuration;
                             break;
                         }
                         match tokio::time::timeout(
@@ -1404,6 +1521,7 @@ async fn handle_proxy_request(
                                 if let Ok(data) = frame.into_data() {
                                     total_bytes = total_bytes.saturating_add(data.len());
                                     if total_bytes > max_bytes {
+                                        exit_reason = SseExitReason::Truncated;
                                         break;
                                     }
                                     let mut rest = data.as_ref();
@@ -1414,6 +1532,7 @@ async fn handle_proxy_request(
                                                 > MAX_SSE_LINE_BYTES
                                             {
                                                 line_buf.clear();
+                                                exit_reason = SseExitReason::Truncated;
                                                 break 'sse_loop;
                                             }
                                             line_buf.extend_from_slice(piece);
@@ -1428,6 +1547,7 @@ async fn handle_proxy_request(
                                                 > MAX_SSE_LINE_BYTES
                                             {
                                                 line_buf.clear();
+                                                exit_reason = SseExitReason::Truncated;
                                                 break 'sse_loop;
                                             }
                                             line_buf.extend_from_slice(rest);
@@ -1442,17 +1562,27 @@ async fn handle_proxy_request(
                                 return;
                             }
                             Ok(None) => {
-                                eof = true;
+                                exit_reason = SseExitReason::Eof;
                                 break;
                             }
                             Err(_) => {
+                                exit_reason = if UPSTREAM_SSE_IDLE_TIMEOUT <= remaining {
+                                    SseExitReason::IdleTimeout
+                                } else {
+                                    SseExitReason::MaxDuration
+                                };
                                 break;
                             }
                         }
                     }
-                    if eof && !line_buf.is_empty() {
+                    if exit_reason == SseExitReason::Eof && !line_buf.is_empty() {
                         let clean = scrub_sse_line(&line_buf, injected_needle);
                         let _ = tx.send(Ok(Frame::data(clean))).await;
+                    }
+                    if let Some(err_frame) = format_sse_error_frame(exit_reason) {
+                        let _ = tx
+                            .send(Ok(Frame::data(Bytes::from_static(err_frame))))
+                            .await;
                     }
                     line_buf.clear();
                 });
@@ -2377,5 +2507,159 @@ mod scrub_tests {
             .is_err()
         );
         Ok(())
+    }
+
+    #[test]
+    fn google_target_and_sse_error_frames_and_slot_binding() {
+        use super::{
+            ReceiptSlotCheck, SseExitReason, format_sse_error_frame, is_anthropic_target,
+            is_google_target, verify_proxy_receipt_with_slot,
+        };
+        use crate::SandboxError;
+        use ed25519_dalek::{Signer, SigningKey};
+        use sha2::{Digest, Sha256};
+        use srx_policy::{ContentDigest, DeclassificationReceipt};
+        use std::collections::BTreeMap;
+        use std::sync::Mutex;
+
+        assert!(is_google_target(
+            "generativelanguage.googleapis.com",
+            "/v1beta/models/gemini-2.5-flash:streamGenerateContent"
+        ));
+        assert!(!is_google_target("api.openai.com", "/v1/chat/completions"));
+        assert!(is_anthropic_target("api.anthropic.com", "/v1/messages"));
+
+        assert!(format_sse_error_frame(SseExitReason::Eof).is_none());
+        let idle = std::str::from_utf8(
+            format_sse_error_frame(SseExitReason::IdleTimeout).unwrap_or_default(),
+        )
+        .unwrap_or_default();
+        assert!(idle.contains("sse_idle_timeout"));
+        let max_dur = std::str::from_utf8(
+            format_sse_error_frame(SseExitReason::MaxDuration).unwrap_or_default(),
+        )
+        .unwrap_or_default();
+        assert!(max_dur.contains("sse_max_duration"));
+        let trunc = std::str::from_utf8(
+            format_sse_error_frame(SseExitReason::Truncated).unwrap_or_default(),
+        )
+        .unwrap_or_default();
+        assert!(trunc.contains("sse_truncated"));
+
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let body = br#"{"model":"gemini-2.5-flash"}"#;
+        let digest = ContentDigest(*blake3::hash(body).as_bytes());
+        let slot = "keychain://sharbh.google/default";
+        let scope = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent";
+        let slot_scope = format!("{scope}#slot={slot}");
+        let mut receipt = DeclassificationReceipt {
+            receipt_id: [3u8; 16],
+            source_digest: digest,
+            destination_scope: slot_scope,
+            action_risk: srx_policy::ActionRisk::ExternalMutation,
+            approved_by: "test".to_owned(),
+            expires_ns: 2_000,
+            signature: [0u8; 64],
+        };
+        let mut h = Sha256::new();
+        h.update(b"srx.declass.v1");
+        h.update(receipt.receipt_id);
+        h.update(receipt.source_digest.0);
+        h.update((receipt.destination_scope.len() as u64).to_le_bytes());
+        h.update(receipt.destination_scope.as_bytes());
+        h.update([receipt.action_risk as u8]);
+        h.update((receipt.approved_by.len() as u64).to_le_bytes());
+        h.update(receipt.approved_by.as_bytes());
+        h.update(receipt.expires_ns.to_le_bytes());
+        let d = h.finalize();
+        let mut msg = [0u8; 32];
+        msg.copy_from_slice(&d);
+        receipt.signature = sk.sign(&msg).to_bytes();
+        let b64 = encode_b64url_for_test(&serde_json::to_vec(&receipt).unwrap_or_default());
+
+        let consumed = Mutex::new(BTreeMap::new());
+        assert!(matches!(
+            verify_proxy_receipt_with_slot(
+                Some(&b64),
+                body,
+                &pk,
+                ReceiptSlotCheck {
+                    expected_scope: scope,
+                    credential_slot: slot,
+                    claimed_slot_header: Some("keychain://other/acct"),
+                },
+                &consumed,
+                1_000,
+            ),
+            Err(SandboxError::PolicyDenied(_))
+        ));
+        assert!(
+            verify_proxy_receipt_with_slot(
+                Some(&b64),
+                body,
+                &pk,
+                ReceiptSlotCheck {
+                    expected_scope: scope,
+                    credential_slot: slot,
+                    claimed_slot_header: Some(slot),
+                },
+                &consumed,
+                1_000,
+            )
+            .is_ok()
+        );
+    }
+
+    fn encode_b64url_for_test(input: &[u8]) -> String {
+        const LUT: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let mut out = String::new();
+        let mut i = 0;
+        while i < input.len() {
+            let b0 = input[i];
+            let b1 = if i + 1 < input.len() { input[i + 1] } else { 0 };
+            let b2 = if i + 2 < input.len() { input[i + 2] } else { 0 };
+            out.push(LUT[(b0 >> 2) as usize] as char);
+            out.push(LUT[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+            if i + 1 < input.len() {
+                out.push(LUT[(((b1 & 0x0F) << 2) | (b2 >> 6)) as usize] as char);
+            }
+            if i + 2 < input.len() {
+                out.push(LUT[(b2 & 0x3F) as usize] as char);
+            }
+            i += 3;
+        }
+        out
+    }
+
+    #[test]
+    fn openrouter_aggregator_guard_enforces_zdr_data_collection_deny() {
+        use super::{AggregatorGuardPolicy, validate_aggregator_request};
+        use crate::SandboxError;
+        use hyper::Method;
+
+        let policy = AggregatorGuardPolicy::default();
+        let ok_body = br#"{"model":"openai/gpt-4o","provider":{"data_collection":"deny","zdr":true,"allow_fallbacks":false}}"#;
+        assert!(
+            validate_aggregator_request(
+                &Method::POST,
+                "/api/v1/chat/completions",
+                "openrouter.ai",
+                ok_body,
+                &policy,
+            )
+            .is_ok()
+        );
+        let bad_body = br#"{"model":"openai/gpt-4o","provider":{"data_collection":"allow"}}"#;
+        assert!(matches!(
+            validate_aggregator_request(
+                &Method::POST,
+                "/api/v1/chat/completions",
+                "openrouter.ai",
+                bad_body,
+                &policy,
+            ),
+            Err(SandboxError::PolicyDenied(_))
+        ));
     }
 }

@@ -27,6 +27,8 @@ pub use broker::{
     BrokerSecretRef, BrokerSecretResolver, InMemoryBrokerResolver, MAX_BROKER_REF_BYTES,
     MAX_BROKER_SECRET_BYTES, parse_broker_secret_ref,
 };
+#[cfg(feature = "proxy")]
+pub use broker::{ChainedBrokerResolver, KeychainStoreBrokerResolver, OsKeychainBrokerResolver};
 pub use byok_guard::{
     ALLOWED_INFERENCE_PATHS, BLOCKED_EXFIL_PREFIXES, ByokRouteDecision, CedarGrantScope,
     CoalescedGateOutcome, CoalescedRegistryGate, MAX_COALESCED_DENIAL_WAITS, RegistryMountDecision,

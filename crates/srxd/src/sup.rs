@@ -57,6 +57,122 @@ pub const WORKER_ID_WASM_PTC: WorkerId =
 /// Deterministic `WorkerId` for the lazy persistent `srx-index serve` graph worker.
 pub const WORKER_ID_INDEX: WorkerId =
     WorkerId(uuid::Uuid::from_bytes(srx_proto::WORKER_ID_INDEX_BYTES));
+/// Deterministic `WorkerId` for lazy `srx-agent` chat workers (`design/workbench.md` M2).
+pub const WORKER_ID_CHAT_AGENT: WorkerId = WorkerId(uuid::Uuid::from_bytes(
+    srx_proto::WORKER_ID_CHAT_AGENT_BYTES,
+));
+/// Idle reap timeout in seconds for lazy `srx-agent` chat workers.
+pub const CHAT_WORKER_IDLE_REAP_SECS: u64 = 60;
+/// Idle reap timeout in seconds for lazy `srx-proxy` egress workers.
+pub const PROXY_IDLE_REAP_SECS: u64 = 60;
+
+#[derive(Debug, Default)]
+struct ChatWorkerState {
+    supported_tiers: Vec<srx_proto::BackendTrustTier>,
+    active_turns: std::collections::BTreeSet<(String, String)>,
+    cancelled_turns: std::collections::BTreeSet<(String, String)>,
+    last_activity: Option<Instant>,
+}
+
+/// Thread-safe registry tracking lazy `srx-agent` chat workers, active turns, and proxy reload epoch.
+#[derive(Debug, Default)]
+pub struct ChatWorkerRegistry {
+    state: Mutex<ChatWorkerState>,
+    proxy_reload_epoch: AtomicU64,
+}
+
+impl ChatWorkerRegistry {
+    /// Creates an empty chat worker registry with `proxy_reload_epoch = 1`.
+    pub fn new() -> Self {
+        Self {
+            state: Mutex::new(ChatWorkerState::default()),
+            proxy_reload_epoch: AtomicU64::new(1),
+        }
+    }
+
+    /// Bumps the proxy reload epoch after OS keychain credential mutations (`CMD_AUTH_PROVIDER`).
+    pub fn bump_proxy_reload_epoch(&self) -> u64 {
+        self.proxy_reload_epoch
+            .fetch_add(1, Ordering::AcqRel)
+            .saturating_add(1)
+    }
+
+    /// Returns the current proxy reload epoch.
+    pub fn proxy_reload_epoch(&self) -> u64 {
+        self.proxy_reload_epoch.load(Ordering::Acquire)
+    }
+
+    /// Records registered backend trust tiers for `WORKER_ID_CHAT_AGENT`.
+    pub fn register_worker(&self, tiers: Vec<srx_proto::BackendTrustTier>) {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        guard.supported_tiers = tiers;
+        guard.last_activity = Some(Instant::now());
+    }
+
+    /// Marks `(session_id, turn_id)` active.
+    pub fn start_turn(&self, session_id: &str, turn_id: &str) {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .cancelled_turns
+            .remove(&(session_id.to_owned(), turn_id.to_owned()));
+        guard
+            .active_turns
+            .insert((session_id.to_owned(), turn_id.to_owned()));
+        guard.last_activity = Some(Instant::now());
+    }
+
+    /// Marks `(session_id, turn_id)` cancelled and removes it from active turns.
+    pub fn cancel_turn(&self, session_id: &str, turn_id: &str) {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let key = (session_id.to_owned(), turn_id.to_owned());
+        guard.active_turns.remove(&key);
+        guard.cancelled_turns.insert(key);
+        guard.last_activity = Some(Instant::now());
+    }
+
+    /// Marks all active turns for `session_id` cancelled and returns their `turn_id`s.
+    pub fn cancel_session(&self, session_id: &str) -> Vec<String> {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let matching: Vec<(String, String)> = guard
+            .active_turns
+            .iter()
+            .filter(|(sid, _)| sid == session_id)
+            .cloned()
+            .collect();
+        let mut cancelled_ids = Vec::with_capacity(matching.len());
+        for key in matching {
+            guard.active_turns.remove(&key);
+            cancelled_ids.push(key.1.clone());
+            guard.cancelled_turns.insert(key);
+        }
+        guard.last_activity = Some(Instant::now());
+        cancelled_ids
+    }
+
+    /// Removes `(session_id, turn_id)` from active tracking upon completion or failure.
+    pub fn finish_turn(&self, session_id: &str, turn_id: &str) {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let key = (session_id.to_owned(), turn_id.to_owned());
+        guard.active_turns.remove(&key);
+        guard.cancelled_turns.remove(&key);
+        guard.last_activity = Some(Instant::now());
+    }
+
+    /// Returns `true` when the chat worker has no active turns and exceeded idle reap TTL.
+    pub fn is_idle_reap_due(&self, now: Instant) -> bool {
+        let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        guard.active_turns.is_empty()
+            && guard.last_activity.is_some_and(|t| {
+                now.duration_since(t) >= Duration::from_secs(CHAT_WORKER_IDLE_REAP_SECS)
+            })
+    }
+
+    /// Returns currently registered backend trust tiers.
+    pub fn supported_tiers(&self) -> Vec<srx_proto::BackendTrustTier> {
+        let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        guard.supported_tiers.clone()
+    }
+}
 
 /// Maximum OS exit reap timeout in milliseconds after donor preemption `SIGKILL`.
 pub const MESH_PREEMPT_REAP_TIMEOUT_MS: u64 = 500;
