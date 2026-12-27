@@ -1116,6 +1116,195 @@ fn srx_hub_live_cross_binary_wire_parity_with_real_srx_proxy() -> TestResult {
     Ok(())
 }
 
+struct TempDirGuard(std::path::PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn assert_live_linked_pqc_loopback_block(
+    label: &str,
+    out: &std::process::Output,
+    dir: &std::path::Path,
+) -> TestResult {
+    assert!(!out.status.success(), "{label}: expected non-zero exit");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !err.contains("invalid --hub-fetch-json payload")
+            && !err.contains("invalid --oci-pull-json payload")
+            && !err.contains("does not accept"),
+        "{label}: wire schema mismatch: {err}"
+    );
+    assert!(
+        !err.contains("PQC TLS initialization failed")
+            && !err.contains("TLS initialization failed"),
+        "{label}: live-linked PQC TLS preflight failed: {err}"
+    );
+    assert!(
+        err.contains("ipv4_loopback"),
+        "{label}: expected ipv4_loopback SSRF block after PQC TLS preflight: {err}"
+    );
+    assert_no_hub_temp_files(dir)?;
+    Ok(())
+}
+
+#[test]
+fn srx_cli_live_linked_pqc_strict_tls_cross_binary_parity_with_real_srx_proxy() -> TestResult {
+    let Some(proxy_bin_os) = std::env::var_os("SRX_TEST_LINKED_PROXY_BIN") else {
+        eprintln!(
+            "skipping live linked srx-proxy CLI PQC TLS E2E: SRX_TEST_LINKED_PROXY_BIN not set"
+        );
+        return Ok(());
+    };
+    let proxy_bin = std::path::PathBuf::from(proxy_bin_os);
+    if !proxy_bin.is_file() {
+        return Err(format!(
+            "SRX_TEST_LINKED_PROXY_BIN is not a regular file: {}",
+            proxy_bin.display()
+        )
+        .into());
+    }
+
+    let dir = std::env::temp_dir().join(format!("srx-platforms-pqc-linked-{}", Uuid::now_v7()));
+    std::fs::create_dir_all(&dir)?;
+    let _guard = TempDirGuard(dir.clone());
+    let root_path = dir.join("root.json");
+    std::fs::write(&root_path, HUB_DEMO_ROOT_JSON)?;
+
+    // 1. srx hub sync --pqc-strict-tls -> linked srx-proxy mode=artifact.
+    let sync_dest = dir.join("synced.json");
+    let sync_out = srx_bin()
+        .args([
+            "hub",
+            "sync",
+            "--url",
+            "https://127.0.0.1:443/snapshots/latest.json",
+            "--root",
+        ])
+        .arg(&root_path)
+        .arg("--dest")
+        .arg(&sync_dest)
+        .args([
+            "--egress-tier",
+            "internet_relay",
+            "--pqc-strict-tls",
+            "--proxy-bin",
+        ])
+        .arg(&proxy_bin)
+        .output()?;
+    assert_live_linked_pqc_loopback_block("hub sync", &sync_out, &dir)?;
+    assert!(!sync_dest.exists());
+
+    // 2. srx hub pin-pull --pqc-strict-tls -> linked srx-proxy mode=weight.
+    let commit = "c".repeat(40);
+    let sha = "d".repeat(64);
+    let weight_url = format!("https://127.0.0.1:443/org/demo/resolve/{commit}/model.gguf");
+    let pin_dest = dir.join("model.gguf");
+    let prov_dest = dir.join("provenance.json");
+    let pin_out = srx_bin()
+        .args([
+            "hub",
+            "pin-pull",
+            "--url",
+            &weight_url,
+            "--commit",
+            &commit,
+            "--sha256",
+            &sha,
+            "--bytes",
+            "4096",
+            "--license",
+            "Apache-2.0",
+            "--dest",
+        ])
+        .arg(&pin_dest)
+        .arg("--provenance-out")
+        .arg(&prov_dest)
+        .args([
+            "--egress-tier",
+            "internet_relay",
+            "--pqc-strict-tls",
+            "--proxy-bin",
+        ])
+        .arg(&proxy_bin)
+        .output()?;
+    assert_live_linked_pqc_loopback_block("hub pin-pull", &pin_out, &dir)?;
+    assert!(!pin_dest.exists());
+    assert!(!prov_dest.exists());
+
+    // 3. srx hub webseed-pull --pqc-strict-tls -> linked srx-proxy mode=webseed.
+    let piece_hash = "a".repeat(64);
+    let ws_dest = dir.join("blob.bin");
+    let ws_out = srx_bin()
+        .args([
+            "hub",
+            "webseed-pull",
+            "--url",
+            "https://127.0.0.1:443/webseed/blob.bin",
+            "--bytes",
+            "16",
+            "--piece-length",
+            "16384",
+            "--piece-hash",
+            &piece_hash,
+            "--merkle-root",
+            &piece_hash,
+            "--dest",
+        ])
+        .arg(&ws_dest)
+        .args([
+            "--egress-tier",
+            "internet_relay",
+            "--pqc-strict-tls",
+            "--proxy-bin",
+        ])
+        .arg(&proxy_bin)
+        .output()?;
+    assert_live_linked_pqc_loopback_block("hub webseed-pull", &ws_out, &dir)?;
+    assert!(!ws_dest.exists());
+
+    // 4. srx gateway probe --pqc-strict-tls -> linked srx-proxy mode=artifact.
+    let probe_out = srx_bin()
+        .args([
+            "gateway",
+            "probe",
+            "--base-url",
+            "https://127.0.0.1:8787",
+            "--endpoint",
+            "readyz",
+            "--egress-tier",
+            "internet_relay",
+            "--pqc-strict-tls",
+            "--proxy-bin",
+        ])
+        .arg(&proxy_bin)
+        .output()?;
+    assert_live_linked_pqc_loopback_block("gateway probe", &probe_out, &dir)?;
+
+    // 5. srx plugin pull-oci --pqc-strict-tls -> linked srx-proxy --oci-pull-json.
+    let oci_dest = dir.join("plugin.wasm");
+    let oci_uri = format!("oci://127.0.0.1/sharbhdev/echo@sha256:{}", "a".repeat(64));
+    let oci_out = srx_bin()
+        .args(["plugin", "pull-oci", &oci_uri, "--out"])
+        .arg(&oci_dest)
+        .args([
+            "--egress",
+            "internet",
+            "--allow-registry",
+            "127.0.0.1",
+            "--pqc-strict-tls",
+            "--proxy-bin",
+        ])
+        .arg(&proxy_bin)
+        .output()?;
+    assert_live_linked_pqc_loopback_block("plugin pull-oci", &oci_out, &dir)?;
+    assert!(!oci_dest.exists());
+
+    Ok(())
+}
+
 #[test]
 fn srx_gateway_probe_cli_enforces_airgap_and_input_guards() -> TestResult {
     let help = srx_bin().args(["gateway", "probe", "--help"]).output()?;

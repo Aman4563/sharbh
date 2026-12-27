@@ -634,6 +634,57 @@ fn run_linked_cargo_test_with_env(
     Ok((stdout, stderr))
 }
 
+fn ensure_linked_srx_proxy_for_linked_e2e(
+    repo_root: &Path,
+    lib_dir: &Path,
+    target_dir: &Path,
+) -> Result<PathBuf, String> {
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(repo_root)
+        .env("SRX_PQC_SYS_LIB_DIR", lib_dir)
+        .env("CARGO_PROFILE_DEV_DEBUG", "0")
+        .env("CARGO_INCREMENTAL", "0")
+        .arg("build")
+        .arg("--target-dir")
+        .arg(target_dir)
+        .args([
+            "-p",
+            "srx-sandbox",
+            "--features",
+            "pqc-tls,oci-fetch",
+            "--bin",
+            "srx-proxy",
+        ]);
+    let output = run_cmd_bounded(
+        &mut cmd,
+        PQC_CARGO_PROBE_TIMEOUT,
+        PQC_KV_MAX_STDOUT_BYTES,
+        PQC_KV_MAX_STDOUT_BYTES,
+    )
+    .map_err(|e| format!("Failed building linked srx-proxy for linked E2E: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "Failed building linked srx-proxy for linked E2E ({}): {}",
+            output.status,
+            stderr.trim()
+        ));
+    }
+    let bin_name = if cfg!(windows) {
+        "srx-proxy.exe"
+    } else {
+        "srx-proxy"
+    };
+    let proxy_bin = target_dir.join("debug").join(bin_name);
+    if !proxy_bin.is_file() {
+        return Err(format!(
+            "Expected built linked srx-proxy binary at '{}'.",
+            proxy_bin.display()
+        ));
+    }
+    Ok(proxy_bin)
+}
+
 #[cfg(unix)]
 fn ensure_srxd_for_linked_e2e(repo_root: &Path, target_dir: &Path) -> Result<PathBuf, String> {
     let mut cmd = Command::new("cargo");
@@ -935,8 +986,35 @@ fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
         )?;
     }
 
+    let linked_proxy_bin =
+        ensure_linked_srx_proxy_for_linked_e2e(repo_root, &lib_dir, &target_dir)?;
+    let (cli_proxy_out, cli_proxy_err) = run_linked_cargo_test_with_env(
+        repo_root,
+        &lib_dir,
+        &target_dir,
+        "srx CLI --pqc-strict-tls -> linked srx-proxy cross-binary suite",
+        &[
+            "-p",
+            "srx",
+            "--test",
+            "platforms_cli",
+            "srx_cli_live_linked_pqc_strict_tls_cross_binary_parity_with_real_srx_proxy",
+            "--",
+            "--exact",
+            "--nocapture",
+        ],
+        &[("SRX_TEST_LINKED_PROXY_BIN", linked_proxy_bin.as_os_str())],
+    )?;
+    verify_linked_e2e_output(
+        "srx CLI --pqc-strict-tls -> linked srx-proxy cross-binary suite",
+        &cli_proxy_out,
+        &cli_proxy_err,
+        &["srx_cli_live_linked_pqc_strict_tls_cross_binary_parity_with_real_srx_proxy ... ok"],
+        &["skipping live"],
+    )?;
+
     println!(
-        "OK: ADR-0010/ADR-0017 live-linked srx-pqc-sys E2E verified (srx-sandbox-sys FFI seam, srx-collab X-Wing DTN mailbox, srx airgap_cli G17.5 suite, srx-verify hybrid release manifest, srx-sandbox X25519MLKEM768 TLS 1.3, xtask release attest --pqc smoke, srx-collab X-Wing v2 identity, srx identity_cli --pqc, two-host srxd X-Wing v2 relay)."
+        "OK: ADR-0010/ADR-0017 live-linked srx-pqc-sys E2E verified (srx-sandbox-sys FFI seam, srx-collab X-Wing DTN mailbox, srx airgap_cli G17.5 suite, srx-verify hybrid release manifest, srx-sandbox X25519MLKEM768 TLS 1.3, xtask release attest --pqc smoke, srx-collab X-Wing v2 identity, srx identity_cli --pqc, two-host srxd X-Wing v2 relay, srx CLI --pqc-strict-tls -> linked srx-proxy)."
     );
     Ok(())
 }
