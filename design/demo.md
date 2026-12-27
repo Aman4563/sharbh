@@ -331,3 +331,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 23 — Mandrh Labs Card, F5 Optical Dual Kawase Proofs, and Zero Flagship Labels (Wave J)
 
 43. [x] Surface `Mandrh` (`ADR-0033`, `Sharbh Vyuha` Zone-2) on `/labs/` with `MN-0..MN-3`, expand `proofs.rs` to `18` Act-1 build-verified anchors (`518db02b`, `01f49aa6`), cite Prangri `d5b67345` and `a9e1a76e`, retire all remaining `TIER-2 FLAGSHIP` eyebrows across Trika sites, and run the live Wave J browser audit.
+
+### Phase 24 — 20 Act-1 Anchors, Pure-Rust Deploy Receipts, and Mandrh Build-Verified Site (Wave K)
+
+44. [x] Expand `proofs.rs` to `20` Act-1 build-verified anchors (`24ddf7de`, `bb42bb66`, `bdfa27e7`), add pure-Rust `rustls` deploy and `G18` `F5` receipts on `shulni.dev` and `prangri.dev`, add a 6-crate build-verified table and `website.yml` manifest fix on `SharbhDev/mandrh`, and run the live Wave K browser audit.

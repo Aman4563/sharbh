@@ -1889,6 +1889,8 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "testing" => Some("Guide &middot; Trika TDD"),
         "reliability" => Some("Guide &middot; UI Reliability"),
         "architecture" => Some("Guide &middot; Master Architecture"),
+        "mandrh" => Some("Guide &middot; Mandrh OS Substrate"),
+        "rings" => Some("Guide &middot; Five-Layer Rings"),
         "renderer" => Some("Guide &middot; GUI Renderer"),
         "workflows" => Some("Guide &middot; Parallel Workflows"),
         "fix" => Some("Guide &middot; Fix Pipeline"),

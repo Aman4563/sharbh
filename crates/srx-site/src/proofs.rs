@@ -94,7 +94,7 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         title: "Stateless ES256 OIDC/JWKS",
         commit_ref: "680bb6d3",
         anchor_rel: "crates/srx-collab/src/identity.rs",
-        boundary: "Stateless ES256 (P-256) OIDC and JWKS token verification behind identity-sync.",
+        boundary: "Stateless ES256 (P-256) OIDC and JWKS verification plus did:web, X-Wing v2, COB, and CollabDb guards (bdfa27e7).",
         local_cmd: "cargo test -p srx-collab --features identity-sync",
     },
     Act1ProofAnchor {
@@ -138,6 +138,20 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         anchor_rel: "crates/srx-ui/src/gpui/daemon_bridge.rs",
         boundary: "Extracted gpui/state, keybindings, daemon_bridge MCP scrubbing, and native window bootstrap (d8f14323, d3ba2a1f, aa91e408).",
         local_cmd: "cargo test -p srx-ui --lib",
+    },
+    Act1ProofAnchor {
+        title: "Live Outliner srxd IPC",
+        commit_ref: "24ddf7de",
+        anchor_rel: "crates/srx-ui/src/gpui/outliner.rs",
+        boundary: "Live srxd 0x0818..0x081F Outliner IPC across GPUI Desktop and srx-tui runtime.",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
+    Act1ProofAnchor {
+        title: "Unified Concentric Radii & F5 Optical",
+        commit_ref: "bb42bb66",
+        anchor_rel: "crates/srx-ui/src/gpui/tokens.rs",
+        boundary: "Unified GPUI and srx-web concentric fidelity radii on srx-kit plus Phase-B F5 Optical Dual Kawase and Dormant0Hz purge (b45b98e5).",
+        local_cmd: "cargo test -p srx-web --test minimal",
     },
 ];
 
@@ -185,6 +199,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 20);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -198,12 +213,16 @@ mod tests {
             "srx-webview",
             "live_control_e2e",
             "ES256",
+            "bdfa27e7",
             "/ptc",
             "resvg",
             "srx-wasm",
             "Devanagari",
             "MANDRH_HOST_V1",
             "daemon_bridge",
+            "0x0818..0x081F",
+            "concentric fidelity radii",
+            "Dormant0Hz",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
