@@ -1198,6 +1198,20 @@ impl SharbhDesktopView {
         }
     }
 
+    /// Toggles Phase-B `F5 Optical` quarter-res modal blur and updates the status chip.
+    pub fn toggle_phase_b_optical(&mut self) {
+        let now_ms = self.morph_now_ms();
+        let next = !self.shell.phase_b_optical_enabled;
+        let _ = self.shell.set_phase_b_optical_enabled(next, now_ms);
+        self.status_message = self.shell.morph_status_chip(false);
+    }
+
+    /// Purges transient optical blur scratch targets when the window enters `Dormant0Hz`.
+    pub fn enter_dormant_0hz(&mut self) -> u64 {
+        let now_ms = self.morph_now_ms();
+        self.shell.enter_dormant_0hz(now_ms)
+    }
+
     /// Returns a pure-data snapshot of morph fidelity, clamping, probes, and dropped frames.
     pub fn morph_diagnostics_snapshot(&self) -> srx_kit::MorphDiagnosticsSnapshot {
         self.shell.morph_diagnostics_snapshot()

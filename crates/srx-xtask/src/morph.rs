@@ -322,6 +322,11 @@ const VER_SURF_GATES: &[GateStep] = &[
     },
     GateStep {
         gate: "VER-SURF-76",
+        label: "srx-ui Phase-B F5 Optical Dual Kawase, breaker, and Dormant0Hz purge",
+        args: &["test", "-p", "srx-ui", "--test", "optical_phase_b"],
+    },
+    GateStep {
+        gate: "VER-SURF-76",
         label: "srx-ui GPUI morph radii and opaque safety-floor tokens",
         args: &[
             "test",

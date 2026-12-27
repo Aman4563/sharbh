@@ -2494,11 +2494,46 @@ pub fn render_morph_popover(
     } else {
         "armed"
     };
+    let pass_label = if intent.shader_pass == srx_kit::ShaderPassId::DualKawaseModalBlurQuarterRes {
+        "DualKawase"
+    } else {
+        "Off"
+    };
     let offscreen_kib = view.shell.offscreen_targets.allocated_bytes() / 1024;
     let reclaims = view.shell.offscreen_targets.reclaim_count();
     let phase_b_line = format!(
-        "Shader breaker: {breaker_label} · Offscreen: {offscreen_kib} KiB (reclaims: {reclaims})"
+        "Pass: {pass_label} · Breaker: {breaker_label} · Offscreen: {offscreen_kib} KiB (reclaims: {reclaims})"
     );
+    let optical_on = view.shell.phase_b_optical_enabled;
+    let optical_toggle = div()
+        .id("morph-phase-b-toggle")
+        .px_2()
+        .py_1()
+        .rounded(px(chip_r))
+        .bg(rgba8(if optical_on {
+            chrome.accent_primary
+        } else {
+            chrome.bg_elevated
+        }))
+        .border_1()
+        .border_color(rgba8(border))
+        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+        .text_xs()
+        .text_color(rgba8(if optical_on {
+            chrome.accent_on_primary
+        } else {
+            chrome.fg_primary
+        }))
+        .cursor_pointer()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.toggle_phase_b_optical();
+            cx.notify();
+        }))
+        .child(if optical_on {
+            "Optical Blur: On"
+        } else {
+            "Optical Blur: Off"
+        });
 
     div()
         .id("morph-popover-scrim")
@@ -2564,6 +2599,7 @@ pub fn render_morph_popover(
                 )
                 .child(level_row)
                 .child(backdrop_row)
+                .child(optical_toggle)
                 .child(
                     div()
                         .text_xs()
