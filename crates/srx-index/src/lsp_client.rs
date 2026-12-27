@@ -833,6 +833,80 @@ impl Drop for StdioLspTransport {
     }
 }
 
+/// Sandboxed LSP transport backed by [`srx_sandbox::LocalSandboxProvider::spawn_piped`].
+pub struct SandboxedLspTransport {
+    provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
+    handle: srx_sandbox::SandboxHandle,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl SandboxedLspTransport {
+    /// Validates `spec` and spawns the language server through `provider.spawn_piped`.
+    pub fn spawn(
+        spec: &LspServerSpec,
+        provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
+        tier: srx_proto::SandboxTier,
+    ) -> Result<Self, IndexError> {
+        use srx_sandbox::SandboxSpec;
+        spec.validate()?;
+        let mut command = Vec::with_capacity(1 + spec.args.len());
+        command.push(spec.command.clone());
+        command.extend(spec.args.iter().cloned());
+        let sandbox_spec = SandboxSpec {
+            session_id: srx_proto::SessionId([0u8; 16]),
+            requested_tier: tier,
+            egress_tier: srx_proto::EgressTier::AirgapLocal,
+            worktree_root: spec.workspace_root.to_string_lossy().into_owned(),
+            read_only_mounts: Vec::new(),
+            command,
+            clean_env: spec.env_allowlist.clone(),
+            wall_timeout: std::time::Duration::from_secs(3600),
+            memory_limit_bytes: 2 * 1024 * 1024 * 1024,
+            cpu_quota_percent: 200,
+            max_pids: 128,
+            local_ca_bundle_path: None,
+            proxy_listen_addr: None,
+            writable_dirs: Vec::new(),
+            allow_unix_socket_dir: None,
+            inherit_handles: Vec::new(),
+        };
+        let child = provider
+            .spawn_piped(&sandbox_spec)
+            .map_err(|e| IndexError::InvalidInput(format!("sandboxed LSP spawn failed: {e}")))?;
+        Ok(Self {
+            provider,
+            handle: child.handle,
+            stdin: child.stdin,
+            stdout: BufReader::new(child.stdout),
+        })
+    }
+}
+
+impl LspTransport for SandboxedLspTransport {
+    fn send(&mut self, msg: &Value) -> Result<(), IndexError> {
+        let frame = encode_lsp_frame(msg)?;
+        self.stdin
+            .write_all(&frame)
+            .map_err(|e| IndexError::InvalidInput(format!("sandboxed LSP write failed: {e}")))?;
+        self.stdin
+            .flush()
+            .map_err(|e| IndexError::InvalidInput(format!("sandboxed LSP flush failed: {e}")))?;
+        Ok(())
+    }
+
+    fn recv(&mut self) -> Result<Option<Value>, IndexError> {
+        decode_lsp_frame(&mut self.stdout)
+    }
+}
+
+impl Drop for SandboxedLspTransport {
+    fn drop(&mut self) {
+        use srx_sandbox::SandboxProvider;
+        let _ = self.provider.terminate_tree(&self.handle);
+    }
+}
+
 /// Pure-Rust JSON-RPC 2.0 LSP 3.17 client over any [`LspTransport`].
 pub struct LspClient<T: LspTransport> {
     transport: T,
@@ -2138,6 +2212,31 @@ mod batch_ah_tests {
                 .iter()
                 .any(|m| m["method"] == "$/cancelRequest" && m["params"]["id"] == 77)
         );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sandboxed_lsp_transport_round_trips_frame_and_terminates_on_drop()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let spec = LspServerSpec {
+            language_id: "text".to_owned(),
+            command: "/bin/cat".to_owned(),
+            args: Vec::new(),
+            workspace_root: std::env::temp_dir(),
+            env_allowlist: BTreeMap::new(),
+        };
+        let provider = std::sync::Arc::new(srx_sandbox::LocalSandboxProvider::new(false));
+        let mut tx = SandboxedLspTransport::spawn(
+            &spec,
+            provider,
+            srx_proto::SandboxTier::Tier3WorktreeOnly,
+        )?;
+        let msg = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+        tx.send(&msg)?;
+        let echoed = tx.recv()?;
+        assert_eq!(echoed, Some(msg));
+        drop(tx);
         Ok(())
     }
 }

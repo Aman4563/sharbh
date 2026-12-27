@@ -224,43 +224,6 @@ fn is_keyword(ident: &str) -> bool {
     )
 }
 
-fn strip_strings_and_comments(line: &str, language: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let chars: Vec<char> = line.chars().collect();
-    let mut i = 0;
-    let mut in_quote: Option<char> = None;
-    while i < chars.len() {
-        let ch = chars[i];
-        if let Some(q) = in_quote {
-            if ch == '\\' && i + 1 < chars.len() {
-                i += 2;
-                continue;
-            }
-            if ch == q {
-                in_quote = None;
-            }
-            out.push(' ');
-            i += 1;
-            continue;
-        }
-        if language == "python" && ch == '#' {
-            break;
-        }
-        if ch == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
-            break;
-        }
-        if ch == '"' || ch == '\'' || ch == '`' {
-            in_quote = Some(ch);
-            out.push(' ');
-            i += 1;
-            continue;
-        }
-        out.push(ch);
-        i += 1;
-    }
-    out
-}
-
 fn extract_calls_from_line(cleaned: &str) -> Vec<String> {
     let bytes = cleaned.as_bytes();
     let mut callees = Vec::new();
@@ -417,6 +380,110 @@ fn parse_decl(trimmed: &str, language: &str) -> Option<(ScipSymbolKind, String, 
     }
 }
 
+/// Strips strings, line comments, and cross-line block comments/multi-line literals.
+fn strip_code_line(
+    line: &str,
+    language: &str,
+    block_comment_depth: &mut usize,
+    in_multiline_quote: &mut Option<&'static str>,
+) -> String {
+    let mut out = String::with_capacity(line.len());
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+    let mut in_quote: Option<u8> = None;
+
+    while i < bytes.len() {
+        if let Some(delim) = *in_multiline_quote {
+            if line[i..].starts_with(delim) {
+                i += delim.len();
+                *in_multiline_quote = None;
+                out.push(' ');
+                continue;
+            }
+            out.push(' ');
+            i += line[i..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        }
+        if *block_comment_depth > 0 {
+            if language == "rust" && i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*'
+            {
+                *block_comment_depth += 1;
+                i += 2;
+                continue;
+            }
+            if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                *block_comment_depth -= 1;
+                i += 2;
+                out.push(' ');
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        let b = bytes[i];
+        if let Some(q) = in_quote {
+            if b == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                in_quote = None;
+            }
+            out.push(' ');
+            i += 1;
+            continue;
+        }
+        if language == "python" {
+            if b == b'#' {
+                break;
+            }
+            if line[i..].starts_with("\"\"\"") {
+                *in_multiline_quote = Some("\"\"\"");
+                i += 3;
+                out.push(' ');
+                continue;
+            }
+            if line[i..].starts_with("'''") {
+                *in_multiline_quote = Some("'''");
+                i += 3;
+                out.push(' ');
+                continue;
+            }
+        } else {
+            if i + 1 < bytes.len() && b == b'/' && bytes[i + 1] == b'/' {
+                break;
+            }
+            if i + 1 < bytes.len() && b == b'/' && bytes[i + 1] == b'*' {
+                *block_comment_depth = 1;
+                i += 2;
+                continue;
+            }
+        }
+        if b == b'"' || b == b'\'' || b == b'`' {
+            in_quote = Some(b);
+            out.push(' ');
+            i += 1;
+            continue;
+        }
+        let ch_len = line[i..].chars().next().map_or(1, char::len_utf8);
+        out.push_str(&line[i..i + ch_len]);
+        i += ch_len;
+    }
+    out
+}
+
+fn line_indent(raw: &str) -> usize {
+    raw.bytes()
+        .take_while(|b| *b == b' ' || *b == b'\t')
+        .map(|b| if b == b'\t' { 4 } else { 1 })
+        .sum()
+}
+
+fn is_rust_impl_header(trimmed: &str) -> bool {
+    let rest = trimmed.strip_prefix("unsafe ").unwrap_or(trimmed);
+    rest.starts_with("impl ") || rest.starts_with("impl<")
+}
+
 /// Extracts bounded `SCIP` symbol definitions and call edges from one source file.
 pub fn extract_scip_document(file_id: &str, source: &str) -> ScipDocument {
     let language = detect_language(file_id).unwrap_or("text");
@@ -425,15 +492,60 @@ pub fn extract_scip_document(file_id: &str, source: &str) -> ScipDocument {
     let mut seen_symbols = BTreeSet::new();
     let mut seen_edges = BTreeSet::new();
     let mut current_fn: Option<String> = None;
+    let mut block_comment_depth = 0usize;
+    let mut in_multiline_quote: Option<&'static str> = None;
+    let mut brace_depth = 0usize;
+    let mut impl_scope_depth: Option<usize> = None;
+    let mut fn_scope_depth: Option<usize> = None;
+    let mut py_class_indent: Option<usize> = None;
+    let mut py_fn_indent: Option<usize> = None;
 
     for (idx, raw_line) in source.lines().enumerate() {
         let line_no = u32::try_from(idx.saturating_add(1)).unwrap_or(u32::MAX);
-        let cleaned = strip_strings_and_comments(raw_line, language);
+        let cleaned = strip_code_line(
+            raw_line,
+            language,
+            &mut block_comment_depth,
+            &mut in_multiline_quote,
+        );
         let trimmed = cleaned.trim();
+        let opens = cleaned.bytes().filter(|&b| b == b'{').count();
+        let closes = cleaned.bytes().filter(|&b| b == b'}').count();
+        let depth_before = brace_depth;
+        let depth_after = brace_depth.saturating_add(opens).saturating_sub(closes);
+
         if trimmed.is_empty() {
+            brace_depth = depth_after;
+            if let Some(d) = fn_scope_depth
+                && brace_depth <= d
+            {
+                current_fn = None;
+                fn_scope_depth = None;
+            }
+            if let Some(d) = impl_scope_depth
+                && brace_depth <= d
+            {
+                impl_scope_depth = None;
+            }
             continue;
         }
 
+        let indent = line_indent(raw_line);
+        if language == "python" {
+            if let Some(fi) = py_fn_indent
+                && indent <= fi
+            {
+                current_fn = None;
+                py_fn_indent = None;
+            }
+            if let Some(ci) = py_class_indent
+                && indent <= ci
+            {
+                py_class_indent = None;
+            }
+        }
+
+        let rust_impl_header = language == "rust" && is_rust_impl_header(trimmed);
         if let Some((kind, name, impl_target)) = parse_decl(trimmed, language) {
             let sym_id = canonical_symbol_id(file_id, &name);
             if let Some(target) = impl_target {
@@ -447,12 +559,18 @@ pub fn extract_scip_document(file_id: &str, source: &str) -> ScipDocument {
                         weight: 1.0,
                     });
                 }
+                if rust_impl_header && opens > closes {
+                    impl_scope_depth = Some(depth_before);
+                }
             } else if symbols.len() < MAX_SCIP_SYMBOLS_PER_FILE
                 && seen_symbols.insert(sym_id.clone())
             {
-                let effective_kind = if language == "rust"
+                let effective_kind = if (language == "rust"
                     && matches!(kind, ScipSymbolKind::Function)
-                    && raw_line.starts_with("    ")
+                    && impl_scope_depth.is_some())
+                    || (language == "python"
+                        && matches!(kind, ScipSymbolKind::Function)
+                        && py_class_indent.is_some_and(|ci| indent > ci))
                 {
                     ScipSymbolKind::Method
                 } else {
@@ -465,11 +583,19 @@ pub fn extract_scip_document(file_id: &str, source: &str) -> ScipDocument {
                     line: line_no,
                     signature: trim_signature(raw_line),
                 });
+                if language == "python" && matches!(effective_kind, ScipSymbolKind::Struct) {
+                    py_class_indent = Some(indent);
+                }
                 if matches!(
                     effective_kind,
                     ScipSymbolKind::Function | ScipSymbolKind::Method
                 ) {
                     current_fn = Some(sym_id);
+                    if language == "python" {
+                        py_fn_indent = Some(indent);
+                    } else {
+                        fn_scope_depth = Some(depth_before);
+                    }
                 }
             }
             if let Some((_, body_after_brace)) = trimmed.split_once('{')
@@ -491,7 +617,25 @@ pub fn extract_scip_document(file_id: &str, source: &str) -> ScipDocument {
                     }
                 }
             }
+            brace_depth = depth_after;
+            if let Some(d) = fn_scope_depth
+                && closes > 0
+                && brace_depth <= d
+            {
+                current_fn = None;
+                fn_scope_depth = None;
+            }
+            if let Some(d) = impl_scope_depth
+                && closes > 0
+                && brace_depth <= d
+            {
+                impl_scope_depth = None;
+            }
             continue;
+        }
+
+        if rust_impl_header && opens > closes {
+            impl_scope_depth = Some(depth_before);
         }
 
         if let Some(enclosing) = current_fn.as_deref() {
@@ -509,6 +653,20 @@ pub fn extract_scip_document(file_id: &str, source: &str) -> ScipDocument {
                     });
                 }
             }
+        }
+        brace_depth = depth_after;
+        if let Some(d) = fn_scope_depth
+            && closes > 0
+            && brace_depth <= d
+        {
+            current_fn = None;
+            fn_scope_depth = None;
+        }
+        if let Some(d) = impl_scope_depth
+            && closes > 0
+            && brace_depth <= d
+        {
+            impl_scope_depth = None;
         }
     }
 
@@ -763,5 +921,66 @@ mod tests {
         assert_eq!(docs.len(), 1);
         assert_eq!(docs[0].file_id, "src/lib.rs");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scip_ignores_block_comments_and_tracks_brace_and_python_scopes() {
+        let rust_src = "\
+/*
+fn fake() {
+    evil_call();
+}
+*/
+pub fn free_fn() {
+    helper();
+}
+top_level_noise();
+
+impl Foo {
+  fn two_space_method(&self) {
+    inner_a();
+  }
+\tfn tab_method(&self) {
+\t\tinner_b();
+\t}
+}
+pub fn after_impl() {}
+";
+        let doc = extract_scip_document("src/lib.rs", rust_src);
+        let names: Vec<(&str, ScipSymbolKind)> = doc
+            .symbols
+            .iter()
+            .map(|s| (short_name_of(&s.symbol_id), s.kind))
+            .collect();
+        assert!(!names.iter().any(|(n, _)| *n == "fake"));
+        assert!(names.contains(&("free_fn", ScipSymbolKind::Function)));
+        assert!(names.contains(&("two_space_method", ScipSymbolKind::Method)));
+        assert!(names.contains(&("tab_method", ScipSymbolKind::Method)));
+        assert!(names.contains(&("after_impl", ScipSymbolKind::Function)));
+        assert!(!doc.edges.iter().any(|e| e.to_symbol == "evil_call"));
+        assert!(!doc.edges.iter().any(|e| e.to_symbol == "top_level_noise"));
+
+        let py_src = "\
+class Worker:
+    def run(self):
+        \"\"\"
+        def fake_py():
+            bad_py()
+        \"\"\"
+        work()
+
+def top_fn():
+    other()
+";
+        let py_doc = extract_scip_document("app/worker.py", py_src);
+        let py_names: Vec<(&str, ScipSymbolKind)> = py_doc
+            .symbols
+            .iter()
+            .map(|s| (short_name_of(&s.symbol_id), s.kind))
+            .collect();
+        assert!(py_names.contains(&("run", ScipSymbolKind::Method)));
+        assert!(py_names.contains(&("top_fn", ScipSymbolKind::Function)));
+        assert!(!py_names.iter().any(|(n, _)| *n == "fake_py"));
+        assert!(!py_doc.edges.iter().any(|e| e.to_symbol == "bad_py"));
     }
 }

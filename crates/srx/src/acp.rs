@@ -187,17 +187,29 @@ pub const JSONRPC_METHOD_NOT_FOUND: i32 = -32601;
 /// JSON-RPC error code: invalid params.
 pub const JSONRPC_INVALID_PARAMS: i32 = -32602;
 /// Official ACP error code: authentication required.
-#[allow(dead_code)]
 pub const ACP_ERR_AUTH_REQUIRED: i32 = -32001;
 /// Official ACP error code: resource not found.
-#[allow(dead_code)]
 pub const ACP_ERR_RESOURCE_NOT_FOUND: i32 = -32002;
 /// Official ACP error code: policy denied.
-#[allow(dead_code)]
 pub const ACP_ERR_POLICY_DENIED: i32 = -32003;
 /// Official ACP error code: session busy.
-#[allow(dead_code)]
 pub const ACP_ERR_SESSION_BUSY: i32 = -32004;
+
+/// Maps a daemon RPC error string to an official ACP JSON-RPC error code.
+pub fn map_daemon_error_code(err: &str) -> i32 {
+    let lower = err.to_ascii_lowercase();
+    if lower.contains("auth") || lower.contains("unauthorized") {
+        ACP_ERR_AUTH_REQUIRED
+    } else if lower.contains("not found") || lower.contains("unknown") {
+        ACP_ERR_RESOURCE_NOT_FOUND
+    } else if lower.contains("denied") || lower.contains("policy") || lower.contains("forbidden") {
+        ACP_ERR_POLICY_DENIED
+    } else if lower.contains("busy") || lower.contains("in progress") {
+        ACP_ERR_SESSION_BUSY
+    } else {
+        JSONRPC_INVALID_PARAMS
+    }
+}
 
 /// Configuration passed when launching `srx acp`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -211,6 +223,8 @@ pub struct AcpServerConfig {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AcpSessionState {
     pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon_session_id: Option<String>,
     pub cwd: String,
     pub mode: String,
     pub model: String,
@@ -449,10 +463,24 @@ impl AcpServer {
                 }
                 let sandbox = self.config.sandbox || requested_sandbox.unwrap_or(false);
                 let sid = self.alloc_session_id();
+                let daemon_session_id = self.config.state_dir.as_ref().and_then(|dir| {
+                    crate::client::rpc_call::<_, srx_proto::ChatSessionRecord>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_CHAT_SESSION_CREATE,
+                        &srx_proto::ChatSessionCreateReq {
+                            agent_mode: Some("Build".to_owned()),
+                            ..Default::default()
+                        },
+                    )
+                    .ok()
+                    .map(|rec| rec.session_id)
+                });
                 self.sessions.insert(
                     sid.clone(),
                     AcpSessionState {
                         session_id: sid.clone(),
+                        daemon_session_id,
                         cwd,
                         mode: "Build".to_owned(),
                         model: "local-default".to_owned(),
@@ -510,6 +538,40 @@ impl AcpServer {
                 sess.cancelled = false;
                 sess.turn_count = sess.turn_count.saturating_add(1);
                 let trimmed = prompt.trim();
+                let is_local_cmd = trimmed.starts_with("/fast")
+                    || trimmed.starts_with("/compact")
+                    || trimmed.starts_with("/learn");
+                let daemon_reply = if !is_local_cmd
+                    && let Some(ref dir) = self.config.state_dir
+                    && let Some(ref dsid) = sess.daemon_session_id
+                {
+                    let req_payload = srx_proto::ChatPromptReq {
+                        session_id: dsid.clone(),
+                        prompt: trimmed.to_owned(),
+                        delivery: srx_proto::InboxDeliveryMode::Steer,
+                        agent_mode: if trimmed.starts_with("/plan") {
+                            "Plan".to_owned()
+                        } else {
+                            sess.mode.clone()
+                        },
+                        model_id: Some(sess.model.clone()),
+                        attachments: Vec::new(),
+                        btw: trimmed.starts_with("/btw"),
+                    };
+                    match crate::client::rpc_call::<_, srx_proto::ChatPromptResp>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_CHAT_PROMPT,
+                        &req_payload,
+                    ) {
+                        Ok(resp) => Some(resp.assistant_text),
+                        Err(e) => {
+                            return vec![Self::err_response(id, map_daemon_error_code(&e), e)];
+                        }
+                    }
+                } else {
+                    None
+                };
                 let mut frames = Vec::new();
                 if self.official_schema {
                     if trimmed.starts_with("/plan") {
@@ -525,6 +587,8 @@ impl AcpServer {
                                 }
                             }
                         }));
+                        let plan_text = daemon_reply
+                            .unwrap_or_else(|| format!("Planning mode active for: {trimmed}"));
                         frames.push(json!({
                             "jsonrpc": "2.0",
                             "method": "session/update",
@@ -533,7 +597,7 @@ impl AcpServer {
                                 "update": {
                                     "sessionUpdate": "plan",
                                     "entries": [{
-                                        "content": format!("Planning mode active for: {trimmed}"),
+                                        "content": plan_text,
                                         "priority": "medium",
                                         "status": "pending",
                                     }],
@@ -541,15 +605,17 @@ impl AcpServer {
                             }
                         }));
                     } else {
-                        let text = if trimmed.starts_with("/btw") {
-                            trimmed.strip_prefix("/btw").unwrap_or("").trim().to_owned()
-                        } else {
-                            format!(
-                                "[{} mode] Received prompt ({} chars)",
-                                sess.mode,
-                                trimmed.len()
-                            )
-                        };
+                        let text = daemon_reply.unwrap_or_else(|| {
+                            if trimmed.starts_with("/btw") {
+                                trimmed.strip_prefix("/btw").unwrap_or("").trim().to_owned()
+                            } else {
+                                format!(
+                                    "[{} mode] Received prompt ({} chars)",
+                                    sess.mode,
+                                    trimmed.len()
+                                )
+                            }
+                        });
                         frames.push(json!({
                             "jsonrpc": "2.0",
                             "method": "session/update",
@@ -573,13 +639,15 @@ impl AcpServer {
                             "mode": "Plan",
                         }
                     }));
+                    let plan_text = daemon_reply
+                        .unwrap_or_else(|| format!("Planning mode active for: {trimmed}"));
                     frames.push(json!({
                         "jsonrpc": "2.0",
                         "method": "session/update",
                         "params": {
                             "sessionId": sid,
                             "update": "plan_update",
-                            "text": format!("Planning mode active for: {trimmed}"),
+                            "text": plan_text,
                         }
                     }));
                 } else if trimmed.starts_with("/fast") {
@@ -594,6 +662,9 @@ impl AcpServer {
                         }
                     }));
                 } else if trimmed.starts_with("/btw") {
+                    let btw_text = daemon_reply.unwrap_or_else(|| {
+                        trimmed.strip_prefix("/btw").unwrap_or("").trim().to_owned()
+                    });
                     frames.push(json!({
                         "jsonrpc": "2.0",
                         "method": "session/update",
@@ -601,7 +672,7 @@ impl AcpServer {
                             "sessionId": sid,
                             "update": "side_question",
                             "readOnly": true,
-                            "text": trimmed.strip_prefix("/btw").unwrap_or("").trim(),
+                            "text": btw_text,
                         }
                     }));
                 } else if trimmed.starts_with("/compact") {
@@ -624,13 +695,20 @@ impl AcpServer {
                         }
                     }));
                 } else {
+                    let msg_text = daemon_reply.unwrap_or_else(|| {
+                        format!(
+                            "[{} mode] Received prompt ({} chars)",
+                            sess.mode,
+                            trimmed.len()
+                        )
+                    });
                     frames.push(json!({
                         "jsonrpc": "2.0",
                         "method": "session/update",
                         "params": {
                             "sessionId": sid,
                             "update": "agent_message_chunk",
-                            "text": format!("[{} mode] Received prompt ({} chars)", sess.mode, trimmed.len()),
+                            "text": msg_text,
                         }
                     }));
                 }
@@ -675,6 +753,21 @@ impl AcpServer {
                     )];
                 };
                 sess.mode = mode.to_owned();
+                if let Some(ref dir) = self.config.state_dir
+                    && let Some(ref dsid) = sess.daemon_session_id
+                {
+                    let _ = crate::client::rpc_call::<_, srx_proto::ChatSessionRecord>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_CHAT_SESSION_UPDATE,
+                        &srx_proto::ChatSessionUpdateReq {
+                            session_id: dsid.clone(),
+                            title: None,
+                            archived: None,
+                            agent_mode: Some(mode.to_owned()),
+                        },
+                    );
+                }
                 let update_frame = if self.official_schema {
                     json!({
                         "jsonrpc": "2.0",
@@ -1545,6 +1638,18 @@ impl AcpServer {
                         && let Some(sess) = self.sessions.get_mut(sid)
                     {
                         sess.cancelled = true;
+                        if let Some(ref dir) = self.config.state_dir
+                            && let Some(ref dsid) = sess.daemon_session_id
+                        {
+                            let _ = crate::client::rpc_call::<_, Value>(
+                                dir,
+                                srx_proto::SocketPlane::Client,
+                                srx_proto::CMD_CHAT_INTERRUPT,
+                                &srx_proto::ChatSessionIdReq {
+                                    session_id: dsid.clone(),
+                                },
+                            );
+                        }
                     }
                     return Vec::new();
                 }
@@ -1552,6 +1657,18 @@ impl AcpServer {
                     && let Some(sess) = self.sessions.get_mut(sid)
                 {
                     sess.cancelled = true;
+                    if let Some(ref dir) = self.config.state_dir
+                        && let Some(ref dsid) = sess.daemon_session_id
+                    {
+                        let _ = crate::client::rpc_call::<_, Value>(
+                            dir,
+                            srx_proto::SocketPlane::Client,
+                            srx_proto::CMD_CHAT_INTERRUPT,
+                            &srx_proto::ChatSessionIdReq {
+                                session_id: dsid.clone(),
+                            },
+                        );
+                    }
                     return vec![Self::ok_response(id, json!({ "cancelled": true }))];
                 }
                 vec![Self::err_response(
@@ -1976,5 +2093,44 @@ mod tests {
         let cancel_frames = server.handle_line(&cancel.to_string());
         assert!(cancel_frames.is_empty());
         assert!(server.sessions.get(&sid).is_some_and(|s| s.cancelled));
+    }
+
+    #[test]
+    fn daemon_error_mapping_and_session_state_roundtrip() -> Result<(), Box<dyn std::error::Error>>
+    {
+        assert_eq!(
+            map_daemon_error_code("unauthorized token"),
+            ACP_ERR_AUTH_REQUIRED
+        );
+        assert_eq!(
+            map_daemon_error_code("session not found"),
+            ACP_ERR_RESOURCE_NOT_FOUND
+        );
+        assert_eq!(
+            map_daemon_error_code("policy denied"),
+            ACP_ERR_POLICY_DENIED
+        );
+        assert_eq!(
+            map_daemon_error_code("turn already in progress"),
+            ACP_ERR_SESSION_BUSY
+        );
+        assert_eq!(map_daemon_error_code("bad input"), JSONRPC_INVALID_PARAMS);
+
+        let st = AcpSessionState {
+            session_id: "acp-1".to_owned(),
+            daemon_session_id: Some("01900000-0000-7000-8000-000000000001".to_owned()),
+            cwd: "/repo".to_owned(),
+            mode: "Build".to_owned(),
+            model: "local-default".to_owned(),
+            thinking_level: "high".to_owned(),
+            sandbox: true,
+            add_dirs: Vec::new(),
+            cancelled: false,
+            turn_count: 1,
+        };
+        let encoded = serde_json::to_string(&st)?;
+        let decoded: AcpSessionState = serde_json::from_str(&encoded)?;
+        assert_eq!(decoded, st);
+        Ok(())
     }
 }

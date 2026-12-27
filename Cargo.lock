@@ -10203,6 +10203,7 @@ dependencies = [
  "srx-index-sys",
  "srx-policy",
  "srx-proto",
+ "srx-sandbox",
  "srx-sys",
  "thiserror 2.0.21",
  "tokio",

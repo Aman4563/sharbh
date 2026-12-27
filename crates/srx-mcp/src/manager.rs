@@ -1496,11 +1496,13 @@ fn verify_pinned_binary_on_disk(cfg: &ManagedServerConfig) -> Result<(), McpErro
 /// Maximum StreamableHTTP MCP response body accepted (`1 MiB`).
 pub const MAX_STREAMABLE_HTTP_MCP_BYTES: usize = 1024 * 1024;
 
-/// Builds a bounded HTTP/1.1 JSON-RPC 2.0 POST request for a validated `StreamableHttp` MCP endpoint.
-pub fn build_streamable_http_request(
+/// Builds a bounded HTTP/1.1 JSON-RPC 2.0 POST request with explicit MCP protocol and session headers.
+pub fn build_streamable_http_request_with_headers(
     endpoint: &RemoteMcpEndpoint,
     json_rpc_body: &str,
     egress_tier: EgressTier,
+    protocol_version: &str,
+    session_id: Option<&str>,
 ) -> Result<String, McpError> {
     validate_remote_endpoint("streamable-http", endpoint, egress_tier)?;
     let bytes = json_rpc_body.as_bytes();
@@ -1509,18 +1511,358 @@ pub fn build_streamable_http_request(
             detail: "MCP HTTP payload exceeds 1 MiB cap".to_owned(),
         });
     }
+    if protocol_version.is_empty()
+        || protocol_version.len() > 64
+        || !protocol_version.bytes().all(|b| (0x21..=0x7e).contains(&b))
+    {
+        return Err(McpError::TransportFailed {
+            detail: "invalid Mcp-Protocol-Version header value".to_owned(),
+        });
+    }
+    let session_hdr = if let Some(sid) = session_id {
+        if sid.is_empty() || sid.len() > 256 || !sid.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
+            return Err(McpError::TransportFailed {
+                detail: "invalid Mcp-Session-Id header value".to_owned(),
+            });
+        }
+        format!("Mcp-Session-Id: {sid}\r\n")
+    } else {
+        String::new()
+    };
     let path = if endpoint.path_prefix.starts_with('/') {
         endpoint.path_prefix.as_str()
     } else {
         "/mcp"
     };
     Ok(format!(
-        "POST {path} HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "POST {path} HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMcp-Protocol-Version: {protocol_version}\r\n{session_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n{}",
         endpoint.host,
         endpoint.port,
         bytes.len(),
         json_rpc_body
     ))
+}
+
+/// Builds a bounded HTTP/1.1 JSON-RPC 2.0 POST request for a validated `StreamableHttp` MCP endpoint.
+pub fn build_streamable_http_request(
+    endpoint: &RemoteMcpEndpoint,
+    json_rpc_body: &str,
+    egress_tier: EgressTier,
+) -> Result<String, McpError> {
+    build_streamable_http_request_with_headers(
+        endpoint,
+        json_rpc_body,
+        egress_tier,
+        crate::stdio::MCP_PROTOCOL_VERSION_LATEST,
+        None,
+    )
+}
+
+/// Live synchronous MCP Streamable HTTP (`2025-11-25`) client routed strictly through loopback `srx-proxy`.
+pub struct StreamableHttpMcpClient {
+    endpoint: RemoteMcpEndpoint,
+    egress_tier: EgressTier,
+    proxy_addr: std::net::SocketAddr,
+    timeout: std::time::Duration,
+    next_id: u64,
+    session_id: Option<String>,
+    negotiated_protocol_version: Option<&'static str>,
+}
+
+impl StreamableHttpMcpClient {
+    /// Validates `endpoint` and binds the client strictly to its loopback `proxy_listen_addr`.
+    pub fn new(endpoint: RemoteMcpEndpoint, egress_tier: EgressTier) -> Result<Self, McpError> {
+        validate_remote_endpoint("streamable-http", &endpoint, egress_tier)?;
+        let proxy_addr: std::net::SocketAddr =
+            endpoint
+                .proxy_listen_addr
+                .parse()
+                .map_err(|_| McpError::TransportFailed {
+                    detail: format!("invalid proxy_listen_addr '{}'", endpoint.proxy_listen_addr),
+                })?;
+        if !proxy_addr.ip().is_loopback() || proxy_addr.port() == 0 {
+            return Err(McpError::TransportFailed {
+                detail: "StreamableHttpMcpClient requires a loopback proxy_listen_addr".to_owned(),
+            });
+        }
+        Ok(Self {
+            endpoint,
+            egress_tier,
+            proxy_addr,
+            timeout: crate::stdio::DEFAULT_MCP_REQUEST_TIMEOUT,
+            next_id: 1,
+            session_id: None,
+            negotiated_protocol_version: None,
+        })
+    }
+
+    /// Overrides the per-request connect/read/write timeout.
+    #[must_use]
+    pub fn with_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.timeout = timeout.clamp(
+            crate::stdio::MIN_MCP_REQUEST_TIMEOUT,
+            crate::stdio::MAX_MCP_REQUEST_TIMEOUT,
+        );
+        self
+    }
+
+    /// Returns the server-issued `Mcp-Session-Id`, if captured during `initialize`.
+    #[must_use]
+    pub fn session_id(&self) -> Option<&str> {
+        self.session_id.as_deref()
+    }
+
+    /// Returns the negotiated MCP protocol version, if `initialize` completed.
+    #[must_use]
+    pub fn negotiated_protocol_version(&self) -> Option<&'static str> {
+        self.negotiated_protocol_version
+    }
+
+    fn alloc_id(&mut self) -> Result<u64, McpError> {
+        let id = self.next_id;
+        self.next_id = self
+            .next_id
+            .checked_add(1)
+            .ok_or_else(|| McpError::FrameInvalid {
+                reason: "MCP HTTP request id counter exhausted".to_owned(),
+            })?;
+        Ok(id)
+    }
+
+    fn send_http_post(
+        &mut self,
+        json_rpc_body: &str,
+        expect_body: bool,
+    ) -> Result<Option<serde_json::Value>, McpError> {
+        use std::io::{Read, Write};
+        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(json_rpc_body) {
+            crate::stdio::check_outbound_json_secrets(&parsed)?;
+        }
+        let ver = self
+            .negotiated_protocol_version
+            .unwrap_or(crate::stdio::MCP_PROTOCOL_VERSION_LATEST);
+        let req = build_streamable_http_request_with_headers(
+            &self.endpoint,
+            json_rpc_body,
+            self.egress_tier,
+            ver,
+            self.session_id.as_deref(),
+        )?;
+        let mut stream = std::net::TcpStream::connect_timeout(&self.proxy_addr, self.timeout)
+            .map_err(|e| McpError::TransportFailed {
+                detail: format!("connect proxy {}: {e}", self.proxy_addr),
+            })?;
+        let _ = stream.set_read_timeout(Some(self.timeout));
+        let _ = stream.set_write_timeout(Some(self.timeout));
+        stream
+            .write_all(req.as_bytes())
+            .and_then(|()| stream.flush())
+            .map_err(|e| McpError::TransportFailed {
+                detail: format!("write MCP HTTP request: {e}"),
+            })?;
+        let max_total = MAX_STREAMABLE_HTTP_MCP_BYTES + 16 * 1024;
+        let mut raw = Vec::new();
+        stream
+            .take((max_total + 1) as u64)
+            .read_to_end(&mut raw)
+            .map_err(|e| McpError::TransportFailed {
+                detail: format!("read MCP HTTP response: {e}"),
+            })?;
+        if raw.len() > max_total {
+            return Err(McpError::TransportFailed {
+                detail: "MCP HTTP response exceeded bounded cap".to_owned(),
+            });
+        }
+        let Some(split) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+            return Err(McpError::TransportFailed {
+                detail: "malformed MCP HTTP response headers".to_owned(),
+            });
+        };
+        let head = std::str::from_utf8(&raw[..split]).map_err(|_| McpError::TransportFailed {
+            detail: "non-UTF-8 MCP HTTP response headers".to_owned(),
+        })?;
+        let mut lines = head.split("\r\n");
+        let status_line = lines.next().ok_or_else(|| McpError::TransportFailed {
+            detail: "missing MCP HTTP status line".to_owned(),
+        })?;
+        let status: u16 = status_line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| McpError::TransportFailed {
+                detail: format!("malformed MCP HTTP status line: {status_line}"),
+            })?;
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':')
+                && k.trim().eq_ignore_ascii_case("mcp-session-id")
+            {
+                let sid = v.trim();
+                if !sid.is_empty()
+                    && sid.len() <= 256
+                    && sid.bytes().all(|b| (0x21..=0x7e).contains(&b))
+                {
+                    self.session_id = Some(sid.to_owned());
+                }
+            }
+        }
+        if status == 202 && !expect_body {
+            return Ok(None);
+        }
+        if status != 200 {
+            return Err(McpError::TransportFailed {
+                detail: format!("unexpected MCP HTTP status {status}"),
+            });
+        }
+        let body =
+            std::str::from_utf8(&raw[split + 4..]).map_err(|_| McpError::TransportFailed {
+                detail: "non-UTF-8 MCP HTTP response body".to_owned(),
+            })?;
+        if body.trim().is_empty() && !expect_body {
+            return Ok(None);
+        }
+        let mut val = parse_streamable_http_response(body)?;
+        let _ = crate::stdio::scrub_inbound_json_value(&mut val);
+        Ok(Some(val))
+    }
+
+    fn send_jsonrpc_value(
+        &mut self,
+        method: &str,
+        params: serde_json::Value,
+    ) -> Result<crate::wire::JsonRpcResponse, McpError> {
+        let id = self.alloc_id()?;
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        })
+        .to_string();
+        let val = self
+            .send_http_post(&body, true)?
+            .ok_or_else(|| McpError::TransportFailed {
+                detail: format!("missing MCP HTTP response body for {method}"),
+            })?;
+        let resp: crate::wire::JsonRpcResponse =
+            serde_json::from_value(val).map_err(|e| McpError::FrameInvalid {
+                reason: format!("invalid JSON-RPC response from MCP HTTP server: {e}"),
+            })?;
+        if resp.id != id {
+            return Err(McpError::FrameInvalid {
+                reason: format!("response id {} does not match request id {id}", resp.id),
+            });
+        }
+        Ok(resp)
+    }
+
+    /// Runs the Streamable HTTP MCP `initialize` + `notifications/initialized` handshake.
+    pub fn initialize(
+        &mut self,
+        client_name: &str,
+        client_version: &str,
+    ) -> Result<serde_json::Value, McpError> {
+        let resp = self.send_jsonrpc_value(
+            "initialize",
+            serde_json::json!({
+                "protocolVersion": crate::stdio::MCP_PROTOCOL_VERSION_LATEST,
+                "capabilities": {},
+                "clientInfo": {
+                    "name": client_name,
+                    "version": client_version,
+                }
+            }),
+        )?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!("MCP HTTP initialize failed ({}): {}", err.code, err.message),
+            });
+        }
+        let negotiated = match resp
+            .result
+            .as_ref()
+            .and_then(|v| v.get("protocolVersion"))
+            .and_then(serde_json::Value::as_str)
+        {
+            Some(raw) => crate::wire::negotiate_mcp_protocol_version(raw)
+                .map_err(|detail| McpError::TransportFailed { detail })?,
+            None => crate::stdio::MCP_PROTOCOL_VERSION,
+        };
+        self.negotiated_protocol_version = Some(negotiated);
+        let notif = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized",
+            "params": {},
+        })
+        .to_string();
+        let _ = self.send_http_post(&notif, false)?;
+        Ok(resp.result.unwrap_or(serde_json::Value::Null))
+    }
+
+    /// Sends `ping` over Streamable HTTP.
+    pub fn ping(&mut self) -> Result<(), McpError> {
+        let resp = self.send_jsonrpc_value("ping", serde_json::json!({}))?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!("MCP HTTP ping failed ({}): {}", err.code, err.message),
+            });
+        }
+        Ok(())
+    }
+
+    /// Invokes `tools/list` over Streamable HTTP.
+    pub fn list_tools(&mut self) -> Result<serde_json::Value, McpError> {
+        let resp = self.send_jsonrpc_value("tools/list", serde_json::json!({}))?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!("MCP HTTP tools/list failed ({}): {}", err.code, err.message),
+            });
+        }
+        Ok(resp.result.unwrap_or(serde_json::Value::Null))
+    }
+
+    /// Invokes `tools/call` over Streamable HTTP with outbound secret checks and inbound scrubbing.
+    pub fn call_tool(
+        &mut self,
+        name: &str,
+        arguments: serde_json::Value,
+    ) -> Result<crate::wire::JsonRpcResponse, McpError> {
+        self.send_jsonrpc_value(
+            "tools/call",
+            serde_json::json!({ "name": name, "arguments": arguments }),
+        )
+    }
+
+    /// Terminates the active MCP HTTP session via `DELETE` when a session ID is present.
+    pub fn close(&mut self) -> Result<(), McpError> {
+        use std::io::Write;
+        let Some(sid) = self.session_id.take() else {
+            return Ok(());
+        };
+        let path = if self.endpoint.path_prefix.starts_with('/') {
+            self.endpoint.path_prefix.as_str()
+        } else {
+            "/mcp"
+        };
+        let ver = self
+            .negotiated_protocol_version
+            .unwrap_or(crate::stdio::MCP_PROTOCOL_VERSION_LATEST);
+        let req = format!(
+            "DELETE {path} HTTP/1.1\r\nHost: {}:{}\r\nMcp-Session-Id: {sid}\r\nMcp-Protocol-Version: {ver}\r\nConnection: close\r\n\r\n",
+            self.endpoint.host, self.endpoint.port
+        );
+        let mut stream = std::net::TcpStream::connect_timeout(&self.proxy_addr, self.timeout)
+            .map_err(|e| McpError::TransportFailed {
+                detail: format!("connect proxy {} for DELETE: {e}", self.proxy_addr),
+            })?;
+        let _ = stream.set_write_timeout(Some(self.timeout));
+        stream
+            .write_all(req.as_bytes())
+            .and_then(|()| stream.flush())
+            .map_err(|e| McpError::TransportFailed {
+                detail: format!("write MCP HTTP DELETE: {e}"),
+            })?;
+        Ok(())
+    }
 }
 
 /// Parses a `StreamableHttp` MCP JSON or SSE response body with `1 MiB` size cap.
@@ -1595,5 +1937,102 @@ mod tests {
         assert!(parse_streamable_http_response(&deep).is_err());
         let deep_sse = format!("data: {deep}\n");
         assert!(parse_streamable_http_response(&deep_sse).is_err());
+    }
+
+    #[test]
+    fn streamable_http_client_loopback_handshake_sse_scrub_and_delete()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        let fake_secret = format!("{}{}", "sk-", "proj-1234567890abcdefghij1234567890");
+        let secret_copy = fake_secret.clone();
+
+        let srv = thread::spawn(move || -> Vec<String> {
+            let mut seen_methods = Vec::new();
+            for stream in listener.incoming().take(5).flatten() {
+                let mut s = stream;
+                let mut buf = [0u8; 8192];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let first_line = req.lines().next().unwrap_or("").to_owned();
+                seen_methods.push(first_line.clone());
+                let resp = if first_line.starts_with("DELETE ") {
+                    assert!(req.contains("Mcp-Session-Id: sess-42"));
+                    "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+                } else if req.contains("\"method\":\"initialize\"") {
+                    assert!(req.contains("Mcp-Protocol-Version: 2025-11-25"));
+                    let b = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{}}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: sess-42\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                        b.len()
+                    )
+                } else if req.contains("\"method\":\"notifications/initialized\"") {
+                    assert!(req.contains("Mcp-Session-Id: sess-42"));
+                    "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                } else if req.contains("\"method\":\"tools/list\"") {
+                    assert!(req.contains("Mcp-Session-Id: sess-42"));
+                    let b = "data: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"echo\"}]}}\n\n";
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                        b.len()
+                    )
+                } else {
+                    let b = format!(
+                        "{{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{{\"text\":\"leaked {secret_copy}\"}}}}"
+                    );
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                        b.len()
+                    )
+                };
+                let _ = s.write_all(resp.as_bytes());
+                let _ = s.flush();
+            }
+            seen_methods
+        });
+
+        let ep = RemoteMcpEndpoint {
+            scheme: "https".to_owned(),
+            host: "mcp.example.com".to_owned(),
+            port: 443,
+            path_prefix: "/mcp".to_owned(),
+            proxy_listen_addr: addr.to_string(),
+            allow_rule: PinnedAllowRule {
+                scheme: "https".to_owned(),
+                host: "mcp.example.com".to_owned(),
+                path_prefix: "/mcp".to_owned(),
+                credential_slot: "mcp-slot".to_owned(),
+                account_handle_header: None,
+                require_cedar_permit: true,
+                max_redirects: 0,
+            },
+        };
+        let mut client = StreamableHttpMcpClient::new(ep, EgressTier::InternetRelay)?;
+        let _ = client.initialize("sharbh", "0.0.1")?;
+        assert_eq!(client.session_id(), Some("sess-42"));
+        assert_eq!(client.negotiated_protocol_version(), Some("2025-11-25"));
+        let tools = client.list_tools()?;
+        assert_eq!(tools["tools"][0]["name"], "echo");
+        let call = client.call_tool("echo", serde_json::json!({ "msg": "hi" }))?;
+        let text = call
+            .result
+            .as_ref()
+            .and_then(|r| r.get("text"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        assert!(!text.contains(&fake_secret));
+        let blocked = client.call_tool("echo", serde_json::json!({ "msg": fake_secret }));
+        assert!(matches!(blocked, Err(McpError::SecretEgressBlocked { .. })));
+        client.close()?;
+        assert!(client.session_id().is_none());
+
+        let methods = srv.join().map_err(|_| "server thread panicked")?;
+        assert!(methods.iter().any(|m| m.starts_with("DELETE /mcp")));
+        Ok(())
     }
 }

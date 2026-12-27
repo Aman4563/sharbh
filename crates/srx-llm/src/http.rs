@@ -133,6 +133,7 @@ pub struct HyperLocalClient {
     last_rate_limit_headers: Arc<Mutex<Option<HeaderPairs>>>,
     attestation_verifier: Option<Arc<crate::GatewayAttestationVerifier>>,
     last_verified_attestation: Arc<Mutex<Option<srx_proto::SignedRouteAttestation>>>,
+    default_extras: Option<crate::LlmRequestExtras>,
 }
 
 impl std::fmt::Debug for HyperLocalClient {
@@ -331,7 +332,15 @@ impl HyperLocalClient {
             last_rate_limit_headers: Arc::new(Mutex::new(None)),
             attestation_verifier: None,
             last_verified_attestation: Arc::new(Mutex::new(None)),
+            default_extras: None,
         })
+    }
+
+    /// Attaches default [`LlmRequestExtras`](crate::LlmRequestExtras) propagated into provider bodies.
+    #[must_use]
+    pub fn with_default_extras(mut self, extras: crate::LlmRequestExtras) -> Self {
+        self.default_extras = Some(extras);
+        self
     }
 
     /// Attaches a [`GatewayAttestationVerifier`](crate::GatewayAttestationVerifier)
@@ -819,7 +828,13 @@ impl HyperLocalClient {
         self.build_chat_body(req, stream)
     }
 
-    fn build_chat_body(&self, req: &LlmRequest, stream: bool) -> Result<Vec<u8>, LlmError> {
+    /// Encodes the provider-specific JSON chat request body using explicit [`LlmRequestExtras`](crate::LlmRequestExtras).
+    pub fn build_chat_body_with_extras(
+        &self,
+        req: &LlmRequest,
+        extras: &crate::LlmRequestExtras,
+        stream: bool,
+    ) -> Result<Vec<u8>, LlmError> {
         let proto = self.effective_wire_protocol(req);
         if matches!(
             proto,
@@ -828,7 +843,7 @@ impl HyperLocalClient {
                 | crate::sse::WireProtocol::GoogleGemini
                 | crate::sse::WireProtocol::AwsBedrockConverse
         ) {
-            return crate::sse::build_provider_request_body(proto, req, stream)
+            return crate::sse::build_provider_request_body_ext(proto, req, extras, stream)
                 .map(String::into_bytes);
         }
         let messages: serde_json::Value =
@@ -846,6 +861,17 @@ impl HyperLocalClient {
         obj.insert("model".to_owned(), serde_json::json!(model));
         obj.insert("messages".to_owned(), messages);
         obj.insert("stream".to_owned(), serde_json::json!(stream));
+        if let Some(ref tools_raw) = extras.tools_json
+            && let Ok(tools_val) = serde_json::from_str::<serde_json::Value>(tools_raw)
+        {
+            obj.insert("tools".to_owned(), tools_val);
+        }
+        if let Some(ref choice) = extras.tool_choice {
+            obj.insert("tool_choice".to_owned(), serde_json::json!(choice));
+        }
+        if let Some(ref effort) = extras.reasoning_effort {
+            obj.insert("reasoning_effort".to_owned(), serde_json::json!(effort));
+        }
 
         match self.kind {
             EngineKind::Ollama => {
@@ -970,6 +996,12 @@ impl HyperLocalClient {
         serde_json::to_vec(&obj).map_err(|e| LlmError::TransportFailed {
             detail: format!("encode request body: {e}"),
         })
+    }
+
+    fn build_chat_body(&self, req: &LlmRequest, stream: bool) -> Result<Vec<u8>, LlmError> {
+        let default = crate::LlmRequestExtras::default();
+        let extras = self.default_extras.as_ref().unwrap_or(&default);
+        self.build_chat_body_with_extras(req, extras, stream)
     }
 
     fn proxy_headers<'a>(
@@ -1832,5 +1864,65 @@ fn parse_ollama_usage(val: &serde_json::Value) -> LlmUsage {
         output_tokens,
         cache_miss_reason: None,
         estimated_usd_micros: 0,
+    }
+}
+
+#[cfg(test)]
+mod batch4_extras_tests {
+    use super::*;
+
+    #[test]
+    fn with_default_extras_propagates_tools_and_reasoning_into_provider_bodies()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let extras = crate::LlmRequestExtras {
+            tools_json: Some(
+                r#"[{"type":"function","function":{"name":"ping","description":"Ping","parameters":{"type":"object"}}}]"#
+                    .to_owned(),
+            ),
+            tool_choice: Some("auto".to_owned()),
+            reasoning_effort: Some("high".to_owned()),
+            attachments: Vec::new(),
+        };
+        let client = HyperLocalClient::new(
+            "http://127.0.0.1:8080".to_owned(),
+            EngineKind::Proxy,
+            None,
+            None,
+            None,
+            0,
+        )?
+        .with_default_extras(extras);
+        let req = LlmRequest {
+            session: srx_proto::SessionId([1u8; 16]),
+            idempotency_key: srx_proto::IdempotencyKey([2u8; 16]),
+            prefix_hash: srx_proto::BlobDigest(srx_proto::ContentDigest([3u8; 32])),
+            model_id: "gpt-5".to_owned(),
+            intent: crate::ModelIntent::Standard,
+            cache_retention: crate::CacheRetention::None,
+            grammar: GrammarConstraint::None,
+            max_output_tokens: 128,
+            messages_json: r#"[{"role":"user","content":"hi"}]"#.to_owned(),
+            declassification_receipt_b64: None,
+            upstream_host: Some("api.openai.com".to_owned()),
+            upstream_scheme: Some("https".to_owned()),
+            upstream_path: Some("/v1/responses".to_owned()),
+            wire_protocol: Some(crate::sse::WireProtocol::OpenAiResponses),
+            trace_ctx: None,
+        };
+        let oai_bytes = client.build_chat_body_bytes(&req, false)?;
+        let oai: serde_json::Value = serde_json::from_slice(&oai_bytes)?;
+        assert_eq!(oai["store"], false);
+        assert!(oai.get("tools").is_some());
+        assert_eq!(oai["reasoning"]["effort"], "high");
+
+        let mut anth_req = req;
+        anth_req.model_id = "claude-sonnet-4".to_owned();
+        anth_req.upstream_host = Some("api.anthropic.com".to_owned());
+        anth_req.upstream_path = Some("/v1/messages".to_owned());
+        anth_req.wire_protocol = Some(crate::sse::WireProtocol::AnthropicMessages);
+        let anth_bytes = client.build_chat_body_bytes(&anth_req, false)?;
+        let anth: serde_json::Value = serde_json::from_slice(&anth_bytes)?;
+        assert!(anth.get("tools").is_some());
+        Ok(())
     }
 }

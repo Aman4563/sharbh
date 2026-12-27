@@ -28,6 +28,7 @@ pub enum GrammarConstraint {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WireProtocol {
     OpenAiChat,
+    OpenAiResponses,
     AnthropicMessages,
     SrxRaw,
 }
@@ -37,11 +38,23 @@ impl WireProtocol {
     pub fn parse_slug(raw: &str) -> Option<Self> {
         match raw.to_ascii_lowercase().as_str() {
             "openai" | "openai-chat" | "openai_chat" => Some(Self::OpenAiChat),
+            "openai-responses" | "openai_responses" | "responses" => Some(Self::OpenAiResponses),
             "anthropic" | "anthropic-messages" | "anthropic_messages" => {
                 Some(Self::AnthropicMessages)
             }
             "srx" | "raw" | "srx-raw" => Some(Self::SrxRaw),
             _ => None,
+        }
+    }
+}
+
+impl From<WireProtocol> for srx_proto::WireProtocol {
+    fn from(value: WireProtocol) -> Self {
+        match value {
+            WireProtocol::OpenAiChat => Self::OpenAiChat,
+            WireProtocol::OpenAiResponses => Self::OpenAiResponses,
+            WireProtocol::AnthropicMessages => Self::AnthropicMessages,
+            WireProtocol::SrxRaw => Self::SrxLoopback,
         }
     }
 }
@@ -294,6 +307,7 @@ fn validate_loopback_request(
     let addr = std::net::SocketAddr::new(ip, port);
     let path = match protocol {
         WireProtocol::AnthropicMessages => "/v1/messages",
+        WireProtocol::OpenAiResponses => "/v1/responses",
         WireProtocol::OpenAiChat | WireProtocol::SrxRaw => "/v1/chat/completions",
     };
     let body = build_loopback_request_body(protocol, req, stream)?;
@@ -818,6 +832,21 @@ fn build_loopback_request_body(
             }
             Ok(serde_json::Value::Object(body).to_string())
         }
+        WireProtocol::OpenAiResponses => {
+            let mut body = serde_json::Map::new();
+            body.insert("model".to_owned(), serde_json::json!(req.model_id));
+            body.insert("input".to_owned(), raw_messages);
+            body.insert(
+                "max_output_tokens".to_owned(),
+                serde_json::json!(req.max_output_tokens),
+            );
+            body.insert("store".to_owned(), serde_json::json!(false));
+            body.insert("stream".to_owned(), serde_json::json!(stream));
+            if let Some(tools) = parse_openai_tools_json(req.tools_json.as_deref()) {
+                body.insert("tools".to_owned(), serde_json::Value::Array(tools));
+            }
+            Ok(serde_json::Value::Object(body).to_string())
+        }
         WireProtocol::OpenAiChat | WireProtocol::SrxRaw => {
             let mut body = serde_json::Map::new();
             body.insert("model".to_owned(), serde_json::json!(req.model_id));
@@ -1040,6 +1069,7 @@ impl LoopbackProxyTransport {
         );
         let path = match self.protocol {
             WireProtocol::AnthropicMessages => "/v1/messages",
+            WireProtocol::OpenAiResponses => "/v1/responses",
             WireProtocol::OpenAiChat | WireProtocol::SrxRaw => "/v1/chat/completions",
         };
         let body = build_loopback_request_body(self.protocol, req, stream)?;
@@ -1248,6 +1278,12 @@ impl LlmTransport for LoopbackProxyTransport {
                     }
                 }
                 if out.is_empty() { body.clone() } else { out }
+            } else if self.protocol == WireProtocol::OpenAiResponses {
+                val.get("output_text")
+                    .or_else(|| val.pointer("/output/0/content/0/text"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&body)
+                    .to_owned()
             } else {
                 val.pointer("/choices/0/message/content")
                     .or_else(|| val.pointer("/content/0/text"))
@@ -1326,6 +1362,12 @@ impl LlmTransport for LoopbackProxyTransport {
                     let delta = val
                         .pointer("/choices/0/delta/content")
                         .or_else(|| val.pointer("/delta/text"))
+                        .or_else(|| {
+                            (val.get("type").and_then(serde_json::Value::as_str)
+                                == Some("response.output_text.delta"))
+                            .then(|| val.get("delta"))
+                            .flatten()
+                        })
                         .and_then(|v| v.as_str())
                         .unwrap_or("");
                     if !delta.is_empty() {
@@ -2388,5 +2430,40 @@ mod tools_json_tests {
         assert!(decode_http_chunked(b" 2\r\nok\r\n0\r\n\r\n", 64).is_err());
         assert!(decode_http_chunked(b"2;ext=\rbad\r\nok\r\n0\r\n\r\n", 64).is_err());
         assert!(decode_http_chunked(b"2\r\nok\r\n0\r\nBad Trailer\r\n\r\n", 64).is_err());
+    }
+
+    #[test]
+    fn openai_responses_slug_conversion_and_store_false_body() {
+        assert_eq!(
+            WireProtocol::parse_slug("openai-responses"),
+            Some(WireProtocol::OpenAiResponses)
+        );
+        assert_eq!(
+            WireProtocol::parse_slug("responses"),
+            Some(WireProtocol::OpenAiResponses)
+        );
+        assert_eq!(
+            srx_proto::WireProtocol::from(WireProtocol::OpenAiResponses),
+            srx_proto::WireProtocol::OpenAiResponses
+        );
+        let req = LlmRequest {
+            session: SessionId([1u8; 16]),
+            idempotency_key: IdempotencyKey([2u8; 16]),
+            prefix_hash: BlobDigest(ContentDigest([3u8; 32])),
+            model_id: "gpt-5".to_owned(),
+            intent: ModelIntent::Standard,
+            cache_retention: CacheRetention::None,
+            grammar: GrammarConstraint::None,
+            max_output_tokens: 64,
+            messages_json: r#"[{"role":"user","content":"ping"}]"#.to_owned(),
+            tools_json: None,
+            trace_ctx: None,
+        };
+        let encoded = build_loopback_request_body(WireProtocol::OpenAiResponses, &req, false)
+            .unwrap_or_else(|e| panic!("responses body: {e}"));
+        let val: serde_json::Value =
+            serde_json::from_str(&encoded).unwrap_or_else(|e| panic!("parse json: {e}"));
+        assert_eq!(val["store"], false);
+        assert!(val.get("input").is_some());
     }
 }
