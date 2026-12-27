@@ -1391,6 +1391,18 @@ impl DaemonBridge {
             app.settings_model.require_approval_for_new_devices =
                 s.require_approval_for_new_devices;
             app.settings_model.show_byo_quota_telemetry = s.show_byo_quota_telemetry;
+            app.settings_model.roam_start_app = s.roam_start_app;
+            app.settings_model.roam_chat_mode_default = s.roam_chat_mode_default;
+            app.settings_model.roam_transcript_detail_level = s.roam_transcript_detail_level;
+            app.settings_model.roam_text_zoom_pct = s.roam_text_zoom_pct;
+            app.settings_model.roam_show_all_things = s.roam_show_all_things;
+            app.settings_model.roam_place_inherit_default = s.roam_place_inherit_default;
+            app.settings_model.roam_public_hosts = s.roam_public_hosts;
+            app.settings_model.roam_a2a_enabled = s.roam_a2a_enabled;
+            app.settings_model.roam_canvas_follow_enabled = s.roam_canvas_follow_enabled;
+            app.settings_model.roam_widgets_sandbox_only = s.roam_widgets_sandbox_only;
+            app.settings_model.roam_backup_target = s.roam_backup_target;
+            app.settings_model.roam_onboarding_completed = s.roam_onboarding_completed;
         }
         self.restore_client(client);
         true

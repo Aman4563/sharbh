@@ -14,6 +14,8 @@ pub mod market;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod outliner;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod roam;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod security;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;

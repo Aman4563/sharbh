@@ -31,6 +31,7 @@ mod proximity;
 mod ptc;
 mod ref_export;
 mod report;
+mod roam_cli;
 mod scan;
 mod t3_cli;
 mod update;
@@ -764,6 +765,13 @@ enum HostCommands {
     },
     /// Import a repository t3.json project config (fail-closed, one-way).
     ImportT3(Box<t3_cli::ImportT3Args>),
+    /// Pi Roam multiplayer workspace DX commands (`list`, `paths`, `place`, `invite`, `inbox`, `search-msg`, `handoff`, `onboard`, `config-check`, `apply`).
+    Roam {
+        #[command(subcommand)]
+        action: Box<roam_cli::RoamAction>,
+    },
+    /// Passively import Pi Roam JSONC configs (dry-run default, hooks/npm: blocked).
+    ImportRoam(Box<roam_cli::ImportRoamArgs>),
     /// Native IDE DX commands (`status`, `import-vscode`, `tasks`, `settings`, `keybindings`, `profiles`, `trust`, `i18n`).
     Ide {
         #[command(subcommand)]
@@ -2433,6 +2441,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 Ok(ExitCode::SUCCESS)
             }
             HostCommands::Up(args) => {
+                for host in &args.public_hosts {
+                    srx_policy::validate_public_host_entry(host).map_err(|e| e.to_string())?;
+                }
                 let use_json = args.json || cli.output_format.eq_ignore_ascii_case("json");
                 t3_cli::cmd_up(
                     args.connect,
@@ -2448,6 +2459,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 Ok(ExitCode::SUCCESS)
             }
             HostCommands::Serve(args) => {
+                for host in &args.public_hosts {
+                    srx_policy::validate_public_host_entry(host).map_err(|e| e.to_string())?;
+                }
                 t3_cli::cmd_serve(
                     args.port,
                     args.host,
@@ -2488,6 +2502,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     args.write_tasks.as_deref(),
                     use_json,
                 )?;
+                Ok(ExitCode::SUCCESS)
+            }
+            HostCommands::Roam { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                roam_cli::cmd_roam(*action, use_json)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            HostCommands::ImportRoam(args) => {
+                let use_json = args.json || cli.output_format.eq_ignore_ascii_case("json");
+                roam_cli::cmd_import_roam(&args.path, args.apply, use_json)?;
                 Ok(ExitCode::SUCCESS)
             }
             HostCommands::Ide { action } => {

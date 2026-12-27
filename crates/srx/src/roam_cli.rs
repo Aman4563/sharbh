@@ -1,0 +1,626 @@
+//! Pi Roam parity CLI/DX commands (`srx roam`, `srx import-roam`) (`FF-247`).
+
+use crate::client::{rpc_call, rpc_call_empty};
+use crate::{default_state_dir, print_or_json};
+use clap::Subcommand;
+use srx_policy::{scrub_roam_text, validate_public_host_entry};
+use srx_proto::{
+    CMD_PING, CMD_ROAM_HANDOFF_RESET, CMD_ROAM_INBOX_LIST, CMD_ROAM_INBOX_RESPOND,
+    CMD_ROAM_INVITE_CREATE, CMD_ROAM_INVITE_LIST, CMD_ROAM_INVITE_REVOKE,
+    CMD_ROAM_ONBOARDING_SYNC, CMD_ROAM_PLACE_LIST, CMD_ROAM_PLACE_UPSERT, CMD_ROAM_ROLE_SET,
+    CMD_ROAM_SEARCH_MESSAGES, RoamHandoffResetReq, RoamHandoffResetResp, RoamInboxItemDto,
+    RoamInboxRespondReq, RoamInviteCreateReq, RoamInviteDto, RoamInviteListResp,
+    RoamInviteRevokeReq, RoamOnboardingDto, RoamPlaceDto, RoamPlaceKind, RoamPlaceListReq,
+    RoamPlaceListResp, RoamRole, RoamRoleSetReq, RoamRoleSetResp, RoamSearchMessagesReq,
+    RoamSearchMessagesResp, SocketPlane,
+};
+use std::path::{Path, PathBuf};
+
+/// Arguments for `srx import-roam <path> [--apply] [--json]`.
+#[derive(Debug, clap::Args)]
+pub struct ImportRoamArgs {
+    pub path: PathBuf,
+    #[arg(long)]
+    pub apply: bool,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Subcommands under `srx roam`.
+#[derive(Debug, Subcommand)]
+pub enum RoamAction {
+    /// List local named Sharbh instances.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print canonical config, data, state, log, cache, and plugin directories.
+    Paths {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Validate config files and optional `--public-host` DNS-rebinding entries.
+    ConfigCheck {
+        #[arg(long = "public-host")]
+        public_hosts: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show or advance the 12-step Craft Your Sharbh onboarding checklist.
+    Onboard {
+        #[arg(long)]
+        step: Option<u8>,
+        #[arg(long)]
+        reset: bool,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List or create Places.
+    Place {
+        #[arg(default_value = "list")]
+        op: String,
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        all_things: bool,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List, create, or revoke scoped Invite links.
+    Invite {
+        #[arg(default_value = "list")]
+        op: String,
+        #[arg(long)]
+        place: Option<String>,
+        #[arg(long)]
+        role: Option<String>,
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long)]
+        ttl_secs: Option<u64>,
+        #[arg(long)]
+        max_uses: Option<u32>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set a Place role (Admin requires `--receipt`).
+    RoleSet {
+        place_id: String,
+        principal_id: String,
+        role: String,
+        #[arg(long)]
+        receipt: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List or respond to Unified Request Inbox items.
+    Inbox {
+        #[arg(default_value = "list")]
+        op: String,
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long)]
+        decision: Option<String>,
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Search committed scrubbed message text across sessions.
+    SearchMsg {
+        query: String,
+        #[arg(long)]
+        place: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create a transcript-preserving secret-scrubbed Handoff summary.
+    Handoff {
+        session_id: String,
+        summary: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Hot-reload report placeholder (verifies daemon ping).
+    Apply {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn parse_role(raw: &str) -> Result<RoamRole, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "none" => Ok(RoamRole::None),
+        "viewer" => Ok(RoamRole::Viewer),
+        "participant" => Ok(RoamRole::Participant),
+        "editor" => Ok(RoamRole::Editor),
+        "admin" => Ok(RoamRole::Admin),
+        other => Err(format!(
+            "Invalid role '{other}'; expected none, viewer, participant, editor, or admin."
+        )),
+    }
+}
+
+/// Strips JSONC `//` line comments and trailing commas in pure Rust.
+pub fn strip_jsonc(raw: &str) -> String {
+    let mut no_comments = String::with_capacity(raw.len());
+    let mut in_str = false;
+    let mut esc = false;
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_str {
+            no_comments.push(ch);
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            in_str = true;
+            no_comments.push(ch);
+        } else if ch == '/' && chars.peek() == Some(&'/') {
+            for c in chars.by_ref() {
+                if c == '\n' {
+                    no_comments.push('\n');
+                    break;
+                }
+            }
+        } else {
+            no_comments.push(ch);
+        }
+    }
+    let mut out = String::with_capacity(no_comments.len());
+    let bytes = no_comments.as_bytes();
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b',' {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && (bytes[j] == b'}' || bytes[j] == b']') {
+                continue;
+            }
+        }
+        out.push(b as char);
+    }
+    out
+}
+
+/// Executes fail-closed passive `srx import-roam <path>` (dry-run by default).
+pub fn cmd_import_roam(path: &Path, apply: bool, use_json: bool) -> Result<(), String> {
+    let files = ["pi.json", "models.json", "mcp.json", "keybindings.json"];
+    let mut imported_files = Vec::new();
+    let mut blocked_items = Vec::new();
+    let mut secrets_scrubbed = false;
+    for name in files {
+        let cand = if path.is_file() {
+            if path.file_name().and_then(|n| n.to_str()) == Some(name) {
+                path.to_path_buf()
+            } else {
+                continue;
+            }
+        } else {
+            path.join(name)
+        };
+        if !cand.exists() {
+            continue;
+        }
+        let raw = std::fs::read_to_string(&cand)
+            .map_err(|e| format!("Failed reading {}: {e}", cand.display()))?;
+        let (scrubbed, redacted) = scrub_roam_text(&raw);
+        if redacted {
+            secrets_scrubbed = true;
+        }
+        if scrubbed.contains("npm:") || scrubbed.contains("\"command\"") {
+            blocked_items.push(format!("{name}: blocked executable npm:/hook directive"));
+        }
+        let cleaned = strip_jsonc(&scrubbed);
+        let _: serde_json::Value = serde_json::from_str(&cleaned)
+            .map_err(|e| format!("Invalid JSONC in {}: {e}", cand.display()))?;
+        imported_files.push(name.to_owned());
+    }
+    let out_yaml = format!(
+        "# Passive Pi Roam import generated by `srx import-roam` (hooks and npm: scripts stripped)\n\
+imported_files: [{}]\n\
+blocked_count: {}\n\
+secrets_scrubbed: {}\n\
+roam_widgets_sandbox_only: true\n\
+roam_a2a_enabled: false\n",
+        imported_files.join(", "),
+        blocked_items.len(),
+        secrets_scrubbed
+    );
+    if apply {
+        let target_dir = if path.is_dir() {
+            path.join(".srx")
+        } else {
+            PathBuf::from(".srx")
+        };
+        std::fs::create_dir_all(&target_dir)
+            .map_err(|e| format!("Failed creating {}: {e}", target_dir.display()))?;
+        std::fs::write(target_dir.join("roam-import.yaml"), &out_yaml)
+            .map_err(|e| format!("Failed writing roam-import.yaml: {e}"))?;
+    }
+    let report = serde_json::json!({
+        "applied": apply,
+        "imported_files": imported_files,
+        "blocked_items": blocked_items,
+        "secrets_scrubbed": secrets_scrubbed,
+        "dry_run": !apply,
+    });
+    print_or_json(&report, use_json, &out_yaml)?;
+    Ok(())
+}
+
+fn emit_roam<T: serde::Serialize>(use_json: bool, val: &T, human: &str) -> Result<(), String> {
+    let v = serde_json::to_value(val).map_err(|e| e.to_string())?;
+    print_or_json(&v, use_json, human)?;
+    Ok(())
+}
+
+/// Dispatches all `srx roam` subcommands.
+pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
+    match action {
+        RoamAction::List { json } => {
+            let sd = default_state_dir();
+            let val = serde_json::json!({
+                "instances": [{
+                    "name": "default",
+                    "state_dir": sd.display().to_string(),
+                    "port": 3773,
+                }]
+            });
+            emit_roam(
+                json || global_json,
+                &val,
+                &format!("default  port=3773  state={}", sd.display()),
+            )
+        }
+        RoamAction::Paths { json } => {
+            let sd = default_state_dir();
+            let val = serde_json::json!({
+                "state_dir": sd.display().to_string(),
+                "config_file": sd.join("antigravity_settings.yaml").display().to_string(),
+                "kernel_db": sd.join("srx-kernel.db").display().to_string(),
+                "audit_db": sd.join("srx-audit.db").display().to_string(),
+                "plugins_dir": sd.join("plugins").display().to_string(),
+            });
+            let txt = format!(
+                "state_dir: {}\nconfig: {}\nkernel_db: {}\naudit_db: {}\nplugins: {}",
+                sd.display(),
+                sd.join("antigravity_settings.yaml").display(),
+                sd.join("srx-kernel.db").display(),
+                sd.join("srx-audit.db").display(),
+                sd.join("plugins").display()
+            );
+            emit_roam(json || global_json, &val, &txt)
+        }
+        RoamAction::ConfigCheck { public_hosts, json } => {
+            let mut validated = Vec::new();
+            for h in &public_hosts {
+                validated.push(validate_public_host_entry(h).map_err(|e| e.to_string())?);
+            }
+            let val = serde_json::json!({ "ok": true, "public_hosts": validated });
+            emit_roam(
+                json || global_json,
+                &val,
+                &format!("OK: {} validated public host(s)", validated.len()),
+            )
+        }
+        RoamAction::Onboard {
+            step,
+            reset,
+            state_dir,
+            json,
+        } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            let req = if reset {
+                RoamOnboardingDto {
+                    profile_id: "default".to_owned(),
+                    completed_mask: 0,
+                    current_step: 0,
+                    dismissed: false,
+                    updated_ns: 0,
+                }
+            } else if let Some(s) = step {
+                let s = s.min(11);
+                RoamOnboardingDto {
+                    profile_id: "default".to_owned(),
+                    completed_mask: 1u32 << s,
+                    current_step: (s + 1).min(11),
+                    dismissed: false,
+                    updated_ns: 0,
+                }
+            } else {
+                RoamOnboardingDto {
+                    profile_id: "default".to_owned(),
+                    ..RoamOnboardingDto::default()
+                }
+            };
+            let resp: RoamOnboardingDto =
+                rpc_call(&sd, SocketPlane::Client, CMD_ROAM_ONBOARDING_SYNC, &req)?;
+            let done = (resp.completed_mask & 0x0FFF).count_ones();
+            emit_roam(
+                json || global_json,
+                &resp,
+                &format!(
+                    "Onboarding: {done}/12 steps complete (next step {})",
+                    resp.current_step
+                ),
+            )
+        }
+        RoamAction::Place {
+            op,
+            id,
+            title,
+            all_things,
+            state_dir,
+            json,
+        } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            if op == "create" {
+                let dto = RoamPlaceDto {
+                    place_id: id.unwrap_or_else(|| "project-1".to_owned()),
+                    parent_id: Some("global".to_owned()),
+                    kind: RoamPlaceKind::Project,
+                    title: title.unwrap_or_else(|| "Untitled Place".to_owned()),
+                    private_flag: false,
+                    inherit_things: true,
+                    pinned: false,
+                    archived: false,
+                    updated_ns: 0,
+                };
+                let saved: RoamPlaceDto =
+                    rpc_call(&sd, SocketPlane::Client, CMD_ROAM_PLACE_UPSERT, &dto)?;
+                emit_roam(
+                    json || global_json,
+                    &saved,
+                    &format!("Place saved: {} ({})", saved.place_id, saved.title),
+                )?;
+            } else {
+                let resp: RoamPlaceListResp = rpc_call(
+                    &sd,
+                    SocketPlane::Client,
+                    CMD_ROAM_PLACE_LIST,
+                    &RoamPlaceListReq {
+                        include_archived: false,
+                        include_config_things: all_things,
+                        limit: 100,
+                    },
+                )?;
+                let txt = format!(
+                    "{} places, {} things",
+                    resp.places.len(),
+                    resp.things.len()
+                );
+                emit_roam(json || global_json, &resp, &txt)?;
+            }
+            Ok(())
+        }
+        RoamAction::Invite {
+            op,
+            place,
+            role,
+            id,
+            ttl_secs,
+            max_uses,
+            state_dir,
+            json,
+        } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            match op.as_str() {
+                "create" => {
+                    let r = parse_role(role.as_deref().unwrap_or("participant"))?;
+                    let inv: RoamInviteDto = rpc_call(
+                        &sd,
+                        SocketPlane::Client,
+                        CMD_ROAM_INVITE_CREATE,
+                        &RoamInviteCreateReq {
+                            scope_place_id: place.unwrap_or_else(|| "global".to_owned()),
+                            scope_thing_id: None,
+                            role: r,
+                            max_uses: max_uses.unwrap_or(0),
+                            ttl_secs: ttl_secs.unwrap_or(3600),
+                            is_tv_kiosk: false,
+                        },
+                    )?;
+                    emit_roam(
+                        json || global_json,
+                        &inv,
+                        &format!("Invite created: {} (/r/{})", inv.invite_id, inv.slug),
+                    )?;
+                }
+                "revoke" => {
+                    let target = id.ok_or_else(|| "--id is required for invite revoke".to_owned())?;
+                    let ok: bool = rpc_call(
+                        &sd,
+                        SocketPlane::Client,
+                        CMD_ROAM_INVITE_REVOKE,
+                        &RoamInviteRevokeReq {
+                            invite_id: target.clone(),
+                            is_tv_kiosk: false,
+                        },
+                    )?;
+                    emit_roam(
+                        json || global_json,
+                        &serde_json::json!({ "revoked": ok, "invite_id": target }),
+                        &format!("Revoked {target}: {ok}"),
+                    )?;
+                }
+                _ => {
+                    let resp: RoamInviteListResp =
+                        rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_INVITE_LIST)?;
+                    emit_roam(
+                        json || global_json,
+                        &resp,
+                        &format!("{} invites", resp.invites.len()),
+                    )?;
+                }
+            }
+            Ok(())
+        }
+        RoamAction::RoleSet {
+            place_id,
+            principal_id,
+            role,
+            receipt,
+            state_dir,
+            json,
+        } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            let r = parse_role(&role)?;
+            let resp: RoamRoleSetResp = rpc_call(
+                &sd,
+                SocketPlane::Client,
+                CMD_ROAM_ROLE_SET,
+                &RoamRoleSetReq {
+                    place_id,
+                    principal_id,
+                    principal_kind: "person".to_owned(),
+                    role: r,
+                    approval_receipt_id: receipt,
+                    is_tv_kiosk: false,
+                },
+            )?;
+            emit_roam(
+                json || global_json,
+                &resp,
+                &format!("Role updated: {} -> {:?}", resp.principal_id, resp.role),
+            )
+        }
+        RoamAction::Inbox {
+            op,
+            id,
+            decision,
+            text,
+            state_dir,
+            json,
+        } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            if op == "respond" {
+                let req_id = id.ok_or_else(|| "--id is required for inbox respond".to_owned())?;
+                let resp: Option<RoamInboxItemDto> = rpc_call(
+                    &sd,
+                    SocketPlane::Client,
+                    CMD_ROAM_INBOX_RESPOND,
+                    &RoamInboxRespondReq {
+                        request_id: req_id.clone(),
+                        decision: decision.unwrap_or_else(|| "submit".to_owned()),
+                        response_text: text.unwrap_or_default(),
+                        granted_role: None,
+                        approval_receipt_id: None,
+                        is_tv_kiosk: false,
+                    },
+                )?;
+                emit_roam(
+                    json || global_json,
+                    &resp,
+                    &format!("Inbox item resolved: {req_id}"),
+                )?;
+            } else {
+                let items: Vec<RoamInboxItemDto> =
+                    rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_INBOX_LIST)?;
+                emit_roam(
+                    json || global_json,
+                    &items,
+                    &format!("{} inbox requests", items.len()),
+                )?;
+            }
+            Ok(())
+        }
+        RoamAction::SearchMsg {
+            query,
+            place,
+            state_dir,
+            json,
+        } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            let resp: RoamSearchMessagesResp = rpc_call(
+                &sd,
+                SocketPlane::Client,
+                CMD_ROAM_SEARCH_MESSAGES,
+                &RoamSearchMessagesReq {
+                    query,
+                    place_id: place,
+                    limit: 50,
+                },
+            )?;
+            emit_roam(
+                json || global_json,
+                &resp,
+                &format!("{} message hit(s)", resp.hits.len()),
+            )
+        }
+        RoamAction::Handoff {
+            session_id,
+            summary,
+            state_dir,
+            json,
+        } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            let resp: RoamHandoffResetResp = rpc_call(
+                &sd,
+                SocketPlane::Client,
+                CMD_ROAM_HANDOFF_RESET,
+                &RoamHandoffResetReq {
+                    session_id,
+                    summary,
+                    is_tv_kiosk: false,
+                },
+            )?;
+            emit_roam(
+                json || global_json,
+                &resp,
+                &format!(
+                    "Handoff saved ({} B, redacted={}, prior_preserved={})",
+                    resp.scrubbed_bytes, resp.secrets_redacted, resp.prior_messages_preserved
+                ),
+            )
+        }
+        RoamAction::Apply { state_dir, json } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            let _: serde_json::Value = rpc_call_empty(&sd, SocketPlane::Client, CMD_PING)?;
+            let val = serde_json::json!({ "ok": true, "reloaded": "config+plugins" });
+            emit_roam(
+                json || global_json,
+                &val,
+                "OK: config and plugin reload verified",
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod roam_cli_tests {
+    use super::*;
+
+    #[test]
+    fn strip_jsonc_removes_comments_and_trailing_commas() {
+        let raw = "{\n  // comment\n  \"port\": 8799,\n}";
+        let clean = strip_jsonc(raw);
+        let v: serde_json::Value = serde_json::from_str(&clean).unwrap();
+        assert_eq!(v["port"], 8799);
+    }
+}

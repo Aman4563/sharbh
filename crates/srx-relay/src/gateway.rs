@@ -819,6 +819,13 @@ async fn handle_client(
     };
     let origin = cors_origin(&config, req.headers.get("origin").map(String::as_str));
 
+    if let Some(host_hdr) = req.headers.get("host")
+        && !is_allowed_roam_host(host_hdr, &config)
+    {
+        let err = serde_json::json!({ "error": "DNS-rebinding Host header rejected" });
+        return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref()).await;
+    }
+
     if req.method == "OPTIONS" {
         return write_cors_preflight(&mut stream, origin.as_deref()).await;
     }
@@ -1662,6 +1669,46 @@ fn is_clean_git_ref_param(raw: &str) -> bool {
         && !raw.contains("..")
 }
 
+fn is_allowed_roam_host(host_header: &str, config: &GatewayConfig) -> bool {
+    let candidate = host_header.trim().to_ascii_lowercase();
+    if candidate.is_empty() {
+        return false;
+    }
+    let bare = match candidate.rsplit_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.is_empty() => h,
+        _ => candidate.as_str(),
+    };
+    if bare == "localhost" || bare == "127.0.0.1" || bare == "[::1]" || bare == "::1" {
+        return true;
+    }
+    let listen_bare = match config.listen_addr.trim().to_ascii_lowercase().rsplit_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.is_empty() => h.to_owned(),
+        _ => config.listen_addr.trim().to_ascii_lowercase(),
+    };
+    if !listen_bare.is_empty() && bare == listen_bare {
+        return true;
+    }
+    if let Some(origin) = &config.allowed_origin {
+        let origin_lower = origin.trim().to_ascii_lowercase();
+        let stripped = origin_lower
+            .strip_prefix("https://")
+            .or_else(|| origin_lower.strip_prefix("http://"))
+            .unwrap_or("")
+            .split('/')
+            .next()
+            .unwrap_or("")
+            .to_owned();
+        let origin_bare = match stripped.rsplit_once(':') {
+            Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.is_empty() => h,
+            _ => stripped.as_str(),
+        };
+        if !origin_bare.is_empty() && (candidate == stripped || bare == origin_bare) {
+            return true;
+        }
+    }
+    false
+}
+
 fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/v1/status") => Some((CMD_PING, Vec::new())),
@@ -1950,6 +1997,46 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/media/open") => Some((CMD_MEDIA_STAT_RANGE, req.body.clone())),
         ("POST", "/api/v1/files/list") => Some((CMD_WORKSPACE_FILE_LIST, req.body.clone())),
         ("POST", "/api/v1/files/read") => Some((CMD_WORKSPACE_FILE_READ, req.body.clone())),
+        ("GET", "/api/v1/roam/places") | ("POST", "/api/v1/roam/places/list") => {
+            Some((rpc_kind::CMD_ROAM_PLACE_LIST, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/places") => {
+            Some((rpc_kind::CMD_ROAM_PLACE_UPSERT, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/things") => {
+            Some((rpc_kind::CMD_ROAM_THING_UPSERT, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/roles") => Some((rpc_kind::CMD_ROAM_ROLE_SET, req.body.clone())),
+        ("GET", "/api/v1/roam/invites") => Some((rpc_kind::CMD_ROAM_INVITE_LIST, Vec::new())),
+        ("POST", "/api/v1/roam/invites") => {
+            Some((rpc_kind::CMD_ROAM_INVITE_CREATE, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/invites/revoke") => {
+            Some((rpc_kind::CMD_ROAM_INVITE_REVOKE, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/presence") => {
+            Some((rpc_kind::CMD_ROAM_PRESENCE_SYNC, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/read-mark") => {
+            Some((rpc_kind::CMD_ROAM_READ_MARK, req.body.clone()))
+        }
+        ("GET", "/api/v1/roam/inbox") => Some((rpc_kind::CMD_ROAM_INBOX_LIST, Vec::new())),
+        ("POST", "/api/v1/roam/inbox/respond") => {
+            Some((rpc_kind::CMD_ROAM_INBOX_RESPOND, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/steps") | ("POST", "/api/v1/roam/session-info") => {
+            Some((rpc_kind::CMD_ROAM_STEPS_INFO, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/canvas") => Some((rpc_kind::CMD_ROAM_CANVAS_OP, req.body.clone())),
+        ("POST", "/api/v1/roam/handoff") => {
+            Some((rpc_kind::CMD_ROAM_HANDOFF_RESET, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/search") => {
+            Some((rpc_kind::CMD_ROAM_SEARCH_MESSAGES, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/onboarding") => {
+            Some((rpc_kind::CMD_ROAM_ONBOARDING_SYNC, req.body.clone()))
+        }
         ("POST", "/api/v1/plugins/slot-action") => {
             Some((rpc_kind::PLUGIN_UI_SLOT_ACTION, req.body.clone()))
         }
@@ -4001,6 +4088,38 @@ mod opencode_tests {
             headers: BTreeMap::new(),
             body,
         }
+    }
+
+    #[test]
+    fn route_rest_maps_roam_routes_and_rejects_dns_rebinding_hosts() {
+        let cases = [
+            ("GET", "/api/v1/roam/places", rpc_kind::CMD_ROAM_PLACE_LIST),
+            ("POST", "/api/v1/roam/places", rpc_kind::CMD_ROAM_PLACE_UPSERT),
+            ("POST", "/api/v1/roam/things", rpc_kind::CMD_ROAM_THING_UPSERT),
+            ("POST", "/api/v1/roam/roles", rpc_kind::CMD_ROAM_ROLE_SET),
+            ("GET", "/api/v1/roam/invites", rpc_kind::CMD_ROAM_INVITE_LIST),
+            ("POST", "/api/v1/roam/invites", rpc_kind::CMD_ROAM_INVITE_CREATE),
+            ("POST", "/api/v1/roam/invites/revoke", rpc_kind::CMD_ROAM_INVITE_REVOKE),
+            ("POST", "/api/v1/roam/presence", rpc_kind::CMD_ROAM_PRESENCE_SYNC),
+            ("POST", "/api/v1/roam/read-mark", rpc_kind::CMD_ROAM_READ_MARK),
+            ("GET", "/api/v1/roam/inbox", rpc_kind::CMD_ROAM_INBOX_LIST),
+            ("POST", "/api/v1/roam/inbox/respond", rpc_kind::CMD_ROAM_INBOX_RESPOND),
+            ("POST", "/api/v1/roam/steps", rpc_kind::CMD_ROAM_STEPS_INFO),
+            ("POST", "/api/v1/roam/canvas", rpc_kind::CMD_ROAM_CANVAS_OP),
+            ("POST", "/api/v1/roam/handoff", rpc_kind::CMD_ROAM_HANDOFF_RESET),
+            ("POST", "/api/v1/roam/search", rpc_kind::CMD_ROAM_SEARCH_MESSAGES),
+            ("POST", "/api/v1/roam/onboarding", rpc_kind::CMD_ROAM_ONBOARDING_SYNC),
+        ];
+        for (method, path, expected_cmd) in cases {
+            let mapped = route_rest(&make_req(method, path, Vec::new()));
+            assert_eq!(mapped.map(|(cmd, _)| cmd), Some(expected_cmd), "{method} {path}");
+        }
+        let mut cfg = GatewayConfig::loopback(PathBuf::from("/tmp/unused"));
+        assert!(is_allowed_roam_host("localhost:7840", &cfg));
+        assert!(is_allowed_roam_host("127.0.0.1:7840", &cfg));
+        assert!(!is_allowed_roam_host("evil.example:7840", &cfg));
+        cfg.allowed_origin = Some("https://roam.sharbh.example".to_owned());
+        assert!(is_allowed_roam_host("roam.sharbh.example", &cfg));
     }
 
     #[test]

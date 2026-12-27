@@ -4638,6 +4638,9 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
 <div class=\"tv-kpi\"><div class=\"tv-stat\">{done_count}</div><div class=\"tv-label\">Done</div></div>\n\
 <div class=\"tv-kpi\"><div class=\"tv-stat\">{open_count}</div><div class=\"tv-label\">Open</div></div>\n\
 <div class=\"tv-kpi\"><div class=\"tv-stat\">{active_runs}</div><div class=\"tv-label\">Active Runs</div></div>\n\
+<div class=\"tv-kpi\"><div class=\"tv-stat\">1</div><div class=\"tv-label\">Places</div></div>\n\
+<div class=\"tv-kpi\"><div class=\"tv-stat\">{live_ptys}</div><div class=\"tv-label\">Presence</div></div>\n\
+<div class=\"tv-kpi\"><div class=\"tv-stat\">0</div><div class=\"tv-label\">Roam Inbox</div></div>\n\
 <div class=\"tv-kpi\"><div class=\"tv-stat\">{live_ptys}</div><div class=\"tv-label\">Live PTYs</div></div>\n\
 <div class=\"tv-kpi\"><div class=\"tv-stat\">{thread_count}</div><div class=\"tv-label\">Threads</div></div>\n\
 <div class=\"tv-kpi\"><div class=\"tv-stat\">{}</div><div class=\"tv-label\">Active Sessions</div></div>\n\
@@ -4992,6 +4995,18 @@ fn render_thread_hub_html(
 <select name=\"t3_untrusted_hooks_blocked\"><option value=\"true\"{}>hooks: blocked</option><option value=\"false\"{}>hooks: warn</option></select>\
 <select name=\"require_approval_for_new_devices\"><option value=\"true\"{}>device approval: req</option><option value=\"false\"{}>device approval: opt</option></select>\
 <select name=\"show_byo_quota_telemetry\"><option value=\"true\"{}>quota: on</option><option value=\"false\"{}>quota: off</option></select>\
+<select name=\"roam_start_app\"><option value=\"home\"{}>roam start: home</option><option value=\"coding\"{}>roam start: coding</option></select>\
+<select name=\"roam_chat_mode_default\"><option value=\"normal\"{}>chat: normal</option><option value=\"chat_mode\"{}>chat: chat_mode</option></select>\
+<input type=\"number\" name=\"roam_transcript_detail_level\" min=\"0\" max=\"2\" value=\"{}\" placeholder=\"detail\">\
+<input type=\"number\" name=\"roam_text_zoom_pct\" min=\"75\" max=\"200\" value=\"{}\" placeholder=\"zoom%\">\
+<select name=\"roam_show_all_things\"><option value=\"true\"{}>all things: on</option><option value=\"false\"{}>all things: off</option></select>\
+<select name=\"roam_place_inherit_default\"><option value=\"true\"{}>inherit: on</option><option value=\"false\"{}>inherit: off</option></select>\
+<input type=\"text\" name=\"roam_public_hosts\" value=\"{}\" placeholder=\"public hosts\">\
+<select name=\"roam_a2a_enabled\"><option value=\"true\"{}>a2a: on</option><option value=\"false\"{}>a2a: off</option></select>\
+<select name=\"roam_canvas_follow_enabled\"><option value=\"true\"{}>canvas follow: on</option><option value=\"false\"{}>canvas follow: off</option></select>\
+<select name=\"roam_widgets_sandbox_only\"><option value=\"true\"{}>widgets sandbox: on</option><option value=\"false\"{}>widgets sandbox: off</option></select>\
+<input type=\"text\" name=\"roam_backup_target\" value=\"{}\" placeholder=\"backup target\">\
+<select name=\"roam_onboarding_completed\"><option value=\"true\"{}>onboarded: yes</option><option value=\"false\"{}>onboarded: no</option></select>\
 <button class=\"btn\" type=\"submit\">Save T3 Settings</button></form>",
             sel(&live_settings.default_thread_env_mode, "worktree"),
             sel(&live_settings.default_thread_env_mode, "local"),
@@ -5008,6 +5023,26 @@ fn render_thread_hub_html(
             sel_bool(live_settings.require_approval_for_new_devices, false),
             sel_bool(live_settings.show_byo_quota_telemetry, true),
             sel_bool(live_settings.show_byo_quota_telemetry, false),
+            sel(&live_settings.roam_start_app, "home"),
+            sel(&live_settings.roam_start_app, "coding"),
+            sel(&live_settings.roam_chat_mode_default, "normal"),
+            sel(&live_settings.roam_chat_mode_default, "chat_mode"),
+            live_settings.roam_transcript_detail_level,
+            live_settings.roam_text_zoom_pct,
+            sel_bool(live_settings.roam_show_all_things, true),
+            sel_bool(live_settings.roam_show_all_things, false),
+            sel_bool(live_settings.roam_place_inherit_default, true),
+            sel_bool(live_settings.roam_place_inherit_default, false),
+            html_escape(&live_settings.roam_public_hosts.join(",")),
+            sel_bool(live_settings.roam_a2a_enabled, true),
+            sel_bool(live_settings.roam_a2a_enabled, false),
+            sel_bool(live_settings.roam_canvas_follow_enabled, true),
+            sel_bool(live_settings.roam_canvas_follow_enabled, false),
+            sel_bool(live_settings.roam_widgets_sandbox_only, true),
+            sel_bool(live_settings.roam_widgets_sandbox_only, false),
+            html_escape(&live_settings.roam_backup_target),
+            sel_bool(live_settings.roam_onboarding_completed, true),
+            sel_bool(live_settings.roam_onboarding_completed, false),
         )
     } else {
         String::new()

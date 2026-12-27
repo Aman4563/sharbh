@@ -3151,6 +3151,73 @@ pub fn dispatch_submitted_line(
                             return TuiLoopAction::Continue;
                         }
                     },
+                    "roam_start_app" => req.roam_start_app = Some(val.to_owned()),
+                    "roam_chat_mode_default" => req.roam_chat_mode_default = Some(val.to_owned()),
+                    "roam_transcript_detail_level" => match val.parse::<u8>() {
+                        Ok(v) if v <= 2 => req.roam_transcript_detail_level = Some(v),
+                        _ => {
+                            app.push_chat_line("[settings] roam_transcript_detail_level must be 0..=2.");
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "roam_text_zoom_pct" => match parse_u16("roam_text_zoom_pct", val) {
+                        Ok(v) => req.roam_text_zoom_pct = Some(v.clamp(75, 200)),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "roam_show_all_things" => match parse_bool("roam_show_all_things", val) {
+                        Ok(b) => req.roam_show_all_things = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "roam_place_inherit_default" => match parse_bool("roam_place_inherit_default", val) {
+                        Ok(b) => req.roam_place_inherit_default = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "roam_public_hosts" => {
+                        let hosts: Vec<String> = val
+                            .split(',')
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        req.roam_public_hosts = Some(hosts);
+                    }
+                    "roam_a2a_enabled" => match parse_bool("roam_a2a_enabled", val) {
+                        Ok(b) => req.roam_a2a_enabled = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "roam_canvas_follow_enabled" => match parse_bool("roam_canvas_follow_enabled", val) {
+                        Ok(b) => req.roam_canvas_follow_enabled = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "roam_widgets_sandbox_only" => match parse_bool("roam_widgets_sandbox_only", val) {
+                        Ok(b) => req.roam_widgets_sandbox_only = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                    "roam_backup_target" => req.roam_backup_target = Some(val.to_owned()),
+                    "roam_onboarding_completed" => match parse_bool("roam_onboarding_completed", val) {
+                        Ok(b) => req.roam_onboarding_completed = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
                     other => {
                         app.push_chat_line(&format!("[settings] unknown key '{other}'."));
                         return TuiLoopAction::Continue;
@@ -3179,6 +3246,24 @@ pub fn dispatch_submitted_line(
                                 s.require_approval_for_new_devices;
                             app.settings_model.show_byo_quota_telemetry =
                                 s.show_byo_quota_telemetry;
+                            app.settings_model.roam_start_app = s.roam_start_app.clone();
+                            app.settings_model.roam_chat_mode_default =
+                                s.roam_chat_mode_default.clone();
+                            app.settings_model.roam_transcript_detail_level =
+                                s.roam_transcript_detail_level;
+                            app.settings_model.roam_text_zoom_pct = s.roam_text_zoom_pct;
+                            app.settings_model.roam_show_all_things = s.roam_show_all_things;
+                            app.settings_model.roam_place_inherit_default =
+                                s.roam_place_inherit_default;
+                            app.settings_model.roam_public_hosts = s.roam_public_hosts.clone();
+                            app.settings_model.roam_a2a_enabled = s.roam_a2a_enabled;
+                            app.settings_model.roam_canvas_follow_enabled =
+                                s.roam_canvas_follow_enabled;
+                            app.settings_model.roam_widgets_sandbox_only =
+                                s.roam_widgets_sandbox_only;
+                            app.settings_model.roam_backup_target = s.roam_backup_target.clone();
+                            app.settings_model.roam_onboarding_completed =
+                                s.roam_onboarding_completed;
                             app.push_chat_line(&format!(
                                 "[settings] saved model={} thinking={} preset={} sandbox={} provider={} env={} delivery={}",
                                 s.active_model,
@@ -3579,6 +3664,11 @@ pub fn dispatch_submitted_line(
                 } else {
                     app.push_chat_line("[model] Standalone mode (no --state-dir configured).");
                 }
+            }
+            SlashCommandResult::RoamCmd(line) => {
+                app.push_chat_line(&format!(
+                    "[roam] {line} — use `srx roam` CLI or live daemon IPC (`0x00D9..=0x00E8`)."
+                ));
             }
             SlashCommandResult::HandoffCmd(arg) => {
                 #[cfg(not(unix))]

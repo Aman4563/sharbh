@@ -340,6 +340,7 @@ pub enum SlashCommandResult {
     DeltaCmd(String),
     CollabCmd(String),
     EditorCmd(String),
+    RoamCmd(String),
 }
 
 /// Six canonical `srx-tui` panes.
@@ -2251,6 +2252,10 @@ impl TuiApp {
             "/push" => SlashCommandResult::PushCmd(rest.to_owned()),
             "/pr" => SlashCommandResult::PrDraftCmd(rest.to_owned()),
             "/connect" => SlashCommandResult::ConnectCmd(rest.to_owned()),
+            "/place" | "/invite" | "/roles" | "/inbox" | "/steps" | "/info" | "/chatmode"
+            | "/search-msg" | "/onboard" | "/apply" => {
+                SlashCommandResult::RoamCmd(format!("{cmd} {rest}").trim().to_owned())
+            }
             "/zed" => {
                 let msg = match self.zed_delta.run_zed_command(rest, false) {
                     Ok(line) => line,

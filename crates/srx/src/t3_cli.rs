@@ -37,6 +37,8 @@ pub struct UpArgs {
     pub port: Option<u16>,
     #[arg(long)]
     pub host: Option<String>,
+    #[arg(long = "public-host")]
+    pub public_hosts: Vec<String>,
     #[arg(long)]
     pub no_browser: bool,
     #[arg(long, short = 'y')]
@@ -56,6 +58,8 @@ pub struct ServeArgs {
     pub port: Option<u16>,
     #[arg(long)]
     pub host: Option<String>,
+    #[arg(long = "public-host")]
+    pub public_hosts: Vec<String>,
     #[arg(long)]
     pub no_browser: bool,
     #[arg(long)]

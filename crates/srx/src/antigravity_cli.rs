@@ -884,6 +884,30 @@ pub struct SettingsSetArgs {
     #[arg(long)]
     voice_safety_gate: Option<bool>,
     #[arg(long)]
+    roam_start_app: Option<String>,
+    #[arg(long)]
+    roam_chat_mode_default: Option<String>,
+    #[arg(long)]
+    roam_transcript_detail_level: Option<u8>,
+    #[arg(long)]
+    roam_text_zoom_pct: Option<u16>,
+    #[arg(long)]
+    roam_show_all_things: Option<bool>,
+    #[arg(long)]
+    roam_place_inherit_default: Option<bool>,
+    #[arg(long = "roam-public-host")]
+    roam_public_hosts: Vec<String>,
+    #[arg(long)]
+    roam_a2a_enabled: Option<bool>,
+    #[arg(long)]
+    roam_canvas_follow_enabled: Option<bool>,
+    #[arg(long)]
+    roam_widgets_sandbox_only: Option<bool>,
+    #[arg(long)]
+    roam_backup_target: Option<String>,
+    #[arg(long)]
+    roam_onboarding_completed: Option<bool>,
+    #[arg(long)]
     project_scoped: bool,
     #[arg(long)]
     json: bool,
@@ -922,7 +946,7 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 );
             } else {
                 println!(
-                    "model={} thinking={} preset={} sandbox={} files={} internet={} browser_allow={} provider={} env={} delivery={} port={} hooks_blocked={} device_approval={} agent_mode={} compaction_buffer={} theme={} diff_mode={} show_thinking={} keymap={} two_phase_revert={} voice_gate={}",
+                    "model={} thinking={} preset={} sandbox={} files={} internet={} browser_allow={} provider={} env={} delivery={} port={} hooks_blocked={} device_approval={} agent_mode={} compaction_buffer={} theme={} diff_mode={} show_thinking={} keymap={} two_phase_revert={} voice_gate={} roam_start={} roam_chat={} roam_detail={} roam_zoom={} roam_all_things={} roam_inherit={} roam_public_hosts={} roam_a2a={} roam_canvas_follow={} roam_widgets_sandbox={} roam_backup={} roam_onboarded={}",
                     s.active_model,
                     s.thinking_level,
                     s.preset,
@@ -944,7 +968,19 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                     s.show_thinking,
                     s.keymap_mode,
                     s.two_phase_revert,
-                    s.voice_safety_gate
+                    s.voice_safety_gate,
+                    s.roam_start_app,
+                    s.roam_chat_mode_default,
+                    s.roam_transcript_detail_level,
+                    s.roam_text_zoom_pct,
+                    s.roam_show_all_things,
+                    s.roam_place_inherit_default,
+                    s.roam_public_hosts.len(),
+                    s.roam_a2a_enabled,
+                    s.roam_canvas_follow_enabled,
+                    s.roam_widgets_sandbox_only,
+                    s.roam_backup_target,
+                    s.roam_onboarding_completed
                 );
             }
             Ok(())
@@ -981,6 +1017,18 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 keymap_mode,
                 two_phase_revert,
                 voice_safety_gate,
+                roam_start_app,
+                roam_chat_mode_default,
+                roam_transcript_detail_level,
+                roam_text_zoom_pct,
+                roam_show_all_things,
+                roam_place_inherit_default,
+                roam_public_hosts,
+                roam_a2a_enabled,
+                roam_canvas_follow_enabled,
+                roam_widgets_sandbox_only,
+                roam_backup_target,
+                roam_onboarding_completed,
                 project_scoped,
                 json,
             } = *args;
@@ -1015,6 +1063,18 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 keymap_mode,
                 two_phase_revert,
                 voice_safety_gate,
+                roam_start_app,
+                roam_chat_mode_default,
+                roam_transcript_detail_level,
+                roam_text_zoom_pct,
+                roam_show_all_things,
+                roam_place_inherit_default,
+                roam_public_hosts: (!roam_public_hosts.is_empty()).then_some(roam_public_hosts),
+                roam_a2a_enabled,
+                roam_canvas_follow_enabled,
+                roam_widgets_sandbox_only,
+                roam_backup_target,
+                roam_onboarding_completed,
                 project_scoped,
                 trusted_workspace: !project_scoped,
             };

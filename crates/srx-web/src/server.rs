@@ -1460,6 +1460,15 @@ fn dispatch(
     let loopback = is_loopback_bind(&cfg.bind);
     let peer_loopback = peer.ip().is_loopback();
 
+    if let Some(host_hdr) = req.headers.get("host")
+        && !srx_policy::is_roam_host_allowed(host_hdr, &[])
+    {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("DNS-rebinding Host header rejected.".to_owned()),
+        );
+    }
+
     if !matches!(req.method.as_str(), "GET" | "HEAD" | "OPTIONS")
         && let Err(err) = check_same_origin_post(&req.headers)
     {
@@ -1710,6 +1719,98 @@ fn dispatch(
                     body: crate::outliner::render_outliner_island_page(safe_path).into_bytes(),
                 },
                 Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/roam") => HttpResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/html; charset=utf-8",
+            headers: document_headers(),
+            body: crate::roam::render_roam_home(0, "home").into_bytes(),
+        },
+        ("GET", "/places") => {
+            let show_all = req.query.get("all").is_some_and(|v| v == "1" || v == "true");
+            HttpResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/html; charset=utf-8",
+                headers: document_headers(),
+                body: crate::roam::render_roam_places(show_all).into_bytes(),
+            }
+        }
+        ("GET", "/inbox") => HttpResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/html; charset=utf-8",
+            headers: document_headers(),
+            body: crate::roam::render_roam_inbox(0).into_bytes(),
+        },
+        ("GET", "/invites") => HttpResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/html; charset=utf-8",
+            headers: document_headers(),
+            body: crate::roam::render_roam_invites().into_bytes(),
+        },
+        ("GET", "/steps") => HttpResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/html; charset=utf-8",
+            headers: document_headers(),
+            body: crate::roam::render_roam_steps().into_bytes(),
+        },
+        ("GET", "/session-info") => HttpResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/html; charset=utf-8",
+            headers: document_headers(),
+            body: crate::roam::render_roam_session_info().into_bytes(),
+        },
+        ("GET", "/canvas") => HttpResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/html; charset=utf-8",
+            headers: document_headers(),
+            body: crate::roam::render_roam_canvas().into_bytes(),
+        },
+        ("GET", "/widgets") => HttpResponse {
+            status: 200,
+            reason: "OK",
+            content_type: "text/html; charset=utf-8",
+            headers: document_headers(),
+            body: crate::roam::render_roam_widgets().into_bytes(),
+        },
+        ("GET", "/search") => {
+            let q = req.query.get("q").map(String::as_str).unwrap_or("");
+            HttpResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/html; charset=utf-8",
+                headers: document_headers(),
+                body: crate::roam::render_roam_search(q).into_bytes(),
+            }
+        }
+        ("POST", "/places/create") | ("POST", "/invites/create") | ("POST", "/canvas/op") => {
+            let authed_op = bearer_token(&req.headers)
+                .and_then(|tok| {
+                    auth.lock()
+                        .ok()
+                        .and_then(|mut a| a.get_session(tok, now_ns))
+                })
+                .is_some_and(|s| s.role == "Operator");
+            if !authed_op {
+                record_audit(auth, now_ns, "roam_mutation", "Observer", &req.path, "DENY");
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Roam mutation requires Operator role.".to_owned()),
+                );
+            }
+            HttpResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/html; charset=utf-8",
+                headers: document_headers(),
+                body: crate::roam::render_roam_home(0, "home").into_bytes(),
             }
         }
         ("GET", "/tv") => {
@@ -14872,6 +14973,41 @@ fn dispatch(
                                 "require_approval_for_new_devices",
                             ),
                             show_byo_quota_telemetry: parse_opt_bool("show_byo_quota_telemetry"),
+                            roam_start_app: form
+                                .get("roam_start_app")
+                                .filter(|s| !s.is_empty())
+                                .cloned(),
+                            roam_chat_mode_default: form
+                                .get("roam_chat_mode_default")
+                                .filter(|s| !s.is_empty())
+                                .cloned(),
+                            roam_transcript_detail_level: form
+                                .get("roam_transcript_detail_level")
+                                .and_then(|v| v.trim().parse::<u8>().ok()),
+                            roam_text_zoom_pct: form
+                                .get("roam_text_zoom_pct")
+                                .and_then(|v| v.trim().parse::<u16>().ok()),
+                            roam_show_all_things: parse_opt_bool("roam_show_all_things"),
+                            roam_place_inherit_default: parse_opt_bool(
+                                "roam_place_inherit_default",
+                            ),
+                            roam_public_hosts: form.get("roam_public_hosts").map(|raw| {
+                                raw.split(',')
+                                    .take(32)
+                                    .map(|s| s.trim().to_ascii_lowercase())
+                                    .filter(|s| !s.is_empty())
+                                    .collect()
+                            }),
+                            roam_a2a_enabled: parse_opt_bool("roam_a2a_enabled"),
+                            roam_canvas_follow_enabled: parse_opt_bool(
+                                "roam_canvas_follow_enabled",
+                            ),
+                            roam_widgets_sandbox_only: parse_opt_bool("roam_widgets_sandbox_only"),
+                            roam_backup_target: form
+                                .get("roam_backup_target")
+                                .filter(|s| !s.is_empty())
+                                .cloned(),
+                            roam_onboarding_completed: parse_opt_bool("roam_onboarding_completed"),
                             default_agent_mode: form
                                 .get("default_agent_mode")
                                 .filter(|s| !s.is_empty())

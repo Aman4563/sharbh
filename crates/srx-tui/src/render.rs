@@ -1463,8 +1463,30 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     "BYO Quota Telemetry: {}",
                     app.settings_model.show_byo_quota_telemetry
                 )),
+                Line::from("--- Pi Roam Parity (12 Settings) ---"),
+                Line::from(format!(
+                    "Start App: {} | Chat Mode: {} | Detail: {} | Zoom: {}%",
+                    app.settings_model.roam_start_app,
+                    app.settings_model.roam_chat_mode_default,
+                    app.settings_model.roam_transcript_detail_level,
+                    app.settings_model.roam_text_zoom_pct
+                )),
+                Line::from(format!(
+                    "All Things: {} | Inherit: {} | Public Hosts: {} | A2A: {}",
+                    app.settings_model.roam_show_all_things,
+                    app.settings_model.roam_place_inherit_default,
+                    app.settings_model.roam_public_hosts.len(),
+                    app.settings_model.roam_a2a_enabled
+                )),
+                Line::from(format!(
+                    "Canvas Follow: {} | Widgets Sandbox: {} | Backup: {} | Onboarded: {}",
+                    app.settings_model.roam_canvas_follow_enabled,
+                    app.settings_model.roam_widgets_sandbox_only,
+                    app.settings_model.roam_backup_target,
+                    app.settings_model.roam_onboarding_completed
+                )),
                 Line::from(
-                    "Edit: /settings set <thread_provider|thread_env|prompt_delivery|auto_checkpoint|pr_base|port|port_offset|hooks_blocked|device_approval|byo_quota> <val>",
+                    "Edit: /settings set <thread_provider|thread_env|prompt_delivery|auto_checkpoint|pr_base|port|port_offset|hooks_blocked|device_approval|byo_quota|roam_*> <val>",
                 ),
             ],
         ),
