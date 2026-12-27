@@ -73,34 +73,26 @@ const UNIX_O_NONBLOCK: i32 = 0o4000;
 ))]
 const UNIX_O_NONBLOCK: i32 = 0;
 
-fn is_bidi_or_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{2029}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
-
 fn validate_cli_arg(value: &str, label: &str) -> Result<(), String> {
-    if value
-        .chars()
-        .any(|c| c == '\0' || char::is_control(c) || is_bidi_or_invisible(c))
-    {
-        return Err(format!("{label} contains control or BiDi characters"));
+    if value.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("{label} contains control or invisible characters"));
     }
     Ok(())
 }
 
 fn validate_cli_db_path(raw: &str) -> Result<PathBuf, String> {
-    if raw.trim().is_empty() {
-        return Err("missing non-empty --db <path>".to_owned());
+    if raw.trim().is_empty() || raw.trim() != raw {
+        return Err("missing non-empty trimmed --db <path>".to_owned());
     }
     validate_cli_arg(raw, "--db")?;
     let path = PathBuf::from(raw);
+    let untrimmed_leaf = path.file_name().is_some_and(|n| {
+        let s = n.to_string_lossy();
+        s.trim() != s
+    });
+    if untrimmed_leaf {
+        return Err("--db filename must not have leading or trailing whitespace".to_owned());
+    }
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err("--db path must not contain parent traversal".to_owned());
     }

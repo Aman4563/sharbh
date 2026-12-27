@@ -2,32 +2,11 @@
 //!
 //! Pure Rust, `#![forbid(unsafe_code)]`, zero script execution when probing repositories.
 
-use crate::store::is_bidi_override;
 use serde::{Deserialize, Serialize};
+use srx_proto::is_invisible_format;
 use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::{Component, Path};
-
-fn is_invisible_format(c: char) -> bool {
-    is_bidi_override(c)
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200D}'
-                | '\u{2028}'..='\u{2029}'
-                | '\u{2060}'..='\u{2065}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-        )
-}
 
 fn is_unsafe_hint_char(c: char) -> bool {
     c.is_control()

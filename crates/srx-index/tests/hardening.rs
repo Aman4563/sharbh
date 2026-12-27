@@ -483,3 +483,57 @@ fn cli_rejects_bad_db_unknown_flags_and_skips_symlinks() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn adr0034_invisible_and_untrimmed_inputs_rejected_across_index() {
+    use srx_index::scrub_vault_text;
+    use std::path::Path;
+
+    let dir = temp_dir("adr0034");
+    let embedder: Arc<dyn srx_index::EmbeddingProvider> = Arc::new(OfflineEmbedder::unavailable());
+    let payload = b"# Turn\nhello world\n";
+    let bin = env!("CARGO_BIN_EXE_srx-index");
+
+    for ch in ['\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+        let bad_db = dir.join(format!("idx{ch}.db"));
+        assert!(SqliteSearchIndex::open(&bad_db, Arc::clone(&embedder)).is_err());
+
+        assert!(
+            parse_external_conversation_bytes(&format!("claude{ch}"), "sess-1", payload, 1)
+                .is_err()
+        );
+        assert!(
+            parse_external_conversation_bytes("claude", &format!("sess{ch}-1"), payload, 1)
+                .is_err()
+        );
+
+        let (scrubbed, _) = scrub_vault_text(&format!("hello{ch}world"));
+        assert!(!scrubbed.contains(ch), "expected {ch:?} stripped");
+        assert_eq!(scrubbed, "helloworld");
+
+        let out = Command::new(bin)
+            .args(["status", "--db", &bad_db.to_string_lossy()])
+            .output()
+            .unwrap_or_else(|e| panic!("run cli status inv: {e}"));
+        assert!(!out.status.success(), "expected CLI reject for {ch:?}");
+    }
+
+    for untrimmed in [
+        Path::new(" idx.db").to_path_buf(),
+        dir.join(" idx.db"),
+        dir.join("idx.db "),
+    ] {
+        assert!(
+            SqliteSearchIndex::open(&untrimmed, Arc::clone(&embedder)).is_err(),
+            "expected untrimmed reject for {untrimmed:?}"
+        );
+    }
+
+    let out_trim = Command::new(bin)
+        .args(["status", "--db", &dir.join(" cli.db").to_string_lossy()])
+        .output()
+        .unwrap_or_else(|e| panic!("run cli status trim: {e}"));
+    assert!(!out_trim.status.success());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

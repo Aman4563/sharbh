@@ -84,34 +84,22 @@ pub(crate) const UNIX_O_NONBLOCK: i32 = 0;
 const MAX_FTS_QUERY_TOKENS: usize = 64;
 const MAX_FTS_TOKEN_CHARS: usize = 128;
 
-pub(crate) fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{2029}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+pub(crate) use srx_proto::is_invisible_format as is_bidi_override;
 
 fn validate_db_path(path: &Path) -> Result<(), IndexError> {
+    let raw = path.to_string_lossy();
+    let untrimmed_leaf = path.file_name().is_some_and(|n| {
+        let s = n.to_string_lossy();
+        s.trim() != s
+    });
     if path.as_os_str().is_empty()
-        || path
-            .to_string_lossy()
-            .chars()
-            .any(|c| c.is_control() || is_bidi_override(c))
+        || raw.trim() != raw
+        || untrimmed_leaf
+        || raw.chars().any(srx_proto::is_invisible_or_control)
     {
         return Err(IndexError::InvalidInput(
-            "database path must be non-empty and free of control or BiDi chars".to_owned(),
+            "database path must be non-empty, trimmed, and free of control or invisible chars"
+                .to_owned(),
         ));
     }
     if path

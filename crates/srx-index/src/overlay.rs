@@ -1,12 +1,13 @@
 //! Shared-base per-worktree delta overlays and skeleton-first reads (`V-IDX-11`).
 
-use crate::store::{SqliteSearchIndex, is_bidi_override};
+use crate::store::SqliteSearchIndex;
 #[cfg(unix)]
 use crate::store::{UNIX_O_NOFOLLOW, UNIX_O_NONBLOCK};
 use crate::types::{
     IndexError, MAX_INDEX_BLOB_BYTES, MAX_SEARCH_LIMIT, RRF_K, SKELETON_LINE_THRESHOLD, SearchHit,
     SearchIndex, SkeletonReadResult,
 };
+use srx_proto::is_invisible_format;
 use srx_proto::{Oid, TrustRank};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -23,25 +24,6 @@ pub const MAX_GITIGNORE_BYTES: u64 = 64 * 1024;
 pub const MAX_GITIGNORE_RULES: usize = 512;
 const MAX_OVERLAY_ID_BYTES: usize = 256;
 const MAX_GITIGNORE_LINE_BYTES: usize = 4_096;
-
-fn is_invisible_format(ch: char) -> bool {
-    is_bidi_override(ch)
-        || matches!(
-            ch,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
 
 fn normalize_rel_path(rel_path: &str) -> String {
     let slash = rel_path.replace('\\', "/");

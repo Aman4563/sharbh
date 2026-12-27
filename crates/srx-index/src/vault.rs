@@ -20,18 +20,6 @@ const MAX_VAULT_SOURCE_TOOL_BYTES: usize = 64;
 const MAX_VAULT_SESSION_KEY_BYTES: usize = 128;
 const MAX_VAULT_JSON_DEPTH: usize = 64;
 
-const fn is_vault_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
-
 fn json_depth_within_cap(bytes: &[u8], max_depth: usize) -> bool {
     let mut depth = 0usize;
     let mut in_str = false;
@@ -365,7 +353,7 @@ fn strip_vault_controls(raw: &str) -> String {
     raw.chars()
         .filter(|&c| {
             let is_bad_ctrl = c != '\n' && c != '\t' && c.is_control();
-            !is_bidi_override(c) && !is_vault_invisible(c) && !is_bad_ctrl
+            !is_bidi_override(c) && !is_bad_ctrl
         })
         .collect()
 }
