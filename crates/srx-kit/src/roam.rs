@@ -5,10 +5,9 @@
 
 use serde::{Deserialize, Serialize};
 use srx_proto::{
-    BUILTIN_ROAM_PLUGINS, BuiltinRoamPluginSpec, ROAM_ONBOARDING_STEP_COUNT, RoamAppSpecDto,
-    RoamCanvasOpDto, RoamChatMode, RoamInboxItemDto, RoamInviteDto, RoamOnboardingDto,
-    RoamPlaceDto, RoamPresenceDto, RoamRequestKind, RoamStepsInfoResp, RoamThingDto,
-    RoamUiExtensionSlotKind,
+    ROAM_ONBOARDING_STEP_COUNT, RoamAppSpecDto, RoamCanvasOpDto, RoamChatMode, RoamInboxItemDto,
+    RoamInviteDto, RoamOnboardingDto, RoamPlaceDto, RoamPresenceDto, RoamRequestKind,
+    RoamStepsInfoResp, RoamThingDto, RoamUiExtensionSlotKind,
 };
 use std::collections::BTreeMap;
 
@@ -264,9 +263,9 @@ mod roam_kit_tests {
 
     #[test]
     fn builtins_count_apps_precedence_and_ui_extensions() {
-        assert_eq!(BUILTIN_ROAM_PLUGINS.len(), 44);
+        assert_eq!(ROAM_BUILTIN_PLUGINS.len(), 44);
         assert_eq!(
-            BUILTIN_ROAM_PLUGINS.iter().filter(|p| p.required).count(),
+            ROAM_BUILTIN_PLUGINS.iter().filter(|p| p.required).count(),
             6
         );
         let apps = vec![

@@ -1773,6 +1773,17 @@ class GatewayClient(
         return postRaw("/api/v1/roam/inbox/respond", body)
     }
 
+    fun fetchRoamPlugins(): String = getRaw("/api/v1/roam/plugins")
+
+    fun toggleRoamPlugin(name: String, enabled: Boolean): String {
+        ensureWritable()
+        val body = JSONObject()
+            .put("name", name)
+            .put("enabled", enabled)
+            .put("is_tv_kiosk", false)
+        return postRaw("/api/v1/roam/plugins/toggle", body)
+    }
+
     companion object {
         const val MAX_MEDIA_BLOB_BYTES: Int = 10 * 1024 * 1024
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")

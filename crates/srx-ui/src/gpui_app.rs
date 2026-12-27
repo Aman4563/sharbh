@@ -213,6 +213,7 @@ pub struct SharbhDesktopView {
     pub pending_thread_join: Option<PendingThreadJoin>,
     pub(crate) deep_link_guard: crate::security::DeepLinkGuard,
     pub zed_delta: ZedDeltaWorkbench,
+    pub roam: crate::roam::RoamDesktopState,
     pub active_input: InputTarget,
     pub editor_line_buf: String,
     pub editor_find_buf: String,
@@ -621,6 +622,10 @@ impl SharbhDesktopView {
             pending_thread_join: None,
             deep_link_guard: crate::security::DeepLinkGuard::new(),
             zed_delta,
+            roam: crate::roam::RoamDesktopState {
+                kiosk_tv,
+                ..crate::roam::RoamDesktopState::default()
+            },
             active_input: InputTarget::None,
             editor_line_buf: String::new(),
             editor_find_buf: String::new(),

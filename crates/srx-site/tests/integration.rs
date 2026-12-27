@@ -257,6 +257,13 @@ fn t3code_parity_website_routes_and_schema_stay_zero_js() {
     assert!(roam_schema.contains("roam_a2a_enabled"));
     assert!(roam_schema.contains("roam_public_hosts"));
     assert!(roam_schema.contains("0x00D9"));
+    assert!(roam_schema.contains("0x00EE"));
+    let roam_plugin_schema = fs::read_to_string(out.join("schema/roam-plugin.json"))
+        .unwrap_or_else(|e| panic!("read schema/roam-plugin.json: {e}"));
+    assert!(roam_plugin_schema.contains("16384"));
+    assert!(roam_plugin_schema.contains("44"));
+    assert!(roam_plugin_schema.contains("roam.plugin"));
+    assert!(roam_plugin_schema.contains("x-ui-extension-slots"));
 
     for rel in ["index.html", "docs/index.html", "surfaces/index.html"] {
         let html = fs::read_to_string(out.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));

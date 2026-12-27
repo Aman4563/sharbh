@@ -3,14 +3,18 @@
 use crate::client::{rpc_call, rpc_call_empty};
 use crate::{default_state_dir, print_or_json};
 use clap::Subcommand;
-use srx_policy::{scrub_roam_text, validate_public_host_entry};
+use srx_policy::{scrub_roam_text, validate_public_host_entry, validate_roam_plugin_name};
 use srx_proto::{
-    CMD_PING, CMD_ROAM_HANDOFF_RESET, CMD_ROAM_INBOX_LIST, CMD_ROAM_INBOX_RESPOND,
-    CMD_ROAM_INVITE_CREATE, CMD_ROAM_INVITE_LIST, CMD_ROAM_INVITE_REVOKE, CMD_ROAM_ONBOARDING_SYNC,
-    CMD_ROAM_PLACE_LIST, CMD_ROAM_PLACE_UPSERT, CMD_ROAM_ROLE_SET, CMD_ROAM_SEARCH_MESSAGES,
-    RoamHandoffResetReq, RoamHandoffResetResp, RoamInboxItemDto, RoamInboxRespondReq,
-    RoamInviteCreateReq, RoamInviteDto, RoamInviteListResp, RoamInviteRevokeReq, RoamOnboardingDto,
-    RoamPlaceDto, RoamPlaceKind, RoamPlaceListReq, RoamPlaceListResp, RoamRole, RoamRoleSetReq,
+    CMD_ROAM_DOCS_READ, CMD_ROAM_HANDOFF_RESET, CMD_ROAM_INBOX_LIST,
+    CMD_ROAM_INBOX_RESPOND, CMD_ROAM_INVITE_CREATE, CMD_ROAM_INVITE_LIST, CMD_ROAM_INVITE_REVOKE,
+    CMD_ROAM_ONBOARDING_SYNC, CMD_ROAM_PLACE_ARCHIVE, CMD_ROAM_PLACE_LIST, CMD_ROAM_PLACE_MOVE,
+    CMD_ROAM_PLACE_UPSERT, CMD_ROAM_PLUGIN_APPLY, CMD_ROAM_PLUGIN_LIST, CMD_ROAM_PLUGIN_TOGGLE,
+    CMD_ROAM_ROLE_SET, CMD_ROAM_SEARCH_MESSAGES, RoamDocsReq, RoamDocsResp, RoamHandoffResetReq,
+    RoamHandoffResetResp, RoamInboxItemDto, RoamInboxRespondReq, RoamInviteCreateReq,
+    RoamInviteDto, RoamInviteListResp, RoamInviteRevokeReq, RoamOnboardingDto,
+    RoamPlaceArchiveReq, RoamPlaceArchiveResp, RoamPlaceDto, RoamPlaceKind, RoamPlaceListReq,
+    RoamPlaceListResp, RoamPlaceMoveReq, RoamPlaceMoveResp, RoamPluginApplyResp,
+    RoamPluginListResp, RoamPluginToggleReq, RoamPluginToggleResp, RoamRole, RoamRoleSetReq,
     RoamRoleSetResp, RoamSearchMessagesReq, RoamSearchMessagesResp, SocketPlane,
 };
 use std::path::{Path, PathBuf};
@@ -56,7 +60,7 @@ pub enum RoamAction {
         #[arg(long)]
         json: bool,
     },
-    /// List or create Places.
+    /// List, create, move, archive, or restore Places.
     Place {
         #[arg(default_value = "list")]
         op: String,
@@ -65,7 +69,37 @@ pub enum RoamAction {
         #[arg(long)]
         title: Option<String>,
         #[arg(long)]
+        target: Option<String>,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
         all_things: bool,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Manage Roam plugins (`list`, `info`, `on`, `off`, `apply`, `new`).
+    Plugin {
+        #[arg(default_value = "list")]
+        op: String,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List or read built-in and installed plugin documentation.
+    Docs {
+        #[arg(long)]
+        doc: Option<String>,
+        #[arg(long)]
+        outline: bool,
+        #[arg(long)]
+        section: Option<String>,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -374,45 +408,216 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             op,
             id,
             title,
+            target,
+            dry_run,
             all_things,
             state_dir,
             json,
         } => {
             let sd = state_dir.unwrap_or_else(default_state_dir);
-            if op == "create" {
-                let dto = RoamPlaceDto {
-                    place_id: id.unwrap_or_else(|| "project-1".to_owned()),
-                    parent_id: Some("global".to_owned()),
-                    kind: RoamPlaceKind::Project,
-                    title: title.unwrap_or_else(|| "Untitled Place".to_owned()),
-                    private_flag: false,
-                    inherit_things: true,
-                    pinned: false,
-                    archived: false,
-                    updated_ns: 0,
-                };
-                let saved: RoamPlaceDto =
-                    rpc_call(&sd, SocketPlane::Client, CMD_ROAM_PLACE_UPSERT, &dto)?;
-                emit_roam(
-                    json || global_json,
-                    &saved,
-                    &format!("Place saved: {} ({})", saved.place_id, saved.title),
-                )?;
-            } else {
-                let resp: RoamPlaceListResp = rpc_call(
-                    &sd,
-                    SocketPlane::Client,
-                    CMD_ROAM_PLACE_LIST,
-                    &RoamPlaceListReq {
-                        include_archived: false,
-                        include_config_things: all_things,
-                        limit: 100,
-                    },
-                )?;
-                let txt = format!("{} places, {} things", resp.places.len(), resp.things.len());
-                emit_roam(json || global_json, &resp, &txt)?;
+            match op.as_str() {
+                "create" => {
+                    let dto = RoamPlaceDto {
+                        place_id: id.unwrap_or_else(|| "project-1".to_owned()),
+                        parent_id: Some("global".to_owned()),
+                        kind: RoamPlaceKind::Project,
+                        title: title.unwrap_or_else(|| "Untitled Place".to_owned()),
+                        private_flag: false,
+                        inherit_things: true,
+                        pinned: false,
+                        archived: false,
+                        updated_ns: 0,
+                    };
+                    let saved: RoamPlaceDto =
+                        rpc_call(&sd, SocketPlane::Client, CMD_ROAM_PLACE_UPSERT, &dto)?;
+                    emit_roam(
+                        json || global_json,
+                        &saved,
+                        &format!("Place saved: {} ({})", saved.place_id, saved.title),
+                    )?;
+                }
+                "move" => {
+                    let place_id = id.ok_or_else(|| "--id is required for place move".to_owned())?;
+                    let target_parent_id =
+                        target.ok_or_else(|| "--target is required for place move".to_owned())?;
+                    let resp: RoamPlaceMoveResp = rpc_call(
+                        &sd,
+                        SocketPlane::Client,
+                        CMD_ROAM_PLACE_MOVE,
+                        &RoamPlaceMoveReq {
+                            place_id,
+                            target_parent_id,
+                            dry_run,
+                            is_tv_kiosk: false,
+                        },
+                    )?;
+                    emit_roam(
+                        json || global_json,
+                        &resp,
+                        &format!(
+                            "Place {} moved={} subtree={} lost_things={}",
+                            resp.place_id,
+                            resp.moved,
+                            resp.subtree_size,
+                            resp.lost_inherited_things.len()
+                        ),
+                    )?;
+                }
+                "archive" | "restore" => {
+                    let place_id = id.ok_or_else(|| "--id is required".to_owned())?;
+                    let restore = op == "restore";
+                    let resp: RoamPlaceArchiveResp = rpc_call(
+                        &sd,
+                        SocketPlane::Client,
+                        CMD_ROAM_PLACE_ARCHIVE,
+                        &RoamPlaceArchiveReq {
+                            place_id,
+                            restore,
+                            is_tv_kiosk: false,
+                        },
+                    )?;
+                    emit_roam(
+                        json || global_json,
+                        &resp,
+                        &format!(
+                            "Place {} archived={} affected={}",
+                            resp.place_id, resp.archived, resp.affected_places
+                        ),
+                    )?;
+                }
+                _ => {
+                    let resp: RoamPlaceListResp = rpc_call(
+                        &sd,
+                        SocketPlane::Client,
+                        CMD_ROAM_PLACE_LIST,
+                        &RoamPlaceListReq {
+                            include_archived: false,
+                            include_config_things: all_things,
+                            limit: 100,
+                        },
+                    )?;
+                    let txt = format!(
+                        "{} places, {} things",
+                        resp.places.len(),
+                        resp.things.len()
+                    );
+                    emit_roam(json || global_json, &resp, &txt)?;
+                }
             }
             Ok(())
+        }
+        RoamAction::Plugin {
+            op,
+            name,
+            dir,
+            state_dir,
+            json,
+        } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            match op.as_str() {
+                "new" => {
+                    let pname = name.ok_or_else(|| "--name is required for plugin new".to_owned())?;
+                    validate_roam_plugin_name(&pname, false).map_err(|e| e.to_string())?;
+                    let root = dir.unwrap_or_else(|| sd.join("plugins").join(&pname));
+                    scaffold_roam_plugin(&root, &pname)?;
+                    let val = serde_json::json!({ "ok": true, "name": pname, "path": root.display().to_string() });
+                    emit_roam(
+                        json || global_json,
+                        &val,
+                        &format!("Scaffolded plugin {pname} at {}", root.display()),
+                    )
+                }
+                "on" | "off" => {
+                    let pname = name.ok_or_else(|| "--name is required for plugin on/off".to_owned())?;
+                    let enabled = op == "on";
+                    let resp: RoamPluginToggleResp = rpc_call(
+                        &sd,
+                        SocketPlane::Client,
+                        CMD_ROAM_PLUGIN_TOGGLE,
+                        &RoamPluginToggleReq {
+                            name: pname,
+                            enabled,
+                            is_tv_kiosk: false,
+                        },
+                    )?;
+                    emit_roam(
+                        json || global_json,
+                        &resp,
+                        &format!("Plugin {} enabled={}", resp.name, resp.enabled),
+                    )
+                }
+                "apply" => {
+                    let resp: RoamPluginApplyResp =
+                        rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_PLUGIN_APPLY)?;
+                    emit_roam(
+                        json || global_json,
+                        &resp,
+                        &format!(
+                            "Applied plugins: active={} off={} shadowed={} refused={}",
+                            resp.active_count,
+                            resp.off_count,
+                            resp.shadowed_count,
+                            resp.refused_count
+                        ),
+                    )
+                }
+                "info" => {
+                    let pname = name.ok_or_else(|| "--name is required for plugin info".to_owned())?;
+                    let resp: RoamPluginListResp =
+                        rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_PLUGIN_LIST)?;
+                    let row = resp
+                        .plugins
+                        .into_iter()
+                        .find(|p| p.name == pname)
+                        .ok_or_else(|| format!("Plugin '{pname}' not found"))?;
+                    emit_roam(
+                        json || global_json,
+                        &row,
+                        &format!("{} ({:?}): {}", row.name, row.verdict, row.description),
+                    )
+                }
+                _ => {
+                    let resp: RoamPluginListResp =
+                        rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_PLUGIN_LIST)?;
+                    emit_roam(
+                        json || global_json,
+                        &resp,
+                        &format!(
+                            "{} plugins (active={} off={} shadowed={} refused={})",
+                            resp.plugins.len(),
+                            resp.active_count,
+                            resp.off_count,
+                            resp.shadowed_count,
+                            resp.refused_count
+                        ),
+                    )
+                }
+            }
+        }
+        RoamAction::Docs {
+            doc,
+            outline,
+            section,
+            state_dir,
+            json,
+        } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            let resp: RoamDocsResp = rpc_call(
+                &sd,
+                SocketPlane::Client,
+                CMD_ROAM_DOCS_READ,
+                &RoamDocsReq {
+                    doc,
+                    outline,
+                    section,
+                },
+            )?;
+            let human = if !resp.body.is_empty() {
+                resp.body.clone()
+            } else {
+                format!("{} documented plugins", resp.docs.len())
+            };
+            emit_roam(json || global_json, &resp, &human)
         }
         RoamAction::Invite {
             op,
@@ -597,15 +802,60 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
         }
         RoamAction::Apply { state_dir, json } => {
             let sd = state_dir.unwrap_or_else(default_state_dir);
-            let _: serde_json::Value = rpc_call_empty(&sd, SocketPlane::Client, CMD_PING)?;
-            let val = serde_json::json!({ "ok": true, "reloaded": "config+plugins" });
+            let resp: RoamPluginApplyResp =
+                rpc_call_empty(&sd, SocketPlane::Client, CMD_ROAM_PLUGIN_APPLY)?;
             emit_roam(
                 json || global_json,
-                &val,
-                "OK: config and plugin reload verified",
+                &resp,
+                &format!(
+                    "OK: config and plugins reloaded (active={} off={} shadowed={} refused={})",
+                    resp.active_count, resp.off_count, resp.shadowed_count, resp.refused_count
+                ),
             )
         }
     }
+}
+
+/// Scaffolds a clean-room `Apache-2.0` Roam plugin directory with zero script execution.
+pub fn scaffold_roam_plugin(root: &Path, name: &str) -> Result<(), String> {
+    validate_roam_plugin_name(name, false).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("docs"))
+        .map_err(|e| format!("Failed creating plugin docs dir: {e}"))?;
+    std::fs::create_dir_all(root.join("src"))
+        .map_err(|e| format!("Failed creating plugin src dir: {e}"))?;
+    let manifest = serde_json::json!({
+        "$schema": "https://sharbh.dev/schema/roam-plugin.json",
+        "name": name,
+        "version": "0.1.0",
+        "title": name,
+        "description": "Clean-room Sharbh Roam plugin.",
+        "requires": [],
+        "default": "on",
+    });
+    let json_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+    std::fs::write(root.join("plugin.json"), json_bytes)
+        .map_err(|e| format!("Failed writing plugin.json: {e}"))?;
+    std::fs::write(
+        root.join("README.md"),
+        format!("# {name}\n\nClean-room Sharbh Roam plugin.\n"),
+    )
+    .map_err(|e| format!("Failed writing README.md: {e}"))?;
+    std::fs::write(
+        root.join("CHANGELOG.md"),
+        "## [0.1.0]\n\n- Initial scaffold.\n",
+    )
+    .map_err(|e| format!("Failed writing CHANGELOG.md: {e}"))?;
+    std::fs::write(
+        root.join("docs/overview.md"),
+        format!("# {name} Overview\n\nDeclarative zero-JS plugin documentation.\n"),
+    )
+    .map_err(|e| format!("Failed writing docs/overview.md: {e}"))?;
+    std::fs::write(
+        root.join("src/lib.rs"),
+        "// Clean-room Apache-2.0 Roam plugin facet entrypoint.\n",
+    )
+    .map_err(|e| format!("Failed writing src/lib.rs: {e}"))?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -618,5 +868,22 @@ mod roam_cli_tests {
         let clean = strip_jsonc(raw);
         let v: serde_json::Value = serde_json::from_str(&clean).unwrap();
         assert_eq!(v["port"], 8799);
+    }
+
+    #[test]
+    fn scaffold_roam_plugin_emits_valid_manifest() {
+        let dir = std::env::temp_dir().join(format!("srx-plugin-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        scaffold_roam_plugin(&dir, "acme.polls").expect("scaffold");
+        let raw = std::fs::read(dir.join("plugin.json")).expect("read manifest");
+        let policy = srx_proto::RoamPluginDevicePolicyDto::default();
+        let (m, warns) =
+            srx_policy::validate_roam_plugin_manifest(&raw, false, &policy).expect("validate");
+        assert_eq!(m.name, "acme.polls");
+        assert!(warns.is_empty());
+        assert!(dir.join("README.md").is_file());
+        assert!(dir.join("CHANGELOG.md").is_file());
+        assert!(dir.join("docs/overview.md").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

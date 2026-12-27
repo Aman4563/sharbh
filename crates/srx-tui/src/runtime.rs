@@ -3677,9 +3677,112 @@ pub fn dispatch_submitted_line(
                 }
             }
             SlashCommandResult::RoamCmd(line) => {
-                app.push_chat_line(&format!(
-                    "[roam] {line} — use `srx roam` CLI or live daemon IPC (`0x00D9..=0x00E8`)."
-                ));
+                #[cfg(not(unix))]
+                {
+                    let _ = line;
+                    app.push_chat_line(
+                        "[roam] Standalone mode (no --state-dir configured). Use `srx roam` CLI.",
+                    );
+                }
+                #[cfg(unix)]
+                if let Some(b) = bridge {
+                    let mut parts = line.split_whitespace();
+                    let sub = parts.next().unwrap_or("");
+                    match sub {
+                        "/plugins" => match parts.next() {
+                            Some("on") | Some("off") if line.contains("on ") || line.contains("off ") => {
+                                let enable = line.starts_with("/plugins on ");
+                                if let Some(name) = parts.next() {
+                                    match b.roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
+                                        name: name.to_owned(),
+                                        enabled: enable,
+                                        is_tv_kiosk: false,
+                                    }) {
+                                        Ok(resp) => app.push_chat_line(&format!(
+                                            "[roam] plugin {} enabled={}",
+                                            resp.name, resp.enabled
+                                        )),
+                                        Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                    }
+                                } else {
+                                    app.push_chat_line("[roam] usage: /plugins on|off <name>");
+                                }
+                            }
+                            _ => match b.roam_plugin_list() {
+                                Ok(resp) => app.push_chat_line(&format!(
+                                    "[roam] plugins: active={} off={} shadowed={} refused={} total={}",
+                                    resp.active_count,
+                                    resp.off_count,
+                                    resp.shadowed_count,
+                                    resp.refused_count,
+                                    resp.plugins.len()
+                                )),
+                                Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                            },
+                        },
+                        "/apply" => match b.roam_plugin_apply() {
+                            Ok(resp) => app.push_chat_line(&format!(
+                                "[roam] apply reloaded={} active={} off={} shadowed={} refused={}",
+                                resp.reloaded,
+                                resp.active_count,
+                                resp.off_count,
+                                resp.shadowed_count,
+                                resp.refused_count
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                        },
+                        "/place" => match b.roam_place_list(&srx_proto::RoamPlaceListReq::default()) {
+                            Ok(resp) => app.push_chat_line(&format!(
+                                "[roam] places={} things={}",
+                                resp.places.len(),
+                                resp.things.len()
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                        },
+                        "/inbox" => match b.roam_inbox_list() {
+                            Ok(items) => {
+                                let pending = items.iter().filter(|i| i.status == "pending").count();
+                                app.push_chat_line(&format!(
+                                    "[roam] inbox total={} pending={pending}",
+                                    items.len()
+                                ));
+                            }
+                            Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                        },
+                        "/invite" => match b.roam_invite_list() {
+                            Ok(resp) => app.push_chat_line(&format!(
+                                "[roam] invites={}",
+                                resp.invites.len()
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                        },
+                        "/search-msg" => {
+                            let query = parts.collect::<Vec<_>>().join(" ");
+                            if query.is_empty() {
+                                app.push_chat_line("[roam] usage: /search-msg <query>");
+                            } else {
+                                match b.roam_search_messages(&srx_proto::RoamSearchMessagesReq {
+                                    query: query.clone(),
+                                    place_id: None,
+                                    limit: 20,
+                                }) {
+                                    Ok(resp) => app.push_chat_line(&format!(
+                                        "[roam] search '{query}' hits={}",
+                                        resp.hits.len()
+                                    )),
+                                    Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                }
+                            }
+                        }
+                        _ => app.push_chat_line(&format!(
+                            "[roam] {line} — use `srx roam` CLI for full action."
+                        )),
+                    }
+                } else {
+                    app.push_chat_line(&format!(
+                        "[roam] {line} — standalone mode (no --state-dir configured). Use `srx roam` CLI."
+                    ));
+                }
             }
             SlashCommandResult::HandoffCmd(arg) => {
                 #[cfg(not(unix))]

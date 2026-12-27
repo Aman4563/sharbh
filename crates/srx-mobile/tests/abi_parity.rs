@@ -145,6 +145,8 @@ fn native_gateway_routes_match_srx_relay_verbatim() {
             "/api/v1/media/open",
             "/api/v1/files/read",
             "/api/v1/plugins/slot-action",
+            "/api/v1/roam/plugins",
+            "/api/v1/roam/plugins/toggle",
         ] {
             assert!(
                 routes.contains(required_plugin_route),

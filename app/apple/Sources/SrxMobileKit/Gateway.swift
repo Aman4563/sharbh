@@ -2143,4 +2143,22 @@ public final class GatewayClient: @unchecked Sendable {
             ]
         )
     }
+
+    /// Lists discovered Roam plugins (`GET /api/v1/roam/plugins`).
+    public func fetchRoamPlugins() async throws -> Data {
+        try await getData("/api/v1/roam/plugins")
+    }
+
+    /// Toggles an optional Roam plugin (`POST /api/v1/roam/plugins/toggle`, blocked in TV kiosk mode).
+    public func toggleRoamPlugin(name: String, enabled: Bool) async throws -> Data {
+        try ensureWritable()
+        return try await postData(
+            "/api/v1/roam/plugins/toggle",
+            body: [
+                "name": name,
+                "enabled": enabled,
+                "is_tv_kiosk": false,
+            ]
+        )
+    }
 }

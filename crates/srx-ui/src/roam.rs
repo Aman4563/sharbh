@@ -2,9 +2,12 @@
 //!
 //! Pure Rust, zero `unsafe`, zero `WebKit`/`WebView2` linkage (`ADR-0001`).
 
+use srx_kit::roam::RoamUiExtensionRegistry;
 use srx_kit::{ROAM_ONBOARDING_STEPS, RoamSessionInfoTab, RoamWidgetSlot, RoamWorkspaceState};
 use srx_proto::{
-    RoamChatMode, RoamInboxItemDto, RoamInviteDto, RoamPlaceDto, RoamPlaceKind, RoamRole,
+    BUILTIN_ROAM_PLUGINS, RoamAppSpecDto, RoamChatMode, RoamInboxItemDto, RoamInviteDto,
+    RoamPlaceDto, RoamPlaceKind, RoamPluginRowDto, RoamPluginSourceKind, RoamPluginVerdict,
+    RoamRole,
 };
 
 /// Active top-level Roam application surface rendered inside `MainStage`.
@@ -40,6 +43,9 @@ pub struct RoamDesktopState {
     pub overlay: RoamOverlay,
     pub info_tab: RoamSessionInfoTab,
     pub widgets: Vec<RoamWidgetSlot>,
+    pub plugins: Vec<RoamPluginRowDto>,
+    pub apps: Vec<RoamAppSpecDto>,
+    pub ui_extensions: RoamUiExtensionRegistry,
     pub reclaimed_prompts: Vec<String>,
     pub kiosk_tv: bool,
     pub last_notice: Option<String>,
@@ -63,12 +69,62 @@ impl Default for RoamDesktopState {
             archived: false,
             updated_ns: 0,
         });
+        let plugins = BUILTIN_ROAM_PLUGINS
+            .iter()
+            .map(|spec| RoamPluginRowDto {
+                name: spec.name.to_owned(),
+                title: spec.title.to_owned(),
+                description: spec.description.to_owned(),
+                version: None,
+                source: RoamPluginSourceKind::Builtin,
+                path: format!("builtin://{}", spec.name),
+                required: spec.required,
+                enabled: true,
+                verdict: RoamPluginVerdict::Active,
+                requires: Vec::new(),
+                warnings: Vec::new(),
+                reason: None,
+            })
+            .collect();
+        let apps = vec![
+            RoamAppSpecDto {
+                app_id: "home".to_owned(),
+                title: "Home".to_owned(),
+                listed: true,
+                custom_chrome: false,
+                extend_into_title_bar: false,
+            },
+            RoamAppSpecDto {
+                app_id: "coding".to_owned(),
+                title: "Coding".to_owned(),
+                listed: true,
+                custom_chrome: false,
+                extend_into_title_bar: false,
+            },
+            RoamAppSpecDto {
+                app_id: "canvas".to_owned(),
+                title: "Canvas".to_owned(),
+                listed: true,
+                custom_chrome: false,
+                extend_into_title_bar: false,
+            },
+            RoamAppSpecDto {
+                app_id: "widgets".to_owned(),
+                title: "Widgets".to_owned(),
+                listed: true,
+                custom_chrome: false,
+                extend_into_title_bar: false,
+            },
+        ];
         Self {
             workspace: ws,
             main_app: RoamMainApp::Home,
             overlay: RoamOverlay::None,
             info_tab: RoamSessionInfoTab::Overview,
             widgets: Vec::new(),
+            plugins,
+            apps,
+            ui_extensions: RoamUiExtensionRegistry::default(),
             reclaimed_prompts: Vec::new(),
             kiosk_tv: false,
             last_notice: None,
@@ -144,6 +200,26 @@ impl RoamDesktopState {
         }
     }
 
+    /// Toggles an optional Roam plugin. Refuses read-only `kiosk_tv` mode and required built-ins.
+    pub fn toggle_plugin(&mut self, name: &str, enabled: bool) -> Result<(), String> {
+        if self.kiosk_tv {
+            return Err("TV kiosk mode is strictly read-only.".to_owned());
+        }
+        let Some(row) = self.plugins.iter_mut().find(|p| p.name == name) else {
+            return Err(format!("Unknown Roam plugin: {name}"));
+        };
+        if !enabled && row.required {
+            return Err(format!("Required Roam plugin '{name}' cannot turn off."));
+        }
+        row.enabled = enabled;
+        row.verdict = if enabled {
+            RoamPluginVerdict::Active
+        } else {
+            RoamPluginVerdict::Off
+        };
+        Ok(())
+    }
+
     /// Returns the label for the active onboarding step (0..12).
     #[must_use]
     pub fn onboarding_step_label(&self) -> &'static str {
@@ -213,5 +289,12 @@ mod roam_ui_tests {
         );
         assert!(st.resolve_inbox_item("req-1", "submitted").is_ok());
         assert_eq!(st.pending_inbox_count(), 0);
+        assert_eq!(st.plugins.len(), 44);
+        assert_eq!(st.plugins.iter().filter(|p| p.required).count(), 6);
+        assert!(st.toggle_plugin("srx.auth", false).is_err());
+        assert!(st.toggle_plugin("srx.canvas", false).is_ok());
+        assert!(!st.plugins.iter().any(|p| p.name == "srx.canvas" && p.enabled));
+        st.kiosk_tv = true;
+        assert!(st.toggle_plugin("srx.canvas", true).is_err());
     }
 }

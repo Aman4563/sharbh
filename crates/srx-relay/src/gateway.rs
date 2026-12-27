@@ -2048,6 +2048,20 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/roam/onboarding") => {
             Some((rpc_kind::CMD_ROAM_ONBOARDING_SYNC, req.body.clone()))
         }
+        ("GET", "/api/v1/roam/plugins") => Some((rpc_kind::CMD_ROAM_PLUGIN_LIST, Vec::new())),
+        ("POST", "/api/v1/roam/plugins/toggle") => {
+            Some((rpc_kind::CMD_ROAM_PLUGIN_TOGGLE, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/plugins/apply") => {
+            Some((rpc_kind::CMD_ROAM_PLUGIN_APPLY, Vec::new()))
+        }
+        ("POST", "/api/v1/roam/docs") => Some((rpc_kind::CMD_ROAM_DOCS_READ, req.body.clone())),
+        ("POST", "/api/v1/roam/places/move") => {
+            Some((rpc_kind::CMD_ROAM_PLACE_MOVE, req.body.clone()))
+        }
+        ("POST", "/api/v1/roam/places/archive") => {
+            Some((rpc_kind::CMD_ROAM_PLACE_ARCHIVE, req.body.clone()))
+        }
         ("POST", "/api/v1/plugins/slot-action") => {
             Some((rpc_kind::PLUGIN_UI_SLOT_ACTION, req.body.clone()))
         }
@@ -4163,6 +4177,28 @@ mod opencode_tests {
                 "POST",
                 "/api/v1/roam/onboarding",
                 rpc_kind::CMD_ROAM_ONBOARDING_SYNC,
+            ),
+            ("GET", "/api/v1/roam/plugins", rpc_kind::CMD_ROAM_PLUGIN_LIST),
+            (
+                "POST",
+                "/api/v1/roam/plugins/toggle",
+                rpc_kind::CMD_ROAM_PLUGIN_TOGGLE,
+            ),
+            (
+                "POST",
+                "/api/v1/roam/plugins/apply",
+                rpc_kind::CMD_ROAM_PLUGIN_APPLY,
+            ),
+            ("POST", "/api/v1/roam/docs", rpc_kind::CMD_ROAM_DOCS_READ),
+            (
+                "POST",
+                "/api/v1/roam/places/move",
+                rpc_kind::CMD_ROAM_PLACE_MOVE,
+            ),
+            (
+                "POST",
+                "/api/v1/roam/places/archive",
+                rpc_kind::CMD_ROAM_PLACE_ARCHIVE,
             ),
         ];
         for (method, path, expected_cmd) in cases {

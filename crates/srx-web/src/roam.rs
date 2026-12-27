@@ -25,7 +25,7 @@ fn esc(raw: &str) -> String {
 fn page_shell(title: &str, body: &str) -> String {
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{} · Sharbh Roam</title></head>\
-<body><nav><a href=\"/roam\">Home</a> | <a href=\"/places\">Places</a> | <a href=\"/inbox\">Inbox</a> | \
+<body><nav><a href=\"/roam\">Home</a> | <a href=\"/places\">Places</a> | <a href=\"/roam/plugins\">Plugins</a> | <a href=\"/inbox\">Inbox</a> | \
 <a href=\"/invites\">Invites</a> | <a href=\"/steps\">Steps</a> | <a href=\"/session-info\">Session Info</a> | \
 <a href=\"/canvas\">Canvas</a> | <a href=\"/widgets\">Widgets</a> | <a href=\"/search\">Search</a> | \
 <a href=\"/tv\">TV</a></nav><main>{body}</main></body></html>",
@@ -157,6 +157,159 @@ pub fn render_roam_search(query: &str) -> String {
     )
 }
 
+/// Renders `GET /roam/plugins` (44 built-in + installed plugins, verdicts, zero-JS toggle forms).
+pub fn render_roam_plugins(
+    plugins: &[srx_proto::RoamPluginRowDto],
+    is_operator: bool,
+) -> String {
+    let mut rows = String::new();
+    for p in plugins {
+        let state = format!("{:?}", p.verdict);
+        let action = if is_operator && !p.required && p.verdict != srx_proto::RoamPluginVerdict::Refused && p.verdict != srx_proto::RoamPluginVerdict::Shadowed {
+            let next_val = if p.enabled { "false" } else { "true" };
+            let btn_lbl = if p.enabled { "Disable" } else { "Enable" };
+            format!(
+                "<form method=\"post\" action=\"/roam/plugins/toggle\">\
+<input type=\"hidden\" name=\"name\" value=\"{}\">\
+<input type=\"hidden\" name=\"enabled\" value=\"{next_val}\">\
+<button type=\"submit\">{btn_lbl}</button></form>",
+                esc(&p.name)
+            )
+        } else if p.required {
+            "<span>Required</span>".to_owned()
+        } else {
+            String::new()
+        };
+        rows.push_str(&format!(
+            "<tr><td><code>{}</code></td><td>{}</td><td>{state}</td><td>{}</td><td>{action}</td></tr>",
+            esc(&p.name),
+            esc(&p.title),
+            esc(&p.description)
+        ));
+    }
+    page_shell(
+        "Plugins",
+        &format!(
+            "<h1>Roam Plugins ({})</h1><p>Manifests are validated without executing plugin code.</p>\
+<table><thead><tr><th>Name</th><th>Title</th><th>State</th><th>Description</th><th>Action</th></tr></thead>\
+<tbody>{rows}</tbody></table>",
+            plugins.len()
+        ),
+    )
+}
+
+/// Renders `GET /places` with live `srxd` places/things data.
+pub fn render_roam_places_live(
+    show_all_things: bool,
+    places: &[srx_proto::RoamPlaceDto],
+    things: &[srx_proto::RoamThingDto],
+) -> String {
+    let mode_lbl = if show_all_things {
+        "All Things (Content + Config)"
+    } else {
+        "Content First"
+    };
+    let mut list = String::new();
+    for p in places {
+        list.push_str(&format!(
+            "<li><code>{}</code> — {} {}</li>",
+            esc(&p.place_id),
+            esc(&p.title),
+            if p.archived { "[archived]" } else { "" }
+        ));
+    }
+    if list.is_empty() {
+        list.push_str("<li><code>global</code> — Global (inherited defaults)</li>");
+    }
+    page_shell(
+        "Places",
+        &format!(
+            "<h1>Places &amp; Things</h1><p>View: <strong>{mode_lbl}</strong> · {} thing(s)</p>\
+<p><a href=\"/places?all=1\">Show all things</a> | <a href=\"/places\">Content only</a></p>\
+<form method=\"post\" action=\"/places/create\"><label>New Place <input name=\"title\" required></label>\
+<button type=\"submit\">Create Place</button></form>\
+<ul>{list}</ul>",
+            things.len()
+        ),
+    )
+}
+
+/// Renders `GET /inbox` with live pending items from `srxd`.
+pub fn render_roam_inbox_live(items: &[srx_proto::RoamInboxItemDto]) -> String {
+    let pending = items.iter().filter(|i| i.status == "pending").count();
+    let mut html = String::new();
+    for i in items {
+        html.push_str(&format!(
+            "<li><code>{}</code> — {} ({})</li>",
+            esc(&i.request_id),
+            esc(&i.title),
+            esc(&i.status)
+        ));
+    }
+    if html.is_empty() {
+        html.push_str("<li>No pending requests.</li>");
+    }
+    page_shell(
+        "Inbox",
+        &format!(
+            "<h1>Unified Request Inbox</h1><p>Pending requests: <strong>{pending}</strong></p>\
+<p>Agent Admin elevations require explicit human ApprovalReceipt.</p><ul>{html}</ul>"
+        ),
+    )
+}
+
+/// Renders `GET /invites` with live invites from `srxd`.
+pub fn render_roam_invites_live(invites: &[srx_proto::RoamInviteDto]) -> String {
+    let mut html = String::new();
+    for inv in invites {
+        html.push_str(&format!(
+            "<li><code>/r/{}</code> — place={} role={:?} uses={}/{}</li>",
+            esc(&inv.slug),
+            esc(&inv.scope_place_id),
+            inv.role,
+            inv.used_count,
+            inv.max_uses
+        ));
+    }
+    if html.is_empty() {
+        html.push_str("<li>No invites created yet.</li>");
+    }
+    page_shell(
+        "Invites & Roles",
+        &format!(
+            "<h1>Invites &amp; Roles</h1>\
+<p>Roles: <code>Viewer</code> &lt; <code>Participant</code> &lt; <code>Editor</code> &lt; <code>Admin</code> (invite links never grant Admin directly).</p>\
+<form method=\"post\" action=\"/invites/create\">\
+<label>Role <select name=\"role\"><option>viewer</option><option selected>participant</option><option>editor</option></select></label>\
+<label>TTL secs <input name=\"ttl_secs\" type=\"number\" value=\"3600\"></label>\
+<label>Max uses <input name=\"max_uses\" type=\"number\" value=\"0\"></label>\
+<button type=\"submit\">Create Invite (/r/&lt;slug&gt;)</button></form><ul>{html}</ul>"
+        ),
+    )
+}
+
+/// Renders `GET /search` with live hits from `srxd`.
+pub fn render_roam_search_live(query: &str, hits: &[srx_proto::RoamMessageHitDto]) -> String {
+    let mut html = String::new();
+    for h in hits {
+        html.push_str(&format!(
+            "<li><code>{}</code> [{}]: {}</li>",
+            esc(&h.session_id),
+            esc(&h.sender_label),
+            esc(&h.snippet)
+        ));
+    }
+    page_shell(
+        "Message Search",
+        &format!(
+            "<h1>Message Search</h1><form method=\"get\" action=\"/search\">\
+<label>Query <input name=\"q\" value=\"{}\"></label><button type=\"submit\">Search</button></form>\
+<p>Searches scrubbed committed text without waking idle session workers.</p><ul>{html}</ul>",
+            esc(query)
+        ),
+    )
+}
+
 #[cfg(test)]
 mod roam_web_tests {
     use super::*;
@@ -173,6 +326,7 @@ mod roam_web_tests {
             render_roam_canvas(),
             render_roam_widgets(),
             render_roam_search("<script>alert(1)</script>"),
+            render_roam_plugins(&[], true),
         ];
         for html in &pages {
             assert!(!html.contains("<script"));

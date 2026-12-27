@@ -82,7 +82,7 @@ Roam integrates strictly inside the single-authority `6` `PartRegion` topology (
 
 ## Protocol (`CapFlags::ROAM_PARITY_V1 = 1 << 38`)
 
-`DaemonRuntime::handshake` intersects `CapFlags::ROAM_PARITY_V1` (`1 << 38`). Opcodes `0x00D9..=0x00E8` are disjoint from `CMD_MEDIA_RENDER_PREVIEW` (`0x00D8`) and all higher ranges.
+`DaemonRuntime::handshake` intersects `CapFlags::ROAM_PARITY_V1` (`1 << 38`). Opcodes `0x00D9..=0x00EE` are disjoint from `CMD_MEDIA_RENDER_PREVIEW` (`0x00D8`) and all higher ranges.
 
 | Opcode | Name | Inline Cap / Rule |
 | :--- | :--- | :--- |
@@ -102,6 +102,25 @@ Roam integrates strictly inside the single-authority `6` `PartRegion` topology (
 | `0x00E6` | `CMD_ROAM_HANDOFF_RESET` | `<= 100,000` bytes; secret-scrubbed; preserves prior messages |
 | `0x00E7` | `CMD_ROAM_SEARCH_MESSAGES` | Token search over `roam_message_search` (`<= 48 KiB`) |
 | `0x00E8` | `CMD_ROAM_ONBOARDING_SYNC` | `12`-step mask, current step, dismissed flag |
+| `0x00E9` | `CMD_ROAM_PLUGIN_LIST` | Lists `44` built-in and local plugins |
+| `0x00EA` | `CMD_ROAM_PLUGIN_TOGGLE` | Turns an optional plugin on or off |
+| `0x00EB` | `CMD_ROAM_PLUGIN_APPLY` | Reloads discovered plugins without restart |
+| `0x00EC` | `CMD_ROAM_DOCS_READ` | Reads plugin docs, outline, or section |
+| `0x00ED` | `CMD_ROAM_PLACE_MOVE` | Moves Place subtree with `MovePreview` |
+| `0x00EE` | `CMD_ROAM_PLACE_ARCHIVE` | Archives or restores a Place subtree |
+
+---
+
+## Plugin Engine, `Opens with`, and UI Extension Points
+
+Sharbh ships `44` clean-room built-in Roam plugins (`6` required, `38` optional). Required plugins cannot turn off: `srx.auth`, `srx.things`, `srx.sessions`, `srx.harness`, `srx.control`, and `srx.chrome`.
+
+* **Manifest bounds (`MANIFEST_BOUNDS`):** `plugin.json` is capped at `16 KiB`. Plugin name allows `128` bytes, version `256` bytes, title `200` bytes, description `600` bytes, and view ID `256` bytes.
+* **Discovery policy:** `srx-policy::roam` validates manifests as plain JSON without code execution. Higher-priority roots shadow lower roots; duplicate names in one root fail closed.
+* **Overrides:** Optional plugin toggle overrides persist in `roam_things` (`kind = SessionDefaults`) with zero DDL changes. `srx-kernel.db` stays at `77` `STRICT` tables.
+* **`Opens with` resolution:** `srx-kit::roam::pick_app` resolves `?view=` before `?app=`, deepest `opens_with`, and `pick_home_app`. Apps cannot combine `custom_chrome` and `extend_into_title_bar`.
+* **Subtree move and archive:** `CMD_ROAM_PLACE_MOVE` rejects cycles and returns a `MovePreview` with lost inherited Things and principal counts. `CMD_ROAM_PLACE_ARCHIVE` archives or restores the full subtree.
+* **Twelve UI extension points:** `RoamUiExtensionRegistry` defines `12` declarative zero-JS slots (`AnswerFoot`, `ComposerFooterView`, `MessageFoot`, `RunHead`, `RunLine`, `SessionHeaderPart`, `SessionSidePart`, `ComposerPart`, `EntryRenderer`, `ToolCard`, `FileViewer`, `CommandGroup`). Each slot holds at most `64` entries.
 
 ---
 

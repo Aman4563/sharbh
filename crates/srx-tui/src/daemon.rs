@@ -2076,6 +2076,50 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn roam_plugin_list(&self) -> Result<srx_proto::RoamPluginListResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_PLUGIN_LIST, &serde_json::json!({}))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_plugin_toggle(
+        &self,
+        req: &srx_proto::RoamPluginToggleReq,
+    ) -> Result<srx_proto::RoamPluginToggleResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_PLUGIN_TOGGLE, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_plugin_apply(&self) -> Result<srx_proto::RoamPluginApplyResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_PLUGIN_APPLY, &serde_json::json!({}))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_place_list(
+        &self,
+        req: &srx_proto::RoamPlaceListReq,
+    ) -> Result<srx_proto::RoamPlaceListResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_PLACE_LIST, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_inbox_list(&self) -> Result<Vec<srx_proto::RoamInboxItemDto>, String> {
+        self.call_json(srx_proto::CMD_ROAM_INBOX_LIST, &serde_json::json!({}))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_invite_list(&self) -> Result<srx_proto::RoamInviteListResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_INVITE_LIST, &serde_json::json!({}))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_search_messages(
+        &self,
+        req: &srx_proto::RoamSearchMessagesReq,
+    ) -> Result<srx_proto::RoamSearchMessagesResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_SEARCH_MESSAGES, req)
+    }
+
+    #[cfg(unix)]
     pub fn thread_archive(
         &self,
         req: &srx_proto::ThreadArchiveReq,

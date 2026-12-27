@@ -3138,3 +3138,21 @@ public struct RoamSettingsDto: Codable, Equatable, Sendable {
 public let ROAM_MOBILE_CHIP_STRIP: [String] = [
     "Chat", "Steps", "Files", "Diff", "Canvas", "Info", "Terminal",
 ]
+
+/// Pi Roam plugin row synced via `/api/v1/roam/plugins`.
+public struct RoamPluginRowDto: Identifiable, Codable, Equatable, Sendable {
+    public let name: String
+    public let title: String
+    public let description: String
+    public let version: String?
+    public let source: UInt8
+    public let path: String
+    public let required: Bool
+    public let enabled: Bool
+    public let verdict: UInt8
+    public var id: String { name }
+
+    enum CodingKeys: String, CodingKey {
+        case name, title, description, version, source, path, required, enabled, verdict
+    }
+}

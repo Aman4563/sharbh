@@ -2877,3 +2877,29 @@ data class RoamSettingsDto(
     val backupTarget: String = "local-only",
     val onboardingCompleted: Boolean = false,
 )
+
+data class RoamPluginRowDto(
+    val name: String,
+    val title: String,
+    val description: String,
+    val version: String? = null,
+    val source: Int = 0,
+    val path: String = "",
+    val required: Boolean = false,
+    val enabled: Boolean = true,
+    val verdict: Int = 0,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = RoamPluginRowDto(
+            name = json.optString("name"),
+            title = json.optString("title"),
+            description = json.optString("description"),
+            version = if (json.isNull("version")) null else json.optString("version"),
+            source = json.optInt("source", 0),
+            path = json.optString("path"),
+            required = json.optBoolean("required", false),
+            enabled = json.optBoolean("enabled", true),
+            verdict = json.optInt("verdict", 0),
+        )
+    }
+}

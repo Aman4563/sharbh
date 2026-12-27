@@ -8287,13 +8287,42 @@ foreground = "#333333"
         })
     }
 
-    /// Runs `VER-SURF-101` (6-tab Session Info + zero-JS declarative Widgets/Canvas/Search).
+    /// Runs `VER-SURF-101` (6-tab Session Info, 44 built-in plugins, Opens-with, zero-JS SSR).
     pub fn run_ver_surf_101(&self) -> Result<VerSurf101Report, DriveError> {
         let six_info_tabs_ok = srx_kit::RoamSessionInfoTab::ALL.len() == 6;
+        let builtins_ok = srx_kit::roam::ROAM_BUILTIN_PLUGINS.len() == 44
+            && srx_kit::roam::ROAM_BUILTIN_PLUGINS
+                .iter()
+                .filter(|p| p.required)
+                .count()
+                == 6;
+        let overlong_title = "a".repeat(srx_proto::ROAM_PLUGIN_TITLE_MAX + 1);
+        let bad_manifest = serde_json::json!({
+            "name": "acme.test",
+            "version": "1.0.0",
+            "title": overlong_title,
+            "description": "Invalid test manifest.",
+        });
+        let manifest_bounds_ok = srx_policy::validate_roam_plugin_manifest(
+            bad_manifest.to_string().as_bytes(),
+            false,
+            &srx_proto::RoamPluginDevicePolicyDto::default(),
+        )
+        .is_err();
+        let apps = [srx_proto::RoamAppSpecDto {
+            app_id: "coding".to_owned(),
+            title: "Coding".to_owned(),
+            listed: true,
+            custom_chrome: false,
+            extend_into_title_bar: false,
+        }];
+        let pick_app_ok = srx_kit::roam::pick_app(&apps, None, Some("coding"), &[], None)
+            .is_some_and(|a| a.app_id == "coding");
         let zero_js_widgets_canvas_search_ok = [
             srx_web::roam::render_roam_widgets(),
             srx_web::roam::render_roam_canvas(),
             srx_web::roam::render_roam_search("<script>alert(1)</script>"),
+            srx_web::roam::render_roam_plugins(&[], false),
         ]
         .iter()
         .all(|html| {
@@ -8302,7 +8331,11 @@ foreground = "#333333"
                 && !html.contains("localStorage")
                 && !html.contains("serviceWorker")
         });
-        let passed = six_info_tabs_ok && zero_js_widgets_canvas_search_ok;
+        let passed = six_info_tabs_ok
+            && builtins_ok
+            && manifest_bounds_ok
+            && pick_app_ok
+            && zero_js_widgets_canvas_search_ok;
         Ok(VerSurf101Report {
             six_info_tabs_ok,
             zero_js_widgets_canvas_search_ok,
@@ -8403,7 +8436,9 @@ foreground = "#333333"
     pub fn run_ver_surf_105(&self) -> Result<VerSurf105Report, DriveError> {
         let cap_and_opcodes_ok = srx_proto::CapFlags::ROAM_PARITY_V1.bits() == (1u64 << 38)
             && srx_proto::rpc_kind::CMD_ROAM_PLACE_LIST == 0x00D9
-            && srx_proto::rpc_kind::CMD_ROAM_ONBOARDING_SYNC == 0x00E8;
+            && srx_proto::rpc_kind::CMD_ROAM_ONBOARDING_SYNC == 0x00E8
+            && srx_proto::ROAM_RANGE_END == 0x00EE
+            && srx_proto::CMD_ROAM_PLACE_ARCHIVE == 0x00EE;
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let docs_and_dossier_present_ok = root.join("design/roam.md").is_file()
             && root.join("dossiers/pi-roam/README.md").is_file();

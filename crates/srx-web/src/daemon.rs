@@ -1193,7 +1193,7 @@ mod unix {
     use std::os::unix::fs::FileTypeExt;
     use std::path::{Component, Path};
 
-    fn connect(state_dir: &Path) -> Result<LocalRpcClient, WebError> {
+    pub(super) fn connect(state_dir: &Path) -> Result<LocalRpcClient, WebError> {
         if state_dir.to_string_lossy().chars().any(char::is_control)
             || state_dir
                 .components()
@@ -1223,7 +1223,7 @@ mod unix {
             .map_err(|e| WebError::BadRequest(format!("srxd unavailable: {e}")))
     }
 
-    fn call_json<T: DeserializeOwned>(
+    pub(super) fn call_json<T: DeserializeOwned>(
         client: &mut LocalRpcClient,
         cmd: u16,
         body: &[u8],
@@ -6770,6 +6770,35 @@ pub fn invoke_daemon_ptc_read_span(
     #[cfg(not(unix))]
     {
         let _ = (state_dir, req);
+        Err(WebError::BadRequest(
+            "Daemon IPC is unavailable on this platform.".to_owned(),
+        ))
+    }
+}
+
+/// Calls a Roam JSON RPC on `srxd` Client plane (`0x00D9..=0x00EE`).
+pub fn call_daemon_roam_json<Req, Resp>(
+    state_dir: &Path,
+    cmd: u16,
+    req: Option<&Req>,
+) -> Result<Resp, WebError>
+where
+    Req: serde::Serialize,
+    Resp: serde::de::DeserializeOwned,
+{
+    #[cfg(unix)]
+    {
+        let body = match req {
+            Some(v) => serde_json::to_vec(v)
+                .map_err(|e| WebError::BadRequest(format!("roam JSON encode error: {e}")))?,
+            None => Vec::new(),
+        };
+        let mut client = unix::connect(state_dir)?;
+        unix::call_json(&mut client, cmd, &body)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, cmd, req);
         Err(WebError::BadRequest(
             "Daemon IPC is unavailable on this platform.".to_owned(),
         ))

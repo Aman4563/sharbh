@@ -3759,13 +3759,14 @@ fn build_website(
 <h2>Native IDE CLI Commands</h2>\n\
 <p class=\"prose\">Inspect and manage <a href=\"{}\">Native IDE &amp; RSCode Parity</a> settings with <code>srx ide status</code>, <code>srx ide import-vscode</code>, <code>srx ide tasks list|plan</code>, <code>srx ide settings</code>, <code>srx ide keybindings</code>, <code>srx ide profiles</code>, <code>srx ide trust</code>, and <code>srx ide i18n</code>.</p>\n\
 <h2>Static JSON Schemas</h2>\n\
-<p class=\"prose\"><a href=\"{}\"><code>/schema/sharbh.json</code></a> &middot; <a href=\"{}\"><code>/schema/cli.json</code></a> &middot; <a href=\"{}\"><code>/schema/ide.json</code></a> &middot; <a href=\"{}\"><code>/schema/t3code.json</code></a> &middot; <a href=\"{}\"><code>/schema/roam.json</code></a> &middot; <a href=\"{}\"><code>/schema/zed-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/delta-rpc.json</code></a> &middot; <a href=\"{}\"><code>/schema/antigravity-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/customizations.json</code></a> &middot; <a href=\"{}\"><code>/schema/hooks.json</code></a></p>\n",
+<p class=\"prose\"><a href=\"{}\"><code>/schema/sharbh.json</code></a> &middot; <a href=\"{}\"><code>/schema/cli.json</code></a> &middot; <a href=\"{}\"><code>/schema/ide.json</code></a> &middot; <a href=\"{}\"><code>/schema/t3code.json</code></a> &middot; <a href=\"{}\"><code>/schema/roam.json</code></a> &middot; <a href=\"{}\"><code>/schema/roam-plugin.json</code></a> &middot; <a href=\"{}\"><code>/schema/zed-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/delta-rpc.json</code></a> &middot; <a href=\"{}\"><code>/schema/antigravity-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/customizations.json</code></a> &middot; <a href=\"{}\"><code>/schema/hooks.json</code></a></p>\n",
         resolver.href("/ide/"),
         resolver.href("/schema/sharbh.json"),
         resolver.href("/schema/cli.json"),
         resolver.href("/schema/ide.json"),
         resolver.href("/schema/t3code.json"),
         resolver.href("/schema/roam.json"),
+        resolver.href("/schema/roam-plugin.json"),
         resolver.href("/schema/zed-settings.json"),
         resolver.href("/schema/delta-rpc.json"),
         resolver.href("/schema/antigravity-settings.json"),
@@ -3902,14 +3903,17 @@ fn build_website(
 <tr><td><strong>Views</strong></td><td>Home, Coding, Places/Things, Steps, 6-tab Info, Canvas, Widgets</td><td><code>/roam</code>, <code>/places</code>, <code>/inbox</code>, <code>/invites</code>, <code>/steps</code>, <code>/session-info</code>, <code>/canvas</code>, <code>/widgets</code>, <code>/search</code></td><td>Drawer, chip strip (<code>Chat..Terminal</code>), Presence &amp; Inbox pills</td><td><code>srx roam</code>, slash commands, read-only <code>/tv</code> KPIs</td></tr>\
 <tr><td><strong>Workflows</strong></td><td>Chat Mode, <code>Stop -&gt; ReturnsDoc</code>, scrubbed Handoff, Inbox, Invites</td><td>Operator HTML POST forms with Observer <code>403</code></td><td>Invite/Roles &amp; Inbox sheets, TV kiosk guard</td><td><code>srx import-roam</code>, <code>config-check --public-host</code></td></tr>\
 <tr><td><strong>12 Settings</strong></td><td><code>Cmd+,</code> interactive chips persisted to <code>srxd</code></td><td>All 12 <code>roam_*</code> keys editable via zero-JS form</td><td>12 settings synced over frozen 8-symbol C-ABI</td><td><code>srx settings set --roam-*</code> &amp; <code>/settings set</code></td></tr>\
+<tr><td><strong>Plugins &amp; Apps</strong></td><td>44 built-in plugins (6 required), <code>Opens with</code>, subtree move/archive, 12 UI slots</td><td><code>/roam/plugins</code> zero-JS table and toggle POST forms</td><td>Plugin rows synced via <code>/api/v1/roam/plugins</code></td><td><code>srx roam plugin</code>, <code>srx roam place</code>, <code>/plugins</code></td></tr>\
 <tr><td><strong>Hosting</strong></td><td><code>AirgapLocal</code> default</td><td>Loopback + DNS-rebinding <code>Host</code> allowlist</td><td>Opt-in self-hosted <code>srx-relay</code></td><td>No hosted SaaS default</td></tr>\
 </tbody></table></div>\n\
-<p><a class=\"btn\" href=\"{}\">Migrate from Pi Roam {}</a> <a class=\"btn\" href=\"{}\">Roam Design Guide {}</a> <a class=\"btn\" href=\"{}\">JSON Schema {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+<p><a class=\"btn\" href=\"{}\">Migrate from Pi Roam {}</a> <a class=\"btn\" href=\"{}\">Roam Design Guide {}</a> <a class=\"btn\" href=\"{}\">JSON Schema {}</a> <a class=\"btn\" href=\"{}\">Plugin Schema {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
         resolver.href("/migrate/roam/"),
         icon("arrow-right"),
         resolver.href("/docs/guides/roam/"),
         icon("arrow-right"),
         resolver.href("/schema/roam.json"),
+        icon("arrow-right"),
+        resolver.href("/schema/roam-plugin.json"),
         icon("arrow-right"),
         resolver.href("/downloads/"),
         icon("arrow-right"),
@@ -3938,12 +3942,14 @@ fn build_website(
 <li>Check daemon paths and instances: <code>srx roam paths</code> and <code>srx roam list</code></li>\
 <li>Walk through onboarding: <code>srx roam onboard</code></li>\
 </ol>\n\
-<p><a class=\"btn\" href=\"{}\">Pi Roam Parity {}</a> <a class=\"btn\" href=\"{}\">Roam Design Guide {}</a> <a class=\"btn\" href=\"{}\">JSON Schema {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+<p><a class=\"btn\" href=\"{}\">Pi Roam Parity {}</a> <a class=\"btn\" href=\"{}\">Roam Design Guide {}</a> <a class=\"btn\" href=\"{}\">JSON Schema {}</a> <a class=\"btn\" href=\"{}\">Plugin Schema {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
         resolver.href("/roam/"),
         icon("arrow-right"),
         resolver.href("/docs/guides/roam/"),
         icon("arrow-right"),
         resolver.href("/schema/roam.json"),
+        icon("arrow-right"),
+        resolver.href("/schema/roam-plugin.json"),
         icon("arrow-right"),
         resolver.href("/downloads/"),
         icon("arrow-right"),
@@ -4218,7 +4224,11 @@ srx acp --state-dir ~/.srx</code></pre>\n\
     );
     static_files.insert(
         "schema/roam.json".to_owned(),
-        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Sharbh Pi Roam Parity Settings and RPCs (ROAM_PARITY_V1)\",\n  \"type\": \"object\",\n  \"x-capability\": \"ROAM_PARITY_V1 (1 << 38)\",\n  \"x-opcodes\": [\"0x00D9\", \"0x00DA\", \"0x00DB\", \"0x00DC\", \"0x00DD\", \"0x00DE\", \"0x00DF\", \"0x00E0\", \"0x00E1\", \"0x00E2\", \"0x00E3\", \"0x00E4\", \"0x00E5\", \"0x00E6\", \"0x00E7\", \"0x00E8\"],\n  \"properties\": {\n    \"roam_start_app\": { \"enum\": [\"home\", \"coding\"], \"default\": \"home\" },\n    \"roam_chat_mode_default\": { \"enum\": [\"normal\", \"chat_mode\"], \"default\": \"normal\" },\n    \"roam_transcript_detail_level\": { \"type\": \"integer\", \"minimum\": 0, \"maximum\": 2, \"default\": 1 },\n    \"roam_text_zoom_pct\": { \"type\": \"integer\", \"minimum\": 75, \"maximum\": 200, \"default\": 100 },\n    \"roam_show_all_things\": { \"type\": \"boolean\", \"default\": false },\n    \"roam_place_inherit_default\": { \"type\": \"boolean\", \"default\": true },\n    \"roam_public_hosts\": { \"type\": \"array\", \"items\": { \"type\": \"string\" }, \"default\": [] },\n    \"roam_a2a_enabled\": { \"type\": \"boolean\", \"default\": false },\n    \"roam_canvas_follow_enabled\": { \"type\": \"boolean\", \"default\": true },\n    \"roam_widgets_sandbox_only\": { \"type\": \"boolean\", \"default\": true },\n    \"roam_backup_target\": { \"type\": \"string\", \"default\": \"local-only\" },\n    \"roam_onboarding_completed\": { \"type\": \"boolean\", \"default\": false }\n  }\n}\n".to_owned(),
+        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Sharbh Pi Roam Parity Settings and RPCs (ROAM_PARITY_V1)\",\n  \"type\": \"object\",\n  \"x-capability\": \"ROAM_PARITY_V1 (1 << 38)\",\n  \"x-opcodes\": [\"0x00D9\", \"0x00DA\", \"0x00DB\", \"0x00DC\", \"0x00DD\", \"0x00DE\", \"0x00DF\", \"0x00E0\", \"0x00E1\", \"0x00E2\", \"0x00E3\", \"0x00E4\", \"0x00E5\", \"0x00E6\", \"0x00E7\", \"0x00E8\", \"0x00E9\", \"0x00EA\", \"0x00EB\", \"0x00EC\", \"0x00ED\", \"0x00EE\"],\n  \"properties\": {\n    \"roam_start_app\": { \"enum\": [\"home\", \"coding\"], \"default\": \"home\" },\n    \"roam_chat_mode_default\": { \"enum\": [\"normal\", \"chat_mode\"], \"default\": \"normal\" },\n    \"roam_transcript_detail_level\": { \"type\": \"integer\", \"minimum\": 0, \"maximum\": 2, \"default\": 1 },\n    \"roam_text_zoom_pct\": { \"type\": \"integer\", \"minimum\": 75, \"maximum\": 200, \"default\": 100 },\n    \"roam_show_all_things\": { \"type\": \"boolean\", \"default\": false },\n    \"roam_place_inherit_default\": { \"type\": \"boolean\", \"default\": true },\n    \"roam_public_hosts\": { \"type\": \"array\", \"items\": { \"type\": \"string\" }, \"default\": [] },\n    \"roam_a2a_enabled\": { \"type\": \"boolean\", \"default\": false },\n    \"roam_canvas_follow_enabled\": { \"type\": \"boolean\", \"default\": true },\n    \"roam_widgets_sandbox_only\": { \"type\": \"boolean\", \"default\": true },\n    \"roam_backup_target\": { \"type\": \"string\", \"default\": \"local-only\" },\n    \"roam_onboarding_completed\": { \"type\": \"boolean\", \"default\": false }\n  }\n}\n".to_owned(),
+    );
+    static_files.insert(
+        "schema/roam-plugin.json".to_owned(),
+        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$id\": \"https://sharbh.dev/schema/roam-plugin.json\",\n  \"title\": \"Sharbh Roam Plugin Manifest (roam.plugin)\",\n  \"type\": \"object\",\n  \"x-manifest-max-bytes\": 16384,\n  \"x-builtin-count\": 44,\n  \"x-required-count\": 6,\n  \"x-required-plugins\": [\"srx.auth\", \"srx.things\", \"srx.sessions\", \"srx.harness\", \"srx.control\", \"srx.chrome\"],\n  \"x-ui-extension-slots\": 12,\n  \"required\": [\"name\", \"title\", \"description\"],\n  \"properties\": {\n    \"$schema\": { \"type\": \"string\" },\n    \"name\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 128 },\n    \"version\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 256 },\n    \"title\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 200 },\n    \"description\": { \"type\": \"string\", \"minLength\": 1, \"maxLength\": 600 },\n    \"icon\": { \"type\": \"string\", \"maxLength\": 256 },\n    \"requires\": { \"type\": \"array\", \"items\": { \"type\": \"string\", \"maxLength\": 128 } },\n    \"default\": { \"enum\": [\"on\", \"off\"], \"default\": \"on\" }\n  }\n}\n".to_owned(),
     );
     static_files.insert(
         "schema/antigravity-settings.json".to_owned(),
