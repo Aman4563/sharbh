@@ -16,7 +16,7 @@ use serde::Serialize;
 use srx_kernel::{ConfigResolver, DefaultConfigResolver, repo_config_toml_to_jcs};
 use srx_policy::{inspect_cedar_policies, sha256_hex_lower};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -129,6 +129,172 @@ impl InitProfile {
     }
 }
 
+/// Explicit onboarding inference mode (`ADR-0034`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InferenceMode {
+    Cloud,
+    Offline,
+}
+
+impl InferenceMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cloud => "cloud",
+            Self::Offline => "offline",
+        }
+    }
+
+    fn user_egress_tier(self) -> &'static str {
+        match self {
+            Self::Cloud => "InternetRelay",
+            Self::Offline => "AirgapLocal",
+        }
+    }
+}
+
+fn env_flag_truthy(name: &str) -> bool {
+    std::env::var(name).is_ok_and(|raw| {
+        let lower = raw.trim().to_ascii_lowercase();
+        matches!(lower.as_str(), "1" | "true" | "yes")
+    })
+}
+
+/// Returns `true` when `CI` indicates a non-interactive automation environment.
+pub fn is_ci_env() -> bool {
+    env_flag_truthy("CI")
+}
+
+/// Returns `true` when `SRX_AIRGAP` forces offline-only operation.
+pub fn is_airgap_env() -> bool {
+    env_flag_truthy("SRX_AIRGAP")
+}
+
+/// Writes the Two-Vocabulary mode selection prompt and parses one fail-closed answer.
+#[allow(dead_code)]
+pub fn prompt_inference_mode<R: BufRead, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    airgap: bool,
+) -> Result<InferenceMode, String> {
+    writeln!(writer, "Select inference mode:").map_err(|e| e.to_string())?;
+    writeln!(writer, "  [1] Cloud API (Secret Vault)").map_err(|e| e.to_string())?;
+    writeln!(writer, "  [2] Offline Local").map_err(|e| e.to_string())?;
+    writer.flush().map_err(|e| e.to_string())?;
+
+    let mut line = String::new();
+    let n = reader.read_line(&mut line).map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err("EOF while selecting inference mode; pass --cloud or --offline".to_owned());
+    }
+    match line.trim() {
+        "1" => {
+            if airgap {
+                Err("cloud mode forbidden under SRX_AIRGAP=1".to_owned())
+            } else {
+                Ok(InferenceMode::Cloud)
+            }
+        }
+        "2" => Ok(InferenceMode::Offline),
+        _ => Err("invalid selection; enter 1 for Cloud API or 2 for Offline Local".to_owned()),
+    }
+}
+
+/// Resolves explicit inference mode flags with fail-closed CI and air-gap enforcement.
+pub fn resolve_inference_mode(
+    cloud: bool,
+    offline: bool,
+    interactive_tty: bool,
+    ci: bool,
+    airgap: bool,
+    default_offline_when_omitted: bool,
+) -> Result<InferenceMode, String> {
+    if cloud && offline {
+        return Err("cannot combine --cloud and --offline".to_owned());
+    }
+    if cloud && airgap {
+        return Err("--cloud is forbidden when SRX_AIRGAP=1 is set".to_owned());
+    }
+    if cloud {
+        return Ok(InferenceMode::Cloud);
+    }
+    if offline {
+        return Ok(InferenceMode::Offline);
+    }
+    if airgap {
+        return Ok(InferenceMode::Offline);
+    }
+    if ci && !default_offline_when_omitted {
+        return Err("non-interactive CI requires explicit --cloud or --offline mode".to_owned());
+    }
+    if default_offline_when_omitted {
+        return Ok(InferenceMode::Offline);
+    }
+    if !interactive_tty {
+        return Err("non-interactive invocation requires --cloud or --offline".to_owned());
+    }
+    Ok(InferenceMode::Offline)
+}
+
+/// Saves the user-level onboarding mode selection under `state_dir/onboarding-mode.toml` (`0600`).
+pub fn save_default_mode(state_dir: &Path, mode: InferenceMode) -> Result<PathBuf, String> {
+    if has_unsafe_path_chars(state_dir) {
+        return Err("state directory is empty or contains unsafe control characters".to_owned());
+    }
+    let mut dir_builder = fs::DirBuilder::new();
+    dir_builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        dir_builder.mode(0o700);
+    }
+    dir_builder.create(state_dir).map_err(|e| {
+        format!(
+            "failed to create state directory '{}': {e}",
+            strip_terminal_hazards(&state_dir.to_string_lossy())
+        )
+    })?;
+    let meta = fs::symlink_metadata(state_dir).map_err(|e| {
+        format!(
+            "cannot inspect state directory '{}': {e}",
+            strip_terminal_hazards(&state_dir.to_string_lossy())
+        )
+    })?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Err("refusing symlinked or non-directory state directory".to_owned());
+    }
+    let target = state_dir.join("onboarding-mode.toml");
+    if let Ok(tmeta) = fs::symlink_metadata(&target)
+        && (tmeta.file_type().is_symlink() || !tmeta.file_type().is_file())
+    {
+        return Err("refusing symlink or non-regular onboarding-mode.toml target".to_owned());
+    }
+    let content = format!(
+        "# Sharbh explicit onboarding inference mode\nmode = \"{}\"\negress = \"{}\"\n",
+        mode.as_str(),
+        mode.user_egress_tier()
+    );
+    let mut opts = OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+        opts.custom_flags(crate::audit::unix_o_nofollow());
+    }
+    let mut file = opts
+        .open(&target)
+        .map_err(|e| format!("failed to open onboarding-mode.toml: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+    }
+    file.write_all(content.as_bytes())
+        .map_err(|e| format!("failed to write onboarding-mode.toml: {e}"))?;
+    Ok(target)
+}
+
 /// CLI arguments for `srx init`.
 #[derive(Debug, Args)]
 pub struct InitArgs {
@@ -147,6 +313,15 @@ pub struct InitArgs {
     /// Emit `sharbh.init-receipt/v1` JSON receipt to stdout.
     #[arg(long)]
     pub json: bool,
+    /// Select Cloud API (Secret Vault) onboarding mode (forbidden under `SRX_AIRGAP=1`).
+    #[arg(long, conflicts_with = "offline")]
+    pub cloud: bool,
+    /// Select Offline Local onboarding mode.
+    #[arg(long, conflicts_with = "cloud")]
+    pub offline: bool,
+    /// Record the selected inference mode in the generated `.srx/config.toml` header.
+    #[arg(long)]
+    pub save_default: bool,
 }
 
 /// Structured receipt emitted by `srx init` (`sharbh.init-receipt/v1`).
@@ -340,8 +515,22 @@ fn print_text_receipt(receipt: &InitReceipt) {
 }
 
 fn run_init(args: InitArgs) -> Result<ExitCode, String> {
+    let selected_mode = resolve_inference_mode(
+        args.cloud,
+        args.offline,
+        false,
+        is_ci_env(),
+        is_airgap_env(),
+        true,
+    )?;
     let workspace = validate_workspace_dir(&args.path)?;
-    let (policy_src, config_src, policy_rules) = validate_templates(args.profile)?;
+    let (policy_src, mut config_src, policy_rules) = validate_templates(args.profile)?;
+    if args.save_default {
+        config_src = format!(
+            "# default_mode = \"{}\"\n{config_src}",
+            selected_mode.as_str()
+        );
+    }
 
     let srx_dir = workspace.join(".srx");
     let policy_file = srx_dir.join("policy.cedar");
@@ -443,5 +632,57 @@ mod tests {
                 .any(|r| r == "ws-strict-forbid-egress-non-human")
         );
         Ok(())
+    }
+
+    #[test]
+    fn prompt_inference_mode_parses_choices_and_fails_closed() -> Result<(), String> {
+        let mut out = Vec::new();
+        let mut input = std::io::Cursor::new(b"1\n");
+        assert_eq!(
+            prompt_inference_mode(&mut input, &mut out, false)?,
+            InferenceMode::Cloud
+        );
+        let prompt_text = String::from_utf8_lossy(&out);
+        assert!(prompt_text.contains("[1] Cloud API (Secret Vault)"));
+        assert!(prompt_text.contains("[2] Offline Local"));
+
+        let mut out2 = Vec::new();
+        let mut input2 = std::io::Cursor::new(b"2\n");
+        assert_eq!(
+            prompt_inference_mode(&mut input2, &mut out2, true)?,
+            InferenceMode::Offline
+        );
+
+        let mut out3 = Vec::new();
+        let mut input3 = std::io::Cursor::new(b"1\n");
+        assert!(prompt_inference_mode(&mut input3, &mut out3, true).is_err());
+
+        let mut out4 = Vec::new();
+        let mut input4 = std::io::Cursor::new(b"\n");
+        assert!(prompt_inference_mode(&mut input4, &mut out4, false).is_err());
+
+        let mut out5 = Vec::new();
+        let mut input5 = std::io::Cursor::new(b"");
+        assert!(prompt_inference_mode(&mut input5, &mut out5, false).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_inference_mode_enforces_ci_and_airgap_guards() {
+        assert!(resolve_inference_mode(true, true, true, false, false, false).is_err());
+        assert!(resolve_inference_mode(true, false, true, false, true, false).is_err());
+        assert!(resolve_inference_mode(false, false, false, true, false, false).is_err());
+        assert_eq!(
+            resolve_inference_mode(false, false, false, false, true, false),
+            Ok(InferenceMode::Offline)
+        );
+        assert_eq!(
+            resolve_inference_mode(true, false, false, true, false, false),
+            Ok(InferenceMode::Cloud)
+        );
+        assert_eq!(
+            resolve_inference_mode(false, true, false, true, false, false),
+            Ok(InferenceMode::Offline)
+        );
     }
 }

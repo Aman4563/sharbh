@@ -11,6 +11,7 @@ mod blob;
 mod bots;
 mod client;
 mod diag;
+mod doctor;
 mod drill;
 mod drill_card;
 mod gateway;
@@ -169,6 +170,15 @@ struct Cli {
     /// Export flat schema-1 reference facts YAML for golden parity tests.
     #[arg(long = "export-reference-facts", hide = true)]
     export_reference_facts: bool,
+    /// Select Cloud API (Secret Vault) onboarding mode (forbidden under `SRX_AIRGAP=1`).
+    #[arg(long, conflicts_with = "offline")]
+    cloud: bool,
+    /// Select Offline Local onboarding mode.
+    #[arg(long, conflicts_with = "cloud")]
+    offline: bool,
+    /// Persist selected inference mode (`--cloud` or `--offline`) to state dir.
+    #[arg(long)]
+    save_default: bool,
     #[command(subcommand)]
     command: Option<Box<Commands>>,
 }
@@ -192,22 +202,7 @@ enum Commands {
 #[derive(Debug, Subcommand)]
 enum CoreCommands {
     /// Run non-destructive host sandbox and policy diagnostics.
-    Doctor {
-        #[arg(long)]
-        json: bool,
-        #[arg(long)]
-        sarif: bool,
-        #[arg(long)]
-        verify_local: bool,
-        #[arg(long)]
-        airgap: bool,
-        #[arg(long)]
-        advisory: bool,
-        #[arg(long)]
-        identity: bool,
-        #[arg(long)]
-        state_dir: Option<PathBuf>,
-    },
+    Doctor(Box<doctor::DoctorArgs>),
     /// Manage local SrxId, paired devices, read-only TV kiosks, and Recovery Kits.
     Id {
         #[command(subcommand)]
@@ -1692,6 +1687,27 @@ fn theme_telemetry_json(ctx: &CliThemeContext) -> serde_json::Value {
 
 fn run(cli: Cli) -> Result<ExitCode, String> {
     let Some(command) = cli.command else {
+        if cli.cloud || cli.offline || cli.save_default {
+            let interactive_tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+            let mode = init::resolve_inference_mode(
+                cli.cloud,
+                cli.offline,
+                interactive_tty,
+                init::is_ci_env(),
+                init::is_airgap_env(),
+                false,
+            )?;
+            let mut saved = false;
+            if cli.save_default {
+                let sd = cli.state_dir.clone().unwrap_or_else(default_state_dir);
+                let _ = init::save_default_mode(&sd, mode)?;
+                saved = true;
+            }
+            if !interactive_tty || cli.save_default {
+                println!("mode={} saved={saved}", mode.as_str());
+                return Ok(ExitCode::SUCCESS);
+            }
+        }
         if cli.wait || cli.add || cli.new_window || !cli.diff.is_empty() || !cli.targets.is_empty()
         {
             let plan = match open_cli::build_open_dispatch_plan(
@@ -1972,19 +1988,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
     let density_diag = resolve_requested_density(cli.density.as_deref(), false)?;
     match *command {
         Commands::Core(core) => match core {
-            CoreCommands::Doctor {
-                json,
-                sarif,
-                verify_local,
-                airgap,
-                advisory,
-                identity,
-                state_dir,
-            } => {
-                if identity {
-                    let dir = state_dir.unwrap_or_else(default_state_dir);
+            CoreCommands::Doctor(args) => {
+                let args = *args;
+                if args.bundle {
+                    let sd = args.state_dir.clone().unwrap_or_else(default_state_dir);
+                    doctor::cmd_doctor_bundle(&args, &sd, cli.safe_mode || cli.no_plugins)?;
+                    Ok(ExitCode::SUCCESS)
+                } else if args.identity {
+                    let dir = args.state_dir.unwrap_or_else(default_state_dir);
                     let summary = diag::collect_identity_doctor_summary(&dir);
-                    if json {
+                    if args.json {
                         println!(
                             "{}",
                             serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?
@@ -2009,18 +2022,22 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                         );
                     }
                     Ok(ExitCode::SUCCESS)
-                } else if airgap {
-                    Ok(airgap::cmd_doctor_airgap(json, sarif, advisory))
-                } else if verify_local {
-                    Ok(cmd_doctor_verify_local(state_dir, json))
+                } else if args.airgap {
+                    Ok(airgap::cmd_doctor_airgap(
+                        args.json,
+                        args.sarif,
+                        args.advisory,
+                    ))
+                } else if args.verify_local {
+                    Ok(cmd_doctor_verify_local(args.state_dir, args.json))
                 } else {
                     let plugin_summary = plugin::doctor_plugin_summary(
-                        &state_dir.unwrap_or_else(default_state_dir),
+                        &args.state_dir.unwrap_or_else(default_state_dir),
                         cli.safe_mode || cli.no_plugins,
                     );
                     cmd_doctor(
-                        json,
-                        sarif,
+                        args.json,
+                        args.sarif,
                         &theme_ctx,
                         &plugin_summary,
                         fidelity_req,

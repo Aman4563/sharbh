@@ -103,7 +103,7 @@ cmd: srx|diff-comments|srx-diff-comments|shipped||List or add hash-anchored inli
 cmd: srx|diff-comments add|srx-diff-comments-add|shipped|--author,--body,--content-hash,--file,--json,--line-end,--line-start,--state-dir|Add a hash-anchored inline diff comment
 cmd: srx|diff-comments list|srx-diff-comments-list|shipped|--file,--json,--state-dir|List persisted inline diff comments
 cmd: srx|diff-comments resolve|srx-diff-comments-resolve|shipped|--json,--reopen,--state-dir|Mark a hash-anchored inline diff comment resolved or reopened
-cmd: srx|doctor|srx-doctor|shipped|--advisory,--airgap,--identity,--json,--sarif,--state-dir,--verify-local|Run non-destructive host sandbox and policy diagnostics
+cmd: srx|doctor|srx-doctor|shipped|--advisory,--airgap,--bundle,--identity,--json,--out,--redact,--sarif,--state-dir,--verify-local|Run non-destructive host sandbox and policy diagnostics
 cmd: srx|edit|srx-edit|shipped|--add,--diff,--new,--state-dir,--wait|Open files, diffs, stdin, or remote URIs in the Sharbh editor
 cmd: srx|font|srx-font|shipped||Inspect, verify, preview, or install Sharbh Apache-2.0 Nerd Fonts
 cmd: srx|font check|srx-font-check|shipped|--dir,--json,--profile|Verify clean-room Apache-2.0 license, checksums, and SHA-256 parity
@@ -193,7 +193,7 @@ cmd: srx|inbox check|srx-inbox-check|shipped|--as,--json,--mark-read,--run,--sta
 cmd: srx|inbox send|srx-inbox-send|shipped|--from,--json,--run,--state-dir,--to|Send a FIFO mailbox message (`@all`, `@idle`, or direct recipient)
 cmd: srx|index|srx-index|shipped||Inspect the out-of-process srx-index worker via srxd
 cmd: srx|index status|srx-index-status|shipped|--json,--state-dir|Query status of the out-of-process srx-index worker via srxd
-cmd: srx|init|srx-init|shipped|--dry-run,--force,--json,--path,--profile|Initialize fail-closed .srx/policy.cedar and .srx/config.toml baseline offline
+cmd: srx|init|srx-init|shipped|--cloud,--dry-run,--force,--json,--offline,--path,--profile,--save-default|Initialize fail-closed .srx/policy.cedar and .srx/config.toml baseline offline
 cmd: srx|journal|srx-journal|shipped||Open or append to the daily File Graph journal (`journals/YYYY_MM_DD.md`)
 cmd: srx|journal append|srx-journal-append|shipped|--date,--json,--state-dir,--vault|Append one bullet entry to the daily journal via hash-guarded patch write
 cmd: srx|journal open|srx-journal-open|shipped|--date,--json,--state-dir,--vault|Show the daily journal path and vault graph status
