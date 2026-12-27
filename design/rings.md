@@ -398,13 +398,14 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
 
 ## Delivery Ledger
 
-* **Status summary:** Phase 0A, Phase 1 storage and handover, Phase 2A, Phase 2B, and Phase 3 gates are live. Wave 3B cuts ratcheted upward edges to 12.
+* **Status summary:** Phase 0A, Phase 1 storage and handover, Phase 2A, Phase 2B, and Phase 3 gates are live. Wave 4 achieves zero `L0` upward edges and cuts ratcheted edges to 10.
 * **Delivered scope:**
   * Phase 0A (`c84f25fab`, `87a1e7412`) lands `srx-proto` Unicode unification, `crates/srx-xtask/src/arch.rs`, and [ADR-0034](../adr/0034-rings.md).
   * Phase 1 storage and handover (`4c03b8bc1`) lands `KERNEL_V13`, `worktree_leases_v13.rs`, OS CoW pre-DDL backup, and `crates/srx-pty/tests/handover.rs`.
   * Phase 1 decoupling (`d4790969f` and Wave 2) removes `srxd->remote`, `tui->mcp`, `cli->wit`, `srx-index->onnx`, `srx-drive->onnx`, `srx->bots`, and `srx->web` (`21` to `14`).
   * Phase 1 decoupling Wave 3A lifts pure MCP wire helpers to `srx-kernel::mcp_wire`, decouples `crates/srx/src/mcp.rs`, adds sibling `srx-mcp`, and cuts `srxd->mcp` (`14` to `13`).
   * Wave 3B lifts design modules to `srx-kernel::design` (`srxd->design` severed) and plugin validators to `srx-kernel::plugin` (`srx->mcp` severed, `13` to `12`, zero `srx-mcp` edges left).
+  * Wave 4 lifts collab modules to `srx-kernel::collab` and `srx-store::collab`, severs `srxd->collab` and `srx->collab`, and leaves zero `L0` or `srx-collab` upward edges (`12` to `10`).
   * Phase 2A (`676a7ae61`, `d0858fff2`, `5bb07b692`) adds `StreamEvent`, `UsageSource`, `FinishReason`, `trace_ctx`, `LlmDiagSink`, `AgentStreamHandle`, `stream_events()`, `srx-agent::decision`, and gates `2-1` and `2-2`.
   * Phase 2B (`cfa6dd153`, `410f69787`) adds CAS todos, bounded subagents, ephemeral keys, SSE `stream_events()`, `srx doctor --bundle --redact`, and onboarding mode flags.
   * Phase 3 adds `srx-verify::antigaming` (`10/10` bypass patches rejected, Gate `3-1`) and `srx-sandbox::byok_guard` (`0` secret bytes exposed, Gate `3-2`).
@@ -413,9 +414,9 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
   * `srx-llm --test llm` passes `37/37` with zero `eprintln!` calls in `local.rs` and zero `srx-telemetry` edge.
   * `srx-agent` passes `decision` `3/3`, `abort` `4/4`, `agent` `14/14`, `agent_runtime` `13/13`, `contract_dispatch` `3/3`, and `phase2b_runtime` `4/4`.
   * `srx-index`, `srx-onnx` (`10/10`), `srx-bots`, and `srx-web` bin (`1/1`) pass tests; `srx-drive` checks clean.
-  * `srx-kernel` passes `107/107`, `srx-mcp` passes `61/61`, and `srx-design` passes `20/20` default and `4/4` `--no-default-features`.
-  * `srx-store --test worktree_leases_v13` passes `2/2`, and `srx` passes `bin` `159/159`, `cli` `18/18`, `init_cli` `5/5`, and `rings_p2b_cli` `4/4`. `srx` also passes `bots_cli` `2/2`, `web_cli` `1/1`, `mcp_cli` `4/4`, `plugin_cli` `24/24`, and `reference_facts` `1/1`.
-  * `srxd` passes `lib` `74/74`, `llm_relay_backpressure` `3/3`, `live_ipc` `18/18`, `ptc_inbound_mcp` `4/4`, and `sync_rpc_concurrency` `5/5`, with zero `srx_mcp` or `srx_design` references.
+  * `srx-kernel` passes `111/111` default and `--all-features`, `srx-store` passes `83/83`, and `srx-collab` passes `71/71`. `srx-mcp` passes `61/61`, and `srx-design` passes `20/20` default and `4/4` `--no-default-features`.
+  * `srx` passes `bin` `159/159`, `cli` `18/18`, `init_cli` `5/5`, and `rings_p2b_cli` `4/4`. `srx` also passes `bots_cli` `2/2`, `web_cli` `1/1`, `mcp_cli` `4/4`, `plugin_cli` `24/24`, `blob_cli` `2/2`, `identity_cli` `8/8`, and `reference_facts` `1/1`.
+  * `srxd` passes `lib` `75/75`, `blob_supervision` `25/25`, `identity_rpc` `10/10`, `llm_relay_backpressure` `3/3`, `live_ipc` `18/18`, `ptc_inbound_mcp` `4/4`, and `sync_rpc_concurrency` `5/5`.
   * `srx-verify --test antigaming` passes `3/3`, and `srx-sandbox` passes `proxy_leak` `4/4` and `sandbox` `12/12`.
-  * `cargo xtask arch check` reports `mapped=44`, `upward_ratcheted=12`, `new_violations=0`, and `forbidden=0`, and `cargo deny` reports `bans ok`, `licenses ok`, and `sources ok`.
-* **Planned scope:** The remaining `12` ratcheted upward edges and Track H (`tools/` move) remain open.
+  * `cargo xtask arch check` reports `mapped=44`, `upward_ratcheted=10`, `new_violations=0`, and `forbidden=0`, and `cargo deny` reports `bans ok`, `licenses ok`, and `sources ok`.
+* **Planned scope:** The remaining `10` ratcheted upward edges (`L1` to `L4`) and Track H (`tools/` move) remain open.
