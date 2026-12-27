@@ -343,3 +343,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 26 — 24 Act-1 Anchors, 4-Triad Cross-Links, and Mandrh Graduated Gate Sync (Wave M)
 
 46. [x] Expand `proofs.rs` to `24` Act-1 build-verified anchors (`c84f25fa`, `b5e63271`, `381e876a`, `a9bb8d4e`), link all four Trika 3D triads across `sharbh.dev`, `shulni.dev`, and `prangri.dev`, sync graduated `MN-0`..`MN-3.1` sub-gates on `/labs/` and `mandrh.dev`, and verify all four live domains.
+
+### Phase 27 — 28 Act-1 Anchors and Mandrh 4-Kata Parity (Wave N)
+
+47. [x] Expand `proofs.rs` to `28` Act-1 build-verified anchors (`a6eb8d56`, `5c6f5f32`, `83d1671e`, `25c470e7`), sync Mandrh's 4-kata count dynamically with a `5-Min Quickstart` hero CTA, and verify live `mandrh.dev` and `sharbh.dev` deployments.

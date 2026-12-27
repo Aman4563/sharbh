@@ -181,6 +181,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Monotonic envelope_ver anti-downgrade, full 5-vault rotation on device revoke, EXT_TAG_TRACE_CTX / SSE quota_revision (49ba241c), and live-linked srx-proxy PQC TLS E2E (f77431f2).",
         local_cmd: "cargo test -p srx-sandbox --test pqc_tls",
     },
+    Act1ProofAnchor {
+        title: "Canonical Six-Surface Defaults",
+        commit_ref: "a6eb8d56",
+        anchor_rel: "crates/srx-mobile/tests/appearance.rs",
+        boundary: "Aligns CLI, TUI, GPUI Desktop, Web, Mobile, and TV to CANONICAL_SURFACE_DEFAULTS plus DesktopShell Medium breakpoint sync (250769df).",
+        local_cmd: "cargo test -p srx-mobile --test appearance",
+    },
+    Act1ProofAnchor {
+        title: "LLM Gateway, Spend Lease & UDS Hardening",
+        commit_ref: "5c6f5f32",
+        anchor_rel: "crates/srx-llm/tests/hardening.rs",
+        boundary: "Hardens srx-llm HTTP/UDS, IPC, gateway, quota, CAS, spend lease, and Unicode guards.",
+        local_cmd: "cargo test -p srx-llm --test hardening",
+    },
+    Act1ProofAnchor {
+        title: "Remote Unicode Tag & Invisible Guards",
+        commit_ref: "83d1671e",
+        anchor_rel: "crates/srx-remote/src/lib.rs",
+        boundary: "Blocks invisible format and Unicode Tag characters in srx-remote identifiers plus cross-OS archive depth gating (290310f2).",
+        local_cmd: "cargo test -p srx-remote",
+    },
+    Act1ProofAnchor {
+        title: "Wave 9 Medium 500 Web Slices & LinkedIn M0",
+        commit_ref: "25c470e7",
+        anchor_rel: "brand/fonts/sharbh/MANIFEST.toml",
+        boundary: "Interpolated Medium 500 Sharbh Nerd Font web slices and Tier-2 ligature polish plus delivery ledgers (4c961131) and M0 LinkedIn readiness (eafaa592).",
+        local_cmd: "cargo test -p srx-font",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -227,7 +255,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 24);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 28);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -256,6 +284,11 @@ mod tests {
             "whiteboard",
             "envelope_ver",
             "f77431f2",
+            "CANONICAL_SURFACE_DEFAULTS",
+            "spend lease",
+            "Unicode Tag",
+            "Medium 500",
+            "eafaa592",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
