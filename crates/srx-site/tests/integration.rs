@@ -6302,6 +6302,9 @@ fn benchmarks_cagebench_v003_and_receipt_panel() {
     assert!(play_html.contains("https://mandrh.dev/play/latch/"));
     assert!(play_html.contains("https://mandrh.dev/play/vector/"));
     assert!(play_html.contains("https://mandrh.dev/play/sentinel/"));
+    assert!(play_html.contains("https://shulni.dev/learn/slagputt/"));
+    assert!(play_html.contains("https://prangri.dev/play/prismputt/"));
+    assert!(play_html.contains("https://mandrh.dev/play/green/"));
     let learn_html = fs::read_to_string(out_default.join("learn/index.html"))
         .unwrap_or_else(|e| panic!("read learn: {e}"));
     assert!(learn_html.contains("FOUR-TAB DEVELOPER PROOF STUDIO"));

@@ -759,7 +759,7 @@ pub fn render_play_hub(
         "<section class=\"card\" aria-label=\"Vyuha 3D Tower Defense Quartet\">\n\
 <div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Interactive Concept Trainer &middot; Not a Runtime Benchmark</span> &middot; Act-2 &lt;= 10% Footer</div>\n\
 <h2>Vyuha 3D Tower Defense Quartet</h2>\n\
-<p class=\"muted\">Explore the seven clean-room WebGL2 game genres across Sharbh, Shulni, Prangri, and Mandrh. Each game runs behind its own route-scoped CSP airlock.</p>\n\
+<p class=\"muted\">Explore the eight clean-room WebGL2 game genres across Sharbh, Shulni, Prangri, and Mandrh. Each game runs behind its own route-scoped CSP airlock.</p>\n\
 <div class=\"eyebrow\">VYUHA 3D RUNNER QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Metro Rail (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/forge/\" rel=\"noopener noreferrer\">Forge Runner (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/skyrail/\" rel=\"noopener noreferrer\">Skyrail (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/ridge/\" rel=\"noopener noreferrer\">Summit Ridge (Mandrh) {}</a></p>\n\
 <div class=\"eyebrow\">VYUHA 3D MATCH-3 QUARTET</div>\n\
@@ -773,7 +773,9 @@ pub fn render_play_hub(
 <div class=\"eyebrow\">VYUHA 3D DRIFT RACER QUARTET</div>\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Drift (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/turbo/\" rel=\"noopener noreferrer\">Forge Turbo (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/apex/\" rel=\"noopener noreferrer\">Prism Apex (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/vector/\" rel=\"noopener noreferrer\">Summit Vector (Mandrh) {}</a></p>\n\
 <div class=\"eyebrow\">VYUHA 3D SPACE RAIL-SHOOTER QUARTET</div>\
-<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Vanguard (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/starforge/\" rel=\"noopener noreferrer\">Forge Nova (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/pulsar/\" rel=\"noopener noreferrer\">Prism Pulsar (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/sentinel/\" rel=\"noopener noreferrer\">Summit Sentinel (Mandrh) {}</a></p>\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Vanguard (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/starforge/\" rel=\"noopener noreferrer\">Forge Nova (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/pulsar/\" rel=\"noopener noreferrer\">Prism Pulsar (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/sentinel/\" rel=\"noopener noreferrer\">Summit Sentinel (Mandrh) {}</a></p>\n\
+<div class=\"eyebrow\">VYUHA 3D MINI-GOLF QUARTET</div>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Green (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagputt/\" rel=\"noopener noreferrer\">Forge Putt (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismputt/\" rel=\"noopener noreferrer\">Prism Putt (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/green/\" rel=\"noopener noreferrer\">Summit Green (Mandrh) {}</a></p>\
 </section>\n",
         href("/learn/play/metro/"),
         icon("arrow-right"),
@@ -806,6 +808,11 @@ pub fn render_play_hub(
         icon("arrow-right"),
         icon("arrow-right"),
         href("/learn/play/vanguard/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        href("/learn/play/green/"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
