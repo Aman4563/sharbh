@@ -2,7 +2,7 @@
 # GENERATED FROM brand/tokens.toml + brand/themes/*.toml
 schema_version: 2
 version: "0.0.1"
-tokens_schema_sha256: "1da944bcd46a4a64a41173ecc11043bd5975854c54bf3870d5cb0798fd4744e8"
+tokens_schema_sha256: "0cf87f2be2640b669dc85870bda6d64ebd5fc390a4cb0bfd61cdbb4c2d19a25d"
 default_family: "sharbh"
 default_theme: "sharbh-dark"
 family_count: 11
@@ -130,7 +130,7 @@ Sharbh ships **11 symmetric light/dark Indic-Scholarly families (`22` themes)** 
 | `yantra-dark` | `dark` | `yantra` | `>= 4.5:1` | `#061D1E` | `#E9F4F5` | `#EAB308` | `dark` |
 | `yantra-light` | `light` | `yantra` | `>= 4.5:1` | `#D7F0F0` | `#0A1919` | `#78350F` | `light` |
 | `shulni-dark` | `dark` | `shulni` | `>= 4.5:1` | `#08241A` | `#ECFDF5` | `#10B981` | `dark` |
-| `shulni-light` | `light` | `shulni` | `>= 4.5:1` | `#ECFDF5` | `#062016` | `#065F46` | `light` |
+| `shulni-light` | `light` | `shulni` | `>= 4.5:1` | `#EFFDF6` | `#062016` | `#065F46` | `light` |
 | `prangri-dark` | `dark` | `prangri` | `>= 4.5:1` | `#051925` | `#EBF3F9` | `#ED9C0A` | `dark` |
 | `prangri-light` | `light` | `prangri` | `>= 4.5:1` | `#E4F4FF` | `#0D171E` | `#7F5600` | `light` |
 | `mandrh-dark` | `dark` | `mandrh` | `>= 4.5:1` | `#181021` | `#F8FAFC` | `#F472B6` | `dark` |
