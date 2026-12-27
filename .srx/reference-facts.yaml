@@ -326,6 +326,7 @@ cmd: srx|plugin tap list|srx-plugin-tap-list|shipped|--json,--state-dir|List syn
 cmd: srx|plugin tap sync|srx-plugin-tap-sync|shipped|--allow-wasi-plugins,--json,--now-utc,--root,--snapshot,--state-dir,--tap-id|Verify a signed static Sharbh Hub snapshot and persist monotonic tap state
 cmd: srx|plugin unquarantine|srx-plugin-unquarantine|shipped|--json,--state-dir,--via-daemon|Clear quarantine for a plugin bundle and return it to Active
 cmd: srx|plugin validate|srx-plugin-validate|shipped|--json|Validate plugin.toml, SPDX license, and regular-file BLAKE3 Merkle root
+cmd: srx|plugin verify-hub-wasi|srx-plugin-verify-hub-wasi|shipped|--bin-dir,--json|Verify a Hub `WasiPlugin` spec out-of-process via sibling `srx-wasm` (`FF-172`)
 cmd: srx|plugin verify-lock|srx-plugin-verify-lock|shipped|--json|Verify a plugin bundle against its pinned plugins.lock entry (FF-167)
 cmd: srx|plugin verify-repo|srx-plugin-verify-repo|shipped|--json,--reconcile,--require-committed-head,--state-dir|Validate repository .srx/plugins.toml pins against approvals and revocations
 cmd: srx|plugin verify-sigstore|srx-plugin-verify-sigstore|shipped|--artifact-sha256,--bundle,--json,--trusted-root|Verify an offline Sigstore/Rekor bundle against a pinned TrustedRoot (`FF-172`)
