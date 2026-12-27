@@ -3,6 +3,6 @@
 # Bans only dangerous primitives that do not require importing `srx-sys`.
 
 disallowed-methods = [
-    { path = "std::os::unix::fs::PermissionsExt::from_mode", reason = "avoid setting arbitrary Unix file modes outside srx-sys" },
-    { path = "std::os::unix::fs::symlink", reason = "avoid creating symlinks on confined paths" },
+    { path = "std::os::unix::fs::PermissionsExt::from_mode", reason = "avoid setting arbitrary Unix file modes outside srx-sys", allow-invalid = true },
+    { path = "std::os::unix::fs::symlink", reason = "avoid creating symlinks on confined paths", allow-invalid = true },
 ]

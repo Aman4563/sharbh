@@ -12,7 +12,7 @@ use srx_proto::{
     CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT, CMD_CHAT_SESSION_GET,
     CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE, CMD_CHAT_SESSION_UPDATE,
     CMD_CUSTOMIZATION_LIST, CMD_DEVICE_APPROVAL_CHECK, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST,
-    CMD_DIFF_COMMENT_RESOLVE, CMD_EVENTS_SUBSCRIBE, CMD_GATE_CREATE, CMD_GATE_LIST,
+    CMD_DIFF_COMMENT_RESOLVE, CMD_GATE_CREATE, CMD_GATE_LIST,
     CMD_GATE_RESOLVE, CMD_ID_DEVICE_ADD, CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE,
     CMD_ID_FEDERATION_BIND, CMD_ID_FEDERATION_LIST, CMD_ID_FEDERATION_REVOKE, CMD_ID_INIT,
     CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_PROFILE_LIST, CMD_ID_RECOVERY_EXPORT,
@@ -36,7 +36,7 @@ use srx_proto::{
     CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
     CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
     CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
-    ChatSessionListReq, DaemonEventFrame, DiffCommentListReq, EventsSubscribeReq, GateListReq,
+    ChatSessionListReq, DaemonEventFrame, DiffCommentListReq, GateListReq,
     McpGrantsListReq, MediaStatRangeReq, PairedDeviceRecord, PinSyncReq, PlanGetRequest,
     PluginActionReq, PluginApproveReq, QuotaSummaryResp, SessionReadReq, SessionReadResp,
     SessionResizeReq, SessionWriteReq, SurfaceKind, SwarmPushEvent, TaskListReq,
@@ -44,7 +44,10 @@ use srx_proto::{
     WorktreeDiffFileReq, WorktreeDiffSummaryReq, WorktreeRecord, rpc_kind,
 };
 #[cfg(unix)]
-use srx_proto::{LocalRpcClient, SocketPlane, SwarmEventSubscribeRequest};
+use srx_proto::{
+    CMD_EVENTS_SUBSCRIBE, EventsSubscribeReq, LocalRpcClient, SocketPlane,
+    SwarmEventSubscribeRequest,
+};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
@@ -460,6 +463,7 @@ impl DaemonEventBroker {
         broker
     }
 
+    #[cfg(unix)]
     fn latest_seq(&self) -> u64 {
         self.ring
             .lock()
@@ -468,6 +472,7 @@ impl DaemonEventBroker {
             .unwrap_or(0)
     }
 
+    #[cfg(any(unix, test))]
     fn publish(&self, frame: DaemonEventFrame) {
         if !is_valid_sse_v2_topic(&frame.topic)
             || frame.payload_json.len() > MAX_SSE_V2_PAYLOAD_BYTES
