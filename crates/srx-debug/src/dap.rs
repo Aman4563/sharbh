@@ -155,6 +155,49 @@ pub fn decode_dap_frame(buf: &[u8]) -> Result<Option<(DapMessage, usize)>, Debug
     Ok(Some((msg, total_len)))
 }
 
+/// Reads one bounded DAP frame from any buffered `BufRead` without 1-byte header syscalls.
+pub fn read_dap_frame_from_bufread<R: std::io::BufRead>(
+    reader: &mut R,
+) -> Result<Option<DapMessage>, DebugError> {
+    let mut header = Vec::with_capacity(64);
+    let mut line = Vec::with_capacity(64);
+    loop {
+        line.clear();
+        let n = reader
+            .read_until(b'\n', &mut line)
+            .map_err(|e| DebugError::InvalidFrame(format!("read dap header failed: {e}")))?;
+        if n == 0 {
+            if header.is_empty() {
+                return Ok(None);
+            }
+            return Err(DebugError::InvalidFrame(
+                "unexpected EOF inside dap header".to_owned(),
+            ));
+        }
+        if header.len().saturating_add(line.len()) > MAX_DAP_HEADER_BYTES + 4 {
+            return Err(DebugError::InvalidFrame(
+                "dap header terminator missing within 8 KiB".to_owned(),
+            ));
+        }
+        header.extend_from_slice(&line);
+        if header.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    let header_end = header.len() - 4;
+    let header_str = std::str::from_utf8(&header[..header_end])
+        .map_err(|_| DebugError::InvalidFrame("dap header must be valid UTF-8".to_owned()))?;
+    let len = parse_dap_headers(header_str)?;
+    let mut body = vec![0u8; len];
+    reader
+        .read_exact(&mut body)
+        .map_err(|e| DebugError::InvalidFrame(format!("read dap body failed: {e}")))?;
+    let msg = serde_json::from_slice::<DapMessage>(&body)
+        .map_err(|e| DebugError::InvalidFrame(format!("decode dap json failed: {e}")))?;
+    validate_dap_message(&msg)?;
+    Ok(Some(msg))
+}
+
 /// Reads one bounded DAP frame from `reader`, returning `Ok(None)` on clean EOF.
 pub fn read_dap_frame_from_reader<R: std::io::Read>(
     reader: &mut R,
@@ -397,6 +440,127 @@ impl DapSessionState {
         }
     }
 
+    /// Builds a DAP `launch` request.
+    pub fn build_launch_request(&mut self, arguments: serde_json::Value) -> DapMessage {
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "launch".to_owned(),
+            arguments: Some(arguments),
+        }
+    }
+
+    /// Builds a DAP `attach` request.
+    pub fn build_attach_request(&mut self, arguments: serde_json::Value) -> DapMessage {
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "attach".to_owned(),
+            arguments: Some(arguments),
+        }
+    }
+
+    /// Builds a DAP `configurationDone` request.
+    pub fn build_configuration_done_request(&mut self) -> DapMessage {
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "configurationDone".to_owned(),
+            arguments: None,
+        }
+    }
+
+    /// Builds a DAP `threads` request.
+    pub fn build_threads_request(&mut self) -> DapMessage {
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "threads".to_owned(),
+            arguments: None,
+        }
+    }
+
+    /// Builds a DAP `stackTrace` request for `thread_id`.
+    pub fn build_stack_trace_request(
+        &mut self,
+        thread_id: u32,
+        start_frame: Option<u32>,
+        levels: Option<u32>,
+    ) -> DapMessage {
+        let mut args = serde_json::Map::new();
+        args.insert("threadId".to_owned(), json!(thread_id));
+        if let Some(start) = start_frame {
+            args.insert("startFrame".to_owned(), json!(start));
+        }
+        if let Some(lv) = levels {
+            args.insert("levels".to_owned(), json!(lv));
+        }
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "stackTrace".to_owned(),
+            arguments: Some(serde_json::Value::Object(args)),
+        }
+    }
+
+    /// Builds a DAP `scopes` request for `frame_id`.
+    pub fn build_scopes_request(&mut self, frame_id: u64) -> DapMessage {
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "scopes".to_owned(),
+            arguments: Some(json!({ "frameId": frame_id })),
+        }
+    }
+
+    /// Builds a DAP `variables` request for `variables_reference`.
+    pub fn build_variables_request(&mut self, variables_reference: u64) -> DapMessage {
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "variables".to_owned(),
+            arguments: Some(json!({ "variablesReference": variables_reference })),
+        }
+    }
+
+    /// Builds a DAP `continue` request for `thread_id`.
+    pub fn build_continue_request(&mut self, thread_id: u32) -> DapMessage {
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "continue".to_owned(),
+            arguments: Some(json!({ "threadId": thread_id })),
+        }
+    }
+
+    /// Builds a DAP `next` (step over) request for `thread_id`.
+    pub fn build_next_request(&mut self, thread_id: u32) -> DapMessage {
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "next".to_owned(),
+            arguments: Some(json!({ "threadId": thread_id })),
+        }
+    }
+
+    /// Builds a DAP `stepIn` request for `thread_id`.
+    pub fn build_step_in_request(&mut self, thread_id: u32) -> DapMessage {
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "stepIn".to_owned(),
+            arguments: Some(json!({ "threadId": thread_id })),
+        }
+    }
+
+    /// Builds a DAP `stepOut` request for `thread_id`.
+    pub fn build_step_out_request(&mut self, thread_id: u32) -> DapMessage {
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "stepOut".to_owned(),
+            arguments: Some(json!({ "threadId": thread_id })),
+        }
+    }
+
+    /// Builds a DAP `pause` request for `thread_id`.
+    pub fn build_pause_request(&mut self, thread_id: u32) -> DapMessage {
+        DapMessage::Request {
+            seq: self.alloc_seq(),
+            command: "pause".to_owned(),
+            arguments: Some(json!({ "threadId": thread_id })),
+        }
+    }
+
     /// Builds a DAP `disconnect` request.
     pub fn build_disconnect_request(&mut self, terminate_debuggee: bool) -> DapMessage {
         DapMessage::Request {
@@ -527,5 +691,56 @@ mod tests {
             body: None,
         });
         assert!(session.pending_bp_requests.is_empty());
+    }
+
+    #[test]
+    fn bufread_decodes_consecutive_frames_and_lifecycle_builders() {
+        let mut session = DapSessionState::new();
+        let reqs = vec![
+            session.build_launch_request(json!({ "program": "/bin/app" })),
+            session.build_attach_request(json!({ "pid": 42 })),
+            session.build_configuration_done_request(),
+            session.build_threads_request(),
+            session.build_stack_trace_request(1, Some(0), Some(10)),
+            session.build_scopes_request(7),
+            session.build_variables_request(9),
+            session.build_continue_request(1),
+            session.build_next_request(1),
+            session.build_step_in_request(1),
+            session.build_step_out_request(1),
+            session.build_pause_request(1),
+        ];
+        let expected_cmds = [
+            "launch",
+            "attach",
+            "configurationDone",
+            "threads",
+            "stackTrace",
+            "scopes",
+            "variables",
+            "continue",
+            "next",
+            "stepIn",
+            "stepOut",
+            "pause",
+        ];
+        let mut wire = Vec::new();
+        for r in &reqs {
+            if let Ok(bytes) = encode_dap_frame(r) {
+                wire.extend_from_slice(&bytes);
+            }
+        }
+        let mut cursor = std::io::BufReader::new(std::io::Cursor::new(wire));
+        for expected in expected_cmds {
+            let msg = read_dap_frame_from_bufread(&mut cursor)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| panic!("missing frame for {expected}"));
+            match msg {
+                DapMessage::Request { command, .. } => assert_eq!(command, expected),
+                _ => panic!("expected request for {expected}"),
+            }
+        }
+        assert!(matches!(read_dap_frame_from_bufread(&mut cursor), Ok(None)));
     }
 }

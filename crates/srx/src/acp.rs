@@ -186,6 +186,18 @@ pub const JSONRPC_INVALID_REQUEST: i32 = -32600;
 pub const JSONRPC_METHOD_NOT_FOUND: i32 = -32601;
 /// JSON-RPC error code: invalid params.
 pub const JSONRPC_INVALID_PARAMS: i32 = -32602;
+/// Official ACP error code: authentication required.
+#[allow(dead_code)]
+pub const ACP_ERR_AUTH_REQUIRED: i32 = -32001;
+/// Official ACP error code: resource not found.
+#[allow(dead_code)]
+pub const ACP_ERR_RESOURCE_NOT_FOUND: i32 = -32002;
+/// Official ACP error code: policy denied.
+#[allow(dead_code)]
+pub const ACP_ERR_POLICY_DENIED: i32 = -32003;
+/// Official ACP error code: session busy.
+#[allow(dead_code)]
+pub const ACP_ERR_SESSION_BUSY: i32 = -32004;
 
 /// Configuration passed when launching `srx acp`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -219,12 +231,13 @@ struct JsonRpcIncoming {
     params: Value,
 }
 
-/// Stateful NDJSON ACP v2 server handler.
+/// Stateful NDJSON ACP server handler (supports official ACP v1 and legacy v2).
 #[derive(Debug)]
 pub struct AcpServer {
     config: AcpServerConfig,
     sessions: BTreeMap<String, AcpSessionState>,
     next_session_seq: u64,
+    official_schema: bool,
 }
 
 impl AcpServer {
@@ -234,6 +247,28 @@ impl AcpServer {
             config,
             sessions: BTreeMap::new(),
             next_session_seq: 1,
+            official_schema: false,
+        }
+    }
+
+    fn extract_prompt_text(val: Option<&Value>) -> Result<String, String> {
+        let Some(raw) = val else {
+            return Ok(String::new());
+        };
+        match raw {
+            Value::String(s) => Ok(s.clone()),
+            Value::Array(blocks) => {
+                let mut parts = Vec::new();
+                for block in blocks {
+                    if block.get("type").and_then(Value::as_str) == Some("text")
+                        && let Some(text) = block.get("text").and_then(Value::as_str)
+                    {
+                        parts.push(text);
+                    }
+                }
+                Ok(parts.join("\n"))
+            }
+            _ => Err("prompt must be a string or ContentBlock array".to_owned()),
         }
     }
 
@@ -291,29 +326,74 @@ impl AcpServer {
             )];
         }
         match req.method.as_str() {
-            "initialize" => vec![Self::ok_response(
-                id,
-                json!({
-                    "protocolVersion": "2.0",
-                    "serverInfo": {
-                        "name": "srx",
-                        "version": env!("CARGO_PKG_VERSION"),
-                    },
-                    "capabilities": {
-                        "planMode": true,
-                        "sessionFork": true,
-                        "slashCommands": true,
-                        "mcp": true,
-                        "browser": true,
-                        "sandbox": true,
-                        "settings": true,
-                        "subagents": true,
-                        "learn": true,
-                        "schedules": true,
-                        "modes": ["Build", "Plan", "General", "Explore"],
-                    }
-                }),
-            )],
+            "initialize" => {
+                if req
+                    .params
+                    .get("protocolVersion")
+                    .and_then(Value::as_u64)
+                    .is_some()
+                {
+                    self.official_schema = true;
+                }
+                if self.official_schema {
+                    vec![Self::ok_response(
+                        id,
+                        json!({
+                            "protocolVersion": srx_proto::ACP_PROTOCOL_VERSION,
+                            "agentInfo": {
+                                "name": "srx",
+                                "title": "Sharbh",
+                                "version": env!("CARGO_PKG_VERSION"),
+                            },
+                            "agentCapabilities": {
+                                "loadSession": false,
+                                "promptCapabilities": {
+                                    "embeddedContext": true,
+                                    "image": false,
+                                    "audio": false,
+                                },
+                                "mcpCapabilities": {
+                                    "http": true,
+                                    "sse": false,
+                                },
+                            },
+                            "_meta": {
+                                "sharbh": {
+                                    "planMode": true,
+                                    "sessionFork": true,
+                                    "slashCommands": true,
+                                    "sandbox": true,
+                                    "modes": ["Build", "Plan", "General", "Explore"],
+                                }
+                            }
+                        }),
+                    )]
+                } else {
+                    vec![Self::ok_response(
+                        id,
+                        json!({
+                            "protocolVersion": "2.0",
+                            "serverInfo": {
+                                "name": "srx",
+                                "version": env!("CARGO_PKG_VERSION"),
+                            },
+                            "capabilities": {
+                                "planMode": true,
+                                "sessionFork": true,
+                                "slashCommands": true,
+                                "mcp": true,
+                                "browser": true,
+                                "sandbox": true,
+                                "settings": true,
+                                "subagents": true,
+                                "learn": true,
+                                "schedules": true,
+                                "modes": ["Build", "Plan", "General", "Explore"],
+                            }
+                        }),
+                    )]
+                }
+            }
             "session/new" => {
                 if self.sessions.len() >= MAX_ACP_SESSIONS {
                     return vec![Self::err_response(
@@ -400,11 +480,12 @@ impl AcpServer {
                         "Missing sessionId",
                     )];
                 };
-                let prompt = req
-                    .params
-                    .get("prompt")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let prompt = match Self::extract_prompt_text(req.params.get("prompt")) {
+                    Ok(p) => p,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
                 if prompt.len() > MAX_ACP_PROMPT_BYTES {
                     return vec![Self::err_response(
                         id,
@@ -430,7 +511,58 @@ impl AcpServer {
                 sess.turn_count = sess.turn_count.saturating_add(1);
                 let trimmed = prompt.trim();
                 let mut frames = Vec::new();
-                if trimmed.starts_with("/plan") {
+                if self.official_schema {
+                    if trimmed.starts_with("/plan") {
+                        sess.mode = "Plan".to_owned();
+                        frames.push(json!({
+                            "jsonrpc": "2.0",
+                            "method": "session/update",
+                            "params": {
+                                "sessionId": sid,
+                                "update": {
+                                    "sessionUpdate": "current_mode_update",
+                                    "currentModeId": "Plan",
+                                }
+                            }
+                        }));
+                        frames.push(json!({
+                            "jsonrpc": "2.0",
+                            "method": "session/update",
+                            "params": {
+                                "sessionId": sid,
+                                "update": {
+                                    "sessionUpdate": "plan",
+                                    "entries": [{
+                                        "content": format!("Planning mode active for: {trimmed}"),
+                                        "priority": "medium",
+                                        "status": "pending",
+                                    }],
+                                }
+                            }
+                        }));
+                    } else {
+                        let text = if trimmed.starts_with("/btw") {
+                            trimmed.strip_prefix("/btw").unwrap_or("").trim().to_owned()
+                        } else {
+                            format!(
+                                "[{} mode] Received prompt ({} chars)",
+                                sess.mode,
+                                trimmed.len()
+                            )
+                        };
+                        frames.push(json!({
+                            "jsonrpc": "2.0",
+                            "method": "session/update",
+                            "params": {
+                                "sessionId": sid,
+                                "update": {
+                                    "sessionUpdate": "agent_message_chunk",
+                                    "content": { "type": "text", "text": text },
+                                }
+                            }
+                        }));
+                    }
+                } else if trimmed.starts_with("/plan") {
                     sess.mode = "Plan".to_owned();
                     frames.push(json!({
                         "jsonrpc": "2.0",
@@ -543,7 +675,19 @@ impl AcpServer {
                     )];
                 };
                 sess.mode = mode.to_owned();
-                vec![
+                let update_frame = if self.official_schema {
+                    json!({
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": sid,
+                            "update": {
+                                "sessionUpdate": "current_mode_update",
+                                "currentModeId": mode,
+                            }
+                        }
+                    })
+                } else {
                     json!({
                         "jsonrpc": "2.0",
                         "method": "session/update",
@@ -552,7 +696,10 @@ impl AcpServer {
                             "update": "mode_change",
                             "mode": mode,
                         }
-                    }),
+                    })
+                };
+                vec![
+                    update_frame,
                     Self::ok_response(id, json!({ "sessionId": sid, "mode": mode })),
                 ]
             }
@@ -1393,6 +1540,14 @@ impl AcpServer {
                 )]
             }
             "session/cancel" => {
+                if id.is_none() {
+                    if let Some(sid) = req.params.get("sessionId").and_then(Value::as_str)
+                        && let Some(sess) = self.sessions.get_mut(sid)
+                    {
+                        sess.cancelled = true;
+                    }
+                    return Vec::new();
+                }
                 if let Some(sid) = req.params.get("sessionId").and_then(Value::as_str)
                     && let Some(sess) = self.sessions.get_mut(sid)
                 {
@@ -1759,5 +1914,67 @@ mod tests {
             JSONRPC_INVALID_REQUEST
         );
         Ok(())
+    }
+
+    #[test]
+    fn official_acp_v1_handshake_content_blocks_and_cancel_notification() {
+        assert_eq!(ACP_ERR_AUTH_REQUIRED, -32001);
+        assert_eq!(ACP_ERR_RESOURCE_NOT_FOUND, -32002);
+        assert_eq!(ACP_ERR_POLICY_DENIED, -32003);
+        assert_eq!(ACP_ERR_SESSION_BUSY, -32004);
+
+        let mut server = AcpServer::new(AcpServerConfig {
+            state_dir: None,
+            sandbox: true,
+            add_dirs: Vec::new(),
+        });
+        let init = server.handle_line(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}"#,
+        );
+        assert_eq!(init.len(), 1);
+        assert_eq!(init[0]["result"]["protocolVersion"], 1);
+        assert_eq!(init[0]["result"]["agentInfo"]["name"], "srx");
+        assert!(init[0]["result"]["agentCapabilities"].is_object());
+        assert!(init[0]["result"]["_meta"]["sharbh"].is_object());
+
+        let created = server.handle_line(
+            r#"{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/repo"}}"#,
+        );
+        let sid = created[0]["result"]["sessionId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let prompt_req = json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "session/prompt",
+            "params": {
+                "sessionId": sid,
+                "prompt": [
+                    { "type": "text", "text": "hello" },
+                    { "type": "text", "text": "world" }
+                ]
+            }
+        });
+        let frames = server.handle_line(&prompt_req.to_string());
+        assert!(frames.iter().any(|f| {
+            f["method"] == "session/update"
+                && f["params"]["update"]["sessionUpdate"] == "agent_message_chunk"
+                && f["params"]["update"]["content"]["type"] == "text"
+        }));
+        assert!(
+            frames
+                .iter()
+                .any(|f| f["id"] == 3 && f["result"].is_object())
+        );
+
+        let cancel = json!({
+            "jsonrpc": "2.0",
+            "method": "session/cancel",
+            "params": { "sessionId": sid }
+        });
+        let cancel_frames = server.handle_line(&cancel.to_string());
+        assert!(cancel_frames.is_empty());
+        assert!(server.sessions.get(&sid).is_some_and(|s| s.cancelled));
     }
 }

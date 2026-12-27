@@ -4,6 +4,8 @@ use crate::error::TelemetryError;
 use crate::scrub::scrub_text_value;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 
 /// SARIF severity levels mapped to standard result `level` strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +116,23 @@ fn validate_sarif_rel_path(path: &str) -> Result<String, TelemetryError> {
     Ok(normalized)
 }
 
+fn compute_primary_location_hash(rule_id: &str, uri: &str, start_line: u32) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut hasher = Sha256::new();
+    hasher.update(rule_id.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(uri.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(start_line.to_string().as_bytes());
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
 /// Builds a secret-scrubbed SARIF `2.1.0` JSON log from `findings`.
 pub fn build_sarif_log(
     tool_name: &str,
@@ -137,6 +156,7 @@ pub fn build_sarif_log(
         )));
     }
     let mut results = Vec::with_capacity(findings.len());
+    let mut rule_ids = BTreeSet::new();
     for f in findings {
         let uri = validate_sarif_rel_path(&f.relative_path)?;
         let (rule_id_raw, _) = scrub_text_value(&f.rule_id);
@@ -146,14 +166,19 @@ pub fn build_sarif_log(
                 "SARIF rule_id must be 1..=128 bytes after scrubbing".to_owned(),
             ));
         }
+        rule_ids.insert(rule_id.clone());
         let (message_raw, _) = scrub_text_value(&f.message);
         let message = truncate_utf8_bytes(&message_raw, MAX_SARIF_MESSAGE_BYTES);
         let start_line = f.start_line.max(1);
         let start_column = f.start_column.max(1);
+        let fingerprint = compute_primary_location_hash(&rule_id, &uri, start_line);
         results.push(json!({
             "ruleId": rule_id,
             "level": f.severity.as_str(),
             "message": { "text": message },
+            "partialFingerprints": {
+                "primaryLocationLineHash": fingerprint
+            },
             "locations": [{
                 "physicalLocation": {
                     "artifactLocation": { "uri": uri },
@@ -165,6 +190,7 @@ pub fn build_sarif_log(
             }]
         }));
     }
+    let rules: Vec<Value> = rule_ids.into_iter().map(|id| json!({ "id": id })).collect();
     let (clean_tool, _) = scrub_text_value(tool_name);
     Ok(json!({
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
@@ -173,10 +199,63 @@ pub fn build_sarif_log(
             "tool": {
                 "driver": {
                     "name": clean_tool,
-                    "version": env!("CARGO_PKG_VERSION")
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "rules": rules
                 }
             },
             "results": results
         }]
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emits_deduplicated_driver_rules_and_primary_location_fingerprints()
+    -> Result<(), TelemetryError> {
+        let log = build_sarif_log(
+            "srx-lint",
+            &[
+                SarifFinding {
+                    rule_id: "SRX002".to_owned(),
+                    message: "m1".to_owned(),
+                    relative_path: "src/b.rs".to_owned(),
+                    start_line: 10,
+                    start_column: 2,
+                    severity: SarifSeverity::Warning,
+                },
+                SarifFinding {
+                    rule_id: "SRX001".to_owned(),
+                    message: "m2".to_owned(),
+                    relative_path: "src/a.rs".to_owned(),
+                    start_line: 5,
+                    start_column: 1,
+                    severity: SarifSeverity::Error,
+                },
+                SarifFinding {
+                    rule_id: "SRX002".to_owned(),
+                    message: "m3".to_owned(),
+                    relative_path: "src/b.rs".to_owned(),
+                    start_line: 10,
+                    start_column: 2,
+                    severity: SarifSeverity::Warning,
+                },
+            ],
+        )?;
+        assert_eq!(
+            log["runs"][0]["tool"]["driver"]["rules"],
+            json!([{ "id": "SRX001" }, { "id": "SRX002" }])
+        );
+        let r0 = log["runs"][0]["results"][0]["partialFingerprints"]["primaryLocationLineHash"]
+            .as_str()
+            .unwrap_or_default();
+        let r2 = log["runs"][0]["results"][2]["partialFingerprints"]["primaryLocationLineHash"]
+            .as_str()
+            .unwrap_or_default();
+        assert_eq!(r0.len(), 64);
+        assert_eq!(r0, r2);
+        Ok(())
+    }
 }

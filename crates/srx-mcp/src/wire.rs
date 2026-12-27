@@ -9,8 +9,22 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub use srx_kernel::mcp_wire::{
     JsonRpcError, JsonRpcRequest, JsonRpcResponse, MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES,
-    McpControlMethod, McpMethod,
+    MCP_PROTOCOL_VERSION_LATEST, McpControlMethod, McpMethod, negotiate_mcp_protocol_version,
 };
+
+/// Returns `structuredContent` from a `tools/call` JSON-RPC response when present.
+pub fn extract_tool_call_structured_content(resp: &JsonRpcResponse) -> Option<&Value> {
+    resp.result.as_ref()?.get("structuredContent")
+}
+
+/// Returns `true` when a `tools/call` JSON-RPC response carries `result.isError == true`.
+pub fn tool_call_is_error(resp: &JsonRpcResponse) -> bool {
+    resp.result
+        .as_ref()
+        .and_then(|r| r.get("isError"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
 
 /// Maximum header count accepted by [`build_remote_mcp_headers`].
 pub const MAX_REMOTE_MCP_HEADERS: usize = 64;
@@ -445,5 +459,44 @@ mod tests {
                 "expected rejection for header ({k:?}, {v:?})"
             );
         }
+    }
+
+    #[test]
+    fn mcp_2025_11_25_control_methods_and_structured_tool_helpers() {
+        assert_eq!(
+            McpControlMethod::ResourcesTemplatesList.as_str(),
+            "resources/templates/list"
+        );
+        assert_eq!(McpControlMethod::RootsList.as_str(), "roots/list");
+        assert_eq!(
+            negotiate_mcp_protocol_version("2025-11-25").as_deref(),
+            Ok("2025-11-25")
+        );
+        assert_eq!(
+            negotiate_mcp_protocol_version("2025-06-18").as_deref(),
+            Ok("2025-06-18")
+        );
+        assert_eq!(
+            negotiate_mcp_protocol_version("2025-03-26").as_deref(),
+            Ok("2025-03-26")
+        );
+        assert!(negotiate_mcp_protocol_version("2024-01-01").is_err());
+
+        let resp = JsonRpcResponse::ok(
+            1,
+            serde_json::json!({
+                "structuredContent": { "count": 3 },
+                "isError": true
+            }),
+        );
+        assert_eq!(
+            extract_tool_call_structured_content(&resp),
+            Some(&serde_json::json!({ "count": 3 }))
+        );
+        assert!(tool_call_is_error(&resp));
+
+        let ok_resp = JsonRpcResponse::ok(2, serde_json::json!({ "content": [] }));
+        assert!(extract_tool_call_structured_content(&ok_resp).is_none());
+        assert!(!tool_call_is_error(&ok_resp));
     }
 }

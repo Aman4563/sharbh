@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use srx_mcp::{
     DEFAULT_MCP_REQUEST_TIMEOUT, MAX_MCP_REQUEST_TIMEOUT, MCP_PROTOCOL_VERSION,
-    MIN_MCP_REQUEST_TIMEOUT, McpServerSpec, StdioMcpClient,
+    MCP_PROTOCOL_VERSION_LATEST, MIN_MCP_REQUEST_TIMEOUT, McpServerSpec, StdioMcpClient,
 };
 use srx_mcp::{
     JsonRpcControlRequest, JsonRpcRequest, JsonRpcResponse, McpControlMethod, McpError, McpMethod,
@@ -136,7 +136,7 @@ fn stdio_transport_live_pipe_handshake_tools_and_secret_guards() {
                 "initialize" => {
                     assert_eq!(
                         val["params"]["protocolVersion"].as_str(),
-                        Some(MCP_PROTOCOL_VERSION)
+                        Some(MCP_PROTOCOL_VERSION_LATEST)
                     );
                     Some(JsonRpcResponse::ok(
                         id.unwrap_or(0),
@@ -189,6 +189,10 @@ fn stdio_transport_live_pipe_handshake_tools_and_secret_guards() {
         .initialize("srx-test", "0.0.1")
         .unwrap_or_else(|e| panic!("initialize failed: {e}"));
     assert_eq!(init["protocolVersion"].as_str(), Some(MCP_PROTOCOL_VERSION));
+    assert_eq!(
+        transport.negotiated_protocol_version(),
+        Some(MCP_PROTOCOL_VERSION)
+    );
 
     transport
         .ping()

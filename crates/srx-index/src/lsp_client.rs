@@ -658,9 +658,13 @@ pub struct LspHierarchyItem {
     pub selection_range: LspRange,
 }
 
+/// Maximum `workspace/configuration` items acknowledged in one server request.
+const MAX_WORKSPACE_CONFIG_ITEMS: usize = 256;
+
 /// Capability summary reported by an LSP server during `initialize`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LspServerCapabilities {
+    pub position_encoding: srx_proto::PositionEncoding,
     pub hover: bool,
     pub completion: bool,
     pub signature_help: bool,
@@ -682,6 +686,8 @@ pub struct LspServerCapabilities {
     pub formatting: bool,
     pub call_hierarchy: bool,
     pub type_hierarchy: bool,
+    pub pull_diagnostics: bool,
+    pub inline_completion: bool,
 }
 
 impl LspServerCapabilities {
@@ -693,7 +699,13 @@ impl LspServerCapabilities {
                 _ => true,
             })
         };
+        let position_encoding = caps
+            .get("positionEncoding")
+            .and_then(Value::as_str)
+            .and_then(srx_proto::PositionEncoding::from_lsp_str)
+            .unwrap_or(srx_proto::PositionEncoding::Utf16);
         Self {
+            position_encoding,
             hover: has("hoverProvider"),
             completion: has("completionProvider"),
             signature_help: has("signatureHelpProvider"),
@@ -715,6 +727,8 @@ impl LspServerCapabilities {
             formatting: has("documentFormattingProvider"),
             call_hierarchy: has("callHierarchyProvider"),
             type_hierarchy: has("typeHierarchyProvider"),
+            pull_diagnostics: has("diagnosticProvider"),
+            inline_completion: has("inlineCompletionProvider"),
         }
     }
 }
@@ -927,13 +941,39 @@ impl<T: LspTransport> LspClient<T> {
                         ));
                     }
                 }
-                LspMessage::Request { id: srv_id, .. } => {
-                    // Fail-closed reply for unsupported server-to-client requests.
-                    let _ = self.transport.send(&json!({
-                        "jsonrpc": "2.0",
-                        "id": srv_id,
-                        "error": { "code": -32601, "message": "method not supported" },
-                    }));
+                LspMessage::Request {
+                    id: srv_id,
+                    method: srv_method,
+                    params: srv_params,
+                } => {
+                    let reply = match srv_method.as_str() {
+                        "client/registerCapability"
+                        | "client/unregisterCapability"
+                        | "window/workDoneProgress/create" => json!({
+                            "jsonrpc": "2.0",
+                            "id": srv_id,
+                            "result": Value::Null,
+                        }),
+                        "workspace/configuration" => {
+                            let count = srv_params
+                                .as_ref()
+                                .and_then(|p| p.get("items"))
+                                .and_then(Value::as_array)
+                                .map_or(0, |items| items.len().min(MAX_WORKSPACE_CONFIG_ITEMS));
+                            let result: Vec<Value> = (0..count).map(|_| json!({})).collect();
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": srv_id,
+                                "result": result,
+                            })
+                        }
+                        _ => json!({
+                            "jsonrpc": "2.0",
+                            "id": srv_id,
+                            "error": { "code": -32601, "message": "method not supported" },
+                        }),
+                    };
+                    let _ = self.transport.send(&reply);
                     drained += 1;
                     if drained > MAX_DRAINED_NOTIFICATIONS {
                         return Err(IndexError::InvalidInput(
@@ -977,12 +1017,20 @@ impl<T: LspTransport> LspClient<T> {
             "processId": std::process::id(),
             "rootUri": root_uri,
             "capabilities": {
+                "general": {
+                    "positionEncodings": ["utf-8", "utf-16"],
+                },
                 "textDocument": {
                     "hover": { "contentFormat": ["markdown", "plaintext"] },
                     "completion": { "completionItem": { "snippetSupport": true } },
                     "signatureHelp": {},
                     "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
                     "publishDiagnostics": {},
+                    "diagnostic": {
+                        "dynamicRegistration": false,
+                        "relatedDocumentSupport": false,
+                    },
+                    "inlineCompletion": {},
                     "codeAction": {},
                     "rename": {},
                     "inlayHint": {},
@@ -1091,6 +1139,55 @@ impl<T: LspTransport> LspClient<T> {
             "textDocument/didClose",
             json!({ "textDocument": { "uri": uri } }),
         )
+    }
+
+    /// Queries LSP 3.17/3.18 pull diagnostics (`textDocument/diagnostic`).
+    pub fn pull_diagnostics(
+        &mut self,
+        uri: &str,
+        previous_result_id: Option<&str>,
+    ) -> Result<(Option<String>, Vec<LspDiagnostic>), IndexError> {
+        let mut params = json!({ "textDocument": { "uri": uri } });
+        if let Some(prev) = previous_result_id
+            && let Some(obj) = params.as_object_mut()
+        {
+            obj.insert(
+                "previousResultId".to_owned(),
+                Value::String(prev.to_owned()),
+            );
+        }
+        let res = self.request("textDocument/diagnostic", params)?;
+        let result_id = res
+            .get("resultId")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        if res.get("kind").and_then(Value::as_str) == Some("unchanged") {
+            let cached = self.diagnostics_for(uri).to_vec();
+            return Ok((result_id, cached));
+        }
+        let mut parsed = Vec::new();
+        if let Some(arr) = res.get("items").and_then(Value::as_array) {
+            for item in arr.iter().take(MAX_LSP_DIAGNOSTICS_PER_DOC) {
+                if let Some(diag) = parse_diagnostic(item) {
+                    parsed.push(diag);
+                }
+            }
+        }
+        if !uri.is_empty() && uri.len() <= MAX_LSP_URI_BYTES && !contains_ctrl_or_bidi(uri) {
+            if parsed.is_empty() {
+                self.diagnostics.remove(uri);
+            } else if self.diagnostics.contains_key(uri)
+                || self.diagnostics.len() < MAX_LSP_DIAGNOSTIC_DOCS
+            {
+                self.diagnostics.insert(uri.to_owned(), parsed.clone());
+            }
+        }
+        Ok((result_id, parsed))
+    }
+
+    /// Sends an LSP `$/cancelRequest` notification for request `id`.
+    pub fn cancel_request(&mut self, id: u64) -> Result<(), IndexError> {
+        self.notify("$/cancelRequest", json!({ "id": id }))
     }
 
     /// Queries `textDocument/hover`.
@@ -1927,5 +2024,120 @@ mod batch_ah_tests {
                 "expected env rejection for {bad_env:?}"
             );
         }
+    }
+
+    #[test]
+    fn lsp318_initialize_server_requests_pull_diagnostics_and_cancel()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut tx = InMemoryLspTransport::new();
+        tx.push_incoming(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "capabilities": {
+                    "positionEncoding": "utf-8",
+                    "diagnosticProvider": { "interFileDependencies": false },
+                    "inlineCompletionProvider": true,
+                }
+            }
+        }));
+        let mut client = LspClient::new(tx);
+        let caps = client.initialize("file:///repo")?;
+        assert_eq!(caps.position_encoding, srx_proto::PositionEncoding::Utf8);
+        assert!(caps.pull_diagnostics);
+        assert!(caps.inline_completion);
+        let init_caps = &client.transport_mut().sent[0]["params"]["capabilities"];
+        assert_eq!(
+            init_caps["general"]["positionEncodings"],
+            json!(["utf-8", "utf-16"])
+        );
+        assert_eq!(
+            init_caps["textDocument"]["diagnostic"]["dynamicRegistration"],
+            json!(false)
+        );
+        assert!(init_caps["textDocument"].get("inlineCompletion").is_some());
+
+        // Queue server-to-client requests before pull_diagnostics response.
+        let srv = client.transport_mut();
+        srv.push_incoming(json!({
+            "jsonrpc": "2.0",
+            "id": 90,
+            "method": "window/workDoneProgress/create",
+            "params": { "token": "t1" }
+        }));
+        srv.push_incoming(json!({
+            "jsonrpc": "2.0",
+            "id": 91,
+            "method": "client/registerCapability",
+            "params": { "registrations": [] }
+        }));
+        srv.push_incoming(json!({
+            "jsonrpc": "2.0",
+            "id": 92,
+            "method": "workspace/configuration",
+            "params": { "items": vec![json!({}); 300] }
+        }));
+        srv.push_incoming(json!({
+            "jsonrpc": "2.0",
+            "id": 93,
+            "method": "custom/unsupported",
+            "params": {}
+        }));
+        srv.push_incoming(json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": {
+                "kind": "full",
+                "resultId": "rev-1",
+                "items": [{
+                    "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 4 } },
+                    "severity": 1,
+                    "message": "boom"
+                }]
+            }
+        }));
+        let (rid, diags) = client.pull_diagnostics("file:///repo/src/lib.rs", None)?;
+        assert_eq!(rid.as_deref(), Some("rev-1"));
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].message, "boom");
+
+        let sent = &client.transport_mut().sent;
+        assert!(
+            sent.iter()
+                .any(|m| m["id"] == 90 && m.get("result") == Some(&Value::Null))
+        );
+        assert!(
+            sent.iter()
+                .any(|m| m["id"] == 91 && m.get("result") == Some(&Value::Null))
+        );
+        assert!(sent.iter().any(|m| {
+            m["id"] == 92
+                && m["result"]
+                    .as_array()
+                    .is_some_and(|a| a.len() == MAX_WORKSPACE_CONFIG_ITEMS)
+        }));
+        assert!(
+            sent.iter()
+                .any(|m| m["id"] == 93 && m["error"]["code"] == -32601)
+        );
+
+        client.transport_mut().push_incoming(json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "result": { "kind": "unchanged", "resultId": "rev-1" }
+        }));
+        let (rid2, diags2) = client.pull_diagnostics("file:///repo/src/lib.rs", Some("rev-1"))?;
+        assert_eq!(rid2.as_deref(), Some("rev-1"));
+        assert_eq!(diags2.len(), 1);
+
+        client.cancel_request(77)?;
+        assert!(
+            client
+                .transport_mut()
+                .sent
+                .iter()
+                .any(|m| m["method"] == "$/cancelRequest" && m["params"]["id"] == 77)
+        );
+        Ok(())
     }
 }

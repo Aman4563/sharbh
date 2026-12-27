@@ -11,8 +11,21 @@ use srx_proto::{ActionRisk, ContentDigest, is_invisible_format};
 use std::collections::{BTreeMap, HashSet};
 use zeroize::Zeroizing;
 
-/// MCP protocol version advertised during stdio `initialize` handshakes.
+/// Legacy MCP protocol version retained for fallback negotiation.
 pub const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
+
+/// Latest MCP protocol revision offered during `initialize` handshakes.
+pub const MCP_PROTOCOL_VERSION_LATEST: &str = srx_proto::MCP_PROTOCOL_VERSION_LATEST;
+
+/// Validates and returns the canonical static MCP protocol version negotiated with a server.
+pub fn negotiate_mcp_protocol_version(server_version: &str) -> Result<&'static str, String> {
+    match server_version.trim() {
+        "2025-11-25" => Ok("2025-11-25"),
+        "2025-06-18" => Ok("2025-06-18"),
+        "2025-03-26" => Ok("2025-03-26"),
+        other => Err(format!("unsupported MCP protocolVersion '{other}'")),
+    }
+}
 
 /// Maximum byte size of a JSON-RPC NDJSON frame (`4 MiB`).
 pub const MAX_JSONRPC_FRAME_BYTES: usize = 4 * 1024 * 1024;
@@ -65,6 +78,10 @@ pub enum McpControlMethod {
     Ping,
     #[serde(rename = "resources/list")]
     ResourcesList,
+    #[serde(rename = "resources/templates/list")]
+    ResourcesTemplatesList,
+    #[serde(rename = "roots/list")]
+    RootsList,
     #[serde(rename = "prompts/get")]
     PromptsGet,
     #[serde(rename = "tools/search")]
@@ -81,6 +98,8 @@ impl McpControlMethod {
             Self::NotificationsInitialized => "notifications/initialized",
             Self::Ping => "ping",
             Self::ResourcesList => "resources/list",
+            Self::ResourcesTemplatesList => "resources/templates/list",
+            Self::RootsList => "roots/list",
             Self::PromptsGet => "prompts/get",
             Self::ToolsSearch => "tools/search",
             Self::SkillsSearch => "skills/search",

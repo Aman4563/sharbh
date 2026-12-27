@@ -70,18 +70,38 @@ pub fn map_span_to_otlp_json(
     ];
     for (k, v) in clean.attrs {
         let mapped = map_semconv_key(&k);
-        attributes.push(json!({ "key": mapped, "value": { "stringValue": v } }));
+        let value = if matches!(
+            mapped,
+            "gen_ai.usage.input_tokens"
+                | "gen_ai.usage.output_tokens"
+                | "gen_ai.usage.cache_read.input_tokens"
+                | "gen_ai.usage.cache_creation.input_tokens"
+        ) && let Ok(parsed) = v.trim().parse::<i64>()
+        {
+            json!({ "intValue": parsed.to_string() })
+        } else {
+            json!({ "stringValue": v })
+        };
+        attributes.push(json!({ "key": mapped, "value": value }));
     }
-    json!({
+    let mut span = json!({
         "traceId": hex_encode(&clean.trace_id),
         "spanId": hex_encode(&clean.span_id),
-        "parentSpanId": clean.parent_span_id.map(|p| hex_encode(&p)),
         "name": clean.operation,
         "startTimeUnixNano": clean.start_unix_ns.to_string(),
         "endTimeUnixNano": clean.end_unix_ns.to_string(),
         "status": { "code": if clean.status_ok { 1 } else { 2 } },
         "attributes": attributes,
-    })
+    });
+    if let Some(parent) = clean.parent_span_id
+        && let Some(obj) = span.as_object_mut()
+    {
+        obj.insert(
+            "parentSpanId".to_owned(),
+            Value::String(hex_encode(&parent)),
+        );
+    }
+    span
 }
 
 /// Maximum permitted byte length for an OTLP exporter endpoint URL.
@@ -291,5 +311,51 @@ mod tests {
             map_semconv_key("cache_creation_input_tokens"),
             "gen_ai.usage.cache_creation.input_tokens"
         );
+    }
+
+    #[test]
+    fn omits_none_parent_span_id_and_encodes_token_counts_as_int_value() {
+        let mut ev = srx_proto::AdeSpanEvent {
+            trace_id: [1u8; 16],
+            span_id: [2u8; 8],
+            parent_span_id: None,
+            change_id: None,
+            session_id: srx_proto::SessionId([3u8; 16]),
+            bucket: srx_proto::SpanBucket::Llm,
+            operation: "chat".to_owned(),
+            start_unix_ns: 10,
+            end_unix_ns: 20,
+            status_ok: true,
+            dropped_spans_total: 0,
+            attrs: vec![
+                ("input_tokens".to_owned(), "128".to_owned()),
+                ("output_tokens".to_owned(), "64".to_owned()),
+                ("cached_input_tokens".to_owned(), "32".to_owned()),
+                ("cache_creation_input_tokens".to_owned(), "16".to_owned()),
+                ("provider_name".to_owned(), "openai".to_owned()),
+            ],
+        };
+        let span = super::map_span_to_otlp_json(&ev, false, true);
+        assert!(span.get("parentSpanId").is_none());
+        let attrs = span["attributes"].as_array().cloned().unwrap_or_default();
+        assert!(attrs.iter().any(|a| {
+            a["key"] == "gen_ai.usage.input_tokens" && a["value"]["intValue"] == "128"
+        }));
+        assert!(attrs.iter().any(|a| {
+            a["key"] == "gen_ai.usage.output_tokens" && a["value"]["intValue"] == "64"
+        }));
+        assert!(attrs.iter().any(|a| {
+            a["key"] == "gen_ai.usage.cache_read.input_tokens" && a["value"]["intValue"] == "32"
+        }));
+        assert!(attrs.iter().any(|a| {
+            a["key"] == "gen_ai.usage.cache_creation.input_tokens" && a["value"]["intValue"] == "16"
+        }));
+        assert!(attrs.iter().any(|a| {
+            a["key"] == "gen_ai.provider.name" && a["value"]["stringValue"] == "openai"
+        }));
+
+        ev.parent_span_id = Some([0xabu8; 8]);
+        let with_parent = super::map_span_to_otlp_json(&ev, false, true);
+        assert_eq!(with_parent["parentSpanId"], "abababababababab");
     }
 }

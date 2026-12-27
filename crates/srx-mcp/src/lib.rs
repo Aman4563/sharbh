@@ -74,8 +74,9 @@ pub use skill::{
 };
 pub use stdio::{
     DEFAULT_MCP_REQUEST_TIMEOUT, MAX_MCP_REQUEST_TIMEOUT, MCP_PROTOCOL_VERSION,
-    MIN_MCP_REQUEST_TIMEOUT, StdioMcpClient, StdioMcpTransport, check_outbound_json_secrets,
-    read_bounded_ndjson_line, scrub_inbound_json_value, verify_pinned_stdio_binary,
+    MCP_PROTOCOL_VERSION_LATEST, MIN_MCP_REQUEST_TIMEOUT, StdioMcpClient, StdioMcpTransport,
+    check_outbound_json_secrets, read_bounded_ndjson_line, scrub_inbound_json_value,
+    verify_pinned_stdio_binary,
 };
 pub use wire::{
     HEADER_POLICY_APPLIED, HEADER_TELEMETRY_ROLE, JsonRpcControlRequest, JsonRpcError,
@@ -83,4 +84,5 @@ pub use wire::{
     MAX_REMOTE_HEADER_LEN, MAX_REMOTE_MCP_HEADERS, McpControlMethod, McpMethod,
     build_remote_mcp_headers, check_json_depth, decode_request_frame, decode_response_frame,
     encode_control_request_frame, encode_request_frame, encode_response_frame,
+    extract_tool_call_structured_content, negotiate_mcp_protocol_version, tool_call_is_error,
 };

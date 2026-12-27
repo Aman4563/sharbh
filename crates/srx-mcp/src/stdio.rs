@@ -22,7 +22,34 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 /// Supported MCP wire protocol revision.
-pub use srx_kernel::mcp_wire::MCP_PROTOCOL_VERSION;
+pub use srx_kernel::mcp_wire::{
+    MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_LATEST, negotiate_mcp_protocol_version,
+};
+
+/// Maximum interleaved server notifications drained while awaiting one MCP response.
+const MAX_MCP_DRAINED_NOTIFICATIONS: usize = 256;
+
+fn is_mcp_notification_frame(line: &[u8]) -> bool {
+    let Ok(val) = serde_json::from_slice::<Value>(line) else {
+        return false;
+    };
+    let Some(obj) = val.as_object() else {
+        return false;
+    };
+    obj.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
+        && obj.get("method").and_then(Value::as_str).is_some()
+        && !obj.contains_key("id")
+}
+
+fn resolve_negotiated_protocol_version(result: Option<&Value>) -> Result<&'static str, McpError> {
+    let Some(raw) = result
+        .and_then(|v| v.get("protocolVersion"))
+        .and_then(Value::as_str)
+    else {
+        return Ok(MCP_PROTOCOL_VERSION);
+    };
+    negotiate_mcp_protocol_version(raw).map_err(|detail| McpError::TransportFailed { detail })
+}
 
 /// Default per-request read timeout enforced by [`StdioMcpClient`].
 pub const DEFAULT_MCP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -421,7 +448,7 @@ fn decode_and_scrub_response(id: u64, line: &[u8]) -> Result<JsonRpcResponse, Mc
 
 fn initialize_params(client_name: &str, client_version: &str) -> Value {
     json!({
-        "protocolVersion": MCP_PROTOCOL_VERSION,
+        "protocolVersion": MCP_PROTOCOL_VERSION_LATEST,
         "capabilities": {},
         "clientInfo": {
             "name": client_name,
@@ -436,6 +463,7 @@ pub struct StdioMcpTransport<R: BufRead, W: Write> {
     writer: W,
     next_id: u64,
     max_frame_bytes: usize,
+    negotiated_protocol_version: Option<&'static str>,
 }
 
 impl<R: BufRead, W: Write> StdioMcpTransport<R, W> {
@@ -446,7 +474,14 @@ impl<R: BufRead, W: Write> StdioMcpTransport<R, W> {
             writer,
             next_id: 1,
             max_frame_bytes: MAX_JSONRPC_FRAME_BYTES,
+            negotiated_protocol_version: None,
         }
+    }
+
+    /// Returns the MCP protocol version negotiated during `initialize`, if completed.
+    #[must_use]
+    pub fn negotiated_protocol_version(&self) -> Option<&'static str> {
+        self.negotiated_protocol_version
     }
 
     /// Overrides the per-frame NDJSON byte cap (clamped to `64..=MAX_JSONRPC_FRAME_BYTES`).
@@ -477,13 +512,25 @@ impl<R: BufRead, W: Write> StdioMcpTransport<R, W> {
             .map_err(|e| McpError::TransportFailed {
                 detail: format!("failed writing MCP request frame: {e}"),
             })?;
-        let line =
-            read_bounded_ndjson_line(&mut self.reader, self.max_frame_bytes)?.ok_or_else(|| {
-                McpError::TransportFailed {
+        let mut drained = 0usize;
+        loop {
+            let line = read_bounded_ndjson_line(&mut self.reader, self.max_frame_bytes)?
+                .ok_or_else(|| McpError::TransportFailed {
                     detail: "MCP server closed stdout before sending response".to_owned(),
+                })?;
+            if is_mcp_notification_frame(&line) {
+                drained += 1;
+                if drained > MAX_MCP_DRAINED_NOTIFICATIONS {
+                    return Err(McpError::FrameInvalid {
+                        reason: format!(
+                            "MCP notification drain limit ({MAX_MCP_DRAINED_NOTIFICATIONS}) exceeded"
+                        ),
+                    });
                 }
-            })?;
-        decode_and_scrub_response(id, &line)
+                continue;
+            }
+            return decode_and_scrub_response(id, &line);
+        }
     }
 
     /// Sends a standard [`McpMethod`] request and returns the scrubbed, id-verified response.
@@ -529,7 +576,7 @@ impl<R: BufRead, W: Write> StdioMcpTransport<R, W> {
             })
     }
 
-    /// Runs the MCP `2025-03-26` `initialize` + `notifications/initialized` handshake.
+    /// Runs the MCP `2025-11-25` (with fallback) `initialize` + `notifications/initialized` handshake.
     pub fn initialize(
         &mut self,
         client_name: &str,
@@ -544,6 +591,8 @@ impl<R: BufRead, W: Write> StdioMcpTransport<R, W> {
                 detail: format!("MCP initialize failed ({}): {}", err.code, err.message),
             });
         }
+        let negotiated = resolve_negotiated_protocol_version(resp.result.as_ref())?;
+        self.negotiated_protocol_version = Some(negotiated);
         self.send_notification(McpControlMethod::NotificationsInitialized, json!({}))?;
         Ok(resp.result.unwrap_or(Value::Null))
     }
@@ -595,6 +644,7 @@ pub struct StdioMcpClient {
     stderr_thread: Option<JoinHandle<()>>,
     next_id: u64,
     request_timeout: Duration,
+    negotiated_protocol_version: Option<&'static str>,
 }
 
 impl StdioMcpClient {
@@ -726,7 +776,14 @@ impl StdioMcpClient {
             stderr_thread,
             next_id: 1,
             request_timeout: DEFAULT_MCP_REQUEST_TIMEOUT,
+            negotiated_protocol_version: None,
         })
+    }
+
+    /// Returns the MCP protocol version negotiated during `initialize`, if completed.
+    #[must_use]
+    pub fn negotiated_protocol_version(&self) -> Option<&'static str> {
+        self.negotiated_protocol_version
     }
 
     /// Sets the per-request response deadline (clamped to `MIN_MCP_REQUEST_TIMEOUT..=MAX_MCP_REQUEST_TIMEOUT`).
@@ -800,34 +857,48 @@ impl StdioMcpClient {
         frame: &[u8],
     ) -> Result<JsonRpcResponse, McpError> {
         self.write_frame(frame, "request")?;
-        let recv_res = match self.stdout_rx.as_ref() {
-            Some(rx) => rx.recv_timeout(self.request_timeout),
-            None => {
-                return Err(McpError::TransportFailed {
-                    detail: format!("MCP transport closed for '{}'", self.server_id),
-                });
+        let mut drained = 0usize;
+        loop {
+            let recv_res = match self.stdout_rx.as_ref() {
+                Some(rx) => rx.recv_timeout(self.request_timeout),
+                None => {
+                    return Err(McpError::TransportFailed {
+                        detail: format!("MCP transport closed for '{}'", self.server_id),
+                    });
+                }
+            };
+            let line = match recv_res {
+                Ok(Ok(Some(line))) => line,
+                Ok(Ok(None)) | Err(RecvTimeoutError::Disconnected) => {
+                    return Err(McpError::TransportFailed {
+                        detail: "MCP server closed stdout before sending response".to_owned(),
+                    });
+                }
+                Ok(Err(err)) => return Err(err),
+                Err(RecvTimeoutError::Timeout) => {
+                    self.terminate_and_join();
+                    return Err(McpError::TransportFailed {
+                        detail: format!(
+                            "MCP server '{}' timed out after {}ms waiting for response",
+                            self.server_id,
+                            self.request_timeout.as_millis()
+                        ),
+                    });
+                }
+            };
+            if is_mcp_notification_frame(&line) {
+                drained += 1;
+                if drained > MAX_MCP_DRAINED_NOTIFICATIONS {
+                    return Err(McpError::FrameInvalid {
+                        reason: format!(
+                            "MCP notification drain limit ({MAX_MCP_DRAINED_NOTIFICATIONS}) exceeded"
+                        ),
+                    });
+                }
+                continue;
             }
-        };
-        let line = match recv_res {
-            Ok(Ok(Some(line))) => line,
-            Ok(Ok(None)) | Err(RecvTimeoutError::Disconnected) => {
-                return Err(McpError::TransportFailed {
-                    detail: "MCP server closed stdout before sending response".to_owned(),
-                });
-            }
-            Ok(Err(err)) => return Err(err),
-            Err(RecvTimeoutError::Timeout) => {
-                self.terminate_and_join();
-                return Err(McpError::TransportFailed {
-                    detail: format!(
-                        "MCP server '{}' timed out after {}ms waiting for response",
-                        self.server_id,
-                        self.request_timeout.as_millis()
-                    ),
-                });
-            }
-        };
-        decode_and_scrub_response(id, &line)
+            return decode_and_scrub_response(id, &line);
+        }
     }
 
     fn send_notification(
@@ -841,7 +912,7 @@ impl StdioMcpClient {
         self.write_frame(&frame, "notification")
     }
 
-    /// Runs the MCP `2025-03-26` initialization handshake against the child process.
+    /// Runs the MCP `2025-11-25` (with fallback) initialization handshake against the child process.
     pub fn initialize(
         &mut self,
         client_name: &str,
@@ -856,6 +927,8 @@ impl StdioMcpClient {
                 detail: format!("MCP initialize failed ({}): {}", err.code, err.message),
             });
         }
+        let negotiated = resolve_negotiated_protocol_version(resp.result.as_ref())?;
+        self.negotiated_protocol_version = Some(negotiated);
         self.send_notification(McpControlMethod::NotificationsInitialized, json!({}))?;
         Ok(resp.result.unwrap_or(Value::Null))
     }
@@ -1015,5 +1088,51 @@ mod tests {
         assert!(validate_mcp_identifier(&oversized, "tool name").is_err());
         assert!(validate_mcp_identifier("ok\u{2028}name", "tool name").is_err());
         assert!(validate_mcp_identifier("valid_tool.v1", "tool name").is_ok());
+    }
+
+    #[test]
+    fn negotiate_protocol_versions_and_drain_notifications_with_cap() {
+        for ver in ["2025-11-25", "2025-06-18", "2025-03-26"] {
+            let reply = format!(
+                "{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"protocolVersion\":\"{ver}\"}}}}\n"
+            );
+            let mut tx = StdioMcpTransport::new(Cursor::new(reply.into_bytes()), Vec::new());
+            assert!(tx.initialize("sharbh", "0.0.1").is_ok());
+            assert_eq!(tx.negotiated_protocol_version(), Some(ver));
+        }
+        let bad_reply =
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2020-01-01\"}}\n";
+        let mut bad_tx = StdioMcpTransport::new(Cursor::new(bad_reply.to_vec()), Vec::new());
+        assert!(matches!(
+            bad_tx.initialize("sharbh", "0.0.1"),
+            Err(McpError::TransportFailed { .. })
+        ));
+
+        let mut ok_stream = Vec::new();
+        for _ in 0..3 {
+            ok_stream.extend_from_slice(
+                br#"{"jsonrpc":"2.0","method":"notifications/progress","params":{}}"#,
+            );
+            ok_stream.push(b'\n');
+        }
+        ok_stream.extend_from_slice(br#"{"jsonrpc":"2.0","id":1,"result":{"ok":true}}"#);
+        ok_stream.push(b'\n');
+        let mut drain_tx = StdioMcpTransport::new(Cursor::new(ok_stream), Vec::new());
+        assert!(drain_tx.ping().is_ok());
+
+        let mut flood = Vec::new();
+        for _ in 0..=MAX_MCP_DRAINED_NOTIFICATIONS {
+            flood.extend_from_slice(
+                br#"{"jsonrpc":"2.0","method":"notifications/progress","params":{}}"#,
+            );
+            flood.push(b'\n');
+        }
+        flood.extend_from_slice(br#"{"jsonrpc":"2.0","id":1,"result":{}}"#);
+        flood.push(b'\n');
+        let mut flood_tx = StdioMcpTransport::new(Cursor::new(flood), Vec::new());
+        assert!(matches!(
+            flood_tx.ping(),
+            Err(McpError::FrameInvalid { .. })
+        ));
     }
 }
