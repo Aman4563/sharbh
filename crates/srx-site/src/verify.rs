@@ -12,6 +12,7 @@ use std::path::Path;
 pub const TOOLS_GZIP_HARD_CAP: usize = 153_600;
 pub const PAGE_GZIP_SOFT_WARN: usize = 61_440;
 pub const PAGE_GZIP_HARD_CAP: usize = 153_600;
+pub const INDEX_RAW_HARD_CAP: usize = 131_072;
 pub const SITE_CSS_GZIP_HARD_CAP: usize = 32_768;
 pub const ARCADE_WASM_GZIP_HARD_CAP: usize = 512_000;
 pub const ARCADE_BOOT_JS_GZIP_HARD_CAP: usize = 4_096;
@@ -490,6 +491,7 @@ pub fn verify_site_all(
     }
 
     let mut broken = 0usize;
+    let redirect_sources = load_redirect_sources(out_dir)?;
     let mut seen_titles: HashMap<String, String> = HashMap::new();
     for path in &html_files {
         let bytes = fs::read(path)?;
@@ -593,7 +595,14 @@ pub fn verify_site_all(
             )));
         }
         check_internal_links(out_dir, path, &html, base_path, &mut broken)?;
+        check_redirect_source_links(&rel_out, &html, base_path, &redirect_sources)?;
 
+        if rel_out == "index.html" && bytes.len() > INDEX_RAW_HARD_CAP {
+            return Err(SiteError::BudgetExceeded(format!(
+                "index.html raw size {} B exceeds {INDEX_RAW_HARD_CAP} B cap.",
+                bytes.len()
+            )));
+        }
         let gz_len = deterministic_gzip_len(&bytes)?;
         if rel_out == "reference/index.html" && gz_len > 61_440 {
             return Err(SiteError::BudgetExceeded(format!(
@@ -2085,6 +2094,72 @@ fn check_internal_target(
         eprintln!("BROKEN LINK in {}: '{raw}'", page_path.display());
         *broken += 1;
     }
+}
+
+fn load_redirect_sources(out_dir: &Path) -> Result<Vec<(String, bool)>, SiteError> {
+    let path = out_dir.join("_redirects");
+    if !path.is_file() {
+        return Ok(Vec::new());
+    }
+    let body = fs::read_to_string(path)?;
+    let mut out = Vec::new();
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = trimmed.split_whitespace().collect();
+        if parts.len() >= 3 && parts[2] == "301" {
+            let src = parts[0];
+            if let Some(prefix) = src.strip_suffix('*') {
+                out.push((prefix.to_owned(), true));
+            } else {
+                out.push((src.to_owned(), false));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn check_redirect_source_links(
+    rel_out: &str,
+    html: &str,
+    base_path: &str,
+    redirect_sources: &[(String, bool)],
+) -> Result<(), SiteError> {
+    if redirect_sources.is_empty() {
+        return Ok(());
+    }
+    let bp = base_path.trim_end_matches('/');
+    let mut rest = html;
+    while let Some(pos) = rest.find("href=\"") {
+        let after = &rest[pos + 6..];
+        let Some(end) = after.find('"') else { break };
+        let raw = &after[..end];
+        rest = &after[end + 1..];
+        if !raw.starts_with('/') || raw.starts_with("//") {
+            continue;
+        }
+        let path_only = raw.split(['#', '?']).next().unwrap_or(raw);
+        let clean = if bp.is_empty() {
+            path_only
+        } else {
+            path_only.strip_prefix(bp).unwrap_or(path_only)
+        };
+        for (src, is_prefix) in redirect_sources {
+            let hit = if *is_prefix {
+                clean.starts_with(src.as_str())
+            } else {
+                clean == src.as_str()
+            };
+            if hit {
+                return Err(SiteError::InvalidManifest(format!(
+                    "{rel_out}: internal link '{raw}' points to 301 redirect source '{src}'."
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn check_internal_links(

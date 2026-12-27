@@ -3111,6 +3111,17 @@ fn build_website(
         data.facts.dossiers.disqualified,
     );
 
+    let ade_maturity_badge = if data.release_manifest.is_some() {
+        format!(
+            "<span class=\"status-pill status-pill--ok ade-maturity\">Build-Verified &middot; v{} Signed</span>",
+            html_escape(&data.facts.version)
+        )
+    } else {
+        format!(
+            "<span class=\"status-pill status-pill--info ade-maturity\">Build-Verified &middot; v{} Pre-GA</span>",
+            html_escape(&data.facts.version)
+        )
+    };
     let stage_badge = if data.release_manifest.is_some() {
         format!(
             "<div class=\"hero-badge hero-badge--ok\"><span class=\"beacon-dot\"></span><span>SHARBH</span><span class=\"hero-sep\" aria-hidden=\"true\">&middot;</span><span>v{}</span><span class=\"hero-sep\" aria-hidden=\"true\">&middot;</span><span>Signed Release Active</span></div>",
@@ -3262,6 +3273,7 @@ fn build_website(
 <a class=\"btn\" href=\"{}\">{} {}</a>\
 </div>\
 <p class=\"muted hero-lanes\"><strong>Technical Evaluator:</strong> <a href=\"#verify-locally\">Run <code>srx demo --json</code></a> &middot; <strong>Contributor:</strong> <a href=\"https://github.com/SharbhDev/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">CONTRIBUTING.md</a> &middot; <strong>CISO / Pilot:</strong> <!--email_off--><a href=\"mailto:pilots@sharbh.dev\">pilots@sharbh.dev</a><!--/email_off--> &middot; <a href=\"https://github.com/SharbhDev/sharbh/blob/main/SECURITY.md\" rel=\"noopener noreferrer\">SECURITY.md</a></p>\
+<div class=\"cli-strip\"><span class=\"cli-strip-lbl\">Select command</span><pre><code>cargo run -p srx -- demo --json</code></pre><span class=\"cli-strip-note\">Source build: local clone and Rust 1.92.0+</span></div>\
 <div class=\"apple-hero-stage forge-beam\"><div class=\"ade-stage\">\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-5\" checked>\
 <input class=\"wb-radio\" type=\"radio\" name=\"wb\" id=\"wb-1\">\
@@ -3276,7 +3288,7 @@ fn build_website(
 <label class=\"ade-tab\" for=\"wb-4\">Risk-Sorted Diff</label>\
 <label class=\"ade-tab\" for=\"wb-2\">Topology</label>\
 <label class=\"ade-tab\" for=\"wb-3\">Design Budgets</label>\
-</div></div>\
+</div>{ade_maturity_badge}</div>\
 <div class=\"ade-panes\">\
 <div class=\"ade-pane ade-pane-5\">{}</div>\
 <div class=\"ade-pane ade-pane-1\">{}</div>\
@@ -3293,6 +3305,7 @@ fn build_website(
 <div class=\"rail-cell\"><span class=\"rail-num\">{total_docs}</span><span class=\"rail-lbl\">Normative Docs</span></div>\
 <div class=\"rail-cell\"><span class=\"rail-num\">0 B</span><span class=\"rail-lbl\">{telemetry_js_lbl}</span></div>\
 </div></div>\n\
+<details class=\"proof-receipt\"><summary>Inspect build-verified corpus receipts</summary><div class=\"proof-receipt-body\"><span>Verified at build time from repository ledgers.</span><a href=\"{tools_href}\">/tools/ ({dossiers_total} dossiers)</a><a href=\"{matrix_href}\">/matrix/</a><a href=\"{roadmap_href}\">/roadmap/</a><a href=\"{benchmarks_href}\">/benchmarks/</a><a href=\"{docs_href}\">/docs/ ({total_docs} docs)</a></div></details>\n\
 </section>\n\
 <section class=\"home-band\" data-band=\"2\">\n\
 {proof_strip_html}\
@@ -3365,6 +3378,7 @@ fn build_website(
 <tr><td>Signed multi-OS binaries</td><td><span class=\"status-pill status-pill--warn\">Pre-GA</span></td><td><code>v0.1.0</code> signed installers with <code>SHA256SUMS.sig</code></td></tr>\
 <tr><td>Web workspace (<code>app.sharbh.dev</code>)</td><td><span class=\"status-pill status-pill--info\">Planned</span></td><td><code>v0.3.0</code> staged &mdash; Access-Gated (pure-Rust <code>srx-web</code> and blind E2EE relay)</td></tr>\
 </tbody></table></div>\n\
+<details class=\"proof-receipt\"><summary>Inspect exit budgets and roadmap receipts</summary><div class=\"proof-receipt-body\"><span>Pre-binary targets stay separate from built-today evidence.</span><a href=\"{benchmarks_href}\">/benchmarks/</a><a href=\"{roadmap_href}\">/roadmap/</a><a href=\"{matrix_href}\">/matrix/</a><a href=\"{tools_href}\">/tools/</a><a href=\"{docs_href}\">/docs/</a></div></details>\n\
 <div class=\"section-head\"><div><div class=\"eyebrow\">{} SYMMETRIC IPC &amp; BLIND-RELAY BUS</div><h2>Select or Hover Any Surface to Trace Its Conduit</h2></div><a class=\"btn\" href=\"{}\">Security Boundary {}</a></div>\
 <div class=\"topo-wrap reveal-item\">\
 <input class=\"topo-radio\" type=\"radio\" name=\"topo-focus\" id=\"topo-all\" checked>\
@@ -3502,6 +3516,12 @@ fn build_website(
             960,
             220
         ),
+        tools_href = html_escape(&resolver.href("/tools/")),
+        matrix_href = html_escape(&resolver.href("/matrix/")),
+        roadmap_href = html_escape(&resolver.href("/roadmap/")),
+        benchmarks_href = html_escape(&resolver.href("/benchmarks/")),
+        docs_href = html_escape(&resolver.href("/docs/")),
+        dossiers_total = data.facts.dossiers.total,
     );
     let web_home_json_ld = render_home_json_ld(
         &data.facts.version,
