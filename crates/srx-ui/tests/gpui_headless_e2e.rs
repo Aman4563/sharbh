@@ -1547,3 +1547,82 @@ fn phase2b_input_kiosk_stability_and_pty_guards() {
 
     let _ = std::fs::remove_dir_all(&ws);
 }
+
+#[test]
+fn wave6_inspector_diff_mode_and_hash_anchored_comments_headless_e2e() {
+    use srx_proto::DiffCommentRecord;
+    use srx_ui::opencode_desk::DiffViewMode;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        assert!(v.open_tool(srx_kit::ToolId::Review).is_ok());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    // Mode chip renders even with 0 hunks; comments section stays hidden when empty.
+    let mode_chip = must_some(vcx.debug_bounds("insp-diff-mode"), "insp-diff-mode");
+    assert!(vcx.debug_bounds("insp-diff-comments").is_none());
+
+    // Clicking insp-diff-mode switches Unified -> Split.
+    vcx.simulate_click(bounds_center(mode_chip), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.oc.settings.diff_mode),
+        DiffViewMode::Split
+    );
+
+    // Seed one hash-anchored review comment and verify Resolve -> Reopen toggling.
+    view.update(vcx, |v, cx| {
+        v.oc.diff_comments.push(DiffCommentRecord {
+            annotation_id: "ann-1".to_owned(),
+            file_path: "src/lib.rs".to_owned(),
+            base_oid_hex: "0".repeat(40),
+            line_start: 10,
+            line_end: 12,
+            line_blake3_prefix_hex: "abcdef01".to_owned(),
+            trust_rank: 1,
+            author: "reviewer".to_owned(),
+            body: "Check bounds.".to_owned(),
+            created_ns: 1,
+            resolved: false,
+            session_id: None,
+            worktree_id: None,
+        });
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert!(vcx.debug_bounds("insp-diff-comments").is_some());
+    let toggle = must_some(
+        vcx.debug_bounds("insp-diff-comment-toggle-0"),
+        "insp-diff-comment-toggle-0",
+    );
+    vcx.simulate_click(bounds_center(toggle), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let (resolved_1, set_1) = view.read_with(vcx, |v, _| {
+        (
+            v.oc.diff_comments[0].resolved,
+            v.oc.resolved_comment_ids.contains("ann-1"),
+        )
+    });
+    assert!(resolved_1 && set_1);
+
+    let toggle_reopen = must_some(
+        vcx.debug_bounds("insp-diff-comment-toggle-0"),
+        "insp-diff-comment-toggle-0",
+    );
+    vcx.simulate_click(bounds_center(toggle_reopen), Modifiers::none());
+    vcx.run_until_parked();
+    let (resolved_2, set_2) = view.read_with(vcx, |v, _| {
+        (
+            v.oc.diff_comments[0].resolved,
+            v.oc.resolved_comment_ids.contains("ann-1"),
+        )
+    });
+    assert!(!resolved_2 && !set_2);
+}

@@ -198,6 +198,63 @@ impl SharbhDesktopView {
         }
     }
 
+    /// Toggles OpenCode diff view mode (`Unified` <-> `Split`) and persists settings to `srxd`.
+    pub fn oc_toggle_diff_mode(&mut self) -> crate::opencode_desk::DiffViewMode {
+        let next = match self.oc.settings.diff_mode {
+            crate::opencode_desk::DiffViewMode::Unified => {
+                crate::opencode_desk::DiffViewMode::Split
+            }
+            crate::opencode_desk::DiffViewMode::Split => {
+                crate::opencode_desk::DiffViewMode::Unified
+            }
+        };
+        self.oc.settings.diff_mode = next;
+        self.oc_persist_opencode_settings();
+        self.status_message = match next {
+            crate::opencode_desk::DiffViewMode::Split => "Diff view mode: Split.".to_owned(),
+            crate::opencode_desk::DiffViewMode::Unified => "Diff view mode: Unified.".to_owned(),
+        };
+        next
+    }
+
+    /// Toggles resolved state for one hash-anchored diff comment and syncs to `srxd` when connected.
+    pub fn oc_toggle_resolve_diff_comment(&mut self, annotation_id: String) -> bool {
+        let resolved = self.oc.toggle_resolve_comment(&annotation_id);
+        if let Some(comment) = self
+            .oc
+            .diff_comments
+            .iter_mut()
+            .find(|c| c.annotation_id == annotation_id)
+        {
+            comment.resolved = resolved;
+        }
+        self.status_message = if resolved {
+            format!("Resolved comment {annotation_id}.")
+        } else {
+            format!("Reopened comment {annotation_id}.")
+        };
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let aid = annotation_id;
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let err = client
+                    .resolve_diff_comment(&srx_proto::DiffCommentResolveReq {
+                        annotation_id: aid,
+                        resolved,
+                    })
+                    .err()
+                    .map(|e| e.to_string());
+                Box::new(move |view| {
+                    if let Some(e) = err {
+                        view.status_message = format!("Diff comment resolve failed: {e}");
+                    }
+                })
+            });
+        }
+        resolved
+    }
+
     pub(crate) fn oc_cycle_agent_mode(&mut self) {
         self.oc.agent_mode = match self.oc.agent_mode.as_str() {
             "Build" => "Plan".to_owned(),

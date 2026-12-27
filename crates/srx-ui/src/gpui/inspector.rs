@@ -328,6 +328,121 @@ fn render_approvals_body(
     col
 }
 
+fn render_diff_comments_section(
+    view: &SharbhDesktopView,
+    card_r: f32,
+    chip_r: f32,
+    border: srx_icons::theme::Rgba8,
+    kiosk: bool,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> Option<gpui::AnyElement> {
+    if view.oc.diff_comments.is_empty() {
+        return None;
+    }
+    let spec = view.shell.active_palette();
+    let chrome = spec.chrome();
+    let mut box_el = div()
+        .id("insp-diff-comments")
+        .debug_selector(|| "insp-diff-comments".to_owned())
+        .flex()
+        .flex_col()
+        .gap_1()
+        .p_2()
+        .rounded(px(card_r))
+        .bg(rgba8(chrome.bg_elevated))
+        .border_1()
+        .border_color(rgba8(border))
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.fg_muted))
+                .child(format!("REVIEW COMMENTS ({})", view.oc.diff_comments.len())),
+        );
+    for (idx, comment) in view.oc.diff_comments.iter().take(32).enumerate() {
+        let cid = comment.annotation_id.clone();
+        let resolved = comment.resolved;
+        box_el = box_el.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .rounded(px(chip_r))
+                .bg(rgba8(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8(border))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_muted))
+                                .child(format!(
+                                    "{}:{}-{} · {}",
+                                    comment.file_path,
+                                    comment.line_start,
+                                    comment.line_end,
+                                    comment.author
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgba8(if resolved {
+                                            chrome.status_pass
+                                        } else {
+                                            chrome.status_warn
+                                        }))
+                                        .child(if resolved { "Resolved" } else { "Open" }),
+                                )
+                                .when(!kiosk, |el| {
+                                    el.child(
+                                        div()
+                                            .id(SharedString::from(format!(
+                                                "insp-diff-comment-toggle-{idx}"
+                                            )))
+                                            .debug_selector(move || {
+                                                format!("insp-diff-comment-toggle-{idx}")
+                                            })
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .bg(rgba8(chrome.bg_elevated))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_xs()
+                                            .text_color(rgba8(chrome.accent_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.oc_toggle_resolve_diff_comment(cid.clone());
+                                                cx.notify();
+                                            }))
+                                            .child(if resolved { "Reopen" } else { "Resolve" }),
+                                    )
+                                }),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(comment.body.clone()),
+                ),
+        );
+    }
+    Some(box_el.into_any_element())
+}
+
 fn render_diff_body(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
@@ -378,6 +493,32 @@ fn render_diff_body(
                     }))
                     .child("Refresh Diff"),
             )
+            .when(!kiosk, |el| {
+                let mode_label = match view.oc.settings.diff_mode {
+                    crate::opencode_desk::DiffViewMode::Unified => "Unified",
+                    crate::opencode_desk::DiffViewMode::Split => "Split",
+                };
+                el.child(
+                    div()
+                        .id("insp-diff-mode")
+                        .debug_selector(|| "insp-diff-mode".to_owned())
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.oc_toggle_diff_mode();
+                            cx.notify();
+                        }))
+                        .child(mode_label),
+                )
+            })
             .when(high_cnt > 0, |el| {
                 el.child(
                     div()
@@ -659,13 +800,16 @@ fn render_diff_body(
         );
     }
 
+    let comments_el = render_diff_comments_section(view, card_r, chip_r, border, kiosk, cx);
     if hunks.is_empty() {
-        return col.child(
-            div()
-                .text_xs()
-                .text_color(rgba8(chrome.fg_muted))
-                .child("Clean worktree (0 hunks)."),
-        );
+        return col
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child("Clean worktree (0 hunks)."),
+            )
+            .when_some(comments_el, |el, c| el.child(c));
     }
 
     let list_el = uniform_list(
@@ -920,6 +1064,9 @@ fn render_diff_body(
             .overflow_hidden()
             .child(list_el),
     );
+    if let Some(comments_box) = comments_el {
+        col = col.child(comments_box);
+    }
     let scm_commits = view.shell.ide().scm_graph.visible_commits();
     let timeline_entries = view.shell.ide().timeline.entries();
     if !scm_commits.is_empty() || !timeline_entries.is_empty() {
