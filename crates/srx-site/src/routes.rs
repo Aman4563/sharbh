@@ -1249,7 +1249,7 @@ fn render_policy_studio_page(data: &SiteData, resolver: &UrlResolver) -> String 
 </p>\n\
 <aside class=\"card\" aria-label=\"Act-2 Labs federated studios\">\n\
 <div class=\"eyebrow\">ACT-2 LABS (&le; 10%) &middot; TRACK A ZERO-DEPENDENCY INDEPENDENCE (ADR-0009)</div>\n\
-<p class=\"muted\">Sharbh Track A stays permanently in pure Rust with zero Cargo edges to Track B. Explore optional federated studios separately: <a href=\"https://shulni.dev/learn/studio/\" rel=\"noopener noreferrer\">Shulni Compiler Studio</a> (<code>Real Compiler Front-End &middot; SMT Proof Runs Locally</code>) &middot; <a href=\"https://prangri.dev/play/studio/\" rel=\"noopener noreferrer\">Prangri SBC Studio</a> (<code>Real Software Framebuffer &middot; OS Bridges Run Locally</code>).</p>\n\
+<p class=\"muted\">Sharbh Track A stays permanently in pure Rust with zero Cargo edges to Track B. Explore optional federated studios separately: <a href=\"https://shulni.dev/learn/studio/\" rel=\"noopener noreferrer\">Shulni Compiler Studio</a> (<code>Real Compiler Front-End &middot; SMT Proof Runs Locally</code>) &middot; <a href=\"https://prangri.dev/play/studio/\" rel=\"noopener noreferrer\">Prangri SBC Studio</a> (<code>Real Software Framebuffer &middot; OS Bridges Run Locally</code>) &middot; <a href=\"https://mandrh.dev/play/studio/\" rel=\"noopener noreferrer\">Mandrh Compartment Studio</a> (<code>Real #![no_std] Capability Simulator &middot; Hardware UKI Runs Locally</code>).</p>\n\
 </aside>\n",
         html_escape(&resolver.href("/")),
         html_escape(&resolver.href("/learn/")),
@@ -4415,7 +4415,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 <p><a class=\"btn\" href=\"{}\">Benchmarks {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a> <a class=\"btn\" href=\"{}\">Venture Readiness {}</a></p>\n\
 <aside class=\"card\" aria-label=\"Act-2 Labs federated studios\">\n\
 <div class=\"eyebrow\">ACT-2 LABS (&le; 10%) &middot; TRACK A ZERO-DEPENDENCY INDEPENDENCE (ADR-0009)</div>\n\
-<p class=\"muted\">Sharbh Track A stays permanently in pure Rust with zero Cargo edges to Track B. Explore optional federated studios separately: <a href=\"https://shulni.dev/learn/studio/\" rel=\"noopener noreferrer\">Shulni Compiler Studio</a> (<code>Real Compiler Front-End &middot; SMT Proof Runs Locally</code>) &middot; <a href=\"https://prangri.dev/play/studio/\" rel=\"noopener noreferrer\">Prangri SBC Studio</a> (<code>Real Software Framebuffer &middot; OS Bridges Run Locally</code>).</p>\n\
+<p class=\"muted\">Sharbh Track A stays permanently in pure Rust with zero Cargo edges to Track B. Explore optional federated studios separately: <a href=\"https://shulni.dev/learn/studio/\" rel=\"noopener noreferrer\">Shulni Compiler Studio</a> (<code>Real Compiler Front-End &middot; SMT Proof Runs Locally</code>) &middot; <a href=\"https://prangri.dev/play/studio/\" rel=\"noopener noreferrer\">Prangri SBC Studio</a> (<code>Real Software Framebuffer &middot; OS Bridges Run Locally</code>) &middot; <a href=\"https://mandrh.dev/play/studio/\" rel=\"noopener noreferrer\">Mandrh Compartment Studio</a> (<code>Real #![no_std] Capability Simulator &middot; Hardware UKI Runs Locally</code>).</p>\n\
 </aside>\n",
         icon("external-link"),
         icon("external-link"),

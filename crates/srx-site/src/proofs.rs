@@ -209,6 +209,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Interpolated Medium 500 Sharbh Nerd Font web slices and Tier-2 ligature polish plus delivery ledgers (4c961131) and M0 LinkedIn readiness (eafaa592).",
         local_cmd: "cargo test -p srx-font",
     },
+    Act1ProofAnchor {
+        title: "WASM ui-slot-host & tool-host v2",
+        commit_ref: "dd9c2616",
+        anchor_rel: "crates/srx-wasm/src/runtime.rs",
+        boundary: "Binds ui-slot-host and tool-host v2 behind aot-wasmtime with Custom capability serde fixes in srx-wit.",
+        local_cmd: "cargo test -p srx-wasm",
+    },
+    Act1ProofAnchor {
+        title: "Live macOS Hardware Morph Probes (F4/F5)",
+        commit_ref: "466ffa81",
+        anchor_rel: "crates/srx-ui/src/gpui/window.rs",
+        boundary: "Wires live macOS hardware probes so Apple Silicon reaches F4/F5 adaptive fidelity.",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
+    Act1ProofAnchor {
+        title: "Mobile Crypto, Path & Secret-Redaction Hardening",
+        commit_ref: "702d55da",
+        anchor_rel: "crates/srx-mobile/src/security.rs",
+        boundary: "Rejects weak Ed25519 keys, validates P-256 pubkey/DER bounds, blocks absolute/drive/reserved paths and ANSI-split secrets (7aa4fd7f), and redacts recipient_secret_key (3af215c6).",
+        local_cmd: "cargo test -p srx-mobile",
+    },
+    Act1ProofAnchor {
+        title: "Roam Parity & 434-Paper Research Floor",
+        commit_ref: "00f02aca",
+        anchor_rel: "design/roam.md",
+        boundary: "Publishes /roam/ showcase and pi-roam dossier (f91f1daf) alongside 434 verified papers (240 peer-reviewed, >=34 per domain, >=6 counterpoint; 61ed1ea4, 3bdfc70e).",
+        local_cmd: "cargo xtask research check",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -255,7 +283,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 28);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 32);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -289,6 +317,10 @@ mod tests {
             "Unicode Tag",
             "Medium 500",
             "eafaa592",
+            "ui-slot-host",
+            "Apple Silicon",
+            "recipient_secret_key",
+            "434",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

@@ -347,3 +347,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 27 — 28 Act-1 Anchors and Mandrh 4-Kata Parity (Wave N)
 
 47. [x] Expand `proofs.rs` to `28` Act-1 build-verified anchors (`a6eb8d56`, `5c6f5f32`, `83d1671e`, `25c470e7`), sync Mandrh's 4-kata count dynamically with a `5-Min Quickstart` hero CTA, and verify live `mandrh.dev` and `sharbh.dev` deployments.
+
+### Phase 28 — 32 Act-1 Anchors, Mandrh Federated Studio Link, and Stage 2/M2 Proofs (Wave O)
+
+48. [x] Expand `proofs.rs` to `32` Act-1 build-verified anchors (`dd9c2616`, `466ffa81`, `702d55da`, `00f02aca`), link `Mandrh Compartment Studio` on `/learn/studio/` and `/labs/`, cite Shulni `2d819a4` (`SN-MEM-01/03/04`, `Str` slices, `F32`/`F64`) and Prangri `M2` controls (`d3c506a`, `052fb33`), and verify all four live domains.
