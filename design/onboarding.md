@@ -325,9 +325,10 @@ Each Trika repository (`sharbh`, standalone submodule `prangri/` at [SharbhDev/p
 `SharbhDev/mandrh` (`mn`, `ADR-0033`) now matches the Trika onboarding layout across all four Vyuha repositories.
 
 * **Onboarding hub and front-doors:** `learn/` holds `README.md`, `quickstart.md`, `intern.md`, `developer.md`, `architect.md`, `manager.md`, `cookbook-mn0.md`, and `troubleshooting.md`. Canonical doors sit in `.agents/doors/{onboard,start,land}.md`.
-* **Practice katas (`rustc_test`):** `learn/katas.yaml` registers four offline exercises (`01-pcr11-ratchet`, `02-quote-binding`, `03-branch-budget`, and `04-ring0-iommu`). `cargo xtask learn` runs edits inside gitignored `.srx/learn-scratch/` (not an OS security sandbox).
+* **Practice katas (`rustc_test`):** `learn/katas.yaml` registers five offline exercises (`01-pcr11-ratchet`, `02-quote-binding`, `03-branch-budget`, `04-ring0-iommu`, and `05-kv-ifc-lattice`). `cargo xtask learn` runs edits inside gitignored `.srx/learn-scratch/` (not an OS security sandbox).
 * **Shared parity core:** `crates/mn-xtask/src/learn_core.rs` locks SHA-256 `d26521a09ca92ff3bce95ab47763eb96cb3d9a6948c0510a1dcec9252380300c`. That file is byte-identical across `shulni`, `prangri`, `sharbh`, and `mandrh`.
 * **Static portal routes:** `crates/mn-site` publishes `mandrh.dev/learn/`, `mandrh.dev/learn/<slug>/`, and `mandrh.dev/learn/katas/` under `script-src 'self'` (`assets/prefs.js`, `0 B` WASM).
+* **Playable labs and games:** `mandrh.dev/play/` hosts the Live Compartment Studio (`mn-island`), six 3D OS arcade games (`mn-arcade`), and eight 3D flagship games (`mn-flagship`). Those eight titles cover `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, and `green`. All four Vyuha repositories share one `32`-game, `8`-genre flagship directory.
 
 ---
 
@@ -363,6 +364,8 @@ Run these checks independently inside each standalone repository (`sharbh`, `pra
   * Phase 1A (`2ae6650ba`) delivers contributor `README.md`, `CONTRIBUTING.md`, `learn/` guides, and `.agents/doors/` front-doors.
   * Phase 1B (`851d115a9`) delivers `learn/katas.yaml`, three starter/solution katas, `/onboard`, and `/learn/katas`.
   * Phase 2 (`9e8dace92`) and Mandrh parity (`1052c34b4`, `5f91004cf`) wire flagship routes across all four repositories.
+  * The `32`-game, `8`-genre Vyuha flagship directory ships in `mandrh` (`b5bb114`), `shulni` (`b32bd09`), `prangri` (`152c3c5`), and `sharbh` (`c232c4fb9`).
+  * `mandrh` now runs five `rustc_test` katas (`01-pcr11-ratchet` through `05-kv-ifc-lattice`) with detached CSP airlocks on `15` `/play/` routes.
 * **Live verification:**
   * `srx-xtask -- learn` passes `5/5`.
   * `cargo xtask flow agents check` passes (`13` doors, rules, and hooks across `6` runtimes).
