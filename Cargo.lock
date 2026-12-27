@@ -9972,6 +9972,7 @@ dependencies = [
  "srx-sys",
  "srx-tui",
  "srx-verify",
+ "srx-wit",
  "toml",
  "uuid",
  "zeroize",
