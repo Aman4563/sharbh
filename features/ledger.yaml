@@ -3384,6 +3384,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: external-snapshotter
+    name: CSI external-snapshotter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/external-snapshotter/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-csi/external-snapshotter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: extraterm
     name: Extraterm
     track: "Section 1. Agentic Terminals, Multiplexers & Persistent Session Daemons"
@@ -4500,6 +4512,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: haproxy-ingress
+    name: HAProxy Kubernetes Ingress Controller
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/haproxy-ingress/README.md
+    local_checkout: null
+    upstream_repo: haproxytech/kubernetes-ingress
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: harbor
     name: Harbor
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -5244,6 +5268,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: kanister
+    name: Kanister
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/kanister/README.md
+    local_checkout: null
+    upstream_repo: kanisterio/kanister
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: kapp
     name: Carvel kapp
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -5592,6 +5628,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: kong-ingress
+    name: Kong Ingress Controller
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and LICENSES/ verified)"
+    dossier_path: dossiers/kong-ingress/README.md
+    local_checkout: null
+    upstream_repo: Kong/kubernetes-ingress-controller
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: koordinator
     name: Koordinator
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -5616,6 +5664,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: kpack
+    name: kpack
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and NOTICE verified)"
+    dossier_path: dossiers/kpack/README.md
+    local_checkout: null
+    upstream_repo: buildpacks-community/kpack
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: kratix
     name: Kratix
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -5636,6 +5696,18 @@ sources:
     dossier_path: dossiers/kratos/README.md
     local_checkout: null
     upstream_repo: ory/kratos
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: krew
+    name: Krew
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/krew/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/krew
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -8556,6 +8628,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: pkl
+    name: Pkl
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE.txt, NOTICE.txt, and THIRD-PARTY-NOTICES.txt verified)"
+    dossier_path: dossiers/pkl/README.md
+    local_checkout: null
+    upstream_repo: apple/pkl
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: plandex
     name: Plandex (plandex-ai/plandex)
     track: Section 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
@@ -8604,6 +8688,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v0.0.88
     last_polled_at: 2026-12-20
+  - slug: pluto
+    name: Pluto
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/pluto/README.md
+    local_checkout: null
+    upstream_repo: FairwindsOps/pluto
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: podman
     name: Podman
     track: "Section 5. Cloud ADEs, Sandboxes & Local OS Isolation Primitives"
@@ -100741,6 +100837,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: fa9cac335da098ef
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-001
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CSI Snapshot CRD controller (cmd/, pkg/, client/)"
+    summary: Watches Kubernetes snapshot objects and invokes CreateSnapshot/DeleteSnapshot operations against CSI storage driver endpoints.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dc07f40ac89a5e47
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-002
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Mature v8.x release line (v8.7.1, v8.7.0, client/v8.7.0, v8.6.0, client/v8.6.0)"
+    summary: Ships paired controller and typed Go client module tags consistently.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19cf7cee190f10e1
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-003
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Very high fork-to-star ratio (455 forks across 650 stars)
+    summary: Driven by nearly every CSI storage vendor embedding or tracking this canonical sidecar.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2348b6eb4ee7bd4
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-004
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Tiny open backlog (19 open issues)
+    summary: Narrow spec-governed scope keeps maintenance disciplined and predictable.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aca34b98e63d8b9b
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-005
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Vendored dependencies (vendor/, go.mod, go.sum)"
+    summary: Enables reproducible offline builds inside air-gapped CI pipelines.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2fa9c4b620fe27cb
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-006
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Shared CSI release plumbing (release-tools/, cloudbuild.yaml, .cloudbuild.sh, .prow.sh)"
+    summary: Aligns testing and releases with official Kubernetes CSI infrastructure.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 691ba7e66690db24
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-007
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Reference manifests (deploy/, examples/)"
+    summary: "Supplies standard CRD definitions, RBAC specs, and snapshot samples."
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 77e209ee3e5c2ef3
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-008
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance & contacts (OWNERS, OWNERS_ALIASES, SECURITY_CONTACTS, code-of-conduct.md)"
+    summary: Follows official Kubernetes CSI stewardship with SECURITY_CONTACTS instead of a root SECURITY.md.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31eaef029e8b83f7
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-009
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Foundational storage layer
+    summary: "Consumed underneath Longhorn, OpenEBS, Velero, and Kanister workflows."
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cac84a286758f852
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-010
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Snapshot durability boundary
+    summary: Creates point-in-time volume snaps on the CSI backend; off-cluster replication remains the responsibility of backup tools.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e7430f7df5e7b4ad
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-011
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of Kubernetes CSI sidecars and classifies Apache-2.0 CSI external-snapshotter strictly as a remote cluster-storage Interop target (ADR-...
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1589b8064bf62518
+  - id: FEAT-EXTERNAL-SNAPSHOTTER-012
+    kind: feature
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Supplies the canonical Apache-2.0 Kubernetes CSI snapshot sidecar (v8.7.1, 650 stars, 4..."
+    summary: "Supplies the canonical Apache-2.0 Kubernetes CSI snapshot sidecar (v8.7.1, 650 stars, 455 forks, 19 issues) with client/v8.7.0, vendor/, release-tools/, and SECURITY_CONTACTS."
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 91824cc87fa6a46e
   - id: FEAT-EXTRATERM-001
     kind: feature
     source_slug: extraterm
@@ -128781,6 +129117,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 308fd12663de02ee
+  - id: FEAT-HAPROXY-INGRESS-001
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "HAProxy ingress reconciliation (main.go, cmd/, pkg/, fs/)"
+    summary: "Watches Kubernetes Ingress, Service, and custom resources to update HAProxy runtime configs cleanly."
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 225124f747c7c7cd
+  - id: FEAT-HAPROXY-INGRESS-002
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Custom resource support (crs/, deploy/, examples/)"
+    summary: Bundles typed Kubernetes CRDs and reference manifests for advanced routing rules.
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb946a8d1ad733d0
+  - id: FEAT-HAPROXY-INGRESS-003
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Weekly/bi-weekly patch discipline (v3.4.4, v3.2.23, v3.4.3, v3.2.22, v3.2.21)"
+    summary: Ships synchronized maintenance patches across two supported v3.x lines.
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 95b96a0da8e9c5bd
+  - id: FEAT-HAPROXY-INGRESS-004
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Taskfile & CI hygiene (taskfile.yml, taskfile/, Makefile.ci, .gitlab-ci.yml)"
+    summary: "Keeps builds, lints, and release automation reproducible."
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 884ecf807aecd92f
+  - id: FEAT-HAPROXY-INGRESS-005
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Lint & spellchecks (revive.toml, .check-commit.yml, .aspell.yml)"
+    summary: "Enforces Go style, commit format, and documentation spelling automatically."
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d99549296c1b67f
+  - id: FEAT-HAPROXY-INGRESS-006
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release automation (.goreleaser.yml, build/, bin/)"
+    summary: Produces versioned controller artifacts consistently.
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 853260ceb798ac1e
+  - id: FEAT-HAPROXY-INGRESS-007
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "In-tree documentation (documentation/, assets/)"
+    summary: Keeps configuration reference aligned with controller tags.
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 725abcfe06d8d37c
+  - id: FEAT-HAPROXY-INGRESS-008
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Moderate open backlog (107 open issues across 874 stars)
+    summary: Manageable triage queue relative to dual-branch maintenance.
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8df49a1be509659f
+  - id: FEAT-HAPROXY-INGRESS-009
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security reporting (SECURITY.md)
+    summary: Publishes standalone root vulnerability disclosure instructions.
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3a91df6d87d278f1
+  - id: FEAT-HAPROXY-INGRESS-010
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Alternative to NGINX/Kong ingress
+    summary: Brings mature HAProxy performance and config semantics to Kubernetes clusters.
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7d30debcd31fcf88
+  - id: FEAT-HAPROXY-INGRESS-011
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of Kubernetes ingress controllers and classifies Apache-2.0 HAProxy Kubernetes Ingress Controller strictly as a remote cluster ingress ...
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ebb59a2efff2d880
+  - id: FEAT-HAPROXY-INGRESS-012
+    kind: feature
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers a fast-patching Apache-2.0 HAProxy ingress controller (v3.4.4 / v3.2.23, 874 s..."
+    summary: "Delivers a fast-patching Apache-2.0 HAProxy ingress controller (v3.4.4 / v3.2.23, 874 stars, 236 forks, 107 issues) with crs/, deploy/, SECURITY.md, and .goreleaser.yml."
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6a8af818d3149afa
   - id: FEAT-HARBOR-001
     kind: feature
     source_slug: harbor
@@ -147001,6 +147577,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f971323277d96f59
+  - id: FEAT-KANISTER-001
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Application-level Blueprints (cmd/, pkg/, API.md, design/)"
+    summary: "Encodes database-consistent backup, restore, and delete hooks cleanly inside Kubernetes custom resources."
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c7cfee3733321d4d
+  - id: FEAT-KANISTER-002
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Explicit secure defaults doc (secure_defaults.md)
+    summary: Documents security posture choices directly beside SECURITY.md and CODE_REVIEW.md.
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8190e3a54946745d
+  - id: FEAT-KANISTER-003
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "CNCF Sandbox governance (ADOPTERS.md, GOVERNANCE.md, MAINTAINERS.md, DCO, ROADMAP.md)"
+    summary: Neutral stewardship originally created by Veeam Kasten.
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d2f1977a14cf28a
+  - id: FEAT-KANISTER-004
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Packaging flexibility (helm/, bundle.yaml.in, docker/, Dockerfile.in)"
+    summary: "Ships Helm charts, bundle manifests, and container build templates."
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9f1aff8efeda727d
+  - id: FEAT-KANISTER-005
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Structured release notes (reno.yaml, releasenotes/, CHANGELOG.md, CHANGELOG_CURRENT.md)"
+    summary: Tracks upgrade notes reliably across rapid 0.x minors.
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9052c72e7511d2d7
+  - id: FEAT-KANISTER-006
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Steady 2026 cadence (0.121.0, 0.120.0, 0.119.0, 0.118.0, 0.117.0)"
+    summary: "Five releases shipped across 2026, with active pushes on 2026-12-24."
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f38adade3be9fe56
+  - id: FEAT-KANISTER-007
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Small backlog (68 open issues across 887 stars)
+    summary: Focused controller scope keeps maintenance manageable.
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dfebb2d25742dfbd
+  - id: FEAT-KANISTER-008
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automated Go checks (.golangci.yml, .goreleaser.yml, .mergify.yml)"
+    summary: "Guards Go lint, release artifacts, and PR merge hygiene."
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b1e7e0ee972b8851
+  - id: FEAT-KANISTER-009
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Complement to volume snapshots
+    summary: "Pairs application quiescing hooks with Velero, K8up, and external-snapshotter."
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7fd0e8b41742f0e6
+  - id: FEAT-KANISTER-010
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Credential & pod-exec boundary
+    summary: Executes backup/restore commands inside target application pods or ephemeral helper pods.
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72ddaf61fe9e5dcd
+  - id: FEAT-KANISTER-011
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of Kubernetes backup controllers and classifies Apache-2.0 Kanister strictly as a remote data-management Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 70021761e53d202c
+  - id: FEAT-KANISTER-012
+    kind: feature
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Delivers a CNCF Sandbox Apache-2.0 app-consistent data-management framework (0.121.0, 8..."
+    summary: "Delivers a CNCF Sandbox Apache-2.0 app-consistent data-management framework (0.121.0, 887 stars, 192 forks, 68 issues) with secure_defaults.md, SECURITY.md, DCO, ADOPTERS.md, an..."
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c52e3b9222e2aa36
   - id: FEAT-KAPP-001
     kind: feature
     source_slug: kapp
@@ -154821,6 +155637,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 287643b1fb596c8b
+  - id: FEAT-KONG-INGRESS-001
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kong Kubernetes reconciliation (pkg/, internal/, config/, deploy/)"
+    summary: Translates Ingress and routing resources into Kong proxy gateway configuration declaratively.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0acbd57b8274a716
+  - id: FEAT-KONG-INGRESS-002
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual LTS-style patch streams (v3.5.16, v3.4.23, v3.5.15, v3.4.22)"
+    summary: Publishes synchronized monthly patches on both v3.4.x and v3.5.x lines on matching days.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1127c5fd252c3fa7
+  - id: FEAT-KONG-INGRESS-003
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Feature-gate discipline (FEATURE_GATES.md, FEATURE_PREVIEW_DOCUMENTATION.md, keps/)"
+    summary: Separates experimental capabilities from GA routing behavior explicitly.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bedddc774c96712e
+  - id: FEAT-KONG-INGRESS-004
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Pinned dev environment (.mise.toml, .tools_versions.yaml, skaffold.yaml)"
+    summary: Keeps contributor CLI versions and cluster dev loops reproducible.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 589b9bf288a08c1c
+  - id: FEAT-KONG-INGRESS-005
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Bundled observability asset (grafana.json)
+    summary: Ships ready-to-import dashboard definitions alongside controller code.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d936e1e2d864575
+  - id: FEAT-KONG-INGRESS-006
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Comprehensive testing (test/, TESTING.md, staticcheck.conf)"
+    summary: Guards controller translation logic with static analysis and integration tests.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b75bc976d8fcc57f
+  - id: FEAT-KONG-INGRESS-007
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Debug image separation (Dockerfile, Dockerfile.debug)"
+    summary: Keeps production container images distinct from debug builds.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2ed793558bf4ffd1
+  - id: FEAT-KONG-INGRESS-008
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Mature adoption (2,411 stars, 631 forks)"
+    summary: Widely deployed controller pairing Kong API management with Kubernetes.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ab7887735c55f46
+  - id: FEAT-KONG-INGRESS-009
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Notable backlog (248 open issues)
+    summary: Reflects deep enterprise edge-case breadth across plugins and API versions.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b02de35992283f8
+  - id: FEAT-KONG-INGRESS-010
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complete license & security docs (LICENSE, LICENSES/, SECURITY.md, RELEASE.md)"
+    summary: Documents permissive Apache-2.0 terms and disclosure steps clearly.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 165498568758dab1
+  - id: FEAT-KONG-INGRESS-011
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of Kubernetes API-gateway controllers and classifies Apache-2.0 Kong Ingress Controller strictly as a remote cluster ingress Interop ta...
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e894f07f06a02d86
+  - id: FEAT-KONG-INGRESS-012
+    kind: feature
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers a mature Apache-2.0 Kubernetes ingress controller (v3.5.16 / v3.4.23, 2,411 st..."
+    summary: "Delivers a mature Apache-2.0 Kubernetes ingress controller (v3.5.16 / v3.4.23, 2,411 stars, 631 forks) with SECURITY.md, LICENSES/, FEATURE_GATES.md, grafana.json, and keps/."
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a49573d9b6f65e54
   - id: FEAT-KOORDINATOR-001
     kind: feature
     source_slug: koordinator
@@ -155301,6 +156357,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 1b49bda85cddfe3a
+  - id: FEAT-KPACK-001
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Buildpack image reconciliation (api/, cmd/, internal/, pkg/)"
+    summary: Watches source code and base-image updates to rebuild OCI container images automatically inside Kubernetes.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cff8fec9dae2eb45
+  - id: FEAT-KPACK-002
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "RFC design workflow (rfcs/, docs/, samples/)"
+    summary: Documents API and builder design changes openly with runnable cluster samples.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9e6a6d5698a77901
+  - id: FEAT-KPACK-003
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Community governance (ADOPTERS.md, GOVERNANCE.md, MAINTAINERS.md, SUPPORT.md, VERSIONIN..."
+    summary: Establishes neutral stewardship after transfer from pivotal/kpack.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c7379ca67b07ac61
+  - id: FEAT-KPACK-004
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Local dev loop (Tiltfile, Makefile, DEVELOPMENT.md, hack/)"
+    summary: Simplifies testing Kubernetes controllers on local dev clusters.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5a464f1223827f45
+  - id: FEAT-KPACK-005
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Integration tests & coverage (test/, .codecov.yml)"
+    summary: Verifies controller reconciliation and build pod scheduling behavior.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ed2a32d64436f39
+  - id: FEAT-KPACK-006
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Pre-1.0 ~5-month tag gap (v0.18.0 on 2026-07-15)
+    summary: Active pushes continued through 2026-12-24 without a newer tagged release after v0.18.0.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e503cd5e2563e6d9
+  - id: FEAT-KPACK-007
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Moderate open backlog (98 open issues across 1,091 stars)"
+    summary: Manageable queue for a multi-component image-build controller.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 535725248dc97e2b
+  - id: FEAT-KPACK-008
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Clean attribution & security (LICENSE, NOTICE, SECURITY.md, CODEOWNERS)"
+    summary: Documents Apache-2.0 licensing and disclosure paths clearly.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8520e6e2b211b2e2
+  - id: FEAT-KPACK-009
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Rebase-centric supply chain
+    summary: "Companion to pack CLI, enabling automated base-OS patching across container fleets."
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 546b4e1ad8d42167
+  - id: FEAT-KPACK-010
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Registry & Git credentials boundary
+    summary: Build pods hold write credentials to OCI registries and read credentials to private source repos.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5a1a6e6a32f49810
+  - id: FEAT-KPACK-011
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of Kubernetes image-build controllers and classifies Apache-2.0 kpack strictly as a remote container-build Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d68604b618df058f
+  - id: FEAT-KPACK-012
+    kind: feature
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers a focused Apache-2.0 Kubernetes Buildpack service (v0.18.0, 1,091 stars, 177 f..."
+    summary: "Delivers a focused Apache-2.0 Kubernetes Buildpack service (v0.18.0, 1,091 stars, 177 forks, 98 issues) with ADOPTERS.md, GOVERNANCE.md, NOTICE, SECURITY.md, rfcs/, and active 2..."
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4b3da2e210271a71
   - id: FEAT-KRATIX-001
     kind: feature
     source_slug: kratix
@@ -155781,6 +157077,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c509cc85424d9fe8
+  - id: FEAT-KREW-001
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubectl plugin package manager (cmd/, internal/, pkg/)"
+    summary: "Discovers, installs, upgrades, and removes external kubectl subcommand binaries from curated or custom indexes."
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 02a99e13c49e46e3
+  - id: FEAT-KREW-002
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Compact single-purpose codebase (19 open issues across 7,060 stars)"
+    summary: Minimal surface keeps the plugin client simple and auditable.
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ec9e9bad7f6d108
+  - id: FEAT-KREW-003
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Annual-pace release history (v0.5.0, v0.4.5, v0.4.4, v0.4.3)"
+    summary: Ships roughly one release per year; v0.5.0 landed 2026-02-26 (~10-month gap as of December 2026).
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8d5ee46349476e22
+  - id: FEAT-KREW-004
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Integration test harness (integration_test/)
+    summary: "Tests install, upgrade, and index parsing paths end-to-end."
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: efeba6b4f70cfd12
+  - id: FEAT-KREW-005
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Docs and site publishing (docs/, site/, netlify.toml)"
+    summary: Hosts plugin developer and user guides at krew.sigs.k8s.io.
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e5bec59613bd321d
+  - id: FEAT-KREW-006
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes SIG governance (OWNERS, OWNERS_ALIASES, SECURITY_CONTACTS, code-of-conduct.md)"
+    summary: Follows neutral SIG ownership with SECURITY_CONTACTS instead of a root SECURITY.md.
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: caff005c9156df45
+  - id: FEAT-KREW-007
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Go lint discipline (.golangci.yml, go.mod, go.sum)"
+    summary: Keeps Go dependencies and lint rules concise.
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9637918c3fde2abc
+  - id: FEAT-KREW-008
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Maintainer scripts (hack/, assets/)"
+    summary: Automates release packaging and index documentation assets.
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e20923c76cfbf9aa
+  - id: FEAT-KREW-009
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Supply-chain trust boundary
+    summary: Installs third-party binaries directly onto developer PATH with access to local kubeconfig credentials.
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6861aceaf3755a6c
+  - id: FEAT-KREW-010
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Ecosystem hub for CLI peers
+    summary: "Distributes kubectx, stern, and similar Kubernetes operator plugins seamlessly."
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d1a9952dfba6701
+  - id: FEAT-KREW-011
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh blocks unvetted third-party binaries from touching local developer secrets and classifies Apache-2.0 Krew strictly as an optional external CLI-distribution Interop target...
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 33a74f8a6266ce90
+  - id: FEAT-KREW-012
+    kind: feature
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers the canonical Apache-2.0 kubectl plugin manager (v0.5.0, 7,060 stars, 414 fork..."
+    summary: "Delivers the canonical Apache-2.0 kubectl plugin manager (v0.5.0, 7,060 stars, 414 forks, 19 issues) with integration_test/, OWNERS, and SECURITY_CONTACTS."
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0ab1f0e2043fd065
   - id: FEAT-KSERVE-001
     kind: feature
     source_slug: kserve
@@ -229421,6 +230957,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: de1a15cb4183daf2
+  - id: FEAT-PKL-001
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Programmable config language (pkl-core/, pkl-parser/, stdlib/)"
+    summary: "Evaluates typed, validated configuration modules and emits static formats such as YAML or JSON."
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 674323e15b23f943
+  - id: FEAT-PKL-002
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dedicated CLI and tooling (pkl-cli/, pkl-formatter/, pkl-doc/, pkl-profiler/)"
+    summary: "Bundles formatting, API documentation generation, and evaluation profiling in one repo."
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 796002799a8c3ff9
+  - id: FEAT-PKL-003
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "Embedded server & executor (pkl-server/, pkl-executor/)"
+    summary: Supports out-of-process evaluation for IDE integrations and sandboxed evaluation workflows.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b239e40adf5a0066
+  - id: FEAT-PKL-004
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Java and Kotlin codegen (pkl-codegen-java/, pkl-codegen-kotlin/, pkl-config-java/, pkl-..."
+    summary: Generates strongly typed bindings directly from schemas.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7116c932f24d5086
+  - id: FEAT-PKL-005
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Native C API (libpkl/, CMakeLists.txt)"
+    summary: Exposes embedding hooks for non-JVM hosts and tooling.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d33bcb0bbcf7aefe
+  - id: FEAT-PKL-006
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Gradle build integration (pkl-gradle/, build.gradle.kts, settings-gradle.lockfile)"
+    summary: Locks dependencies reproducibly across the JVM build graph.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19e7abc1d92181d3
+  - id: FEAT-PKL-007
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dedicated benchmark suite (bench/)
+    summary: Tracks evaluation performance changes across language releases.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 91540d03827be6ee
+  - id: FEAT-PKL-008
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Strong adoption (11,615 stars, 443 forks)"
+    summary: Widely evaluated alternative to raw YAML templates and sprawling Helm charts.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92ceb28579ba4f5e
+  - id: FEAT-PKL-009
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Consistent pre-1.0 cadence (0.33.2, 0.33.1, 0.33.0, 0.32.2, 0.32.1)"
+    summary: Five releases shipped across five months through December 2026.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dcf28091eff60af3
+  - id: FEAT-PKL-010
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complete attribution (LICENSE.txt, NOTICE.txt, THIRD-PARTY-NOTICES.txt, SECURITY.md)"
+    summary: Documents permissive Apache-2.0 licensing and security reporting clearly.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 80720af77683b3a2
+  - id: FEAT-PKL-011
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust with zero JVM dependency and classifies Apache-2.0 Pkl strictly as an optional external configuration-generation Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 14058aed2af2c5e4
+  - id: FEAT-PKL-012
+    kind: feature
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Ships an Apache-2.0 configuration language (0.33.2, 11,615 stars, 443 forks, 183 issues..."
+    summary: "Ships an Apache-2.0 configuration language (0.33.2, 11,615 stars, 443 forks, 183 issues) with pkl-cli/, pkl-formatter/, pkl-doc/, pkl-server/, libpkl/, NOTICE.txt, THIRD-PARTY-N..."
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a5aadcf027e1c823
   - id: FEAT-PLANDEX-001
     kind: feature
     source_slug: plandex
@@ -230701,6 +232477,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e8b9093ab12fb125
+  - id: FEAT-PLUTO-001
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Deprecated API detection (cmd/, pkg/, versions.yaml, embed.go)"
+    summary: Embeds curated Kubernetes API deprecation metadata directly into the Go binary for offline checks.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 07f5c6983d88186a
+  - id: FEAT-PLUTO-002
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Extremely low open backlog (5 open issues across 2,622 stars)"
+    summary: Reflects razor-sharp single-purpose scope and active upkeep.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2feb6e96b33ec3a6
+  - id: FEAT-PLUTO-003
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Rapid patch cadence (v5.24.7, v5.24.6, v5.24.5, v5.24.4, v5.24.3)"
+    summary: Five releases shipped across four months through December 2026.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 61eb759efbd1df80
+  - id: FEAT-PLUTO-004
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Built-in CI wrappers (github-action/, orb/, release-orb.sh)"
+    summary: Drops cleanly into GitHub Actions and CircleCI upgrade gates.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 158a5467343c4c97
+  - id: FEAT-PLUTO-005
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automated dependency & release hygiene (renovate.json, .goreleaser.yml, .licenserc.yaml)"
+    summary: "Keeps Go releases, license checks, and version bumps automated."
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cc204e85898c3bd6
+  - id: FEAT-PLUTO-006
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "End-to-end validation (e2e/, Dockerfile, Makefile)"
+    summary: Tests manifest and version-matrix scanning automatically.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 73907d36abed48ad
+  - id: FEAT-PLUTO-007
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Code ownership & pre-commit checks (CODEOWNERS, .pre-commit-config.yaml, CODE_OF_CONDUC..."
+    summary: Preserves consistent review and formatting checks.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6a8c34b90d3ef00c
+  - id: FEAT-PLUTO-008
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Vendor SaaS bridge (fairwinds-insights.yaml)
+    summary: Integrates optionally with commercial Fairwinds Insights reporting.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a663e91c66e6a33f
+  - id: FEAT-PLUTO-009
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: No published security policy
+    summary: "Root omits SECURITY.md and GitHub reports securityPolicyUrl: null."
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7d0e49f5afcd2cc8
+  - id: FEAT-PLUTO-010
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Fast Kubernetes upgrade companion
+    summary: Catches removed apiVersions before cluster minor upgrades break production rollouts.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7f2da1d8826c809f
+  - id: FEAT-PLUTO-011
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps domain-specific Kubernetes upgrade linters out of its core ADE binary and classifies Apache-2.0 Pluto strictly as an optional CI/upgrade-check Interop target (ADR-0...
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 160819840ee28c89
+  - id: FEAT-PLUTO-012
+    kind: feature
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides a crisp Apache-2.0 Kubernetes deprecation scanner (v5.24.7, 2,622 stars, 143 f..."
+    summary: "Provides a crisp Apache-2.0 Kubernetes deprecation scanner (v5.24.7, 2,622 stars, 143 forks, 5 issues) with embed.go, versions.yaml, github-action/, orb/, and e2e/."
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11accd8a918ecfce
   - id: FEAT-PODMAN-001
     kind: feature
     source_slug: podman
@@ -358401,6 +360417,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 78ae4e11a754d0d4
+  - id: PAIN-EXTERNAL-SNAPSHOTTER-001
+    kind: pain-point
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Standard CSI sidecar vs. Kanister / K8up
+    summary: "Universal fast storage primitive (v8.7.1), lacks off-cluster encryption, retention policies, and app-level quiescing."
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aa798fa7c480a7b8
+  - id: PAIN-EXTERNAL-SNAPSHOTTER-002
+    kind: pain-point
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Vendor-neutral API vs. storage-driver maturity
+    summary: Actual snapshot speed and durability depend entirely on the underlying CSI driver.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dc6fe36ceee00f33
+  - id: PAIN-EXTERNAL-SNAPSHOTTER-003
+    kind: pain-point
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cluster storage sidecars strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ae6f0b4c1c130c5c
+  - id: PAIN-EXTERNAL-SNAPSHOTTER-004
+    kind: pain-point
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Treating local crash-consistent snapshots as complete off-cluster disaster recovery.
+    summary: Treating local crash-consistent snapshots as complete off-cluster disaster recovery.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: de3c9432055f7208
+  - id: PAIN-EXTERNAL-SNAPSHOTTER-005
+    kind: pain-point
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Defaulting snapshot deletion policies to destructive Delete on critical namespaces.
+    summary: Defaulting snapshot deletion policies to destructive Delete on critical namespaces.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dbe52a262734f108
+  - id: PAIN-EXTERNAL-SNAPSHOTTER-006
+    kind: pain-point
+    source_slug: external-snapshotter
+    source_name: CSI external-snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local developer ADE binaries to cluster CSI sidecars.
+    summary: Coupling local developer ADE binaries to cluster CSI sidecars.
+    origin: dossier
+    origin_ref: dossiers/external-snapshotter/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 12512fcee1f63776
   - id: PAIN-EXTRATERM-001
     kind: pain-point
     source_slug: extraterm
@@ -373681,6 +375817,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 777d73bc10f93a51
+  - id: PAIN-HAPROXY-INGRESS-001
+    kind: pain-point
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: HAProxy controller vs. Kong Ingress
+    summary: "Leaner focus on pure load-balancing without Kong's heavy API-gateway plugin surface (107 vs. 248 issues)."
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 638e1696057cc9c7
+  - id: PAIN-HAPROXY-INGRESS-002
+    kind: pain-point
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Vendor CRDs (crs/) vs. Gateway API
+    summary: Deep HAProxy tuning knobs trade off against cross-proxy manifest portability.
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ab45fc3978287b8a
+  - id: PAIN-HAPROXY-INGRESS-003
+    kind: pain-point
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps ingress controllers strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: add719787af8f93e
+  - id: PAIN-HAPROXY-INGRESS-004
+    kind: pain-point
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing arbitrary raw proxy snippet injection inside multi-tenant Ingress annotations.
+    summary: Allowing arbitrary raw proxy snippet injection inside multi-tenant Ingress annotations.
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5e0ca213d20c20c6
+  - id: PAIN-HAPROXY-INGRESS-005
+    kind: pain-point
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running cluster ingress controllers inside local developer ADE binaries.
+    summary: Running cluster ingress controllers inside local developer ADE binaries.
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2d3e76ce3e94eba4
+  - id: PAIN-HAPROXY-INGRESS-006
+    kind: pain-point
+    source_slug: haproxy-ingress
+    source_name: HAProxy Kubernetes Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Deploying unpinned ingress tags across production clusters.
+    summary: Deploying unpinned ingress tags across production clusters.
+    origin: dossier
+    origin_ref: dossiers/haproxy-ingress/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 956db730c58fa87a
   - id: PAIN-HARBOR-001
     kind: pain-point
     source_slug: harbor
@@ -383401,6 +385657,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f331d96cea4b3ef1
+  - id: PAIN-KANISTER-001
+    kind: pain-point
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: App-aware Blueprints vs. raw external-snapshotter
+    summary: "Produces consistent database backups beyond crash-consistent volume snaps, requiring per-app hook maintenance."
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 37b725c3cb170931
+  - id: PAIN-KANISTER-002
+    kind: pain-point
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Extensible framework vs. turnkey K8up
+    summary: "Richer custom workflows than Restic-focused K8up, steeper authoring burden for small teams."
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ee18e729e8d5bc1
+  - id: PAIN-KANISTER-003
+    kind: pain-point
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cluster data-protection frameworks strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e589f86bfb59900c
+  - id: PAIN-KANISTER-004
+    kind: pain-point
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Letting unreviewed Blueprints execute arbitrary commands in stateful production namespa...
+    summary: Letting unreviewed Blueprints execute arbitrary commands in stateful production namespaces.
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45860997ac082e80
+  - id: PAIN-KANISTER-005
+    kind: pain-point
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Sharing single broad backup bucket keys across multi-tenant apps.
+    summary: Sharing single broad backup bucket keys across multi-tenant apps.
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6130268011fa9375
+  - id: PAIN-KANISTER-006
+    kind: pain-point
+    source_slug: kanister
+    source_name: Kanister
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local developer ADE binaries to cluster data-protection frameworks.
+    summary: Coupling local developer ADE binaries to cluster data-protection frameworks.
+    origin: dossier
+    origin_ref: dossiers/kanister/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 797d045573bf2925
   - id: PAIN-KAPP-001
     kind: pain-point
     source_slug: kapp
@@ -387861,6 +390237,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 048af1d76b94aa95
+  - id: PAIN-KONG-INGRESS-001
+    kind: pain-point
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Kong plugin ecosystem vs. HAProxy Ingress
+    summary: "Richer API-gateway features out of the box, higher operational complexity and open issue count (248 vs. 107)."
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 29fc9228dc30c80a
+  - id: PAIN-KONG-INGRESS-002
+    kind: pain-point
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Controller-specific CRDs vs. pure Gateway API
+    summary: Supports portable Gateway API alongside Kong-specific extensions that can tie manifests to Kong.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f555e4cd85d8314a
+  - id: PAIN-KONG-INGRESS-003
+    kind: pain-point
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps ingress controllers strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 32dd1bc3642eaa96
+  - id: PAIN-KONG-INGRESS-004
+    kind: pain-point
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing proxy admin APIs without strict mTLS and network isolation.
+    summary: Exposing proxy admin APIs without strict mTLS and network isolation.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b3067110e9d9a5ac
+  - id: PAIN-KONG-INGRESS-005
+    kind: pain-point
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Enabling experimental feature gates in production without explicit approval.
+    summary: Enabling experimental feature gates in production without explicit approval.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92c7ab7fb6780db0
+  - id: PAIN-KONG-INGRESS-006
+    kind: pain-point
+    source_slug: kong-ingress
+    source_name: Kong Ingress Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local developer ADE binaries to cluster API-gateway controllers.
+    summary: Coupling local developer ADE binaries to cluster API-gateway controllers.
+    origin: dossier
+    origin_ref: dossiers/kong-ingress/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1fa07151a8fade52
   - id: PAIN-KOORDINATOR-001
     kind: pain-point
     source_slug: koordinator
@@ -388101,6 +390597,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 617c519612f0c402
+  - id: PAIN-KPACK-001
+    kind: pain-point
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Automated Buildpacks (kpack) vs. Tekton pipelines
+    summary: "Less flexible than arbitrary DAG CI pipelines (Tekton), far cleaner for automated base-image rebasing and rebuilds."
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e0f922520dea56f1
+  - id: PAIN-KPACK-002
+    kind: pain-point
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: In-cluster controller vs. local pack CLI
+    summary: Scales fleet-wide rebuilds automatically at the cost of running dedicated Kubernetes build controllers.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5f8db97b041d7d8a
+  - id: PAIN-KPACK-003
+    kind: pain-point
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps container build controllers strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd868152e6fc67f3
+  - id: PAIN-KPACK-004
+    kind: pain-point
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Sharing broad registry write credentials across unrelated build namespaces.
+    summary: Sharing broad registry write credentials across unrelated build namespaces.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cded0355b90f5d5d
+  - id: PAIN-KPACK-005
+    kind: pain-point
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Skipping SCA scans across multi-month release gaps.
+    summary: Skipping SCA scans across multi-month release gaps.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aa2b4eba2337f112
+  - id: PAIN-KPACK-006
+    kind: pain-point
+    source_slug: kpack
+    source_name: kpack
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Embedding Kubernetes build controllers inside local developer ADE binaries.
+    summary: Embedding Kubernetes build controllers inside local developer ADE binaries.
+    origin: dossier
+    origin_ref: dossiers/kpack/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c861378fd366bdfa
   - id: PAIN-KRATIX-001
     kind: pain-point
     source_slug: kratix
@@ -388321,6 +390937,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 15a08a62569cce13
+  - id: PAIN-KREW-001
+    kind: pain-point
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Simple plugin manager vs. sandboxed extensions (WASI)
+    summary: "Fast universal distribution for Go kubectl helpers, zero runtime isolation once a plugin runs."
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 94bcd4c21b59e9fc
+  - id: PAIN-KREW-002
+    kind: pain-point
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Minimal annual cadence vs. rapid feature growth
+    summary: Stable and predictable (19 issues) while trailing fast-moving package ecosystems.
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0831b548f19e2836
+  - id: PAIN-KREW-003
+    kind: pain-point
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: External Interop vs. Sharbh plugin host
+    summary: Sharbh sandboxes untrusted extensions in Rust/WASI with zero direct credential exposure (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8461b6b498b331bb
+  - id: PAIN-KREW-004
+    kind: pain-point
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Executing unvetted third-party CLI plugins with full access to developer secrets.
+    summary: Executing unvetted third-party CLI plugins with full access to developer secrets.
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ee472c154f060fc
+  - id: PAIN-KREW-005
+    kind: pain-point
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on slow-cadence binary managers without SCA/digest verification.
+    summary: Relying on slow-cadence binary managers without SCA/digest verification.
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a3f900f7a7d521bd
+  - id: PAIN-KREW-006
+    kind: pain-point
+    source_slug: krew
+    source_name: Krew
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Coupling local ADE extensions to unsandboxed host PATH binaries.
+    summary: Coupling local ADE extensions to unsandboxed host PATH binaries.
+    origin: dossier
+    origin_ref: dossiers/krew/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98d55885e47959a5
   - id: PAIN-KSERVE-001
     kind: pain-point
     source_slug: kserve
@@ -427861,6 +430597,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 314cbec8dd8f8c04
+  - id: PAIN-PKL-001
+    kind: pain-point
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Typed config language vs. ytt / Helmfile
+    summary: "Stronger static validation and codegen than YAML overlay tools (ytt), with a heavier toolchain and new language learning curve."
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0db69d9e20dfa61f
+  - id: PAIN-PKL-002
+    kind: pain-point
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Pre-1.0 0.33.x vs. mature JSON/YAML
+    summary: Cleaner large-scale authoring while adding an external build step before deployment.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a611fff5182a016f
+  - id: PAIN-PKL-003
+    kind: pain-point
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps JVM/external config compilers strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7114b1e7faa4062e
+  - id: PAIN-PKL-004
+    kind: pain-point
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Evaluating untrusted repository configuration scripts with unrestricted host filesystem...
+    summary: Evaluating untrusted repository configuration scripts with unrestricted host filesystem reads.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 94590f116a3c0616
+  - id: PAIN-PKL-005
+    kind: pain-point
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Bundling JVM-based compilers into local developer ADE core binaries.
+    summary: Bundling JVM-based compilers into local developer ADE core binaries.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 28d0018a2b727921
+  - id: PAIN-PKL-006
+    kind: pain-point
+    source_slug: pkl
+    source_name: Pkl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Deploying unpinned pre-1.0 generated configs without diff review.
+    summary: Deploying unpinned pre-1.0 generated configs without diff review.
+    origin: dossier
+    origin_ref: dossiers/pkl/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ee897c10d3b9ac04
   - id: PAIN-PLANDEX-001
     kind: pain-point
     source_slug: plandex
@@ -428641,6 +431497,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: b1dfdbe1d78a68cb
+  - id: PAIN-PLUTO-001
+    kind: pain-point
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Static embedded versions.yaml vs. live API discovery
+    summary: "Fast offline CI scanning (embed.go), requires keeping Pluto updated for newly deprecated Kubernetes versions."
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2eca13f3cb4d2ad9
+  - id: PAIN-PLUTO-002
+    kind: pain-point
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Focused deprecation checker vs. Polaris / kube-bench
+    summary: Catches removed apiVersions cleanly without replacing full security or CIS benchmark auditing.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c061cd4a62ce935a
+  - id: PAIN-PLUTO-003
+    kind: pain-point
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps Kubernetes upgrade scanners strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98414c48bdeea5e9
+  - id: PAIN-PLUTO-004
+    kind: pain-point
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Consuming floating CI action tags without immutable SHA pins.
+    summary: Consuming floating CI action tags without immutable SHA pins.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f4a7b8ae6fc48442
+  - id: PAIN-PLUTO-005
+    kind: pain-point
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Granting unnecessary live cluster credentials when static offline scanning suffices.
+    summary: Granting unnecessary live cluster credentials when static offline scanning suffices.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 145bcbb0243ed5ca
+  - id: PAIN-PLUTO-006
+    kind: pain-point
+    source_slug: pluto
+    source_name: Pluto
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Publishing repos without a root vulnerability disclosure policy.
+    summary: Publishing repos without a root vulnerability disclosure policy.
+    origin: dossier
+    origin_ref: dossiers/pluto/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9fe0ab9883f101de
   - id: PAIN-PODMAN-001
     kind: pain-point
     source_slug: podman

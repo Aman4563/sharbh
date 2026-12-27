@@ -295,6 +295,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `vshn/k8up` | [k8up](./k8up/README.md) | Transferred to `k8up-io/k8up` (verified 2026-12-27) |
 | `kubernetes-sigs/aws-alb-ingress-controller` | [aws-load-balancer-controller](./aws-load-balancer-controller/README.md) | Renamed to `kubernetes-sigs/aws-load-balancer-controller` (verified 2026-12-27) |
 | `kubernetes-incubator/node-feature-discovery` | [node-feature-discovery](./node-feature-discovery/README.md) | Transferred to `kubernetes-sigs/node-feature-discovery` (verified 2026-12-27) |
+| `GoogleContainerTools/krew` | [krew](./krew/README.md) | Transferred to `kubernetes-sigs/krew` (verified 2026-12-27) |
+| `pivotal/kpack` | [kpack](./kpack/README.md) | Transferred to `buildpacks-community/kpack` (verified 2026-12-27) |
 
 ---
 

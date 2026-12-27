@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 980 (7 manual source-level audits + 973 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 521 | `Disqualified`: 120
+* **Total Tool Dossiers:** 988 (7 manual source-level audits + 981 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 529 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 35 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1189,3 +1189,11 @@
 | Node Feature Discovery (NFD) | [node-feature-discovery](./node-feature-discovery/README.md) | Open-source, **Apache-2.0** *(hardware feature detection & node labeling)* | **Interop** |
 | LeaderWorkerSet (LWS) | [lws](./lws/README.md) | Open-source, **Apache-2.0** *(distributed AI serving API)* | **Interop** |
 | JobSet | [jobset](./jobset/README.md) | Open-source, **Apache-2.0** *(distributed ML/HPC batch API)* | **Interop** |
+| Pkl | [pkl](./pkl/README.md) | Open-source, **Apache-2.0** *(configuration-as-code language)* | **Interop** |
+| Krew | [krew](./krew/README.md) | Open-source, **Apache-2.0** *(kubectl plugin manager)* | **Interop** |
+| Pluto | [pluto](./pluto/README.md) | Open-source, **Apache-2.0** *(deprecated K8s apiVersion scanner)* | **Interop** |
+| Kong Ingress Controller | [kong-ingress](./kong-ingress/README.md) | Open-source, **Apache-2.0** *(Kong Kubernetes ingress controller)* | **Interop** |
+| kpack | [kpack](./kpack/README.md) | Open-source, **Apache-2.0** *(Kubernetes Buildpack build service)* | **Interop** |
+| Kanister | [kanister](./kanister/README.md) | Open-source, **Apache-2.0** *(app-level K8s data management)* | **Interop** |
+| HAProxy Kubernetes Ingress Controller | [haproxy-ingress](./haproxy-ingress/README.md) | Open-source, **Apache-2.0** *(HAProxy Kubernetes ingress controller)* | **Interop** |
+| CSI external-snapshotter | [external-snapshotter](./external-snapshotter/README.md) | Open-source, **Apache-2.0** *(CSI VolumeSnapshot sidecar)* | **Interop** |

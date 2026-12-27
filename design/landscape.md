@@ -1158,6 +1158,14 @@
 | **Node Feature Discovery (NFD)** (`node-feature-discovery`) | Open-source, **Apache-2.0** | Go addon/operator | Node hardware labels (`v0.20.1`, `SECURITY_CONTACTS`, `8` issues, `1,097` stars). | **Interop** | Remote hardware-labeling addon (see [node-feature-discovery](../dossiers/node-feature-discovery/README.md)). |
 | **LeaderWorkerSet (LWS)** (`lws`) | Open-source, **Apache-2.0** | Go controller | Distributed AI serving (`v1.1.0`, `DisaggregatedSet`, `926` stars). | **Interop** | Remote AI serving API only (see [lws](../dossiers/lws/README.md)). |
 | **JobSet** (`jobset`) | Open-source, **Apache-2.0** | Go controller | Distributed ML/HPC batch (`v0.13.1`, `sdk/`, `353` stars). | **Interop** | Remote ML/HPC batch API only (see [jobset](../dossiers/jobset/README.md)). |
+| **Pkl** (`pkl`) | Open-source, **Apache-2.0** | Java/Kotlin/C | Config-as-code (`0.33.2`, `libpkl/`, `11,615` stars). | **Interop** | External config generator only (see [pkl](../dossiers/pkl/README.md)). |
+| **Krew** (`krew`) | Open-source, **Apache-2.0** | Go CLI | `kubectl` plugins (`v0.5.0`, `SECURITY_CONTACTS`, ~10mo gap, `7,060` stars). | **Interop** | External CLI plugin manager only (see [krew](../dossiers/krew/README.md)). |
+| **Pluto** (`pluto`) | Open-source, **Apache-2.0** | Go CLI/action | API deprecation scan (`v5.24.7`, no `SECURITY.md`, `5` issues, `2,622` stars). | **Interop** | Remote/CI upgrade linter only (see [pluto](../dossiers/pluto/README.md)). |
+| **Kong Ingress Controller** (`kong-ingress`) | Open-source, **Apache-2.0** | Go controller | Kong K8s ingress (`v3.5.16`, `v3.4.23`, `248` issues, `2,411` stars). | **Interop** | Remote API-gateway ingress only (see [kong-ingress](../dossiers/kong-ingress/README.md)). |
+| **kpack** (`kpack`) | Open-source, **Apache-2.0** | Go controller | Buildpacks on K8s (`v0.18.0`, ~5mo gap, `1,091` stars). | **Interop** | Remote container build service (see [kpack](../dossiers/kpack/README.md)). |
+| **Kanister** (`kanister`) | Open-source, **Apache-2.0** | Go controller | App-level backup hooks (`0.121.0`, `secure_defaults.md`, `887` stars). | **Interop** | Remote data-protection controller (see [kanister](../dossiers/kanister/README.md)). |
+| **HAProxy Kubernetes Ingress Controller** (`haproxy-ingress`) | Open-source, **Apache-2.0** | Go controller | HAProxy K8s ingress (`v3.4.4`, `v3.2.23`, `107` issues, `874` stars). | **Interop** | Remote cluster ingress only (see [haproxy-ingress](../dossiers/haproxy-ingress/README.md)). |
+| **CSI external-snapshotter** (`external-snapshotter`) | Open-source, **Apache-2.0** | Go CSI sidecar | VolumeSnapshot CRDs (`v8.7.1`, `SECURITY_CONTACTS`, `455` forks, `650` stars). | **Interop** | Remote CSI snapshot sidecar only (see [external-snapshotter](../dossiers/external-snapshotter/README.md)). |
 
 ---
 
