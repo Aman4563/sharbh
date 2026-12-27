@@ -761,6 +761,312 @@ pub fn render_live_daemon_plugins_section(
     }
     col = col.child(roam_card);
 
+    let mut ws_card = div()
+        .mt_1()
+        .p_2()
+        .rounded(px(card_r))
+        .bg(rgba8(chrome.bg_elevated))
+        .border_1()
+        .border_color(rgba8(border))
+        .flex()
+        .flex_col()
+        .gap_2();
+    ws_card = ws_card.child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba8(chrome.fg_primary))
+                    .child("Roam Workspace (Inbox, Info, Onboarding)"),
+            )
+            .child(
+                div()
+                    .id("roam-toggle-show-all-things")
+                    .px_2()
+                    .py(gpui::px(1.0))
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.roam.toggle_show_all_things();
+                        cx.notify();
+                    }))
+                    .child(if view.roam.workspace.show_all_things {
+                        "Show All"
+                    } else {
+                        "Content First"
+                    }),
+            ),
+    );
+    if !view.roam.reclaimed_prompts.is_empty() {
+        ws_card = ws_card.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .p_1()
+                .rounded(px(chip_r))
+                .bg(rgba8(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8(chrome.status_warn))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.status_warn))
+                        .child(format!(
+                            "ReturnsDoc reclaimed {} prompt(s)",
+                            view.roam.reclaimed_prompts.len()
+                        )),
+                )
+                .child(
+                    div()
+                        .id("roam-returns-clear")
+                        .px_2()
+                        .py(gpui::px(1.0))
+                        .rounded(px(chip_r))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.roam.reclaimed_prompts.clear();
+                            cx.notify();
+                        }))
+                        .child("Clear"),
+                ),
+        );
+    }
+    let mut tabs_row = div().flex().flex_row().flex_wrap().gap_1();
+    for (t_idx, tab) in srx_kit::RoamSessionInfoTab::ALL.iter().copied().enumerate() {
+        let active = view.roam.info_tab == tab;
+        tabs_row = tabs_row.child(
+            div()
+                .id(SharedString::from(format!("roam-info-tab-{t_idx}")))
+                .px_2()
+                .py(gpui::px(1.0))
+                .rounded(px(chip_r))
+                .bg(rgba8(if active {
+                    chrome.bg_selection
+                } else {
+                    chrome.bg_recessed
+                }))
+                .border_1()
+                .border_color(rgba8(border))
+                .text_xs()
+                .text_color(rgba8(if active {
+                    chrome.accent_primary
+                } else {
+                    chrome.fg_muted
+                }))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.roam.info_tab = tab;
+                    cx.notify();
+                }))
+                .child(tab.label()),
+        );
+    }
+    ws_card = ws_card.child(tabs_row).child(
+        div()
+            .text_xs()
+            .text_color(rgba8(chrome.fg_muted))
+            .child(format!("Info tab: {}", view.roam.info_tab.label())),
+    );
+    ws_card = ws_card.child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .child(format!(
+                        "Craft Your Sharbh: {}% — {}",
+                        view.roam.workspace.onboarding_percent(),
+                        view.roam.onboarding_step_label()
+                    )),
+            )
+            .when(!kiosk, |el| {
+                el.child(
+                    div()
+                        .id("roam-onboarding-complete-step")
+                        .px_2()
+                        .py(gpui::px(1.0))
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let step = this.roam.workspace.onboarding.current_step.min(11);
+                            this.roam.workspace.complete_onboarding_step(step);
+                            if let Some(dir) =
+                                this.shell.daemon_state_dir().map(std::path::Path::to_path_buf)
+                            {
+                                let dto = this.roam.workspace.onboarding.clone();
+                                spawn_plugin_rpc(
+                                    cx,
+                                    move || {
+                                        crate::daemon::UiDaemonBridge::new(dir)
+                                            .roam_onboarding_sync(&dto)
+                                    },
+                                    |this, res| {
+                                        if let Err(e) = res {
+                                            this.status_message =
+                                                format!("Roam onboarding sync failed: {e}");
+                                        }
+                                    },
+                                );
+                            }
+                            cx.notify();
+                        }))
+                        .child("Complete Step"),
+                )
+            }),
+    );
+    for (i_idx, item) in view.roam.workspace.inbox.iter().take(8).enumerate() {
+        let rid_ok = item.request_id.clone();
+        let rid_no = item.request_id.clone();
+        let pending = item.status == "pending";
+        ws_card = ws_card.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(format!("{} ({})", item.title, item.status)),
+                )
+                .when(!kiosk && pending, |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("roam-inbox-approve-{i_idx}")))
+                                    .px_2()
+                                    .py(gpui::px(1.0))
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.status_pass))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(dir) = this
+                                            .shell
+                                            .daemon_state_dir()
+                                            .map(std::path::Path::to_path_buf)
+                                        {
+                                            let req = srx_proto::RoamInboxRespondReq {
+                                                request_id: rid_ok.clone(),
+                                                decision: "submitted".to_owned(),
+                                                response_text: String::new(),
+                                                granted_role: None,
+                                                approval_receipt_id: None,
+                                                is_tv_kiosk: false,
+                                            };
+                                            spawn_plugin_rpc(
+                                                cx,
+                                                move || {
+                                                    crate::daemon::UiDaemonBridge::new(dir)
+                                                        .roam_inbox_respond(&req)
+                                                },
+                                                |this, res| {
+                                                    this.status_message = match res {
+                                                        Ok(r) => format!(
+                                                            "Inbox {} -> {}",
+                                                            r.request_id, r.status
+                                                        ),
+                                                        Err(e) => {
+                                                            format!("Inbox approve failed: {e}")
+                                                        }
+                                                    };
+                                                },
+                                            );
+                                        }
+                                    }))
+                                    .child("Approve"),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("roam-inbox-decline-{i_idx}")))
+                                    .px_2()
+                                    .py(gpui::px(1.0))
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.status_warn))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(dir) = this
+                                            .shell
+                                            .daemon_state_dir()
+                                            .map(std::path::Path::to_path_buf)
+                                        {
+                                            let req = srx_proto::RoamInboxRespondReq {
+                                                request_id: rid_no.clone(),
+                                                decision: "declined".to_owned(),
+                                                response_text: String::new(),
+                                                granted_role: None,
+                                                approval_receipt_id: None,
+                                                is_tv_kiosk: false,
+                                            };
+                                            spawn_plugin_rpc(
+                                                cx,
+                                                move || {
+                                                    crate::daemon::UiDaemonBridge::new(dir)
+                                                        .roam_inbox_respond(&req)
+                                                },
+                                                |this, res| {
+                                                    this.status_message = match res {
+                                                        Ok(r) => format!(
+                                                            "Inbox {} -> {}",
+                                                            r.request_id, r.status
+                                                        ),
+                                                        Err(e) => {
+                                                            format!("Inbox decline failed: {e}")
+                                                        }
+                                                    };
+                                                },
+                                            );
+                                        }
+                                    }))
+                                    .child("Decline"),
+                            ),
+                    )
+                }),
+        );
+    }
+    col = col.child(ws_card);
+
     col
 }
 

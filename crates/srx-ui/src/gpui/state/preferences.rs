@@ -582,6 +582,7 @@ impl SharbhDesktopView {
                         .retain(|id, _| live_ids.contains(id));
                     self.session_cursors.retain(|id, _| live_ids.contains(id));
                     self.last_term_dims.retain(|id, _| live_ids.contains(id));
+                    self.refresh_roam_from_daemon();
                 }
                 if self.selected_session.is_none() {
                     self.selected_session = state.sessions.first().map(|s| s.session_id.clone());

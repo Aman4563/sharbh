@@ -9362,6 +9362,19 @@ mod ver_plug_01_tests {
     }
 
     #[test]
+    fn ver_surf_98_to_105_roam_parity_gates_all_pass() {
+        let runner = DriveRunner;
+        assert!(runner.run_ver_surf_98().expect("ver_surf_98").passed);
+        assert!(runner.run_ver_surf_99().expect("ver_surf_99").passed);
+        assert!(runner.run_ver_surf_100().expect("ver_surf_100").passed);
+        assert!(runner.run_ver_surf_101().expect("ver_surf_101").passed);
+        assert!(runner.run_ver_surf_102().expect("ver_surf_102").passed);
+        assert!(runner.run_ver_surf_103().expect("ver_surf_103").passed);
+        assert!(runner.run_ver_surf_104().expect("ver_surf_104").passed);
+        assert!(runner.run_ver_surf_105().expect("ver_surf_105").passed);
+    }
+
+    #[test]
     fn ver_plug_01_validates_committed_scenarios_plugin_fixture() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let yaml_path = root.join("scenarios/plugin.yaml");

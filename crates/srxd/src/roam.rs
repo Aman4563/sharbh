@@ -485,59 +485,210 @@ impl DaemonRuntime {
             .map_err(|e| DaemonError::Store(e.to_string()))
     }
 
+    fn load_roam_plugin_device_policy(&self) -> srx_proto::RoamPluginDevicePolicyDto {
+        let path = self.config.state_dir.join("device-policy.json");
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            return srx_proto::RoamPluginDevicePolicyDto::default();
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return srx_proto::RoamPluginDevicePolicyDto::default();
+        }
+        let Ok(raw) = std::fs::read(&path) else {
+            return srx_proto::RoamPluginDevicePolicyDto::default();
+        };
+        if raw.len() > srx_proto::ROAM_MANIFEST_MAX_BYTES {
+            return srx_proto::RoamPluginDevicePolicyDto::default();
+        }
+        serde_json::from_slice(&raw).unwrap_or_default()
+    }
+
+    fn scan_single_roam_plugin_folder(
+        path: &std::path::Path,
+        fallback_name: &str,
+        source: srx_proto::RoamPluginSourceKind,
+        policy: &srx_proto::RoamPluginDevicePolicyDto,
+        candidates: &mut Vec<(
+            srx_proto::RoamPluginSourceKind,
+            String,
+            srx_proto::RoamPluginManifestDto,
+        )>,
+        warnings_by_path: &mut std::collections::BTreeMap<String, Vec<String>>,
+        refused: &mut Vec<srx_proto::RoamPluginRowDto>,
+    ) {
+        let manifest_path = path.join("plugin.json");
+        let disp = path.display().to_string();
+        let Ok(meta) = std::fs::symlink_metadata(&manifest_path) else {
+            refused.push(srx_proto::RoamPluginRowDto {
+                name: fallback_name.to_owned(),
+                title: fallback_name.to_owned(),
+                description: "Missing readable plugin.json.".to_owned(),
+                version: None,
+                source,
+                path: disp,
+                required: false,
+                enabled: false,
+                verdict: srx_proto::RoamPluginVerdict::Refused,
+                requires: Vec::new(),
+                warnings: Vec::new(),
+                reason: Some("missing plugin.json".to_owned()),
+            });
+            return;
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            refused.push(srx_proto::RoamPluginRowDto {
+                name: fallback_name.to_owned(),
+                title: fallback_name.to_owned(),
+                description: "Symlinked plugin.json refused.".to_owned(),
+                version: None,
+                source,
+                path: disp,
+                required: false,
+                enabled: false,
+                verdict: srx_proto::RoamPluginVerdict::Refused,
+                requires: Vec::new(),
+                warnings: Vec::new(),
+                reason: Some("symlinked plugin.json".to_owned()),
+            });
+            return;
+        }
+        let Ok(raw) = std::fs::read(&manifest_path) else {
+            refused.push(srx_proto::RoamPluginRowDto {
+                name: fallback_name.to_owned(),
+                title: fallback_name.to_owned(),
+                description: "Unreadable plugin.json.".to_owned(),
+                version: None,
+                source,
+                path: disp,
+                required: false,
+                enabled: false,
+                verdict: srx_proto::RoamPluginVerdict::Refused,
+                requires: Vec::new(),
+                warnings: Vec::new(),
+                reason: Some("unreadable plugin.json".to_owned()),
+            });
+            return;
+        };
+        match srx_policy::validate_roam_plugin_manifest(&raw, false, policy) {
+            Ok((manifest, warnings)) => {
+                if !warnings.is_empty() {
+                    warnings_by_path.insert(disp.clone(), warnings);
+                }
+                candidates.push((source, disp, manifest));
+            }
+            Err(err) => refused.push(srx_proto::RoamPluginRowDto {
+                name: fallback_name.to_owned(),
+                title: fallback_name.to_owned(),
+                description: "Refused plugin manifest.".to_owned(),
+                version: None,
+                source,
+                path: disp,
+                required: false,
+                enabled: false,
+                verdict: srx_proto::RoamPluginVerdict::Refused,
+                requires: Vec::new(),
+                warnings: Vec::new(),
+                reason: Some(err.to_string()),
+            }),
+        }
+    }
+
     fn scan_roam_plugin_dir(
         dir: &std::path::Path,
         source: srx_proto::RoamPluginSourceKind,
         policy: &srx_proto::RoamPluginDevicePolicyDto,
-        candidates: &mut Vec<(srx_proto::RoamPluginSourceKind, String, srx_proto::RoamPluginManifestDto)>,
+        candidates: &mut Vec<(
+            srx_proto::RoamPluginSourceKind,
+            String,
+            srx_proto::RoamPluginManifestDto,
+        )>,
+        warnings_by_path: &mut std::collections::BTreeMap<String, Vec<String>>,
         refused: &mut Vec<srx_proto::RoamPluginRowDto>,
     ) {
+        if !dir.is_dir() {
+            return;
+        }
+        // Layout A: single plugin folder with plugin.json directly inside `dir`.
+        if std::fs::symlink_metadata(dir.join("plugin.json")).is_ok() {
+            let name = dir
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "plugin".to_owned());
+            Self::scan_single_roam_plugin_folder(
+                dir,
+                &name,
+                source,
+                policy,
+                candidates,
+                warnings_by_path,
+                refused,
+            );
+            return;
+        }
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
+        let mut children: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        children.sort();
+        for path in children {
+            let child_name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "plugin".to_owned());
+            // Layout B/E: direct child plugin directory.
+            if std::fs::symlink_metadata(path.join("plugin.json")).is_ok() {
+                Self::scan_single_roam_plugin_folder(
+                    &path,
+                    &child_name,
+                    source,
+                    policy,
+                    candidates,
+                    warnings_by_path,
+                    refused,
+                );
                 continue;
             }
-            let manifest_path = path.join("plugin.json");
-            let disp = path.display().to_string();
-            let raw = match std::fs::read(&manifest_path) {
-                Ok(bytes) => bytes,
-                Err(_) => {
-                    refused.push(srx_proto::RoamPluginRowDto {
-                        name: entry.file_name().to_string_lossy().into_owned(),
-                        title: entry.file_name().to_string_lossy().into_owned(),
-                        description: "Missing readable plugin.json.".to_owned(),
-                        version: None,
-                        source,
-                        path: disp,
-                        required: false,
-                        enabled: false,
-                        verdict: srx_proto::RoamPluginVerdict::Refused,
-                        requires: Vec::new(),
-                        warnings: Vec::new(),
-                        reason: Some("missing plugin.json".to_owned()),
-                    });
-                    continue;
+            // Layout C: two-level namespace directory (<scope>/<pkg>/plugin.json).
+            let mut nested_found = false;
+            if let Ok(sub_entries) = std::fs::read_dir(&path) {
+                let mut subs: Vec<std::path::PathBuf> = sub_entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir())
+                    .collect();
+                subs.sort();
+                for sub in subs {
+                    if std::fs::symlink_metadata(sub.join("plugin.json")).is_ok() {
+                        nested_found = true;
+                        let sub_name = sub
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "plugin".to_owned());
+                        Self::scan_single_roam_plugin_folder(
+                            &sub,
+                            &format!("{child_name}/{sub_name}"),
+                            source,
+                            policy,
+                            candidates,
+                            warnings_by_path,
+                            refused,
+                        );
+                    }
                 }
-            };
-            match srx_policy::validate_roam_plugin_manifest(&raw, false, policy) {
-                Ok((manifest, _warnings)) => candidates.push((source, disp, manifest)),
-                Err(err) => refused.push(srx_proto::RoamPluginRowDto {
-                    name: entry.file_name().to_string_lossy().into_owned(),
-                    title: entry.file_name().to_string_lossy().into_owned(),
-                    description: "Refused plugin manifest.".to_owned(),
-                    version: None,
+            }
+            if !nested_found {
+                Self::scan_single_roam_plugin_folder(
+                    &path,
+                    &child_name,
                     source,
-                    path: disp,
-                    required: false,
-                    enabled: false,
-                    verdict: srx_proto::RoamPluginVerdict::Refused,
-                    requires: Vec::new(),
-                    warnings: Vec::new(),
-                    reason: Some(err.to_string()),
-                }),
+                    policy,
+                    candidates,
+                    warnings_by_path,
+                    refused,
+                );
             }
         }
     }
@@ -549,18 +700,33 @@ impl DaemonRuntime {
             .lock_roam_kernel()?
             .get_roam_plugin_overrides()
             .map_err(|e| DaemonError::Store(e.to_string()))?;
-        let policy = srx_proto::RoamPluginDevicePolicyDto::default();
+        let policy = self.load_roam_plugin_device_policy();
         let mut plugins = Vec::with_capacity(srx_proto::BUILTIN_ROAM_PLUGINS.len());
         for spec in &srx_proto::BUILTIN_ROAM_PLUGINS {
-            let enabled = if spec.required {
-                true
+            let policy_required = policy.required_plugins.iter().any(|r| r == spec.name);
+            let policy_denied = !spec.required
+                && !policy_required
+                && policy.denied_plugins.iter().any(|d| d == spec.name);
+            let required = spec.required || policy_required;
+            let (enabled, verdict, reason) = if policy_denied {
+                (
+                    false,
+                    srx_proto::RoamPluginVerdict::Refused,
+                    Some("denied by device policy".to_owned()),
+                )
+            } else if required {
+                (true, srx_proto::RoamPluginVerdict::Active, None)
             } else {
-                overrides.get(spec.name).copied().unwrap_or(true)
-            };
-            let verdict = if enabled {
-                srx_proto::RoamPluginVerdict::Active
-            } else {
-                srx_proto::RoamPluginVerdict::Off
+                let on = overrides.get(spec.name).copied().unwrap_or(true);
+                (
+                    on,
+                    if on {
+                        srx_proto::RoamPluginVerdict::Active
+                    } else {
+                        srx_proto::RoamPluginVerdict::Off
+                    },
+                    None,
+                )
             };
             plugins.push(srx_proto::RoamPluginRowDto {
                 name: spec.name.to_owned(),
@@ -569,34 +735,57 @@ impl DaemonRuntime {
                 version: None,
                 source: srx_proto::RoamPluginSourceKind::Builtin,
                 path: format!("builtin://{}", spec.name),
-                required: spec.required,
+                required,
                 enabled,
                 verdict,
                 requires: Vec::new(),
                 warnings: Vec::new(),
-                reason: None,
+                reason,
             });
         }
         let mut candidates = Vec::new();
+        let mut warnings_by_path = std::collections::BTreeMap::new();
         let mut refused = Vec::new();
+        if policy.own_folder {
+            Self::scan_roam_plugin_dir(
+                &self.config.state_dir.join("plugins"),
+                srx_proto::RoamPluginSourceKind::InstanceFolder,
+                &policy,
+                &mut candidates,
+                &mut warnings_by_path,
+                &mut refused,
+            );
+        }
         Self::scan_roam_plugin_dir(
-            &self.config.state_dir.join("plugins"),
-            srx_proto::RoamPluginSourceKind::InstanceFolder,
+            &self.config.state_dir.join("shared-plugins"),
+            srx_proto::RoamPluginSourceKind::SharedFolder,
             &policy,
             &mut candidates,
+            &mut warnings_by_path,
             &mut refused,
         );
         for mut row in srx_policy::resolve_roam_plugin_discovery(&candidates) {
-            if let Some(&ov) = overrides.get(&row.name)
-                && row.verdict != srx_proto::RoamPluginVerdict::Shadowed
+            if let Some(warns) = warnings_by_path.get(&row.path) {
+                row.warnings = warns.clone();
+            }
+            let policy_required = policy.required_plugins.iter().any(|r| r == &row.name);
+            if policy_required {
+                row.required = true;
+            }
+            if row.verdict != srx_proto::RoamPluginVerdict::Shadowed
                 && row.verdict != srx_proto::RoamPluginVerdict::Refused
             {
-                row.enabled = ov;
-                row.verdict = if ov {
-                    srx_proto::RoamPluginVerdict::Active
-                } else {
-                    srx_proto::RoamPluginVerdict::Off
-                };
+                if row.required {
+                    row.enabled = true;
+                    row.verdict = srx_proto::RoamPluginVerdict::Active;
+                } else if let Some(&ov) = overrides.get(&row.name) {
+                    row.enabled = ov;
+                    row.verdict = if ov {
+                        srx_proto::RoamPluginVerdict::Active
+                    } else {
+                        srx_proto::RoamPluginVerdict::Off
+                    };
+                }
             }
             plugins.push(row);
         }
@@ -707,21 +896,107 @@ impl DaemonRuntime {
         })
     }
 
+    fn extract_markdown_headings_and_section(
+        markdown: &str,
+        section: Option<&str>,
+        outline: bool,
+    ) -> (Vec<String>, String) {
+        let mut headings = Vec::new();
+        for line in markdown.lines() {
+            let trimmed = line.trim_end();
+            let hashes = trimmed.bytes().take_while(|&b| b == b'#').count();
+            if (1..=6).contains(&hashes) && trimmed.as_bytes().get(hashes) == Some(&b' ') {
+                headings.push(trimmed.to_owned());
+            }
+        }
+        if outline {
+            let body = headings.join("\n");
+            return (headings, body);
+        }
+        if let Some(target) = section.map(str::trim).filter(|s| !s.is_empty()) {
+            let target_lc = target.to_ascii_lowercase();
+            let mut active_level: Option<usize> = None;
+            let mut out = Vec::new();
+            for line in markdown.lines() {
+                let hashes = line.bytes().take_while(|&b| b == b'#').count();
+                let is_heading = (1..=6).contains(&hashes) && line.as_bytes().get(hashes) == Some(&b' ');
+                if is_heading {
+                    let heading_text = line[hashes..].trim().to_ascii_lowercase();
+                    if let Some(lvl) = active_level {
+                        if hashes <= lvl {
+                            break;
+                        }
+                    } else if heading_text == target_lc {
+                        active_level = Some(hashes);
+                    }
+                }
+                if active_level.is_some() {
+                    out.push(line);
+                }
+            }
+            return (headings, out.join("\n"));
+        }
+        (headings, markdown.to_owned())
+    }
+
     pub fn handle_roam_docs_read(
         &self,
         req: &srx_proto::RoamDocsReq,
     ) -> Result<srx_proto::RoamDocsResp, DaemonError> {
         let list = self.handle_roam_plugin_list()?;
         if let Some(doc_id) = req.doc.as_deref().filter(|s| !s.trim().is_empty()) {
-            let plugin_name = doc_id.split(':').next().unwrap_or(doc_id);
+            let mut parts = doc_id.splitn(2, ':');
+            let plugin_name = parts.next().unwrap_or(doc_id);
+            let subdoc = parts.next();
             let found = list.plugins.iter().find(|p| p.name == plugin_name);
             if let Some(p) = found {
-                let headings = vec![format!("# {}", p.title), "## Overview".to_owned()];
-                let body = if req.outline {
-                    headings.join("\n")
+                let raw_md = if !p.path.starts_with("builtin://") {
+                    let candidate = if let Some(sub) = subdoc {
+                        if sub.is_empty()
+                            || sub.contains("..")
+                            || sub.contains('/')
+                            || sub.contains('\\')
+                        {
+                            return Err(DaemonError::BadRequest("Invalid subdoc name".to_owned()));
+                        }
+                        std::path::PathBuf::from(&p.path)
+                            .join("docs")
+                            .join(format!("{sub}.md"))
+                    } else {
+                        std::path::PathBuf::from(&p.path).join("README.md")
+                    };
+                    match std::fs::symlink_metadata(&candidate) {
+                        Ok(meta) if !meta.file_type().is_symlink() && meta.is_file() => {
+                            let bytes = std::fs::read(&candidate)
+                                .map_err(|e| DaemonError::Store(e.to_string()))?;
+                            let bounded = if bytes.len() > srx_proto::MAX_ROAM_INLINE_BYTES {
+                                &bytes[..srx_proto::MAX_ROAM_INLINE_BYTES]
+                            } else {
+                                &bytes[..]
+                            };
+                            Some(String::from_utf8_lossy(bounded).into_owned())
+                        }
+                        Ok(_) => {
+                            return Err(DaemonError::BadRequest(
+                                "Symlinked documentation file refused".to_owned(),
+                            ));
+                        }
+                        Err(_) => None,
+                    }
                 } else {
-                    format!("# {}\n\n{}\n\nState: {:?}", p.title, p.description, p.verdict)
+                    None
                 };
+                let markdown = raw_md.unwrap_or_else(|| {
+                    format!(
+                        "# {}\n\n{}\n\n## Overview\n\nState: {:?}",
+                        p.title, p.description, p.verdict
+                    )
+                });
+                let (headings, body) = Self::extract_markdown_headings_and_section(
+                    &markdown,
+                    req.section.as_deref(),
+                    req.outline,
+                );
                 return Ok(srx_proto::RoamDocsResp {
                     docs: Vec::new(),
                     headings,
@@ -1024,6 +1299,123 @@ mod roam_daemon_tests {
             })
             .expect("archive p2 subtree");
         assert_eq!(arch.affected_places, 2);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn plugin_layouts_policy_shadowing_and_markdown_docs() {
+        let (rt, base) = temp_runtime("layouts");
+        let state = base.join("state");
+
+        // Layout C inside InstanceFolder (`plugins/@acme/hello`) with an unknown field warning + README.md.
+        let inst_hello = state.join("plugins/@acme/hello");
+        std::fs::create_dir_all(&inst_hello).expect("mkdir inst hello");
+        std::fs::write(
+            inst_hello.join("plugin.json"),
+            r#"{"name":"acme.hello","version":"1.0.0","title":"Hello","description":"Instance copy.","extra_field":true}"#,
+        )
+        .expect("write inst manifest");
+        std::fs::write(
+            inst_hello.join("README.md"),
+            "# Hello Plugin\n\nIntro.\n\n## Usage\nRun it cleanly.\n\n## Notes\nDone.\n",
+        )
+        .expect("write readme");
+
+        // Lower-priority SharedFolder copy that must be shadowed by InstanceFolder.
+        let shared_hello = state.join("shared-plugins/hello");
+        std::fs::create_dir_all(&shared_hello).expect("mkdir shared hello");
+        std::fs::write(
+            shared_hello.join("plugin.json"),
+            r#"{"name":"acme.hello","version":"0.9.0","title":"Hello Old","description":"Shared copy."}"#,
+        )
+        .expect("write shared manifest");
+
+        // Duplicate name in same root (`shared-plugins/dup-a` and `shared-plugins/dup-b`) must fail closed.
+        for sub in ["dup-a", "dup-b"] {
+            let dir = state.join("shared-plugins").join(sub);
+            std::fs::create_dir_all(&dir).expect("mkdir dup");
+            std::fs::write(
+                dir.join("plugin.json"),
+                r#"{"name":"acme.dup","version":"1.0.0","title":"Dup","description":"Duplicate."}"#,
+            )
+            .expect("write dup manifest");
+        }
+
+        // Device policy denies `srx.canvas` and requires `acme.hello`.
+        std::fs::write(
+            state.join("device-policy.json"),
+            r#"{"own_folder":true,"allow_sources":[],"required_plugins":["acme.hello"],"denied_plugins":["srx.canvas"]}"#,
+        )
+        .expect("write policy");
+
+        let list = rt.handle_roam_plugin_list().expect("list plugins");
+        let hello_active = list
+            .plugins
+            .iter()
+            .find(|p| p.name == "acme.hello" && p.verdict == srx_proto::RoamPluginVerdict::Active)
+            .expect("active acme.hello");
+        assert!(hello_active.required, "policy required_plugins must mark required");
+        assert!(!hello_active.warnings.is_empty(), "unknown field warning preserved");
+        assert!(list.plugins.iter().any(|p| {
+            p.name == "acme.hello"
+                && p.source == srx_proto::RoamPluginSourceKind::SharedFolder
+                && p.verdict == srx_proto::RoamPluginVerdict::Shadowed
+        }));
+        assert!(list.plugins.iter().any(|p| {
+            p.name == "srx.canvas" && p.verdict == srx_proto::RoamPluginVerdict::Refused
+        }));
+        assert!(list.plugins.iter().any(|p| {
+            p.name == "acme.dup" && p.verdict == srx_proto::RoamPluginVerdict::Refused
+        }));
+
+        // Real README.md outline and section extraction.
+        let outline = rt
+            .handle_roam_docs_read(&srx_proto::RoamDocsReq {
+                doc: Some("acme.hello".to_owned()),
+                outline: true,
+                section: None,
+            })
+            .expect("docs outline");
+        assert_eq!(outline.headings, vec!["# Hello Plugin", "## Usage", "## Notes"]);
+        let sec = rt
+            .handle_roam_docs_read(&srx_proto::RoamDocsReq {
+                doc: Some("acme.hello".to_owned()),
+                outline: false,
+                section: Some("Usage".to_owned()),
+            })
+            .expect("docs section");
+        assert!(sec.body.contains("Run it cleanly."));
+        assert!(!sec.body.contains("Done."));
+
+        // own_folder: false hides InstanceFolder plugins.
+        std::fs::write(
+            state.join("device-policy.json"),
+            r#"{"own_folder":false,"allow_sources":[],"required_plugins":[],"denied_plugins":[]}"#,
+        )
+        .expect("write policy off");
+        let list2 = rt.handle_roam_plugin_list().expect("list plugins own_folder=false");
+        assert!(!list2.plugins.iter().any(|p| {
+            p.name == "acme.hello" && p.source == srx_proto::RoamPluginSourceKind::InstanceFolder
+        }));
+
+        // Layout A: single plugin directly inside state_dir/plugins/plugin.json.
+        let _ = std::fs::remove_dir_all(state.join("plugins"));
+        std::fs::create_dir_all(state.join("plugins")).expect("mkdir plugins");
+        std::fs::write(
+            state.join("plugins/plugin.json"),
+            r#"{"name":"acme.solo","version":"1.0.0","title":"Solo","description":"Layout A."}"#,
+        )
+        .expect("write layout A manifest");
+        std::fs::write(
+            state.join("device-policy.json"),
+            r#"{"own_folder":true,"allow_sources":[],"required_plugins":[],"denied_plugins":[]}"#,
+        )
+        .expect("restore policy");
+        let list3 = rt.handle_roam_plugin_list().expect("list layout A");
+        assert!(list3.plugins.iter().any(|p| {
+            p.name == "acme.solo" && p.verdict == srx_proto::RoamPluginVerdict::Active
+        }));
+
         let _ = std::fs::remove_dir_all(base);
     }
 }
