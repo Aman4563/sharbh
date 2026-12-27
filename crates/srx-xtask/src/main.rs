@@ -1,5 +1,5 @@
 use srx_xtask::{
-    airgap, arch, arcade, backlog, bench, capture_cargo_stdout, dispatch, enterprise, flagship,
+    airgap, arcade, arch, backlog, bench, capture_cargo_stdout, dispatch, enterprise, flagship,
     gui, hook, island, journeys, learn, morph, package, pqc, release, site, sn, tdd,
     tree_contains_crate, validate,
 };

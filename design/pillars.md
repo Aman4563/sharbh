@@ -386,15 +386,16 @@ Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktree
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Track 0** | Minimal P0 trust, CSP, OG, and Zone-1 isolation patches | `c75d82cf` | `7cd23b40` | — | `c98e902b` |
 | **Track 1 Batch 1** | `ShellMeta` refactor, `sn_site_snippets`, `cargo xtask site serve` | `db8fa33e` | `520c192c` | — | `4754580f` |
-| **Track 1 Batch 2** | `srx-icons` IR mirror, Lucide removal, `check_trinity_icon_ir_parity` | `28ffaca5` / `9ee11a0a` | `43f2c34d` / `466b95a1` | — | `d16f289d` |
+| **Track 1 Batch 2** | `srx-icons` IR mirror, Lucide removal, `check_trinity_icon_ir_parity` | `28ffaca5` / `9ee11a0a` | `43f2c34d` / `466b95a1` | `a169c658` | `d16f289d` / `663b499b` |
 | **Track 1 Batch 3** | Additive `build-manifest.json` keys, RFC 2822 RSS, JSON-LD | `1e7c6ff0` | `23d80aa5` | — | `f119e1a4` |
 | **Track 1 Batch 4** | `brand/messaging.yaml` to `brand/narrative.yaml` migration | `73fee150` | `168c8921` | — | `89f3e507` / `70006b64` |
-| **Track 1 Batch 5** | Shared RGB8 `og_card.rs` unification and parity gate | `a1198647` | `ffcc4254` | — | `96c735f0` |
+| **Track 1 Batch 5** | Shared RGB8 `og_card.rs` unification and parity gate | `a1198647` | `ffcc4254` | `54ac1344` | `96c735f0` / `b13303bf` |
 | **Track 1 Batch 6** | 3-track header, 5-band home, `Register A` alignment, `nx.css` parity | `04c9e18a` / `d6417434` | `a3f71464` / `abf12504` | `cb46253f` | `47382b8a` |
 | **Live QA Header Fix** | Single `FX` popover, `1280px` container, mobile `Menu` clearance | `9ee2b134` | `76e7848a` | — | `ee00bb1f` |
-| **Pure-Rust TLS Client** | Replace `curl` with `http.rs` (`rustls` + `rustls-native-certs`) and parity gate | `8e7cd333` | `88865117` | `42046c07` | `f422bfb1` |
+| **Pure-Rust TLS Client** | Replace `curl` with `http.rs` (`rustls` + `rustls-native-certs`) and parity gate | `8e7cd333` | `88865117` | `42046c07` | `f422bfb1` / `e52173e8` |
+| **Mandrh Brand & Icons** | Print vector pack, pure-Rust wallpapers, social preview, shared icon glyphs | — | — | `afe56099` / `ece77f73` | `8fd07a4e` |
 
-Live browser verification passed across `sharbh.dev`, `shulni.dev`, and `prangri.dev` at `1440x900` and `390x844` with zero overlap, zero horizontal overflow, zero console errors, and zero failed requests.
+Live browser verification passed across `sharbh.dev`, `shulni.dev`, `prangri.dev`, and `mandrh.dev` (plus `sharbhdev.github.io/mandrh/`, `/brand/`, and `/showcase/`) at `1440x900` and `390x844` with zero overlap, zero page horizontal overflow, zero failed requests, and zero first-party console errors.
 
 ### Verification Plan
 

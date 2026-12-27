@@ -1,6 +1,6 @@
 pub mod airgap;
-pub mod arch;
 pub mod arcade;
+pub mod arch;
 pub mod attest;
 pub mod backlog;
 pub mod bench;
