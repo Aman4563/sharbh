@@ -26,6 +26,9 @@ pub mod server;
 mod shell;
 pub mod sup;
 
+pub use pty_mgr::pty_utf8_carry_flushes_total;
+pub use srx_proto::{CMD_SESSION_READ_V2, SessionReadV2Req, SessionReadV2Resp};
+
 pub use proximity::{
     PROXIMITY_DEFAULT_TTL_SECS, PROXIMITY_DISCLOSURE, PROXIMITY_HARD_PAYLOAD_BYTES,
     PROXIMITY_MAX_TTL_SECS, PROXIMITY_OVERSIZE_HINT, PROXIMITY_SOFT_PAYLOAD_BYTES,
@@ -2214,7 +2217,8 @@ impl DaemonRuntime {
             | CapFlags::PTC_V2.bits()
             | CapFlags::INLINE_EDIT_V1.bits()
             | CapFlags::MORPH_FIDELITY_V2.bits()
-            | CapFlags::ROAM_PARITY_V1.bits(),
+            | CapFlags::ROAM_PARITY_V1.bits()
+            | CapFlags::PTY_CURSOR_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -2253,16 +2257,8 @@ impl DaemonRuntime {
             minor: DAEMON_PROTO_VERSION.minor,
         };
         let mut daemon_nonce = [0u8; 32];
-        for i in 0..4usize {
-            use std::collections::hash_map::RandomState;
-            use std::hash::{BuildHasher, Hasher};
-            let mut h = RandomState::new().build_hasher();
-            h.write_usize(i);
-            h.write_u32(std::process::id());
-            h.write(uuid::Uuid::now_v7().as_bytes());
-            let chunk = h.finish().to_le_bytes();
-            daemon_nonce[i * 8..(i + 1) * 8].copy_from_slice(&chunk);
-        }
+        getrandom::fill(&mut daemon_nonce)
+            .map_err(|e| DaemonError::Io(format!("daemon_nonce getrandom failed: {e}")))?;
         if daemon_nonce == [0u8; 32] {
             daemon_nonce[0] = 1;
         }
@@ -2557,6 +2553,10 @@ impl DaemonRuntime {
             CMD_SESSION_READ => {
                 let req: SessionReadReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.pty_mgr.read(&req)?)
+            }
+            CMD_SESSION_READ_V2 => {
+                let req: SessionReadV2Req = decode_json(&env.body_bytes)?;
+                encode_json(&self.pty_mgr.read_v2(&req)?)
             }
             CMD_SESSION_RESIZE => {
                 let req: SessionResizeReq = decode_json(&env.body_bytes)?;

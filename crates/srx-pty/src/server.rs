@@ -26,11 +26,17 @@ use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
 #[cfg(unix)]
 use std::path::{Component, Path, PathBuf};
-#[cfg(unix)]
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(unix)]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
+
+static DEDUP_CAPACITY_REFUSALS_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+/// Returns total `CMD_FENCED_WRITE` calls refused because `seen_keys` remained full (`K-INV-12`).
+pub fn dedup_capacity_refusals_total() -> u64 {
+    DEDUP_CAPACITY_REFUSALS_TOTAL.load(Ordering::Relaxed)
+}
 
 /// Maximum concurrent VT sessions permitted inside one workspace group.
 pub const MAX_GROUP_SESSIONS: usize = 64;
@@ -109,7 +115,7 @@ struct ManagedVtSession {
     echo_enabled: bool,
     queued_bytes: usize,
     replay: ReplayBuffer,
-    seen_keys: VecDeque<(IdempotencyKey, [u8; 32], usize)>,
+    seen_keys: VecDeque<(IdempotencyKey, [u8; 32], usize, SeqId)>,
 }
 
 /// Cross-platform workspace-group VT multiplexer state driven by `CMD_*` opcodes.
@@ -253,10 +259,10 @@ impl PtyGroupState {
         let digest_bytes = Sha256::digest(&req.payload);
         let mut digest = [0u8; 32];
         digest.copy_from_slice(&digest_bytes);
-        if let Some((_, prev_digest, orig_len)) = session
+        if let Some((_, prev_digest, orig_len, _)) = session
             .seen_keys
             .iter()
-            .find(|(k, _, _)| *k == req.idempotency_key)
+            .find(|(k, _, _, _)| *k == req.idempotency_key)
         {
             if !bool::from(prev_digest.ct_eq(&digest)) {
                 return Err(PtyError::VtFailure {
@@ -273,16 +279,22 @@ impl PtyGroupState {
             session.queued_bytes,
         );
         if let FencedWriteOutcome::Written { bytes } = outcome {
+            // Retire only entries committed below the validated `session.seq_id`.
+            let committed_seq = session.seq_id;
+            session
+                .seen_keys
+                .retain(|(_, _, _, wseq)| *wseq >= committed_seq);
+            if session.seen_keys.len() >= MAX_IDEMPOTENCY_KEYS {
+                DEDUP_CAPACITY_REFUSALS_TOTAL.fetch_add(1, Ordering::Relaxed);
+                return Ok(FencedWriteOutcome::BackpressureLimit);
+            }
             let next_seq = session.actor.advance(req.payload.clone())?;
             session.seq_id = next_seq;
             session.manifest.last_seq_id = next_seq;
             session.replay.push(next_seq, req.payload);
-            if session.seen_keys.len() >= MAX_IDEMPOTENCY_KEYS {
-                let _ = session.seen_keys.pop_front();
-            }
             session
                 .seen_keys
-                .push_back((req.idempotency_key, digest, bytes));
+                .push_back((req.idempotency_key, digest, bytes, req.expected_seq_id));
             return Ok(FencedWriteOutcome::Written { bytes });
         }
         Ok(outcome)

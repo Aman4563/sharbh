@@ -1,7 +1,7 @@
 //! Durable ORCA-parity worktree, orchestration DAG, mailbox, gate, approval, and pairing store.
 
 use crate::DaemonError;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{
     ApprovalDecideReq, DispatchRecord, GateCreateReq, GateListReq, GateRecord, GateResolveReq,
@@ -18,7 +18,6 @@ use srx_proto::{
     WorktreePushResp, WorktreeRecord, WorktreeRemoveReq, WorktreeStatusReq, WorktreeStatusResp,
 };
 use srx_sys::{CowClone, NativeCowClone, OsClock, SystemClock};
-use std::ffi::OsString;
 use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -39,24 +38,6 @@ const GIT_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const MAX_GIT_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_GIT_STDERR_BYTES: usize = 256 * 1024;
 
-fn sidecar_path(base: &Path, suffix: &str) -> PathBuf {
-    let mut os: OsString = base.as_os_str().to_owned();
-    os.push(suffix);
-    PathBuf::from(os)
-}
-
-fn reject_if_symlink_or_nonfile(path: &Path) -> Result<(), DaemonError> {
-    if let Ok(meta) = std::fs::symlink_metadata(path)
-        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
-    {
-        return Err(DaemonError::Io(format!(
-            "refusing symlink or non-regular file: {}",
-            path.display()
-        )));
-    }
-    Ok(())
-}
-
 fn reject_if_symlink_or_nondir(path: &Path) -> Result<(), DaemonError> {
     if let Ok(meta) = std::fs::symlink_metadata(path)
         && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
@@ -67,21 +48,6 @@ fn reject_if_symlink_or_nondir(path: &Path) -> Result<(), DaemonError> {
         )));
     }
     Ok(())
-}
-
-/// Canonicalizes an existing parent directory (so OS symlinks like macOS `/var -> /private/var`
-/// work under `SQLITE_OPEN_NOFOLLOW`) while keeping the leaf filename untouched.
-fn resolve_nofollow_db_path(path: &Path) -> PathBuf {
-    match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => {
-            if let Ok(canon_parent) = std::fs::canonicalize(parent) {
-                canon_parent.join(name)
-            } else {
-                path.to_path_buf()
-            }
-        }
-        _ => path.to_path_buf(),
-    }
 }
 
 fn hardened_git_command(cwd: &Path) -> Command {
@@ -382,44 +348,26 @@ pub struct OrchestrationStore {
     conn: Mutex<Connection>,
     workspace_root: PathBuf,
     worktrees_dir: PathBuf,
+    // Keep last so Rust drops `Connection` before releasing `<db_path>.lock`.
+    _custody_lock: Option<srx_store::DbCustodyLock>,
 }
 
 impl OrchestrationStore {
     /// Opens or creates `srx-orchestration.db` inside `state_dir`.
     pub fn open(state_dir: &Path, workspace_root: PathBuf) -> Result<Self, DaemonError> {
         let db_path = state_dir.join("srx-orchestration.db");
-        let wal_path = sidecar_path(&db_path, "-wal");
-        let shm_path = sidecar_path(&db_path, "-shm");
         let worktrees_dir = state_dir.join("worktrees");
 
         reject_if_symlink_or_nondir(&worktrees_dir)?;
         std::fs::create_dir_all(&worktrees_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
         reject_if_symlink_or_nondir(&worktrees_dir)?;
-        reject_if_symlink_or_nonfile(&db_path)?;
-        reject_if_symlink_or_nonfile(&wal_path)?;
-        reject_if_symlink_or_nonfile(&shm_path)?;
 
-        let resolved = resolve_nofollow_db_path(&db_path);
-        let conn = Connection::open_with_flags(
-            &resolved,
-            OpenFlags::SQLITE_OPEN_READ_WRITE
-                | OpenFlags::SQLITE_OPEN_CREATE
-                | OpenFlags::SQLITE_OPEN_NOFOLLOW
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(store_err)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if let Ok(meta) = std::fs::symlink_metadata(&resolved)
-                && meta.file_type().is_file()
-            {
-                std::fs::set_permissions(&resolved, std::fs::Permissions::from_mode(0o600))
-                    .map_err(|e| {
-                        DaemonError::Io(format!("chmod 0600 on {}: {e}", db_path.display()))
-                    })?;
-            }
-        }
+        let custody_lock = srx_store::DbCustodyLock::acquire(&db_path)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        srx_store::prepare_db_and_sidecars_0600(&db_path)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        let conn =
+            srx_store::open_db_nofollow(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = FULL;
@@ -433,26 +381,13 @@ impl OrchestrationStore {
         conn.execute_batch(ORCH_SCHEMA_SQL).map_err(store_err)?;
         ensure_paired_devices_approved_col(&conn)?;
         ensure_approvals_binding_cols(&conn)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let resolved_wal = sidecar_path(&resolved, "-wal");
-            let resolved_shm = sidecar_path(&resolved, "-shm");
-            for sidecar in [&resolved_wal, &resolved_shm] {
-                if let Ok(meta) = std::fs::symlink_metadata(sidecar)
-                    && meta.file_type().is_file()
-                {
-                    std::fs::set_permissions(sidecar, std::fs::Permissions::from_mode(0o600))
-                        .map_err(|e| {
-                            DaemonError::Io(format!("chmod 0600 on {}: {e}", sidecar.display()))
-                        })?;
-                }
-            }
-        }
+        srx_store::verify_sidecars_0600_lstat(&db_path)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
         Ok(Self {
             conn: Mutex::new(conn),
             workspace_root,
             worktrees_dir,
+            _custody_lock: Some(custody_lock),
         })
     }
 

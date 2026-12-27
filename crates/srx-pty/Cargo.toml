@@ -34,3 +34,4 @@ hmac = { workspace = true, features = ["std"] }
 subtle.workspace = true
 zeroize.workspace = true
 thiserror = { workspace = true, features = ["std"] }
+getrandom.workspace = true

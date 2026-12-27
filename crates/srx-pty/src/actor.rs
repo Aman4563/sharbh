@@ -115,22 +115,71 @@ impl HibernationState {
     }
 }
 
-/// Bounded replay ring keyed by monotonic `SeqId`.
+/// Generation- and truncation-aware slice returned by [`ReplayBuffer::replay_after_v2`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplayV2Slice {
+    pub generation: u64,
+    pub oldest_available_seq: SeqId,
+    pub next_seq: SeqId,
+    pub truncated: bool,
+    pub chunks: Vec<(SeqId, Vec<u8>)>,
+}
+
+/// Bounded raw-byte replay ring keyed by monotonic `SeqId`.
 #[derive(Debug)]
 pub struct ReplayBuffer {
     entries: VecDeque<(SeqId, Vec<u8>)>,
     total_bytes: usize,
     cap_bytes: usize,
+    generation: u64,
+    oldest_available_seq: SeqId,
+    last_seq: SeqId,
+}
+
+fn seed_replay_generation() -> Result<u64, PtyError> {
+    let mut raw = [0u8; 8];
+    getrandom::fill(&mut raw).map_err(|e| PtyError::VtFailure {
+        reason: format!("replay generation getrandom failed: {e}"),
+    })?;
+    Ok(match u64::from_le_bytes(raw) {
+        0 => 1,
+        v => v,
+    })
 }
 
 impl ReplayBuffer {
-    /// Creates a bounded replay ring buffer.
-    pub fn new(cap_bytes: usize) -> Self {
-        Self {
+    /// Creates a bounded replay ring buffer with a CSPRNG non-zero generation.
+    pub fn try_new(cap_bytes: usize) -> Result<Self, PtyError> {
+        Ok(Self {
             entries: VecDeque::new(),
             total_bytes: 0,
             cap_bytes,
-        }
+            generation: seed_replay_generation()?,
+            oldest_available_seq: SeqId(0),
+            last_seq: SeqId(0),
+        })
+    }
+
+    /// Creates a bounded replay ring buffer (falls back to `1` only if OS entropy fails).
+    pub fn new(cap_bytes: usize) -> Self {
+        Self::try_new(cap_bytes).unwrap_or(Self {
+            entries: VecDeque::new(),
+            total_bytes: 0,
+            cap_bytes,
+            generation: 1,
+            oldest_available_seq: SeqId(0),
+            last_seq: SeqId(0),
+        })
+    }
+
+    /// Returns the non-zero generation epoch of this replay ring.
+    pub const fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Returns the oldest retained sequence ID in this ring.
+    pub const fn oldest_available_seq(&self) -> SeqId {
+        self.oldest_available_seq
     }
 
     /// Appends one output chunk and evicts oldest chunks above `cap_bytes` or `MAX_REPLAY_ENTRIES`.
@@ -149,6 +198,12 @@ impl ReplayBuffer {
         }
         self.total_bytes = self.total_bytes.saturating_add(bytes.len());
         self.entries.push_back((seq_id, bytes));
+        self.last_seq = SeqId(seq_id.0.saturating_add(1));
+        self.oldest_available_seq = self
+            .entries
+            .front()
+            .map(|(s, _)| *s)
+            .unwrap_or(self.last_seq);
     }
 
     /// Returns chunks emitted strictly after `last_seq_id`.
@@ -158,6 +213,48 @@ impl ReplayBuffer {
             .filter(|(seq, _)| *seq > last_seq_id)
             .cloned()
             .collect()
+    }
+
+    /// Returns raw-byte chunks with generation and truncation metadata (`PTY-25`).
+    pub fn replay_after_v2(
+        &self,
+        after_seq: SeqId,
+        expected_generation: Option<u64>,
+        max_bytes: usize,
+    ) -> ReplayV2Slice {
+        let gen_mismatch = expected_generation.is_some_and(|g| g != self.generation);
+        let ahead_of_tail = after_seq > self.last_seq;
+        let truncated = !gen_mismatch && !ahead_of_tail && after_seq < self.oldest_available_seq;
+        let start_seq = if gen_mismatch || ahead_of_tail || truncated {
+            self.oldest_available_seq
+        } else {
+            after_seq
+        };
+        let mut chunks = Vec::new();
+        let mut used = 0usize;
+        let mut next_seq = start_seq;
+        for (seq, bytes) in &self.entries {
+            if *seq < start_seq {
+                continue;
+            }
+            if !chunks.is_empty() && used.saturating_add(bytes.len()) > max_bytes {
+                break;
+            }
+            used = used.saturating_add(bytes.len());
+            next_seq = SeqId(seq.0.saturating_add(1));
+            chunks.push((*seq, bytes.clone()));
+        }
+        ReplayV2Slice {
+            generation: self.generation,
+            oldest_available_seq: self.oldest_available_seq,
+            next_seq: if chunks.is_empty() && !(gen_mismatch || ahead_of_tail || truncated) {
+                after_seq
+            } else {
+                next_seq
+            },
+            truncated,
+            chunks,
+        }
     }
 }
 

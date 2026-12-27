@@ -2,17 +2,31 @@
 
 use crate::DaemonError;
 use srx_proto::{
-    LiveSessionInfo, SessionKillReq, SessionReadReq, SessionReadResp, SessionResizeReq,
-    SessionSpawnReq, SessionWriteReq,
+    LiveSessionInfo, MAX_CLIENT_INLINE_PAGE_BYTES, SessionKillReq, SessionReadReq, SessionReadResp,
+    SessionReadV2Req, SessionReadV2Resp, SessionResizeReq, SessionSpawnReq, SessionWriteReq,
 };
 use srx_sys::{OsClock, SystemClock};
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Maximum buffered scrollback bytes retained per live PTY session (`4 MiB`).
 const MAX_RING_BYTES: usize = 4 * 1024 * 1024;
 /// Default max bytes returned by one `CMD_SESSION_READ` poll (`64 KiB`).
 const DEFAULT_READ_BYTES: usize = 64 * 1024;
+/// Default max bytes returned by one `CMD_SESSION_READ_V2` poll (`16 KiB`).
+const DEFAULT_READ_V2_BYTES: usize = 16 * 1024;
+/// Hard max raw bytes requested per `CMD_SESSION_READ_V2` poll (`32 KiB`).
+const MAX_READ_V2_BYTES: usize = 32 * 1024;
+/// Conservative byte budget reserved for fixed `SessionReadV2Resp` JSON fields.
+const READ_V2_JSON_OVERHEAD_BYTES: usize = 512;
+
+static PTY_UTF8_CARRY_FLUSHES_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+/// Returns total invalid-byte or EOF UTF-8 carry flushes recorded by `SessionBuffer` (`K-INV-12`).
+pub fn pty_utf8_carry_flushes_total() -> u64 {
+    PTY_UTF8_CARRY_FLUSHES_TOTAL.load(Ordering::Relaxed)
+}
 /// Maximum live PTY sessions tracked concurrently by `srxd`.
 pub const MAX_LIVE_SESSIONS: usize = 64;
 /// Maximum argument count accepted when spawning a PTY session.
@@ -35,48 +49,192 @@ fn is_bidi_override(c: char) -> bool {
     )
 }
 
-#[derive(Default)]
 #[cfg_attr(not(unix), allow(dead_code))]
 struct SessionBuffer {
-    chunks: VecDeque<(u64, Vec<u8>)>,
+    chunks: VecDeque<(u64, String)>,
     total_bytes: usize,
     next_seq: u64,
+    oldest_available_seq: u64,
+    generation: u64,
+    carry: [u8; 4],
+    carry_len: u8,
     alive: bool,
     exit_code: Option<i32>,
 }
 
 #[cfg_attr(not(unix), allow(dead_code))]
 impl SessionBuffer {
-    fn push(&mut self, bytes: Vec<u8>) {
-        if bytes.is_empty() {
+    fn try_new() -> Result<Self, DaemonError> {
+        let mut raw = [0u8; 8];
+        getrandom::fill(&mut raw)
+            .map_err(|e| DaemonError::Io(format!("session generation getrandom failed: {e}")))?;
+        let generation = match u64::from_le_bytes(raw) {
+            0 => 1,
+            v => v,
+        };
+        Ok(Self {
+            chunks: VecDeque::new(),
+            total_bytes: 0,
+            next_seq: 0,
+            oldest_available_seq: 0,
+            generation,
+            carry: [0u8; 4],
+            carry_len: 0,
+            alive: true,
+            exit_code: None,
+        })
+    }
+
+    fn push_normalized_chunk(&mut self, text: String) {
+        if text.is_empty() {
             return;
         }
         let seq = self.next_seq;
         self.next_seq = self.next_seq.saturating_add(1);
-        self.total_bytes = self.total_bytes.saturating_add(bytes.len());
-        self.chunks.push_back((seq, bytes));
+        self.total_bytes = self.total_bytes.saturating_add(text.len());
+        self.chunks.push_back((seq, text));
         while self.total_bytes > MAX_RING_BYTES {
             let Some((_, oldest)) = self.chunks.pop_front() else {
                 break;
             };
             self.total_bytes = self.total_bytes.saturating_sub(oldest.len());
         }
+        self.oldest_available_seq = self
+            .chunks
+            .front()
+            .map(|(s, _)| *s)
+            .unwrap_or(self.next_seq);
     }
 
-    fn read_after(&self, after_seq: u64, max_bytes: usize) -> (u64, Vec<u8>) {
-        let mut out = Vec::new();
+    fn push(&mut self, incoming: &[u8]) {
+        if incoming.is_empty() {
+            return;
+        }
+        let mut owned: Vec<u8>;
+        let mut remaining: &[u8] = if self.carry_len == 0 {
+            incoming
+        } else {
+            let carry_n = usize::from(self.carry_len);
+            owned = Vec::with_capacity(carry_n + incoming.len());
+            owned.extend_from_slice(&self.carry[..carry_n]);
+            owned.extend_from_slice(incoming);
+            self.carry_len = 0;
+            &owned
+        };
+        let mut out = String::with_capacity(remaining.len());
+        while !remaining.is_empty() {
+            match std::str::from_utf8(remaining) {
+                Ok(valid) => {
+                    out.push_str(valid);
+                    break;
+                }
+                Err(err) => {
+                    let valid_up_to = err.valid_up_to();
+                    if valid_up_to > 0
+                        && let Ok(prefix) = std::str::from_utf8(&remaining[..valid_up_to])
+                    {
+                        out.push_str(prefix);
+                    }
+                    remaining = &remaining[valid_up_to..];
+                    match err.error_len() {
+                        Some(bad_len) => {
+                            out.push('\u{FFFD}');
+                            PTY_UTF8_CARRY_FLUSHES_TOTAL.fetch_add(1, Ordering::Relaxed);
+                            remaining = &remaining[bad_len..];
+                        }
+                        None => {
+                            let hold = remaining.len().min(self.carry.len());
+                            self.carry[..hold].copy_from_slice(&remaining[..hold]);
+                            self.carry_len = hold as u8;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        self.push_normalized_chunk(out);
+    }
+
+    fn flush_carry_eof(&mut self) {
+        if self.carry_len > 0 {
+            self.carry_len = 0;
+            PTY_UTF8_CARRY_FLUSHES_TOTAL.fetch_add(1, Ordering::Relaxed);
+            self.push_normalized_chunk("\u{FFFD}".to_owned());
+        }
+    }
+
+    fn read_after(&self, after_seq: u64, max_bytes: usize) -> (u64, String) {
+        let mut out = String::new();
         let mut cursor = after_seq;
-        for (seq, bytes) in &self.chunks {
+        for (seq, text) in &self.chunks {
             if *seq < after_seq {
                 continue;
             }
-            if !out.is_empty() && out.len().saturating_add(bytes.len()) > max_bytes {
+            if !out.is_empty() && out.len().saturating_add(text.len()) > max_bytes {
                 break;
             }
-            out.extend_from_slice(bytes);
+            out.push_str(text);
             cursor = seq.saturating_add(1);
         }
         (cursor, out)
+    }
+
+    fn read_v2(&self, req: &SessionReadV2Req) -> SessionReadV2Resp {
+        let max_bytes = usize::try_from(req.max_bytes.unwrap_or(DEFAULT_READ_V2_BYTES as u32))
+            .unwrap_or(DEFAULT_READ_V2_BYTES)
+            .clamp(64, MAX_READ_V2_BYTES);
+        let gen_mismatch = req
+            .expected_generation
+            .is_some_and(|g| g != self.generation);
+        let ahead_of_tail = req.after_seq > self.next_seq;
+        let truncated =
+            !gen_mismatch && !ahead_of_tail && req.after_seq < self.oldest_available_seq;
+        let reset = gen_mismatch || ahead_of_tail || truncated;
+        let start_seq = if reset {
+            self.oldest_available_seq
+        } else {
+            req.after_seq
+        };
+        let json_budget = MAX_CLIENT_INLINE_PAGE_BYTES.saturating_sub(READ_V2_JSON_OVERHEAD_BYTES);
+        let mut data_utf8 = String::new();
+        let mut json_len = 2usize; // surrounding quotes ""
+        let mut cursor = start_seq;
+        let mut included = false;
+        for (seq, chunk) in &self.chunks {
+            if *seq < start_seq {
+                continue;
+            }
+            let chunk_json_len = serde_json::to_string(chunk)
+                .map(|s| s.len().saturating_sub(2))
+                .unwrap_or(chunk.len().saturating_mul(6));
+            if included
+                && (data_utf8.len().saturating_add(chunk.len()) > max_bytes
+                    || json_len.saturating_add(chunk_json_len) > json_budget)
+            {
+                break;
+            }
+            data_utf8.push_str(chunk);
+            json_len = json_len.saturating_add(chunk_json_len);
+            cursor = seq.saturating_add(1);
+            included = true;
+        }
+        let next_seq = if included {
+            cursor
+        } else if reset {
+            self.oldest_available_seq
+        } else {
+            req.after_seq
+        };
+        SessionReadV2Resp {
+            session_id: req.session_id.clone(),
+            generation: self.generation,
+            next_seq,
+            oldest_available_seq: self.oldest_available_seq,
+            truncated,
+            data_utf8,
+            alive: self.alive,
+            exit_code: self.exit_code,
+        }
     }
 }
 
@@ -215,10 +373,7 @@ impl LivePtyManager {
                     .map_err(|e| DaemonError::Io(format!("clone pty writer failed: {e}")))?,
             );
 
-            let buffer = Arc::new(Mutex::new(SessionBuffer {
-                alive: true,
-                ..SessionBuffer::default()
-            }));
+            let buffer = Arc::new(Mutex::new(SessionBuffer::try_new()?));
             let reader_buf = Arc::clone(&buffer);
             std::thread::spawn(move || {
                 use std::io::Read;
@@ -228,7 +383,7 @@ impl LivePtyManager {
                         Ok(0) => break,
                         Ok(n) => {
                             if let Ok(mut guard) = reader_buf.lock() {
-                                guard.push(tmp[..n].to_vec());
+                                guard.push(&tmp[..n]);
                             }
                         }
                         Err(_) => break,
@@ -236,6 +391,7 @@ impl LivePtyManager {
                 }
                 let exit_code = spawned.wait().ok();
                 if let Ok(mut guard) = reader_buf.lock() {
+                    guard.flush_carry_eof();
                     guard.alive = false;
                     guard.exit_code = exit_code;
                 }
@@ -337,7 +493,7 @@ impl LivePtyManager {
         }
     }
 
-    /// Reads sequenced output chunks produced at or after `req.after_seq`.
+    /// Reads sequenced UTF-8-normalized output chunks produced at or after `req.after_seq`.
     pub fn read(&self, req: &SessionReadReq) -> Result<SessionReadResp, DaemonError> {
         let guard = self.sessions.lock().map_err(|_| lock_err())?;
         let entry = guard.get(&req.session_id).ok_or_else(|| {
@@ -348,14 +504,24 @@ impl LivePtyManager {
             .unwrap_or(DEFAULT_READ_BYTES)
             .clamp(64, MAX_RING_BYTES);
         let buf = entry.buffer.lock().map_err(|_| lock_err())?;
-        let (next_seq, raw) = buf.read_after(req.after_seq, max_bytes);
+        let (next_seq, data_utf8) = buf.read_after(req.after_seq, max_bytes);
         Ok(SessionReadResp {
             session_id: req.session_id.clone(),
             next_seq,
-            data_utf8: String::from_utf8_lossy(&raw).into_owned(),
+            data_utf8,
             alive: buf.alive,
             exit_code: buf.exit_code,
         })
+    }
+
+    /// Reads cursor- and generation-aware UTF-8-normalized output chunks (`CMD_SESSION_READ_V2`).
+    pub fn read_v2(&self, req: &SessionReadV2Req) -> Result<SessionReadV2Resp, DaemonError> {
+        let guard = self.sessions.lock().map_err(|_| lock_err())?;
+        let entry = guard.get(&req.session_id).ok_or_else(|| {
+            DaemonError::BadRequest(format!("session not found: {}", req.session_id))
+        })?;
+        let buf = entry.buffer.lock().map_err(|_| lock_err())?;
+        Ok(buf.read_v2(req))
     }
 
     /// Resizes a live PTY session window (`TIOCSWINSZ`).
@@ -428,4 +594,100 @@ impl LivePtyManager {
 
 fn lock_err() -> DaemonError {
     DaemonError::Io("pty manager mutex poisoned".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn req_v2(
+        after_seq: u64,
+        expected_generation: Option<u64>,
+        max_bytes: Option<u32>,
+    ) -> SessionReadV2Req {
+        SessionReadV2Req {
+            session_id: "s-1".to_owned(),
+            after_seq,
+            expected_generation,
+            max_bytes,
+        }
+    }
+
+    #[test]
+    fn split_4byte_utf8_across_pushes_produces_zero_replacement() {
+        let before = pty_utf8_carry_flushes_total();
+        let mut buf = SessionBuffer::try_new().unwrap_or_else(|e| panic!("try_new: {e}"));
+        assert_ne!(buf.generation, 0);
+        let emoji = "hi🚀!".as_bytes();
+        buf.push(&emoji[..4]);
+        buf.push(&emoji[4..]);
+        let resp = buf.read_v2(&req_v2(0, Some(buf.generation), None));
+        assert_eq!(resp.data_utf8, "hi🚀!");
+        assert!(!resp.data_utf8.contains('\u{FFFD}'));
+        assert_eq!(pty_utf8_carry_flushes_total(), before);
+    }
+
+    #[test]
+    fn invalid_utf8_and_eof_carry_emit_replacement_and_count() {
+        let before = pty_utf8_carry_flushes_total();
+        let mut buf = SessionBuffer::try_new().unwrap_or_else(|e| panic!("try_new: {e}"));
+        buf.push(&[b'a', 0xFF, b'b']);
+        buf.push(&[0xF0, 0x9F]);
+        buf.flush_carry_eof();
+        let resp = buf.read_v2(&req_v2(0, Some(buf.generation), None));
+        assert_eq!(resp.data_utf8, "a\u{FFFD}b\u{FFFD}");
+        assert!(pty_utf8_carry_flushes_total() >= before + 2);
+    }
+
+    #[test]
+    fn ring_eviction_sets_truncated_and_generation_reset_reads_from_oldest() {
+        let mut buf = SessionBuffer::try_new().unwrap_or_else(|e| panic!("try_new: {e}"));
+        let chunk = vec![b'x'; 4096];
+        for _ in 0..1100 {
+            buf.push(&chunk);
+        }
+        assert!(buf.oldest_available_seq > 0);
+        let trunc = buf.read_v2(&req_v2(0, Some(buf.generation), Some(4096)));
+        assert!(trunc.truncated);
+        assert_eq!(trunc.oldest_available_seq, buf.oldest_available_seq);
+        assert!(trunc.next_seq > buf.oldest_available_seq);
+
+        let gen_reset = buf.read_v2(&req_v2(
+            999_999,
+            Some(buf.generation.wrapping_add(1)),
+            Some(4096),
+        ));
+        assert!(!gen_reset.truncated);
+        assert!(!gen_reset.data_utf8.is_empty());
+        assert_eq!(gen_reset.next_seq, buf.oldest_available_seq + 1);
+
+        let ahead = buf.read_v2(&req_v2(buf.next_seq + 50, Some(buf.generation), Some(4096)));
+        assert!(!ahead.data_utf8.is_empty());
+        assert_eq!(ahead.next_seq, buf.oldest_available_seq + 1);
+    }
+
+    #[test]
+    fn heavy_ansi_output_respects_inline_page_cap() {
+        let mut buf = SessionBuffer::try_new().unwrap_or_else(|e| panic!("try_new: {e}"));
+        let ansi = vec![0x1b; 4096];
+        for _ in 0..4 {
+            buf.push(&ansi);
+        }
+        let resp = buf.read_v2(&req_v2(
+            0,
+            Some(buf.generation),
+            Some(MAX_READ_V2_BYTES as u32),
+        ));
+        let encoded = serde_json::to_vec(&resp).unwrap_or_else(|e| panic!("json enc: {e}"));
+        assert!(
+            encoded.len() < srx_proto::INLINE_PAYLOAD_CAP,
+            "encoded len {} must stay below {}",
+            encoded.len(),
+            srx_proto::INLINE_PAYLOAD_CAP
+        );
+        assert!(
+            resp.next_seq < 4,
+            "must stop before exceeding 48 KiB JSON page"
+        );
+    }
 }

@@ -10414,6 +10414,7 @@ name = "srx-pty"
 version = "0.0.1"
 dependencies = [
  "alacritty_terminal",
+ "getrandom 0.4.4",
  "hmac 0.12.1",
  "postcard",
  "serde",

@@ -16,7 +16,7 @@ mod vt;
 
 pub use actor::{
     ActorCommand, COMPOSER_QUIESCENCE_NS, ComposerGuard, DualChannelStatus,
-    HOOK_SILENCE_FALLBACK_NS, HibernationState, ReplayBuffer, VtActorHandle,
+    HOOK_SILENCE_FALLBACK_NS, HibernationState, ReplayBuffer, ReplayV2Slice, VtActorHandle,
     build_stdin_wait_prompt, evaluate_fenced_write,
 };
 pub use explorer::{
@@ -30,8 +30,8 @@ pub use osc::{BoundedOscParser, EscapeGuard, Osc8Verdict, validate_osc8_link};
 pub use server::UnixPtyServer;
 pub use server::{
     AttachSessionRequest, DEFAULT_REPLAY_CAP_BYTES, KillGroupResponse, MAX_GROUP_SESSIONS,
-    MAX_IDEMPOTENCY_KEYS, PtyGroupState, ResizeSessionRequest, encode_manifests,
-    negotiate_protocol_version, verify_reconnect_handshake,
+    MAX_IDEMPOTENCY_KEYS, PtyGroupState, ResizeSessionRequest, dedup_capacity_refusals_total,
+    encode_manifests, negotiate_protocol_version, verify_reconnect_handshake,
 };
 pub use shell_init::{ShellKind, generate_shell_init};
 pub use types::*;

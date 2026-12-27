@@ -439,3 +439,104 @@ fn ui_pressure_publish_assigns_monotonic_seq_and_caches_last()
     let _ = std::fs::remove_dir_all(&workspace);
     Ok(())
 }
+
+#[test]
+fn handshake_negotiates_pty_cursor_v1_and_emits_distinct_csprng_nonces()
+-> Result<(), Box<dyn std::error::Error>> {
+    let hello = ClientHello {
+        min_ver: srx_proto::ProtoVersion::CURRENT,
+        max_ver: srx_proto::ProtoVersion::CURRENT,
+        plane: SocketPlane::Client,
+        client_nonce: [7u8; 32],
+        client_caps: srx_proto::CapFlags::PTY_CURSOR_V1.bits(),
+        auth: HandshakeAuth::OsPeerCredOnly,
+    };
+    let (s1, _) = DaemonRuntime::handshake(&hello)?;
+    let (s2, _) = DaemonRuntime::handshake(&hello)?;
+    assert_ne!(s1.daemon_nonce, [0u8; 32]);
+    assert_ne!(s2.daemon_nonce, [0u8; 32]);
+    assert_ne!(s1.daemon_nonce, s2.daemon_nonce);
+    assert_ne!(
+        s1.session_caps & srx_proto::CapFlags::PTY_CURSOR_V1.bits(),
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn orchestration_store_enforces_custody_lock_and_0600_mode()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state_dir = temp_dir("orch-custody");
+    let workspace = temp_dir("orch-custody-ws");
+    std::fs::create_dir_all(&state_dir)?;
+    std::fs::create_dir_all(&workspace)?;
+
+    let s1 = srxd::orchestration::OrchestrationStore::open(&state_dir, workspace.clone())?;
+    let s2 = srxd::orchestration::OrchestrationStore::open(&state_dir, workspace.clone());
+    assert!(
+        s2.is_err(),
+        "second writer on srx-orchestration.db must fail"
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for name in [
+            "srx-orchestration.db",
+            "srx-orchestration.db-wal",
+            "srx-orchestration.db-shm",
+            "srx-orchestration.db.lock",
+        ] {
+            let p = state_dir.join(name);
+            if let Ok(meta) = std::fs::symlink_metadata(&p) {
+                assert_eq!(
+                    meta.permissions().mode() & 0o777,
+                    0o600,
+                    "{} must be mode 0600",
+                    p.display()
+                );
+            }
+        }
+    }
+
+    drop(s1);
+    let _s3 = srxd::orchestration::OrchestrationStore::open(&state_dir, workspace.clone())?;
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&workspace);
+    Ok(())
+}
+
+#[test]
+fn handle_rpc_dispatches_cmd_session_read_v2() -> Result<(), Box<dyn std::error::Error>> {
+    let state_dir = temp_dir("read-v2-state");
+    let workspace = temp_dir("read-v2-ws");
+    std::fs::create_dir_all(&workspace)?;
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+    let req = srx_proto::SessionReadV2Req {
+        session_id: "missing-session".to_owned(),
+        after_seq: 0,
+        expected_generation: None,
+        max_bytes: None,
+    };
+    let env = RpcEnvelope {
+        proto_version: srx_proto::ProtoVersion::CURRENT,
+        kind: srx_proto::CMD_SESSION_READ_V2,
+        body_bytes: serde_json::to_vec(&req)?,
+        ext_bytes: Vec::new(),
+    };
+    match rt.handle_rpc(SocketPlane::Client, &env) {
+        Ok(_) => panic!("unknown session must return BadRequest, not Ok"),
+        Err(err) => assert!(
+            err.to_string().contains("session not found"),
+            "unexpected error: {err}"
+        ),
+    }
+    let _ = srxd::pty_utf8_carry_flushes_total();
+    drop(rt);
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&workspace);
+    Ok(())
+}

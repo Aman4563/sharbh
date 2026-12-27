@@ -496,3 +496,89 @@ fn pty_osc_images_and_server_hardening_guards() -> Result<(), Box<dyn std::error
     ));
     Ok(())
 }
+
+#[test]
+fn replay_after_v2_reports_generation_truncation_and_cursor_resets() {
+    let mut ring = ReplayBuffer::try_new(1024).unwrap_or_else(|e| panic!("try_new: {e}"));
+    let epoch = ring.generation();
+    assert_ne!(epoch, 0);
+
+    for seq in 0..10u64 {
+        ring.push(SeqId(seq), vec![b'a'; 200]);
+    }
+    assert!(ring.oldest_available_seq().0 > 0);
+    let oldest = ring.oldest_available_seq();
+
+    // Truncated when behind oldest_available_seq with matching generation.
+    let trunc = ring.replay_after_v2(SeqId(0), Some(epoch), 1024);
+    assert!(trunc.truncated);
+    assert_eq!(trunc.generation, epoch);
+    assert_eq!(trunc.oldest_available_seq, oldest);
+    assert!(!trunc.chunks.is_empty());
+
+    // Generation mismatch resets to oldest_available_seq.
+    let mismatch = ring.replay_after_v2(SeqId(999), Some(epoch.wrapping_add(1)), 256);
+    assert!(!mismatch.truncated);
+    assert_eq!(mismatch.chunks.first().map(|(s, _)| *s), Some(oldest));
+    assert_eq!(mismatch.chunks.len(), 1);
+
+    // Cursor ahead of tail resets to oldest_available_seq.
+    let ahead = ring.replay_after_v2(SeqId(100), Some(epoch), 256);
+    assert_eq!(ahead.chunks.first().map(|(s, _)| *s), Some(oldest));
+}
+
+#[test]
+fn seen_keys_monotonic_retirement_supports_high_rate_and_blocks_spoof()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut group = srx_pty::PtyGroupState::new(
+        srx_proto::WorkspaceGroupId([0x44; 16]),
+        "/tmp/srx-pty-wm.sock",
+        ReconnectSecret::from_bytes([0x55; 32]),
+    );
+    let sid = SessionId([0x01; 16]);
+    let snap = group.attach_session(srx_pty::AttachSessionRequest {
+        session_id: sid,
+        cols: 80,
+        rows: 24,
+    })?;
+    let mut seq = snap.seq_id;
+
+    // 200 monotonic writes exceed MAX_IDEMPOTENCY_KEYS (128) with zero throttling.
+    for i in 0..200u64 {
+        let mut key_bytes = [0u8; 16];
+        key_bytes[..8].copy_from_slice(&(i + 1).to_le_bytes());
+        let out = group.fenced_write(FencedWriteRequest {
+            session_id: sid,
+            expected_fg_pgid: 0,
+            expected_seq_id: seq,
+            idempotency_key: IdempotencyKey(key_bytes),
+            payload: b"a".to_vec(),
+        })?;
+        assert!(matches!(out, FencedWriteOutcome::Written { bytes: 1 }));
+        seq = SeqId(seq.0 + 1);
+    }
+
+    // Spoofed expected_seq_id = u64::MAX must be rejected without wiping seen_keys.
+    let spoof = group.fenced_write(FencedWriteRequest {
+        session_id: sid,
+        expected_fg_pgid: 0,
+        expected_seq_id: SeqId(u64::MAX),
+        idempotency_key: IdempotencyKey([0xFF; 16]),
+        payload: b"x".to_vec(),
+    })?;
+    assert!(matches!(spoof, FencedWriteOutcome::FenceMismatch { .. }));
+
+    // Replaying the most recent committed key still returns Written (not wiped).
+    let mut last_key = [0u8; 16];
+    last_key[..8].copy_from_slice(&200u64.to_le_bytes());
+    let replay = group.fenced_write(FencedWriteRequest {
+        session_id: sid,
+        expected_fg_pgid: 0,
+        expected_seq_id: SeqId(seq.0 - 1),
+        idempotency_key: IdempotencyKey(last_key),
+        payload: b"a".to_vec(),
+    })?;
+    assert!(matches!(replay, FencedWriteOutcome::Written { bytes: 1 }));
+    let _ = srx_pty::dedup_capacity_refusals_total();
+    Ok(())
+}
