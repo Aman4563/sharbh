@@ -7,12 +7,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use srx_proto::OwnedIpcHandle;
 use srx_wit::{
-    ExtensionLimits, MAX_PUT_BLOB_BYTES, PluginManifest, SigstorePin, WitCapabilitySet,
-    WitInterfaceId, verify_plugin_manifest,
+    ExtensionLimits, MAX_PUT_BLOB_BYTES, OpaqueCasHandle, PluginManifest, SigstorePin,
+    WasiPluginWorldKind, WitCapabilitySet, WitInterfaceId, WitPolicyGateVerdict,
+    verify_plugin_manifest,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// Maximum pending plugin manifests accepted ahead of CAS load.
 pub const MAX_PENDING_MANIFESTS: usize = 256;
@@ -20,6 +21,224 @@ pub const MAX_PENDING_MANIFESTS: usize = 256;
 pub const MAX_LOADED_PLUGINS: usize = 128;
 /// Maximum number of `i32` arguments forwarded to a plugin export.
 pub const MAX_I32_ARGS: usize = 64;
+/// Maximum opaque `cas-handle` entries retained inside one plugin invocation.
+pub const MAX_INVOCATION_CAS_HANDLES: usize = 64;
+/// Maximum byte length returned by one `cas-handle.read-chunk` call (`32 KiB`).
+pub const MAX_CAS_READ_CHUNK_BYTES: u32 = 32 * 1024;
+
+/// Maps a four-state `sharbh:core/policy-gate@2.0.0` verdict to a canonical `i32` code.
+#[must_use]
+pub const fn verdict_to_i32(verdict: WitPolicyGateVerdict) -> i32 {
+    match verdict {
+        WitPolicyGateVerdict::Permit => 0,
+        WitPolicyGateVerdict::RequireApproval => 1,
+        WitPolicyGateVerdict::RequireDeclassification => 2,
+        WitPolicyGateVerdict::Forbid => 3,
+    }
+}
+
+/// Four-state host policy gate bound into `sharbh:core/policy-gate@2.0.0`.
+pub trait WasiV2PolicyGate: Send + Sync {
+    fn check_action(&self, action: &str, resource: &str)
+    -> Result<WitPolicyGateVerdict, WasmError>;
+}
+
+/// Default fail-closed `policy-gate` implementation that denies every guest action.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FailClosedPolicyGate;
+
+impl WasiV2PolicyGate for FailClosedPolicyGate {
+    fn check_action(
+        &self,
+        _action: &str,
+        _resource: &str,
+    ) -> Result<WitPolicyGateVerdict, WasmError> {
+        Ok(WitPolicyGateVerdict::Forbid)
+    }
+}
+
+fn validate_gate_token(field: &str, raw: &str) -> Result<(), WasmError> {
+    if raw.is_empty()
+        || raw.len() > 128
+        || raw.trim() != raw
+        || raw
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return Err(WasmError::PolicyDenied(format!(
+            "invalid policy-gate {field}"
+        )));
+    }
+    Ok(())
+}
+
+/// Allowlist-based four-state `policy-gate` favoring stricter escalation on overlap.
+#[derive(Clone, Debug, Default)]
+pub struct AllowlistPolicyGate {
+    permitted_actions: BTreeSet<String>,
+    approval_actions: BTreeSet<String>,
+    declass_actions: BTreeSet<String>,
+}
+
+impl AllowlistPolicyGate {
+    /// Constructs a four-state allowlist gate.
+    #[must_use]
+    pub fn new(
+        permitted_actions: impl IntoIterator<Item = String>,
+        approval_actions: impl IntoIterator<Item = String>,
+        declass_actions: impl IntoIterator<Item = String>,
+    ) -> Self {
+        Self {
+            permitted_actions: permitted_actions.into_iter().collect(),
+            approval_actions: approval_actions.into_iter().collect(),
+            declass_actions: declass_actions.into_iter().collect(),
+        }
+    }
+}
+
+impl WasiV2PolicyGate for AllowlistPolicyGate {
+    fn check_action(
+        &self,
+        action: &str,
+        resource: &str,
+    ) -> Result<WitPolicyGateVerdict, WasmError> {
+        validate_gate_token("action", action)?;
+        validate_gate_token("resource", resource)?;
+        if self.declass_actions.contains(action) {
+            return Ok(WitPolicyGateVerdict::RequireDeclassification);
+        }
+        if self.approval_actions.contains(action) {
+            return Ok(WitPolicyGateVerdict::RequireApproval);
+        }
+        if self.permitted_actions.contains(action) {
+            return Ok(WitPolicyGateVerdict::Permit);
+        }
+        Ok(WitPolicyGateVerdict::Forbid)
+    }
+}
+
+/// Invocation-scoped opaque `cas-handle` table (`sharbh:core/cas-store@2.0.0`).
+///
+/// Guests never observe raw host filesystem paths and cannot read beyond bounded chunks.
+#[derive(Clone, Debug, Default)]
+pub struct InvocationCasHandleTable {
+    next_id: u64,
+    entries: BTreeMap<u64, (OpaqueCasHandle, Vec<u8>)>,
+}
+
+impl InvocationCasHandleTable {
+    /// Creates an empty invocation-scoped handle table.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            next_id: 1,
+            entries: BTreeMap::new(),
+        }
+    }
+
+    /// Returns the number of live opaque handles.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns `true` when no opaque handles are registered.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Verifies `bytes` against `digest` and allocates a read-only opaque handle.
+    pub fn open_handle(
+        &mut self,
+        digest: [u8; 32],
+        bytes: Vec<u8>,
+    ) -> Result<OpaqueCasHandle, WasmError> {
+        if self.entries.len() >= MAX_INVOCATION_CAS_HANDLES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        if bytes.len() > MAX_PUT_BLOB_BYTES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        let actual: [u8; 32] = Sha256::digest(&bytes).into();
+        if ct_eq_32(&digest, &[0u8; 32]) || !ct_eq_32(&actual, &digest) {
+            return Err(WasmError::CasDigestMismatch);
+        }
+        self.insert_verified(digest, bytes)
+    }
+
+    /// Stores `bytes` under its computed SHA-256 digest and allocates a read-only opaque handle.
+    pub fn create_handle(&mut self, bytes: Vec<u8>) -> Result<OpaqueCasHandle, WasmError> {
+        if self.entries.len() >= MAX_INVOCATION_CAS_HANDLES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        if bytes.len() > MAX_PUT_BLOB_BYTES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        let digest: [u8; 32] = Sha256::digest(&bytes).into();
+        if ct_eq_32(&digest, &[0u8; 32]) {
+            return Err(WasmError::CasDigestMismatch);
+        }
+        self.insert_verified(digest, bytes)
+    }
+
+    fn insert_verified(
+        &mut self,
+        digest: [u8; 32],
+        bytes: Vec<u8>,
+    ) -> Result<OpaqueCasHandle, WasmError> {
+        let id = self.next_id;
+        let handle = OpaqueCasHandle::new(id, digest, bytes.len() as u64, true)
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        self.next_id = self.next_id.saturating_add(1).max(1);
+        self.entries.insert(id, (handle.clone(), bytes));
+        Ok(handle)
+    }
+
+    /// Returns the SHA-256 digest bound to `handle_id`.
+    pub fn digest(&self, handle_id: u64) -> Result<[u8; 32], WasmError> {
+        let (handle, _) = self
+            .entries
+            .get(&handle_id)
+            .ok_or_else(|| WasmError::InvalidModule("unknown cas-handle id".to_owned()))?;
+        Ok(handle.digest)
+    }
+
+    /// Returns the total byte length bound to `handle_id`.
+    pub fn byte_len(&self, handle_id: u64) -> Result<u64, WasmError> {
+        let (handle, _) = self
+            .entries
+            .get(&handle_id)
+            .ok_or_else(|| WasmError::InvalidModule("unknown cas-handle id".to_owned()))?;
+        Ok(handle.byte_len)
+    }
+
+    /// Reads a bounded chunk from `handle_id` starting at `offset`.
+    pub fn read_chunk(
+        &self,
+        handle_id: u64,
+        offset: u64,
+        max_bytes: u32,
+    ) -> Result<Vec<u8>, WasmError> {
+        if max_bytes == 0 || max_bytes > MAX_CAS_READ_CHUNK_BYTES {
+            return Err(WasmError::InvalidModule(format!(
+                "read-chunk max_bytes must be in 1..={MAX_CAS_READ_CHUNK_BYTES}"
+            )));
+        }
+        let (_, bytes) = self
+            .entries
+            .get(&handle_id)
+            .ok_or_else(|| WasmError::InvalidModule("unknown cas-handle id".to_owned()))?;
+        let Ok(start) = usize::try_from(offset) else {
+            return Ok(Vec::new());
+        };
+        if start >= bytes.len() {
+            return Ok(Vec::new());
+        }
+        let end = start.saturating_add(max_bytes as usize).min(bytes.len());
+        Ok(bytes[start..end].to_vec())
+    }
+}
 
 fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
     let mut diff = 0u8;
@@ -109,6 +328,7 @@ struct LoadedPlugin {
     manifest: PluginManifest,
     _caps: WitCapabilitySet,
     module: ParsedWasmModule,
+    wasm_bytes: Arc<[u8]>,
 }
 
 /// Standalone `srx-wasm` extension host with fail-closed verification and resource caps.
@@ -116,6 +336,10 @@ pub struct SandboxedWasmHost {
     trusted_signers: Vec<[u8; 32]>,
     pending_manifests: Mutex<BTreeMap<[u8; 32], PluginManifest>>,
     loaded: Mutex<BTreeMap<String, LoadedPlugin>>,
+    #[cfg(feature = "aot-wasmtime")]
+    aot_host: Option<crate::aot::WasmtimeAotHost>,
+    #[cfg(feature = "aot-wasmtime")]
+    cwasm_cache_dir: Option<std::path::PathBuf>,
 }
 
 impl SandboxedWasmHost {
@@ -125,7 +349,49 @@ impl SandboxedWasmHost {
             trusted_signers,
             pending_manifests: Mutex::new(BTreeMap::new()),
             loaded: Mutex::new(BTreeMap::new()),
+            #[cfg(feature = "aot-wasmtime")]
+            aot_host: crate::aot::WasmtimeAotHost::new().ok(),
+            #[cfg(feature = "aot-wasmtime")]
+            cwasm_cache_dir: None,
         }
+    }
+
+    /// Configures a machine-local ephemeral `.cwasm` cache directory for AOT loads.
+    #[cfg(feature = "aot-wasmtime")]
+    #[must_use]
+    pub fn with_cwasm_cache_dir(mut self, dir: std::path::PathBuf) -> Self {
+        self.cwasm_cache_dir = Some(dir);
+        self
+    }
+
+    /// Returns `true` when the `wasmtime` 48 LTS AOT execution backend is active.
+    #[must_use]
+    pub fn aot_enabled(&self) -> bool {
+        #[cfg(feature = "aot-wasmtime")]
+        {
+            self.aot_host.is_some()
+        }
+        #[cfg(not(feature = "aot-wasmtime"))]
+        {
+            false
+        }
+    }
+
+    /// Unloads `extension_id` and fires an epoch interrupt to halt active AOT guests (`<= 1 s`).
+    pub fn revoke_plugin(&self, extension_id: &str) -> Result<bool, WasmError> {
+        validate_plugin_id(extension_id)?;
+        let was_loaded = {
+            let mut loaded = self
+                .loaded
+                .lock()
+                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
+            loaded.remove(extension_id).is_some()
+        };
+        #[cfg(feature = "aot-wasmtime")]
+        if let Some(ref host) = self.aot_host {
+            host.trigger_crl_revoke_interrupt();
+        }
+        Ok(was_loaded)
     }
 
     /// Registers a signed [`PluginManifest`] keyed by `wasm_sha256` ahead of CAS FD loading.
@@ -198,10 +464,23 @@ impl SandboxedWasmHost {
         wasm_bytes: &[u8],
     ) -> Result<String, WasmError> {
         validate_plugin_id(&manifest.plugin_id)?;
+        if manifest.wit_world.contains("@2.0.0") {
+            let _ = WasiPluginWorldKind::parse(&manifest.wit_world)
+                .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        }
         let caps = verify_plugin_manifest(manifest, wasm_bytes, &self.trusted_signers)
             .map_err(|e| WasmError::SignatureVerificationFailed(e.to_string()))?;
         let module = ParsedWasmModule::parse(wasm_bytes)?;
         module.validate_against(&caps, &manifest.limits)?;
+
+        #[cfg(feature = "aot-wasmtime")]
+        if let Some(ref host) = self.aot_host {
+            if let Some(ref cache_dir) = self.cwasm_cache_dir {
+                let _ = host.compile_and_cache_cwasm(cache_dir, wasm_bytes)?;
+            } else {
+                let _ = host.compile_portable_wasm_to_cwasm_bytes(wasm_bytes)?;
+            }
+        }
 
         let id = manifest.plugin_id.clone();
         let mut loaded = self
@@ -219,6 +498,7 @@ impl SandboxedWasmHost {
                 manifest: manifest.clone(),
                 _caps: caps,
                 module,
+                wasm_bytes: Arc::from(wasm_bytes),
             },
         );
         Ok(id)
@@ -354,30 +634,69 @@ impl ExtensionRuntime for SandboxedWasmHost {
         {
             return Err(WasmError::CasDigestMismatch);
         }
-        let loaded = self
-            .loaded
-            .lock()
-            .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
-        let plugin = loaded
-            .get(&call.extension_id)
-            .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
-        if !ct_eq_32(&plugin.manifest.wasm_sha256, &call.cas_digest) {
-            return Err(WasmError::CasDigestMismatch);
-        }
-        if call.pin != plugin.manifest.sigstore_pin {
-            return Err(WasmError::SignatureVerificationFailed(
-                "sigstore pin mismatch on invoke".to_owned(),
-            ));
-        }
-        let effective_limits = plugin.manifest.limits.clamp(&call.limits);
-        let args = decode_i32_args(&call.payload)?;
-        let mut dispatcher = NullHostDispatcher;
-        let exec = plugin.module.execute_export(
-            &call.export_name,
-            &args,
-            &effective_limits,
-            &mut dispatcher,
-        )?;
+        let (effective_limits, wasm_bytes, has_imports, args) = {
+            let loaded = self
+                .loaded
+                .lock()
+                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
+            let plugin = loaded
+                .get(&call.extension_id)
+                .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
+            if !ct_eq_32(&plugin.manifest.wasm_sha256, &call.cas_digest) {
+                return Err(WasmError::CasDigestMismatch);
+            }
+            if call.pin != plugin.manifest.sigstore_pin {
+                return Err(WasmError::SignatureVerificationFailed(
+                    "sigstore pin mismatch on invoke".to_owned(),
+                ));
+            }
+            let effective_limits = plugin.manifest.limits.clamp(&call.limits);
+            let args = decode_i32_args(&call.payload)?;
+            let has_imports = !plugin.module.imports().is_empty();
+            (
+                effective_limits,
+                Arc::clone(&plugin.wasm_bytes),
+                has_imports,
+                args,
+            )
+        };
+        #[cfg(feature = "aot-wasmtime")]
+        let exec = if !has_imports && let Some(ref host) = self.aot_host {
+            host.execute_i32_export(&wasm_bytes, &call.export_name, &args, &effective_limits)?
+        } else {
+            let loaded = self
+                .loaded
+                .lock()
+                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
+            let plugin = loaded
+                .get(&call.extension_id)
+                .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
+            let mut dispatcher = NullHostDispatcher;
+            plugin.module.execute_export(
+                &call.export_name,
+                &args,
+                &effective_limits,
+                &mut dispatcher,
+            )?
+        };
+        #[cfg(not(feature = "aot-wasmtime"))]
+        let exec = {
+            let _ = (wasm_bytes, has_imports);
+            let loaded = self
+                .loaded
+                .lock()
+                .map_err(|_| WasmError::GuestTrap("plugin registry lock poisoned".to_owned()))?;
+            let plugin = loaded
+                .get(&call.extension_id)
+                .ok_or_else(|| WasmError::PluginNotFound(call.extension_id.clone()))?;
+            let mut dispatcher = NullHostDispatcher;
+            plugin.module.execute_export(
+                &call.export_name,
+                &args,
+                &effective_limits,
+                &mut dispatcher,
+            )?
+        };
         serde_json::to_vec(&serde_json::json!({
             "values": exec.values,
             "fuel_used": exec.fuel_used,
@@ -461,5 +780,132 @@ mod tests {
             host.register_manifest(bad_ver),
             Err(WasmError::InvalidModule(_))
         ));
+    }
+
+    #[test]
+    fn invocation_cas_handle_table_enforces_bounds_and_digest() -> Result<(), WasmError> {
+        let mut table = InvocationCasHandleTable::new();
+        let data = b"hello cas handle world".to_vec();
+        let digest: [u8; 32] = Sha256::digest(&data).into();
+        let handle = table.open_handle(digest, data.clone())?;
+        assert_eq!(table.len(), 1);
+        assert_eq!(table.digest(handle.handle_id)?, digest);
+        assert_eq!(table.byte_len(handle.handle_id)?, data.len() as u64);
+        assert_eq!(table.read_chunk(handle.handle_id, 6, 3)?, b"cas");
+        assert!(table.read_chunk(handle.handle_id, 999, 8)?.is_empty());
+        assert!(matches!(
+            table.read_chunk(handle.handle_id, 0, MAX_CAS_READ_CHUNK_BYTES + 1),
+            Err(WasmError::InvalidModule(_))
+        ));
+        assert!(matches!(
+            table.open_handle([0xaa; 32], data.clone()),
+            Err(WasmError::CasDigestMismatch)
+        ));
+        assert!(matches!(
+            table.open_handle([0u8; 32], data),
+            Err(WasmError::CasDigestMismatch)
+        ));
+
+        for idx in 1..MAX_INVOCATION_CAS_HANDLES {
+            let _ = table.create_handle(format!("blob-{idx}").into_bytes())?;
+        }
+        assert!(matches!(
+            table.create_handle(b"overflow".to_vec()),
+            Err(WasmError::MemoryLimitExceeded)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn wasi_v2_policy_gate_is_fail_closed_and_maps_four_states() -> Result<(), WasmError> {
+        let deny_all = FailClosedPolicyGate;
+        assert_eq!(
+            deny_all.check_action("read_cas", "blob")?,
+            WitPolicyGateVerdict::Forbid
+        );
+        let gate = AllowlistPolicyGate::new(
+            ["read_cas".to_owned(), "write_file".to_owned()],
+            ["write_file".to_owned()],
+            ["egress_net".to_owned()],
+        );
+        assert_eq!(verdict_to_i32(gate.check_action("read_cas", "blob")?), 0);
+        assert_eq!(
+            verdict_to_i32(gate.check_action("write_file", "src/lib.rs")?),
+            1
+        );
+        assert_eq!(
+            verdict_to_i32(gate.check_action("egress_net", "example.test")?),
+            2
+        );
+        assert_eq!(verdict_to_i32(gate.check_action("exec_cmd", "sh")?), 3);
+        assert!(matches!(
+            gate.check_action("", "res"),
+            Err(WasmError::PolicyDenied(_))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn sandboxed_host_validates_v2_worlds_and_revokes_plugin() -> Result<(), WasmError> {
+        let sk = SigningKey::from_bytes(&[9u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let wasm = crate::asm_fixture::add_module();
+        let digest: [u8; 32] = Sha256::digest(&wasm).into();
+
+        #[cfg(feature = "aot-wasmtime")]
+        let cache_dir =
+            std::env::temp_dir().join(format!("srx-runtime-cwasm-{}", std::process::id()));
+        #[cfg(feature = "aot-wasmtime")]
+        let _ = std::fs::remove_dir_all(&cache_dir);
+        #[cfg(feature = "aot-wasmtime")]
+        std::fs::create_dir_all(&cache_dir)
+            .map_err(|e| WasmError::InvalidModule(format!("mkdir cache: {e}")))?;
+
+        let host = SandboxedWasmHost::new(vec![pk]);
+        #[cfg(feature = "aot-wasmtime")]
+        let host = host.with_cwasm_cache_dir(cache_dir.clone());
+
+        let mut bad_v2 = sample_manifest("bad-v2", &sk);
+        bad_v2.wit_world = "sharbh:core/unknown@2.0.0".to_owned();
+        sign_plugin_manifest(&mut bad_v2, &sk).unwrap_or_else(|e| panic!("sign: {e}"));
+        assert!(matches!(
+            host.verify_and_load_manifest_and_wasm(&bad_v2, &wasm),
+            Err(WasmError::InvalidModule(_))
+        ));
+
+        let mut m = sample_manifest("v2-add", &sk);
+        m.wit_world = "sharbh:core/tool-provider@2.0.0".to_owned();
+        sign_plugin_manifest(&mut m, &sk).unwrap_or_else(|e| panic!("sign: {e}"));
+        let id = host.verify_and_load_manifest_and_wasm(&m, &wasm)?;
+        assert_eq!(id, "v2-add");
+        assert!(host.is_loaded("v2-add"));
+        let out = host.invoke(&ExtensionCall {
+            extension_id: "v2-add".to_owned(),
+            cas_digest: digest,
+            export_name: "add".to_owned(),
+            payload: b"[19,23]".to_vec(),
+            limits: ExtensionLimits::default(),
+            pin: m.sigstore_pin.clone(),
+        })?;
+        let val: serde_json::Value =
+            serde_json::from_slice(&out).map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        assert_eq!(val["values"], serde_json::json!([42]));
+
+        assert!(host.revoke_plugin("v2-add")?);
+        assert!(!host.is_loaded("v2-add"));
+        assert!(!host.revoke_plugin("v2-add")?);
+
+        #[cfg(feature = "aot-wasmtime")]
+        {
+            assert!(host.aot_enabled());
+            let cwasm_count = std::fs::read_dir(&cache_dir)
+                .map_err(|e| WasmError::InvalidModule(format!("read_dir cache: {e}")))?
+                .filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".cwasm"))
+                .count();
+            assert_eq!(cwasm_count, 1);
+            let _ = std::fs::remove_dir_all(&cache_dir);
+        }
+        Ok(())
     }
 }

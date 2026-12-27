@@ -303,6 +303,35 @@ return { tool: res.tool, len: res.tool.length };
         {
             return Err("expected wasmtime to reject native ELF header".to_owned());
         }
+        let trigger_host = host.clone();
+        let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let finished_bg = std::sync::Arc::clone(&finished);
+        let revoker = std::thread::spawn(move || {
+            for _ in 0..250 {
+                if finished_bg.load(std::sync::atomic::Ordering::Acquire) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                trigger_host.trigger_crl_revoke_interrupt();
+            }
+        });
+        let epoch_limits = ExtensionLimits {
+            fuel_budget: srx_wit::HARD_MAX_FUEL_BUDGET,
+            ..ExtensionLimits::default()
+        };
+        let epoch_res = host.execute_i32_export(
+            &asm_fixture::infinite_loop_module(),
+            "spin",
+            &[],
+            &epoch_limits,
+        );
+        finished.store(true, std::sync::atomic::Ordering::Release);
+        let _ = revoker.join();
+        if epoch_res != Err(WasmError::Timeout) {
+            return Err(format!(
+                "expected wasmtime epoch Timeout on CRL interrupt, got {epoch_res:?}"
+            ));
+        }
     }
 
     Ok(())

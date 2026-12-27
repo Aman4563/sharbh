@@ -323,21 +323,60 @@ pub fn write_ephemeral_cwasm_cache(
 }
 
 /// Safe, fuel-metered `wasmtime` 48 LTS execution host for portable `.wasm` modules.
+#[derive(Clone)]
 pub struct WasmtimeAotHost {
     engine: Engine,
 }
 
+fn policy_gate_action_name(code: i32) -> &'static str {
+    match code {
+        0 => "read_cas",
+        1 => "write_file",
+        2 => "egress_net",
+        3 => "exec_cmd",
+        _ => "unknown",
+    }
+}
+
+fn policy_gate_resource_name(code: i32) -> &'static str {
+    match code {
+        0 => "cas",
+        1 => "workspace",
+        2 => "network",
+        3 => "process",
+        _ => "unknown",
+    }
+}
+
 impl WasmtimeAotHost {
-    /// Constructs a fail-closed `wasmtime` engine with fuel consumption enabled
-    /// and threads/backtraces disabled.
+    /// Constructs a fail-closed `wasmtime` engine with fuel consumption and epoch interruption
+    /// enabled and threads/backtraces disabled.
     pub fn new() -> Result<Self, WasmError> {
         let mut config = Config::new();
         config.consume_fuel(true);
+        config.epoch_interruption(true);
         // `threads` feature is disabled at compile time in Cargo.toml.
         config.wasm_backtrace_max_frames(None);
         let engine = Engine::new(&config)
             .map_err(|e| WasmError::InvalidModule(format!("wasmtime engine init failed: {e}")))?;
         Ok(Self { engine })
+    }
+
+    /// Advances the engine epoch so running AOT guests halt promptly on CRL revoke or cancel.
+    pub fn trigger_crl_revoke_interrupt(&self) {
+        self.engine.increment_epoch();
+    }
+
+    /// Compiles a portable `.wasm` module and writes it to the ephemeral `0600` `.cwasm` cache.
+    pub fn compile_and_cache_cwasm(
+        &self,
+        cache_dir: &Path,
+        wasm_bytes: &[u8],
+    ) -> Result<(CwasmCacheKey, PathBuf, Vec<u8>), WasmError> {
+        let cwasm = self.compile_portable_wasm_to_cwasm_bytes(wasm_bytes)?;
+        let key = CwasmCacheKey::for_current_host(wasm_bytes);
+        let dest = write_ephemeral_cwasm_cache(cache_dir, &key, &cwasm)?;
+        Ok((key, dest, cwasm))
     }
 
     /// Validates a portable `.wasm` module and compiles machine-local AOT `.cwasm` bytes.
@@ -397,11 +436,85 @@ impl WasmtimeAotHost {
             .build();
         let mut store = Store::new(&self.engine, store_limits);
         store.limiter(|s| s);
+        store.set_epoch_deadline(1);
         store
             .set_fuel(limits.fuel_budget)
             .map_err(|e| WasmError::InvalidModule(format!("wasmtime set_fuel failed: {e}")))?;
 
         let linker = Linker::new(&self.engine);
+        Self::call_i32_export_with_linker(module, store, &linker, export_name, args, limits)
+    }
+
+    /// Executes an exported `i32` function with the four-state `sharbh:core/policy-gate@2.0.0`
+    /// host import bound strictly via `i32` action/resource codes (zero guest memory access).
+    pub fn execute_i32_export_with_policy_gate(
+        &self,
+        wasm_bytes: &[u8],
+        export_name: &str,
+        args: &[i32],
+        limits: &ExtensionLimits,
+        gate: std::sync::Arc<dyn crate::runtime::WasiV2PolicyGate>,
+    ) -> Result<WasmExecResult, WasmError> {
+        if export_name.is_empty()
+            || export_name.len() > MAX_EXPORT_NAME_BYTES
+            || export_name.chars().any(is_unsafe_char)
+        {
+            return Err(WasmError::InvalidModule(
+                "export name is empty, oversized, or contains unsafe characters".to_owned(),
+            ));
+        }
+        limits
+            .validate()
+            .map_err(|e| WasmError::InvalidModule(format!("invalid extension limits: {e}")))?;
+        let _ = ParsedWasmModule::parse(wasm_bytes)?;
+        let module = Module::new(&self.engine, wasm_bytes)
+            .map_err(|e| WasmError::InvalidModule(format!("wasmtime compile failed: {e}")))?;
+
+        let mem_limit = usize::try_from(limits.max_linear_memory_bytes).unwrap_or(usize::MAX);
+        let store_limits: StoreLimits = StoreLimitsBuilder::new()
+            .memory_size(mem_limit)
+            .table_elements(limits.max_table_elements as usize)
+            .instances(1)
+            .memories(1)
+            .tables(1)
+            .build();
+        let mut store = Store::new(&self.engine, store_limits);
+        store.limiter(|s| s);
+        store.set_epoch_deadline(1);
+        store
+            .set_fuel(limits.fuel_budget)
+            .map_err(|e| WasmError::InvalidModule(format!("wasmtime set_fuel failed: {e}")))?;
+
+        let mut linker = Linker::new(&self.engine);
+        linker
+            .func_wrap(
+                "sharbh:core/policy-gate@2.0.0",
+                "check-action",
+                move |action_code: i32, resource_code: i32| -> i32 {
+                    let action = policy_gate_action_name(action_code);
+                    let resource = policy_gate_resource_name(resource_code);
+                    match gate.check_action(action, resource) {
+                        Ok(verdict) => crate::runtime::verdict_to_i32(verdict),
+                        Err(_) => {
+                            crate::runtime::verdict_to_i32(srx_wit::WitPolicyGateVerdict::Forbid)
+                        }
+                    }
+                },
+            )
+            .map_err(|e| {
+                WasmError::InvalidModule(format!("bind policy-gate import failed: {e}"))
+            })?;
+        Self::call_i32_export_with_linker(module, store, &linker, export_name, args, limits)
+    }
+
+    fn call_i32_export_with_linker(
+        module: Module,
+        mut store: Store<StoreLimits>,
+        linker: &Linker<StoreLimits>,
+        export_name: &str,
+        args: &[i32],
+        limits: &ExtensionLimits,
+    ) -> Result<WasmExecResult, WasmError> {
         let instance = linker.instantiate(&mut store, &module).map_err(|e| {
             WasmError::UndeclaredCapability(format!("wasmtime instantiate rejected: {e}"))
         })?;
@@ -431,6 +544,7 @@ impl WasmtimeAotHost {
             if let Some(trap) = err.downcast_ref::<Trap>() {
                 return Err(match trap {
                     Trap::OutOfFuel => WasmError::FuelExhausted,
+                    Trap::Interrupt => WasmError::Timeout,
                     Trap::MemoryOutOfBounds | Trap::HeapMisaligned => {
                         WasmError::MemoryLimitExceeded
                     }
@@ -672,6 +786,153 @@ mod tests {
             host.execute_i32_export(&wasm, "add", &[1], &limits),
             Err(WasmError::InvalidModule(_))
         ));
+        Ok(())
+    }
+
+    fn policy_gate_probe_wasm() -> Vec<u8> {
+        let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+        // Type section: (i32, i32) -> i32
+        out.extend_from_slice(&[0x01, 0x07, 0x01, 0x60, 0x02, 0x7f, 0x7f, 0x01, 0x7f]);
+        // Import section: sharbh:core/policy-gate@2.0.0::check-action
+        let mod_name = b"sharbh:core/policy-gate@2.0.0";
+        let fn_name = b"check-action";
+        let import_body_len = 1 + 1 + mod_name.len() + 1 + fn_name.len() + 2;
+        out.push(0x02);
+        out.push(import_body_len as u8);
+        out.push(0x01);
+        out.push(mod_name.len() as u8);
+        out.extend_from_slice(mod_name);
+        out.push(fn_name.len() as u8);
+        out.extend_from_slice(fn_name);
+        out.extend_from_slice(&[0x00, 0x00]);
+        // Function section: 1 func using type 0
+        out.extend_from_slice(&[0x03, 0x02, 0x01, 0x00]);
+        // Export section: "check" -> func 1
+        out.extend_from_slice(&[
+            0x07, 0x09, 0x01, 0x05, b'c', b'h', b'e', b'c', b'k', 0x00, 0x01,
+        ]);
+        // Code section: local.get 0; local.get 1; call 0; end
+        out.extend_from_slice(&[
+            0x0a, 0x0a, 0x01, 0x08, 0x00, 0x20, 0x00, 0x20, 0x01, 0x10, 0x00, 0x0b,
+        ]);
+        out
+    }
+
+    #[test]
+    fn aot_epoch_interruption_halts_infinite_loop_for_crl_revoke() -> Result<(), WasmError> {
+        let host = WasmtimeAotHost::new()?;
+        let trigger_host = host.clone();
+        let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let finished_bg = std::sync::Arc::clone(&finished);
+        let start = std::time::Instant::now();
+        let handle = std::thread::spawn(move || {
+            for _ in 0..250 {
+                if finished_bg.load(std::sync::atomic::Ordering::Acquire) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                trigger_host.trigger_crl_revoke_interrupt();
+            }
+        });
+        let high_fuel = ExtensionLimits {
+            fuel_budget: srx_wit::HARD_MAX_FUEL_BUDGET,
+            ..ExtensionLimits::default()
+        };
+        let res = host.execute_i32_export(
+            &crate::asm_fixture::infinite_loop_module(),
+            "spin",
+            &[],
+            &high_fuel,
+        );
+        finished.store(true, std::sync::atomic::Ordering::Release);
+        let _ = handle.join();
+        assert_eq!(res, Err(WasmError::Timeout));
+        assert!(start.elapsed() < std::time::Duration::from_millis(500));
+        Ok(())
+    }
+
+    #[test]
+    fn aot_compile_and_cache_cwasm_persists_ephemeral_entry() -> Result<(), WasmError> {
+        let host = WasmtimeAotHost::new()?;
+        let base =
+            std::env::temp_dir().join(format!("srx-cwasm-compile-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base)
+            .map_err(|e| WasmError::InvalidModule(format!("mkdir cache: {e}")))?;
+        let wasm = crate::asm_fixture::add_module();
+        let (key, dest, cwasm) = host.compile_and_cache_cwasm(&base, &wasm)?;
+        assert_eq!(key, CwasmCacheKey::for_current_host(&wasm));
+        let disk_bytes =
+            fs::read(&dest).map_err(|e| WasmError::InvalidModule(format!("read cwasm: {e}")))?;
+        assert_eq!(disk_bytes, cwasm);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&dest)
+                .map_err(|e| WasmError::InvalidModule(format!("stat cwasm: {e}")))?
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
+
+    #[test]
+    fn aot_policy_gate_import_enforces_four_state_verdicts() -> Result<(), WasmError> {
+        let host = WasmtimeAotHost::new()?;
+        let wasm = policy_gate_probe_wasm();
+        let limits = ExtensionLimits::default();
+
+        let deny = std::sync::Arc::new(crate::runtime::FailClosedPolicyGate);
+        let r_deny =
+            host.execute_i32_export_with_policy_gate(&wasm, "check", &[0, 0], &limits, deny)?;
+        assert_eq!(r_deny.values, vec![3]);
+
+        let gate = std::sync::Arc::new(crate::runtime::AllowlistPolicyGate::new(
+            ["read_cas".to_owned()],
+            ["write_file".to_owned()],
+            ["egress_net".to_owned()],
+        ));
+        assert_eq!(
+            host.execute_i32_export_with_policy_gate(
+                &wasm,
+                "check",
+                &[0, 0],
+                &limits,
+                gate.clone()
+            )?
+            .values,
+            vec![0]
+        );
+        assert_eq!(
+            host.execute_i32_export_with_policy_gate(
+                &wasm,
+                "check",
+                &[1, 1],
+                &limits,
+                gate.clone()
+            )?
+            .values,
+            vec![1]
+        );
+        assert_eq!(
+            host.execute_i32_export_with_policy_gate(
+                &wasm,
+                "check",
+                &[2, 2],
+                &limits,
+                gate.clone()
+            )?
+            .values,
+            vec![2]
+        );
+        assert_eq!(
+            host.execute_i32_export_with_policy_gate(&wasm, "check", &[3, 3], &limits, gate)?
+                .values,
+            vec![3]
+        );
         Ok(())
     }
 }

@@ -62,7 +62,11 @@ pub use module::{
 };
 pub use ptc::PtcVmRunner;
 pub use ptc::ir::{PtcEffectHost, PtcHostError};
-pub use runtime::{ExtensionCall, ExtensionRuntime, SandboxedWasmHost};
+pub use runtime::{
+    AllowlistPolicyGate, ExtensionCall, ExtensionRuntime, FailClosedPolicyGate,
+    InvocationCasHandleTable, MAX_CAS_READ_CHUNK_BYTES, MAX_INVOCATION_CAS_HANDLES,
+    SandboxedWasmHost, WasiV2PolicyGate, verdict_to_i32,
+};
 
 #[cfg(test)]
 mod invisible_format_tests {
