@@ -293,6 +293,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Remediates the 8-repo Sharbh Vyuha consolidation design, enforces Phase 0 CSS parity and 3D stack slabs (ef840a065), and allowlists byok_guard for K-INV-15 (5e7228e5e).",
         local_cmd: "cargo xtask docs check",
     },
+    Act1ProofAnchor {
+        title: "Phase 1 Decoupling Wave 3A: L0 MCP Helpers & Sibling Worker",
+        commit_ref: "b312784f8",
+        anchor_rel: "crates/srx-kernel/src/lib.rs",
+        boundary: "Lifts pure MCP wire, scrub, and digest helpers to L0 srx-kernel (1de91d9ae) and severs the srxd -> mcp upward edge via sibling srx-mcp worker (14 -> 13 edges).",
+        local_cmd: "cargo test -p srx-kernel",
+    },
+    Act1ProofAnchor {
+        title: "Roam Multiplayer Layouts, Live GPUI Cards & DNS-Rebinding Guard",
+        commit_ref: "fb170e935",
+        anchor_rel: "crates/srxd/src/roam.rs",
+        boundary: "Adds Roam plugin layouts, policy, and docs, live GPUI Roam cards, roam_e2e gates, and srx-relay Host header DNS-rebinding parser hardening (0cb84e280).",
+        local_cmd: "cargo test -p srx-relay --test roam_e2e",
+    },
+    Act1ProofAnchor {
+        title: "OIDC Crypto, WASM Slot & Roam Import Hardening Trio",
+        commit_ref: "94a377c95",
+        anchor_rel: "crates/srx-collab/src/identity.rs",
+        boundary: "Enforces P-384 field bounds, odd >=2048-bit RSA modulus, and non-zero OIDC signatures; hardens srx-wasm ui-slot active-script filter, JSON depth, and AOT pointer arithmetic (1166dc72e); hardens srx import-roam against symlink, FIFO, and UTF-8 attacks (8b657d8b9).",
+        local_cmd: "cargo test -p srx-collab --test identity_v040_federation",
+    },
+    Act1ProofAnchor {
+        title: "Non-D3cold VRAM Probes, 3-OS CI Baselines & Katas 04-05",
+        commit_ref: "c46a20f30",
+        anchor_rel: "crates/srx-sys/src/hardware.rs",
+        boundary: "Adds non-D3cold VRAM probe guards and 3-OS CI headless baselines, Sharbh onboarding katas 04-05 and policy cookbook (9d3546e23), Wave 90 dossiers 956 -> 964 (623904341), and route-scoped studio.css compaction (1a0f423cb).",
+        local_cmd: "cargo test -p srx-sys",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -339,7 +367,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 40);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 44);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -386,6 +414,10 @@ mod tests {
             "RUSTSEC-2026-0724",
             "u128 EWMA",
             "byok_guard",
+            "1de91d9ae",
+            "roam_e2e",
+            "P-384",
+            "non-D3cold VRAM",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

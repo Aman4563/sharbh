@@ -359,3 +359,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 30 — 40 Act-1 Anchors, Mandrh SRI Cache-Busting, and Vyuha Wave Q Proofs (Wave Q)
 
 50. [x] Expand `proofs.rs` to `40` Act-1 build-verified anchors (`2a1712536`, `105ea6dca`, `ece3e6cea`, `46272e5bc`), cache-bust `prefs.js?v=<hash>` on `mandrh.dev`, cite `sn-verify` and `pn-web`/`pn-sbc` hardening waves, and verify all four live domains.
+
+### Phase 31 — 44 Act-1 Anchors, Mandrh Airlock/QOI/Scene Proofs, and Vyuha Wave R Sync (Wave R)
+
+51. [x] Expand `proofs.rs` to `44` Act-1 build-verified anchors (`b312784f8`, `fb170e935`, `94a377c95`, `c46a20f30`), sync Mandrh airlock/QOI/scene/`10`-kata proofs, sync Shulni `sn-bridge`/`sn-lsp` hardening and GBNF guard proofs, sync Prangri `M3A` `PaintContext` and Billiards Quartet proofs, and verify all four live domains.
