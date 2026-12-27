@@ -7208,13 +7208,13 @@ fn render_brand_page(
     ];
     let mut s = format!(
         "<div class=\"eyebrow\">{} DESIGN SYSTEM &amp; VISUAL GALLERY</div>\n\
-<h1>Brand Kit &amp; 10-Family Trika Studio</h1>\n\
-<p class=\"lead\">Preview every Trika theme family and the CVD-Safe overlay from <code>brand/tokens.toml</code> (10 symmetric families plus High Contrast, 22 themes, 44 states) strictly on this studio page.</p>\n\
+<h1>Brand Kit &amp; 11-Family Studio</h1>\n\
+<p class=\"lead\">Preview every theme family and the CVD-Safe overlay from <code>brand/tokens.toml</code> (11 symmetric families plus High Contrast, 24 themes, 48 states) strictly on this studio page.</p>\n\
 <div class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Design System Spec {}</a><a class=\"btn\" href=\"{}\">Iconography Spec {}</a><a class=\"btn\" href=\"{}\">Icon System Spec {}</a><a class=\"btn\" href=\"{}\">Font Guide {}</a><a class=\"btn\" href=\"{}\">Voice Kit {}</a></div>\n\
 <input class=\"filter-input\" type=\"checkbox\" id=\"brand-preview-light\">\
 <label class=\"btn\" for=\"brand-preview-light\">Toggle Light / Dark Card Preview</label>\
 <div class=\"brand-preview-box\"><strong>Sharbh Preview Card</strong><p>Primary CTA contrast passes WCAG AA/AAA in both modes.</p><span class=\"preview-cta\">Explore Tools</span></div>\n\
-<h2>Live 10-Family Trika Switcher</h2>\n\
+<h2>Live 11-Family Theme Switcher</h2>\n\
 <p class=\"muted\">Select any family card below to preview it live across this page, then toggle Light, Auto, or Dark in the header.</p>\n",
         icon("palette"),
         resolver.href(&format!("{}/design-system/", p.guides)),
@@ -7254,7 +7254,7 @@ fn render_brand_page(
         ));
     }
     s.push_str(
-        "<div class=\"brand-ide-stage\" aria-label=\"Live 10-Family ADE Workspace Preview\">\n\
+        "<div class=\"brand-ide-stage\" aria-label=\"Live 11-Family ADE Workspace Preview\">\n\
 <div class=\"brand-ide-chrome\"><span class=\"ade-dots\" aria-hidden=\"true\"><span class=\"ade-dot ade-dot--r\"></span><span class=\"ade-dot ade-dot--y\"></span><span class=\"ade-dot ade-dot--g\"></span></span><span class=\"brand-ide-title\">sharbh &mdash; sandbox.rs &middot; Live Token Preview</span><span>0 B JS &middot; Pure CSS</span></div>\n\
 <div class=\"brand-ide-body\">\n\
 <div class=\"brand-ide-tree\"><span class=\"brand-ide-tree-head\">Workspace</span>\

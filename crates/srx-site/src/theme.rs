@@ -264,7 +264,7 @@ pub const THEME_FAMILIES: &[(&str, &str, &str, &str, &str, &str)] = &[
         "fam-sharbh",
         "sharbh",
         "Sharbh",
-        "Sovereign Forge",
+        "Manikya Obsidian & Gold",
         "sharbh-dark",
         "sharbh-light",
     ),
@@ -379,7 +379,7 @@ pub fn write_theme_and_assets(
     core_css.push('\n');
     core_css.push_str(NX_CSS);
     let mut studio_css = String::from(
-        "/* --- /brand/ 10-Family Trinity Studio + High Contrast + 44 CVD States --- */\n",
+        "/* --- /brand/ 11-Family Theme Studio + High Contrast + 48 CVD States --- */\n",
     );
     let bt = tokens.ok_or_else(|| {
         SiteError::InvalidManifest(

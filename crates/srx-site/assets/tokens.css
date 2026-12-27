@@ -2462,7 +2462,7 @@ main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
   font-family: var(--srx-font-mono); font-size: 0.76rem; resize: vertical;
 }
 
-/* --- Live 10-Family Mini-ADE Preview & Brand Lockups (/brand/) --- */
+/* --- Live 11-Family Mini-ADE Preview & Brand Lockups (/brand/) --- */
 .brand-ide-stage {
   margin: 1.2rem 0 2rem; border: 1px solid var(--srx-border-strong); border-radius: var(--srx-r-lg);
   overflow: hidden; background: var(--srx-bg); box-shadow: var(--srx-shadow-lg);
