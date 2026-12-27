@@ -444,7 +444,7 @@ a:hover { color: var(--srx-link-hover); text-decoration-thickness: 2px; }
 .nav-btn:hover, .nav-ext-link:hover, .nav-icon-btn:hover { border-color: var(--srx-border-strong); color: var(--srx-ink); transform: translateY(-1px); }
 @media (max-width: 640px), (pointer: coarse) and (max-width: 760px) {
   .nav-actions { gap: 0.35rem; }
-  .nav-actions :is(.mode-switch, .cvd-toggle, .morph-trigger, .density-trigger) { display: none; }
+  .nav-actions :is(.mode-switch, .cvd-toggle) { display: none; }
   .nav-icon-btn { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
   .brand-link { font-size: 0.88rem; }
 }
@@ -1782,15 +1782,15 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 .replay-link-out { margin: 0.65rem 0 0; font-size: 0.8rem; word-break: break-all; }
 
 /* --- Layer A Pure-CSS Adaptive Fidelity & Compact FX / Density Popovers --- */
-:is(.morph-trigger, .density-trigger) {
+.morph-trigger {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   width: 34px; height: 34px; padding: 0; border-radius: var(--srx-r-ctrl);
   border: 1px solid var(--srx-border); background: var(--srx-panel);
   color: var(--srx-muted); cursor: pointer; flex-shrink: 0;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
-:is(.morph-trigger, .density-trigger) .icon { width: 15px; height: 15px; }
-:is(.morph-trigger, .density-trigger):hover { color: var(--srx-ink); border-color: var(--srx-border-strong); background: var(--srx-elevated); }
+.morph-trigger .icon { width: 15px; height: 15px; }
+.morph-trigger:hover { color: var(--srx-ink); border-color: var(--srx-border-strong); background: var(--srx-elevated); }
 .morph-trigger-dot { position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--srx-accent); pointer-events: none; }
 .morph-trigger-val { color: var(--srx-ink); }
 :root:has(#morph-auto:checked) .morph-trigger-val::after { content: "Auto"; }
@@ -1800,8 +1800,8 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 :root:has(#morph-f3:checked) .morph-trigger-val::after { content: "F3"; }
 :root:has(#morph-f4:checked) .morph-trigger-val::after { content: "F4"; }
 :root:has(#morph-f5:checked) .morph-trigger-val::after { content: "F5"; }
-:is(.morph-popover, .density-popover) { width: min(360px, calc(100vw - 24px)); }
-.density-popover { width: min(300px, calc(100vw - 24px)); }
+.morph-popover { width: min(360px, calc(100vw - 24px)); }
+.morph-density-row { margin-top: 0.65rem; padding-top: 0.6rem; border-top: 1px solid var(--srx-border); }
 .morph-auto-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
 .showcase-auto-row { max-width: 620px; margin-top: 1.25rem; }
 .morph-auto-pill {
@@ -1866,11 +1866,11 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 :root:has(#morph-f4:checked) .morph-cap--f4,
 :root:has(#morph-f5:checked) .morph-cap--f5 { display: inline; }
 @media (max-width: 640px), (pointer: coarse) {
-  :is(.morph-trigger, .density-trigger, .cvd-toggle:not(.mobile-cvd-btn)) { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+  :is(.morph-trigger, .cvd-toggle:not(.mobile-cvd-btn)) { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
   .nav-icon-btn { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
   .morph-auto-pill { min-height: 44px; }
   .morph-opt { min-height: 44px; min-width: 0; padding-inline: 0; }
-  .density-opt { min-height: 44px; height: 44px; min-width: 0; padding-inline: 0.25rem; }
+  .density-opt { min-height: 44px; height: 44px; min-width: 0; padding-inline: 0.25rem; box-sizing: border-box; }
   .morph-slider, .showcase-bar { height: 52px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2017,7 +2017,7 @@ main :is(.nx-bento-card, .nx-step-pane, .nx-island-stage) {
 :root:has(#morph-f2:checked) .page-backdrop::before,
 :root:has(#morph-f2:checked) .forge-beam::before { display: none; animation: none; }
 :root:has(#morph-f2:checked) .site-header::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--srx-bg); }
-:root:has(#morph-f2:checked) :is(.nav-btn, .nav-ext-link, .nav-icon-btn, .mode-switch, .cvd-toggle, .morph-trigger, .density-trigger) { border-radius: var(--srx-r-sm); transform: none; }
+:root:has(#morph-f2:checked) :is(.nav-btn, .nav-ext-link, .nav-icon-btn, .mode-switch, .cvd-toggle, .morph-trigger) { border-radius: var(--srx-r-sm); transform: none; }
 :root:has(#morph-f2:checked) .gradient-text,
 :root:has(#morph-f2:checked) .mega-stat { background: none; -webkit-text-fill-color: currentColor; color: var(--srx-ink); }
 :root:has(#morph-f2:checked) .hero-mark { box-shadow: none; border: 1px solid var(--srx-border); border-radius: var(--srx-r-md); }
@@ -2116,7 +2116,7 @@ main :is(.nx-bento-card, .nx-step-pane, .nx-island-stage) {
 :root:has(#morph-f5:checked) .btn-primary { box-shadow: 0 0 0 1px var(--srx-border-strong), 0 14px 36px -8px var(--srx-accent-glow), 0 0 24px -6px var(--srx-accent-soft); }
 :root:has(#morph-f5:checked) .status-pill,
 :root:has(#morph-f5:checked) .badge-pill { box-shadow: inset 0 1px 0 var(--srx-specular), 0 0 16px -6px var(--srx-accent-glow); }
-:root:has(:is(#morph-f4, #morph-f5):checked) :is(.morph-trigger, .density-trigger) { border-color: var(--srx-border-strong); color: var(--srx-ink); }
+:root:has(:is(#morph-f4, #morph-f5):checked) .morph-trigger { border-color: var(--srx-border-strong); color: var(--srx-ink); }
 :root:has(#morph-f5:checked) .morph-trigger { box-shadow: 0 0 18px -6px var(--srx-accent-glow); }
 :root:has(#morph-f5:checked) .morph-trigger-dot { box-shadow: 0 0 8px var(--srx-accent); }
 :root:has(#morph-f4:checked) .morph-popover,

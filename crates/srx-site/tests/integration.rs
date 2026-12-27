@@ -6141,9 +6141,19 @@ fn default_auto_morph_and_density_modes_on_website_and_gh_pages() {
         assert!(home.contains("id=\"density-compact\""));
         assert!(home.contains("id=\"density-normal\" checked"));
         assert!(home.contains("id=\"density-comfortable\""));
-        assert!(home.contains("for=\"density-compact\">Compact</label>"));
-        assert!(home.contains("for=\"density-normal\">Normal</label>"));
-        assert!(home.contains("for=\"density-comfortable\">Comfortable</label>"));
+        assert!(!home.contains("class=\"density-trigger\""));
+        assert!(!home.contains("id=\"density-popover\""));
+        let pop_start = home
+            .find("id=\"morph-popover\"")
+            .unwrap_or_else(|| panic!("{label} missing #morph-popover"));
+        let pop_end = home[pop_start..]
+            .find("</div>\n<main")
+            .unwrap_or_else(|| panic!("{label} missing end of #morph-popover"));
+        let pop_slice = &home[pop_start..pop_start + pop_end];
+        assert!(pop_slice.contains("for=\"morph-f5\""));
+        assert!(pop_slice.contains("for=\"density-compact\">Compact</label>"));
+        assert!(pop_slice.contains("for=\"density-normal\">Normal</label>"));
+        assert!(pop_slice.contains("for=\"density-comfortable\">Comfortable</label>"));
         assert!(
             srx_site::verify::verify_tier1_no_executable_scripts(
                 std::path::Path::new("index.html"),
