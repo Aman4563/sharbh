@@ -34,6 +34,7 @@ Assign exactly one verdict tier to each external tool, crate, protocol, or infra
   * Keep Track A Sharbh ADE crates, cross-surface specs, and Sharbh ADRs in `sharbh`. Maintain `Active Pointer` stubs with HTTPS links to `Tantrh/shulni`, `Tantrh/prangri`, and `Tantrh/mandrh`.
 * **Full surface and feature audits:** Audit each tool across `CLI`, `TUI`, `Desktop GUI`, `IDE`, `Web`, `Mobile`, `Tablet`, and `TV`. Include hidden flags and community wrappers.
 * Store Sharbh technical design Markdown files inside `design/` and external tool dossiers inside `dossiers/`:
+  * **Dedicated `design/` storage for all drafts and RFCs:** Always save all Sharbh design documents, RFCs, EGM brainstorm briefs, and active design drafts directly in `design/<single-word>.md` (with `Status: Draft` while iterating and the Section 4 ASD-STE100 header). Do not store Sharbh design drafts in ephemeral conversation artifact directories or name them `concepts_brief.md` or `design_draft.md`. Route Prangri-only designs to `./prangri/design/`, Shulni-only designs to `./shulni/design/`, and Mandrh-only designs to `./mandrh/design/`. Register finalized docs in `design/README.md` and run `cargo xtask docs sync && cargo xtask docs check`.
   * Design index: `design/README.md`
   * Landscape matrix: `design/landscape.md`
   * Concept brief (name it after the concept, not `concepts_brief.md`): `design/sharbh.md`
