@@ -41,6 +41,15 @@ This amendment records the Stage 0 contract that expands `FidelityProfile` from 
 6. **Two-row popover (website):** Put the `Auto` toggle and live provenance caption on Row 1. Put the symmetrical six-cell `F0`–`F5` rail on Row 2 (`>= 44 px` touch targets). Use progressive disclosure on compact hosts. Hoist radio inputs to `<body>` and persist selection via SRI-pinned `assets/prefs.js` (`<= 1,024 B` gzip, `script-src 'self'`).
 7. **Provenance and rollout:** Extend `srx doctor --json` and `SrxCapRing` with `effective_profile`, `clamp_reason`, `shader_pass`, `shader_breaker_tripped`, and `offscreen_targets_allocated`. Stages 0–5 are complete across `SharbhDev/sharbh`, `SharbhDev/prangri` (`aa9dd9d`, pinned at `abf1250`), and `SharbhDev/shulni` (`1e25630`). `srx-xtask` enforces non-Cargo byte parity across the `20` YAML and `30` curated vector fixtures.
 
+## Phase-B and Phase-0 Evidence (`2026-12-27`)
+
+Pure-Rust Phase-B `F5 Optical` pipeline code and local macOS verification baselines are now on `main`:
+
+* **Software pipeline (`prangri` `d5b67345`, `dccf3df3`; `sharbh` `b45b98e5`, `320f94f6`):** Both repositories implement static WGSL audits (`<= 4 KiB`), two-level quarter-res Dual Kawase blur, and `16 MiB` scratch caps. They enforce `SealedSafety` and Zone-0 exclusion, one-strike `ShaderFaultBreaker` fallback, and `Dormant0Hz` buffer purge. `pn-shell` verifies these invariants in `G18-optical-safety`. `srx-ui` exposes a GPUI toggle and wires `VER-SURF-76`.
+* **`wasm32-unknown-unknown` target checks:** `cargo check --target wasm32-unknown-unknown` passes on `pn-core`, `pn-render`, `pn-web`, `pn-widgets`, `srx-kit`, and `srx-web`.
+* **macOS `aarch64` headless benchmark (`120` frames per tier):** `cargo xtask morph bench --frames 120 --json` reports `p50 = 6 us`, `p95 = 6–10 us`, `p99 = 6–19 us`, RSS `4.0–4.1 MiB`, and `0` WebViews.
+* **Status:** `Status` stays `Proposed` until physical macOS Metal, Linux Vulkan, and Windows DX11 `1440p`/`4K` RSS and VRAM measurements finish. Windows 11 `Mica` frame latency at `144 Hz` versus `240 Hz` also stays open.
+
 ## Consequences
 
 * **Positive:** Low-resource systems stay responsive with zero effect overhead. High-refresh systems scale smoothly above `120 Hz` without hard ceilings. Safety chrome remains opaque and legible across all 22 themes.
