@@ -10,3 +10,13 @@ kata: 04-cas-undo|developer|intermediate|rustc_test|main.rs|restores_exact_cas_d
 hint: 04-cas-undo|Check lookup(&snapshots, digest) and verify fnv_hash(bytes) == digest before returning Some(bytes).
 kata: 05-prompt-budget|architect|intermediate|rustc_test|main.rs|enforces_prompt_budget_and_scrubs_secret_prefix|Enforce Prompt Budget and Scrub Secrets|Cap rendered prompt bytes to max_bytes and redact lines starting with SECRET_ fail-closed.
 hint: 05-prompt-budget|Skip lines starting with "SECRET_" and stop appending before total bytes exceed max_bytes.
+kata: 06-quota-drain|developer|intermediate|rustc_test|main.rs|drains_account_above_high_water_and_restores_below_low_water|Enforce Quota Drain Hysteresis|Enter draining at 90% usage and restore only at or below 75% usage.
+hint: 06-quota-drain|Return used_pct > 75 when already draining, else used_pct >= 90.
+kata: 07-relay-symlink|architect|intermediate|rustc_test|main.rs|rejects_symlink_and_out_of_range_media_slice|Reject Symlinks and Out-of-Range Slices|Block symlinked media paths and checked-add byte-range overflows fail-closed.
+hint: 07-relay-symlink|Return None when is_symlink is true, then compute offset.checked_add(len)? and slice with get.
+kata: 08-dco-trailer|intern|beginner|rustc_test|main.rs|requires_signed_off_by_without_invisible_bidi_chars|Require Clean DCO Trailer|Require a non-empty Signed-off-by trailer with zero BiDi or control characters.
+hint: 08-dco-trailer|Reject BiDi/control chars first, then verify a line starts with Signed-off-by: and contains angle-bracket email.
+kata: 09-unicode-spoof|developer|intermediate|rustc_test|main.rs|flags_invisible_format_and_bidi_override_chars|Detect Unicode Spoofing Chars|Flag control, zero-width, BiDi override, and Unicode tag characters in filenames.
+hint: 09-unicode-spoof|Check c.is_control() plus U+061C, U+200B..=U+200F, U+202A..=U+202E, U+2066..=U+2069, and U+E0000..=U+E007F.
+kata: 10-airgap-route|architect|intermediate|rustc_test|main.rs|blocks_egress_in_airgap_and_allows_local_loopback|Enforce AirgapLocal Egress Block|Allow only loopback hosts when AirgapLocal mode is active and reject empty hosts.
+hint: 10-airgap-route|Return false for empty hosts; when airgap_local is true, match only 127.0.0.1, localhost, or ::1.

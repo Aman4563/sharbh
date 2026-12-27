@@ -470,6 +470,8 @@ pub fn render_learn_hub(
 <a class=\"btn\" href=\"{}\">{} Katas</a> \
 <a class=\"btn\" href=\"{}\">{} Cookbooks</a> \
 <a class=\"btn\" href=\"{}\">{} Policy Cookbook</a> \
+<a class=\"btn\" href=\"{}\">{} Verify Cookbook</a> \
+<a class=\"btn\" href=\"{}\">{} Site Cookbook</a> \
 <a class=\"btn\" href=\"{}\">{} Troubleshooting</a> \
 <a class=\"btn\" href=\"{}\">{} Reference</a>\
 </p>\n\
@@ -501,6 +503,10 @@ pub fn render_learn_hub(
         icon("book-open"),
         href("/learn/cookbook-policy/"),
         icon("shield"),
+        href("/learn/cookbook-verify/"),
+        icon("check"),
+        href("/learn/cookbook-site/"),
+        icon("globe"),
         href("/learn/troubleshooting/"),
         icon("shield-alert"),
         href("/reference/"),
@@ -1066,8 +1072,21 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
         "<span class=\"status-pill status-pill--accent\">0 B JS Preview</span> <span class=\"status-pill status-pill--info\">Build with --flagship-dir</span>"
     };
     let (kata_id, kata_title) = match slug {
-        "vault" | "breaker" => ("02-ste100-lint", "Detect Contractions Outside Code Spans"),
-        "bastion" => ("03-fence-verify", "Validate Verify Fence Tags and Paths"),
+        "vault" => ("02-ste100-lint", "Detect Contractions Outside Code Spans"),
+        "breaker" => ("03-fence-verify", "Validate Verify Fence Tags and Paths"),
+        "bastion" => ("04-cas-undo", "Restore Verified CAS Snapshot"),
+        "pinball" => (
+            "05-prompt-budget",
+            "Enforce Prompt Budget and Scrub Secrets",
+        ),
+        "drift" => ("06-quota-drain", "Enforce Quota Drain Hysteresis"),
+        "vanguard" => (
+            "07-relay-symlink",
+            "Reject Symlinks and Out-of-Range Slices",
+        ),
+        "green" => ("08-dco-trailer", "Require Clean DCO Trailer"),
+        "billiards" => ("09-unicode-spoof", "Detect Unicode Spoofing Chars"),
+        "bowling" => ("10-airgap-route", "Enforce AirgapLocal Egress Block"),
         _ => ("01-policy-tighten", "Enforce Tighten-Only Policy Merge"),
     };
     let uth_links = format!(

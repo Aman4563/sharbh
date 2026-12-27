@@ -2283,6 +2283,14 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
             "/learn/cookbook-policy/",
             "Cookbook: Audit Policy and Verify Katas",
         ),
+        (
+            "/learn/cookbook-verify/",
+            "Cookbook: Verify Docs, Citations, and Flagship Budgets",
+        ),
+        (
+            "/learn/cookbook-site/",
+            "Cookbook: Build and Verify the Static Portal",
+        ),
         ("/learn/troubleshooting/", "Sharbh Troubleshooting Guide"),
         ("/models/", "42-Provider Model Catalog"),
         ("/workflows/", "Multi-Surface Workflows"),
@@ -5441,9 +5449,13 @@ fn render_reference_page(
     let learn_link = format!(
         "<li><a href=\"{}\">Cookbook: Check Health and Wrap Commands</a> — Step-by-step shipped workflow.</li>\n\
 <li><a href=\"{}\">Cookbook: Audit Policy and Verify Katas</a> — Baseline Cedar policy and kata checks.</li>\n\
+<li><a href=\"{}\">Cookbook: Verify Docs, Citations, and Flagship Budgets</a> — Docs, citation, and flagship gates.</li>\n\
+<li><a href=\"{}\">Cookbook: Build and Verify the Static Portal</a> — Agent sync and portal unit tests.</li>\n\
 <li><a href=\"{}\">Sharbh Troubleshooting Guide</a> — Exact error, cause, fix, and verify cards.</li>\n",
         resolver.href("/learn/cookbook-wrap/"),
         resolver.href("/learn/cookbook-policy/"),
+        resolver.href("/learn/cookbook-verify/"),
+        resolver.href("/learn/cookbook-site/"),
         resolver.href("/learn/troubleshooting/"),
     );
     let mut s = format!(
