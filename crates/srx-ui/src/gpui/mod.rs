@@ -11,6 +11,7 @@ pub mod keybindings;
 pub mod kiosk;
 pub mod neighbors;
 pub mod outliner;
+pub mod overlays;
 pub mod palette;
 pub mod plugins;
 pub mod pty;

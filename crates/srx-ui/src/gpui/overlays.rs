@@ -1,0 +1,1958 @@
+//! Main-stage overlay and preview panel renderers for [`SharbhDesktopView`]
+//! (`design/reliability.md` Phase 3 Slice 2).
+
+use crate::gpui_app::{SharbhDesktopView, native_backend_label, rgba8_to_gpui};
+use crate::security::PreviewRenderOutput;
+use crate::workspace::FilePreviewKind;
+use gpui::{Context, SharedString, div, prelude::*};
+use srx_kit::PlanProposalReviewModel;
+use srx_proto::{ActionRisk, McpCallReq, McpGrantReq, McpRevokeReq, WorktreeCardState};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+impl SharbhDesktopView {
+    pub(crate) fn render_preview_panel(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
+        let Some(payload) = &self.workspace.active_preview else {
+            return div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .p_3()
+                .rounded_sm()
+                .bg(rgba8_to_gpui(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                .text_xs()
+                .text_color(rgba8_to_gpui(chrome.fg_muted))
+                .child("No active preview. Select a Markdown, image, PDF, or code file.");
+        };
+
+        let can_open_editor = matches!(
+            payload.kind,
+            FilePreviewKind::Code | FilePreviewKind::Markdown
+        );
+        let open_rel = payload.rel_path.clone();
+        let reveal_rel = payload.rel_path.clone();
+        let header = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .child(format!(
+                        "{} | {} | {} B",
+                        payload.rel_path,
+                        payload.kind.label(),
+                        payload.size_bytes
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .when(can_open_editor, |el| {
+                        el.child(
+                            div()
+                                .id("btn-preview-open-editor")
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let res = this.open_workspace_file(&open_rel);
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Open in Editor"),
+                        )
+                    })
+                    .when(!self.shell.is_kiosk_tv(), |el| {
+                        el.child(
+                            div()
+                                .id("btn-preview-reveal-os")
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    match this.build_reveal_external_command(&reveal_rel) {
+                                        Ok((bin, args)) => {
+                                            #[cfg(all(feature = "gpui-native", not(test)))]
+                                            {
+                                                let spawned = std::process::Command::new(&bin)
+                                                    .args(&args)
+                                                    .stdin(std::process::Stdio::null())
+                                                    .stdout(std::process::Stdio::null())
+                                                    .stderr(std::process::Stdio::null())
+                                                    .spawn();
+                                                this.status_message = match spawned {
+                                                    Ok(_) => {
+                                                        format!("Revealed {reveal_rel} via {bin}.")
+                                                    }
+                                                    Err(err) => {
+                                                        format!("OS reveal failed: {err}")
+                                                    }
+                                                };
+                                            }
+                                            #[cfg(not(all(feature = "gpui-native", not(test))))]
+                                            {
+                                                let _ = args;
+                                                this.status_message = format!(
+                                                    "Prepared OS reveal: {bin} {reveal_rel}"
+                                                );
+                                            }
+                                        }
+                                        Err(err) => {
+                                            this.status_message =
+                                                format!("OS reveal blocked: {err}");
+                                        }
+                                    }
+                                    cx.notify();
+                                }))
+                                .child("Reveal in OS"),
+                        )
+                    })
+                    .child(
+                        div()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.status_pass))
+                            .child("Zero WebViews"),
+                    ),
+            );
+
+        let content = match &payload.output {
+            PreviewRenderOutput::Markdown {
+                safe_text,
+                mermaid_blocks,
+            } => {
+                let mut text_panel = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_3()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle));
+                for line in safe_text.lines().take(60) {
+                    text_panel = text_panel.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .child(line.to_owned()),
+                    );
+                }
+                let mut wrap = div().flex().flex_col().flex_1().gap_2().child(text_panel);
+                for (idx, block) in mermaid_blocks.iter().enumerate() {
+                    wrap = wrap.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .p_3()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                    .child(format!("Mermaid Diagram #{}", idx + 1)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                                    .child(block.clone()),
+                            ),
+                    );
+                }
+                wrap
+            }
+            PreviewRenderOutput::ImageMeta {
+                width,
+                height,
+                format,
+            } => div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_3()
+                .rounded_sm()
+                .bg(rgba8_to_gpui(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!("Image Preview ({format})")),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                        .child(format!(
+                            "Dimensions: {width}x{height} | Size: {} B",
+                            payload.size_bytes
+                        )),
+                ),
+            PreviewRenderOutput::PdfHeader { version, bytes_len } => div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_3()
+                .rounded_sm()
+                .bg(rgba8_to_gpui(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!("PDF Metadata (%PDF-{version})")),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                        .child(format!(
+                            "Size: {bytes_len} B | Pure-Rust header inspection (no mupdf). Use system viewer for full page rendering."
+                        )),
+                ),
+            PreviewRenderOutput::RawFallback { reason, bytes_len } => div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_3()
+                .rounded_sm()
+                .bg(rgba8_to_gpui(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgba8_to_gpui(chrome.status_warn))
+                        .child(format!("Raw Fallback: {reason}")),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_muted))
+                        .child(format!("Payload size: {bytes_len} B")),
+                ),
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .gap_3()
+            .child(header)
+            .child(content)
+    }
+
+    pub(crate) fn render_board_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
+        let worktrees = &self.shell.live_state().worktrees;
+        let kiosk = self.shell.is_kiosk_tv();
+        let selected_wt = self.selected_worktree.clone();
+        let columns = [
+            ("Todo", WorktreeCardState::Todo),
+            ("In Progress", WorktreeCardState::InProgress),
+            ("In Review", WorktreeCardState::InReview),
+            ("Done", WorktreeCardState::Completed),
+        ];
+
+        let mut row = div().flex().flex_row().flex_1().gap_3();
+        for (title, state) in columns {
+            let matching: Vec<_> = worktrees.iter().filter(|w| w.card_state == state).collect();
+            let mut col = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .gap_2()
+                .p_3()
+                .rounded_sm()
+                .bg(rgba8_to_gpui(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!("{title} ({})", matching.len())),
+                );
+
+            for wt in matching {
+                let wt_id_sel = wt.id.clone();
+                let wt_id_move = wt.id.clone();
+                let is_sel = selected_wt.as_deref() == Some(wt.id.as_str());
+                let bg = if is_sel {
+                    rgba8_to_gpui(chrome.bg_selection)
+                } else {
+                    rgba8_to_gpui(chrome.bg_elevated)
+                };
+                let (next_label, next_state) = match wt.card_state {
+                    WorktreeCardState::Todo => ("Start", WorktreeCardState::InProgress),
+                    WorktreeCardState::InProgress => ("Review", WorktreeCardState::InReview),
+                    WorktreeCardState::InReview => ("Done", WorktreeCardState::Completed),
+                    WorktreeCardState::Completed => ("Reopen", WorktreeCardState::InProgress),
+                };
+                col = col.child(
+                    div()
+                        .id(SharedString::from(format!("board-wt-{}", wt.id)))
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .p_2()
+                        .rounded_sm()
+                        .bg(bg)
+                        .border_1()
+                        .border_color(rgba8_to_gpui(chrome.border_subtle))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.select_worktree(wt_id_sel.clone());
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .child(wt.slug.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgba8_to_gpui(chrome.fg_muted))
+                                        .child(wt.branch.clone()),
+                                )
+                                .when(!kiosk, |el| {
+                                    el.child(
+                                        div()
+                                            .id(SharedString::from(format!(
+                                                "btn-move-wt-{}",
+                                                wt.id
+                                            )))
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_sm()
+                                            .bg(rgba8_to_gpui(chrome.bg_recessed))
+                                            .border_1()
+                                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                            .text_xs()
+                                            .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let res = this.update_worktree_card_state(
+                                                    wt_id_move.clone(),
+                                                    next_state,
+                                                );
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child(next_label),
+                                    )
+                                }),
+                        ),
+                );
+            }
+            row = row.child(col);
+        }
+        row
+    }
+
+    pub(crate) fn render_eval_overlay(&self, _cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let pal = self.shell.active_palette();
+        let chrome = pal.chrome();
+        let can_promote = self.eval_gate.can_promote();
+        let verdict = if can_promote {
+            "PROMOTE READY"
+        } else {
+            "GATE BLOCKED"
+        };
+        let verdict_color = if can_promote {
+            chrome.status_pass
+        } else {
+            chrome.status_fail
+        };
+        let mut rows = div().flex().flex_col().gap_1();
+        if self.eval_gate.cases.is_empty() {
+            rows = rows.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_muted))
+                    .child("No eval cases recorded yet (fail-closed: GATE BLOCKED)."),
+            );
+        } else {
+            for case in &self.eval_gate.cases {
+                let tag = if case.passed { "PASS" } else { "FAIL" };
+                rows = rows.child(
+                    div()
+                        .p_2()
+                        .rounded_sm()
+                        .bg(rgba8_to_gpui(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8_to_gpui(chrome.border_subtle))
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "[{tag}] {} ({}) — {}",
+                            case.id, case.schema_name, case.detail
+                        )),
+                );
+            }
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .flex_1()
+            .debug_selector(|| "eval-gate-panel".to_owned())
+            .child(
+                div()
+                    .p_2()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .debug_selector(|| "eval-grammar-header".to_owned())
+                    .child(format!(
+                        "Grammar: {} | Digest: {} | Status: {}",
+                        self.eval_gate.grammar_id,
+                        self.eval_gate.schema_digest_hex,
+                        self.eval_gate.status.label()
+                    )),
+            )
+            .child(rows)
+            .child(
+                div()
+                    .p_2()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(verdict_color))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(verdict_color))
+                    .debug_selector(|| "eval-gate-verdict".to_owned())
+                    .child(format!("{} | {verdict}", self.eval_gate.summary_badge())),
+            )
+    }
+
+    pub(crate) fn render_roadmap_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
+        let kiosk = self.shell.is_kiosk_tv();
+        let node_count = self.shell.plan_board.nodes.len();
+        let edge_count = self.shell.plan_board.edges.len();
+        let cycle_count = self.plan_layout.as_ref().map_or(0, |l| l.cycle_edges);
+        let dir_label = if self.plan_direction_lr {
+            "Flow: LR"
+        } else {
+            "Flow: TD"
+        };
+
+        let mut toolbar = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .id("roadmap-refresh")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.accent_primary))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.accent_on_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Err(err) = this.load_plan_graph() {
+                            this.status_message = format!("Roadmap load failed: {err}");
+                        }
+                        cx.notify();
+                    }))
+                    .child("Refresh Roadmap"),
+            )
+            .child(
+                div()
+                    .id("roadmap-direction")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let _ = this.toggle_plan_direction();
+                        cx.notify();
+                    }))
+                    .child(dir_label),
+            )
+            .child(
+                div()
+                    .id("roadmap-sync-events")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Err(err) = this.poll_swarm_events(16) {
+                            this.status_message = format!("Event sync failed: {err}");
+                        }
+                        cx.notify();
+                    }))
+                    .child("Sync Events"),
+            );
+        if !kiosk {
+            toolbar = toolbar.child(
+                div()
+                    .id("roadmap-new-task")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.accent_primary))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.accent_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Err(err) = this.create_quick_plan_task() {
+                            this.status_message = format!("Create task failed: {err}");
+                        }
+                        cx.notify();
+                    }))
+                    .child("+ New Task"),
+            );
+        }
+        toolbar = toolbar.child(
+            div()
+                .px_2()
+                .py_1()
+                .rounded_sm()
+                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                .border_1()
+                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                .text_xs()
+                .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                .child(format!("{node_count} nodes · {edge_count} edges")),
+        );
+        if cycle_count > 0 {
+            toolbar = toolbar.child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.status_fail))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.status_fail))
+                    .child(format!("{cycle_count} cycle(s)")),
+            );
+        }
+
+        let mut layers: BTreeMap<usize, Vec<&srx_kit::PlanNode>> = BTreeMap::new();
+        if let Some(layout) = &self.plan_layout {
+            for placed in &layout.nodes {
+                if let Some(node) = self
+                    .shell
+                    .plan_board
+                    .nodes
+                    .iter()
+                    .find(|n| n.id == placed.id)
+                {
+                    layers.entry(placed.layer).or_default().push(node);
+                }
+            }
+        } else {
+            for node in &self.shell.plan_board.nodes {
+                layers.entry(0).or_default().push(node);
+            }
+        }
+
+        let mut graph_container = if self.plan_direction_lr {
+            div().flex().flex_row().gap_3()
+        } else {
+            div().flex().flex_col().gap_2()
+        };
+        if layers.is_empty() {
+            graph_container = graph_container.child(
+                div()
+                    .p_3()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_muted))
+                    .child("No roadmap loaded. Click Refresh Roadmap to query srxd."),
+            );
+        } else {
+            for (layer_idx, nodes) in layers {
+                let mut lane = div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_2()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_muted))
+                            .child(format!("Layer {layer_idx}")),
+                    );
+                for node in nodes {
+                    let badge_color = match node.status.as_str() {
+                        "done" => rgba8_to_gpui(chrome.status_pass),
+                        "blocked" | "failed" => rgba8_to_gpui(chrome.status_fail),
+                        "in_progress" | "in-progress" | "in_review" | "in-review" | "active" => {
+                            rgba8_to_gpui(chrome.status_info)
+                        }
+                        "backlog" => rgba8_to_gpui(chrome.status_warn),
+                        _ => rgba8_to_gpui(chrome.fg_secondary),
+                    };
+                    let node_key = node.id.clone();
+                    let is_selected = self.selected_plan_key.as_deref() == Some(node_key.as_str());
+                    let border_col = if is_selected {
+                        rgba8_to_gpui(chrome.accent_primary)
+                    } else {
+                        rgba8_to_gpui(chrome.border_subtle)
+                    };
+                    let click_key = node_key.clone();
+                    lane = lane.child(
+                        div()
+                            .id(SharedString::from(format!("roadmap-node-{node_key}")))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .p_2()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                            .border_1()
+                            .border_color(border_col)
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.select_plan_item(click_key.clone());
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                            .child(node.id.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(badge_color)
+                                            .child(node.status.to_ascii_uppercase()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                    .child(node.label.clone()),
+                            ),
+                    );
+                }
+                graph_container = graph_container.child(lane);
+            }
+        }
+
+        let mut edge_box = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_3()
+            .rounded_sm()
+            .bg(rgba8_to_gpui(chrome.bg_recessed))
+            .border_1()
+            .border_color(rgba8_to_gpui(chrome.border_subtle))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                    .child("Dependencies"),
+            );
+        if self.shell.plan_board.edges.is_empty() {
+            edge_box = edge_box.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_muted))
+                    .child("No dependency edges."),
+            );
+        } else {
+            for edge in &self.shell.plan_board.edges {
+                let color = if edge.cycle_conflict {
+                    rgba8_to_gpui(chrome.status_fail)
+                } else {
+                    rgba8_to_gpui(chrome.fg_primary)
+                };
+                let label = if edge.cycle_conflict {
+                    format!("{} --> {} [CYCLE]", edge.from, edge.to)
+                } else {
+                    format!("{} --> {}", edge.from, edge.to)
+                };
+                edge_box = edge_box.child(div().text_xs().text_color(color).child(label));
+            }
+        }
+
+        let mut events_box = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_3()
+            .rounded_sm()
+            .bg(rgba8_to_gpui(chrome.bg_recessed))
+            .border_1()
+            .border_color(rgba8_to_gpui(chrome.border_subtle))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                    .child("Live Plan & Swarm Events"),
+            );
+        if self.shell.swarm_events.is_empty() {
+            events_box = events_box.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_muted))
+                    .child("No live events yet. Plan edits and swarm waves appear here."),
+            );
+        } else {
+            for ev in self.shell.swarm_events.iter().rev().take(6) {
+                let color = if ev.kind.starts_with("plan_") {
+                    rgba8_to_gpui(chrome.accent_primary)
+                } else {
+                    rgba8_to_gpui(chrome.status_info)
+                };
+                events_box = events_box.child(div().text_xs().text_color(color).child(format!(
+                    "#{} [{}] {} ({}) {}",
+                    ev.seq, ev.kind, ev.task_key, ev.status, ev.summary
+                )));
+            }
+        }
+
+        let mermaid_text = self
+            .plan_mermaid
+            .as_deref()
+            .unwrap_or("flowchart TD\n    %% Empty roadmap");
+        let mermaid_box = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_3()
+            .rounded_sm()
+            .bg(rgba8_to_gpui(chrome.bg_recessed))
+            .border_1()
+            .border_color(rgba8_to_gpui(chrome.border_subtle))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.accent_primary))
+                    .child("Sanitized Mermaid Source"),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                    .child(mermaid_text.to_owned()),
+            );
+
+        let mut inspector = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_sm()
+            .bg(rgba8_to_gpui(chrome.bg_recessed))
+            .border_1()
+            .border_color(rgba8_to_gpui(chrome.border_subtle));
+        if !kiosk && let Some(sel_key) = self.selected_plan_key.clone() {
+            let sel_item = self.plan_items.iter().find(|i| i.key == sel_key);
+            let mut status_row = div().flex().flex_row().flex_wrap().gap_1();
+            for st in ["todo", "in_progress", "in_review", "done", "blocked"] {
+                let k = sel_key.clone();
+                let st_owned = st.to_owned();
+                status_row = status_row.child(
+                    div()
+                        .id(SharedString::from(format!("roadmap-st-{sel_key}-{st}")))
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba8_to_gpui(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8_to_gpui(chrome.border_subtle))
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Err(err) = this.set_plan_task_status(k.clone(), &st_owned) {
+                                this.status_message = format!("Status update failed: {err}");
+                            }
+                            cx.notify();
+                        }))
+                        .child(st),
+                );
+            }
+            let mut dep_row = div().flex().flex_row().flex_wrap().gap_1();
+            for other in &self.plan_items {
+                if other.key == sel_key {
+                    continue;
+                }
+                let has_dep = sel_item.is_some_and(|s| s.depends_on.contains(&other.key));
+                let k = sel_key.clone();
+                let blocker = other.key.clone();
+                let label = if has_dep {
+                    format!("-dep {}", other.key)
+                } else {
+                    format!("+dep {}", other.key)
+                };
+                dep_row = dep_row.child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "roadmap-dep-{sel_key}-{}",
+                            other.key
+                        )))
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba8_to_gpui(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(if has_dep {
+                            rgba8_to_gpui(chrome.status_warn)
+                        } else {
+                            rgba8_to_gpui(chrome.border_subtle)
+                        })
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let res = if has_dep {
+                                this.remove_plan_dependency(k.clone(), blocker.clone())
+                            } else {
+                                this.add_plan_dependency(k.clone(), blocker.clone())
+                            };
+                            if let Err(err) = res {
+                                this.status_message = format!("Dependency update failed: {err}");
+                            }
+                            cx.notify();
+                        }))
+                        .child(label),
+                );
+            }
+            let mut prio_row = div().flex().flex_row().flex_wrap().gap_1();
+            for prio in ["p0", "p1", "p2", "p3"] {
+                let k = sel_key.clone();
+                let p_owned = prio.to_owned();
+                prio_row = prio_row.child(
+                    div()
+                        .id(SharedString::from(format!("roadmap-prio-{sel_key}-{prio}")))
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba8_to_gpui(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8_to_gpui(chrome.border_subtle))
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Err(err) =
+                                this.update_plan_task(k.clone(), None, Some(p_owned.clone()), None)
+                            {
+                                this.status_message = format!("Priority update failed: {err}");
+                            }
+                            cx.notify();
+                        }))
+                        .child(prio),
+                );
+            }
+            let del_key = sel_key.clone();
+            prio_row = prio_row.child(
+                div()
+                    .id(SharedString::from(format!("roadmap-delete-{sel_key}")))
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.status_fail))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.status_fail))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Err(err) = this.delete_plan_task(del_key.clone()) {
+                            this.status_message = format!("Delete failed: {err}");
+                        }
+                        cx.notify();
+                    }))
+                    .child("Delete Task"),
+            );
+            inspector = inspector
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.accent_primary))
+                        .child(format!("Selected Task: {sel_key}")),
+                )
+                .child(status_row)
+                .child(prio_row)
+                .child(dep_row);
+        }
+
+        let mut preview_box = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_3()
+            .rounded_sm()
+            .bg(rgba8_to_gpui(chrome.bg_recessed))
+            .border_1()
+            .border_color(rgba8_to_gpui(chrome.border_subtle))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                    .child("Markdown Body Preview"),
+            );
+        if let Some(detail) = &self.selected_plan_detail {
+            preview_box = preview_box
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.accent_primary))
+                        .child(format!(
+                            "{} [{}] ({}) {}",
+                            detail.item.key,
+                            detail.item.status,
+                            detail.item.priority,
+                            detail.item.title
+                        )),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(if detail.body_markdown.is_empty() {
+                            "No Markdown body content.".to_owned()
+                        } else {
+                            detail.body_markdown.clone()
+                        }),
+                );
+        } else {
+            preview_box = preview_box.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_muted))
+                    .child("Select a task to preview Markdown body."),
+            );
+        }
+
+        let mut root = div().flex().flex_col().flex_1().gap_3().child(toolbar);
+        if !kiosk && self.selected_plan_key.is_some() {
+            root = root.child(inspector);
+        }
+        root.child(preview_box)
+            .child(graph_container)
+            .child(edge_box)
+            .child(events_box)
+            .child(mermaid_box)
+    }
+
+    pub(crate) fn render_proposals_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
+        let kiosk = self.shell.is_kiosk_tv();
+        let has_proposal = self.shell.proposal_review.is_some();
+
+        let mut controls = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .id("btn-propose-dry-run")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let res = this.propose_plan_dry_run("desktop-review".to_owned());
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child("Propose Dry-Run"),
+            )
+            .child(
+                div()
+                    .id("btn-propose-council")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let res = this
+                            .dispatch_swarm_slash("/hyperplan --dry-run --council desktop-council");
+                        this.apply_action_status(res.map(|_| ()));
+                        cx.notify();
+                    }))
+                    .child("Propose --council"),
+            )
+            .child(
+                div()
+                    .id("btn-work-dry-run")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let res =
+                            this.dispatch_swarm_slash("/work --dry-run --epic e-desktop t-work");
+                        this.apply_action_status(res.map(|_| ()));
+                        cx.notify();
+                    }))
+                    .child("Work Dry-Run"),
+            )
+            .child(
+                div()
+                    .id("btn-loop-dry-run")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let res = this
+                            .dispatch_swarm_slash("/loop --dry-run --verify cargo_check t-loop");
+                        this.apply_action_status(res.map(|_| ()));
+                        cx.notify();
+                    }))
+                    .child("Loop Dry-Run"),
+            )
+            .child(
+                div()
+                    .id("btn-query-map")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let res = this.query_workspace_map(String::new());
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child("Query /map"),
+            )
+            .child(
+                div()
+                    .id("btn-poll-swarm-events")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let res = this.poll_swarm_events(16).map(|_| ());
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child("Poll Swarm Events"),
+            );
+
+        if has_proposal {
+            controls = controls
+                .when(!kiosk, |el| {
+                    el.child(
+                        div()
+                            .id("btn-apply-proposal")
+                            .px_3()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.accent_primary))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.accent_on_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.apply_active_proposal();
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Apply Proposal"),
+                    )
+                })
+                .child(
+                    div()
+                        .id("btn-discard-proposal")
+                        .px_3()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba8_to_gpui(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8_to_gpui(chrome.border_subtle))
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.discard_active_proposal();
+                            cx.notify();
+                        }))
+                        .child("Discard"),
+                );
+        }
+
+        let proposal_panel = match &self.shell.proposal_review {
+            Some(review) => {
+                let selected_count = review.selected_count();
+                let total_count = review.total_count();
+                let mut card = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_3()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                    .child(format!(
+                                        "Active Proposal: {total_count} entry(s), {selected_count} selected, {} tainted source(s)",
+                                        review.batch.tainted_sources.len()
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .id("plan-prop-all")
+                                            .px_1()
+                                            .rounded_sm()
+                                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                            .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.select_all_proposal_entries();
+                                                cx.notify();
+                                            }))
+                                            .child("All"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("plan-prop-none")
+                                            .px_1()
+                                            .rounded_sm()
+                                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                            .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.clear_all_proposal_entries();
+                                                cx.notify();
+                                            }))
+                                            .child("None"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("plan-prop-discard")
+                                            .px_1()
+                                            .rounded_sm()
+                                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                            .text_color(rgba8_to_gpui(chrome.status_fail))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.discard_active_proposal();
+                                                cx.notify();
+                                            }))
+                                            .child("Discard"),
+                                    ),
+                            ),
+                    );
+                for (idx, entry) in review.batch.entries.iter().take(32).enumerate() {
+                    let checked = review.is_selected(idx);
+                    let marker = if checked { "[x]" } else { "[ ]" };
+                    let label = PlanProposalReviewModel::entry_label(entry);
+                    card = card.child(
+                        div()
+                            .id(SharedString::from(format!("plan-prop-row-{idx}")))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .hover(|s| s.bg(rgba8_to_gpui(chrome.bg_hover)))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_proposal_entry(idx);
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .text_color(rgba8_to_gpui(if checked {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.fg_muted
+                                    }))
+                                    .child(marker),
+                            )
+                            .child(
+                                div()
+                                    .text_color(rgba8_to_gpui(if checked {
+                                        chrome.fg_primary
+                                    } else {
+                                        chrome.fg_muted
+                                    }))
+                                    .child(label),
+                            ),
+                    );
+                }
+                card
+            }
+            None => div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_3()
+                .rounded_sm()
+                .bg(rgba8_to_gpui(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                .text_xs()
+                .text_color(rgba8_to_gpui(chrome.fg_muted))
+                .child("No active proposal. Click Propose Dry-Run to stage a plan batch."),
+        };
+
+        let mut swarm_panel = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_3()
+            .rounded_sm()
+            .bg(rgba8_to_gpui(chrome.bg_recessed))
+            .border_1()
+            .border_color(rgba8_to_gpui(chrome.border_subtle));
+        if self.last_work_dispatch.is_none()
+            && self.last_loop_start.is_none()
+            && self.shell.swarm_events.is_empty()
+        {
+            swarm_panel = swarm_panel.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_muted))
+                    .child(
+                        "No /work or /loop dispatch yet. Use Work Dry-Run, Loop Dry-Run, or Poll Swarm Events.",
+                    ),
+            );
+        } else {
+            if let Some(work) = &self.last_work_dispatch {
+                swarm_panel = swarm_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "Last /work: valid={} waves={} cap={} dry_run={}",
+                            work.valid,
+                            work.waves.len(),
+                            work.concurrency_cap,
+                            work.dry_run
+                        )),
+                );
+            }
+            if let Some(loop_resp) = &self.last_loop_start {
+                swarm_panel = swarm_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "Last /loop: task={} accepted={} gen={}/{} dry_run={}",
+                            loop_resp.task_key,
+                            loop_resp.accepted,
+                            loop_resp.generation,
+                            loop_resp.max_generations,
+                            loop_resp.dry_run
+                        )),
+                );
+            }
+            if !self.shell.swarm_events.is_empty() {
+                swarm_panel = swarm_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "Swarm Push Events: {} buffered",
+                            self.shell.swarm_events.len()
+                        )),
+                );
+                for ev in self.shell.swarm_events.iter().rev().take(8) {
+                    swarm_panel = swarm_panel.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_muted))
+                            .child(format!(
+                                "#{} [{}] {} ({}) {}",
+                                ev.seq, ev.kind, ev.task_key, ev.status, ev.summary
+                            )),
+                    );
+                }
+            }
+        }
+
+        let mut map_panel = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_3()
+            .rounded_sm()
+            .bg(rgba8_to_gpui(chrome.bg_recessed))
+            .border_1()
+            .border_color(rgba8_to_gpui(chrome.border_subtle));
+        match &self.last_map {
+            Some(map) => {
+                map_panel = map_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "Workspace /map: {} | scanned={} | showing {} of {}",
+                            map.completeness,
+                            map.total_scanned,
+                            map.nodes.len().min(12),
+                            map.nodes.len()
+                        )),
+                );
+                for node in map.nodes.iter().take(12) {
+                    map_panel = map_panel.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_muted))
+                            .child(format!("{} {}:{}", node.kind, node.file_path, node.line)),
+                    );
+                }
+            }
+            None => {
+                map_panel = map_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_muted))
+                        .child("No /map snapshot loaded yet. Click Query /map to inspect files."),
+                );
+            }
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .gap_3()
+            .child(controls)
+            .child(proposal_panel)
+            .child(swarm_panel)
+            .child(map_panel)
+    }
+
+    pub(crate) fn render_report_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let chrome = self.shell.active_palette();
+        let chrome = chrome.chrome();
+        let kiosk = self.shell.is_kiosk_tv();
+        let has_draft = self.active_report_draft.is_some();
+
+        let mut controls = div().flex().flex_row().items_center().gap_2();
+        if kiosk {
+            controls = controls.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.status_warn))
+                    .child("TV kiosk denies /report submission (INV-SURF-10)."),
+            );
+        } else {
+            controls = controls.child(
+                div()
+                    .id("btn-draft-report")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.accent_primary))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.accent_on_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let live = this.shell.live_state();
+                        let repo_root = std::env::current_dir()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_default();
+                        let home_dir = std::env::var("HOME").unwrap_or_default();
+                        let title = format!("Desktop diagnostic ({})", native_backend_label());
+                        let body = format!(
+                            "backend={} theme={} cvd_safe={} wt={} sess={} appr={} repo={} home={}",
+                            native_backend_label(),
+                            this.shell.theme_ref().slug(),
+                            this.shell.is_cvd_safe(),
+                            live.worktrees.len(),
+                            live.sessions.len(),
+                            live.pending_approval_count,
+                            repo_root,
+                            home_dir
+                        );
+                        let res = this
+                            .draft_sanitized_report(title, body, &repo_root, &home_dir)
+                            .map(|_| ());
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child("Draft Diagnostic Report"),
+            );
+            if has_draft {
+                controls = controls.child(
+                    div()
+                        .id("btn-clear-report")
+                        .px_3()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba8_to_gpui(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8_to_gpui(chrome.border_subtle))
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.clear_report_draft();
+                            cx.notify();
+                        }))
+                        .child("Clear Draft"),
+                );
+            }
+        }
+
+        let preview = match (&self.active_report_draft, &self.active_report_validation) {
+            (Some(draft), Some(validation)) => {
+                let mut hex = String::with_capacity(64);
+                for b in validation.body_sha256.0 {
+                    let _ = write!(&mut hex, "{b:02x}");
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .child(format!("Title: {}", draft.title)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_muted))
+                            .child(draft.rendered_body.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.status_pass))
+                            .child(format!("body_sha256: {hex}")),
+                    )
+            }
+            _ => div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_3()
+                .rounded_sm()
+                .bg(rgba8_to_gpui(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                .text_xs()
+                .text_color(rgba8_to_gpui(chrome.fg_muted))
+                .child("No active report draft. Click Draft Diagnostic Report to preview scrubbed metadata."),
+        };
+
+        let worker_controls = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .id("btn-worker-diag")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let res = this.refresh_worker_diagnostics();
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child("Refresh Workers"),
+            )
+            .child(
+                div()
+                    .id("btn-verify-self-test")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let res = this.run_verify_self_test().map(|_| ());
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child("Verify Self-Test"),
+            )
+            .child(
+                div()
+                    .id("btn-relay-probe")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let res = this.run_relay_probe().map(|_| ());
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child("Probe Relay"),
+            )
+            .child(
+                div()
+                    .id("btn-mcp-probe")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let res = this.run_mcp_probe(None).map(|_| ());
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child("Probe MCP"),
+            );
+
+        let mut workers_panel = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_3()
+            .rounded_sm()
+            .bg(rgba8_to_gpui(chrome.bg_recessed))
+            .border_1()
+            .border_color(rgba8_to_gpui(chrome.border_subtle));
+        let any_worker = self.last_index_status.is_some()
+            || self.last_verify_status.is_some()
+            || self.last_verify_self_test.is_some()
+            || self.last_relay_status.is_some()
+            || self.last_relay_probe.is_some()
+            || self.last_mcp_status.is_some()
+            || self.last_mcp_probe.is_some()
+            || !self.last_mcp_grants.is_empty()
+            || self.last_mcp_call.is_some();
+        if !any_worker {
+            workers_panel = workers_panel.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8_to_gpui(chrome.fg_muted))
+                    .child("No worker diagnostics loaded yet. Click Refresh Workers."),
+            );
+        } else {
+            if let Some(idx) = &self.last_index_status {
+                workers_panel = workers_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "srx-index: found={} db={} chunks={} vecs={} ({})",
+                            idx.worker_found, idx.db_present, idx.chunks, idx.vecs, idx.status_line
+                        )),
+                );
+            }
+            if let Some(ver) = &self.last_verify_status {
+                workers_panel = workers_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "srx-verify: found={} cache_db={} advisory_db={}",
+                            ver.worker_found, ver.cache_db_present, ver.advisory_db_present
+                        )),
+                );
+            }
+            if let Some(st) = &self.last_verify_self_test {
+                workers_panel = workers_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "verify self-test: ok={} ({} ms) {}",
+                            st.ok, st.elapsed_ms, st.summary
+                        )),
+                );
+            }
+            if let Some(rel) = &self.last_relay_status {
+                workers_panel = workers_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "srx-relay: found={} tier={:?} allowed={} paired={}",
+                            rel.worker_found,
+                            rel.egress_tier,
+                            rel.relay_allowed,
+                            rel.paired_devices
+                        )),
+                );
+            }
+            if let Some(probe) = &self.last_relay_probe {
+                workers_panel = workers_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "relay probe: ok={} tier={:?} {}",
+                            probe.ok, probe.egress_tier, probe.summary
+                        )),
+                );
+            }
+            if let Some(mcp) = &self.last_mcp_status {
+                workers_panel = workers_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "srx-mcp ({}): healthy={}/{} tools={}",
+                            mcp.protocol_version,
+                            mcp.healthy_count,
+                            mcp.server_count,
+                            mcp.total_tools
+                        )),
+                );
+                for srv in mcp.servers.iter().take(6) {
+                    let err_part = srv
+                        .last_error
+                        .as_deref()
+                        .map(|e| format!(" err={e}"))
+                        .unwrap_or_default();
+                    let stderr_part = srv
+                        .stderr_tail
+                        .as_deref()
+                        .map(|s| format!(" stderr={s}"))
+                        .unwrap_or_default();
+                    workers_panel = workers_panel.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_muted))
+                            .child(format!(
+                                "  - {} [{}] pinned={} tools={}{}{}",
+                                srv.server_id,
+                                srv.lifecycle,
+                                srv.pinned,
+                                srv.tool_count,
+                                err_part,
+                                stderr_part
+                            )),
+                    );
+                }
+                let readonly_kiosk = self.shell.is_kiosk_tv();
+                for (idx, tool) in mcp.tools.iter().take(6).enumerate() {
+                    let srv_id = tool.server_id.clone();
+                    let tool_name = tool.name.clone();
+                    let mut row = div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_muted))
+                                .child(format!(
+                                    "    tool {}/{}: {}",
+                                    tool.server_id, tool.name, tool.description
+                                )),
+                        );
+                    if !readonly_kiosk {
+                        row = row.child(
+                            div()
+                                .id(gpui::SharedString::from(format!("btn-mcp-grant-{idx}")))
+                                .px_2()
+                                .py_0()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let res = this
+                                        .grant_mcp_tool(McpGrantReq {
+                                            session_id: "desktop-session".to_owned(),
+                                            server_id: srv_id.clone(),
+                                            tool_name: tool_name.clone(),
+                                            max_risk: Some(ActionRisk::ReadOnly),
+                                            ttl_secs: Some(3_600),
+                                        })
+                                        .map(|_| ());
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Grant"),
+                        );
+                    }
+                    workers_panel = workers_panel.child(row);
+                }
+            }
+            if !self.last_mcp_grants.is_empty() {
+                let readonly_kiosk = self.shell.is_kiosk_tv();
+                workers_panel = workers_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!("MCP grants ({}):", self.last_mcp_grants.len())),
+                );
+                for (idx, grant) in self.last_mcp_grants.iter().take(6).enumerate() {
+                    let sess_call = grant.session_id.clone();
+                    let srv_call = grant.server_id.clone();
+                    let tool_call = grant.tool_name.clone();
+                    let sess_rev = grant.session_id.clone();
+                    let srv_rev = grant.server_id.clone();
+                    let tool_rev = grant.tool_name.clone();
+                    let mut row = div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_muted))
+                                .child(format!(
+                                    "  - {} {}/{} ({:?})",
+                                    grant.session_id,
+                                    grant.server_id,
+                                    grant.tool_name,
+                                    grant.max_risk
+                                )),
+                        );
+                    if !readonly_kiosk {
+                        row = row.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id(gpui::SharedString::from(format!("btn-mcp-call-{idx}")))
+                                        .px_2()
+                                        .py_0()
+                                        .rounded_sm()
+                                        .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                        .border_1()
+                                        .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                        .text_xs()
+                                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this
+                                                .call_mcp_tool(McpCallReq {
+                                                    session_id: sess_call.clone(),
+                                                    server_id: srv_call.clone(),
+                                                    tool_name: tool_call.clone(),
+                                                    arguments_json: Some("{}".to_owned()),
+                                                    agent_mode: Some("build".to_owned()),
+                                                    action_risk: None,
+                                                    tainted_by_untrusted_read: false,
+                                                    action_consumes_tainted_input: false,
+                                                    human_approved: false,
+                                                    expected_schema_digest_hex: None,
+                                                })
+                                                .map(|_| ());
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Call"),
+                                )
+                                .child(
+                                    div()
+                                        .id(gpui::SharedString::from(format!(
+                                            "btn-mcp-revoke-{idx}"
+                                        )))
+                                        .px_2()
+                                        .py_0()
+                                        .rounded_sm()
+                                        .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                        .border_1()
+                                        .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                        .text_xs()
+                                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this
+                                                .revoke_mcp_tool(McpRevokeReq {
+                                                    session_id: sess_rev.clone(),
+                                                    server_id: Some(srv_rev.clone()),
+                                                    tool_name: Some(tool_rev.clone()),
+                                                })
+                                                .map(|_| ());
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Revoke"),
+                                ),
+                        );
+                    }
+                    workers_panel = workers_panel.child(row);
+                }
+            }
+            if let Some(call) = &self.last_mcp_call {
+                workers_panel = workers_panel.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.fg_primary))
+                        .child(format!(
+                            "last mcp call: ok={} {}/{} verdict={} redacted={} ({} ms) {}",
+                            call.ok,
+                            call.server_id,
+                            call.tool_name,
+                            call.policy_verdict,
+                            call.redacted_secrets,
+                            call.elapsed_ms,
+                            call.result_json
+                        )),
+                );
+            }
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .gap_3()
+            .child(controls)
+            .child(preview)
+            .child(worker_controls)
+            .child(workers_panel)
+    }
+}
