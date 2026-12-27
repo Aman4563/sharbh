@@ -607,6 +607,11 @@ enum OpsCommands {
         #[command(subcommand)]
         action: Box<antigravity_cli::MediaAction>,
     },
+    /// Toggle Design Mode overlays (`A`/`G`/`D`) and resolve workspace Source Map v3 locations.
+    Design {
+        #[command(subcommand)]
+        action: Box<antigravity_cli::DesignAction>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -2341,6 +2346,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
             OpsCommands::Media { action } => {
                 antigravity_cli::cmd_media(*action)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            OpsCommands::Design { action } => {
+                antigravity_cli::cmd_design(*action)?;
                 Ok(ExitCode::SUCCESS)
             }
         },

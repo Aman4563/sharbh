@@ -4,19 +4,23 @@ use crate::client;
 use clap::Subcommand;
 use srx_proto::{
     AntigravitySettingsDto, AntigravitySettingsUpdateReq, BrowserActReq, BrowserAddToChatReq,
-    BrowserElementRefDto, BrowserLogsPayload, BrowserLogsReq, BrowserNavigateReq, BrowserOpenReq,
-    BrowserSelectionPayload, BrowserSnapshotPayload, BrowserSnapshotReq, CMD_BROWSER_ACT,
-    CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN,
-    CMD_BROWSER_SNAPSHOT, CMD_CUSTOMIZATION_LIST, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
-    CMD_MEDIA_RENDER_PREVIEW, CMD_MEDIA_STAT_RANGE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
-    CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
-    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
-    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_USAGE_SUMMARY, CustomizationListResp,
-    LearnApplyReq, LearnApplyResp, LearnDraftReq, LearnDraftResp, MediaRenderPreviewReq,
-    MediaRenderPreviewResp, MediaStatRangeReq, MediaStatRangeResp, ScheduleCreateReq,
-    ScheduleIdReq, ScheduleRecord, ScheduleToggleReq, SessionForkReq, SessionForkResp, SocketPlane,
-    SubagentDto, SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp,
-    SubagentSpawnReq, UsageSummaryResp,
+    BrowserCloseReq, BrowserCloseResp, BrowserElementRefDto, BrowserHistoryReq, BrowserHistoryResp,
+    BrowserInputReq, BrowserInputResp, BrowserLogsPayload, BrowserLogsReq, BrowserNavigateReq,
+    BrowserOpenReq, BrowserResizeReq, BrowserSelectionPayload, BrowserSnapshotPayload,
+    BrowserSnapshotReq, BrowserViewportResp, CMD_BROWSER_ACT, CMD_BROWSER_ADD_TO_CHAT,
+    CMD_BROWSER_CLOSE, CMD_BROWSER_HISTORY, CMD_BROWSER_INPUT, CMD_BROWSER_LOGS,
+    CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN, CMD_BROWSER_RESIZE, CMD_BROWSER_SNAPSHOT,
+    CMD_CUSTOMIZATION_LIST, CMD_DESIGN_OVERLAY_STATE, CMD_DESIGN_SOURCEMAP_RESOLVE,
+    CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MEDIA_RENDER_PREVIEW, CMD_MEDIA_STAT_RANGE,
+    CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
+    CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE,
+    CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN,
+    CMD_USAGE_SUMMARY, CustomizationListResp, DesignOverlayStateResp, DesignOverlayToggleReq,
+    DesignSourcemapResolveReq, DesignSourcemapResolveResp, LearnApplyReq, LearnApplyResp,
+    LearnDraftReq, LearnDraftResp, MediaRenderPreviewReq, MediaRenderPreviewResp,
+    MediaStatRangeReq, MediaStatRangeResp, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord,
+    ScheduleToggleReq, SessionForkReq, SessionForkResp, SocketPlane, SubagentDto, SubagentKillReq,
+    SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq, UsageSummaryResp,
 };
 use std::path::{Path, PathBuf};
 
@@ -129,6 +133,83 @@ pub enum BrowserAction {
         profile: String,
         #[arg(long)]
         state_dir: Option<PathBuf>,
+    },
+    /// Resize the isolated browser viewport (`CMD_BROWSER_RESIZE`).
+    Resize {
+        #[arg(long)]
+        width: u32,
+        #[arg(long)]
+        height: u32,
+        #[arg(long, default_value = "default")]
+        profile: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+    },
+    /// Dispatch a validated pointer/keyboard/scroll input event (`CMD_BROWSER_INPUT`).
+    Input {
+        #[arg(long)]
+        frame_epoch: u64,
+        #[arg(long)]
+        kind: String,
+        #[arg(long, default_value = "{}")]
+        payload_json: String,
+        #[arg(long, default_value = "default")]
+        profile: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+    },
+    /// Navigate browser session history (`back`, `forward`, or `reload`).
+    History {
+        action: String,
+        #[arg(long, default_value = "default")]
+        profile: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+    },
+    /// Close an isolated browser profile (`CMD_BROWSER_CLOSE`).
+    Close {
+        #[arg(long, default_value = "default")]
+        profile: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+    },
+}
+
+/// Subcommands for `srx design`.
+#[derive(Debug, Subcommand)]
+pub enum DesignAction {
+    /// Query or toggle Design Mode overlays (`A`/`G`/`D`) and grid metrics.
+    Overlay {
+        #[arg(long = "toggle")]
+        toggle_modes: Vec<String>,
+        #[arg(long)]
+        reset: bool,
+        #[arg(long)]
+        grid_columns: Option<u16>,
+        #[arg(long)]
+        grid_gutter_px: Option<u16>,
+        #[arg(long)]
+        grid_margin_px: Option<u16>,
+        #[arg(long)]
+        grid_baseline_px: Option<u16>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Resolve a generated location through a workspace-confined Source Map v3.
+    Sourcemap {
+        map_rel_path: String,
+        #[arg(long)]
+        generated_line: u32,
+        #[arg(long)]
+        generated_column: u32,
+        #[arg(long)]
+        worktree_id: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -645,6 +726,173 @@ pub fn cmd_browser(action: BrowserAction) -> Result<(), String> {
             );
             Ok(())
         }
+        BrowserAction::Resize {
+            width,
+            height,
+            profile,
+            state_dir,
+        } => {
+            let dir = resolve_state_dir(state_dir);
+            let req = BrowserResizeReq {
+                profile,
+                width,
+                height,
+            };
+            let resp: BrowserViewportResp =
+                client::rpc_call(&dir, SocketPlane::Client, CMD_BROWSER_RESIZE, &req)?;
+            println!(
+                "Browser {}: viewport={}x{} epoch={}",
+                sanitize_media_terminal_field(&resp.profile, 64),
+                resp.width,
+                resp.height,
+                resp.frame_epoch
+            );
+            Ok(())
+        }
+        BrowserAction::Input {
+            frame_epoch,
+            kind,
+            payload_json,
+            profile,
+            state_dir,
+        } => {
+            let dir = resolve_state_dir(state_dir);
+            let req = BrowserInputReq {
+                profile,
+                frame_epoch,
+                kind,
+                payload_json,
+            };
+            let resp: BrowserInputResp =
+                client::rpc_call(&dir, SocketPlane::Client, CMD_BROWSER_INPUT, &req)?;
+            println!(
+                "Browser {}: input accepted={} epoch={} detail={}",
+                sanitize_media_terminal_field(&resp.profile, 64),
+                resp.accepted,
+                resp.frame_epoch,
+                sanitize_media_terminal_field(&resp.detail, 128)
+            );
+            Ok(())
+        }
+        BrowserAction::History {
+            action,
+            profile,
+            state_dir,
+        } => {
+            let dir = resolve_state_dir(state_dir);
+            let req = BrowserHistoryReq { profile, action };
+            let resp: BrowserHistoryResp =
+                client::rpc_call(&dir, SocketPlane::Client, CMD_BROWSER_HISTORY, &req)?;
+            println!(
+                "Browser {}: history index={} entries={} epoch={}",
+                sanitize_media_terminal_field(&resp.profile, 64),
+                resp.index,
+                resp.entries.len(),
+                resp.frame_epoch
+            );
+            Ok(())
+        }
+        BrowserAction::Close { profile, state_dir } => {
+            let dir = resolve_state_dir(state_dir);
+            let req = BrowserCloseReq { profile };
+            let resp: BrowserCloseResp =
+                client::rpc_call(&dir, SocketPlane::Client, CMD_BROWSER_CLOSE, &req)?;
+            println!(
+                "Browser {}: closed={}",
+                sanitize_media_terminal_field(&resp.profile, 64),
+                resp.closed
+            );
+            Ok(())
+        }
+    }
+}
+
+/// Handles `srx design <action>`.
+pub fn cmd_design(action: DesignAction) -> Result<(), String> {
+    match action {
+        DesignAction::Overlay {
+            toggle_modes,
+            reset,
+            grid_columns,
+            grid_gutter_px,
+            grid_margin_px,
+            grid_baseline_px,
+            state_dir,
+            json,
+        } => {
+            let dir = resolve_state_dir(state_dir);
+            let req = DesignOverlayToggleReq {
+                toggle_modes,
+                reset,
+                grid_columns,
+                grid_gutter_px,
+                grid_margin_px,
+                grid_baseline_px,
+            };
+            let resp: DesignOverlayStateResp =
+                client::rpc_call(&dir, SocketPlane::Client, CMD_DESIGN_OVERLAY_STATE, &req)?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                );
+            } else {
+                println!(
+                    "Design overlays: A={} G={} D={} grid={}col/{}px gutter/{}px margin/{}px base active={}",
+                    resp.alignment,
+                    resp.grid,
+                    resp.dimensions,
+                    resp.grid_columns,
+                    resp.grid_gutter_px,
+                    resp.grid_margin_px,
+                    resp.grid_baseline_px,
+                    resp.active_shortcuts.join(",")
+                );
+            }
+            Ok(())
+        }
+        DesignAction::Sourcemap {
+            map_rel_path,
+            generated_line,
+            generated_column,
+            worktree_id,
+            state_dir,
+            json,
+        } => {
+            let worktree_id = worktree_id.unwrap_or_default();
+            validate_media_worktree(&worktree_id)?;
+            validate_media_rel_path(&map_rel_path)?;
+            let dir = resolve_state_dir(state_dir);
+            let req = DesignSourcemapResolveReq {
+                worktree_id,
+                map_rel_path,
+                generated_line,
+                generated_column,
+            };
+            let resp: DesignSourcemapResolveResp = client::rpc_call(
+                &dir,
+                SocketPlane::Client,
+                CMD_DESIGN_SOURCEMAP_RESOLVE,
+                &req,
+            )?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+                );
+            } else if resp.found {
+                println!(
+                    "Sourcemap: {}:{}:{} symbol={}",
+                    sanitize_media_terminal_field(resp.relative_path.as_deref().unwrap_or(""), 256),
+                    resp.line.unwrap_or(0),
+                    resp.column.unwrap_or(0),
+                    sanitize_media_terminal_field(resp.symbol.as_deref().unwrap_or("-"), 128)
+                );
+            } else {
+                println!("Sourcemap: no mapping found");
+            }
+            Ok(())
+        }
     }
 }
 
@@ -1046,6 +1294,10 @@ pub struct SettingsSetArgs {
     #[arg(long)]
     roam_onboarding_completed: Option<bool>,
     #[arg(long)]
+    work_mode: Option<String>,
+    #[arg(long)]
+    browser_tab_muted: Option<bool>,
+    #[arg(long)]
     project_scoped: bool,
     #[arg(long)]
     json: bool,
@@ -1084,7 +1336,7 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 );
             } else {
                 println!(
-                    "model={} thinking={} preset={} sandbox={} files={} internet={} browser_allow={} provider={} env={} delivery={} port={} hooks_blocked={} device_approval={} agent_mode={} compaction_buffer={} theme={} diff_mode={} show_thinking={} keymap={} two_phase_revert={} voice_gate={} roam_start={} roam_chat={} roam_detail={} roam_zoom={} roam_all_things={} roam_inherit={} roam_public_hosts={} roam_a2a={} roam_canvas_follow={} roam_widgets_sandbox={} roam_backup={} roam_onboarded={}",
+                    "model={} thinking={} preset={} sandbox={} files={} internet={} browser_allow={} provider={} env={} delivery={} port={} hooks_blocked={} device_approval={} agent_mode={} compaction_buffer={} theme={} diff_mode={} show_thinking={} keymap={} two_phase_revert={} voice_gate={} roam_start={} roam_chat={} roam_detail={} roam_zoom={} roam_all_things={} roam_inherit={} roam_public_hosts={} roam_a2a={} roam_canvas_follow={} roam_widgets_sandbox={} roam_backup={} roam_onboarded={} work_mode={} browser_tab_muted={}",
                     s.active_model,
                     s.thinking_level,
                     s.preset,
@@ -1118,7 +1370,9 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                     s.roam_canvas_follow_enabled,
                     s.roam_widgets_sandbox_only,
                     s.roam_backup_target,
-                    s.roam_onboarding_completed
+                    s.roam_onboarding_completed,
+                    s.work_mode,
+                    s.browser_tab_muted
                 );
             }
             Ok(())
@@ -1167,6 +1421,8 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 roam_widgets_sandbox_only,
                 roam_backup_target,
                 roam_onboarding_completed,
+                work_mode,
+                browser_tab_muted,
                 project_scoped,
                 json,
             } = *args;
@@ -1213,8 +1469,8 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 roam_widgets_sandbox_only,
                 roam_backup_target,
                 roam_onboarding_completed,
-                work_mode: None,
-                browser_tab_muted: None,
+                work_mode,
+                browser_tab_muted,
                 project_scoped,
                 trusted_workspace: !project_scoped,
             };
@@ -1227,7 +1483,7 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                 );
             } else {
                 println!(
-                    "Updated settings: model={} thinking={} preset={} sandbox={} files={} internet={} provider={} env={} delivery={} port={} hooks_blocked={} device_approval={}",
+                    "Updated settings: model={} thinking={} preset={} sandbox={} files={} internet={} provider={} env={} delivery={} port={} hooks_blocked={} device_approval={} work_mode={} browser_tab_muted={}",
                     s.active_model,
                     s.thinking_level,
                     s.preset,
@@ -1240,7 +1496,9 @@ pub fn cmd_settings(action: SettingsAction) -> Result<(), String> {
                     s.control_plane_port
                         .saturating_add(s.control_plane_port_offset),
                     s.t3_untrusted_hooks_blocked,
-                    s.require_approval_for_new_devices
+                    s.require_approval_for_new_devices,
+                    s.work_mode,
+                    s.browser_tab_muted
                 );
             }
             Ok(())
@@ -1817,5 +2075,129 @@ mod tests {
         assert!(!line.contains("[31m"));
         assert!(!line.contains("title"));
         assert!(line.contains("blake3="));
+    }
+
+    #[test]
+    fn browser_design_and_settings_cli_subcommands_parse() -> Result<(), String> {
+        use clap::Parser;
+
+        #[derive(Debug, Parser)]
+        struct BrowserWrap {
+            #[command(subcommand)]
+            action: BrowserAction,
+        }
+        #[derive(Debug, Parser)]
+        struct DesignWrap {
+            #[command(subcommand)]
+            action: DesignAction,
+        }
+        #[derive(Debug, Parser)]
+        struct SettingsWrap {
+            #[command(subcommand)]
+            action: SettingsAction,
+        }
+
+        let resize = BrowserWrap::try_parse_from([
+            "browser", "resize", "--width", "1280", "--height", "720",
+        ])
+        .map_err(|e| e.to_string())?;
+        assert!(matches!(
+            resize.action,
+            BrowserAction::Resize {
+                width: 1280,
+                height: 720,
+                ..
+            }
+        ));
+        let input = BrowserWrap::try_parse_from([
+            "browser",
+            "input",
+            "--frame-epoch",
+            "3",
+            "--kind",
+            "click",
+            "--payload-json",
+            r#"{"x":10,"y":20}"#,
+        ])
+        .map_err(|e| e.to_string())?;
+        assert!(matches!(
+            input.action,
+            BrowserAction::Input {
+                frame_epoch: 3,
+                kind,
+                ..
+            } if kind == "click"
+        ));
+        let hist = BrowserWrap::try_parse_from(["browser", "history", "back"])
+            .map_err(|e| e.to_string())?;
+        assert!(matches!(
+            hist.action,
+            BrowserAction::History { action, .. } if action == "back"
+        ));
+        let close = BrowserWrap::try_parse_from(["browser", "close", "--profile", "p1"])
+            .map_err(|e| e.to_string())?;
+        assert!(matches!(
+            close.action,
+            BrowserAction::Close { profile, .. } if profile == "p1"
+        ));
+
+        let ov = DesignWrap::try_parse_from([
+            "design",
+            "overlay",
+            "--toggle",
+            "A",
+            "--toggle",
+            "G",
+            "--grid-columns",
+            "12",
+            "--json",
+        ])
+        .map_err(|e| e.to_string())?;
+        assert!(matches!(
+            ov.action,
+            DesignAction::Overlay {
+                toggle_modes,
+                grid_columns: Some(12),
+                json: true,
+                ..
+            } if toggle_modes == vec!["A", "G"]
+        ));
+        let sm = DesignWrap::try_parse_from([
+            "design",
+            "sourcemap",
+            "dist/app.js.map",
+            "--generated-line",
+            "4",
+            "--generated-column",
+            "12",
+        ])
+        .map_err(|e| e.to_string())?;
+        assert!(matches!(
+            sm.action,
+            DesignAction::Sourcemap {
+                map_rel_path,
+                generated_line: 4,
+                generated_column: 12,
+                ..
+            } if map_rel_path == "dist/app.js.map"
+        ));
+
+        let settings = SettingsWrap::try_parse_from([
+            "settings",
+            "set",
+            "--work-mode",
+            "knowledge_work",
+            "--browser-tab-muted",
+            "true",
+        ])
+        .map_err(|e| e.to_string())?;
+        match settings.action {
+            SettingsAction::Set(args) => {
+                assert_eq!(args.work_mode.as_deref(), Some("knowledge_work"));
+                assert_eq!(args.browser_tab_muted, Some(true));
+            }
+            _ => return Err("expected SettingsAction::Set".to_owned()),
+        }
+        Ok(())
     }
 }

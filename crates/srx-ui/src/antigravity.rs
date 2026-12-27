@@ -1339,6 +1339,78 @@ mod gpui_views {
                         )
                         .child(
                             div()
+                                .id("btn-browser-back")
+                                .px_2()
+                                .py_1()
+                                .rounded(px(ctrl_r))
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.browser_history_async("back");
+                                    cx.notify();
+                                }))
+                                .child("Back"),
+                        )
+                        .child(
+                            div()
+                                .id("btn-browser-fwd")
+                                .px_2()
+                                .py_1()
+                                .rounded(px(ctrl_r))
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.browser_history_async("forward");
+                                    cx.notify();
+                                }))
+                                .child("Fwd"),
+                        )
+                        .child(
+                            div()
+                                .id("btn-browser-reload")
+                                .px_2()
+                                .py_1()
+                                .rounded(px(ctrl_r))
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.browser_history_async("reload");
+                                    cx.notify();
+                                }))
+                                .child("Reload"),
+                        )
+                        .child(
+                            div()
+                                .id("btn-browser-close")
+                                .px_2()
+                                .py_1()
+                                .rounded(px(ctrl_r))
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.browser_close_async();
+                                    cx.notify();
+                                }))
+                                .child("Close"),
+                        )
+                        .child(
+                            div()
                                 .id("btn-design-align")
                                 .px_2()
                                 .py_1()

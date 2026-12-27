@@ -4125,6 +4125,159 @@ impl DaemonBridge {
         Err("daemon IPC unavailable on this platform".to_owned())
     }
 
+    /// Resizes the isolated browser viewport via `srxd` (`CMD_BROWSER_RESIZE`, `0x00C6`).
+    #[cfg(unix)]
+    pub fn browser_resize(
+        &self,
+        req: &srx_proto::BrowserResizeReq,
+    ) -> Result<srx_proto::BrowserViewportResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
+            .map_err(|e| format!("cannot connect to srxd: {e}"))?;
+        let payload = serde_json::to_vec(req).map_err(|e| format!("encode request failed: {e}"))?;
+        let bytes = client
+            .call_raw(srx_proto::CMD_BROWSER_RESIZE, payload)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("invalid CMD_BROWSER_RESIZE JSON: {e}"))
+    }
+
+    /// Returns an explicit error when Unix IPC is unavailable.
+    #[cfg(not(unix))]
+    pub fn browser_resize(
+        &self,
+        _req: &srx_proto::BrowserResizeReq,
+    ) -> Result<srx_proto::BrowserViewportResp, String> {
+        Err("daemon IPC unavailable on this platform".to_owned())
+    }
+
+    /// Dispatches validated browser input via `srxd` (`CMD_BROWSER_INPUT`, `0x00C7`).
+    #[cfg(unix)]
+    pub fn browser_input(
+        &self,
+        req: &srx_proto::BrowserInputReq,
+    ) -> Result<srx_proto::BrowserInputResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
+            .map_err(|e| format!("cannot connect to srxd: {e}"))?;
+        let payload = serde_json::to_vec(req).map_err(|e| format!("encode request failed: {e}"))?;
+        let bytes = client
+            .call_raw(srx_proto::CMD_BROWSER_INPUT, payload)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("invalid CMD_BROWSER_INPUT JSON: {e}"))
+    }
+
+    /// Returns an explicit error when Unix IPC is unavailable.
+    #[cfg(not(unix))]
+    pub fn browser_input(
+        &self,
+        _req: &srx_proto::BrowserInputReq,
+    ) -> Result<srx_proto::BrowserInputResp, String> {
+        Err("daemon IPC unavailable on this platform".to_owned())
+    }
+
+    /// Steps isolated browser history via `srxd` (`CMD_BROWSER_HISTORY`, `0x00C8`).
+    #[cfg(unix)]
+    pub fn browser_history(
+        &self,
+        req: &srx_proto::BrowserHistoryReq,
+    ) -> Result<srx_proto::BrowserHistoryResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
+            .map_err(|e| format!("cannot connect to srxd: {e}"))?;
+        let payload = serde_json::to_vec(req).map_err(|e| format!("encode request failed: {e}"))?;
+        let bytes = client
+            .call_raw(srx_proto::CMD_BROWSER_HISTORY, payload)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes)
+            .map_err(|e| format!("invalid CMD_BROWSER_HISTORY JSON: {e}"))
+    }
+
+    /// Returns an explicit error when Unix IPC is unavailable.
+    #[cfg(not(unix))]
+    pub fn browser_history(
+        &self,
+        _req: &srx_proto::BrowserHistoryReq,
+    ) -> Result<srx_proto::BrowserHistoryResp, String> {
+        Err("daemon IPC unavailable on this platform".to_owned())
+    }
+
+    /// Closes an isolated browser profile via `srxd` (`CMD_BROWSER_CLOSE`, `0x00C9`).
+    #[cfg(unix)]
+    pub fn browser_close(
+        &self,
+        req: &srx_proto::BrowserCloseReq,
+    ) -> Result<srx_proto::BrowserCloseResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
+            .map_err(|e| format!("cannot connect to srxd: {e}"))?;
+        let payload = serde_json::to_vec(req).map_err(|e| format!("encode request failed: {e}"))?;
+        let bytes = client
+            .call_raw(srx_proto::CMD_BROWSER_CLOSE, payload)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("invalid CMD_BROWSER_CLOSE JSON: {e}"))
+    }
+
+    /// Returns an explicit error when Unix IPC is unavailable.
+    #[cfg(not(unix))]
+    pub fn browser_close(
+        &self,
+        _req: &srx_proto::BrowserCloseReq,
+    ) -> Result<srx_proto::BrowserCloseResp, String> {
+        Err("daemon IPC unavailable on this platform".to_owned())
+    }
+
+    /// Toggles or queries Design Mode overlays via `srxd` (`CMD_DESIGN_OVERLAY_STATE`, `0x00EF`).
+    #[cfg(unix)]
+    pub fn design_overlay_state(
+        &self,
+        req: &srx_proto::DesignOverlayToggleReq,
+    ) -> Result<srx_proto::DesignOverlayStateResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
+            .map_err(|e| format!("cannot connect to srxd: {e}"))?;
+        let payload = serde_json::to_vec(req).map_err(|e| format!("encode request failed: {e}"))?;
+        let bytes = client
+            .call_raw(srx_proto::CMD_DESIGN_OVERLAY_STATE, payload)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes)
+            .map_err(|e| format!("invalid CMD_DESIGN_OVERLAY_STATE JSON: {e}"))
+    }
+
+    /// Returns an explicit error when Unix IPC is unavailable.
+    #[cfg(not(unix))]
+    pub fn design_overlay_state(
+        &self,
+        _req: &srx_proto::DesignOverlayToggleReq,
+    ) -> Result<srx_proto::DesignOverlayStateResp, String> {
+        Err("daemon IPC unavailable on this platform".to_owned())
+    }
+
+    /// Resolves a workspace Source Map v3 location via `srxd` (`CMD_DESIGN_SOURCEMAP_RESOLVE`, `0x00F0`).
+    #[cfg(unix)]
+    pub fn design_sourcemap_resolve(
+        &self,
+        req: &srx_proto::DesignSourcemapResolveReq,
+    ) -> Result<srx_proto::DesignSourcemapResolveResp, String> {
+        let sock = self.state_dir.join("client.sock");
+        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
+            .map_err(|e| format!("cannot connect to srxd: {e}"))?;
+        let payload = serde_json::to_vec(req).map_err(|e| format!("encode request failed: {e}"))?;
+        let bytes = client
+            .call_raw(srx_proto::CMD_DESIGN_SOURCEMAP_RESOLVE, payload)
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes)
+            .map_err(|e| format!("invalid CMD_DESIGN_SOURCEMAP_RESOLVE JSON: {e}"))
+    }
+
+    /// Returns an explicit error when Unix IPC is unavailable.
+    #[cfg(not(unix))]
+    pub fn design_sourcemap_resolve(
+        &self,
+        _req: &srx_proto::DesignSourcemapResolveReq,
+    ) -> Result<srx_proto::DesignSourcemapResolveResp, String> {
+        Err("daemon IPC unavailable on this platform".to_owned())
+    }
+
     /// Lists installed plugins over `srxd` IPC (`0x0F01`, `FF-169`).
     #[cfg(unix)]
     pub fn list_plugins(&self) -> Result<srx_proto::PluginListResp, String> {

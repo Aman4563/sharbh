@@ -1039,6 +1039,38 @@ impl UiDaemonBridge {
         )
     }
 
+    /// Resizes the isolated browser viewport (`CMD_BROWSER_RESIZE`, `0x00C6`).
+    pub fn browser_resize(
+        &self,
+        req: &srx_proto::BrowserResizeReq,
+    ) -> Result<srx_proto::BrowserViewportResp, SurfaceError> {
+        self.call_json_rpc(srx_proto::CMD_BROWSER_RESIZE, req, "CMD_BROWSER_RESIZE")
+    }
+
+    /// Dispatches validated browser input (`CMD_BROWSER_INPUT`, `0x00C7`).
+    pub fn browser_input(
+        &self,
+        req: &srx_proto::BrowserInputReq,
+    ) -> Result<srx_proto::BrowserInputResp, SurfaceError> {
+        self.call_json_rpc(srx_proto::CMD_BROWSER_INPUT, req, "CMD_BROWSER_INPUT")
+    }
+
+    /// Steps isolated browser session history (`CMD_BROWSER_HISTORY`, `0x00C8`).
+    pub fn browser_history(
+        &self,
+        req: &srx_proto::BrowserHistoryReq,
+    ) -> Result<srx_proto::BrowserHistoryResp, SurfaceError> {
+        self.call_json_rpc(srx_proto::CMD_BROWSER_HISTORY, req, "CMD_BROWSER_HISTORY")
+    }
+
+    /// Closes an isolated browser profile (`CMD_BROWSER_CLOSE`, `0x00C9`).
+    pub fn browser_close(
+        &self,
+        req: &srx_proto::BrowserCloseReq,
+    ) -> Result<srx_proto::BrowserCloseResp, SurfaceError> {
+        self.call_json_rpc(srx_proto::CMD_BROWSER_CLOSE, req, "CMD_BROWSER_CLOSE")
+    }
+
     /// Fetches unified background-task rollup (`CMD_BG_TASKS_SUMMARY`, `0x00CB`).
     pub fn bg_tasks_summary(
         &self,

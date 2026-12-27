@@ -232,6 +232,7 @@ pub struct SharbhDesktopView {
     pub last_media_stat: Option<srx_proto::MediaStatRangeResp>,
     pub last_media_preview: Option<srx_proto::MediaRenderPreviewResp>,
     pub media_preview_zoom: f32,
+    pub media_pdf_page: usize,
     pub last_webview_health: Option<srx_proto::WebviewHealthResp>,
     #[allow(dead_code)]
     pub(crate) platform_subscriptions: Vec<Subscription>,
@@ -645,6 +646,7 @@ impl SharbhDesktopView {
             last_media_stat: None,
             last_media_preview: None,
             media_preview_zoom: 1.0,
+            media_pdf_page: 0,
             last_webview_health: None,
             platform_subscriptions: Vec::new(),
         };

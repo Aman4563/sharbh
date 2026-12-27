@@ -5149,6 +5149,19 @@ fn media_preview_zoom_clamps_and_guards_non_finite() {
     assert!((desk.zoom_media_preview(f32::NAN) - 2.0).abs() < f32::EPSILON);
     assert!((desk.zoom_media_preview(10.0) - 4.0).abs() < f32::EPSILON);
     assert!((desk.reset_media_preview_zoom() - 1.0).abs() < f32::EPSILON);
+    assert_eq!(desk.media_pdf_page, 0);
+    assert_eq!(desk.step_media_pdf_page(-5), 0);
+    assert_eq!(desk.step_media_pdf_page(2), 2);
+    assert_eq!(desk.step_media_pdf_page(2000), 999);
+    assert_eq!(desk.step_media_pdf_page(-1), 998);
+    assert_eq!(
+        SharbhDesktopView::media_preview_cache_key("", "docs/spec.pdf", 0),
+        "media::docs/spec.pdf"
+    );
+    assert_eq!(
+        SharbhDesktopView::media_preview_cache_key("", "docs/spec.pdf", 2),
+        "media::docs/spec.pdf#p2"
+    );
 }
 
 #[test]

@@ -150,6 +150,32 @@ impl SharbhDesktopView {
         Ok(resp)
     }
 
+    /// Formats the LRU raster cache key for a workspace media preview or PDF page.
+    pub(crate) fn media_preview_cache_key(
+        worktree_id: &str,
+        rel_path: &str,
+        page_index: usize,
+    ) -> String {
+        if page_index == 0 {
+            format!("media:{worktree_id}:{rel_path}")
+        } else {
+            format!("media:{worktree_id}:{rel_path}#p{page_index}")
+        }
+    }
+
+    /// Steps the active PDF preview page by `delta`, clamping to `0..=999`.
+    pub fn step_media_pdf_page(&mut self, delta: isize) -> usize {
+        let next = if delta.is_negative() {
+            self.media_pdf_page.saturating_sub(delta.unsigned_abs())
+        } else {
+            self.media_pdf_page.saturating_add(delta.unsigned_abs())
+        }
+        .min(999);
+        self.media_pdf_page = next;
+        self.mark_region_dirty(PartRegion::MainStage);
+        next
+    }
+
     /// Requests out-of-process SVG/raster/PDF preview rasterization off the UI thread (`CMD_MEDIA_RENDER_PREVIEW`, `0x00D8`).
     pub fn render_workspace_media_async(
         &mut self,
@@ -157,6 +183,18 @@ impl SharbhDesktopView {
         rel_path: impl Into<String>,
         max_width: u32,
         max_height: u32,
+    ) -> bool {
+        self.render_workspace_media_page_async(worktree_id, rel_path, max_width, max_height, 0)
+    }
+
+    /// Requests out-of-process preview rasterization for a specific PDF `page_index` off the UI thread.
+    pub fn render_workspace_media_page_async(
+        &mut self,
+        worktree_id: impl Into<String>,
+        rel_path: impl Into<String>,
+        max_width: u32,
+        max_height: u32,
+        page_index: usize,
     ) -> bool {
         let Some(dir) = self.shell.daemon_state_dir() else {
             self.status_message = "Media preview unavailable: daemon not attached.".to_owned();
@@ -174,7 +212,7 @@ impl SharbhDesktopView {
                     rel_path,
                     max_width,
                     max_height,
-                    page_index: 0,
+                    page_index,
                 },
             );
             let decoded = match &result {
@@ -192,11 +230,16 @@ impl SharbhDesktopView {
                         } else {
                             match decoded {
                                 Some(Ok(img)) => {
-                                    let key = format!("media:{wt_for_key}:{path_for_key}");
+                                    let key = Self::media_preview_cache_key(
+                                        &wt_for_key,
+                                        &path_for_key,
+                                        page_index,
+                                    );
                                     let _ = view.raster_cache.insert(key, img);
                                     view.status_message = format!(
-                                        "Media '{}' ({}, {}x{}, {} B).",
+                                        "Media '{}' p{} ({}, {}x{}, {} B).",
                                         resp.rel_path,
+                                        page_index + 1,
                                         resp.format,
                                         resp.width,
                                         resp.height,
@@ -256,6 +299,139 @@ impl SharbhDesktopView {
     /// Resets the media preview zoom back to `1.0` (`100%`).
     pub fn reset_media_preview_zoom(&mut self) -> f32 {
         self.set_media_preview_zoom(1.0)
+    }
+
+    /// Steps isolated browser session history (`back`, `forward`, or `reload`) off the UI thread.
+    pub fn browser_history_async(&mut self, action: impl Into<String>) -> bool {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            self.status_message = "Browser history unavailable: daemon not attached.".to_owned();
+            return false;
+        };
+        let action = action.into();
+        let dir = dir.to_path_buf();
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).browser_history(
+                &srx_proto::BrowserHistoryReq {
+                    profile: "default".to_owned(),
+                    action: action.clone(),
+                },
+            );
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        view.browser_tool.status = format!(
+                            "History {action}: idx {} / {} (epoch {})",
+                            resp.index,
+                            resp.entries.len(),
+                            resp.frame_epoch
+                        );
+                        view.status_message = format!("Browser history ({action}) updated.");
+                    }
+                    Err(err) => {
+                        view.browser_tool.status = format!("History {action} failed: {err}");
+                        view.status_message = format!("Browser history failed: {err}");
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Closes the active isolated browser profile off the UI thread (`CMD_BROWSER_CLOSE`).
+    pub fn browser_close_async(&mut self) -> bool {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            self.status_message = "Browser close unavailable: daemon not attached.".to_owned();
+            return false;
+        };
+        let dir = dir.to_path_buf();
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).browser_close(
+                &srx_proto::BrowserCloseReq {
+                    profile: "default".to_owned(),
+                },
+            );
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        view.browser_tool.refs.clear();
+                        view.browser_tool.status =
+                            format!("Profile '{}' closed={}.", resp.profile, resp.closed);
+                        view.status_message = "Browser profile closed.".to_owned();
+                    }
+                    Err(err) => {
+                        view.browser_tool.status = format!("Close failed: {err}");
+                        view.status_message = format!("Browser close failed: {err}");
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Resizes the isolated browser viewport off the UI thread (`CMD_BROWSER_RESIZE`).
+    pub fn browser_resize_async(&mut self, width: u32, height: u32) -> bool {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            self.status_message = "Browser resize unavailable: daemon not attached.".to_owned();
+            return false;
+        };
+        let dir = dir.to_path_buf();
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).browser_resize(
+                &srx_proto::BrowserResizeReq {
+                    profile: "default".to_owned(),
+                    width,
+                    height,
+                },
+            );
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        view.browser_tool.status = format!(
+                            "Viewport {}x{} (epoch {})",
+                            resp.width, resp.height, resp.frame_epoch
+                        );
+                        view.status_message = "Browser viewport resized.".to_owned();
+                    }
+                    Err(err) => {
+                        view.browser_tool.status = format!("Resize failed: {err}");
+                        view.status_message = format!("Browser resize failed: {err}");
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Dispatches a validated browser input event off the UI thread (`CMD_BROWSER_INPUT`).
+    pub fn browser_input_async(&mut self, req: srx_proto::BrowserInputReq) -> bool {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            self.status_message = "Browser input unavailable: daemon not attached.".to_owned();
+            return false;
+        };
+        let dir = dir.to_path_buf();
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).browser_input(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        view.browser_tool.status = format!(
+                            "Input accepted={} (epoch {}): {}",
+                            resp.accepted, resp.frame_epoch, resp.detail
+                        );
+                        view.status_message = "Browser input delivered.".to_owned();
+                    }
+                    Err(err) => {
+                        view.browser_tool.status = format!("Input failed: {err}");
+                        view.status_message = format!("Browser input failed: {err}");
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
     }
 
     /// Toggles a Design Mode overlay (`A`, `G`, or `D`) immediately and syncs with `srxd` off-thread.

@@ -381,8 +381,11 @@ impl SharbhDesktopView {
             }
             PreviewRenderOutput::PdfHeader { version, bytes_len } => {
                 let render_rel = payload.rel_path.clone();
+                let prev_rel = payload.rel_path.clone();
+                let next_rel = payload.rel_path.clone();
+                let page_idx = self.media_pdf_page;
                 let zoom_pct = (self.media_preview_zoom * 100.0).round() as u32;
-                let cached_key = format!("media::{}", payload.rel_path);
+                let cached_key = Self::media_preview_cache_key("", &payload.rel_path, page_idx);
                 let cache_hit = self.raster_cache.peek(&cached_key).is_some();
                 let worker_summary = self
                     .last_media_preview
@@ -441,15 +444,78 @@ impl SharbhDesktopView {
                                     .text_color(rgba8_to_gpui(chrome.accent_on_primary))
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        let _ = this.render_workspace_media_async(
+                                        let _ = this.render_workspace_media_page_async(
                                             "",
                                             render_rel.clone(),
                                             512,
                                             512,
+                                            page_idx,
                                         );
                                         cx.notify();
                                     }))
                                     .child("Render via Worker"),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-media-pdf-prev")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(ctrl_r))
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let next = this.step_media_pdf_page(-1);
+                                        let _ = this.render_workspace_media_page_async(
+                                            "",
+                                            prev_rel.clone(),
+                                            512,
+                                            512,
+                                            next,
+                                        );
+                                        cx.notify();
+                                    }))
+                                    .child("Prev"),
+                            )
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(ctrl_r))
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                                    .child(format!("Page {}", page_idx + 1)),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-media-pdf-next")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(ctrl_r))
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let next = this.step_media_pdf_page(1);
+                                        let _ = this.render_workspace_media_page_async(
+                                            "",
+                                            next_rel.clone(),
+                                            512,
+                                            512,
+                                            next,
+                                        );
+                                        cx.notify();
+                                    }))
+                                    .child("Next"),
                             )
                             .child(
                                 div()

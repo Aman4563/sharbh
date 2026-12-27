@@ -586,3 +586,43 @@ fn gpui_app_design_mode_rpcs_use_bg_ipc() {
         "synchronous Design Mode IPC found outside dispatch_bg_ipc: {violations:?}"
     );
 }
+
+#[test]
+fn gpui_app_browser_viewport_rpcs_use_bg_ipc() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gpui/state/focus.rs");
+    let text =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    for expected in [
+        "pub fn browser_history_async",
+        "pub fn browser_close_async",
+        "pub fn browser_resize_async",
+        "pub fn browser_input_async",
+    ] {
+        assert!(
+            text.contains(expected),
+            "gpui/state/focus.rs must define {expected}"
+        );
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let mut violations = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        for call in [
+            "browser_history(",
+            "browser_close(",
+            "browser_resize(",
+            "browser_input(",
+        ] {
+            if line.contains(call) {
+                let start = idx.saturating_sub(6);
+                let window = lines[start..=idx].join("\n");
+                if !window.contains("dispatch_bg_ipc") {
+                    violations.push((idx + 1, call, (*line).trim().to_owned()));
+                }
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "synchronous browser viewport IPC found outside dispatch_bg_ipc: {violations:?}"
+    );
+}

@@ -1371,6 +1371,287 @@ impl AcpServer {
                 .unwrap_or_else(|| json!({ "profile": profile, "frame_epoch": 1, "elements": [] }));
                 vec![Self::ok_response(id, val)]
             }
+            "browser/resize" => {
+                let raw_profile = req
+                    .params
+                    .get("profile")
+                    .and_then(Value::as_str)
+                    .unwrap_or("default");
+                let profile = match validate_acp_profile(raw_profile) {
+                    Ok(p) => p,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
+                let width = req
+                    .params
+                    .get("width")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(1280);
+                let height = req
+                    .params
+                    .get("height")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(720);
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    crate::client::rpc_call::<_, srx_proto::BrowserViewportResp>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_BROWSER_RESIZE,
+                        &srx_proto::BrowserResizeReq {
+                            profile: profile.clone(),
+                            width,
+                            height,
+                        },
+                    )
+                    .ok()
+                    .and_then(|r| serde_json::to_value(r).ok())
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| {
+                    json!({ "profile": profile, "width": width, "height": height, "frame_epoch": 1 })
+                });
+                vec![Self::ok_response(id, val)]
+            }
+            "browser/input" => {
+                let raw_profile = req
+                    .params
+                    .get("profile")
+                    .and_then(Value::as_str)
+                    .unwrap_or("default");
+                let profile = match validate_acp_profile(raw_profile) {
+                    Ok(p) => p,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
+                let frame_epoch = req
+                    .params
+                    .get("frame_epoch")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let kind = req
+                    .params
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("click")
+                    .to_owned();
+                let payload_json = req
+                    .params
+                    .get("payload_json")
+                    .and_then(Value::as_str)
+                    .unwrap_or("{}")
+                    .to_owned();
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    crate::client::rpc_call::<_, srx_proto::BrowserInputResp>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_BROWSER_INPUT,
+                        &srx_proto::BrowserInputReq {
+                            profile: profile.clone(),
+                            frame_epoch,
+                            kind,
+                            payload_json,
+                        },
+                    )
+                    .ok()
+                    .and_then(|r| serde_json::to_value(r).ok())
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| {
+                    json!({ "profile": profile, "frame_epoch": frame_epoch, "accepted": false, "detail": "offline" })
+                });
+                vec![Self::ok_response(id, val)]
+            }
+            "browser/history" => {
+                let raw_profile = req
+                    .params
+                    .get("profile")
+                    .and_then(Value::as_str)
+                    .unwrap_or("default");
+                let profile = match validate_acp_profile(raw_profile) {
+                    Ok(p) => p,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
+                let action = req
+                    .params
+                    .get("action")
+                    .and_then(Value::as_str)
+                    .unwrap_or("reload")
+                    .to_owned();
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    crate::client::rpc_call::<_, srx_proto::BrowserHistoryResp>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_BROWSER_HISTORY,
+                        &srx_proto::BrowserHistoryReq {
+                            profile: profile.clone(),
+                            action,
+                        },
+                    )
+                    .ok()
+                    .and_then(|r| serde_json::to_value(r).ok())
+                } else {
+                    None
+                }
+                .unwrap_or_else(
+                    || json!({ "profile": profile, "index": 0, "entries": [], "frame_epoch": 1 }),
+                );
+                vec![Self::ok_response(id, val)]
+            }
+            "browser/close" => {
+                let raw_profile = req
+                    .params
+                    .get("profile")
+                    .and_then(Value::as_str)
+                    .unwrap_or("default");
+                let profile = match validate_acp_profile(raw_profile) {
+                    Ok(p) => p,
+                    Err(msg) => {
+                        return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
+                    }
+                };
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    crate::client::rpc_call::<_, srx_proto::BrowserCloseResp>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_BROWSER_CLOSE,
+                        &srx_proto::BrowserCloseReq {
+                            profile: profile.clone(),
+                        },
+                    )
+                    .ok()
+                    .and_then(|r| serde_json::to_value(r).ok())
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| json!({ "profile": profile, "closed": false }));
+                vec![Self::ok_response(id, val)]
+            }
+            "design/overlay" => {
+                let toggle_req = srx_proto::DesignOverlayToggleReq {
+                    toggle_modes: req
+                        .params
+                        .get("toggle_modes")
+                        .and_then(Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    reset: req
+                        .params
+                        .get("reset")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    grid_columns: req
+                        .params
+                        .get("grid_columns")
+                        .and_then(Value::as_u64)
+                        .and_then(|v| u16::try_from(v).ok()),
+                    grid_gutter_px: req
+                        .params
+                        .get("grid_gutter_px")
+                        .and_then(Value::as_u64)
+                        .and_then(|v| u16::try_from(v).ok()),
+                    grid_margin_px: req
+                        .params
+                        .get("grid_margin_px")
+                        .and_then(Value::as_u64)
+                        .and_then(|v| u16::try_from(v).ok()),
+                    grid_baseline_px: req
+                        .params
+                        .get("grid_baseline_px")
+                        .and_then(Value::as_u64)
+                        .and_then(|v| u16::try_from(v).ok()),
+                };
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    crate::client::rpc_call::<_, srx_proto::DesignOverlayStateResp>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_DESIGN_OVERLAY_STATE,
+                        &toggle_req,
+                    )
+                    .ok()
+                    .and_then(|r| serde_json::to_value(r).ok())
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| {
+                    json!({
+                        "alignment": false,
+                        "grid": false,
+                        "dimensions": false,
+                        "grid_columns": 12,
+                        "grid_gutter_px": 16,
+                        "grid_margin_px": 24,
+                        "grid_baseline_px": 8,
+                        "active_shortcuts": []
+                    })
+                });
+                vec![Self::ok_response(id, val)]
+            }
+            "design/sourcemap" => {
+                let map_rel_path = req
+                    .params
+                    .get("map_rel_path")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if map_rel_path.is_empty()
+                    || map_rel_path.starts_with('/')
+                    || map_rel_path.contains('\\')
+                    || map_rel_path.contains("..")
+                {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "invalid map_rel_path",
+                    )];
+                }
+                let sm_req = srx_proto::DesignSourcemapResolveReq {
+                    worktree_id: req
+                        .params
+                        .get("worktree_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    map_rel_path: map_rel_path.to_owned(),
+                    generated_line: req
+                        .params
+                        .get("generated_line")
+                        .and_then(Value::as_u64)
+                        .and_then(|v| u32::try_from(v).ok())
+                        .unwrap_or(0),
+                    generated_column: req
+                        .params
+                        .get("generated_column")
+                        .and_then(Value::as_u64)
+                        .and_then(|v| u32::try_from(v).ok())
+                        .unwrap_or(0),
+                };
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    crate::client::rpc_call::<_, srx_proto::DesignSourcemapResolveResp>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_DESIGN_SOURCEMAP_RESOLVE,
+                        &sm_req,
+                    )
+                    .ok()
+                    .and_then(|r| serde_json::to_value(r).ok())
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| json!({ "found": false }));
+                vec![Self::ok_response(id, val)]
+            }
             "subagent/list" => {
                 let val = if let Some(ref dir) = self.config.state_dir {
                     crate::client::rpc_call_empty::<Vec<srx_proto::SubagentDto>>(
@@ -2132,5 +2413,68 @@ mod tests {
         let decoded: AcpSessionState = serde_json::from_str(&encoded)?;
         assert_eq!(decoded, st);
         Ok(())
+    }
+
+    #[test]
+    fn acp_browser_viewport_and_design_methods_fallback_and_validate() {
+        let mut server = AcpServer::new(AcpServerConfig {
+            state_dir: None,
+            sandbox: true,
+            add_dirs: Vec::new(),
+        });
+        for method in [
+            "browser/resize",
+            "browser/input",
+            "browser/history",
+            "browser/close",
+        ] {
+            let bad = json!({
+                "jsonrpc": "2.0",
+                "id": 100,
+                "method": method,
+                "params": { "profile": "../bad" }
+            });
+            assert_eq!(
+                server.handle_line(&bad.to_string())[0]["error"]["code"],
+                JSONRPC_INVALID_PARAMS
+            );
+            let ok = json!({
+                "jsonrpc": "2.0",
+                "id": 101,
+                "method": method,
+                "params": { "profile": "default", "width": 800, "height": 600, "action": "back" }
+            });
+            assert!(server.handle_line(&ok.to_string())[0]["result"].is_object());
+        }
+        let ov = json!({
+            "jsonrpc": "2.0",
+            "id": 102,
+            "method": "design/overlay",
+            "params": { "toggle_modes": ["A"] }
+        });
+        assert_eq!(
+            server.handle_line(&ov.to_string())[0]["result"]["grid_columns"],
+            12
+        );
+        let bad_sm = json!({
+            "jsonrpc": "2.0",
+            "id": 103,
+            "method": "design/sourcemap",
+            "params": { "map_rel_path": "../secret.map" }
+        });
+        assert_eq!(
+            server.handle_line(&bad_sm.to_string())[0]["error"]["code"],
+            JSONRPC_INVALID_PARAMS
+        );
+        let ok_sm = json!({
+            "jsonrpc": "2.0",
+            "id": 104,
+            "method": "design/sourcemap",
+            "params": { "map_rel_path": "dist/app.js.map", "generated_line": 1, "generated_column": 2 }
+        });
+        assert_eq!(
+            server.handle_line(&ok_sm.to_string())[0]["result"]["found"],
+            false
+        );
     }
 }
