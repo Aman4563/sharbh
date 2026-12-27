@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Accepted
+* **Status:** Implemented
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Date:** `2026-12-24`
 * **Scope:** Pure-Rust read-only `srx-ptc` `Code Mode` inside `crates/srx-wasm/src/ptc/` (`v0.1.0` Checkpoint `0G`, `FF-039`, [ADR-0029](../adr/0029-ptc.md)), hybrid `Zone 0` discovery, `Cedar` `AgentPolicyGate` with `srxd`-owned `Origin` taint, and staged `v0.2.0` / `v0.4.0` evolution.
@@ -505,6 +505,19 @@ All `PTC` wire structs, `HARD_MAX_PTC_*` constants, and `PtcScriptLimits::{valid
 * **Core positioning:** Deliver a zero-Docker, zero-Node, pure-Rust `Apache-2.0` `Code Mode` runtime with `Cedar` authorization and offline `AirgapLocal` execution.
 * **Proof artifact:** Publish reproducible offline `cargo xtask bench codemode` receipts that compare native parallel JSON tool calls against hybrid `srx-ptc` on `< 10`-tool and `60`-tool MCP workloads.
 * **Adoption path:** Enable read-only `0G` by default (`ptc.enabled = true`) inside `srx-agent` with zero user setup. Unlock `v0.2.0` mutating workflows and opt-in BYO MCP after `0G` telemetry confirms parse rates and token savings.
+
+---
+
+## Delivery Ledger
+
+All four `v0.1.0` Checkpoint `0G` phases (`FF-039`, [ADR-0029](../adr/0029-ptc.md)) landed on `origin/main` and pass `cargo xtask bench codemode`.
+
+| Phase | Commits | Summary |
+| :--- | :--- | :--- |
+| **Phase 1 (Wire & Policy)** | `68cb010df`, `112d529dd` | Added `CapFlags::PTC_V1`, `0x0330..=0x0339`, `PtcScriptLimits`, `srx_sys::workspace_ro`, `AgentPolicyGate`, and `McpScopePolicy::plan_readonly_allowlist`. |
+| **Phase 2 (VM & Confinement)** | `f3d864e3a`, `56778bf70` | Built `#![forbid(unsafe_code)]` `srx-ptc` lexer, parser, checker, bytecode VM, `Origin` taint, `--worker-ptc`, and 3-OS `srx-jail` handle inheritance. |
+| **Phase 3 (Daemon, Agent & Packaging)** | `dfa4b0903` | Wired `srxd` PTC supervision, `Zone 0` hybrid discovery, `srx doctor --json`, and `V01_CLI_BINS` `"srx-wasm"` packages. |
+| **Phase 4 (Tests, Fuzz & Bench)** | `1eed53e89` | Added `ptc_vm`, `ptc_confinement`, fuzz targets, `cargo xtask bench codemode` (`0.016x`–`0.071x` tokens), and `ADR-0029`. |
 
 ---
 

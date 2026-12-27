@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Accepted
+* **Status:** Implemented
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Date:** `2026-12-23`
 * **Scope:** Staged unified `Plugin` ecosystem (`v0.1.0` through `v0.4.0`), `plugin.toml` convergence over `srx-mcp::customizations`, `srx-policy::hub` `DSSE`/`TUF` reuse, non-rewindable trust state (`KERNEL_SCHEMA_VERSION = 5`), `O(1)` `Cedar` templates, and `UiSlotTree`.
@@ -420,6 +420,18 @@ Use the committed reference bundle at `scenarios/plugin/` and showcase scenario 
 * **Policy tests (`v0.1.0`+):** `cvc5` `Lane1` proofs and unit tests asserting `engine.rs` populates real `Srx::Plugin` attributes and denies revoked/quarantined plugins, `Peer(TvKiosk)` approvals, repo themes, and `crlState == Stale` privileged bypasses.
 * **Storage, FSM, and supply-chain tests (`v0.1.0`/`v0.2.0`):** `HolisticCheckpoint` restore keeps `plugin_revocations`/`plugin_taps` and `plugins_installed` blobs intact across `run_orphan_gc`; witness precedence rejects backdated custom `Tap`; `<= 1 s` CRL kill cancels suspended async host call; `5` faults/`60 s` quarantine one `(plugin_id, digest)`; `cargo deny check` confirms zero YAML, zero banned TLS crates, and allowlisted licenses.
 * **Surface and `v0.4.0` tests:** Six-surface approval UX tests, `srx --safe-mode` recovery smoke test, `srx plugin import --dry-run` 4-bucket report test, and `v0.4.0` `WASM-01` adversarial suite.
+
+---
+
+## Delivery Ledger
+
+All staged plugin milestones (`FF-167`–`FF-172`, `v0.1.0` through `v0.4.0` foundations) landed on `origin/main` inside the frozen `44`-crate workspace.
+
+| Phase | Commits | Summary |
+| :--- | :--- | :--- |
+| **`v0.1.0` Core (`FF-167`–`FF-169`)** | `19ca8ffc9`, `192e37d76`, `0b272da8a`, `3bd56350a` | Built `plugin.toml`, `BLAKE3` Merkle hash checks, `KERNEL_SCHEMA_VERSION = 5`, 11-state FSM, `Cedar` attributes, `UiSlotTree`, and `srx plugin` CLI. |
+| **`v0.2.0`–`v0.3.0` (`FF-169`–`FF-171`)** | `41560a341`, `2bef834e4`, `9bac3a3ce`, `b9c67ba86`, `89581676e` | Added `plugins.lock`, NFC/NFD checks, `INV-SURF-02` wall, foreign importers, fault quarantine, Rank-0 leases, and Web/TUI/UI slots. |
+| **`v0.4.0` AOT & Supply Chain (`FF-172`)** | `a3b9c14e7`, `77700c3a5`, `a1324072f`, `d42076381`, `379d6603d`, `fab9bae20`, `3e877ee79` | Shipped optional `wasmtime 48` LTS AOT, OCI v1.1 puller, offline Sigstore/Rekor verifier, `iroh` CRL gossip, and `sharbh:core@2.0.0` host bindings. |
 
 ---
 

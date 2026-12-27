@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Accepted
+* **Status:** Implemented
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Date:** `2026-12-26`
 * **Scope:** `v0.2.0` extensions to pure-Rust `srx-ptc` `Code Mode` (`FF-039`, [ADR-0029](../adr/0029-ptc.md), [ADR-0032](../adr/0032-codemode.md)): sequential in-script mutations with atomic local rollback, OS-keychain-backed AEAD `srx-ptc-ckpt-v1` resume on `CMD_PTC_RESUME` (`0x0331`), Client-plane operator controls (`0x033D`, `0x033E`), five-surface headless `srx-kit` trace UI, opt-in inbound BYO MCP (`srx mcp serve-ptc`), and local `llguidance` grammar guidance.
@@ -207,6 +207,19 @@ Lower TCO comes from keeping all state in existing SQLite + `CAS` storage with z
 * **Default posture:** Keep `ptc.inbound_mcp_enabled = false` and `Build`/`General`-only mutations explicit in `v0.2.0`. Read-only `0G` stays enabled by default.
 * **Proof artifact:** Ship reproducible `v0.2.0` crash-restart, drift-reject, LIFO-rollback, and `llguidance` parse-rate reduction receipts in CI.
 * **Adoption path:** Enable mutating scripts first inside `srx-ui` and `srx-tui` with visible `UndoToast`, then open opt-in BYO MCP for external CLI users.
+
+---
+
+## Delivery Ledger
+
+All four `v0.2.0` Code Mode pillars (`NG-1`–`NG-4`, [ADR-0032](../adr/0032-codemode.md)) landed on `origin/main` and pass all seven `cargo xtask bench codemode` fixtures.
+
+| Phase | Commits | Summary |
+| :--- | :--- | :--- |
+| **Phase 1 (Protocol, v11 & Policy)** | `d61ee0f39` | Added `CapFlags::PTC_V2`, `KERNEL_V11_DDL` (`ptc_checkpoints`), `PtcConfig`, and sequential write checks in `AgentPolicyGate`. |
+| **Phase 2 (AEAD Resume & Rollback)** | `52b79efbb`, `8dc77a715` | Built `checkpoint.rs`, OS-keychain `HKDF-SHA256` + `AES-256-GCM` `srx-ptc-ckpt-v1` resume (`0x0331`), drift checks, and LIFO `CAS` rollback. |
+| **Phase 3 (Five-Surface Trace UI)** | `a8c03df3a`, `f03b02b00`, `0396fea77`, `388227ff0` | Built `srx-kit::ptc_trace`, `0x033D`/`0x033E` Client IPC, `srx ptc`, TUI `/ptc`, Web Operator forms, GPUI controls, and Mobile builders. |
+| **Phase 4 (BYO MCP, Grammar & Hardening)** | `92f958487`, `ee2de7100`, `0a6767eab`, `1712c0185`, `594f3788f`, `cb54a5ab3` | Shipped `srx mcp serve-ptc`, `ptc_grammar.lark`, v2 benchmarks, input checks, and `ADR-0032`. |
 
 ---
 

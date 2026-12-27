@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Accepted
+* **Status:** Implemented
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9
 * **Cross-References:** [ADR-0016: Content-Verified Blob and Torrent Distribution](../adr/0016-blobs.md) | [ADR-0011: Local-First Hybrid LLM Inference](../adr/0011-inference.md) | [ADR-0014: Dedicated Platforms and Signed Hub](../adr/0014-platforms.md) | [ADR-0015: Unified Plugin Ecosystem](../adr/0015-plugin.md) | [Design Index](./README.md)
@@ -522,6 +522,20 @@ Reproducible scratch crate preserved outside the workspace verified:
   10. Untrusted `hints` stripping, deterministic `.torrent` export round-trip, `BlobError::V2WirePeersUnsupported` fail-closed test, `srx-audit.db` zero-leak counters, and `EXT_TAG_TRACE_CTX` end-to-end propagation.
   11. Phase 5 only: public leech-then-stop (`public_inflight_upload_ratio_bps = 10_000`, exit at `100%` without `--seed`).
 * Documentation gate: `cargo xtask docs sync && cargo xtask docs check && cargo xtask track check`.
+
+---
+
+## Delivery Ledger
+
+Phases 0 through 5 and multi-surface integration (`FF-173`–`FF-174`) landed on `origin/main` with zero `librqbit`, `aws-lc-rs`, or `MPL-2.0` linkage.
+
+| Phase | Commits | Summary |
+| :--- | :--- | :--- |
+| **Phase 1 (`FF-173`)** | `acfadabc5` | Added `srx-proto::blob`, `CapFlags::BLOB_SWARM_V1`, `Cedar` `inv-12a`–`inv-12d`, `ResourcePriority::BackgroundIo`, `BlobConfig`, and `AuditCategory::BlobTransfer`. |
+| **Phase 2** | `d5f990679` | Extended `SsrfPolicy::LanVpnMesh` and hardened `JailPlan`, Seatbelt, Landlock/seccomp, and Windows Job Object bounds. |
+| **Phase 3 (`FF-173`)** | `9c8b98cdc` | Built `BEP 52` codec, `srx-collab.db` file-tree table, `iroh-blobs` transport, `srx-blob` worker, and `BEP 19` WebSeed checks. |
+| **Phase 4 (`FF-173`)** | `8f83ffb0c`, `34a93f0c5`, `93a8e1f5e` | Wired `srxd` supervision, exit-before-verify promotion, multi-file safetensors import, CoW checkout, and `srx blob` CLI. |
+| **Phase 5 & Surfaces (`FF-174`)** | `2b85d8144`, `7c7855f7e`, `66be5ac55`, `e92e7fd85`, `1fb63a0d7`, `66a7105f8`, `1e107e9dd`, `f30bb754c` | Shipped default-off `--features blob-bt`, magnet v2, UDP/HTTP trackers, `kit`/`web`/`tui`/`ui` views, and CI wall. |
 
 ---
 
