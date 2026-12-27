@@ -17,7 +17,7 @@ use srx_proto::{
     HubListingStatus, HubManifest, HubTargetDigest, HubTrustTier, MirrorLocator, StaticHubSnapshot,
     TufClientState, TufRevocationMetadata, TufRoleDelegation, TufRootMetadata, TufSnapshotMetadata,
     TufTargetFileMeta, TufTargetsMetadata, TufTimestampMetadata, UserPinnedWeightRequest,
-};
+    WasiCapabilityProof,};
 use std::collections::{BTreeMap, BTreeSet};
 use subtle::ConstantTimeEq;
 use thiserror::Error;
@@ -1081,6 +1081,171 @@ fn is_valid_wasi_capability(cap: &str) -> bool {
     is_valid_wit_world(cap)
 }
 
+/// Validates a standalone [`WasiCapabilityProof`] against its modular `sharbh:core@2.0.0` world
+/// and hard runtime ceilings without depending on `srx-wit`.
+pub fn validate_standalone_wasi_capability_proof(
+    proof: &WasiCapabilityProof,
+) -> Result<(&'static str, usize), HubTrustError> {
+    const UI_SLOT_PROVIDER_IFACES: &[&str] = &[
+        "sharbh:core/cas-store@2.0.0",
+        "sharbh:core/policy-gate@2.0.0",
+        "sharbh:core/ui-slot-host@2.0.0",
+        "wasi:clocks/monotonic-clock@0.3.0",
+    ];
+    const TOOL_PROVIDER_IFACES: &[&str] = &[
+        "sharbh:core/cas-store@2.0.0",
+        "sharbh:core/policy-gate@2.0.0",
+        "sharbh:core/tool-host@2.0.0",
+        "sharbh:core/event-stream@2.0.0",
+        "wasi:clocks/monotonic-clock@0.3.0",
+    ];
+    const HOOK_OBSERVER_IFACES: &[&str] = &[
+        "sharbh:core/policy-gate@2.0.0",
+        "sharbh:core/event-stream@2.0.0",
+        "wasi:clocks/monotonic-clock@0.3.0",
+    ];
+    const CODEMODE_RUNNER_IFACES: &[&str] = &[
+        "sharbh:core/policy-gate@2.0.0",
+        "sharbh:core/tool-host@2.0.0",
+        "wasi:clocks/monotonic-clock@0.3.0",
+    ];
+
+    fn invalid(detail: impl Into<String>) -> HubTrustError {
+        HubTrustError::InvalidWasiCapabilityProof {
+            id: proof_id(),
+            detail: detail.into(),
+        }
+    }
+    const fn proof_id() -> String {
+        String::new()
+    }
+    fn is_valid_kebab(s: &str) -> bool {
+        !s.is_empty()
+            && s.as_bytes()[0].is_ascii_lowercase()
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            && !s.ends_with('-')
+            && !s.contains("--")
+    }
+    fn is_valid_semver(s: &str) -> bool {
+        let mut parts = s.split('.');
+        let (Some(maj), Some(min), Some(pat), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return false;
+        };
+        [maj, min, pat].iter().all(|p| {
+            !p.is_empty()
+                && !(p.len() > 1 && p.starts_with('0'))
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && p.parse::<u32>().is_ok()
+        })
+    }
+    fn is_valid_iface_id(raw: &str) -> bool {
+        if raw.is_empty() || raw.len() > 128 {
+            return false;
+        }
+        let Some((left, version)) = raw.split_once('@') else {
+            return false;
+        };
+        if !is_valid_semver(version) {
+            return false;
+        }
+        let Some((ns_pkg, iface)) = left.split_once('/') else {
+            return false;
+        };
+        let Some((ns, pkg)) = ns_pkg.split_once(':') else {
+            return false;
+        };
+        is_valid_kebab(ns) && is_valid_kebab(pkg) && is_valid_kebab(iface)
+    }
+
+    let (canonical_world, allowed): (&'static str, &'static [&'static str]) =
+        match proof.wit_world.as_str() {
+            "sharbh:core/ui-slot-provider@2.0.0" => {
+                ("sharbh:core/ui-slot-provider@2.0.0", UI_SLOT_PROVIDER_IFACES)
+            }
+            "sharbh:core/tool-provider@2.0.0" => {
+                ("sharbh:core/tool-provider@2.0.0", TOOL_PROVIDER_IFACES)
+            }
+            "sharbh:core/hook-observer@2.0.0" => {
+                ("sharbh:core/hook-observer@2.0.0", HOOK_OBSERVER_IFACES)
+            }
+            "sharbh:core/codemode-runner@2.0.0" => {
+                ("sharbh:core/codemode-runner@2.0.0", CODEMODE_RUNNER_IFACES)
+            }
+            other => {
+                return Err(invalid(format!(
+                    "unknown sharbh:core@2.0.0 plugin world '{other}'"
+                )));
+            }
+        };
+
+    if !is_valid_sha256_lower(&proof.cedar_policy_sha256)
+        || proof.cedar_policy_sha256.bytes().all(|b| b == b'0')
+    {
+        return Err(invalid(
+            "cedar_policy_sha256 must be 64 non-zero lowercase hex characters",
+        ));
+    }
+    if proof.max_fuel_budget == 0 || proof.max_fuel_budget > HUB_WASI_HARD_MAX_FUEL_BUDGET {
+        return Err(invalid(format!(
+            "max_fuel_budget {} must be in 1..={HUB_WASI_HARD_MAX_FUEL_BUDGET}",
+            proof.max_fuel_budget
+        )));
+    }
+    if proof.max_linear_memory_bytes == 0
+        || proof.max_linear_memory_bytes > HUB_WASI_HARD_MAX_LINEAR_MEMORY_BYTES
+    {
+        return Err(invalid(format!(
+            "max_linear_memory_bytes {} must be in 1..={HUB_WASI_HARD_MAX_LINEAR_MEMORY_BYTES}",
+            proof.max_linear_memory_bytes
+        )));
+    }
+    if proof.max_wall_timeout_ms == 0
+        || proof.max_wall_timeout_ms > HUB_WASI_HARD_MAX_WALL_TIMEOUT_MS
+    {
+        return Err(invalid(format!(
+            "max_wall_timeout_ms {} must be in 1..={HUB_WASI_HARD_MAX_WALL_TIMEOUT_MS}",
+            proof.max_wall_timeout_ms
+        )));
+    }
+    if proof.max_table_elements == 0 || proof.max_table_elements > HUB_WASI_HARD_MAX_TABLE_ELEMENTS
+    {
+        return Err(invalid(format!(
+            "max_table_elements {} must be in 1..={HUB_WASI_HARD_MAX_TABLE_ELEMENTS}",
+            proof.max_table_elements
+        )));
+    }
+    if proof.declared_capabilities.len() > HUB_WASI_MAX_CAPABILITIES {
+        return Err(invalid(format!(
+            "declared_capabilities count {} exceeds {HUB_WASI_MAX_CAPABILITIES}",
+            proof.declared_capabilities.len()
+        )));
+    }
+
+    let mut seen = BTreeSet::new();
+    for raw in &proof.declared_capabilities {
+        if !is_valid_iface_id(raw) {
+            return Err(invalid(format!(
+                "invalid WIT interface identifier '{raw}'"
+            )));
+        }
+        if !seen.insert(raw.as_str()) {
+            return Err(invalid(format!(
+                "duplicate capability '{raw}' in WasiCapabilityProof"
+            )));
+        }
+        if !allowed.contains(&raw.as_str()) {
+            return Err(invalid(format!(
+                "interface '{raw}' is not permitted in world '{canonical_world}'"
+            )));
+        }
+    }
+
+    Ok((canonical_world, proof.declared_capabilities.len()))
+}
+
 /// Validates a `WASI 0.3` Hub plugin manifest's `WasiCapabilityProof` and `.wasm` mirrors.
 pub fn validate_wasi_capability_proof(manifest: &HubManifest) -> Result<(), HubTrustError> {
     let Some(proof) = &manifest.wasi_capability_proof else {
@@ -2109,5 +2274,63 @@ mod dsse_seed_tests {
         ));
         assert!(!is_valid_wasi_capability("sharbh:core/*@2.0.0"));
         assert!(!is_valid_wasi_capability("bad"));
+    }
+
+    #[test]
+    fn standalone_wasi_capability_proof_validates_worlds_bounds_and_duplicates() {
+        let base = WasiCapabilityProof {
+            wit_world: "sharbh:core/ui-slot-provider@2.0.0".to_owned(),
+            declared_capabilities: vec![
+                "sharbh:core/cas-store@2.0.0".to_owned(),
+                "wasi:clocks/monotonic-clock@0.3.0".to_owned(),
+            ],
+            cedar_policy_sha256: "a".repeat(64),
+            max_fuel_budget: 1_000,
+            max_linear_memory_bytes: 1_024 * 1_024,
+            max_wall_timeout_ms: 500,
+            max_table_elements: 64,
+        };
+        assert_eq!(
+            validate_standalone_wasi_capability_proof(&base).ok(),
+            Some(("sharbh:core/ui-slot-provider@2.0.0", 2))
+        );
+
+        let mut esc = base.clone();
+        esc.declared_capabilities
+            .push("sharbh:core/tool-host@2.0.0".to_owned());
+        assert!(validate_standalone_wasi_capability_proof(&esc).is_err());
+
+        let mut unknown = base.clone();
+        unknown.wit_world = "sharbh:core/unknown@2.0.0".to_owned();
+        assert!(validate_standalone_wasi_capability_proof(&unknown).is_err());
+
+        let mut dup = base.clone();
+        dup.declared_capabilities
+            .push("sharbh:core/cas-store@2.0.0".to_owned());
+        assert!(validate_standalone_wasi_capability_proof(&dup).is_err());
+
+        let mut zero_hash = base.clone();
+        zero_hash.cedar_policy_sha256 = "0".repeat(64);
+        assert!(validate_standalone_wasi_capability_proof(&zero_hash).is_err());
+
+        let mut bad_hex = base.clone();
+        bad_hex.cedar_policy_sha256 = "A".repeat(64);
+        assert!(validate_standalone_wasi_capability_proof(&bad_hex).is_err());
+
+        let mut zero_fuel = base.clone();
+        zero_fuel.max_fuel_budget = 0;
+        assert!(validate_standalone_wasi_capability_proof(&zero_fuel).is_err());
+
+        let mut over_mem = base.clone();
+        over_mem.max_linear_memory_bytes = HUB_WASI_HARD_MAX_LINEAR_MEMORY_BYTES + 1;
+        assert!(validate_standalone_wasi_capability_proof(&over_mem).is_err());
+
+        let mut zero_timeout = base.clone();
+        zero_timeout.max_wall_timeout_ms = 0;
+        assert!(validate_standalone_wasi_capability_proof(&zero_timeout).is_err());
+
+        let mut zero_table = base.clone();
+        zero_table.max_table_elements = 0;
+        assert!(validate_standalone_wasi_capability_proof(&zero_table).is_err());
     }
 }

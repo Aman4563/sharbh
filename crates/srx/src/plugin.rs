@@ -3362,21 +3362,22 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             let parsed_proof: srx_proto::WasiCapabilityProof =
                 serde_json::from_slice(&raw_bytes)
                     .map_err(|e| format!("invalid WasiCapabilityProof JSON: {e}"))?;
-            let (world, caps) = srx_wit::validate_wasi_capability_proof(&parsed_proof)
-                .map_err(|e| format!("{e}"))?;
+            let (world, caps_count) =
+                srx_policy::validate_standalone_wasi_capability_proof(&parsed_proof)
+                    .map_err(|e| format!("{e}"))?;
             if json {
                 emit_json(&serde_json::json!({
                     "verified": true,
-                    "wit_world": world.as_str(),
-                    "capabilities_count": caps.len(),
+                    "wit_world": world,
+                    "capabilities_count": caps_count,
                     "max_fuel_budget": parsed_proof.max_fuel_budget,
                     "max_linear_memory_bytes": parsed_proof.max_linear_memory_bytes,
                 }))?;
             } else {
                 println!(
                     "OK: WASI proof world={} caps={} fuel={} mem={}",
-                    world.as_str(),
-                    caps.len(),
+                    world,
+                    caps_count,
                     parsed_proof.max_fuel_budget,
                     parsed_proof.max_linear_memory_bytes
                 );

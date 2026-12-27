@@ -20,9 +20,8 @@ use srx_policy::{
 use srx_proto::{
     CapacityProbeReq, CapacityProbeResp, DonorProfile, EgressTier, HoldReason, MeshHopTrailer,
     MeshPeerTrustUpdateReq, MeshTrustTier, PressureLevel, SandboxTier, SessionId, TryReserveReq,
-    TryReserveResp,
+    TryReserveResp, is_invisible_format,
 };
-use srx_remote::{FederatedDispatchRouter, MeshRetryTracker, PeerRateLimiter};
 use srx_store::{AuditStore, KernelStore};
 use srx_sys::{ConfinedDir, NativeFs};
 use std::collections::BTreeMap;
@@ -54,6 +53,15 @@ pub const MAX_RECORDED_JOB_HOPS_JOBS: usize = 1_024;
 
 /// Maximum hop trailers retained per job ID.
 pub const MAX_HOPS_PER_JOB: usize = 64;
+
+/// Maximum paired peers probed per compute-mesh offload request (`design/mesh.md`).
+pub const MAX_MESH_PROBE_PEERS: usize = 16;
+
+/// Default inbound probe token-bucket rate limit per peer per second.
+pub const DEFAULT_PROBE_RATE_PER_SEC: u32 = 10;
+
+/// Maximum distinct peers tracked simultaneously inside [`MeshPeerRateLimiter`].
+pub const MAX_RATE_LIMIT_PEERS: usize = 1_024;
 
 /// Heartbeat TTL in milliseconds (`15 s`, matching `srx_collab::compute::MESH_HEARTBEAT_TTL_MS`).
 pub const MESH_HEARTBEAT_TTL_MS: u64 = 15_000;
@@ -531,6 +539,133 @@ fn evaluate_mesh_cedar(
     }
 }
 
+fn is_valid_mesh_peer_id(peer_id: &str) -> bool {
+    !peer_id.is_empty()
+        && peer_id.len() <= 128
+        && !peer_id
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
+        && peer_id.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(b, b'.' | b'_' | b':' | b'@' | b'/' | b'-')
+        })
+}
+
+/// Deduplicates, sorts deterministically, and caps paired peer IDs at [`MAX_MESH_PROBE_PEERS`].
+pub fn select_mesh_probe_peers(peer_ids: &[String]) -> Vec<String> {
+    let mut unique = std::collections::BTreeSet::new();
+    for id in peer_ids {
+        if is_valid_mesh_peer_id(id) {
+            unique.insert(id.clone());
+        }
+    }
+    unique.into_iter().take(MAX_MESH_PROBE_PEERS).collect()
+}
+
+#[derive(Debug, Clone)]
+struct TokenBucket {
+    tokens_milli: u64,
+    capacity_milli: u64,
+    refill_per_sec: u64,
+    last_ms: u64,
+}
+
+impl TokenBucket {
+    fn new(capacity_per_sec: u32, now_ms: u64) -> Self {
+        let cap = u64::from(capacity_per_sec).saturating_mul(1_000);
+        Self {
+            tokens_milli: cap,
+            capacity_milli: cap,
+            refill_per_sec: u64::from(capacity_per_sec),
+            last_ms: now_ms,
+        }
+    }
+
+    fn is_idle_full(&self, now_ms: u64) -> bool {
+        if self.refill_per_sec == 0 {
+            return false;
+        }
+        let elapsed_ms = now_ms.saturating_sub(self.last_ms);
+        let add = elapsed_ms.saturating_mul(self.refill_per_sec);
+        self.tokens_milli.saturating_add(add) >= self.capacity_milli
+    }
+
+    fn try_consume_one(&mut self, now_ms: u64) -> bool {
+        let elapsed_ms = now_ms.saturating_sub(self.last_ms);
+        if elapsed_ms > 0 {
+            let add = elapsed_ms.saturating_mul(self.refill_per_sec);
+            self.tokens_milli = self
+                .tokens_milli
+                .saturating_add(add)
+                .min(self.capacity_milli);
+            self.last_ms = now_ms;
+        }
+        if self.tokens_milli >= 1_000 {
+            self.tokens_milli -= 1_000;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Per-peer token-bucket probe rate limiter protecting donor SQLite admission from floods.
+#[derive(Debug, Clone)]
+pub struct MeshPeerRateLimiter {
+    probe_rate: u32,
+    probes: BTreeMap<String, TokenBucket>,
+}
+
+impl Default for MeshPeerRateLimiter {
+    fn default() -> Self {
+        Self::new(DEFAULT_PROBE_RATE_PER_SEC)
+    }
+}
+
+impl MeshPeerRateLimiter {
+    /// Creates a limiter allowing `probe_rate` probes per second per peer.
+    pub fn new(probe_rate: u32) -> Self {
+        Self {
+            probe_rate,
+            probes: BTreeMap::new(),
+        }
+    }
+
+    /// Checks and consumes one probe token for `peer_id` at `now_ms`.
+    pub fn check_probe(&mut self, peer_id: &str, now_ms: u64) -> Result<(), String> {
+        if !is_valid_mesh_peer_id(peer_id) {
+            return Err(format!("invalid mesh peer_id '{peer_id}'"));
+        }
+        if !self.probes.contains_key(peer_id) && self.probes.len() >= MAX_RATE_LIMIT_PEERS {
+            let idle_victim = self
+                .probes
+                .iter()
+                .filter(|(_, bucket)| bucket.is_idle_full(now_ms))
+                .min_by_key(|(k, bucket)| (bucket.last_ms, k.as_str()))
+                .map(|(k, _)| k.clone());
+            if let Some(victim) = idle_victim {
+                self.probes.remove(&victim);
+            } else {
+                return Err(format!(
+                    "probe rate limiter table saturated ({MAX_RATE_LIMIT_PEERS} active peers)"
+                ));
+            }
+        }
+        let rate = self.probe_rate;
+        let bucket = self
+            .probes
+            .entry(peer_id.to_owned())
+            .or_insert_with(|| TokenBucket::new(rate, now_ms));
+        if bucket.try_consume_one(now_ms) {
+            Ok(())
+        } else {
+            Err(format!(
+                "probe rate limit ({rate}/s) exceeded for '{peer_id}'"
+            ))
+        }
+    }
+}
+
 /// Resident daemon supervisor tracking compute-mesh enablement, pauses, cooldowns, and hops.
 pub struct MeshSupervisor {
     pub enabled: bool,
@@ -541,9 +676,7 @@ pub struct MeshSupervisor {
     pub cooldown_until_ns: Option<i64>,
     pub relay_utc_day: String,
     pub relay_bytes_today: u64,
-    pub router: FederatedDispatchRouter,
-    pub rate_limiter: PeerRateLimiter,
-    pub retry_tracker: MeshRetryTracker,
+    pub rate_limiter: MeshPeerRateLimiter,
     active_worker: Option<Child>,
     peer_trust: BTreeMap<[u8; 16], MeshPeerTrustUpdateReq>,
     job_hops: BTreeMap<String, Vec<MeshHopTrailer>>,
@@ -571,9 +704,7 @@ impl MeshSupervisor {
             cooldown_until_ns: None,
             relay_utc_day: "1970-01-01".to_owned(),
             relay_bytes_today: 0,
-            router: FederatedDispatchRouter::new(),
-            rate_limiter: PeerRateLimiter::default(),
-            retry_tracker: MeshRetryTracker::default(),
+            rate_limiter: MeshPeerRateLimiter::default(),
             active_worker: None,
             peer_trust: BTreeMap::new(),
             job_hops: BTreeMap::new(),
@@ -1101,7 +1232,7 @@ impl MeshSupervisor {
             .check_probe("local-probe", now_ms)
             .map_err(|e| format!("probe rate limit exceeded: {e}"))?;
         let peer_ids: Vec<String> = self.peer_trust.keys().map(Self::short_hex).collect();
-        let selected_peers = self.router.select_mesh_probe_peers(&peer_ids);
+        let selected_peers = select_mesh_probe_peers(&peer_ids);
         Ok(serde_json::json!({
             "probe_id": Self::hex_16(&req.probe_id),
             "selected_peers": selected_peers,
@@ -1873,5 +2004,33 @@ impl MeshSupervisor {
 impl Drop for MeshSupervisor {
     fn drop(&mut self) {
         self.stop_worker();
+    }
+}
+
+#[cfg(test)]
+mod mesh_decouple_tests {
+    use super::*;
+
+    #[test]
+    fn select_mesh_probe_peers_dedups_sorts_filters_and_caps() {
+        let mut ids: Vec<String> = (0..20).map(|i| format!("peer-{i:02}")).collect();
+        ids.push("peer-00".to_owned());
+        ids.push("bad\u{202E}peer".to_owned());
+        ids.push("bad space".to_owned());
+        ids.push(String::new());
+        let selected = select_mesh_probe_peers(&ids);
+        assert_eq!(selected.len(), MAX_MESH_PROBE_PEERS);
+        assert_eq!(selected[0], "peer-00");
+        assert_eq!(selected[15], "peer-15");
+    }
+
+    #[test]
+    fn mesh_peer_rate_limiter_enforces_burst_refill_and_peer_validation() {
+        let mut limiter = MeshPeerRateLimiter::new(2);
+        assert!(limiter.check_probe("bad peer", 0).is_err());
+        assert!(limiter.check_probe("peer-a", 1_000).is_ok());
+        assert!(limiter.check_probe("peer-a", 1_000).is_ok());
+        assert!(limiter.check_probe("peer-a", 1_000).is_err());
+        assert!(limiter.check_probe("peer-a", 1_500).is_ok());
     }
 }

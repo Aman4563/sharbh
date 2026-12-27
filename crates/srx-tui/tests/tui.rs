@@ -3,11 +3,11 @@ use ratatui::backend::TestBackend;
 use ratatui::style::Color;
 use srx_icons::IconMode;
 use srx_icons::theme::{AnsiColor, OutputCapability, Rgba8, ThemeId};
-use srx_mcp::McpAppManifest;
 use srx_proto::{ContentDigest, SessionId, Sha256Digest};
 use srx_tui::{
     ApprovalDecisionOption, ApprovalModal, ComposerCycleMode, DiffReviewController, DiffScopeMode,
-    SubmitAction, TuiApp, TuiPane, ansi_to_ratatui, render_app, smoke_render_summary,
+    McpAppManifest, SubmitAction, TuiApp, TuiPane, ansi_to_ratatui, render_app,
+    smoke_render_summary,
 };
 
 fn buffer_text(terminal: &Terminal<TestBackend>) -> String {

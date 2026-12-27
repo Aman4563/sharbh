@@ -6,7 +6,6 @@ use srx_icons::theme::{OutputCapability, ResolveInput, ResolvedTheme, ThemeResol
 use srx_icons::{DefaultIconRegistry, IconMode, IconRegistry, SHARBH_PUA_END, SHARBH_PUA_START};
 use srx_kernel::PathRedactionContext;
 use srx_kit::ResolvedFontProfile;
-use srx_mcp::McpAppManifest;
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{ApprovalCard, ContentDigest, ReportKind};
 use std::collections::BTreeSet;
@@ -985,6 +984,16 @@ pub enum TuiOverlay {
     IdeWorkbench(IdeOverlayTab),
     EvalGate,
     Identity,
+}
+
+/// TUI display view for an active `ui://` MCP App pane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpAppManifest {
+    pub uri: String,
+    pub title: String,
+    pub tui_fallback: String,
+    pub schema_digest: ContentDigest,
 }
 
 /// Complete state container for the `srx-tui` application.
