@@ -5206,6 +5206,28 @@ pub struct CollabPeerCursorsResp {
     pub cursors: Vec<CollabPeerCursorDto>,
 }
 
+/// Worker-plane request payload for `CMD_COLLAB_WORKER_PEER_FOLLOW` (`0x0A1C`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabWorkerPeerFollowReq {
+    pub follower_node_id: [u8; 32],
+    pub target_node_id: Option<[u8; 32]>,
+}
+
+/// Worker-plane acknowledgement returned by `srx-collab-worker`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabWorkerAck {
+    pub ok: bool,
+}
+
+/// Worker-plane error payload for `CMD_COLLAB_WORKER_ERROR` (`0x0A1D`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabWorkerError {
+    pub message: String,
+}
+
 #[cfg(test)]
 mod collab_live_v1_tests {
     use super::*;
@@ -5225,6 +5247,14 @@ mod collab_live_v1_tests {
         ];
         for (idx, op) in opcodes.iter().enumerate() {
             assert_eq!(*op, 0x00D0 + idx as u16);
+        }
+        let worker_opcodes = [
+            rpc_kind::CMD_COLLAB_WORKER_CURSOR_UPSERT,
+            rpc_kind::CMD_COLLAB_WORKER_PEER_FOLLOW,
+            rpc_kind::CMD_COLLAB_WORKER_ERROR,
+        ];
+        for (idx, op) in worker_opcodes.iter().enumerate() {
+            assert_eq!(*op, 0x0A1B + idx as u16);
         }
     }
 
@@ -5299,6 +5329,38 @@ mod collab_live_v1_tests {
         assert_eq!(
             serde_json::from_str::<CollabPeerCursorsResp>(&encoded).ok(),
             Some(resp)
+        );
+
+        let pf = CollabWorkerPeerFollowReq {
+            follower_node_id: [4u8; 32],
+            target_node_id: Some([5u8; 32]),
+        };
+        let encoded = serde_json::to_string(&pf).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabWorkerPeerFollowReq>(&encoded).ok(),
+            Some(pf)
+        );
+        let bad_pf = r#"{"follower_node_id":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"target_node_id":null,"extra":1}"#;
+        assert!(serde_json::from_str::<CollabWorkerPeerFollowReq>(bad_pf).is_err());
+
+        let ack = CollabWorkerAck { ok: true };
+        let encoded = serde_json::to_string(&ack).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabWorkerAck>(&encoded).ok(),
+            Some(ack)
+        );
+        assert!(serde_json::from_str::<CollabWorkerAck>(r#"{"ok":true,"extra":1}"#).is_err());
+
+        let werr = CollabWorkerError {
+            message: String::from("cycle detected"),
+        };
+        let encoded = serde_json::to_string(&werr).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabWorkerError>(&encoded).ok(),
+            Some(werr)
+        );
+        assert!(
+            serde_json::from_str::<CollabWorkerError>(r#"{"message":"x","extra":1}"#).is_err()
         );
     }
 

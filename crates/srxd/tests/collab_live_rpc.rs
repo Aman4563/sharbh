@@ -256,9 +256,12 @@ fn collab_worker_jail_plan_and_idle_reap_guards() {
         Some("https://relay.example.org/p2p"),
         EgressTier::AirgapLocal,
         60,
+        [1u8; 32],
     );
     assert!(airgap_plan.deny_network);
     assert!(!airgap_plan.allow_udp);
+    assert!(!airgap_plan.allow_network_bind);
+    assert!(airgap_plan.stdio_piped);
     assert!(airgap_plan.clean_env.is_empty());
 
     let relay_plan = srxd::collab::build_collab_worker_jail_plan(
@@ -268,9 +271,13 @@ fn collab_worker_jail_plan_and_idle_reap_guards() {
         Some("https://relay.example.org/p2p"),
         EgressTier::InternetRelay,
         60,
+        [1u8; 32],
     );
     assert!(!relay_plan.deny_network);
     assert!(relay_plan.allow_udp);
+    assert!(relay_plan.allow_network_bind);
+    assert!(relay_plan.stdio_piped);
+    assert!(relay_plan.command.iter().any(|a| a == "--stdio-ipc"));
     assert!(relay_plan.command.iter().any(|a| a == "--relay-url"));
 
     let mut state = CollabDaemonState::default();
@@ -587,5 +594,130 @@ async fn live_uds_collab_rpc_roundtrip_and_plane_enforcement() {
 
     shutdown.notify_one();
     let _ = tokio::time::timeout(Duration::from_secs(5), server_task).await;
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn collab_daemon_routes_follow_voice_cursors_and_leave_over_live_worker_pipe() {
+    use std::path::PathBuf;
+
+    let candidates = [
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/srx-collab-worker"),
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().and_then(|d| d.parent()).map(|d| d.join("srx-collab-worker")))
+            .unwrap_or_default(),
+    ];
+    let Some(worker_bin) = candidates
+        .into_iter()
+        .find(|p| p.is_file())
+        .and_then(|p| p.canonicalize().ok())
+    else {
+        if std::env::var_os("SRX_REQUIRE_COLLAB_WORKER_TEST").is_some() {
+            panic!(
+                "srx-collab-worker binary missing; run `cargo build -p srx-collab --features collab-live --bin srx-collab-worker` first"
+            );
+        }
+        eprintln!(
+            "skipping live WorkerPipe check: srx-collab-worker not built (set SRX_REQUIRE_COLLAB_WORKER_TEST=1 to require)"
+        );
+        return;
+    };
+
+    let base = std::env::temp_dir().join(format!(
+        "srxd-collab-pipe-{}-{}",
+        std::process::id(),
+        uuid::Uuid::now_v7()
+    ));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap_or_else(|e| panic!("mkdir base: {e}"));
+
+    let local = [0x11u8; 32];
+    let b = [0x22u8; 32];
+    let c = [0x33u8; 32];
+    let mut state = CollabDaemonState::new(local);
+    let join = state
+        .join(&CollabJoinReq {
+            thread_id: "live-pipe-room".to_owned(),
+            relay_url: Some("https://relay.example.org/p2p".to_owned()),
+            egress: EgressTier::InternetRelay,
+            plane: SocketPlane::Client,
+            proto_version: ProtoVersion::CURRENT,
+        })
+        .unwrap_or_else(|e| panic!("join failed: {e}"));
+    assert!(join.joined);
+
+    let pid = state.ensure_worker_spawned_with_bin(
+        &worker_bin,
+        &base,
+        "live-pipe-room",
+        Some("https://relay.example.org/p2p"),
+        EgressTier::InternetRelay,
+    );
+    assert!(
+        pid.is_some(),
+        "expected worker spawn success, reason={:?}",
+        state.worker_unavailable_reason()
+    );
+    assert_eq!(state.active_worker_pid(), pid);
+
+    // Peer follow edges synced into live worker; cycle B -> C -> local rejected by worker.
+    assert!(state.set_peer_follow(b, Some(c)).is_ok());
+    assert!(state.set_peer_follow(c, Some(local)).is_ok());
+    assert!(
+        state
+            .follow(&CollabFollowReq {
+                target_node_id: Some(b),
+            })
+            .is_err()
+    );
+    assert!(state.set_peer_follow(c, None).is_ok());
+    let f_resp = state
+        .follow(&CollabFollowReq {
+            target_node_id: Some(b),
+        })
+        .unwrap_or_else(|e| panic!("follow failed: {e}"));
+    assert_eq!(f_resp.following_node_id, Some(b));
+
+    // Voice state routes to worker AudioCallRoom (deafen forces mute).
+    let v_resp = state
+        .voice_state(&CollabVoiceStateReq {
+            room_id: "live-pipe-room".to_owned(),
+            muted: false,
+            deafened: true,
+        })
+        .unwrap_or_else(|e| panic!("voice_state failed: {e}"));
+    assert!(v_resp.deafened && v_resp.muted);
+
+    // Cursor upsert & query round-trip through live worker.
+    let upserted = state
+        .upsert_cursor(CollabPeerCursorDto {
+            node_id: b,
+            device_label: "bob".to_owned(),
+            doc_id: "src/app.rs".to_owned(),
+            line: 42,
+            col: 8,
+            updated_lamport: 12,
+        })
+        .unwrap_or_else(|e| panic!("upsert_cursor failed: {e}"));
+    assert!(upserted);
+    let cursors = state
+        .peer_cursors(&CollabPeerCursorsReq {
+            room_id: "live-pipe-room".to_owned(),
+            doc_id: Some("src/app.rs".to_owned()),
+        })
+        .unwrap_or_else(|e| panic!("peer_cursors failed: {e}"));
+    assert_eq!(cursors.cursors.len(), 1);
+    assert_eq!(cursors.cursors[0].line, 42);
+
+    // Clean leave exits worker and clears active PID.
+    let left = state
+        .leave(&CollabLeaveReq {
+            room_id: "live-pipe-room".to_owned(),
+        })
+        .unwrap_or_else(|e| panic!("leave failed: {e}"));
+    assert!(left.left && left.idle_reap_started);
+    assert!(state.active_worker_pid().is_none());
+
     let _ = std::fs::remove_dir_all(&base);
 }

@@ -2778,7 +2778,7 @@ impl DaemonRuntime {
             }
             CMD_COLLAB_PEER_CURSORS => {
                 let req: srx_proto::CollabPeerCursorsReq = decode_json(&env.body_bytes)?;
-                let st = self
+                let mut st = self
                     .collab_state
                     .lock()
                     .map_err(|_| DaemonError::Io("collab state lock poisoned".to_owned()))?;

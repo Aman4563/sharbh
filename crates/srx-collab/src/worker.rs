@@ -6,14 +6,24 @@
 //! or `str0m`/`aws-lc-rs` dependencies.
 
 use crate::crdt::{CrdtDeltaFrame, LocalCrdtStore};
-use crate::live::{AudioCallRoom, CollabChannelTree, FollowModeState, reject_zed_cloud_endpoint};
+use crate::iroh::relay_mode_for_egress;
+use crate::live::{
+    AudioCallRoom, CollabChannelTree, FollowModeState, PeerCursorState, reject_zed_cloud_endpoint,
+};
 use crate::{CollabError, CrdtStore, PeerIdentity, hex_encode};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use iroh::address_lookup::memory::MemoryLookup;
+use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
+use iroh::protocol::{AcceptError, ProtocolHandler, Router};
+use iroh::{Endpoint, EndpointAddr, RelayMap, RelayUrl, SecretKey};
 use serde::{Deserialize, Serialize};
 use srx_policy::ActorPrincipal;
 use srx_proto::EgressTier;
 use std::collections::BTreeMap;
 use std::net::IpAddr;
+use std::str::FromStr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// Hard snapshot size cap enforced on import and export (`8 MiB`).
 pub const MAX_WORKER_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024;
@@ -23,6 +33,13 @@ pub const DEFAULT_WORKER_IDLE_TTL_SECS: u64 = 60;
 pub const MAX_WORKER_IDLE_TTL_SECS: u64 = 86_400;
 /// Maximum allowed collaboration document identifier length in bytes.
 pub const MAX_COLLAB_DOC_ID_BYTES: usize = 256;
+/// Authenticated QUIC ALPN used by `CollabIrohNode` for live peer frames.
+pub const COLLAB_LIVE_ALPN: &[u8] = b"sharbh/collab-live/1";
+/// Maximum serialized length of one peer frame on `sharbh/collab-live/1` (`256 KiB`).
+pub const MAX_COLLAB_P2P_FRAME_BYTES: usize = 256 * 1024;
+const MAX_COLLAB_P2P_STREAMS_PER_CONN: usize = 32;
+const COLLAB_P2P_IO_TIMEOUT: Duration = Duration::from_secs(5);
+const COLLAB_P2P_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Domain separator for signed collaboration delta envelopes.
 const COLLAB_DELTA_DOMAIN: &[u8] = b"SRX-COLLAB-DELTA-V1\0";
 
@@ -191,8 +208,26 @@ fn is_local_or_private_ip(ip: IpAddr) -> bool {
     }
 }
 
+/// Authenticated P2P collaboration frame carried over `sharbh/collab-live/1`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum CollabWireFrame {
+    Cursor(PeerCursorState),
+    Follow {
+        follower_node_id: [u8; 32],
+        target_node_id: Option<[u8; 32]>,
+    },
+    Voice {
+        node_id: [u8; 32],
+        muted: bool,
+        deafened: bool,
+    },
+    Delta(SignedDeltaEnvelope),
+}
+
 /// Pure-Rust live collaboration engine run inside `srx-collab-worker`.
 pub struct CollabLiveEngine {
+    local_node_id: [u8; 32],
     egress: EgressTier,
     relay_url: Option<String>,
     peers: BTreeMap<[u8; 32], PeerIdentity>,
@@ -206,6 +241,7 @@ impl CollabLiveEngine {
     /// Creates a new fail-closed collaboration engine bound to `local_node_id` and `egress`.
     pub fn new(local_node_id: [u8; 32], egress: EgressTier) -> Self {
         Self {
+            local_node_id,
             egress,
             relay_url: None,
             peers: BTreeMap::new(),
@@ -214,6 +250,11 @@ impl CollabLiveEngine {
             channels: CollabChannelTree::new(),
             active_room: None,
         }
+    }
+
+    /// Returns this engine's local Ed25519 node identifier.
+    pub fn local_node_id(&self) -> [u8; 32] {
+        self.local_node_id
     }
 
     /// Returns the active relay URL once validated.
@@ -304,6 +345,72 @@ impl CollabLiveEngine {
             .apply_delta(&envelope.doc_id, &envelope.frame_bytes)
     }
 
+    /// Applies an incoming frame after enforcing sender identity equality with QUIC `remote_peer_id`.
+    pub fn apply_authenticated_wire_frame(
+        &mut self,
+        remote_peer_id: [u8; 32],
+        frame: CollabWireFrame,
+    ) -> Result<(), CollabError> {
+        if remote_peer_id == [0u8; 32] {
+            return Err(CollabError::Transport(
+                "zero remote_peer_id rejected".to_owned(),
+            ));
+        }
+        match frame {
+            CollabWireFrame::Cursor(cursor) => {
+                if cursor.node_id != remote_peer_id {
+                    return Err(CollabError::Transport(
+                        "spoofed cursor node_id does not match remote peer".to_owned(),
+                    ));
+                }
+                let _ = self.follow.update_cursor(cursor)?;
+                Ok(())
+            }
+            CollabWireFrame::Follow {
+                follower_node_id,
+                target_node_id,
+            } => {
+                if follower_node_id != remote_peer_id {
+                    return Err(CollabError::Transport(
+                        "spoofed follower_node_id does not match remote peer".to_owned(),
+                    ));
+                }
+                self.follow
+                    .set_peer_follow(follower_node_id, target_node_id);
+                Ok(())
+            }
+            CollabWireFrame::Voice {
+                node_id,
+                muted,
+                deafened,
+            } => {
+                if node_id != remote_peer_id {
+                    return Err(CollabError::Transport(
+                        "spoofed voice node_id does not match remote peer".to_owned(),
+                    ));
+                }
+                let room = self.active_room.as_mut().ok_or_else(|| {
+                    CollabError::Transport(
+                        "no active collaboration room for voice frame".to_owned(),
+                    )
+                })?;
+                room.set_deafened(&remote_peer_id, deafened)?;
+                if !deafened {
+                    room.set_muted(&remote_peer_id, muted)?;
+                }
+                Ok(())
+            }
+            CollabWireFrame::Delta(envelope) => {
+                if envelope.author_pubkey != remote_peer_id {
+                    return Err(CollabError::Transport(
+                        "spoofed delta author_pubkey does not match remote peer".to_owned(),
+                    ));
+                }
+                self.verify_and_merge_delta(&envelope)
+            }
+        }
+    }
+
     /// Exports a bounded JSON snapshot enforcing [`MAX_WORKER_SNAPSHOT_BYTES`].
     pub fn export_bounded_snapshot(&self, doc_id: &str) -> Result<Vec<u8>, CollabError> {
         let bytes = self.crdt.export_interop_json(doc_id)?;
@@ -314,6 +421,202 @@ impl CollabLiveEngine {
             });
         }
         Ok(bytes)
+    }
+}
+
+async fn write_collab_wire_frame(
+    send: &mut SendStream,
+    frame: &CollabWireFrame,
+) -> Result<(), CollabError> {
+    let payload = serde_json::to_vec(frame).map_err(|e| CollabError::Transport(e.to_string()))?;
+    if payload.is_empty() || payload.len() > MAX_COLLAB_P2P_FRAME_BYTES {
+        return Err(CollabError::Transport(format!(
+            "collab wire frame size {} out of bounds (1..={MAX_COLLAB_P2P_FRAME_BYTES})",
+            payload.len()
+        )));
+    }
+    let len_u32 = u32::try_from(payload.len())
+        .map_err(|_| CollabError::Transport("collab wire frame length overflow".to_owned()))?;
+    let mut wire = Vec::with_capacity(4 + payload.len());
+    wire.extend_from_slice(&len_u32.to_be_bytes());
+    wire.extend_from_slice(&payload);
+    tokio::time::timeout(COLLAB_P2P_IO_TIMEOUT, send.write_all(&wire))
+        .await
+        .map_err(|_| CollabError::Transport("collab wire write timed out".to_owned()))?
+        .map_err(|e| CollabError::Transport(format!("write collab wire frame: {e}")))
+}
+
+async fn read_collab_wire_frame(recv: &mut RecvStream) -> Result<CollabWireFrame, CollabError> {
+    let mut len_buf = [0u8; 4];
+    tokio::time::timeout(COLLAB_P2P_IO_TIMEOUT, recv.read_exact(&mut len_buf))
+        .await
+        .map_err(|_| CollabError::Transport("collab wire length read timed out".to_owned()))?
+        .map_err(|e| CollabError::Transport(format!("read collab wire length: {e}")))?;
+    let payload_len = usize::try_from(u32::from_be_bytes(len_buf))
+        .map_err(|_| CollabError::Transport("collab wire length conversion failed".to_owned()))?;
+    if payload_len == 0 || payload_len > MAX_COLLAB_P2P_FRAME_BYTES {
+        return Err(CollabError::Transport(format!(
+            "collab wire frame size {payload_len} out of bounds (1..={MAX_COLLAB_P2P_FRAME_BYTES})"
+        )));
+    }
+    let mut buf = vec![0u8; payload_len];
+    tokio::time::timeout(COLLAB_P2P_IO_TIMEOUT, recv.read_exact(&mut buf))
+        .await
+        .map_err(|_| CollabError::Transport("collab wire payload read timed out".to_owned()))?
+        .map_err(|e| CollabError::Transport(format!("read collab wire payload: {e}")))?;
+    serde_json::from_slice(&buf)
+        .map_err(|e| CollabError::Transport(format!("decode collab wire frame: {e}")))
+}
+
+#[derive(Clone)]
+struct CollabLiveProtocolHandler {
+    engine: Arc<Mutex<CollabLiveEngine>>,
+}
+
+impl std::fmt::Debug for CollabLiveProtocolHandler {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CollabLiveProtocolHandler").finish()
+    }
+}
+
+impl ProtocolHandler for CollabLiveProtocolHandler {
+    async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+        let remote_id = *connection.remote_id().as_bytes();
+        let mut handled = 0usize;
+        while handled < MAX_COLLAB_P2P_STREAMS_PER_CONN {
+            let (mut send, mut recv) =
+                match tokio::time::timeout(COLLAB_P2P_IO_TIMEOUT, connection.accept_bi()).await {
+                    Ok(Ok(streams)) => streams,
+                    Ok(Err(_)) | Err(_) => break,
+                };
+            handled += 1;
+            let frame = match read_collab_wire_frame(&mut recv).await {
+                Ok(f) => f,
+                Err(_) => {
+                    let _ = send.write_all(&[0u8]).await;
+                    let _ = send.finish();
+                    break;
+                }
+            };
+            let ok = self.engine.lock().ok().is_some_and(|mut eng| {
+                eng.apply_authenticated_wire_frame(remote_id, frame).is_ok()
+            });
+            let status_byte = if ok { 1u8 } else { 0u8 };
+            let _ = tokio::time::timeout(COLLAB_P2P_IO_TIMEOUT, send.write_all(&[status_byte]))
+                .await;
+            let _ = send.finish();
+        }
+        Ok(())
+    }
+}
+
+/// Authenticated `iroh` P2P node serving and sending `sharbh/collab-live/1` frames.
+pub struct CollabIrohNode {
+    endpoint: Endpoint,
+    mem_lookup: MemoryLookup,
+    router: Router,
+    engine: Arc<Mutex<CollabLiveEngine>>,
+}
+
+impl CollabIrohNode {
+    /// Binds an isolated `iroh` endpoint for `COLLAB_LIVE_ALPN`.
+    ///
+    /// Fails closed on `EgressTier::AirgapLocal` and refuses Zed/Delta cloud or SSRF relays.
+    pub async fn bind(
+        egress: EgressTier,
+        relay_url: Option<&str>,
+        secret_key: SecretKey,
+        engine: Arc<Mutex<CollabLiveEngine>>,
+    ) -> Result<Self, CollabError> {
+        if egress == EgressTier::AirgapLocal {
+            return Err(CollabError::RelayDeniedByEgress { tier: egress });
+        }
+        let custom_relay = match relay_url {
+            Some(url) => {
+                reject_zed_cloud_endpoint(url)?;
+                let parsed = RelayUrl::from_str(url)
+                    .map_err(|e| CollabError::Transport(format!("invalid relay_url: {e}")))?;
+                Some(RelayMap::from_iter([parsed]))
+            }
+            None => None,
+        };
+        let relay_mode = relay_mode_for_egress(egress, custom_relay)?;
+        let mem_lookup = MemoryLookup::new();
+        let endpoint = Endpoint::builder(presets::Minimal)
+            .secret_key(secret_key)
+            .address_lookup(mem_lookup.clone())
+            .relay_mode(relay_mode)
+            .bind()
+            .await
+            .map_err(|e| CollabError::Transport(format!("bind collab iroh endpoint: {e}")))?;
+        let handler = CollabLiveProtocolHandler {
+            engine: engine.clone(),
+        };
+        let router = Router::builder(endpoint.clone())
+            .accept(COLLAB_LIVE_ALPN, handler)
+            .spawn();
+        Ok(Self {
+            endpoint,
+            mem_lookup,
+            router,
+            engine,
+        })
+    }
+
+    /// Returns this node's reachable `EndpointAddr` for direct peer exchange.
+    pub fn addr(&self) -> EndpointAddr {
+        self.endpoint.addr()
+    }
+
+    /// Returns the shared [`CollabLiveEngine`].
+    pub fn engine(&self) -> &Arc<Mutex<CollabLiveEngine>> {
+        &self.engine
+    }
+
+    /// Registers a peer address in local memory lookup.
+    pub fn add_peer_addr(&self, remote: EndpointAddr) {
+        self.mem_lookup.add_endpoint_info(remote);
+    }
+
+    /// Sends one authenticated [`CollabWireFrame`] over `sharbh/collab-live/1` and waits for a 1-byte ack.
+    pub async fn send_frame(
+        &self,
+        peer_addr: EndpointAddr,
+        frame: &CollabWireFrame,
+    ) -> Result<bool, CollabError> {
+        let remote_id = peer_addr.id;
+        self.mem_lookup.add_endpoint_info(peer_addr);
+        let conn = tokio::time::timeout(
+            COLLAB_P2P_CONNECT_TIMEOUT,
+            self.endpoint.connect(remote_id, COLLAB_LIVE_ALPN),
+        )
+        .await
+        .map_err(|_| CollabError::Transport("connect collab peer timed out".to_owned()))?
+        .map_err(|e| CollabError::Transport(format!("connect collab peer: {e}")))?;
+        let (mut send, mut recv) = tokio::time::timeout(COLLAB_P2P_IO_TIMEOUT, conn.open_bi())
+            .await
+            .map_err(|_| CollabError::Transport("open collab stream timed out".to_owned()))?
+            .map_err(|e| CollabError::Transport(format!("open collab stream: {e}")))?;
+        let res = async {
+            write_collab_wire_frame(&mut send, frame).await?;
+            let _ = send.finish();
+            let mut ack = [0u8; 1];
+            tokio::time::timeout(COLLAB_P2P_IO_TIMEOUT, recv.read_exact(&mut ack))
+                .await
+                .map_err(|_| CollabError::Transport("collab ack read timed out".to_owned()))?
+                .map_err(|e| CollabError::Transport(format!("read collab ack: {e}")))?;
+            Ok::<bool, CollabError>(ack[0] == 1)
+        }
+        .await;
+        conn.close(0u32.into(), b"done");
+        res
+    }
+
+    /// Shuts down the router and endpoint cleanly.
+    pub async fn shutdown(self) -> Result<(), CollabError> {
+        let _ = self.router.shutdown().await;
+        self.endpoint.close().await;
+        Ok(())
     }
 }
 

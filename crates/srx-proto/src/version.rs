@@ -457,6 +457,10 @@ pub mod rpc_kind {
     pub const CMD_BLOB_WORKER_SEED: u16 = 0x0A18;
     pub const CMD_BLOB_WORKER_PROGRESS: u16 = 0x0A19;
     pub const CMD_BLOB_WORKER_SOFT_UNLOAD: u16 = 0x0A1A;
+    // Live collaboration worker-plane pipe IPC (`0x0A1B..=0x0A1D`).
+    pub const CMD_COLLAB_WORKER_CURSOR_UPSERT: u16 = 0x0A1B;
+    pub const CMD_COLLAB_WORKER_PEER_FOLLOW: u16 = 0x0A1C;
+    pub const CMD_COLLAB_WORKER_ERROR: u16 = 0x0A1D;
     pub const VOICE_START: u16 = 0x0A20;
     // Decentralized compute and inference mesh (`design/mesh.md`, `0x0B00..=0x0B0F`).
     pub const CMD_MESH_ENABLE: u16 = 0x0B00;
