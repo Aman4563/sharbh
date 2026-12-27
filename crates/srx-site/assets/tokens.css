@@ -2528,3 +2528,4 @@ main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 .home-brand-showcase .media-frame { margin: 0; display: flex; flex-direction: column; }
 .home-brand-showcase .media-frame--lockup > a { display: flex; flex: 1; align-items: center; justify-content: center; padding: 1.4rem 1.2rem; background: var(--srx-band); border-radius: 12px; }
 .home-brand-showcase .media-caption a { color: var(--srx-accent-hi); font-weight: 700; text-decoration: none; }
+@media (max-width: 600px) { .nx-flow-svg { min-width: 0; } }

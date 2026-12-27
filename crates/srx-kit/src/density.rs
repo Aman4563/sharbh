@@ -52,6 +52,45 @@ pub const fn morph_badge_radius_px(profile: FidelityProfile) -> u16 {
     }
 }
 
+/// Single-source canonical UI defaults shared across all six Sharbh surfaces.
+///
+/// Hardware/accessibility clamps (such as 10-foot TV `Comfortable` density or
+/// terminal `F0` tier range) derive from these base defaults via [`resolve_effective_density`]
+/// and [`crate::morph::TierRange`] rather than diverging at boot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SurfaceDefaults {
+    pub theme_slug: &'static str,
+    pub density: UiDensity,
+    pub morph_auto: bool,
+    pub fidelity: FidelityProfile,
+    pub workspace_mode: crate::WorkspaceMode,
+    pub card_radius_px: u16,
+    pub control_radius_px: u16,
+    pub inner_radius_px: u16,
+    pub badge_radius_px: u16,
+    pub segmented_inset_px: u16,
+    pub control_min_height_px: u16,
+    pub touch_min_target_px: u16,
+    pub tv_min_target_px: u16,
+}
+
+/// Canonical default appearance, mode, and concentric widget geometry across all 6 surfaces.
+pub const CANONICAL_SURFACE_DEFAULTS: SurfaceDefaults = SurfaceDefaults {
+    theme_slug: "sharbh-dark",
+    density: UiDensity::Normal,
+    morph_auto: true,
+    fidelity: FidelityProfile::Balanced,
+    workspace_mode: crate::WorkspaceMode::ThreadFirst,
+    card_radius_px: morph_card_radius_px(FidelityProfile::Balanced),
+    control_radius_px: morph_control_radius_px(FidelityProfile::Balanced),
+    inner_radius_px: morph_inner_radius_px(FidelityProfile::Balanced),
+    badge_radius_px: morph_badge_radius_px(FidelityProfile::Balanced),
+    segmented_inset_px: 3,
+    control_min_height_px: 34,
+    touch_min_target_px: 44,
+    tv_min_target_px: 64,
+};
+
 /// Base spatial grid unit in logical pixels (`brand/tokens.toml` `[spacing] unit_px = 4`).
 pub const DENSITY_UNIT_PX: u16 = 4;
 
@@ -378,8 +417,8 @@ impl MinimalShellState {
             inspector_open: false,
             terminal_drawer_open: false,
             diff_drawer_open: false,
-            fidelity: srx_proto::FidelityProfile::Flat,
-            density: UiDensity::Normal,
+            fidelity: CANONICAL_SURFACE_DEFAULTS.fidelity,
+            density: CANONICAL_SURFACE_DEFAULTS.density,
             turn_count: 0,
         }
     }
@@ -648,7 +687,7 @@ mod tests {
         assert!(!shell.inspector_open);
         assert!(!shell.terminal_drawer_open);
         assert!(!shell.diff_drawer_open);
-        assert_eq!(shell.fidelity, srx_proto::FidelityProfile::Flat);
+        assert_eq!(shell.fidelity, srx_proto::FidelityProfile::Balanced);
         assert_eq!(shell.density, UiDensity::Normal);
         assert_eq!(shell.turn_count, 0);
         assert!(shell.show_turn0_starter_chips());
@@ -686,6 +725,33 @@ mod tests {
             let decoded: Result<AppearanceResolvedEvent, _> = serde_json::from_str(&json);
             assert_eq!(decoded.ok().as_ref(), Some(&event));
         }
+    }
+
+    #[test]
+    fn canonical_surface_defaults_align_all_six_surfaces() {
+        assert_eq!(CANONICAL_SURFACE_DEFAULTS.theme_slug, "sharbh-dark");
+        assert_eq!(CANONICAL_SURFACE_DEFAULTS.density, UiDensity::Normal);
+        assert!(CANONICAL_SURFACE_DEFAULTS.morph_auto);
+        assert_eq!(
+            CANONICAL_SURFACE_DEFAULTS.fidelity,
+            FidelityProfile::Balanced
+        );
+        assert_eq!(
+            CANONICAL_SURFACE_DEFAULTS.workspace_mode,
+            crate::WorkspaceMode::ThreadFirst
+        );
+        assert_eq!(CANONICAL_SURFACE_DEFAULTS.card_radius_px, 12);
+        assert_eq!(CANONICAL_SURFACE_DEFAULTS.control_radius_px, 10);
+        assert_eq!(CANONICAL_SURFACE_DEFAULTS.inner_radius_px, 7);
+        assert_eq!(CANONICAL_SURFACE_DEFAULTS.badge_radius_px, 6);
+        assert_eq!(
+            CANONICAL_SURFACE_DEFAULTS.inner_radius_px
+                + CANONICAL_SURFACE_DEFAULTS.segmented_inset_px,
+            CANONICAL_SURFACE_DEFAULTS.control_radius_px
+        );
+        assert_eq!(CANONICAL_SURFACE_DEFAULTS.control_min_height_px, 34);
+        assert_eq!(CANONICAL_SURFACE_DEFAULTS.touch_min_target_px, 44);
+        assert_eq!(CANONICAL_SURFACE_DEFAULTS.tv_min_target_px, 64);
     }
 
     #[test]

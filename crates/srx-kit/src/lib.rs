@@ -58,13 +58,13 @@ pub use blobs::{
 };
 pub use breakpoints::{BreakpointClass, LayoutMetrics, LayoutPane, LayoutTree};
 pub use density::{
-    AppearanceResolvedEvent, DENSITY_UNIT_PX, DensityClampReason, DensityMetrics,
-    DensityResolution, DensitySource, DensityTransitionRecord, MAX_DENSITY_TRANSITION_RECORDS,
-    MinimalShellState, ShellDrawerIntent, TuiDensitySpacing, UiDensity,
-    canonical_density_vectors_yaml, density_metrics, effective_touch_target_android_dp,
-    effective_touch_target_pt, effective_tui_density, effective_tui_density_for_layout,
-    morph_badge_radius_px, morph_card_radius_px, morph_control_radius_px, morph_inner_radius_px,
-    resolve_effective_density,
+    AppearanceResolvedEvent, CANONICAL_SURFACE_DEFAULTS, DENSITY_UNIT_PX, DensityClampReason,
+    DensityMetrics, DensityResolution, DensitySource, DensityTransitionRecord,
+    MAX_DENSITY_TRANSITION_RECORDS, MinimalShellState, ShellDrawerIntent, SurfaceDefaults,
+    TuiDensitySpacing, UiDensity, canonical_density_vectors_yaml, density_metrics,
+    effective_touch_target_android_dp, effective_touch_target_pt, effective_tui_density,
+    effective_tui_density_for_layout, morph_badge_radius_px, morph_card_radius_px,
+    morph_control_radius_px, morph_inner_radius_px, resolve_effective_density,
 };
 pub use eval::{
     EvalCaseSummary, EvalGateStatus, EvalGateView, MAX_EVAL_CASES, MAX_EVAL_LABEL_BYTES,
