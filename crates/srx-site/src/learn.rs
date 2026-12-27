@@ -438,11 +438,13 @@ pub fn render_games_arcade(
 <a class=\"card-link\" href=\"{}\"><div><div class=\"eyebrow\">SHARBH ADE &middot; sr / srx</div><h3>6 Dedicated 3D Games</h3><p class=\"muted\">Play CEDAR: BREACH, UNDO: REWIND, TOKENS: CRUSH, LATTICE: TRISHULA, SWARM: REFINERY, and VOICE: GUARD inside one scoped WebGL2 engine.</p></div><span class=\"card-foot\">Launch CEDAR: BREACH {}</span></a>\n\
 <a class=\"card-link\" href=\"https://shulni.dev/learn/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">SHULNI COMPILER &middot; sn / .sn</div><h3>6 Shulni Compiler Games</h3><p class=\"muted\">Play EFFECT: BREAKER, ARENA: FLOOR, SECRET: OPAQUE, CAS: LEASE, C11: STRICT, and PQC: XWING across the Shulni arcade hub.</p></div><span class=\"card-foot\">shulni.dev/learn/ {}</span></a>\n\
 <a class=\"card-link\" href=\"https://prangri.dev/play/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">PRANGRI TOOLKIT &middot; pn</div><h3>6 Prangri Toolkit Games</h3><p class=\"muted\">Play CAPSULE: OCCLUDE, TILE: PACER, PALETTE: G13, SEAM: FAILOVER, GLYPH: ATLAS, and FOCUS: LOCK across the Prangri arcade hub.</p></div><span class=\"card-foot\">prangri.dev/play/ {}</span></a>\n\
+<a class=\"card-link\" href=\"https://mandrh.dev/play/\" rel=\"noopener noreferrer\"><div><div class=\"eyebrow\">MANDRH SUBSTRATE &middot; mn</div><h3>6 Mandrh OS Games</h3><p class=\"muted\">Play PCR-11: RATCHET, QUOTE: CUCKOO, BUDGET: 16GIB, IOMMU: RING0, CAP: ATTENUATE, and FORK: RESEED across the Mandrh arcade hub.</p></div><span class=\"card-foot\">mandrh.dev/play/ {}</span></a>\n\
 </div>\n\
 </section>\n",
         icon("gamepad-2"),
         render_game_cards(scenarios, href, games_base),
         href(&format!("{base}/cedar/")),
+        icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),

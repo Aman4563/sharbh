@@ -1625,6 +1625,7 @@ fn learn_play_hub_links_trinity_arcades() {
         .unwrap_or_else(|e| panic!("read learn/play/index.html failed: {e}"));
     assert!(html.contains("https://shulni.dev/learn/"));
     assert!(html.contains("https://prangri.dev/play/"));
+    assert!(html.contains("https://mandrh.dev/play/"));
     assert!(html.contains("/learn/play/cedar/"));
     for kw in ["3D runway", "focus ring", "clutch parry", "shader dither"] {
         assert!(html.contains(kw), "learn/play/index.html missing '{kw}'");
