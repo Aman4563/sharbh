@@ -63,7 +63,7 @@ fn percent_encode_query_value(input: &str) -> String {
 
 fn ssr_shell(title: &str, body: &str) -> String {
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{} — Sharbh Outliner</title></head><body><header><nav><a href=\"/notes\">Notes</a> · <a href=\"/journal\">Journal</a> · <a href=\"/agenda\">Agenda</a> · <a href=\"/neighbors\">Neighbors</a> · <a href=\"/srs\">SRS</a> · <a href=\"/graph\">Graph</a> · <a href=\"/outliner\">Editor</a></nav></header><main>{}</main></body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{} — Sharbh Outliner</title></head><body><header><nav><a href=\"/notes\">Notes</a> · <a href=\"/journal\">Journal</a> · <a href=\"/agenda\">Agenda</a> · <a href=\"/neighbors\">Neighbors</a> · <a href=\"/srs\">SRS</a> · <a href=\"/graph\">Graph</a> · <a href=\"/datalog\">Datalog</a> · <a href=\"/whiteboard\">Whiteboard</a> · <a href=\"/pdf\">PDF Notes</a> · <a href=\"/outliner\">Editor</a></nav></header><main>{}</main></body></html>",
         html_escape(title),
         body
     )
@@ -227,6 +227,139 @@ pub fn render_graph_page(layout: &srx_proto::GraphForceLayoutResp) -> String {
         layout.graph_rev
     );
     ssr_shell("Knowledge Graph", &body)
+}
+
+/// Renders the `0 B JS` SSR `/datalog` query form and escaped results (`DOCUMENT_CSP`).
+pub fn render_datalog_page(
+    query_expr: &str,
+    resp: Option<&srx_proto::GraphDatalogQueryResp>,
+) -> String {
+    let mut body = format!(
+        "<h1>Datalog Query</h1><form method=\"get\" action=\"/datalog\"><input type=\"text\" name=\"q\" value=\"{}\" placeholder=\"Datalog query\"><button type=\"submit\">Run Datalog</button></form>",
+        html_escape(query_expr)
+    );
+    if let Some(r) = resp {
+        body.push_str(&format!(
+            "<p>Total: {} · rev {} · strata {} · joins {} · depth {}</p>",
+            r.total_count, r.graph_rev, r.strata_used, r.joins_used, r.recursive_depth
+        ));
+        if let Some(diag) = &r.diagnostic {
+            body.push_str(&format!(
+                "<p role=\"alert\">[{}] {}</p>",
+                html_escape(&diag.code),
+                html_escape(&diag.message)
+            ));
+        }
+        body.push_str("<ul>");
+        for row in &r.rows {
+            let state = row.task_state.as_deref().unwrap_or("NOTE");
+            body.push_str(&format!(
+                "<li><strong>{}</strong> · {} — {}</li>",
+                html_escape(state),
+                html_escape(&row.slug),
+                html_escape(&row.body_redacted)
+            ));
+        }
+        if r.rows.is_empty() {
+            body.push_str("<li>No matching rows.</li>");
+        }
+        body.push_str("</ul>");
+    } else if !query_expr.trim().is_empty() {
+        body.push_str(
+            "<p>Query accepted. Connect an authenticated API session to execute against srxd.</p>",
+        );
+    } else {
+        body.push_str("<p>Enter a Datalog query expression above (0 B browser storage).</p>");
+    }
+    ssr_shell("Datalog Query", &body)
+}
+
+/// Renders the `0 B JS` SSR `/whiteboard` viewer with an escaped static SVG (`DOCUMENT_CSP`).
+pub fn render_whiteboard_page(
+    slug: &str,
+    doc: Option<&srx_kit::WhiteboardDocument>,
+    exists: bool,
+    blake3_hex: &str,
+) -> String {
+    let mut body = format!(
+        "<h1>Whiteboard: {}</h1><form method=\"get\" action=\"/whiteboard\"><input type=\"text\" name=\"slug\" value=\"{}\" placeholder=\"whiteboard slug\"><button type=\"submit\">Load Board</button></form>",
+        html_escape(slug),
+        html_escape(slug)
+    );
+    if exists && let Some(wb) = doc {
+        body.push_str(&format!(
+            "<p>{} · {} shape(s) · blake3 {}</p>",
+            html_escape(&wb.title),
+            wb.shapes.len(),
+            html_escape(blake3_hex)
+        ));
+        let mut svg = String::from(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 960 540\" width=\"960\" height=\"540\" role=\"img\">",
+        );
+        let mut rows = String::from("<ul>");
+        for shape in &wb.shapes {
+            let x = (u32::from(shape.x_bp) * 960) / 10_000;
+            let y = (u32::from(shape.y_bp) * 540) / 10_000;
+            let w = ((u32::from(shape.w_bp) * 960) / 10_000).max(20);
+            let h = ((u32::from(shape.h_bp) * 540) / 10_000).max(16);
+            svg.push_str(&format!(
+                "<g data-id=\"{}\"><rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"none\" stroke=\"currentColor\" /><text x=\"{}\" y=\"{}\">{}</text></g>",
+                html_escape(&shape.id),
+                x.saturating_add(6),
+                y.saturating_add(16),
+                html_escape(&shape.label)
+            ));
+            rows.push_str(&format!(
+                "<li><strong>{}</strong> [{}] ({}, {}) — {}</li>",
+                html_escape(&shape.id),
+                html_escape(shape.kind.as_str()),
+                shape.x_bp,
+                shape.y_bp,
+                html_escape(&shape.label)
+            ));
+        }
+        svg.push_str("</svg>");
+        rows.push_str("</ul>");
+        body.push_str(&svg);
+        body.push_str(&rows);
+    } else {
+        body.push_str("<p>No whiteboard loaded (whiteboards/&lt;slug&gt;.srx-board.yaml).</p>");
+    }
+    ssr_shell("Whiteboard", &body)
+}
+
+/// Renders the `0 B JS` SSR `/pdf` sidecar annotation viewer (`DOCUMENT_CSP`).
+pub fn render_pdf_notes_page(
+    stem: &str,
+    sidecar: Option<&srx_kit::PdfAnnotationSidecar>,
+    exists: bool,
+    blake3_hex: &str,
+) -> String {
+    let mut body = format!(
+        "<h1>PDF Notes: {}</h1><p>Source PDF read-only (annotations stored in sidecar YAML).</p><form method=\"get\" action=\"/pdf\"><input type=\"text\" name=\"stem\" value=\"{}\" placeholder=\"pdf stem\"><button type=\"submit\">Load PDF Notes</button></form>",
+        html_escape(stem),
+        html_escape(stem)
+    );
+    if exists && let Some(sc) = sidecar {
+        body.push_str(&format!(
+            "<p>{} annotation(s) · blake3 {}</p><ul>",
+            sc.annotations.len(),
+            html_escape(blake3_hex)
+        ));
+        for a in &sc.annotations {
+            body.push_str(&format!(
+                "<li><strong>{}</strong> p{} [{}] — {}</li>",
+                html_escape(&a.id),
+                a.page,
+                html_escape(a.kind.as_str()),
+                html_escape(&a.note_redacted)
+            ));
+        }
+        body.push_str("</ul>");
+    } else {
+        body.push_str("<p>No PDF annotation sidecar loaded.</p>");
+    }
+    ssr_shell("PDF Notes", &body)
 }
 
 /// Validates a sandboxed Outliner media asset (`<= 10 MiB`, no `.svg`/`.svgz`, safe vault path).
@@ -449,5 +582,86 @@ mod tests {
         assert!(!graph_html.contains("<script"));
         assert!(!graph_html.contains("<img onerror"));
         assert!(graph_html.contains("&lt;img onerror=1&gt;"));
+    }
+
+    #[test]
+    fn datalog_whiteboard_and_pdf_ssr_pages_escape_xss_and_emit_zero_js() {
+        let dl = render_datalog_page(
+            "<script>x()</script>",
+            Some(&srx_proto::GraphDatalogQueryResp {
+                graph_rev: 2,
+                preset: srx_proto::DatalogResultPreset::Compact,
+                strata_used: 1,
+                joins_used: 1,
+                recursive_depth: 0,
+                rows: vec![srx_proto::GraphQueryRow {
+                    slug: "<b>s</b>".to_owned(),
+                    rel_path: "pages/s.md".to_owned(),
+                    ord: 0,
+                    body_redacted: "<img onerror=1>".to_owned(),
+                    task_state: Some("TODO".to_owned()),
+                    priority: None,
+                    due_ns: None,
+                    trust_rank: TrustRank::RepoUnverified,
+                }],
+                total_count: 1,
+                next_cursor: None,
+                has_more: false,
+                cas_overflow_digest: None,
+                diagnostic: None,
+            }),
+        );
+        assert_zero_js_zero_storage(&dl);
+        assert!(dl.contains("action=\"/datalog\""));
+        assert!(dl.contains("&lt;script&gt;x()&lt;/script&gt;"));
+        assert!(dl.contains("&lt;img onerror=1&gt;"));
+
+        let wb = render_whiteboard_page(
+            "arch",
+            Some(&srx_kit::WhiteboardDocument {
+                version: 1,
+                title: "<script>wb</script>".to_owned(),
+                shapes: vec![srx_kit::WhiteboardShape {
+                    id: "s1".to_owned(),
+                    kind: srx_kit::WhiteboardShapeKind::Rect,
+                    x_bp: 1000,
+                    y_bp: 1000,
+                    w_bp: 2000,
+                    h_bp: 1000,
+                    label: "<img src=x onerror=1>".to_owned(),
+                    target: String::new(),
+                }],
+            }),
+            true,
+            "abcd",
+        );
+        assert_zero_js_zero_storage(&wb);
+        assert!(wb.contains("<svg "));
+        assert!(wb.contains("&lt;script&gt;wb&lt;/script&gt;"));
+        assert!(wb.contains("&lt;img src=x onerror=1&gt;"));
+
+        let pdf = render_pdf_notes_page(
+            "paper",
+            Some(&srx_kit::PdfAnnotationSidecar {
+                version: 1,
+                pdf_stem: "paper".to_owned(),
+                annotations: vec![srx_kit::PdfAnnotation {
+                    id: "a1".to_owned(),
+                    page: 3,
+                    kind: srx_kit::PdfAnnotKind::Highlight,
+                    x_bp: 500,
+                    y_bp: 500,
+                    w_bp: 1000,
+                    h_bp: 400,
+                    color: "#f5c542".to_owned(),
+                    note_redacted: "<script>p</script>".to_owned(),
+                }],
+            }),
+            true,
+            "ef01",
+        );
+        assert_zero_js_zero_storage(&pdf);
+        assert!(pdf.contains("Source PDF read-only"));
+        assert!(pdf.contains("&lt;script&gt;p&lt;/script&gt;"));
     }
 }

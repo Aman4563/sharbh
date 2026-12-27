@@ -70,6 +70,9 @@ pub struct DesktopOutlinerState {
     pub active_pdf_blake3: [u8; 32],
     pub active_pdf_annots: Option<srx_kit::PdfAnnotationSidecar>,
     pub datalog_last_summary: Option<String>,
+    pub datalog_query_input: String,
+    pub datalog_last_rows: Vec<srx_proto::GraphQueryRow>,
+    pub datalog_last_diagnostic: Option<srx_proto::GraphQueryDiagnostic>,
     pub live_embed_opt_in: bool,
     pub active_live_embeds: usize,
 }
@@ -111,6 +114,9 @@ impl Default for DesktopOutlinerState {
             active_pdf_blake3: *blake3::hash(b"").as_bytes(),
             active_pdf_annots: None,
             datalog_last_summary: None,
+            datalog_query_input: String::new(),
+            datalog_last_rows: Vec::new(),
+            datalog_last_diagnostic: None,
             live_embed_opt_in: false,
             active_live_embeds: 0,
         }
@@ -289,6 +295,179 @@ impl DesktopOutlinerState {
     pub fn load_pdf_annotations(&mut self, stem: String, sidecar: srx_kit::PdfAnnotationSidecar) {
         self.active_pdf_stem = Some(stem);
         self.active_pdf_annots = Some(sidecar);
+    }
+
+    /// Appends one secret-checked shape to the active whiteboard using integer basis points.
+    pub fn add_whiteboard_shape(
+        &mut self,
+        kind: srx_kit::WhiteboardShapeKind,
+        label: impl Into<String>,
+        target: impl Into<String>,
+    ) -> Result<String, String> {
+        let label = label.into();
+        let target = target.into();
+        let matcher = LinearSecretMatcher::default();
+        if matches!(
+            matcher.scan(label.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) || matches!(
+            matcher.scan(target.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            self.auto_save_paused_reason =
+                Some("Secret detected in whiteboard shape; edit rejected.".to_owned());
+            return Err("secret_detected".to_owned());
+        }
+        let slug = self
+            .active_whiteboard_slug
+            .clone()
+            .unwrap_or_else(|| "default".to_owned());
+        if self.active_whiteboard_slug.is_none() {
+            self.active_whiteboard_slug = Some(slug.clone());
+        }
+        let doc = self
+            .active_whiteboard
+            .get_or_insert_with(|| srx_kit::WhiteboardDocument {
+                version: 1,
+                title: slug,
+                shapes: Vec::new(),
+            });
+        if doc.shapes.len() >= srx_kit::MAX_WHITEBOARD_SHAPES {
+            return Err(format!(
+                "whiteboard shape limit {} reached",
+                srx_kit::MAX_WHITEBOARD_SHAPES
+            ));
+        }
+        let mut n = doc.shapes.len().saturating_add(1);
+        let id = loop {
+            let candidate = format!("s{n}");
+            if !doc.shapes.iter().any(|s| s.id == candidate) {
+                break candidate;
+            }
+            n = n.saturating_add(1);
+        };
+        let idx = doc.shapes.len();
+        let x_bp = u16::try_from(500 + (idx % 5) * 1800)
+            .unwrap_or(8_500)
+            .min(8_500);
+        let y_bp = u16::try_from(500 + (idx / 5) * 1400)
+            .unwrap_or(8_500)
+            .min(8_500);
+        doc.shapes.push(srx_kit::WhiteboardShape {
+            id: id.clone(),
+            kind,
+            x_bp,
+            y_bp,
+            w_bp: 1_600,
+            h_bp: 900,
+            label,
+            target,
+        });
+        self.auto_save_paused_reason = None;
+        Ok(id)
+    }
+
+    /// Nudges a whiteboard shape by `(dx_bp, dy_bp)`, clamped to `0..=10_000`.
+    pub fn nudge_whiteboard_shape(&mut self, shape_id: &str, dx_bp: i32, dy_bp: i32) -> bool {
+        let Some(doc) = self.active_whiteboard.as_mut() else {
+            return false;
+        };
+        let Some(shape) = doc.shapes.iter_mut().find(|s| s.id == shape_id) else {
+            return false;
+        };
+        let next_x = (i32::from(shape.x_bp).saturating_add(dx_bp)).clamp(0, 10_000);
+        let next_y = (i32::from(shape.y_bp).saturating_add(dy_bp)).clamp(0, 10_000);
+        shape.x_bp = u16::try_from(next_x).unwrap_or(0);
+        shape.y_bp = u16::try_from(next_y).unwrap_or(0);
+        true
+    }
+
+    /// Removes one shape by ID from the active whiteboard.
+    pub fn remove_whiteboard_shape(&mut self, shape_id: &str) -> bool {
+        let Some(doc) = self.active_whiteboard.as_mut() else {
+            return false;
+        };
+        let before = doc.shapes.len();
+        doc.shapes.retain(|s| s.id != shape_id);
+        doc.shapes.len() < before
+    }
+
+    /// Appends one secret-checked annotation to the read-only PDF sidecar (`FF-239`).
+    pub fn add_pdf_annotation(
+        &mut self,
+        page: u32,
+        kind: srx_kit::PdfAnnotKind,
+        note: impl Into<String>,
+    ) -> Result<String, String> {
+        let note = note.into();
+        if matches!(
+            LinearSecretMatcher::default().scan(note.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            self.auto_save_paused_reason =
+                Some("Secret detected in PDF annotation; edit rejected.".to_owned());
+            return Err("secret_detected".to_owned());
+        }
+        let stem = self
+            .active_pdf_stem
+            .clone()
+            .unwrap_or_else(|| "notes".to_owned());
+        if self.active_pdf_stem.is_none() {
+            self.active_pdf_stem = Some(stem.clone());
+        }
+        let sidecar = self
+            .active_pdf_annots
+            .get_or_insert_with(|| srx_kit::PdfAnnotationSidecar {
+                version: 1,
+                pdf_stem: stem,
+                annotations: Vec::new(),
+            });
+        if sidecar.annotations.len() >= srx_kit::MAX_PDF_ANNOTATIONS {
+            return Err(format!(
+                "pdf annotation limit {} reached",
+                srx_kit::MAX_PDF_ANNOTATIONS
+            ));
+        }
+        let mut n = sidecar.annotations.len().saturating_add(1);
+        let id = loop {
+            let candidate = format!("a{n}");
+            if !sidecar.annotations.iter().any(|a| a.id == candidate) {
+                break candidate;
+            }
+            n = n.saturating_add(1);
+        };
+        let color = match kind {
+            srx_kit::PdfAnnotKind::Highlight => "#f5c542",
+            srx_kit::PdfAnnotKind::StickyNote => "#4aa3ff",
+            srx_kit::PdfAnnotKind::InkStroke => "#ff6b6b",
+        };
+        let idx = sidecar.annotations.len();
+        let y_bp = u16::try_from(1_000 + (idx % 8) * 900)
+            .unwrap_or(8_200)
+            .min(9_000);
+        sidecar.annotations.push(srx_kit::PdfAnnotation {
+            id: id.clone(),
+            page: page.max(1),
+            kind,
+            x_bp: 1_000,
+            y_bp,
+            w_bp: 3_000,
+            h_bp: 500,
+            color: color.to_owned(),
+            note_redacted: note,
+        });
+        self.auto_save_paused_reason = None;
+        Ok(id)
+    }
+
+    /// Removes one annotation by ID from the active PDF sidecar.
+    pub fn remove_pdf_annotation(&mut self, annot_id: &str) -> bool {
+        let Some(sidecar) = self.active_pdf_annots.as_mut() else {
+            return false;
+        };
+        let before = sidecar.annotations.len();
+        sidecar.annotations.retain(|a| a.id != annot_id);
+        sidecar.annotations.len() < before
     }
 
     /// Updates the deterministic Graph View force layout (`FF-235`).
@@ -863,6 +1042,71 @@ pub fn render_outliner_stage(
                             .child("Refresh"),
                     ),
             );
+        let datalog_focused = view.active_input == crate::gpui::state::InputTarget::OutlinerDatalog;
+        panel = panel.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .id("outliner-datalog-input")
+                        .flex_1()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(if datalog_focused {
+                            chrome.accent_primary
+                        } else {
+                            border
+                        }))
+                        .text_xs()
+                        .text_color(rgba8(if state.datalog_query_input.is_empty() {
+                            chrome.fg_muted
+                        } else {
+                            chrome.fg_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.active_input = crate::gpui::state::InputTarget::OutlinerDatalog;
+                            cx.notify();
+                        }))
+                        .child(if state.datalog_query_input.is_empty() {
+                            "Datalog query (click to type, Enter to run)".to_owned()
+                        } else {
+                            state.datalog_query_input.clone()
+                        }),
+                )
+                .child(
+                    div()
+                        .id("outliner-datalog-run")
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_selection))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.request_outliner_datalog_query();
+                            cx.notify();
+                        }))
+                        .child("Run Datalog"),
+                ),
+        );
+        if let Some(diag) = &state.datalog_last_diagnostic {
+            panel = panel.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.accent_primary))
+                    .child(format!("[{}] {}", diag.code, diag.message)),
+            );
+        }
         if let Some(summary) = &state.datalog_last_summary {
             panel = panel.child(
                 div()
@@ -870,6 +1114,12 @@ pub fn render_outliner_stage(
                     .text_color(rgba8(chrome.accent_primary))
                     .child(format!("Datalog: {summary}")),
             );
+        }
+        for row in state.datalog_last_rows.iter().take(24) {
+            let state_label = row.task_state.as_deref().unwrap_or("NOTE");
+            panel = panel.child(div().text_xs().text_color(rgba8(chrome.fg_primary)).child(
+                format!("  [{state_label}] {} — {}", row.slug, row.body_redacted),
+            ));
         }
         if let Some(layout) = &state.force_layout {
             for node in layout.nodes.iter().take(24) {
@@ -1000,6 +1250,139 @@ pub fn render_outliner_stage(
                             }))
                             .child("Save PDF Notes"),
                     ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("whiteboard-add-rect")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if !this.shell.is_kiosk_tv() {
+                                    let _ = this.outliner.add_whiteboard_shape(
+                                        srx_kit::WhiteboardShapeKind::Rect,
+                                        "Node",
+                                        "",
+                                    );
+                                    cx.notify();
+                                }
+                            }))
+                            .child("+ Rect"),
+                    )
+                    .child(
+                        div()
+                            .id("whiteboard-add-text")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if !this.shell.is_kiosk_tv() {
+                                    let _ = this.outliner.add_whiteboard_shape(
+                                        srx_kit::WhiteboardShapeKind::Text,
+                                        "Note",
+                                        "",
+                                    );
+                                    cx.notify();
+                                }
+                            }))
+                            .child("+ Text"),
+                    )
+                    .child(
+                        div()
+                            .id("whiteboard-add-embed")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if !this.shell.is_kiosk_tv() {
+                                    let target = if this.outliner.active_slug.is_empty() {
+                                        "index".to_owned()
+                                    } else {
+                                        this.outliner.active_slug.clone()
+                                    };
+                                    let _ = this.outliner.add_whiteboard_shape(
+                                        srx_kit::WhiteboardShapeKind::PageEmbed,
+                                        target.clone(),
+                                        target,
+                                    );
+                                    cx.notify();
+                                }
+                            }))
+                            .child("+ Page Embed"),
+                    )
+                    .child(
+                        div()
+                            .id("pdf-add-highlight")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if !this.shell.is_kiosk_tv() {
+                                    let _ = this.outliner.add_pdf_annotation(
+                                        1,
+                                        srx_kit::PdfAnnotKind::Highlight,
+                                        "Highlight",
+                                    );
+                                    cx.notify();
+                                }
+                            }))
+                            .child("+ Highlight"),
+                    )
+                    .child(
+                        div()
+                            .id("pdf-add-sticky")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if !this.shell.is_kiosk_tv() {
+                                    let _ = this.outliner.add_pdf_annotation(
+                                        1,
+                                        srx_kit::PdfAnnotKind::StickyNote,
+                                        "Sticky note",
+                                    );
+                                    cx.notify();
+                                }
+                            }))
+                            .child("+ Sticky Note"),
+                    ),
             );
         if let Some(reason) = &state.auto_save_paused_reason {
             panel = panel.child(
@@ -1029,18 +1412,76 @@ pub fn render_outliner_stage(
                         doc.shapes.len()
                     )),
             );
-            for shape in doc.shapes.iter().take(24) {
-                panel = panel.child(div().text_xs().text_color(rgba8(chrome.fg_primary)).child(
-                    format!(
-                        "• [{}] {} ({}, {}) {} -> {}",
-                        shape.kind.as_str(),
-                        shape.id,
-                        shape.x_bp,
-                        shape.y_bp,
-                        shape.label,
-                        shape.target
-                    ),
-                ));
+            for (idx, shape) in doc.shapes.iter().take(24).enumerate() {
+                let id_nudge = shape.id.clone();
+                let id_del = shape.id.clone();
+                panel = panel.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .child(format!(
+                                    "• [{}] {} ({}, {}) {} -> {}",
+                                    shape.kind.as_str(),
+                                    shape.id,
+                                    shape.x_bp,
+                                    shape.y_bp,
+                                    shape.label,
+                                    shape.target
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("whiteboard-nudge-{idx}")))
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_canvas))
+                                        .border_1()
+                                        .border_color(rgba8(border))
+                                        .text_xs()
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if !this.shell.is_kiosk_tv() {
+                                                this.outliner
+                                                    .nudge_whiteboard_shape(&id_nudge, 250, 150);
+                                                cx.notify();
+                                            }
+                                        }))
+                                        .child("Nudge"),
+                                )
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("whiteboard-del-{idx}")))
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_canvas))
+                                        .border_1()
+                                        .border_color(rgba8(border))
+                                        .text_xs()
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if !this.shell.is_kiosk_tv() {
+                                                this.outliner.remove_whiteboard_shape(&id_del);
+                                                cx.notify();
+                                            }
+                                        }))
+                                        .child("Remove"),
+                                ),
+                        ),
+                );
             }
         } else {
             panel = panel.child(
@@ -1062,10 +1503,39 @@ pub fn render_outliner_stage(
                         sidecar.annotations.len()
                     )),
             );
-            for a in sidecar.annotations.iter().take(16) {
-                panel = panel.child(div().text_xs().text_color(rgba8(chrome.fg_muted)).child(
-                    format!("  p{} [{}] {}", a.page, a.kind.as_str(), a.note_redacted),
-                ));
+            for (idx, a) in sidecar.annotations.iter().take(16).enumerate() {
+                let id_del = a.id.clone();
+                panel =
+                    panel.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(div().text_xs().text_color(rgba8(chrome.fg_muted)).child(
+                                format!("  p{} [{}] {}", a.page, a.kind.as_str(), a.note_redacted),
+                            ))
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("pdf-del-{idx}")))
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_canvas))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.outliner.remove_pdf_annotation(&id_del);
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child("Remove"),
+                            ),
+                    );
             }
         }
         return body.child(panel);
@@ -1463,5 +1933,58 @@ mod tests {
         assert!(st.active_whiteboard.is_some());
         assert_eq!(st.active_pdf_stem.as_deref(), Some("paper"));
         assert!(st.active_pdf_annots.is_some());
+    }
+
+    #[test]
+    fn v040_whiteboard_and_pdf_editing_enforces_bounds_and_secret_guard() {
+        let mut st = DesktopOutlinerState::default();
+
+        // Rejects secret tokens before mutating state.
+        let secret_wb = st.add_whiteboard_shape(
+            srx_kit::WhiteboardShapeKind::Text,
+            "ghp_1234567890abcdef1234567890abcdef1234",
+            "",
+        );
+        assert!(secret_wb.is_err());
+        assert!(st.auto_save_paused_reason.is_some());
+        assert!(st.active_whiteboard.is_none());
+
+        let id1 = st
+            .add_whiteboard_shape(srx_kit::WhiteboardShapeKind::Rect, "API", "")
+            .unwrap_or_else(|e| panic!("add shape failed: {e}"));
+        assert!(st.auto_save_paused_reason.is_none());
+        assert!(st.nudge_whiteboard_shape(&id1, 20_000, -20_000));
+        let shape = &st
+            .active_whiteboard
+            .as_ref()
+            .unwrap_or_else(|| panic!("missing board"))
+            .shapes[0];
+        assert_eq!(shape.x_bp, 10_000);
+        assert_eq!(shape.y_bp, 0);
+        assert!(st.remove_whiteboard_shape(&id1));
+        assert!(!st.remove_whiteboard_shape(&id1));
+
+        let secret_pdf = st.add_pdf_annotation(
+            1,
+            srx_kit::PdfAnnotKind::StickyNote,
+            "ghp_1234567890abcdef1234567890abcdef1234",
+        );
+        assert!(secret_pdf.is_err());
+        assert!(st.auto_save_paused_reason.is_some());
+        assert!(st.active_pdf_annots.is_none());
+
+        let aid = st
+            .add_pdf_annotation(2, srx_kit::PdfAnnotKind::Highlight, "Key lemma")
+            .unwrap_or_else(|e| panic!("add pdf annot failed: {e}"));
+        assert_eq!(
+            st.active_pdf_annots
+                .as_ref()
+                .unwrap_or_else(|| panic!("missing sidecar"))
+                .annotations
+                .len(),
+            1
+        );
+        assert!(st.remove_pdf_annotation(&aid));
+        assert!(!st.remove_pdf_annotation(&aid));
     }
 }

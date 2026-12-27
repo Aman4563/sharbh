@@ -3881,6 +3881,59 @@ fn collab_peer_node_id_parser_validates_hex_and_rejects_zero() {
 }
 
 #[test]
+fn outliner_datalog_input_target_typing_and_result_rows_work() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.active_input = crate::gpui::state::InputTarget::OutlinerDatalog;
+    assert!(view.handle_key_input_full("t", Some("t"), false, false, false, false));
+    assert!(view.handle_key_input_full("o", Some("o"), false, false, false, false));
+    assert!(view.handle_key_input_full("d", Some("d"), false, false, false, false));
+    assert!(view.handle_key_input_full("o", Some("o"), false, false, false, false));
+    assert_eq!(view.outliner.datalog_query_input, "todo");
+
+    // Enter triggers request_outliner_datalog_query (safe no-op when offline/no vault).
+    assert!(view.handle_key_input_full("enter", None, false, false, false, false));
+
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::GraphDatalogQuery(
+            srx_proto::GraphDatalogQueryResp {
+                graph_rev: 9,
+                preset: srx_proto::DatalogResultPreset::Compact,
+                strata_used: 1,
+                joins_used: 1,
+                recursive_depth: 0,
+                rows: vec![srx_proto::GraphQueryRow {
+                    slug: "plan".to_owned(),
+                    rel_path: "pages/plan.md".to_owned(),
+                    ord: 0,
+                    body_redacted: "Ship Wave 8".to_owned(),
+                    task_state: Some("TODO".to_owned()),
+                    priority: Some(1),
+                    due_ns: None,
+                    trust_rank: srx_proto::TrustRank::OperatorSigned,
+                }],
+                total_count: 1,
+                next_cursor: None,
+                has_more: false,
+                cas_overflow_digest: None,
+                diagnostic: Some(srx_proto::GraphQueryDiagnostic {
+                    code: "OK_NOTE".to_owned(),
+                    message: "Bounded scan".to_owned(),
+                }),
+            },
+        ))
+    );
+    assert_eq!(view.outliner.datalog_last_rows.len(), 1);
+    assert_eq!(view.outliner.datalog_last_rows[0].slug, "plan");
+    assert_eq!(
+        view.outliner
+            .datalog_last_diagnostic
+            .as_ref()
+            .map(|d| d.code.as_str()),
+        Some("OK_NOTE")
+    );
+}
+
+#[test]
 fn collab_join_and_leave_room_enforce_kiosk_and_relay_guards() {
     use crate::gpui::chrome::multiplayer_pill_label;
 

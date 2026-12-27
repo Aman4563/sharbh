@@ -1136,6 +1136,7 @@ impl SharbhDesktopView {
             InputTarget::ScheduleCron => Some(&mut self.tasks_tool.schedule_cron),
             InputTarget::OcSessionSearch => Some(&mut self.oc.session_query),
             InputTarget::OcTimelineFind => Some(&mut self.oc.timeline_find),
+            InputTarget::OutlinerDatalog => Some(&mut self.outliner.datalog_query_input),
         }
     }
 

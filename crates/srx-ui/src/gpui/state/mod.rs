@@ -47,6 +47,7 @@ pub enum InputTarget {
     ScheduleCron,
     OcSessionSearch,
     OcTimelineFind,
+    OutlinerDatalog,
 }
 
 /// Overlay views hosted temporarily on `MainStage` (replacing legacy flat `DesktopTab`s).

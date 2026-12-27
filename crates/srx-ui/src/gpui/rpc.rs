@@ -1024,6 +1024,8 @@ impl SharbhDesktopView {
                     resp.joins_used,
                     resp.recursive_depth
                 ));
+                self.outliner.datalog_last_rows = resp.rows;
+                self.outliner.datalog_last_diagnostic = resp.diagnostic;
                 true
             }
             DesktopLiveResult::SrsDueList(resp) => {
@@ -1154,6 +1156,27 @@ impl SharbhDesktopView {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    }
+
+    /// Requests a bounded Datalog query from `srxd` without blocking the UI thread.
+    pub fn request_outliner_datalog_query(&mut self) {
+        let query_expr = self.outliner.datalog_query_input.trim().to_owned();
+        if query_expr.is_empty() {
+            self.outliner.datalog_last_summary =
+                Some("Enter a Datalog query expression.".to_owned());
+            return;
+        }
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let action = DesktopLiveAction::GraphDatalogQuery(srx_proto::GraphDatalogQueryReq {
+            vault_root,
+            query_expr,
+            preset: Some(srx_proto::DatalogResultPreset::Compact),
+            limit: 50,
+            cursor: None,
+        });
+        let _ = self.submit_daemon_action(action, None, false);
     }
 
     /// Requests due `#card` SRS entries from `srxd` without blocking the UI thread.

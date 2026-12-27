@@ -826,6 +826,11 @@ impl SharbhDesktopView {
                         self.active_input = InputTarget::None;
                         return true;
                     }
+                    InputTarget::OutlinerDatalog => {
+                        self.request_outliner_datalog_query();
+                        self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                        return true;
+                    }
                     InputTarget::None | InputTarget::TerminalLive | InputTarget::EditorCanvas => {
                         Ok(())
                     }

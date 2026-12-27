@@ -1562,6 +1562,40 @@ fn dispatch(
             };
             HttpResponse::html(200, crate::outliner::render_graph_page(&empty_layout))
         }
+        ("GET", "/datalog") => {
+            let q = req.query.get("q").map(String::as_str).unwrap_or("");
+            if q.len() > 4_096 {
+                HttpResponse::err_json(&WebError::BadRequest(
+                    "Datalog query exceeds 4096 bytes.".to_owned(),
+                ))
+            } else {
+                HttpResponse::html(200, crate::outliner::render_datalog_page(q, None))
+            }
+        }
+        ("GET", "/whiteboard") => {
+            let slug = req
+                .query
+                .get("slug")
+                .map(String::as_str)
+                .unwrap_or("default");
+            match validate_outliner_slug(slug) {
+                Ok(safe_slug) => HttpResponse::html(
+                    200,
+                    crate::outliner::render_whiteboard_page(safe_slug, None, false, ""),
+                ),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/pdf") => {
+            let stem = req.query.get("stem").map(String::as_str).unwrap_or("notes");
+            match validate_outliner_slug(stem) {
+                Ok(safe_stem) => HttpResponse::html(
+                    200,
+                    crate::outliner::render_pdf_notes_page(safe_stem, None, false, ""),
+                ),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
         ("GET", "/outliner") => {
             let rel_path = req
                 .query
@@ -17261,12 +17295,27 @@ mod editor_web_tests {
         let auth = Mutex::new(WebAuthState::new());
         let peer: SocketAddr = "127.0.0.1:42000".parse().unwrap_or_else(|e| panic!("{e}"));
 
-        // GET /srs and GET /graph return 200 with zero <script> and strict CSP.
-        for path in ["/srs", "/graph"] {
+        // GET /srs, /graph, /datalog, /whiteboard, /pdf return 200 with zero <script> and strict CSP.
+        for (path, query) in [
+            ("/srs", BTreeMap::new()),
+            ("/graph", BTreeMap::new()),
+            (
+                "/datalog",
+                BTreeMap::from([("q".to_owned(), "test".to_owned())]),
+            ),
+            (
+                "/whiteboard",
+                BTreeMap::from([("slug".to_owned(), "arch".to_owned())]),
+            ),
+            (
+                "/pdf",
+                BTreeMap::from([("stem".to_owned(), "paper".to_owned())]),
+            ),
+        ] {
             let req = HttpRequest {
                 method: "GET".to_owned(),
                 path: path.to_owned(),
-                query: BTreeMap::new(),
+                query,
                 headers: BTreeMap::new(),
                 body: Vec::new(),
             };
@@ -17285,6 +17334,21 @@ mod editor_web_tests {
                 "GET {path} CSP"
             );
         }
+
+        // Unsafe whiteboard slug is rejected fail-closed.
+        let bad_wb = HttpRequest {
+            method: "GET".to_owned(),
+            path: "/whiteboard".to_owned(),
+            query: BTreeMap::from([("slug".to_owned(), "../evil".to_owned())]),
+            headers: BTreeMap::new(),
+            body: Vec::new(),
+        };
+        let bad_wb_resp = dispatch(&bad_wb, peer, &cfg, &auth, b"", b"");
+        assert!(
+            matches!(bad_wb_resp.status, 400 | 403),
+            "expected 400/403 for ../evil, got {}",
+            bad_wb_resp.status
+        );
 
         // Unauthenticated POST /api/v1/outliner/datalog returns 401.
         let unauth_req = HttpRequest {

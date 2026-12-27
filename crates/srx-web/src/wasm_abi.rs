@@ -101,6 +101,327 @@ fn write_error_out(host: &mut WasmEditorHost, msg: String) {
     host.last_count = 0;
 }
 
+fn contains_secret_token(text: &str) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
+        matches!(
+            LinearSecretMatcher::default().scan(text.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        )
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        const PREFIXES: &[&str] = &[
+            "ghp_",
+            "gho_",
+            "ghu_",
+            "ghs_",
+            "ghr_",
+            "github_pat_",
+            "sk-",
+            "AKIA",
+            "ASIA",
+            "AIza",
+            "xoxb-",
+            "xoxp-",
+            "-----BEGIN ",
+            "Bearer ",
+        ];
+        PREFIXES.iter().any(|p| text.contains(p))
+    }
+}
+
+/// Mutates a YAML whiteboard document in `in_buf` (`0` = parse, `1` = add, `2` = remove, `3` = nudge).
+// SAFETY: Exports a flat scalar-only C ABI symbol with zero pointer arguments.
+#[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn srx_web_whiteboard_mutate(op_kind: u32) -> u32 {
+    #[derive(serde::Deserialize)]
+    struct Req {
+        #[serde(default)]
+        yaml: String,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        kind: Option<String>,
+        #[serde(default)]
+        label: Option<String>,
+        #[serde(default)]
+        target: Option<String>,
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        dx_bp: i32,
+        #[serde(default)]
+        dy_bp: i32,
+    }
+    #[derive(Serialize)]
+    struct Resp {
+        yaml: String,
+        shape_count: usize,
+    }
+    let mut guard = match HOST.lock() {
+        Ok(g) => g,
+        Err(poisoned) => {
+            let mut g = poisoned.into_inner();
+            *g = None;
+            return RC_POISONED;
+        }
+    };
+    let host = guard.get_or_insert_with(WasmEditorHost::default);
+    let Ok(req) = serde_json::from_slice::<Req>(&host.in_buf) else {
+        write_error_out(host, "invalid whiteboard mutate JSON".to_owned());
+        return RC_INVALID_UTF8;
+    };
+    let mut doc = if req.yaml.trim().is_empty() {
+        srx_kit::WhiteboardDocument {
+            version: 1,
+            title: req.title.unwrap_or_else(|| "default".to_owned()),
+            shapes: Vec::new(),
+        }
+    } else {
+        match srx_kit::parse_whiteboard_yaml(&req.yaml) {
+            Ok(d) => d,
+            Err(e) => {
+                write_error_out(host, e);
+                return RC_EDIT_FAILED;
+            }
+        }
+    };
+    match op_kind {
+        0 => {}
+        1 => {
+            let label = req.label.unwrap_or_default();
+            let target = req.target.unwrap_or_default();
+            if contains_secret_token(&label) || contains_secret_token(&target) {
+                write_error_out(
+                    host,
+                    "secret detected in whiteboard shape; mutation rejected".to_owned(),
+                );
+                return RC_EDIT_FAILED;
+            }
+            if doc.shapes.len() >= srx_kit::MAX_WHITEBOARD_SHAPES {
+                write_error_out(host, "whiteboard shape limit reached".to_owned());
+                return RC_EDIT_FAILED;
+            }
+            let kind =
+                match srx_kit::WhiteboardShapeKind::parse(req.kind.as_deref().unwrap_or("rect")) {
+                    Ok(k) => k,
+                    Err(e) => {
+                        write_error_out(host, e);
+                        return RC_EDIT_FAILED;
+                    }
+                };
+            let mut n = doc.shapes.len().saturating_add(1);
+            let id = loop {
+                let candidate = format!("s{n}");
+                if !doc.shapes.iter().any(|s| s.id == candidate) {
+                    break candidate;
+                }
+                n = n.saturating_add(1);
+            };
+            let idx = doc.shapes.len();
+            let x_bp = u16::try_from(500 + (idx % 5) * 1800)
+                .unwrap_or(8_500)
+                .min(8_500);
+            let y_bp = u16::try_from(500 + (idx / 5) * 1400)
+                .unwrap_or(8_500)
+                .min(8_500);
+            doc.shapes.push(srx_kit::WhiteboardShape {
+                id,
+                kind,
+                x_bp,
+                y_bp,
+                w_bp: 1_600,
+                h_bp: 900,
+                label,
+                target,
+            });
+        }
+        2 => {
+            let Some(target_id) = req.id.as_deref() else {
+                write_error_out(host, "missing shape id".to_owned());
+                return RC_EDIT_FAILED;
+            };
+            let before = doc.shapes.len();
+            doc.shapes.retain(|s| s.id != target_id);
+            if doc.shapes.len() == before {
+                return RC_NO_CHANGE;
+            }
+        }
+        3 => {
+            let Some(target_id) = req.id.as_deref() else {
+                write_error_out(host, "missing shape id".to_owned());
+                return RC_EDIT_FAILED;
+            };
+            let Some(shape) = doc.shapes.iter_mut().find(|s| s.id == target_id) else {
+                return RC_NO_CHANGE;
+            };
+            let nx = (i32::from(shape.x_bp).saturating_add(req.dx_bp)).clamp(0, 10_000);
+            let ny = (i32::from(shape.y_bp).saturating_add(req.dy_bp)).clamp(0, 10_000);
+            shape.x_bp = u16::try_from(nx).unwrap_or(0);
+            shape.y_bp = u16::try_from(ny).unwrap_or(0);
+        }
+        _ => return RC_EDIT_FAILED,
+    }
+    let yaml = match srx_kit::render_whiteboard_yaml(&doc) {
+        Ok(y) => y,
+        Err(e) => {
+            write_error_out(host, e);
+            return RC_EDIT_FAILED;
+        }
+    };
+    let shape_count = doc.shapes.len();
+    match serde_json::to_vec(&Resp { yaml, shape_count }) {
+        Ok(bytes) => {
+            host.last_count = u32::try_from(shape_count).unwrap_or(u32::MAX);
+            host.out_buf = bytes;
+            RC_OK
+        }
+        Err(_) => RC_SERIALIZE_ERROR,
+    }
+}
+
+/// Mutates a PDF annotation sidecar YAML document in `in_buf` (`0` = parse, `1` = add, `2` = remove).
+// SAFETY: Exports a flat scalar-only C ABI symbol with zero pointer arguments.
+#[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn srx_web_pdf_annot_mutate(op_kind: u32) -> u32 {
+    #[derive(serde::Deserialize)]
+    struct Req {
+        #[serde(default)]
+        yaml: String,
+        #[serde(default)]
+        pdf_stem: Option<String>,
+        #[serde(default)]
+        page: u32,
+        #[serde(default)]
+        kind: Option<String>,
+        #[serde(default)]
+        note: Option<String>,
+        #[serde(default)]
+        id: Option<String>,
+    }
+    #[derive(Serialize)]
+    struct Resp {
+        yaml: String,
+        annotation_count: usize,
+    }
+    let mut guard = match HOST.lock() {
+        Ok(g) => g,
+        Err(poisoned) => {
+            let mut g = poisoned.into_inner();
+            *g = None;
+            return RC_POISONED;
+        }
+    };
+    let host = guard.get_or_insert_with(WasmEditorHost::default);
+    let Ok(req) = serde_json::from_slice::<Req>(&host.in_buf) else {
+        write_error_out(host, "invalid pdf annotation mutate JSON".to_owned());
+        return RC_INVALID_UTF8;
+    };
+    let mut sidecar = if req.yaml.trim().is_empty() {
+        srx_kit::PdfAnnotationSidecar {
+            version: 1,
+            pdf_stem: req.pdf_stem.unwrap_or_else(|| "notes".to_owned()),
+            annotations: Vec::new(),
+        }
+    } else {
+        match srx_kit::parse_pdf_annot_yaml(&req.yaml) {
+            Ok(s) => s,
+            Err(e) => {
+                write_error_out(host, e);
+                return RC_EDIT_FAILED;
+            }
+        }
+    };
+    match op_kind {
+        0 => {}
+        1 => {
+            let note = req.note.unwrap_or_default();
+            if contains_secret_token(&note) {
+                write_error_out(
+                    host,
+                    "secret detected in pdf annotation; mutation rejected".to_owned(),
+                );
+                return RC_EDIT_FAILED;
+            }
+            if sidecar.annotations.len() >= srx_kit::MAX_PDF_ANNOTATIONS {
+                write_error_out(host, "pdf annotation limit reached".to_owned());
+                return RC_EDIT_FAILED;
+            }
+            let kind =
+                match srx_kit::PdfAnnotKind::parse(req.kind.as_deref().unwrap_or("highlight")) {
+                    Ok(k) => k,
+                    Err(e) => {
+                        write_error_out(host, e);
+                        return RC_EDIT_FAILED;
+                    }
+                };
+            let mut n = sidecar.annotations.len().saturating_add(1);
+            let id = loop {
+                let candidate = format!("a{n}");
+                if !sidecar.annotations.iter().any(|a| a.id == candidate) {
+                    break candidate;
+                }
+                n = n.saturating_add(1);
+            };
+            let color = match kind {
+                srx_kit::PdfAnnotKind::Highlight => "#f5c542",
+                srx_kit::PdfAnnotKind::StickyNote => "#4aa3ff",
+                srx_kit::PdfAnnotKind::InkStroke => "#ff6b6b",
+            };
+            let idx = sidecar.annotations.len();
+            let y_bp = u16::try_from(1_000 + (idx % 8) * 900)
+                .unwrap_or(8_200)
+                .min(9_000);
+            sidecar.annotations.push(srx_kit::PdfAnnotation {
+                id,
+                page: req.page.max(1),
+                kind,
+                x_bp: 1_000,
+                y_bp,
+                w_bp: 3_000,
+                h_bp: 500,
+                color: color.to_owned(),
+                note_redacted: note,
+            });
+        }
+        2 => {
+            let Some(target_id) = req.id.as_deref() else {
+                write_error_out(host, "missing annotation id".to_owned());
+                return RC_EDIT_FAILED;
+            };
+            let before = sidecar.annotations.len();
+            sidecar.annotations.retain(|a| a.id != target_id);
+            if sidecar.annotations.len() == before {
+                return RC_NO_CHANGE;
+            }
+        }
+        _ => return RC_EDIT_FAILED,
+    }
+    let yaml = match srx_kit::render_pdf_annot_yaml(&sidecar) {
+        Ok(y) => y,
+        Err(e) => {
+            write_error_out(host, e);
+            return RC_EDIT_FAILED;
+        }
+    };
+    let annotation_count = sidecar.annotations.len();
+    match serde_json::to_vec(&Resp {
+        yaml,
+        annotation_count,
+    }) {
+        Ok(bytes) => {
+            host.last_count = u32::try_from(annotation_count).unwrap_or(u32::MAX);
+            host.out_buf = bytes;
+            RC_OK
+        }
+        Err(_) => RC_SERIALIZE_ERROR,
+    }
+}
+
 /// Parses `in_buf` UTF-8 Markdown into a compact JSON `BlockTree` summary (`WEB_EDITOR_ABI_VERSION = 1`).
 // SAFETY: Exports a flat scalar-only C ABI symbol with zero pointer arguments.
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
@@ -991,6 +1312,80 @@ mod tests {
         assert_eq!(srx_web_editor_read_text(), RC_OK);
         let text = String::from_utf8(wasm_abi_read_output()).unwrap_or_default();
         assert_eq!(text, "fn name() {}");
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wasm_whiteboard_and_pdf_mutators_roundtrip_and_block_secrets() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+
+        // Secret rejected on whiteboard add.
+        let secret_req = br#"{"yaml":"","title":"arch","kind":"text","label":"ghp_1234567890abcdef1234567890abcdef1234"}"#;
+        assert_eq!(wasm_abi_write_input(secret_req), RC_OK);
+        assert_eq!(srx_web_whiteboard_mutate(1), RC_EDIT_FAILED);
+
+        // Add shape -> nudge -> remove roundtrip.
+        let add_req = br#"{"yaml":"","title":"arch","kind":"rect","label":"API"}"#;
+        assert_eq!(wasm_abi_write_input(add_req), RC_OK);
+        assert_eq!(srx_web_whiteboard_mutate(1), RC_OK);
+        let added: serde_json::Value =
+            serde_json::from_slice(&wasm_abi_read_output()).unwrap_or_default();
+        assert_eq!(added["shape_count"], 1);
+        let wb_yaml = added["yaml"].as_str().unwrap_or_default();
+
+        let nudge_req = serde_json::json!({
+            "yaml": wb_yaml,
+            "id": "s1",
+            "dx_bp": 20000,
+            "dy_bp": -5000
+        });
+        assert_eq!(
+            wasm_abi_write_input(nudge_req.to_string().as_bytes()),
+            RC_OK
+        );
+        assert_eq!(srx_web_whiteboard_mutate(3), RC_OK);
+        let nudged: serde_json::Value =
+            serde_json::from_slice(&wasm_abi_read_output()).unwrap_or_default();
+        let nudged_doc =
+            srx_kit::parse_whiteboard_yaml(nudged["yaml"].as_str().unwrap_or_default())
+                .unwrap_or_else(|e| panic!("parse nudged: {e}"));
+        assert_eq!(nudged_doc.shapes[0].x_bp, 10_000);
+        assert_eq!(nudged_doc.shapes[0].y_bp, 0);
+
+        let del_req = serde_json::json!({
+            "yaml": nudged["yaml"].as_str().unwrap_or_default(),
+            "id": "s1"
+        });
+        assert_eq!(wasm_abi_write_input(del_req.to_string().as_bytes()), RC_OK);
+        assert_eq!(srx_web_whiteboard_mutate(2), RC_OK);
+        let removed: serde_json::Value =
+            serde_json::from_slice(&wasm_abi_read_output()).unwrap_or_default();
+        assert_eq!(removed["shape_count"], 0);
+
+        // Secret rejected on PDF annotation add.
+        let pdf_secret = br#"{"yaml":"","pdf_stem":"paper","page":1,"kind":"sticky_note","note":"ghp_1234567890abcdef1234567890abcdef1234"}"#;
+        assert_eq!(wasm_abi_write_input(pdf_secret), RC_OK);
+        assert_eq!(srx_web_pdf_annot_mutate(1), RC_EDIT_FAILED);
+
+        // Add -> remove PDF annotation roundtrip.
+        let pdf_add =
+            br#"{"yaml":"","pdf_stem":"paper","page":2,"kind":"highlight","note":"Key point"}"#;
+        assert_eq!(wasm_abi_write_input(pdf_add), RC_OK);
+        assert_eq!(srx_web_pdf_annot_mutate(1), RC_OK);
+        let pdf_added: serde_json::Value =
+            serde_json::from_slice(&wasm_abi_read_output()).unwrap_or_default();
+        assert_eq!(pdf_added["annotation_count"], 1);
+
+        let pdf_del = serde_json::json!({
+            "yaml": pdf_added["yaml"].as_str().unwrap_or_default(),
+            "id": "a1"
+        });
+        assert_eq!(wasm_abi_write_input(pdf_del.to_string().as_bytes()), RC_OK);
+        assert_eq!(srx_web_pdf_annot_mutate(2), RC_OK);
+        let pdf_removed: serde_json::Value =
+            serde_json::from_slice(&wasm_abi_read_output()).unwrap_or_default();
+        assert_eq!(pdf_removed["annotation_count"], 0);
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }
