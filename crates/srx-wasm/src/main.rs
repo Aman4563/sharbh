@@ -37,6 +37,8 @@ const MAX_HUB_JSON_BYTES: u64 = 1024 * 1024;
 const MAX_HUB_SIGNERS: usize = 16;
 const MAX_HUB_ALLOWED_CAPS: usize = 64;
 const MAX_HUB_REPO_ID_BYTES: usize = 256;
+const MAX_INVOKE_ARGS_JSON_BYTES: usize = 4 * 1024;
+const MAX_INVOKE_I32_ARGS: usize = 64;
 
 #[cfg(unix)]
 const fn unix_o_nofollow() -> i32 {
@@ -614,7 +616,28 @@ struct HubPluginVerifySpec {
     repo_id: String,
 }
 
-fn run_verify_hub_plugin(spec_path: &str, json_output: bool) -> Result<(), String> {
+fn validate_cwasm_cache_dir(dir: &Path) -> Result<(), String> {
+    if is_unsafe_path_str(&dir.to_string_lossy()) {
+        return Err("unsafe or empty cwasm cache dir path rejected".to_owned());
+    }
+    let meta = fs::symlink_metadata(dir)
+        .map_err(|e| format!("cannot stat cwasm cache dir '{}': {e}", dir.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Err(format!(
+            "cwasm cache dir must be a real non-symlink directory: '{}'",
+            dir.display()
+        ));
+    }
+    Ok(())
+}
+
+fn load_and_activate_hub_plugin(
+    spec_path: &str,
+    cwasm_cache_dir: Option<&Path>,
+) -> Result<(SandboxedWasmHost, srx_wasm::HubWasiActivation, PluginManifest, String), String> {
+    if let Some(dir) = cwasm_cache_dir {
+        validate_cwasm_cache_dir(dir)?;
+    }
     let spec_bytes =
         read_regular_file_nofollow(Path::new(spec_path), MAX_HUB_JSON_BYTES, "hub verify spec")?;
     let spec: HubPluginVerifySpec =
@@ -684,6 +707,15 @@ fn run_verify_hub_plugin(spec_path: &str, json_output: bool) -> Result<(), Strin
     let receipt_key = trusted_signers[0];
 
     let host = SandboxedWasmHost::new(trusted_signers);
+    #[cfg(feature = "aot-wasmtime")]
+    let host = if let Some(dir) = cwasm_cache_dir {
+        host.with_cwasm_cache_dir(dir.to_path_buf())
+    } else {
+        host
+    };
+    #[cfg(not(feature = "aot-wasmtime"))]
+    let _ = cwasm_cache_dir;
+
     let act = srx_wasm::activate_hub_wasi_plugin(
         &host,
         &srx_wasm::HubWasiActivationRequest {
@@ -703,6 +735,12 @@ fn run_verify_hub_plugin(spec_path: &str, json_output: bool) -> Result<(), Strin
     )
     .map_err(|e| e.to_string())?;
 
+    Ok((host, act, plugin_manifest, sha256))
+}
+
+fn run_verify_hub_plugin(spec_path: &str, json_output: bool) -> Result<(), String> {
+    let (host, act, _plugin_manifest, sha256) = load_and_activate_hub_plugin(spec_path, None)?;
+
     if json_output {
         let payload = json!({
             "verified": true,
@@ -720,6 +758,149 @@ fn run_verify_hub_plugin(spec_path: &str, json_output: bool) -> Result<(), Strin
             "OK: hub wasi plugin verified id={} world={} sha256={sha256} aot_enabled={}",
             act.plugin_id,
             act.world.as_str(),
+            host.aot_enabled()
+        );
+    }
+    Ok(())
+}
+
+struct InvokeHubCliArgs<'a> {
+    spec_path: &'a str,
+    export_name: &'a str,
+    args_json: Option<&'a str>,
+    cwasm_cache_dir: Option<&'a str>,
+    json_output: bool,
+}
+
+fn parse_invoke_hub_plugin_args<'a>(args: &'a [&'a str]) -> Result<InvokeHubCliArgs<'a>, String> {
+    let Some((&spec_path, rest)) = args.split_first() else {
+        return Err("missing <spec.json> path for --invoke-hub-plugin".to_owned());
+    };
+    let mut export_name: Option<&'a str> = None;
+    let mut args_json: Option<&'a str> = None;
+    let mut cwasm_cache_dir: Option<&'a str> = None;
+    let mut json_output = false;
+    let mut idx = 0usize;
+    while idx < rest.len() {
+        match rest[idx] {
+            "--export" => {
+                if export_name.is_some() {
+                    return Err("duplicate --export flag".to_owned());
+                }
+                let val = rest
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --export".to_owned())?;
+                export_name = Some(val);
+                idx += 2;
+            }
+            "--args-json" => {
+                if args_json.is_some() {
+                    return Err("duplicate --args-json flag".to_owned());
+                }
+                let val = rest
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --args-json".to_owned())?;
+                args_json = Some(val);
+                idx += 2;
+            }
+            "--cwasm-cache-dir" => {
+                if cwasm_cache_dir.is_some() {
+                    return Err("duplicate --cwasm-cache-dir flag".to_owned());
+                }
+                let val = rest
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --cwasm-cache-dir".to_owned())?;
+                cwasm_cache_dir = Some(val);
+                idx += 2;
+            }
+            "--json" => {
+                json_output = true;
+                idx += 1;
+            }
+            other => {
+                return Err(format!("unknown flag '{other}' for --invoke-hub-plugin"));
+            }
+        }
+    }
+    let export_name =
+        export_name.ok_or_else(|| "missing required --export <name> flag".to_owned())?;
+    Ok(InvokeHubCliArgs {
+        spec_path,
+        export_name,
+        args_json,
+        cwasm_cache_dir,
+        json_output,
+    })
+}
+
+fn run_invoke_hub_plugin(
+    spec_path: &str,
+    export_name: &str,
+    args_json: Option<&str>,
+    cwasm_cache_dir: Option<&str>,
+    json_output: bool,
+) -> Result<(), String> {
+    if export_name.is_empty()
+        || export_name.len() > 128
+        || export_name.trim() != export_name
+        || is_unsafe_path_str(export_name)
+    {
+        return Err("invalid export name".to_owned());
+    }
+    let raw_args = args_json.unwrap_or("[]");
+    if raw_args.len() > MAX_INVOKE_ARGS_JSON_BYTES {
+        return Err(format!(
+            "args-json exceeds max size ({MAX_INVOKE_ARGS_JSON_BYTES} bytes)"
+        ));
+    }
+    let i32_args: Vec<i32> =
+        serde_json::from_str(raw_args).map_err(|e| format!("invalid --args-json i32 array: {e}"))?;
+    if i32_args.len() > MAX_INVOKE_I32_ARGS {
+        return Err(format!(
+            "args-json count exceeds {MAX_INVOKE_I32_ARGS} i32 items"
+        ));
+    }
+    let payload = serde_json::to_vec(&i32_args).map_err(|e| e.to_string())?;
+
+    let (host, act, plugin_manifest, sha256) =
+        load_and_activate_hub_plugin(spec_path, cwasm_cache_dir.map(Path::new))?;
+    let mut ctx = srx_wasm::V2InvocationContext::new(act.policy_gate);
+    let call = srx_wasm::ExtensionCall {
+        extension_id: act.plugin_id.clone(),
+        cas_digest: plugin_manifest.wasm_sha256,
+        export_name: export_name.to_owned(),
+        payload,
+        limits: act.effective_limits.clone(),
+        pin: plugin_manifest.sigstore_pin,
+    };
+    let out_bytes = host.invoke_v2_ctx(&call, &mut ctx).map_err(|e| e.to_string())?;
+    let exec_val: serde_json::Value =
+        serde_json::from_slice(&out_bytes).map_err(|e| format!("decode invoke output: {e}"))?;
+
+    if json_output {
+        let payload = json!({
+            "ok": true,
+            "plugin_id": act.plugin_id,
+            "world": act.world.as_str(),
+            "export": export_name,
+            "sha256": sha256,
+            "aot_enabled": host.aot_enabled(),
+            "values": exec_val["values"],
+            "fuel_used": exec_val["fuel_used"],
+            "memory_pages": exec_val["memory_pages"],
+            "events_count": ctx.events.len(),
+            "ui_slot_patches_count": ctx.ui_slots.len(),
+            "outliner_proposals_count": ctx.outliner.proposals().len(),
+            "tool_invocations_count": ctx.tool_host.invocations().len(),
+        });
+        let rendered = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+        println!("{rendered}");
+    } else {
+        println!(
+            "OK: hub wasi plugin invoked id={} export={export_name} values={} fuel_used={} aot_enabled={}",
+            act.plugin_id,
+            exec_val["values"],
+            exec_val["fuel_used"],
             host.aot_enabled()
         );
     }
@@ -1323,6 +1504,28 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        ["--invoke-hub-plugin", rest @ ..] => {
+            let parsed = match parse_invoke_hub_plugin_args(rest) {
+                Ok(p) => p,
+                Err(err) => {
+                    eprintln!("ERROR: {err}");
+                    eprintln!(
+                        "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--json]|--invoke-hub-plugin <spec.json> --export <name> [--args-json <json>] [--cwasm-cache-dir <dir>] [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
+                    );
+                    std::process::exit(2);
+                }
+            };
+            if let Err(err) = run_invoke_hub_plugin(
+                parsed.spec_path,
+                parsed.export_name,
+                parsed.args_json,
+                parsed.cwasm_cache_dir,
+                parsed.json_output,
+            ) {
+                eprintln!("ERROR: {err}");
+                std::process::exit(1);
+            }
+        }
         ["--worker-ptc", "--worker-fd", fd] | ["--worker-fd", fd, "--worker-ptc"] => {
             match run_worker_ptc(fd, false) {
                 Ok(code) => std::process::exit(code),
@@ -1343,7 +1546,7 @@ fn main() {
         },
         _ => {
             eprintln!(
-                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
+                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--json]|--invoke-hub-plugin <spec.json> --export <name> [--args-json <json>] [--cwasm-cache-dir <dir>] [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
             );
             std::process::exit(2);
         }

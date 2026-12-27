@@ -3278,23 +3278,8 @@ fn plugin_verify_hub_wasi_delegates_to_srx_wasm_and_enforces_fail_closed()
 );"#;
     let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
 
-    let mut plugin_manifest = srx_wit::PluginManifest {
-        plugin_id: "cli-hub-wasi".to_owned(),
-        version: "2.0.0".to_owned(),
-        wit_world: world.to_owned(),
-        wasm_sha256: wasm_digest,
-        declared_capabilities: vec![srx_wit::WitCapability::BlobRead],
-        limits: srx_wit::ExtensionLimits::default(),
-        sigstore_pin: srx_wit::SigstorePin {
-            oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
-            subject: "repo:SharbhDev/plugins".to_owned(),
-            repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
-            expected_sha256: wasm_digest,
-        },
-        signer_public_key: [0u8; 32],
-        signature: Vec::new(),
-    };
-    srx_wit::sign_plugin_manifest(&mut plugin_manifest, &sk)?;
+    let plugin_manifest =
+        build_signed_test_plugin_manifest("cli-hub-wasi", world, wasm_digest, &sk)?;
 
     let hub_manifest = srx_proto::HubManifest {
         schema_version: 1,
@@ -3313,10 +3298,10 @@ fn plugin_verify_hub_wasi_delegates_to_srx_wasm_and_enforces_fail_closed()
             wit_world: world.to_owned(),
             declared_capabilities: proof_caps.clone(),
             cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
-            max_fuel_budget: srx_wit::ExtensionLimits::default().fuel_budget,
-            max_linear_memory_bytes: srx_wit::ExtensionLimits::default().max_linear_memory_bytes,
-            max_wall_timeout_ms: srx_wit::ExtensionLimits::default().wall_timeout_ms,
-            max_table_elements: srx_wit::ExtensionLimits::default().max_table_elements,
+            max_fuel_budget: TEST_EXT_FUEL_BUDGET,
+            max_linear_memory_bytes: TEST_EXT_MEM_BYTES,
+            max_wall_timeout_ms: TEST_EXT_WALL_MS,
+            max_table_elements: TEST_EXT_TABLE_ELEMENTS,
         }),
     };
 
@@ -3378,6 +3363,202 @@ fn plugin_verify_hub_wasi_delegates_to_srx_wasm_and_enforces_fail_closed()
     assert_eq!(parsed["plugin_id"], "cli-hub-wasi");
     assert_eq!(parsed["world"], world);
     assert_eq!(parsed["sha256"], wasm_hex);
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
+
+const TEST_EXT_FUEL_BUDGET: u64 = 100_000;
+const TEST_EXT_MEM_BYTES: u64 = 16 * 1024 * 1024;
+const TEST_EXT_WALL_MS: u64 = 5_000;
+const TEST_EXT_TABLE_ELEMENTS: u32 = 1_024;
+
+// Canonical portable .wasm fixture exporting `add(i32, i32) -> i32` (matches `asm_fixture::add_module`).
+const ADD_WASM_FIXTURE: &[u8] = &[
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x07, 0x01, 0x60, 0x02, 0x7f, 0x7f, 0x01,
+    0x7f, 0x03, 0x02, 0x01, 0x00, 0x05, 0x03, 0x01, 0x00, 0x01, 0x07, 0x07, 0x01, 0x03, b'a', b'd',
+    b'd', 0x00, 0x00, 0x0a, 0x09, 0x01, 0x07, 0x00, 0x20, 0x00, 0x20, 0x01, 0x6a, 0x0b,
+];
+
+fn build_signed_test_plugin_manifest(
+    plugin_id: &str,
+    wit_world: &str,
+    wasm_sha256: [u8; 32],
+    sk: &ed25519_dalek::SigningKey,
+) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    use ed25519_dalek::Signer as _;
+    use sha2::Digest as _;
+
+    let signer_pk = sk.verifying_key().to_bytes();
+    let view = serde_json::json!({
+        "plugin_id": plugin_id,
+        "version": "2.0.0",
+        "wit_world": wit_world,
+        "wasm_sha256": wasm_sha256,
+        "declared_capabilities": [{"kind": "BlobRead"}],
+        "limits": {
+            "fuel_budget": TEST_EXT_FUEL_BUDGET,
+            "max_linear_memory_bytes": TEST_EXT_MEM_BYTES,
+            "wall_timeout_ms": TEST_EXT_WALL_MS,
+            "max_table_elements": TEST_EXT_TABLE_ELEMENTS,
+        },
+        "sigstore_pin": {
+            "oidc_issuer": "https://token.actions.githubusercontent.com",
+            "subject": "repo:SharbhDev/plugins",
+            "repo_uri": "https://github.com/SharbhDev/plugins",
+            "expected_sha256": wasm_sha256,
+        },
+        "signer_public_key": signer_pk,
+    });
+    let encoded = serde_json::to_vec(&view)?;
+    let mut hasher = sha2::Sha256::new();
+    hasher.update(b"srx-wit-manifest-v1\0");
+    hasher.update(&encoded);
+    let digest: [u8; 32] = hasher.finalize().into();
+    let sig: ed25519_dalek::Signature = sk.sign(&digest);
+    let mut full = view;
+    full["signature"] = serde_json::json!(sig.to_bytes().to_vec());
+    Ok(full)
+}
+
+#[test]
+fn plugin_invoke_hub_wasi_runs_signed_export_via_srx_wasm() -> Result<(), Box<dyn std::error::Error>>
+{
+    use sha2::Digest as _;
+
+    let Some(wasm_bin_dir) = find_srx_wasm_bin_dir() else {
+        return Ok(());
+    };
+    let wasm_bin_str = wasm_bin_dir.to_str().ok_or("non-UTF-8 wasm bin dir")?;
+
+    let base = temp_dir("invoke-hub-wasi");
+    let cache_dir = base.join("cwasm-cache");
+    std::fs::create_dir_all(&cache_dir)?;
+
+    let sk = ed25519_dalek::SigningKey::from_bytes(&[0x7au8; 32]);
+    let pk_hex: String = sk
+        .verifying_key()
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+
+    let wasm_digest: [u8; 32] = sha2::Sha256::digest(ADD_WASM_FIXTURE).into();
+    let wasm_hex = srx_policy::sha256_hex_lower(ADD_WASM_FIXTURE);
+    let world = "sharbh:core/tool-provider@2.0.0";
+    let cedar_src = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"forbidden.tool"
+);"#;
+    let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
+    let plugin_manifest =
+        build_signed_test_plugin_manifest("cli-hub-invoke", world, wasm_digest, &sk)?;
+
+    let hub_manifest = srx_proto::HubManifest {
+        schema_version: 1,
+        id: "cli-hub-invoke".to_owned(),
+        class: srx_proto::HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: wasm_hex.clone(),
+        byte_size: ADD_WASM_FIXTURE.len() as u64,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![wasm_hex.clone()],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: proof_caps.clone(),
+            cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+            max_fuel_budget: TEST_EXT_FUEL_BUDGET,
+            max_linear_memory_bytes: TEST_EXT_MEM_BYTES,
+            max_wall_timeout_ms: TEST_EXT_WALL_MS,
+            max_table_elements: TEST_EXT_TABLE_ELEMENTS,
+        }),
+    };
+
+    let wasm_path = base.join("add.wasm");
+    let hub_path = base.join("hub.json");
+    let plugin_path = base.join("plugin.json");
+    let cedar_path = base.join("overlay.cedar");
+    let spec_path = base.join("spec.json");
+    std::fs::write(&wasm_path, ADD_WASM_FIXTURE)?;
+    std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
+    std::fs::write(&plugin_path, serde_json::to_vec(&plugin_manifest)?)?;
+    std::fs::write(&cedar_path, cedar_src)?;
+
+    let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
+    let cache_str = cache_dir.to_str().ok_or("non-UTF-8 cache dir")?;
+    let write_spec = |allow: bool| -> Result<(), Box<dyn std::error::Error>> {
+        let obj = serde_json::json!({
+            "hub_manifest_path": hub_path,
+            "plugin_manifest_path": plugin_path,
+            "wasm_path": wasm_path,
+            "cedar_policy_path": cedar_path,
+            "trusted_signers_hex": [pk_hex],
+            "allowed_capabilities": proof_caps,
+            "allow_wasi_plugins": allow,
+            "repo_id": "SharbhDev/plugins",
+        });
+        std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
+        Ok(())
+    };
+
+    write_spec(false)?;
+    let denied = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "invoke-hub-wasi",
+            spec_str,
+            "--export",
+            "add",
+            "--args-json",
+            "[19,23]",
+            "--cwasm-cache-dir",
+            cache_str,
+            "--bin-dir",
+            wasm_bin_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(!denied.status.success());
+
+    write_spec(true)?;
+    let ok = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "invoke-hub-wasi",
+            spec_str,
+            "--export",
+            "add",
+            "--args-json",
+            "[19,23]",
+            "--cwasm-cache-dir",
+            cache_str,
+            "--bin-dir",
+            wasm_bin_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        ok.status.success(),
+        "invoke-hub-wasi failed: {}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let parsed: serde_json::Value = serde_json::from_slice(&ok.stdout)?;
+    assert_eq!(parsed["ok"], true);
+    assert_eq!(parsed["plugin_id"], "cli-hub-invoke");
+    assert_eq!(parsed["values"], serde_json::json!([42]));
+    assert!(parsed["fuel_used"].as_u64().unwrap_or(0) > 0);
+    if parsed["aot_enabled"] == true {
+        let cwasm_count = std::fs::read_dir(&cache_dir)?
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".cwasm"))
+            .count();
+        assert_eq!(cwasm_count, 1);
+    }
 
     let _ = std::fs::remove_dir_all(&base);
     Ok(())

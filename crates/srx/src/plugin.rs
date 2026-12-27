@@ -723,6 +723,26 @@ pub enum PluginAction {
         #[arg(long)]
         json: bool,
     },
+    /// Execute an exported function of a verified Hub `WasiPlugin` via sibling `srx-wasm` (`FF-172`).
+    InvokeHubWasi {
+        /// Path to the Hub WASI plugin verification spec JSON file.
+        spec: PathBuf,
+        /// Exported `i32` function name to invoke.
+        #[arg(long)]
+        export: String,
+        /// JSON array of `i32` arguments passed to the export.
+        #[arg(long, default_value = "[]")]
+        args_json: String,
+        /// Optional non-symlink directory for ephemeral `0600` `.cwasm` AOT cache entries.
+        #[arg(long)]
+        cwasm_cache_dir: Option<PathBuf>,
+        /// Optional directory containing the sibling `srx-wasm` binary.
+        #[arg(long)]
+        bin_dir: Option<PathBuf>,
+        /// Emit machine-readable JSON output.
+        #[arg(long)]
+        json: bool,
+    },
     /// Verify an offline Sigstore/Rekor bundle against a pinned TrustedRoot (`FF-172`).
     VerifySigstore {
         /// Path to the OfflineSigstoreBundle JSON file.
@@ -3427,6 +3447,99 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     parsed["plugin_id"].as_str().unwrap_or(""),
                     parsed["world"].as_str().unwrap_or(""),
                     parsed["aot_enabled"].as_bool().unwrap_or(false)
+                );
+            }
+            Ok(())
+        }
+        PluginAction::InvokeHubWasi {
+            spec,
+            export,
+            args_json,
+            cwasm_cache_dir,
+            bin_dir,
+            json,
+        } => {
+            let _ = crate::hub::read_regular_bounded(&spec, 1024 * 1024, "hub-verify-spec.json")?;
+            let spec_str = spec
+                .to_str()
+                .ok_or_else(|| "hub-verify-spec path must be valid UTF-8".to_owned())?;
+            if export.is_empty()
+                || export.len() > 128
+                || export.trim() != export
+                || export.chars().any(char::is_control)
+            {
+                return Err("export name must be 1..=128 trimmed non-control bytes".to_owned());
+            }
+            if args_json.len() > 4 * 1024 {
+                return Err("args-json exceeds 4 KiB cap".to_owned());
+            }
+            let parsed_args: Vec<i32> = serde_json::from_str(&args_json)
+                .map_err(|e| format!("invalid --args-json i32 array: {e}"))?;
+            if parsed_args.len() > 64 {
+                return Err("args-json exceeds 64 i32 arguments".to_owned());
+            }
+            let cache_str = match cwasm_cache_dir.as_deref() {
+                Some(dir) => {
+                    let meta = fs::symlink_metadata(dir).map_err(|e| {
+                        format!("cannot stat --cwasm-cache-dir '{}': {e}", dir.display())
+                    })?;
+                    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                        return Err(
+                            "--cwasm-cache-dir must be a real non-symlink directory".to_owned()
+                        );
+                    }
+                    Some(
+                        dir.to_str()
+                            .ok_or_else(|| "cwasm-cache-dir must be valid UTF-8".to_owned())?,
+                    )
+                }
+                None => None,
+            };
+            let wasm_bin = crate::drill::resolve_sibling_bin("srx-wasm", bin_dir.as_deref())?
+                .ok_or_else(|| {
+                    "missing sibling binary 'srx-wasm' (build with: cargo build -p srx-wasm --bin srx-wasm)"
+                        .to_owned()
+                })?;
+            let mut cmd = Command::new(&wasm_bin);
+            cmd.env_clear().args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                &export,
+                "--args-json",
+                &args_json,
+            ]);
+            if let Some(dir) = cache_str {
+                cmd.args(["--cwasm-cache-dir", dir]);
+            }
+            cmd.arg("--json");
+            let out = run_command_bounded(
+                &mut cmd,
+                WASM_VERIFY_TIMEOUT,
+                MAX_WASM_VERIFY_STDOUT_BYTES,
+                MAX_SUBPROCESS_STDERR_BYTES,
+            )?;
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+                return Err(format!("srx-wasm rejected Hub WASI invoke: {stderr}"));
+            }
+            if out.stdout_truncated {
+                return Err("srx-wasm invocation output exceeded 256 KiB cap".to_owned());
+            }
+            let parsed: serde_json::Value = serde_json::from_slice(&out.stdout)
+                .map_err(|e| format!("invalid JSON from srx-wasm --invoke-hub-plugin: {e}"))?;
+            if parsed["ok"] != serde_json::Value::Bool(true) {
+                return Err("srx-wasm did not confirm ok=true".to_owned());
+            }
+            if json {
+                emit_json(&parsed)?;
+            } else {
+                println!(
+                    "OK: invoked Hub WASI plugin id={} export={} values={} fuel_used={}",
+                    parsed["plugin_id"].as_str().unwrap_or(""),
+                    parsed["export"].as_str().unwrap_or(""),
+                    parsed["values"],
+                    parsed["fuel_used"]
                 );
             }
             Ok(())

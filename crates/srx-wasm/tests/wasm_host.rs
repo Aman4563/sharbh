@@ -825,3 +825,205 @@ fn srx_wasm_cli_verify_hub_plugin_enforces_gate_crl_and_symlink_blocks()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn srx_wasm_cli_invoke_hub_plugin_runs_export_and_caches_cwasm()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-wasm");
+    let dir = std::env::temp_dir().join(format!("srx-wasm-invoke-hub-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache_dir = dir.join("cwasm-cache");
+    std::fs::create_dir_all(&cache_dir)?;
+
+    let sk = SigningKey::from_bytes(&[0x73u8; 32]);
+    let pk_hex: String = sk
+        .verifying_key()
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+
+    let wasm = asm_fixture::add_module();
+    let wasm_digest = sha256(&wasm);
+    let wasm_hex = srx_policy::sha256_hex_lower(&wasm);
+    let world = "sharbh:core/tool-provider@2.0.0";
+    let cedar_src = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"forbidden.tool"
+);"#;
+    let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
+
+    let mut plugin_manifest = PluginManifest {
+        plugin_id: "cli-hub-invoke".to_owned(),
+        version: "2.0.0".to_owned(),
+        wit_world: world.to_owned(),
+        wasm_sha256: wasm_digest,
+        declared_capabilities: vec![WitCapability::BlobRead],
+        limits: ExtensionLimits::default(),
+        sigstore_pin: SigstorePin {
+            oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+            subject: "repo:SharbhDev/plugins".to_owned(),
+            repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+            expected_sha256: wasm_digest,
+        },
+        signer_public_key: [0u8; 32],
+        signature: Vec::new(),
+    };
+    sign_plugin_manifest(&mut plugin_manifest, &sk)?;
+
+    let hub_manifest = srx_proto::HubManifest {
+        schema_version: 1,
+        id: "cli-hub-invoke".to_owned(),
+        class: srx_proto::HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: wasm_hex.clone(),
+        byte_size: wasm.len() as u64,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![wasm_hex.clone()],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: proof_caps.clone(),
+            cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+            max_fuel_budget: ExtensionLimits::default().fuel_budget,
+            max_linear_memory_bytes: ExtensionLimits::default().max_linear_memory_bytes,
+            max_wall_timeout_ms: ExtensionLimits::default().wall_timeout_ms,
+            max_table_elements: ExtensionLimits::default().max_table_elements,
+        }),
+    };
+
+    let wasm_path = dir.join("add.wasm");
+    let hub_path = dir.join("hub.json");
+    let plugin_path = dir.join("plugin.json");
+    let cedar_path = dir.join("overlay.cedar");
+    let spec_path = dir.join("spec.json");
+    std::fs::write(&wasm_path, &wasm)?;
+    std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
+    std::fs::write(&plugin_path, serde_json::to_vec(&plugin_manifest)?)?;
+    std::fs::write(&cedar_path, cedar_src)?;
+
+    let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
+    let cache_str = cache_dir.to_str().ok_or("non-UTF-8 cache dir")?;
+    let write_spec = |allow: bool| -> Result<(), Box<dyn std::error::Error>> {
+        let obj = json!({
+            "hub_manifest_path": hub_path,
+            "plugin_manifest_path": plugin_path,
+            "wasm_path": wasm_path,
+            "cedar_policy_path": cedar_path,
+            "trusted_signers_hex": [pk_hex],
+            "allowed_capabilities": proof_caps,
+            "allow_wasi_plugins": allow,
+            "repo_id": "SharbhDev/plugins",
+        });
+        std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
+        Ok(())
+    };
+
+    // 1. Disabled allow_wasi_plugins fails closed.
+    write_spec(false)?;
+    let disabled = Command::new(bin)
+        .args([
+            "--invoke-hub-plugin",
+            spec_str,
+            "--export",
+            "add",
+            "--args-json",
+            "[19,23]",
+            "--json",
+        ])
+        .output()?;
+    assert!(!disabled.status.success());
+
+    // 2. Unknown export fails closed.
+    write_spec(true)?;
+    let missing_exp = Command::new(bin)
+        .args([
+            "--invoke-hub-plugin",
+            spec_str,
+            "--export",
+            "missing",
+            "--args-json",
+            "[19,23]",
+            "--json",
+        ])
+        .output()?;
+    assert!(!missing_exp.status.success());
+
+    // 3. Symlinked --cwasm-cache-dir fails closed.
+    #[cfg(unix)]
+    {
+        let link_cache = dir.join("link-cache");
+        std::os::unix::fs::symlink(&cache_dir, &link_cache)?;
+        let link_str = link_cache.to_str().ok_or("non-UTF-8 link cache")?;
+        let sym_out = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "add",
+                "--args-json",
+                "[19,23]",
+                "--cwasm-cache-dir",
+                link_str,
+                "--json",
+            ])
+            .output()?;
+        assert!(!sym_out.status.success());
+    }
+
+    // 4. Valid invocation returns [42] and populates 0600 .cwasm cache under aot-wasmtime.
+    let ok_out = Command::new(bin)
+        .args([
+            "--invoke-hub-plugin",
+            spec_str,
+            "--export",
+            "add",
+            "--args-json",
+            "[19,23]",
+            "--cwasm-cache-dir",
+            cache_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        ok_out.status.success(),
+        "expected invoke-hub-plugin to pass: {}",
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&ok_out.stdout)?;
+    assert_eq!(parsed["ok"], true);
+    assert_eq!(parsed["plugin_id"], "cli-hub-invoke");
+    assert_eq!(parsed["world"], world);
+    assert_eq!(parsed["export"], "add");
+    assert_eq!(parsed["sha256"], wasm_hex);
+    assert_eq!(parsed["values"], json!([42]));
+    assert!(parsed["fuel_used"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(parsed["aot_enabled"], cfg!(feature = "aot-wasmtime"));
+
+    #[cfg(feature = "aot-wasmtime")]
+    {
+        let mut cwasm_count = 0usize;
+        for entry in std::fs::read_dir(&cache_dir)? {
+            let entry = entry?;
+            if entry.file_name().to_string_lossy().ends_with(".cwasm") {
+                cwasm_count += 1;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt as _;
+                    let mode = std::fs::metadata(entry.path())?.permissions().mode() & 0o777;
+                    assert_eq!(mode, 0o600);
+                }
+            }
+        }
+        assert_eq!(cwasm_count, 1);
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
