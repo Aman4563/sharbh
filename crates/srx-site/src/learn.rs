@@ -779,7 +779,9 @@ pub fn render_play_hub(
 <div class=\"eyebrow\">VYUHA 3D SPACE RAIL-SHOOTER QUARTET</div>\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Vanguard (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/starforge/\" rel=\"noopener noreferrer\">Forge Nova (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/pulsar/\" rel=\"noopener noreferrer\">Prism Pulsar (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/sentinel/\" rel=\"noopener noreferrer\">Summit Sentinel (Mandrh) {}</a></p>\n\
 <div class=\"eyebrow\">VYUHA 3D MINI-GOLF QUARTET</div>\n\
-<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Green (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagputt/\" rel=\"noopener noreferrer\">Forge Putt (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismputt/\" rel=\"noopener noreferrer\">Prism Putt (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/green/\" rel=\"noopener noreferrer\">Summit Green (Mandrh) {}</a></p>\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Green (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagputt/\" rel=\"noopener noreferrer\">Forge Putt (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismputt/\" rel=\"noopener noreferrer\">Prism Putt (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/green/\" rel=\"noopener noreferrer\">Summit Green (Mandrh) {}</a></p>\n\
+<div class=\"eyebrow\">VYUHA 3D BILLIARDS QUARTET</div>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Cue (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagcue/\" rel=\"noopener noreferrer\">Forge Cue (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismcue/\" rel=\"noopener noreferrer\">Prism Cue (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/cue/\" rel=\"noopener noreferrer\">Summit Cue (Mandrh) {}</a></p>\
 </section>\n",
         href("/learn/play/metro/"),
         icon("arrow-right"),
@@ -817,6 +819,11 @@ pub fn render_play_hub(
         icon("arrow-right"),
         icon("arrow-right"),
         href("/learn/play/green/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        href("/learn/play/billiards/"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
