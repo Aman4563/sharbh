@@ -15,6 +15,7 @@ pub fn render_zone0_overlay_slot(
     max_w_px: f32,
     pad_px: f32,
     gap_px: f32,
+    card_radius_px: f32,
     card_body: AnyElement,
 ) -> AnyElement {
     let scrim_alpha = (f32::from(cap.scrim_min_alpha()) / 255.0).max(0.55);
@@ -47,7 +48,7 @@ pub fn render_zone0_overlay_slot(
                 .overflow_hidden()
                 .gap(px(gap_px))
                 .p(px(pad_px))
-                .rounded_lg()
+                .rounded(px(card_radius_px))
                 .bg(rgba8(cap.bg()))
                 .when(high_contrast, |el| el.border_2())
                 .when(!high_contrast, |el| el.border_1())

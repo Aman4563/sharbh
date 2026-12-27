@@ -1,10 +1,11 @@
 //! Main-stage overlay and preview panel renderers for [`SharbhDesktopView`]
 //! (`design/reliability.md` Phase 3 Slice 2).
 
+use crate::gpui::tokens::{morph_card_radius_px, morph_chip_radius_px, morph_control_radius_px};
 use crate::gpui_app::{SharbhDesktopView, native_backend_label, rgba8_to_gpui};
 use crate::security::PreviewRenderOutput;
 use crate::workspace::FilePreviewKind;
-use gpui::{Context, SharedString, div, prelude::*};
+use gpui::{Context, SharedString, div, prelude::*, px};
 use srx_kit::PlanProposalReviewModel;
 use srx_proto::{ActionRisk, McpCallReq, McpGrantReq, McpRevokeReq, WorktreeCardState};
 use std::collections::BTreeMap;
@@ -14,13 +15,17 @@ impl SharbhDesktopView {
     pub(crate) fn render_preview_panel(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chrome = self.shell.active_palette();
         let chrome = chrome.chrome();
+        let intent = self.shell.active_effect_intent();
+        let card_r = morph_card_radius_px(intent);
+        let ctrl_r = morph_control_radius_px(intent);
+        let chip_r = morph_chip_radius_px(intent);
         let Some(payload) = &self.workspace.active_preview else {
             return div()
                 .flex()
                 .flex_col()
                 .flex_1()
                 .p_3()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8_to_gpui(chrome.bg_recessed))
                 .border_1()
                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -64,7 +69,7 @@ impl SharbhDesktopView {
                                 .id("btn-preview-open-editor")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8_to_gpui(chrome.bg_elevated))
                                 .border_1()
                                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -85,7 +90,7 @@ impl SharbhDesktopView {
                                 .id("btn-preview-reveal-os")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8_to_gpui(chrome.bg_elevated))
                                 .border_1()
                                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -129,7 +134,7 @@ impl SharbhDesktopView {
                         div()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                             .text_xs()
                             .text_color(rgba8_to_gpui(chrome.status_pass))
@@ -147,7 +152,7 @@ impl SharbhDesktopView {
                     .flex_col()
                     .gap_1()
                     .p_3()
-                    .rounded_sm()
+                    .rounded(px(card_r))
                     .bg(rgba8_to_gpui(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle));
@@ -167,7 +172,7 @@ impl SharbhDesktopView {
                             .flex_col()
                             .gap_1()
                             .p_3()
-                            .rounded_sm()
+                            .rounded(px(card_r))
                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -218,7 +223,7 @@ impl SharbhDesktopView {
                     .flex_col()
                     .gap_2()
                     .p_3()
-                    .rounded_sm()
+                    .rounded(px(card_r))
                     .bg(rgba8_to_gpui(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -248,7 +253,7 @@ impl SharbhDesktopView {
                                     .id("btn-media-render-worker-img")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8_to_gpui(chrome.accent_primary))
                                     .text_xs()
                                     .text_color(rgba8_to_gpui(chrome.accent_on_primary))
@@ -269,7 +274,7 @@ impl SharbhDesktopView {
                                     .id("btn-media-zoom-out-img")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -287,7 +292,7 @@ impl SharbhDesktopView {
                                     .id("btn-media-zoom-reset-img")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -305,7 +310,7 @@ impl SharbhDesktopView {
                                     .id("btn-media-zoom-in-img")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -324,7 +329,7 @@ impl SharbhDesktopView {
                         div()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -362,7 +367,7 @@ impl SharbhDesktopView {
                     .flex_col()
                     .gap_2()
                     .p_3()
-                    .rounded_sm()
+                    .rounded(px(card_r))
                     .bg(rgba8_to_gpui(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -391,7 +396,7 @@ impl SharbhDesktopView {
                                     .id("btn-media-render-worker-pdf")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8_to_gpui(chrome.accent_primary))
                                     .text_xs()
                                     .text_color(rgba8_to_gpui(chrome.accent_on_primary))
@@ -412,7 +417,7 @@ impl SharbhDesktopView {
                                     .id("btn-media-zoom-out-pdf")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -430,7 +435,7 @@ impl SharbhDesktopView {
                                     .id("btn-media-zoom-reset-pdf")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -448,7 +453,7 @@ impl SharbhDesktopView {
                                     .id("btn-media-zoom-in-pdf")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -467,7 +472,7 @@ impl SharbhDesktopView {
                         div()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(chip_r))
                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -483,7 +488,7 @@ impl SharbhDesktopView {
                 .flex_col()
                 .gap_1()
                 .p_3()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8_to_gpui(chrome.bg_recessed))
                 .border_1()
                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -513,6 +518,10 @@ impl SharbhDesktopView {
     pub(crate) fn render_board_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chrome = self.shell.active_palette();
         let chrome = chrome.chrome();
+        let intent = self.shell.active_effect_intent();
+        let card_r = morph_card_radius_px(intent);
+        let ctrl_r = morph_control_radius_px(intent);
+        let inner_r = crate::gpui::tokens::morph_inner_radius_px(intent);
         let worktrees = &self.shell.live_state().worktrees;
         let kiosk = self.shell.is_kiosk_tv();
         let selected_wt = self.selected_worktree.clone();
@@ -532,7 +541,7 @@ impl SharbhDesktopView {
                 .flex_1()
                 .gap_2()
                 .p_3()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8_to_gpui(chrome.bg_recessed))
                 .border_1()
                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -565,7 +574,7 @@ impl SharbhDesktopView {
                         .flex_col()
                         .gap_1()
                         .p_2()
-                        .rounded_sm()
+                        .rounded(px(ctrl_r))
                         .bg(bg)
                         .border_1()
                         .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -601,7 +610,7 @@ impl SharbhDesktopView {
                                             )))
                                             .px_2()
                                             .py_1()
-                                            .rounded_sm()
+                                            .rounded(px(inner_r))
                                             .bg(rgba8_to_gpui(chrome.bg_recessed))
                                             .border_1()
                                             .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -630,6 +639,9 @@ impl SharbhDesktopView {
     pub(crate) fn render_eval_overlay(&self, _cx: &mut Context<'_, Self>) -> impl IntoElement {
         let pal = self.shell.active_palette();
         let chrome = pal.chrome();
+        let intent = self.shell.active_effect_intent();
+        let card_r = morph_card_radius_px(intent);
+        let ctrl_r = morph_control_radius_px(intent);
         let can_promote = self.eval_gate.can_promote();
         let verdict = if can_promote {
             "PROMOTE READY"
@@ -655,7 +667,7 @@ impl SharbhDesktopView {
                 rows = rows.child(
                     div()
                         .p_2()
-                        .rounded_sm()
+                        .rounded(px(ctrl_r))
                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                         .border_1()
                         .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -677,7 +689,7 @@ impl SharbhDesktopView {
             .child(
                 div()
                     .p_2()
-                    .rounded_sm()
+                    .rounded(px(card_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -695,7 +707,7 @@ impl SharbhDesktopView {
             .child(
                 div()
                     .p_2()
-                    .rounded_sm()
+                    .rounded(px(card_r))
                     .bg(rgba8_to_gpui(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8_to_gpui(verdict_color))
@@ -709,6 +721,10 @@ impl SharbhDesktopView {
     pub(crate) fn render_roadmap_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chrome = self.shell.active_palette();
         let chrome = chrome.chrome();
+        let intent = self.shell.active_effect_intent();
+        let card_r = morph_card_radius_px(intent);
+        let ctrl_r = morph_control_radius_px(intent);
+        let chip_r = morph_chip_radius_px(intent);
         let kiosk = self.shell.is_kiosk_tv();
         let node_count = self.shell.plan_board.nodes.len();
         let edge_count = self.shell.plan_board.edges.len();
@@ -729,7 +745,7 @@ impl SharbhDesktopView {
                     .id("roadmap-refresh")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.accent_primary))
                     .text_xs()
                     .text_color(rgba8_to_gpui(chrome.accent_on_primary))
@@ -747,7 +763,7 @@ impl SharbhDesktopView {
                     .id("roadmap-direction")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -765,7 +781,7 @@ impl SharbhDesktopView {
                     .id("roadmap-sync-events")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -786,7 +802,7 @@ impl SharbhDesktopView {
                     .id("roadmap-new-task")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.accent_primary))
@@ -806,7 +822,7 @@ impl SharbhDesktopView {
             div()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(chip_r))
                 .bg(rgba8_to_gpui(chrome.bg_elevated))
                 .border_1()
                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -819,7 +835,7 @@ impl SharbhDesktopView {
                 div()
                     .px_2()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(chip_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.status_fail))
@@ -857,7 +873,7 @@ impl SharbhDesktopView {
             graph_container = graph_container.child(
                 div()
                     .p_3()
-                    .rounded_sm()
+                    .rounded(px(card_r))
                     .bg(rgba8_to_gpui(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -872,7 +888,7 @@ impl SharbhDesktopView {
                     .flex_col()
                     .gap_2()
                     .p_2()
-                    .rounded_sm()
+                    .rounded(px(card_r))
                     .bg(rgba8_to_gpui(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -907,7 +923,7 @@ impl SharbhDesktopView {
                             .flex_col()
                             .gap_1()
                             .p_2()
-                            .rounded_sm()
+                            .rounded(px(ctrl_r))
                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                             .border_1()
                             .border_color(border_col)
@@ -952,7 +968,7 @@ impl SharbhDesktopView {
             .flex_col()
             .gap_1()
             .p_3()
-            .rounded_sm()
+            .rounded(px(card_r))
             .bg(rgba8_to_gpui(chrome.bg_recessed))
             .border_1()
             .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -990,7 +1006,7 @@ impl SharbhDesktopView {
             .flex_col()
             .gap_1()
             .p_3()
-            .rounded_sm()
+            .rounded(px(card_r))
             .bg(rgba8_to_gpui(chrome.bg_recessed))
             .border_1()
             .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1030,7 +1046,7 @@ impl SharbhDesktopView {
             .flex_col()
             .gap_1()
             .p_3()
-            .rounded_sm()
+            .rounded(px(card_r))
             .bg(rgba8_to_gpui(chrome.bg_recessed))
             .border_1()
             .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1052,7 +1068,7 @@ impl SharbhDesktopView {
             .flex_col()
             .gap_2()
             .p_3()
-            .rounded_sm()
+            .rounded(px(card_r))
             .bg(rgba8_to_gpui(chrome.bg_recessed))
             .border_1()
             .border_color(rgba8_to_gpui(chrome.border_subtle));
@@ -1067,7 +1083,7 @@ impl SharbhDesktopView {
                         .id(SharedString::from(format!("roadmap-st-{sel_key}-{st}")))
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(ctrl_r))
                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                         .border_1()
                         .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1104,7 +1120,7 @@ impl SharbhDesktopView {
                         )))
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(ctrl_r))
                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                         .border_1()
                         .border_color(if has_dep {
@@ -1138,7 +1154,7 @@ impl SharbhDesktopView {
                         .id(SharedString::from(format!("roadmap-prio-{sel_key}-{prio}")))
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(ctrl_r))
                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                         .border_1()
                         .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1162,7 +1178,7 @@ impl SharbhDesktopView {
                     .id(SharedString::from(format!("roadmap-delete-{sel_key}")))
                     .px_2()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.status_fail))
@@ -1194,7 +1210,7 @@ impl SharbhDesktopView {
             .flex_col()
             .gap_1()
             .p_3()
-            .rounded_sm()
+            .rounded(px(card_r))
             .bg(rgba8_to_gpui(chrome.bg_recessed))
             .border_1()
             .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1251,6 +1267,9 @@ impl SharbhDesktopView {
     pub(crate) fn render_proposals_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chrome = self.shell.active_palette();
         let chrome = chrome.chrome();
+        let intent = self.shell.active_effect_intent();
+        let card_r = morph_card_radius_px(intent);
+        let ctrl_r = morph_control_radius_px(intent);
         let kiosk = self.shell.is_kiosk_tv();
         let has_proposal = self.shell.proposal_review.is_some();
 
@@ -1264,7 +1283,7 @@ impl SharbhDesktopView {
                     .id("btn-propose-dry-run")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1283,7 +1302,7 @@ impl SharbhDesktopView {
                     .id("btn-propose-council")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1303,7 +1322,7 @@ impl SharbhDesktopView {
                     .id("btn-work-dry-run")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1323,7 +1342,7 @@ impl SharbhDesktopView {
                     .id("btn-loop-dry-run")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1343,7 +1362,7 @@ impl SharbhDesktopView {
                     .id("btn-query-map")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1362,7 +1381,7 @@ impl SharbhDesktopView {
                     .id("btn-poll-swarm-events")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1385,7 +1404,7 @@ impl SharbhDesktopView {
                             .id("btn-apply-proposal")
                             .px_3()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(ctrl_r))
                             .bg(rgba8_to_gpui(chrome.accent_primary))
                             .text_xs()
                             .text_color(rgba8_to_gpui(chrome.accent_on_primary))
@@ -1403,7 +1422,7 @@ impl SharbhDesktopView {
                         .id("btn-discard-proposal")
                         .px_3()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(ctrl_r))
                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                         .border_1()
                         .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1427,7 +1446,7 @@ impl SharbhDesktopView {
                     .flex_col()
                     .gap_1()
                     .p_3()
-                    .rounded_sm()
+                    .rounded(px(card_r))
                     .bg(rgba8_to_gpui(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1457,7 +1476,7 @@ impl SharbhDesktopView {
                                         div()
                                             .id("plan-prop-all")
                                             .px_1()
-                                            .rounded_sm()
+                                            .rounded(px(ctrl_r))
                                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                                             .text_color(rgba8_to_gpui(chrome.accent_primary))
                                             .cursor_pointer()
@@ -1471,7 +1490,7 @@ impl SharbhDesktopView {
                                         div()
                                             .id("plan-prop-none")
                                             .px_1()
-                                            .rounded_sm()
+                                            .rounded(px(ctrl_r))
                                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                                             .text_color(rgba8_to_gpui(chrome.fg_secondary))
                                             .cursor_pointer()
@@ -1485,7 +1504,7 @@ impl SharbhDesktopView {
                                         div()
                                             .id("plan-prop-discard")
                                             .px_1()
-                                            .rounded_sm()
+                                            .rounded(px(ctrl_r))
                                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                                             .text_color(rgba8_to_gpui(chrome.status_fail))
                                             .cursor_pointer()
@@ -1510,7 +1529,7 @@ impl SharbhDesktopView {
                             .gap_2()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(ctrl_r))
                             .hover(|s| s.bg(rgba8_to_gpui(chrome.bg_hover)))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1544,7 +1563,7 @@ impl SharbhDesktopView {
                 .flex_col()
                 .gap_1()
                 .p_3()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8_to_gpui(chrome.bg_recessed))
                 .border_1()
                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1558,7 +1577,7 @@ impl SharbhDesktopView {
             .flex_col()
             .gap_1()
             .p_3()
-            .rounded_sm()
+            .rounded(px(card_r))
             .bg(rgba8_to_gpui(chrome.bg_recessed))
             .border_1()
             .border_color(rgba8_to_gpui(chrome.border_subtle));
@@ -1633,7 +1652,7 @@ impl SharbhDesktopView {
             .flex_col()
             .gap_1()
             .p_3()
-            .rounded_sm()
+            .rounded(px(card_r))
             .bg(rgba8_to_gpui(chrome.bg_recessed))
             .border_1()
             .border_color(rgba8_to_gpui(chrome.border_subtle));
@@ -1684,6 +1703,9 @@ impl SharbhDesktopView {
     pub(crate) fn render_report_overlay(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chrome = self.shell.active_palette();
         let chrome = chrome.chrome();
+        let intent = self.shell.active_effect_intent();
+        let card_r = morph_card_radius_px(intent);
+        let ctrl_r = morph_control_radius_px(intent);
         let kiosk = self.shell.is_kiosk_tv();
         let has_draft = self.active_report_draft.is_some();
 
@@ -1701,7 +1723,7 @@ impl SharbhDesktopView {
                     .id("btn-draft-report")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.accent_primary))
                     .text_xs()
                     .text_color(rgba8_to_gpui(chrome.accent_on_primary))
@@ -1738,7 +1760,7 @@ impl SharbhDesktopView {
                         .id("btn-clear-report")
                         .px_3()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(ctrl_r))
                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                         .border_1()
                         .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1765,7 +1787,7 @@ impl SharbhDesktopView {
                     .flex_col()
                     .gap_2()
                     .p_3()
-                    .rounded_sm()
+                    .rounded(px(card_r))
                     .bg(rgba8_to_gpui(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1793,7 +1815,7 @@ impl SharbhDesktopView {
                 .flex_col()
                 .gap_1()
                 .p_3()
-                .rounded_sm()
+                .rounded(px(card_r))
                 .bg(rgba8_to_gpui(chrome.bg_recessed))
                 .border_1()
                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1812,7 +1834,7 @@ impl SharbhDesktopView {
                     .id("btn-worker-diag")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1831,7 +1853,7 @@ impl SharbhDesktopView {
                     .id("btn-verify-self-test")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1850,7 +1872,7 @@ impl SharbhDesktopView {
                     .id("btn-relay-probe")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1869,7 +1891,7 @@ impl SharbhDesktopView {
                     .id("btn-mcp-probe")
                     .px_3()
                     .py_1()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                     .border_1()
                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1889,7 +1911,7 @@ impl SharbhDesktopView {
             .flex_col()
             .gap_1()
             .p_3()
-            .rounded_sm()
+            .rounded(px(card_r))
             .bg(rgba8_to_gpui(chrome.bg_recessed))
             .border_1()
             .border_color(rgba8_to_gpui(chrome.border_subtle));
@@ -2032,7 +2054,7 @@ impl SharbhDesktopView {
                                 .id(gpui::SharedString::from(format!("btn-mcp-grant-{idx}")))
                                 .px_2()
                                 .py_0()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8_to_gpui(chrome.bg_elevated))
                                 .border_1()
                                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -2102,7 +2124,7 @@ impl SharbhDesktopView {
                                         .id(gpui::SharedString::from(format!("btn-mcp-call-{idx}")))
                                         .px_2()
                                         .py_0()
-                                        .rounded_sm()
+                                        .rounded(px(ctrl_r))
                                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                                         .border_1()
                                         .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -2136,7 +2158,7 @@ impl SharbhDesktopView {
                                         )))
                                         .px_2()
                                         .py_0()
-                                        .rounded_sm()
+                                        .rounded(px(ctrl_r))
                                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                                         .border_1()
                                         .border_color(rgba8_to_gpui(chrome.border_subtle))

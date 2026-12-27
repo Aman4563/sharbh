@@ -4,7 +4,7 @@ use crate::antigravity::format_short_change_id;
 use crate::gpui::assets::{file_icon, icon, icon_id_styled, resolve_icon_id};
 use crate::gpui::tokens::{
     cedar_capsule_palette, chrome_border_ref, morph_card_radius_px, morph_chip_radius_px,
-    morph_chrome_bg_palette, rgba8, zone1_accent_border_ref,
+    morph_chrome_bg_palette, morph_control_radius_px, rgba8, zone1_accent_border_ref,
 };
 use crate::gpui_app::{InspectorTab, SharbhDesktopView};
 use gpui::{
@@ -193,6 +193,9 @@ fn render_approvals_body(
     let spec = &spec;
     let chrome = spec.chrome();
     let cap = cedar_capsule_palette(spec);
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let ctrl_r = morph_control_radius_px(intent);
     let hc = theme_id.is_high_contrast();
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
@@ -216,7 +219,7 @@ fn render_approvals_body(
                 .flex_col()
                 .gap_2()
                 .p_3()
-                .rounded_md()
+                .rounded(px(card_r))
                 .bg(rgba8(cap.bg()))
                 .when(hc, |el| el.border_2())
                 .when(!hc, |el| el.border_1())
@@ -250,7 +253,7 @@ fn render_approvals_body(
                                     .id(SharedString::from(format!("insp-ap-ok-{}", ap.id)))
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8(chrome.status_pass))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_inverse))
@@ -267,7 +270,7 @@ fn render_approvals_body(
                                     .id(SharedString::from(format!("insp-ap-deny-{}", ap.id)))
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8(chrome.status_fail))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_inverse))
@@ -292,7 +295,7 @@ fn render_approvals_body(
                 .flex_col()
                 .gap_2()
                 .p_3()
-                .rounded_md()
+                .rounded(px(card_r))
                 .bg(rgba8(cap.bg()))
                 .when(hc, |el| el.border_2())
                 .when(!hc, |el| el.border_1())
@@ -310,7 +313,7 @@ fn render_approvals_body(
                             .id(SharedString::from(format!("insp-gate-ok-{}", gate.id)))
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(ctrl_r))
                             .bg(rgba8(chrome.accent_primary))
                             .text_xs()
                             .text_color(rgba8(chrome.accent_on_primary))

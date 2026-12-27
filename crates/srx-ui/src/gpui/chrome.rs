@@ -143,7 +143,7 @@ pub fn render_titlebar(
                             .gap_1()
                             .px_2()
                             .py_1()
-                            .rounded_md()
+                            .rounded(px(morph_chip_radius_px(intent)))
                             .bg(rgba8(cap.bg()))
                             .border_1()
                             .border_color(rgba8(cap.border()))

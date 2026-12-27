@@ -1056,6 +1056,7 @@ impl AntigravityDeskState {
 #[cfg(any(feature = "gpui-native", feature = "gpui-headless"))]
 mod gpui_views {
     use crate::daemon::{DesktopLiveAction, DesktopLiveResult};
+    use crate::gpui::tokens::{morph_control_radius_px, morph_inner_radius_px};
     use crate::gpui_app::{InputTarget, SharbhDesktopView, rgba8_to_gpui};
     use gpui::{Context, IntoElement, SharedString, div, prelude::*, px};
     use srx_editor::InlineCommandStatus;
@@ -1064,6 +1065,9 @@ mod gpui_views {
         pub(crate) fn render_browser_panel(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
             let chrome = self.shell.active_palette();
             let chrome = chrome.chrome();
+            let intent = self.shell.active_effect_intent();
+            let ctrl_r = morph_control_radius_px(intent);
+            let inner_r = morph_inner_radius_px(intent);
             let url_active = self.active_input == InputTarget::BrowserUrl;
             let mut refs = div().flex().flex_col().gap_1();
             if self.browser_tool.refs.is_empty() {
@@ -1085,7 +1089,7 @@ mod gpui_views {
                             .items_center()
                             .gap_2()
                             .p_2()
-                            .rounded_sm()
+                            .rounded(px(ctrl_r))
                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1108,7 +1112,7 @@ mod gpui_views {
                                             .id(SharedString::from(format!("browser-click-{idx}")))
                                             .px_2()
                                             .py_1()
-                                            .rounded_sm()
+                                            .rounded(px(inner_r))
                                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                                             .border_1()
                                             .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1148,7 +1152,7 @@ mod gpui_views {
                                             )))
                                             .px_2()
                                             .py_1()
-                                            .rounded_sm()
+                                            .rounded(px(inner_r))
                                             .bg(rgba8_to_gpui(chrome.bg_selection))
                                             .text_xs()
                                             .text_color(rgba8_to_gpui(chrome.accent_primary))
@@ -1240,7 +1244,7 @@ mod gpui_views {
                                 .flex_1()
                                 .min_w(px(120.0))
                                 .p_2()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8_to_gpui(chrome.bg_recessed))
                                 .border_1()
                                 .border_color(rgba8_to_gpui(if url_active {
@@ -1268,7 +1272,7 @@ mod gpui_views {
                                 .flex_shrink_0()
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8_to_gpui(chrome.bg_elevated))
                                 .border_1()
                                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1286,7 +1290,7 @@ mod gpui_views {
                                 .id("btn-browser-nav")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8_to_gpui(chrome.accent_primary))
                                 .text_xs()
                                 .text_color(rgba8_to_gpui(chrome.accent_on_primary))
@@ -1302,7 +1306,7 @@ mod gpui_views {
                                 .id("btn-browser-snap")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8_to_gpui(chrome.bg_elevated))
                                 .border_1()
                                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1320,7 +1324,7 @@ mod gpui_views {
                                 .id("btn-browser-logs")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8_to_gpui(chrome.bg_elevated))
                                 .border_1()
                                 .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1339,7 +1343,7 @@ mod gpui_views {
                                     .id("btn-browser-open-system")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8_to_gpui(chrome.bg_elevated))
                                     .border_1()
                                     .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1401,6 +1405,9 @@ mod gpui_views {
         ) -> impl IntoElement {
             let chrome = self.shell.active_palette();
             let chrome = chrome.chrome();
+            let intent = self.shell.active_effect_intent();
+            let ctrl_r = morph_control_radius_px(intent);
+            let inner_r = morph_inner_radius_px(intent);
             let mut row = div()
                 .flex()
                 .flex_row()
@@ -1409,7 +1416,7 @@ mod gpui_views {
                 .gap_2()
                 .px_2()
                 .py_1()
-                .rounded_sm()
+                .rounded(px(ctrl_r))
                 .bg(rgba8_to_gpui(chrome.bg_recessed))
                 .border_1()
                 .border_color(rgba8_to_gpui(chrome.border_subtle));
@@ -1428,7 +1435,7 @@ mod gpui_views {
                             .id("btn-ide-tab-accept")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(inner_r))
                             .bg(rgba8_to_gpui(chrome.accent_primary))
                             .text_xs()
                             .text_color(rgba8_to_gpui(chrome.accent_on_primary))
@@ -1444,7 +1451,7 @@ mod gpui_views {
                             .id("btn-ide-tab-word")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(inner_r))
                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                             .text_xs()
                             .text_color(rgba8_to_gpui(chrome.fg_primary))
@@ -1460,7 +1467,7 @@ mod gpui_views {
                             .id("btn-ide-tab-dismiss")
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(inner_r))
                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                             .text_xs()
                             .text_color(rgba8_to_gpui(chrome.fg_muted))
@@ -1493,7 +1500,7 @@ mod gpui_views {
                         div()
                             .px_2()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(inner_r))
                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                             .border_1()
                             .border_color(rgba8_to_gpui(chrome.accent_primary))
@@ -1509,7 +1516,7 @@ mod gpui_views {
                                 .id("btn-ide-cmd-accept")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(inner_r))
                                 .bg(rgba8_to_gpui(chrome.status_pass))
                                 .text_xs()
                                 .text_color(rgba8_to_gpui(chrome.fg_inverse))
@@ -1525,7 +1532,7 @@ mod gpui_views {
                                 .id("btn-ide-cmd-reject")
                                 .px_2()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(inner_r))
                                 .bg(rgba8_to_gpui(chrome.status_fail))
                                 .text_xs()
                                 .text_color(rgba8_to_gpui(chrome.fg_inverse))
@@ -1543,7 +1550,7 @@ mod gpui_views {
                         .id("btn-ide-cmd-open")
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(inner_r))
                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                         .text_xs()
                         .text_color(rgba8_to_gpui(chrome.fg_primary))
@@ -1562,7 +1569,7 @@ mod gpui_views {
                         .id("btn-ide-cmd-undo")
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(inner_r))
                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                         .border_1()
                         .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1589,7 +1596,7 @@ mod gpui_views {
                         .id(SharedString::from(format!("lens-{idx}")))
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(inner_r))
                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                         .border_1()
                         .border_color(rgba8_to_gpui(chrome.border_subtle))
@@ -1615,7 +1622,7 @@ mod gpui_views {
                                 .id(SharedString::from(format!("ov-acc-{hidx}")))
                                 .px_1()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(inner_r))
                                 .bg(rgba8_to_gpui(chrome.bg_elevated))
                                 .text_xs()
                                 .text_color(rgba8_to_gpui(chrome.status_pass))
@@ -1633,7 +1640,7 @@ mod gpui_views {
                                 .id(SharedString::from(format!("ov-rej-{hidx}")))
                                 .px_1()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(inner_r))
                                 .bg(rgba8_to_gpui(chrome.bg_elevated))
                                 .text_xs()
                                 .text_color(rgba8_to_gpui(chrome.status_fail))
@@ -1652,7 +1659,7 @@ mod gpui_views {
                         .id("btn-ide-diff-apply")
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(inner_r))
                         .bg(rgba8_to_gpui(chrome.accent_primary))
                         .text_xs()
                         .text_color(rgba8_to_gpui(chrome.accent_on_primary))
@@ -1671,7 +1678,7 @@ mod gpui_views {
                         .id("btn-ide-diag-fix")
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(inner_r))
                         .bg(rgba8_to_gpui(chrome.status_warn))
                         .text_xs()
                         .text_color(rgba8_to_gpui(chrome.fg_inverse))

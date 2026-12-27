@@ -970,6 +970,8 @@ impl Render for SharbhDesktopView {
                     MainStageOverlay::Report => Some("Open in Settings Overlay"),
                     _ => None,
                 };
+                let ctrl_r =
+                    crate::gpui::tokens::morph_control_radius_px(self.shell.active_effect_intent());
                 div()
                     .flex()
                     .flex_col()
@@ -1004,7 +1006,7 @@ impl Render for SharbhDesktopView {
                                             .gap_1()
                                             .px_2()
                                             .py_1()
-                                            .rounded_sm()
+                                            .rounded(gpui::px(ctrl_r))
                                             .bg(rgba8_to_gpui(chrome.bg_elevated))
                                             .hover(|s| s.bg(rgba8_to_gpui(chrome.bg_hover)))
                                             .text_xs()
@@ -1041,7 +1043,7 @@ impl Render for SharbhDesktopView {
                                         .id("btn-dock-secondary-tab")
                                         .px_2()
                                         .py_1()
-                                        .rounded_sm()
+                                        .rounded(gpui::px(ctrl_r))
                                         .bg(rgba8_to_gpui(chrome.bg_elevated))
                                         .hover(|s| s.bg(rgba8_to_gpui(chrome.bg_hover)))
                                         .text_xs()

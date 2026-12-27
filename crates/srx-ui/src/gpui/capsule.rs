@@ -2,7 +2,10 @@
 //! `VER-SURF-27`). Uses strictly hoisted `SAFETY_CAPSULES` colors and blocks `Esc`.
 
 use crate::gpui::assets::icon;
-use crate::gpui::tokens::{allows_elevation_shadow_for_intent_ref, cedar_capsule_palette, rgba8};
+use crate::gpui::tokens::{
+    allows_elevation_shadow_for_intent_ref, cedar_capsule_palette, morph_card_radius_px,
+    morph_control_radius_px, morph_inner_radius_px, rgba8,
+};
 use crate::gpui_app::SharbhDesktopView;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Rgba, SharedString,
@@ -22,9 +25,12 @@ pub fn render_approval_capsule(
     let spec = view.shell.active_palette();
     let cap = cedar_capsule_palette(&spec);
     let dm = view.effective_density_metrics();
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let ctrl_r = morph_control_radius_px(intent);
+    let inner_r = morph_inner_radius_px(intent);
     let hc = theme_id.is_high_contrast();
-    let shadows_allowed =
-        allows_elevation_shadow_for_intent_ref(theme_id, view.shell.active_effect_intent());
+    let shadows_allowed = allows_elevation_shadow_for_intent_ref(theme_id, intent);
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
 
@@ -62,7 +68,7 @@ pub fn render_approval_capsule(
                 .flex_col()
                 .gap_2()
                 .p_3()
-                .rounded_md()
+                .rounded(px(ctrl_r))
                 .bg(rgba8(cap.bg()))
                 .when(hc, |el| el.border_2())
                 .when(!hc, |el| el.border_1())
@@ -115,7 +121,7 @@ pub fn render_approval_capsule(
                                     .id(SharedString::from(format!("cap-ap-ok-{}", ap.id)))
                                     .px_3()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(inner_r))
                                     .bg(rgba8(cap.fg()))
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
@@ -133,7 +139,7 @@ pub fn render_approval_capsule(
                                     .id(SharedString::from(format!("cap-ap-deny-{}", ap.id)))
                                     .px_3()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(inner_r))
                                     .bg(rgba8(cap.bg()))
                                     .border_1()
                                     .border_color(rgba8(cap.border()))
@@ -168,7 +174,7 @@ pub fn render_approval_capsule(
                 .flex_col()
                 .gap_2()
                 .p_3()
-                .rounded_md()
+                .rounded(px(ctrl_r))
                 .bg(rgba8(cap.bg()))
                 .when(hc, |el| el.border_2())
                 .when(!hc, |el| el.border_1())
@@ -190,7 +196,7 @@ pub fn render_approval_capsule(
                             .id(SharedString::from(format!("cap-gate-ok-{}", gate.id)))
                             .px_3()
                             .py_1()
-                            .rounded_sm()
+                            .rounded(px(inner_r))
                             .bg(rgba8(cap.fg()))
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -238,7 +244,7 @@ pub fn render_approval_capsule(
                         .debug_selector(|| "capsule-btn-minimize".to_owned())
                         .px_2()
                         .py_1()
-                        .rounded_sm()
+                        .rounded(px(ctrl_r))
                         .bg(rgba8(cap.bg()))
                         .border_1()
                         .border_color(rgba8(cap.border()))
@@ -260,7 +266,7 @@ pub fn render_approval_capsule(
                     .debug_selector(|| "capsule-esc-hint".to_owned())
                     .px_3()
                     .py_2()
-                    .rounded_sm()
+                    .rounded(px(ctrl_r))
                     .bg(rgba8(cap.bg()))
                     .border_1()
                     .border_color(rgba8(cap.border()))
@@ -280,6 +286,7 @@ pub fn render_approval_capsule(
         560.0,
         dm.capsule_pad_px as f32,
         dm.capsule_gap_px as f32,
+        card_r,
         card_body,
     )
 }
@@ -293,9 +300,11 @@ pub fn render_thread_join_capsule(
     let spec = view.shell.active_palette();
     let cap = cedar_capsule_palette(&spec);
     let dm = view.effective_density_metrics();
+    let intent = view.shell.active_effect_intent();
+    let card_r = morph_card_radius_px(intent);
+    let ctrl_r = morph_control_radius_px(intent);
     let hc = theme_id.is_high_contrast();
-    let shadows_allowed =
-        allows_elevation_shadow_for_intent_ref(theme_id, view.shell.active_effect_intent());
+    let shadows_allowed = allows_elevation_shadow_for_intent_ref(theme_id, intent);
     let kiosk = view.shell.is_kiosk_tv();
     let scrim_alpha = (f32::from(cap.scrim_min_alpha()) / 255.0).max(0.55);
     let (thread_id, relay_url) = view
@@ -329,7 +338,7 @@ pub fn render_thread_join_capsule(
                 .w(px(520.0))
                 .gap(px(dm.capsule_gap_px as f32))
                 .p(px(dm.capsule_pad_px as f32))
-                .rounded_lg()
+                .rounded(px(card_r))
                 .bg(rgba8(cap.bg()))
                 .when(hc, |el| el.border_2())
                 .when(!hc, |el| el.border_1())
@@ -378,7 +387,7 @@ pub fn render_thread_join_capsule(
                                     .debug_selector(|| "capsule-thread-join-confirm".to_owned())
                                     .px_3()
                                     .py_1()
-                                    .rounded_sm()
+                                    .rounded(px(ctrl_r))
                                     .bg(rgba8(cap.fg()))
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
@@ -403,7 +412,7 @@ pub fn render_thread_join_capsule(
                                 .debug_selector(|| "capsule-thread-join-cancel".to_owned())
                                 .px_3()
                                 .py_1()
-                                .rounded_sm()
+                                .rounded(px(ctrl_r))
                                 .bg(rgba8(cap.bg()))
                                 .border_1()
                                 .border_color(rgba8(cap.border()))
