@@ -238,6 +238,41 @@ fn identity_cli_rejects_traversal_bad_labels_and_unsafe_files()
         assert!(!out_db_link.status.success());
     }
 
+    let zero_hex = "00".repeat(32);
+    let out_zero_add = Command::new(SRX_BIN)
+        .args([
+            "id",
+            "device",
+            "add",
+            "--offline",
+            "--label",
+            "BadZero",
+            "--node-id",
+            &zero_hex,
+            "--state-dir",
+            state_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(!out_zero_add.status.success());
+    assert!(String::from_utf8_lossy(&out_zero_add.stderr).contains("all-zero"));
+
+    let out_zero_rev = Command::new(SRX_BIN)
+        .args([
+            "id",
+            "device",
+            "revoke",
+            "--offline",
+            "--node-id",
+            &zero_hex,
+            "--state-dir",
+            state_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(!out_zero_rev.status.success());
+    assert!(String::from_utf8_lossy(&out_zero_rev.stderr).contains("all-zero"));
+
     let _ = fs::remove_dir_all(&base);
     Ok(())
 }

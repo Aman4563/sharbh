@@ -1340,3 +1340,133 @@ fn identity_device_revoke_rotates_all_active_vaults_and_preserves_min_envelope_v
     let _ = fs::remove_dir_all(&workspace);
     Ok(())
 }
+
+#[test]
+fn identity_vault_sync_scopes_kiosk_to_vault0_and_rejects_zero_node_ids()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state_dir = temp_dir("sync-scope");
+    let workspace = temp_dir("sync-scope-ws");
+    let mut rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+    rt.axes.egress = EgressTier::LanVpnMesh;
+
+    let init_req = serde_json::to_vec(&IdInitReq {
+        device_label: "Primary".to_owned(),
+        export_recovery_kit: false,
+        source_trust_rank: 4,
+    })?;
+    let _ = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_INIT, init_req))?;
+
+    let store = IdentityStore::open(&state_dir.join("srx-identity.db"))?;
+    for v in [
+        srx_proto::VaultId::SecurityPolicy,
+        srx_proto::VaultId::Secrets,
+        srx_proto::VaultId::HistoryMemory,
+    ] {
+        store.rotate_vault_epoch(v, 1, 2, [0x77; 32], 10, &[])?;
+    }
+    drop(store);
+
+    let zero_hex = "00".repeat(32);
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &rpc_env(
+                CMD_ID_DEVICE_ADD,
+                serde_json::to_vec(&IdDeviceAddReq {
+                    node_id_hex: zero_hex.clone(),
+                    device_label: "BadZero".to_owned(),
+                    surface_kind: SurfaceKind::DesktopGui,
+                    vault_mask: None,
+                })?,
+            ),
+        )
+        .is_err()
+    );
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &rpc_env(
+                CMD_ID_DEVICE_REVOKE,
+                serde_json::to_vec(&IdDeviceRevokeReq {
+                    node_id_hex: zero_hex.clone(),
+                    reason: Some("bad".to_owned()),
+                })?,
+            ),
+        )
+        .is_err()
+    );
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &rpc_env(
+                CMD_ID_LINK_TV,
+                serde_json::to_vec(&IdLinkTvReq {
+                    pairing_code: "TV00-1234".to_owned(),
+                    device_label: "BadTv".to_owned(),
+                    tv_node_id_hex: Some(zero_hex),
+                })?,
+            ),
+        )
+        .is_err()
+    );
+
+    let (tv_v0_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(
+            CMD_ID_VAULT_SYNC,
+            serde_json::to_vec(&IdVaultSyncReq {
+                vault_id: Some(srx_proto::VaultId::AppearanceWallboard),
+                actor_surface: Some(SurfaceKind::TvKiosk),
+                write_intent: false,
+            })?,
+        ),
+    )?;
+    let tv_v0: IdVaultSyncResp = serde_json::from_slice(&tv_v0_bytes)?;
+    assert!(tv_v0.ok);
+    assert_eq!(tv_v0.synced_vaults.len(), 1);
+    assert_eq!(
+        tv_v0.synced_vaults[0].vault_id,
+        srx_proto::VaultId::AppearanceWallboard
+    );
+
+    let (tv_v3_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(
+            CMD_ID_VAULT_SYNC,
+            serde_json::to_vec(&IdVaultSyncReq {
+                vault_id: Some(srx_proto::VaultId::Secrets),
+                actor_surface: Some(SurfaceKind::TvKiosk),
+                write_intent: false,
+            })?,
+        ),
+    )?;
+    let tv_v3: IdVaultSyncResp = serde_json::from_slice(&tv_v3_bytes)?;
+    assert!(!tv_v3.ok);
+    assert!(tv_v3.synced_vaults.is_empty());
+
+    let (desk_v1_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(
+            CMD_ID_VAULT_SYNC,
+            serde_json::to_vec(&IdVaultSyncReq {
+                vault_id: Some(srx_proto::VaultId::Workspace),
+                actor_surface: Some(SurfaceKind::DesktopGui),
+                write_intent: false,
+            })?,
+        ),
+    )?;
+    let desk_v1: IdVaultSyncResp = serde_json::from_slice(&desk_v1_bytes)?;
+    assert!(desk_v1.ok);
+    assert_eq!(desk_v1.synced_vaults.len(), 1);
+    assert_eq!(
+        desk_v1.synced_vaults[0].vault_id,
+        srx_proto::VaultId::Workspace
+    );
+
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&workspace);
+    Ok(())
+}

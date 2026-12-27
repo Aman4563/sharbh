@@ -1271,6 +1271,13 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 let dir = state_dir.unwrap_or(default_dir);
                 let surface_kind = parse_surface(&surface)?;
                 let node_bytes = decode_hex_32(&node_id)?;
+                if node_bytes == [0u8; 32] {
+                    return Err(ste_err(
+                        "Invalid node ID",
+                        "node_id must not be all-zero",
+                        "Pass a non-zero 64-character hex --node-id value",
+                    ));
+                }
                 validate_id_state_dir(&dir)?;
                 if should_use_daemon(&dir, via_daemon, offline)? {
                     let req = IdDeviceAddReq {
@@ -1317,6 +1324,13 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
             } => {
                 let dir = state_dir.unwrap_or(default_dir);
                 let node_bytes = decode_hex_32(&node_id)?;
+                if node_bytes == [0u8; 32] {
+                    return Err(ste_err(
+                        "Invalid node ID",
+                        "node_id must not be all-zero",
+                        "Pass a non-zero 64-character hex --node-id value",
+                    ));
+                }
                 validate_id_state_dir(&dir)?;
                 if should_use_daemon(&dir, via_daemon, offline)? {
                     let req = IdDeviceRevokeReq {
@@ -2956,6 +2970,13 @@ fn add_device(
     json: bool,
 ) -> Result<(), String> {
     validate_id_state_dir(state_dir)?;
+    if node_id == [0u8; 32] {
+        return Err(ste_err(
+            "Invalid node ID",
+            "node_id must not be all-zero",
+            "Pass a non-zero 64-character hex --node-id value",
+        ));
+    }
     let clean_label = validate_label(label)?;
     let db_path = identity_db(state_dir);
     let _ = ensure_identity_db_safe(&db_path)?;

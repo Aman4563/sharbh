@@ -707,6 +707,11 @@ impl DaemonRuntime {
     ) -> Result<IdDeviceAddResp, DaemonError> {
         let now_ns = OsClock::now_ns(&SystemClock);
         let node_id = decode_hex_32(&req.node_id_hex)?;
+        if node_id == [0u8; 32] {
+            return Err(DaemonError::BadRequest(
+                "node_id_hex must not be all-zero".to_owned(),
+            ));
+        }
         let device_label = validate_device_label(&req.device_label, None)?;
         reject_dir_symlink(&self.config.state_dir)?;
         let db_path = identity_db_path(&self.config.state_dir);
@@ -769,6 +774,11 @@ impl DaemonRuntime {
     ) -> Result<IdDeviceRevokeResp, DaemonError> {
         let now_ns = OsClock::now_ns(&SystemClock);
         let node_id = decode_hex_32(&req.node_id_hex)?;
+        if node_id == [0u8; 32] {
+            return Err(DaemonError::BadRequest(
+                "node_id_hex must not be all-zero".to_owned(),
+            ));
+        }
         let reason = validate_revoke_reason(req.reason)?;
         reject_dir_symlink(&self.config.state_dir)?;
         let db_path = identity_db_path(&self.config.state_dir);
@@ -863,7 +873,12 @@ impl DaemonRuntime {
         let device_label = validate_device_label(&req.device_label, None)?;
         let tv_node_id_hex = match req.tv_node_id_hex {
             Some(hex) => {
-                let _ = decode_hex_32(&hex)?;
+                let tv_node = decode_hex_32(&hex)?;
+                if tv_node == [0u8; 32] {
+                    return Err(DaemonError::BadRequest(
+                        "tv_node_id_hex must not be all-zero".to_owned(),
+                    ));
+                }
                 hex
             }
             None => encode_hex(blake3::hash(req.pairing_code.trim().as_bytes()).as_bytes()),
@@ -971,7 +986,12 @@ impl DaemonRuntime {
         let db_path = identity_db_path(&self.config.state_dir);
         let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
         let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
-        let synced_vaults = Self::collect_vault_epochs(&store)?;
+        let mut synced_vaults = Self::collect_vault_epochs(&store)?;
+        synced_vaults.retain(|v| {
+            vaults.contains(&v.vault_id)
+                && (actor_surface != SurfaceKind::TvKiosk
+                    || v.vault_id == VaultId::AppearanceWallboard)
+        });
 
         let span = AdeSpanEvent {
             trace_id: *uuid::Uuid::now_v7().as_bytes(),
