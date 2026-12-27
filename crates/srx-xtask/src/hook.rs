@@ -284,6 +284,7 @@ fn is_safe_staged_rel_path(rel: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PreCommitPlan {
     agents: bool,
+    arch: bool,
     docs: bool,
     research: bool,
     backlog: bool,
@@ -294,6 +295,7 @@ impl PreCommitPlan {
     const fn all() -> Self {
         Self {
             agents: true,
+            arch: true,
             docs: true,
             research: true,
             backlog: true,
@@ -308,6 +310,7 @@ fn select_pre_commit_checks(staged: &[String]) -> PreCommitPlan {
     }
     let mut plan = PreCommitPlan {
         agents: false,
+        arch: false,
         docs: false,
         research: false,
         backlog: false,
@@ -317,6 +320,12 @@ fn select_pre_commit_checks(staged: &[String]) -> PreCommitPlan {
         let path = raw.trim().trim_start_matches("./");
         if path.is_empty() {
             continue;
+        }
+        if path == "Cargo.toml"
+            || (path.starts_with("crates/") && path.ends_with("/Cargo.toml"))
+            || path == "crates/srx-xtask/src/arch.rs"
+        {
+            plan.arch = true;
         }
         if path == "AGENTS.md"
             || path == "GEMINI.md"
@@ -404,6 +413,10 @@ fn pre_commit(repo_root: &Path) -> Result<(), String> {
             "crates/srx-flow",
             &["agents".to_owned(), "check".to_owned()],
         )?;
+    }
+
+    if plan.arch && repo_root.join("crates/srxd/Cargo.toml").is_file() {
+        crate::arch::run(repo_root, &["check".to_owned(), "--strict".to_owned()])?;
     }
 
     if env::var("SRX_WORKER").ok().as_deref() == Some("1") {
@@ -690,6 +703,7 @@ mod tests {
             select_pre_commit_checks(&code_only),
             PreCommitPlan {
                 agents: false,
+                arch: false,
                 docs: false,
                 research: false,
                 backlog: false,
@@ -697,11 +711,31 @@ mod tests {
             }
         );
 
+        let manifest = vec!["crates/srxd/Cargo.toml".to_owned()];
+        assert_eq!(
+            select_pre_commit_checks(&manifest),
+            PreCommitPlan {
+                agents: false,
+                arch: true,
+                docs: false,
+                research: false,
+                backlog: false,
+                journeys: false,
+            }
+        );
+
+        let root_manifest = vec!["Cargo.toml".to_owned()];
+        assert!(select_pre_commit_checks(&root_manifest).arch);
+
+        let arch_gate = vec!["crates/srx-xtask/src/arch.rs".to_owned()];
+        assert!(select_pre_commit_checks(&arch_gate).arch);
+
         let readme = vec!["README.md".to_owned()];
         assert_eq!(
             select_pre_commit_checks(&readme),
             PreCommitPlan {
                 agents: false,
+                arch: false,
                 docs: true,
                 research: false,
                 backlog: false,
@@ -714,6 +748,7 @@ mod tests {
             select_pre_commit_checks(&door),
             PreCommitPlan {
                 agents: true,
+                arch: false,
                 docs: true,
                 research: false,
                 backlog: false,
@@ -726,6 +761,7 @@ mod tests {
             select_pre_commit_checks(&design),
             PreCommitPlan {
                 agents: false,
+                arch: false,
                 docs: true,
                 research: true,
                 backlog: false,
@@ -738,6 +774,7 @@ mod tests {
             select_pre_commit_checks(&plan_and_journey),
             PreCommitPlan {
                 agents: false,
+                arch: false,
                 docs: true,
                 research: false,
                 backlog: true,

@@ -25,6 +25,7 @@ pub fn run_with_options(repo_root: &Path, strict: bool) -> Result<(), String> {
     check_website_propagation_triggers(repo_root, &mut errors);
     check_clippy_profiles(repo_root, &mut errors);
     check_k_inv_15_source_walls(repo_root, &mut errors);
+    check_rings_arch_strict(repo_root, &mut errors);
     match crate::release::check_version_consistency(repo_root) {
         Ok(ver_errors) => errors.extend(ver_errors),
         Err(e) => errors.push(e),
@@ -40,6 +41,52 @@ pub fn run_with_options(repo_root: &Path, strict: bool) -> Result<(), String> {
         "OK: pure-Rust layout, TOML configs, workspace hygiene, clean-room assets, WiX manifest, brand SVGs, shop catalog, hooks, and zero-entitlement boundary validated."
     );
     Ok(())
+}
+
+fn check_rings_arch_strict(repo_root: &Path, errors: &mut Vec<String>) {
+    if !repo_root.join("crates/srxd/Cargo.toml").is_file() {
+        return;
+    }
+    let report = match crate::arch::check_repo(repo_root) {
+        Ok(r) => r,
+        Err(e) => {
+            errors.push(format!("Rings arch check failed: {e}"));
+            return;
+        }
+    };
+    if report.is_ok(true) {
+        return;
+    }
+    for name in &report.unmapped_members {
+        errors.push(format!(
+            "Rings arch: unmapped workspace member '{name}' (add to LAYER_MAP)"
+        ));
+    }
+    for name in &report.unknown_mapped {
+        errors.push(format!(
+            "Rings arch: unknown crate '{name}' in LAYER_MAP (not in workspace members)"
+        ));
+    }
+    for (from, dep) in &report.forbidden_deps {
+        errors.push(format!(
+            "Rings arch: L0/L1 crate '{from}' depends on forbidden crate '{dep}'"
+        ));
+    }
+    for (from, to, kind) in &report.new_violations {
+        errors.push(format!(
+            "Rings arch: upward layer edge '{from}' -> '{to}' ({kind})"
+        ));
+    }
+    for (from, to) in &report.stale_ratchet {
+        errors.push(format!(
+            "Rings arch: stale LEGACY_UPWARD_RATCHET entry '{from}' -> '{to}'"
+        ));
+    }
+    for (from, to, kind) in &report.upward_edges {
+        errors.push(format!(
+            "Rings arch (strict): upward edge '{from}' -> '{to}' ({kind})"
+        ));
+    }
 }
 
 pub fn run_k_inv_15(repo_root: &Path) -> Result<(), String> {

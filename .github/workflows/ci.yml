@@ -223,6 +223,10 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: cargo xtask validate
 
+      - name: Enforce five-layer monotonic architecture (ADR-0034)
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo xtask arch check --strict
+
       - name: Verify public Apache-2.0 enterprise readiness and OQ-B2 FIPS audit
         if: matrix.os == 'ubuntu-latest'
         run: cargo xtask enterprise readiness --skip-drill --json
