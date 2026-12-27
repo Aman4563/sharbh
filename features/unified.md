@@ -30,14 +30,14 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 
 | Metric | Count |
 | :--- | ---: |
-| Total `dossiers/` entries | 929 |
-| Sources with GitHub `owner/repo` | 849 |
-| Verdict `Supersede` | 272 |
+| Total `dossiers/` entries | 930 |
+| Sources with GitHub `owner/repo` | 850 |
+| Verdict `Supersede` | 273 |
 | Verdict `Foundation` | 64 |
 | Verdict `Interop` | 473 |
 | Verdict `Disqualified` | 120 |
 | Poll tier `tier1-submodule` | 0 |
-| Poll tier `tier2-supersede` | 239 |
+| Poll tier `tier2-supersede` | 240 |
 | Poll tier `tier3-foundation` | 58 |
 | Poll tier `tier4-interop` | 433 |
 | Poll tier `none` | 199 |
@@ -46,17 +46,17 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 
 | Kind | Pending | Approved | In Progress | Implemented | Deferred | Rejected | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `feature` | 8657 | 3597 | 0 | 0 | 1875 | 158 | 14287 |
-| `pain-point` | 3049 | 4821 | 0 | 0 | 1 | 39 | 7910 |
+| `feature` | 8671 | 3597 | 0 | 0 | 1875 | 158 | 14301 |
+| `pain-point` | 3056 | 4821 | 0 | 0 | 1 | 39 | 7917 |
 | `feature-request` | 0 | 160 | 0 | 0 | 85 | 18 | 263 |
 | `anti-feature` | 0 | 0 | 0 | 0 | 0 | 18 | 18 |
-| **Total** | **11706** | **8578** | **0** | **0** | **1961** | **233** | **22478** |
+| **Total** | **11727** | **8578** | **0** | **0** | **1961** | **233** | **22499** |
 
 ---
 
 ## 2. Pending Approval Queue
 
-11706 items wait for maintainer approval before implementation.
+11727 items wait for maintainer approval before implementation.
 Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track reject <ID> --note <reason>` to reject it.
 
 | ID | Kind | Source | Title | Origin | Approve Command |
@@ -1597,6 +1597,20 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-PI-032` | `feature` | [pi](../dossiers/pi/README.md) | Node.js and Bun runtime host | `dossier` | `cargo xtask track approve FEAT-PI-032` |
 | `FEAT-PI-033` | `feature` | [pi](../dossiers/pi/README.md) | Community wrappers and omp fork | `dossier` | `cargo xtask track approve FEAT-PI-033` |
 | `FEAT-PI-034` | `feature` | [pi](../dossiers/pi/README.md) | Repository lineage | `dossier` | `cargo xtask track approve FEAT-PI-034` |
+| `FEAT-PI-ROAM-001` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | Foundation packages | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-001` |
+| `FEAT-PI-ROAM-002` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | 44 built-in plugins | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-002` |
+| `FEAT-PI-ROAM-003` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | Places and Things | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-003` |
+| `FEAT-PI-ROAM-004` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | 4-rung Roles and Ticks | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-004` |
+| `FEAT-PI-ROAM-005` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | Chrome and Apps | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-005` |
+| `FEAT-PI-ROAM-006` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | PaneLayout session workspace | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-006` |
+| `FEAT-PI-ROAM-007` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | Multiplayer collaboration | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-007` |
+| `FEAT-PI-ROAM-008` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | Queue reclaim and handoff | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-008` |
+| `FEAT-PI-ROAM-009` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | Unified Inbox and A2A | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-009` |
+| `FEAT-PI-ROAM-010` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | Code Mode and Search | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-010` |
+| `FEAT-PI-ROAM-011` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | Onboarding and optional Radius | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-011` |
+| `FEAT-PI-ROAM-012` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | Places and Things unify workspace hierarchy, content, and inherited configuration in on... | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-012` |
+| `FEAT-PI-ROAM-013` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | 4-rung roles, scoped invite links, Chat Mode, ReturnsDoc, Handoff, Steps, 6-tab Session... | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-013` |
+| `FEAT-PI-ROAM-014` | `feature` | [pi-roam](../dossiers/pi-roam/README.md) | Hot-reload plugins and search.sqlite fast message search give builders immediate feedback. | `dossier` | `cargo xtask track approve FEAT-PI-ROAM-014` |
 | `FEAT-PI-RUST-001` | `feature` | [pi-rust](../dossiers/pi-rust/README.md) | Eleven composable Rust crates | `dossier` | `cargo xtask track approve FEAT-PI-RUST-001` |
 | `FEAT-PI-RUST-002` | `feature` | [pi-rust](../dossiers/pi-rust/README.md) | Crash-resumable durable loop | `dossier` | `cargo xtask track approve FEAT-PI-RUST-002` |
 | `FEAT-PI-RUST-003` | `feature` | [pi-rust](../dossiers/pi-rust/README.md) | Stable Rust plugin ABI | `dossier` | `cargo xtask track approve FEAT-PI-RUST-003` |
@@ -2528,6 +2542,13 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `PAIN-PARALLEL-CODE-011` | `pain-point` | [parallel-code](../dossiers/parallel-code/README.md) | Desktop-locked architecture omitting TUI, Web, Mobile, Tablet, TV, and Windows parity. | `dossier` | `cargo xtask track approve PAIN-PARALLEL-CODE-011` |
 | `PAIN-PASEO-010` | `pain-point` | [paseo](../dossiers/paseo/README.md) | Static password environment variables guarding exposed WebSocket ports. | `dossier` | `cargo xtask track approve PAIN-PASEO-010` |
 | `PAIN-PASEO-011` | `pain-point` | [paseo](../dossiers/paseo/README.md) | Unmanaged external CLIs lacking capability sandboxes or proof checks. | `dossier` | `cargo xtask track approve PAIN-PASEO-011` |
+| `PAIN-PI-ROAM-001` | `pain-point` | [pi-roam](../dossiers/pi-roam/README.md) | Heavy runtime stack | `dossier` | `cargo xtask track approve PAIN-PI-ROAM-001` |
+| `PAIN-PI-ROAM-002` | `pain-point` | [pi-roam](../dossiers/pi-roam/README.md) | No native mobile C-ABI | `dossier` | `cargo xtask track approve PAIN-PI-ROAM-002` |
+| `PAIN-PI-ROAM-003` | `pain-point` | [pi-roam](../dossiers/pi-roam/README.md) | No built-in OS sandbox or formal verifier | `dossier` | `cargo xtask track approve PAIN-PI-ROAM-003` |
+| `PAIN-PI-ROAM-004` | `pain-point` | [pi-roam](../dossiers/pi-roam/README.md) | Optional paid Radius dependency | `dossier` | `cargo xtask track approve PAIN-PI-ROAM-004` |
+| `PAIN-PI-ROAM-005` | `pain-point` | [pi-roam](../dossiers/pi-roam/README.md) | Never require Node.js, TypeScript, WebKit, or WebView2 inside core server or desktop ru... | `dossier` | `cargo xtask track approve PAIN-PI-ROAM-005` |
+| `PAIN-PI-ROAM-006` | `pain-point` | [pi-roam](../dossiers/pi-roam/README.md) | Never store unencrypted vault keys on disk or put session secrets inside browser Servic... | `dossier` | `cargo xtask track approve PAIN-PI-ROAM-006` |
+| `PAIN-PI-ROAM-007` | `pain-point` | [pi-roam](../dossiers/pi-roam/README.md) | Never allow arbitrary npm | `dossier` | `cargo xtask track approve PAIN-PI-ROAM-007` |
 | `PAIN-PI-RUST-001` | `pain-point` | [pi-rust](../dossiers/pi-rust/README.md) | Native plugin ABI vs WASI 0.3 | `dossier` | `cargo xtask track approve PAIN-PI-RUST-001` |
 | `PAIN-PI-RUST-002` | `pain-point` | [pi-rust](../dossiers/pi-rust/README.md) | No CoW worktree Refinery | `dossier` | `cargo xtask track approve PAIN-PI-RUST-002` |
 | `PAIN-PI-RUST-003` | `pain-point` | [pi-rust](../dossiers/pi-rust/README.md) | Preview desktop split | `dossier` | `cargo xtask track approve PAIN-PI-RUST-003` |
@@ -13286,7 +13307,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-ZOXIDE-006` | [zoxide](../dossiers/zoxide/README.md) | Why Sharbh supersedes zoxide | `Supersede` | `pending-approval` | `srxd` |
 | `FEAT-ZOXIDE-007` | [zoxide](../dossiers/zoxide/README.md) | Delivers MIT simplicity (41,216 stars, v0.11.0), pure-Rust Edition 2024, GitHub artifac... | `Supersede` | `pending-approval` | `srxd` |
 
-### 3.2 Editor and UI (571 features)
+### 3.2 Editor and UI (584 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -13665,6 +13686,19 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-PEARAI-011` | [pearai](../dossiers/pearai/README.md) | Delayed release cadence | `Disqualified` | `approved` | `srx-agent` |
 | `FEAT-PEARAI-012` | [pearai](../dossiers/pearai/README.md) | No original compiler or runtime core | `Disqualified` | `approved` | `srx-agent` |
 | `FEAT-PEARAI-013` | [pearai](../dossiers/pearai/README.md) | Confirms developer appetite for a single installer combining editor, chat, inline edits... | `Disqualified` | `approved` | `srx-agent` |
+| `FEAT-PI-ROAM-002` | [pi-roam](../dossiers/pi-roam/README.md) | 44 built-in plugins | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-003` | [pi-roam](../dossiers/pi-roam/README.md) | Places and Things | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-004` | [pi-roam](../dossiers/pi-roam/README.md) | 4-rung Roles and Ticks | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-005` | [pi-roam](../dossiers/pi-roam/README.md) | Chrome and Apps | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-006` | [pi-roam](../dossiers/pi-roam/README.md) | PaneLayout session workspace | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-007` | [pi-roam](../dossiers/pi-roam/README.md) | Multiplayer collaboration | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-008` | [pi-roam](../dossiers/pi-roam/README.md) | Queue reclaim and handoff | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-009` | [pi-roam](../dossiers/pi-roam/README.md) | Unified Inbox and A2A | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-010` | [pi-roam](../dossiers/pi-roam/README.md) | Code Mode and Search | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-011` | [pi-roam](../dossiers/pi-roam/README.md) | Onboarding and optional Radius | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-012` | [pi-roam](../dossiers/pi-roam/README.md) | Places and Things unify workspace hierarchy, content, and inherited configuration in on... | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-013` | [pi-roam](../dossiers/pi-roam/README.md) | 4-rung roles, scoped invite links, Chat Mode, ReturnsDoc, Handoff, Steps, 6-tab Session... | `Supersede` | `pending-approval` | `srx-mobile` |
+| `FEAT-PI-ROAM-014` | [pi-roam](../dossiers/pi-roam/README.md) | Hot-reload plugins and search.sqlite fast message search give builders immediate feedback. | `Supersede` | `pending-approval` | `srx-mobile` |
 | `FEAT-PR-AGENT-QODO-020` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Remote-diff blind spot | `Supersede` | `pending-approval` | `srx-index` |
 | `FEAT-PR-AGENT-QODO-023` | [pr-agent-qodo](../dossiers/pr-agent-qodo/README.md) | Sharbh native closure | `Supersede` | `pending-approval` | `srx-index` |
 | `FEAT-RATATUI-005` | [ratatui](../dossiers/ratatui/README.md) | Low-RSS SSH baseline | `Foundation` | `pending-approval` | `srx-tui` |
@@ -15097,7 +15131,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-ZOT-011` | [zot](../dossiers/zot/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-policy` |
 | `FEAT-ZOT-012` | [zot](../dossiers/zot/README.md) | Packs strict OCI Distribution compliance, Trivy v0.77.0 scanning, GraphQL search, and m... | `Interop` | `pending-approval` | `srx-policy` |
 
-### 3.4 Token Optimization (521 features)
+### 3.4 Token Optimization (522 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -15493,6 +15527,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-PI-017` | [pi](../dossiers/pi/README.md) | Minimalist <1k-token prompt and 4 core tools | `Supersede` | `approved` | `srx-sandbox` |
 | `FEAT-PI-021` | [pi](../dossiers/pi/README.md) | Compact <1k-token prompt and 4-tool baseline preserves context space for local models a... | `Supersede` | `approved` | `srx-sandbox` |
 | `FEAT-PI-024` | [pi](../dossiers/pi/README.md) | Minimalist prompt and four tools | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-PI-ROAM-001` | [pi-roam](../dossiers/pi-roam/README.md) | Foundation packages | `Supersede` | `pending-approval` | `srx-mobile` |
 | `FEAT-PINNIPED-002` | [pinniped](../dossiers/pinniped/README.md) | Pinniped Concierge | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-PINNIPED-004` | [pinniped](../dossiers/pinniped/README.md) | Typed Kubernetes APIs (apis/, generated/) | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-PINNIPED-009` | [pinniped](../dossiers/pinniped/README.md) | Verification suites (test/, hack/, .golangci.yaml) | `Interop` | `pending-approval` | `srx-verify` |
@@ -26140,7 +26175,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 
 ## 4. Unified ADE Pain-Points Register
 
-This register lists 7910 pain points across analyzed ADEs, community reports, and upstream bug issues.
+This register lists 7917 pain points across analyzed ADEs, community reports, and upstream bug issues.
 
 | ID | Source | Pain Point | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- |
@@ -31741,6 +31776,13 @@ This register lists 7910 pain points across analyzed ADEs, community reports, an
 | `PAIN-PI-013` | [pi](../dossiers/pi/README.md) | Never delegate OS sandboxing, permissions, or MCP authorization to unaudited third-part... | `approved` | `srx-sandbox` |
 | `PAIN-PI-014` | [pi](../dossiers/pi/README.md) | Never require Node.js or Bun to run a minimal coding-agent loop. | `approved` | `srx-sandbox` |
 | `PAIN-PI-015` | [pi](../dossiers/pi/README.md) | Never decouple session forks from worktree state, checkpoints, and merge-queue provenance. | `approved` | `srx-sandbox` |
+| `PAIN-PI-ROAM-001` | [pi-roam](../dossiers/pi-roam/README.md) | Heavy runtime stack | `pending-approval` | `srx-mobile` |
+| `PAIN-PI-ROAM-002` | [pi-roam](../dossiers/pi-roam/README.md) | No native mobile C-ABI | `pending-approval` | `srx-mobile` |
+| `PAIN-PI-ROAM-003` | [pi-roam](../dossiers/pi-roam/README.md) | No built-in OS sandbox or formal verifier | `pending-approval` | `srx-mobile` |
+| `PAIN-PI-ROAM-004` | [pi-roam](../dossiers/pi-roam/README.md) | Optional paid Radius dependency | `pending-approval` | `srx-mobile` |
+| `PAIN-PI-ROAM-005` | [pi-roam](../dossiers/pi-roam/README.md) | Never require Node.js, TypeScript, WebKit, or WebView2 inside core server or desktop ru... | `pending-approval` | `srx-mobile` |
+| `PAIN-PI-ROAM-006` | [pi-roam](../dossiers/pi-roam/README.md) | Never store unencrypted vault keys on disk or put session secrets inside browser Servic... | `pending-approval` | `srx-mobile` |
+| `PAIN-PI-ROAM-007` | [pi-roam](../dossiers/pi-roam/README.md) | Never allow arbitrary npm | `pending-approval` | `srx-mobile` |
 | `PAIN-PI-RUST-001` | [pi-rust](../dossiers/pi-rust/README.md) | Native plugin ABI vs WASI 0.3 | `pending-approval` | `srx-web` |
 | `PAIN-PI-RUST-002` | [pi-rust](../dossiers/pi-rust/README.md) | No CoW worktree Refinery | `pending-approval` | `srx-web` |
 | `PAIN-PI-RUST-003` | [pi-rust](../dossiers/pi-rust/README.md) | Preview desktop split | `pending-approval` | `srx-web` |
@@ -34356,7 +34398,7 @@ Sharbh rejects these 18 patterns based on developer feedback and security rules.
 
 ---
 
-## 7. Complete 929-Tool Design Coverage Matrix
+## 7. Complete 930-Tool Design Coverage Matrix
 
 Every analyzed dossier in `dossiers/` has one row below with live counts from `features/ledger.yaml`.
 
@@ -35027,6 +35069,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [perses](../dossiers/perses/README.md) | `Interop` | [perses/perses](https://github.com/perses/perses) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
 | [pglite](../dossiers/pglite/README.md) | `Interop` | [electric-sql/pglite](https://github.com/electric-sql/pglite) | `tier4-interop` | 7 | 3 | 0 | 10 | 0 |
 | [pi](../dossiers/pi/README.md) | `Supersede` | [earendil-works/pi](https://github.com/earendil-works/pi) | `tier2-supersede` | 34 | 15 | 0 | 11 | 38 |
+| [pi-roam](../dossiers/pi-roam/README.md) | `Supersede` | [earendil-works/pi](https://github.com/earendil-works/pi) | `tier2-supersede` | 14 | 7 | 0 | 21 | 0 |
 | [pi-rust](../dossiers/pi-rust/README.md) | `Supersede` | [bigfish1913/pi-rust](https://github.com/bigfish1913/pi-rust) | `tier2-supersede` | 16 | 6 | 0 | 22 | 0 |
 | [pinniped](../dossiers/pinniped/README.md) | `Interop` | [vmware/pinniped](https://github.com/vmware/pinniped) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
 | [pinot](../dossiers/pinot/README.md) | `Interop` | — | `none` | 8 | 5 | 0 | 13 | 0 |

@@ -1819,8 +1819,10 @@ pub(crate) const PARITY_HUB_LINKS: &[(&str, &str)] = &[
     ("/zed/", "Zed &amp; Delta Parity"),
     ("/antigravity/", "Antigravity Parity"),
     ("/t3code/", "T3 Code Parity"),
+    ("/roam/", "Pi Roam Parity"),
     ("/migrate/opencode/", "Migrate from OpenCode"),
     ("/migrate/t3code/", "Migrate from T3 Code"),
+    ("/migrate/roam/", "Migrate from Pi Roam"),
     ("/migrate/zed/", "Migrate from Zed"),
     ("/migrate/sublime/", "Migrate from Sublime"),
     ("/migrate/logseq/", "Migrate from Logseq"),
@@ -1888,6 +1890,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "morph" => Some("Guide &middot; Morphing UI"),
         "voice" => Some("Guide &middot; Verbal Identity"),
         "t3code" => Some("Guide &middot; T3 Code Parity"),
+        "roam" => Some("Guide &middot; Pi Roam Parity"),
         "zed" => Some("Guide &middot; Zed &amp; Delta Parity"),
         "opencode" => Some("Guide &middot; OpenCode Surfaces"),
         "antigravity" => Some("Guide &middot; Antigravity Workbench"),
@@ -2192,6 +2195,8 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
         ("/migrate/opencode/", "OpenCode Migration Guide"),
         ("/t3code/", "T3 Code Full-Surface Parity"),
         ("/migrate/t3code/", "T3 Code Migration Guide"),
+        ("/roam/", "Pi Roam Full-Surface Parity"),
+        ("/migrate/roam/", "Pi Roam Migration Guide"),
         ("/zed/", "Zed & Zed Delta Parity"),
         ("/migrate/zed/", "Zed & Zed Delta Migration Guide"),
         ("/migrate/orca/", "ORCA Migration Guide"),
@@ -3730,12 +3735,13 @@ fn build_website(
 <h2>Native IDE CLI Commands</h2>\n\
 <p class=\"prose\">Inspect and manage <a href=\"{}\">Native IDE &amp; RSCode Parity</a> settings with <code>srx ide status</code>, <code>srx ide import-vscode</code>, <code>srx ide tasks list|plan</code>, <code>srx ide settings</code>, <code>srx ide keybindings</code>, <code>srx ide profiles</code>, <code>srx ide trust</code>, and <code>srx ide i18n</code>.</p>\n\
 <h2>Static JSON Schemas</h2>\n\
-<p class=\"prose\"><a href=\"{}\"><code>/schema/sharbh.json</code></a> &middot; <a href=\"{}\"><code>/schema/cli.json</code></a> &middot; <a href=\"{}\"><code>/schema/ide.json</code></a> &middot; <a href=\"{}\"><code>/schema/t3code.json</code></a> &middot; <a href=\"{}\"><code>/schema/zed-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/delta-rpc.json</code></a> &middot; <a href=\"{}\"><code>/schema/antigravity-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/customizations.json</code></a> &middot; <a href=\"{}\"><code>/schema/hooks.json</code></a></p>\n",
+<p class=\"prose\"><a href=\"{}\"><code>/schema/sharbh.json</code></a> &middot; <a href=\"{}\"><code>/schema/cli.json</code></a> &middot; <a href=\"{}\"><code>/schema/ide.json</code></a> &middot; <a href=\"{}\"><code>/schema/t3code.json</code></a> &middot; <a href=\"{}\"><code>/schema/roam.json</code></a> &middot; <a href=\"{}\"><code>/schema/zed-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/delta-rpc.json</code></a> &middot; <a href=\"{}\"><code>/schema/antigravity-settings.json</code></a> &middot; <a href=\"{}\"><code>/schema/customizations.json</code></a> &middot; <a href=\"{}\"><code>/schema/hooks.json</code></a></p>\n",
         resolver.href("/ide/"),
         resolver.href("/schema/sharbh.json"),
         resolver.href("/schema/cli.json"),
         resolver.href("/schema/ide.json"),
         resolver.href("/schema/t3code.json"),
+        resolver.href("/schema/roam.json"),
         resolver.href("/schema/zed-settings.json"),
         resolver.href("/schema/delta-rpc.json"),
         resolver.href("/schema/antigravity-settings.json"),
@@ -3851,6 +3857,78 @@ fn build_website(
         "T3 Code Migration",
         "Side-by-side parity, CLI mapping, fail-closed import, and security upgrade guide from T3 Code to Sharbh.",
         &migrate_t3_body,
+    );
+
+    let roam_body = format!(
+        "<h1>Pi Roam Multi-Surface Parity (Checkpoint 0K)</h1>\n\
+<p class=\"lead\">Clean-room <code>Apache-2.0</code> pure-Rust parity with Pi Roam across Desktop, <code>0 B JS</code> Web, native iOS and Android, SSH TUI, CLI, and read-only TV.</p>\n\
+<figure class=\"card\"><svg viewBox=\"0 0 640 160\" role=\"img\" aria-label=\"Places and Things inheritance hierarchy\">\
+<rect x=\"20\" y=\"20\" width=\"160\" height=\"44\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\
+<text x=\"100\" y=\"47\" text-anchor=\"middle\" fill=\"currentColor\">Global Place</text>\
+<line x1=\"180\" y1=\"42\" x2=\"240\" y2=\"42\" stroke=\"currentColor\"/>\
+<rect x=\"240\" y=\"20\" width=\"170\" height=\"44\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\
+<text x=\"325\" y=\"47\" text-anchor=\"middle\" fill=\"currentColor\">Project Place</text>\
+<line x1=\"410\" y1=\"42\" x2=\"460\" y2=\"42\" stroke=\"currentColor\"/>\
+<rect x=\"460\" y=\"20\" width=\"160\" height=\"44\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\
+<text x=\"540\" y=\"47\" text-anchor=\"middle\" fill=\"currentColor\">Private / Session</text>\
+<rect x=\"240\" y=\"96\" width=\"380\" height=\"44\" rx=\"8\" fill=\"none\" stroke=\"currentColor\"/>\
+<text x=\"430\" y=\"123\" text-anchor=\"middle\" fill=\"currentColor\">Inherited Things (tighten-only on untrusted repos)</text>\
+</svg><figcaption class=\"muted\">Zero JavaScript hierarchy diagram rendered with inline SVG.</figcaption></figure>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Dimension</th><th>Desktop (GPUI)</th><th>Web (0 B JS SSR)</th><th>Mobile (iOS / Android)</th><th>TUI / CLI / TV</th></tr></thead><tbody>\
+<tr><td><strong>Views</strong></td><td>Home, Coding, Places/Things, Steps, 6-tab Info, Canvas, Widgets</td><td><code>/roam</code>, <code>/places</code>, <code>/inbox</code>, <code>/invites</code>, <code>/steps</code>, <code>/session-info</code>, <code>/canvas</code>, <code>/widgets</code>, <code>/search</code></td><td>Drawer, chip strip (<code>Chat..Terminal</code>), Presence &amp; Inbox pills</td><td><code>srx roam</code>, slash commands, read-only <code>/tv</code> KPIs</td></tr>\
+<tr><td><strong>Workflows</strong></td><td>Chat Mode, <code>Stop -&gt; ReturnsDoc</code>, scrubbed Handoff, Inbox, Invites</td><td>Operator HTML POST forms with Observer <code>403</code></td><td>Invite/Roles &amp; Inbox sheets, TV kiosk guard</td><td><code>srx import-roam</code>, <code>config-check --public-host</code></td></tr>\
+<tr><td><strong>12 Settings</strong></td><td><code>Cmd+,</code> interactive chips persisted to <code>srxd</code></td><td>All 12 <code>roam_*</code> keys editable via zero-JS form</td><td>12 settings synced over frozen 8-symbol C-ABI</td><td><code>srx settings set --roam-*</code> &amp; <code>/settings set</code></td></tr>\
+<tr><td><strong>Hosting</strong></td><td><code>AirgapLocal</code> default</td><td>Loopback + DNS-rebinding <code>Host</code> allowlist</td><td>Opt-in self-hosted <code>srx-relay</code></td><td>No hosted SaaS default</td></tr>\
+</tbody></table></div>\n\
+<p><a class=\"btn\" href=\"{}\">Migrate from Pi Roam {}</a> <a class=\"btn\" href=\"{}\">Roam Design Guide {}</a> <a class=\"btn\" href=\"{}\">JSON Schema {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+        resolver.href("/migrate/roam/"),
+        icon("arrow-right"),
+        resolver.href("/docs/guides/roam/"),
+        icon("arrow-right"),
+        resolver.href("/schema/roam.json"),
+        icon("arrow-right"),
+        resolver.href("/downloads/"),
+        icon("arrow-right"),
+    );
+    insert(
+        "/roam/",
+        "Pi Roam Parity",
+        "Complete clean-room pure-Rust Pi Roam parity across Desktop, 0 B JS Web, iOS, Android, TUI, CLI, and TV.",
+        &roam_body,
+    );
+
+    let migrate_roam_body = format!(
+        "<h1>Migrate from Pi Roam</h1>\n\
+<p class=\"lead\">Keep Places, Things, Invites, Chat Mode, Canvas, Steps, and Unified Inbox while upgrading from Node.js/WebKit to pure Rust under <code>Apache-2.0</code>.</p>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Area</th><th>Pi Roam Alpha</th><th>Sharbh Pure Rust (Checkpoint 0K)</th></tr></thead><tbody>\
+<tr><td>Platforms</td><td>macOS alpha (WebKit); Windows/Linux/Mobile in dev</td><td>Native macOS/Linux/Windows GPUI, iOS, Android, <code>0 B JS</code> Web, SSH TUI, CLI, TV</td></tr>\
+<tr><td>Config Import</td><td>JSONC configs &amp; <code>npm:</code> install scripts</td><td>Fail-closed <code>srx import-roam &lt;path&gt;</code> (zero script execution, secret scrub)</td></tr>\
+<tr><td>Widgets</td><td>Arbitrary iframe JavaScript</td><td>Declarative <code>0 B JS</code> widgets with explicit download confirm</td></tr>\
+<tr><td>Network &amp; Hosting</td><td>Optional hosted Radius SaaS</td><td><code>AirgapLocal</code> default + opt-in self-hosted <code>srx-relay</code> + <code>Host</code> allowlist</td></tr>\
+<tr><td>Vault &amp; ABI</td><td>Unencrypted Windows vault key</td><td>Encrypted sovereign vault + frozen 8-symbol C-ABI</td></tr>\
+</tbody></table></div>\n\
+<h2>Quick Migration Checklist</h2>\n\
+<ol class=\"prose\">\
+<li>Preview import safely: <code>srx import-roam ~/.pi/roam</code></li>\
+<li>Validate public host allowlist: <code>srx roam config-check --public-host roam.example.com</code></li>\
+<li>Check daemon paths and instances: <code>srx roam paths</code> and <code>srx roam list</code></li>\
+<li>Walk through onboarding: <code>srx roam onboard</code></li>\
+</ol>\n\
+<p><a class=\"btn\" href=\"{}\">Pi Roam Parity {}</a> <a class=\"btn\" href=\"{}\">Roam Design Guide {}</a> <a class=\"btn\" href=\"{}\">JSON Schema {}</a> <a class=\"btn\" href=\"{}\">Downloads {}</a></p>\n",
+        resolver.href("/roam/"),
+        icon("arrow-right"),
+        resolver.href("/docs/guides/roam/"),
+        icon("arrow-right"),
+        resolver.href("/schema/roam.json"),
+        icon("arrow-right"),
+        resolver.href("/downloads/"),
+        icon("arrow-right"),
+    );
+    insert(
+        "/migrate/roam/",
+        "Pi Roam Migration",
+        "Fail-closed migration guide and security upgrades from Pi Roam to Sharbh.",
+        &migrate_roam_body,
     );
 
     let antigravity_body = format!(
@@ -4115,6 +4193,10 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Sharbh T3 Code Parity Settings\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"default_thread_provider\": { \"type\": \"string\", \"default\": \"claude\" },\n    \"default_thread_env_mode\": { \"enum\": [\"worktree\", \"local\"], \"default\": \"worktree\" },\n    \"default_prompt_delivery\": { \"enum\": [\"steer\", \"queue\"], \"default\": \"steer\" },\n    \"auto_checkpoint_per_turn\": { \"type\": \"boolean\", \"default\": true },\n    \"default_pr_base_branch\": { \"type\": \"string\", \"default\": \"main\" },\n    \"control_plane_port\": { \"type\": \"integer\", \"minimum\": 1, \"maximum\": 65535, \"default\": 3773 },\n    \"control_plane_port_offset\": { \"type\": \"integer\", \"minimum\": 0, \"maximum\": 1000, \"default\": 0 },\n    \"t3_untrusted_hooks_blocked\": { \"type\": \"boolean\", \"default\": true },\n    \"require_approval_for_new_devices\": { \"type\": \"boolean\", \"default\": true },\n    \"show_byo_quota_telemetry\": { \"type\": \"boolean\", \"default\": true }\n  }\n}\n".to_owned(),
     );
     static_files.insert(
+        "schema/roam.json".to_owned(),
+        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Sharbh Pi Roam Parity Settings and RPCs (ROAM_PARITY_V1)\",\n  \"type\": \"object\",\n  \"x-capability\": \"ROAM_PARITY_V1 (1 << 38)\",\n  \"x-opcodes\": [\"0x00D9\", \"0x00DA\", \"0x00DB\", \"0x00DC\", \"0x00DD\", \"0x00DE\", \"0x00DF\", \"0x00E0\", \"0x00E1\", \"0x00E2\", \"0x00E3\", \"0x00E4\", \"0x00E5\", \"0x00E6\", \"0x00E7\", \"0x00E8\"],\n  \"properties\": {\n    \"roam_start_app\": { \"enum\": [\"home\", \"coding\"], \"default\": \"home\" },\n    \"roam_chat_mode_default\": { \"enum\": [\"normal\", \"chat_mode\"], \"default\": \"normal\" },\n    \"roam_transcript_detail_level\": { \"type\": \"integer\", \"minimum\": 0, \"maximum\": 2, \"default\": 1 },\n    \"roam_text_zoom_pct\": { \"type\": \"integer\", \"minimum\": 75, \"maximum\": 200, \"default\": 100 },\n    \"roam_show_all_things\": { \"type\": \"boolean\", \"default\": false },\n    \"roam_place_inherit_default\": { \"type\": \"boolean\", \"default\": true },\n    \"roam_public_hosts\": { \"type\": \"array\", \"items\": { \"type\": \"string\" }, \"default\": [] },\n    \"roam_a2a_enabled\": { \"type\": \"boolean\", \"default\": false },\n    \"roam_canvas_follow_enabled\": { \"type\": \"boolean\", \"default\": true },\n    \"roam_widgets_sandbox_only\": { \"type\": \"boolean\", \"default\": true },\n    \"roam_backup_target\": { \"type\": \"string\", \"default\": \"local-only\" },\n    \"roam_onboarding_completed\": { \"type\": \"boolean\", \"default\": false }\n  }\n}\n".to_owned(),
+    );
+    static_files.insert(
         "schema/antigravity-settings.json".to_owned(),
         "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Sharbh Antigravity ADE Settings\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"active_model\": { \"type\": \"string\", \"default\": \"local-default\" },\n    \"thinking_level\": { \"enum\": [\"low\", \"medium\", \"high\", \"xhigh\"], \"default\": \"high\" },\n    \"preset\": { \"enum\": [\"strict\", \"request_review\", \"proceed_in_sandbox\", \"auto\"], \"default\": \"request_review\" },\n    \"sandbox_enabled\": { \"type\": \"boolean\", \"default\": true },\n    \"non_workspace_file_access\": { \"enum\": [\"deny\", \"ask\", \"allow\"], \"default\": \"ask\" },\n    \"internet_access\": { \"enum\": [\"deny\", \"ask\", \"allow\"], \"default\": \"ask\" },\n    \"notifications_enabled\": { \"type\": \"boolean\", \"default\": true },\n    \"keep_awake\": { \"type\": \"boolean\", \"default\": false },\n    \"command_allowlist\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } },\n    \"command_denylist\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } },\n    \"browser_allowlist\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } }\n  }\n}\n".to_owned(),
     );
@@ -4255,7 +4337,9 @@ srx acp --state-dir ~/.srx</code></pre>\n\
                 ));
             }
             s.push_str(
-                "</div>\n<h2>Verify Signatures</h2>\n\
+                "</div>\n<h2>Platform Matrix (All 6 Surfaces)</h2>\n\
+<p class=\"prose\">Sharbh targets native macOS, Linux, and Windows Desktop (GPUI), native iOS and Android (frozen 8-symbol C-ABI), <code>0 B JS</code> Web SSR, SSH TUI, CLI, and read-only TV.</p>\n\
+<h2>Verify Signatures</h2>\n\
 <p class=\"prose\">Download <code>SHA256SUMS</code>, <code>SHA256SUMS.sig</code>, and <a href=\"https://github.com/SharbhDev/sharbh/blob/main/.srx/allowed_signers\"><code>.srx/allowed_signers</code></a>, then run:</p>\n\
 <div class=\"code-frame cli-card\"><div class=\"code-head\"><span class=\"code-lang\">shell</span><span class=\"cli-hint\">Click command to select</span></div>\
 <pre><code><span class=\"cli-line\"><span class=\"cli-cmd\">sha256sum -c SHA256SUMS</span></span>\n\

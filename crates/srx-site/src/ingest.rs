@@ -2486,6 +2486,7 @@ fn load_guide_docs(root: &Path) -> Result<Vec<DocPage>, SiteError> {
         ("morph", "design/morph.md"),
         ("voice", "design/voice.md"),
         ("t3code", "design/t3code.md"),
+        ("roam", "design/roam.md"),
         ("zed", "design/zed.md"),
         ("opencode", "design/opencode.md"),
         ("antigravity", "design/antigravity.md"),

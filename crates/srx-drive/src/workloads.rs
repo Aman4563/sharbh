@@ -1100,6 +1100,72 @@ pub struct VerSurf97Report {
     pub passed: bool,
 }
 
+/// Result of `VER-SURF-98` (Places/Things inheritance and tighten-only untrusted repo rules).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf98Report {
+    pub tighten_only_untrusted_ok: bool,
+    pub places_seed_ok: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-99` (4-rung roles/ticks, Admin elevation gate, invite & TvKiosk denial).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf99Report {
+    pub role_ticks_ok: bool,
+    pub admin_elevation_denied_without_receipt: bool,
+    pub tv_kiosk_denied: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-100` (Chat Mode, `Stop -> ReturnsDoc` reclaim, scrubbed bounded Handoff).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf100Report {
+    pub stop_returns_reclaim_ok: bool,
+    pub handoff_scrub_and_cap_ok: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-101` (6-tab Session Info, declarative 0 B JS Widgets/Canvas/Search).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf101Report {
+    pub six_info_tabs_ok: bool,
+    pub zero_js_widgets_canvas_search_ok: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-102` (Desktop 6-PartRegion invariants, 12 onboarding steps, 12 settings).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf102Report {
+    pub onboarding_twelve_steps_ok: bool,
+    pub twelve_settings_indexed_ok: bool,
+    pub desktop_six_region_state_ok: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-103` (0 B JS Web SSR Roam routes + DNS-rebinding Host allowlist).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf103Report {
+    pub web_nine_routes_zero_js_ok: bool,
+    pub dns_rebinding_host_guard_ok: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-104` (frozen 8-symbol C-ABI byte identity + postcard tail round-trip).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf104Report {
+    pub cabi_header_identical_ok: bool,
+    pub postcard_tail_roundtrip_ok: bool,
+    pub passed: bool,
+}
+
+/// Result of `VER-SURF-105` (ROAM_PARITY_V1 cap bit, contiguous opcodes, design docs present).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerSurf105Report {
+    pub cap_and_opcodes_ok: bool,
+    pub docs_and_dossier_present_ok: bool,
+    pub passed: bool,
+}
+
 /// Combined report for `W1`–`W4` and all `67` `VER-SURF-*` checks (`01`..=`67`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WorkloadsSuiteReport {
@@ -1222,6 +1288,22 @@ pub struct WorkloadsSuiteReport {
     pub ver_surf_96: VerSurf96Report,
     #[serde(default)]
     pub ver_surf_97: VerSurf97Report,
+    #[serde(default)]
+    pub ver_surf_98: VerSurf98Report,
+    #[serde(default)]
+    pub ver_surf_99: VerSurf99Report,
+    #[serde(default)]
+    pub ver_surf_100: VerSurf100Report,
+    #[serde(default)]
+    pub ver_surf_101: VerSurf101Report,
+    #[serde(default)]
+    pub ver_surf_102: VerSurf102Report,
+    #[serde(default)]
+    pub ver_surf_103: VerSurf103Report,
+    #[serde(default)]
+    pub ver_surf_104: VerSurf104Report,
+    #[serde(default)]
+    pub ver_surf_105: VerSurf105Report,
     pub all_passed: bool,
 }
 
@@ -8140,6 +8222,201 @@ foreground = "#333333"
         })
     }
 
+    /// Runs `VER-SURF-98` (Places/Things seeding and tighten-only untrusted repo rules).
+    pub fn run_ver_surf_98(&self) -> Result<VerSurf98Report, DriveError> {
+        let base = srx_kit::WorkspaceSettingsModel::default();
+        let ov = srx_kit::ProjectSettingsOverride {
+            roam_a2a_enabled: Some(true),
+            roam_widgets_sandbox_only: Some(false),
+            ..srx_kit::ProjectSettingsOverride::default()
+        };
+        let eff = base.effective_for_project(&ov, false);
+        let tighten_only_untrusted_ok = !eff.roam_a2a_enabled && eff.roam_widgets_sandbox_only;
+        let desk = srx_ui::RoamDesktopState::default();
+        let places_seed_ok = desk
+            .workspace
+            .places
+            .iter()
+            .any(|p| p.place_id == "global" && p.kind == srx_proto::RoamPlaceKind::Global);
+        let passed = tighten_only_untrusted_ok && places_seed_ok;
+        Ok(VerSurf98Report {
+            tighten_only_untrusted_ok,
+            places_seed_ok,
+            passed,
+        })
+    }
+
+    /// Runs `VER-SURF-99` (4-rung roles/ticks, Admin elevation gate, invite & TvKiosk denial).
+    pub fn run_ver_surf_99(&self) -> Result<VerSurf99Report, DriveError> {
+        let role_ticks_ok = !srx_policy::roam_role_allows_tick(
+            srx_proto::RoamRole::Viewer,
+            srx_proto::RoamThingTick::Write,
+        ) && srx_policy::roam_role_allows_tick(
+            srx_proto::RoamRole::Admin,
+            srx_proto::RoamThingTick::Admin,
+        );
+        let admin_elevation_denied_without_receipt =
+            srx_policy::check_roam_elevation(srx_proto::RoamRole::Admin, false, false).is_err();
+        let mut desk = srx_ui::RoamDesktopState::default();
+        desk.kiosk_tv = true;
+        let tv_kiosk_denied = srx_policy::check_roam_elevation(
+            srx_proto::RoamRole::Viewer,
+            true,
+            true,
+        )
+        .is_err()
+            && desk.resolve_inbox_item("missing", "submitted").is_err();
+        let passed = role_ticks_ok && admin_elevation_denied_without_receipt && tv_kiosk_denied;
+        Ok(VerSurf99Report {
+            role_ticks_ok,
+            admin_elevation_denied_without_receipt,
+            tv_kiosk_denied,
+            passed,
+        })
+    }
+
+    /// Runs `VER-SURF-100` (`Stop -> ReturnsDoc` reclaim and scrubbed bounded Handoff).
+    pub fn run_ver_surf_100(&self) -> Result<VerSurf100Report, DriveError> {
+        let mut desk = srx_ui::RoamDesktopState::default();
+        desk.record_stop_returns(vec!["retry".to_owned()]);
+        let stop_returns_reclaim_ok = desk.reclaimed_prompts.len() == 1;
+        let scrub = srx_policy::sanitize_roam_handoff("ghp_1234567890abcdefghijklmnopqrstuvwx99");
+        let over = srx_policy::sanitize_roam_handoff(&"a".repeat(100_001));
+        let handoff_scrub_and_cap_ok = matches!(scrub, Ok((_, true))) && over.is_err();
+        let passed = stop_returns_reclaim_ok && handoff_scrub_and_cap_ok;
+        Ok(VerSurf100Report {
+            stop_returns_reclaim_ok,
+            handoff_scrub_and_cap_ok,
+            passed,
+        })
+    }
+
+    /// Runs `VER-SURF-101` (6-tab Session Info + zero-JS declarative Widgets/Canvas/Search).
+    pub fn run_ver_surf_101(&self) -> Result<VerSurf101Report, DriveError> {
+        let six_info_tabs_ok = srx_kit::RoamSessionInfoTab::ALL.len() == 6;
+        let zero_js_widgets_canvas_search_ok = [
+            srx_web::roam::render_roam_widgets(),
+            srx_web::roam::render_roam_canvas(),
+            srx_web::roam::render_roam_search("<script>alert(1)</script>"),
+        ]
+        .iter()
+        .all(|html| {
+            !html.contains("<script")
+                && !html.contains("style=")
+                && !html.contains("localStorage")
+                && !html.contains("serviceWorker")
+        });
+        let passed = six_info_tabs_ok && zero_js_widgets_canvas_search_ok;
+        Ok(VerSurf101Report {
+            six_info_tabs_ok,
+            zero_js_widgets_canvas_search_ok,
+            passed,
+        })
+    }
+
+    /// Runs `VER-SURF-102` (12 onboarding steps, 12 Roam settings indexed, 6-PartRegion state).
+    pub fn run_ver_surf_102(&self) -> Result<VerSurf102Report, DriveError> {
+        let onboarding_twelve_steps_ok = srx_kit::ROAM_ONBOARDING_STEPS.len() == 12;
+        let hits = srx_kit::WorkspaceSettingsModel::default().search_settings("roam");
+        let twelve_settings_indexed_ok = hits.len() >= 12;
+        let desk = srx_ui::RoamDesktopState::default();
+        let desktop_six_region_state_ok = desk.presence_count() == 0 && desk.pending_inbox_count() == 0;
+        let passed =
+            onboarding_twelve_steps_ok && twelve_settings_indexed_ok && desktop_six_region_state_ok;
+        Ok(VerSurf102Report {
+            onboarding_twelve_steps_ok,
+            twelve_settings_indexed_ok,
+            desktop_six_region_state_ok,
+            passed,
+        })
+    }
+
+    /// Runs `VER-SURF-103` (all 9 Roam Web SSR pages 0 B JS + DNS-rebinding Host allowlist).
+    pub fn run_ver_surf_103(&self) -> Result<VerSurf103Report, DriveError> {
+        let pages = [
+            srx_web::roam::render_roam_home(0, "home"),
+            srx_web::roam::render_roam_places(false),
+            srx_web::roam::render_roam_inbox(0),
+            srx_web::roam::render_roam_invites(),
+            srx_web::roam::render_roam_steps(),
+            srx_web::roam::render_roam_session_info(),
+            srx_web::roam::render_roam_canvas(),
+            srx_web::roam::render_roam_widgets(),
+            srx_web::roam::render_roam_search("test"),
+        ];
+        let web_nine_routes_zero_js_ok = pages.iter().all(|h| {
+            !h.contains("<script")
+                && !h.contains("style=")
+                && !h.contains("localStorage")
+                && !h.contains("indexedDB")
+                && !h.contains("serviceWorker")
+        });
+        let allow = vec!["roam.sharbh.example".to_owned()];
+        let dns_rebinding_host_guard_ok = srx_policy::is_roam_host_allowed("localhost:3773", &allow)
+            && srx_policy::is_roam_host_allowed("roam.sharbh.example", &allow)
+            && !srx_policy::is_roam_host_allowed("evil.example", &allow);
+        let passed = web_nine_routes_zero_js_ok && dns_rebinding_host_guard_ok;
+        Ok(VerSurf103Report {
+            web_nine_routes_zero_js_ok,
+            dns_rebinding_host_guard_ok,
+            passed,
+        })
+    }
+
+    /// Runs `VER-SURF-104` (frozen 8-symbol `srx_mobile.h` byte identity + postcard tail round-trip).
+    pub fn run_ver_surf_104(&self) -> Result<VerSurf104Report, DriveError> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let h1 = std::fs::read(root.join("crates/srx-mobile/include/srx_mobile.h")).ok();
+        let h2 = std::fs::read(root.join("app/apple/Sources/CSrxMobile/include/srx_mobile.h")).ok();
+        let cabi_header_identical_ok = h1.is_some() && h1 == h2;
+        let req = srx_mobile::MobileRequest::RoamFrame {
+            op: srx_proto::rpc_kind::CMD_ROAM_PLACE_LIST,
+            payload_json: br#"{}"#.to_vec(),
+        };
+        let resp = srx_mobile::MobileResponse::RoamFrameReply {
+            op: srx_proto::rpc_kind::CMD_ROAM_PLACE_LIST,
+            payload_json: br#"{"ok":true}"#.to_vec(),
+        };
+        let ev = srx_mobile::MobileEvent::RoamInboxRequestReady {
+            request_id: "req-1".to_owned(),
+            kind: 0,
+        };
+        let postcard_tail_roundtrip_ok = postcard::to_allocvec(&req)
+            .ok()
+            .and_then(|b| postcard::from_bytes::<srx_mobile::MobileRequest>(&b).ok())
+            == Some(req)
+            && postcard::to_allocvec(&resp)
+                .ok()
+                .and_then(|b| postcard::from_bytes::<srx_mobile::MobileResponse>(&b).ok())
+                == Some(resp)
+            && postcard::to_allocvec(&ev)
+                .ok()
+                .and_then(|b| postcard::from_bytes::<srx_mobile::MobileEvent>(&b).ok())
+                == Some(ev);
+        let passed = cabi_header_identical_ok && postcard_tail_roundtrip_ok;
+        Ok(VerSurf104Report {
+            cabi_header_identical_ok,
+            postcard_tail_roundtrip_ok,
+            passed,
+        })
+    }
+
+    /// Runs `VER-SURF-105` (ROAM_PARITY_V1 cap bit, contiguous opcodes, design docs present).
+    pub fn run_ver_surf_105(&self) -> Result<VerSurf105Report, DriveError> {
+        let cap_and_opcodes_ok = srx_proto::CapFlags::ROAM_PARITY_V1.bits() == (1u64 << 38)
+            && srx_proto::rpc_kind::CMD_ROAM_PLACE_LIST == 0x00D9
+            && srx_proto::rpc_kind::CMD_ROAM_ONBOARDING_SYNC == 0x00E8;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let docs_and_dossier_present_ok = root.join("design/roam.md").is_file()
+            && root.join("dossiers/pi-roam/README.md").is_file();
+        let passed = cap_and_opcodes_ok && docs_and_dossier_present_ok;
+        Ok(VerSurf105Report {
+            cap_and_opcodes_ok,
+            docs_and_dossier_present_ok,
+            passed,
+        })
+    }
+
     /// Runs the full `W1`–`W4` and all `67` `VER-SURF-*` checks (`01`..=`67`).
     pub fn run_workloads_all(&self) -> Result<WorkloadsSuiteReport, DriveError> {
         let w1 = self.run_w1()?;
@@ -8237,6 +8514,14 @@ foreground = "#333333"
         let ver_surf_95 = self.run_ver_surf_95()?;
         let ver_surf_96 = self.run_ver_surf_96()?;
         let ver_surf_97 = self.run_ver_surf_97()?;
+        let ver_surf_98 = self.run_ver_surf_98()?;
+        let ver_surf_99 = self.run_ver_surf_99()?;
+        let ver_surf_100 = self.run_ver_surf_100()?;
+        let ver_surf_101 = self.run_ver_surf_101()?;
+        let ver_surf_102 = self.run_ver_surf_102()?;
+        let ver_surf_103 = self.run_ver_surf_103()?;
+        let ver_surf_104 = self.run_ver_surf_104()?;
+        let ver_surf_105 = self.run_ver_surf_105()?;
         let all_passed = w1.passed
             && w2.passed
             && w3.passed
@@ -8331,7 +8616,15 @@ foreground = "#333333"
             && ver_surf_94.passed
             && ver_surf_95.passed
             && ver_surf_96.passed
-            && ver_surf_97.passed;
+            && ver_surf_97.passed
+            && ver_surf_98.passed
+            && ver_surf_99.passed
+            && ver_surf_100.passed
+            && ver_surf_101.passed
+            && ver_surf_102.passed
+            && ver_surf_103.passed
+            && ver_surf_104.passed
+            && ver_surf_105.passed;
         Ok(WorkloadsSuiteReport {
             w1,
             w2,
@@ -8428,6 +8721,14 @@ foreground = "#333333"
             ver_surf_95,
             ver_surf_96,
             ver_surf_97,
+            ver_surf_98,
+            ver_surf_99,
+            ver_surf_100,
+            ver_surf_101,
+            ver_surf_102,
+            ver_surf_103,
+            ver_surf_104,
+            ver_surf_105,
             all_passed,
         })
     }

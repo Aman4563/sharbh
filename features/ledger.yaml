@@ -7980,6 +7980,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v1.10.0
     last_polled_at: 2026-12-20
+  - slug: pi-roam
+    name: "Pi Roam (earendil-works/pi, apps/roam)"
+    track: Section 3. Multi-User Agentic Workstations & Collaborative ADEs
+    verdict: Supersede
+    license: "Open-source, MIT (https://pi.dev/roam)"
+    dossier_path: dossiers/pi-roam/README.md
+    local_checkout: null
+    upstream_repo: earendil-works/pi
+    poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: pi-rust
     name: rpi (pi-rust)
     track: Section 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
@@ -217029,6 +217041,286 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: bd5271a69b6b9e8d
+  - id: FEAT-PI-ROAM-001
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Token Optimization
+    title: Foundation packages
+    summary: "Runs on Chord (objects, admission, tables, live reload), Pi Durable (SQLite crash recovery and idempotent requestId calls), and Elanor (design tokens and React UI)."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L44
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5ef0338415dc2840
+  - id: FEAT-PI-ROAM-002
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: 44 built-in plugins
+    summary: "Keeps core src/ small and delivers apps, panes, tools, settings, and chrome as modular plugins."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L45
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 672e70e609ed1ff5
+  - id: FEAT-PI-ROAM-003
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Places and Things
+    summary: "Organizes work into a tree rooted at Global (Project, Session, or custom places). Typed Things hold Content (documents, canvases, widgets) or Configuration (instructions, defaul..."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L46
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f6adfc219d645b4
+  - id: FEAT-PI-ROAM-004
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: 4-rung Roles and Ticks
+    summary: "Maps Viewer, Participant, Editor, and Admin roles onto granular ticks (Read, Write, Use, Work, Send, Spawn, Configure, Admin). Places support Private inheritance isolation."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L47
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 60a550dc85a6d0c6
+  - id: FEAT-PI-ROAM-005
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Chrome and Apps
+    summary: "Provides TitleBarView (Plugins badge, connection cloud, Account menu), Home (pi.home.app launcher and first-run setup), Coding (pi.coding.app rail with Pinned, Places & Things, ..."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L48
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a2b45fa0c491ec3f
+  - id: FEAT-PI-ROAM-006
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: PaneLayout session workspace
+    summary: "Combines Transcript and Composer (@ mentions, / templates, attachments, ModelPicker, LocationPicker, Chat Mode), StepsPane, Subagents, FilesPane/FilePane, Changes/VCS, Terminals..."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L49
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 23b30bec225f268f
+  - id: FEAT-PI-ROAM-007
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Multiplayer collaboration
+    summary: "Tracks SessionPresence avatars, non-persisted live canvas cursors, per-user ReadAt marks, and independent Chat Mode (people vs agent)."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L50
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b46e162c7c5395cb
+  - id: FEAT-PI-ROAM-008
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Queue reclaim and handoff
+    summary: "Stop aborts active runs and moves unconsumed queued prompts into ReturnsDoc. handoff({ text }) writes a pi.reset summary up to 100,000 characters while older messages remain vis..."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L51
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d931a06105ec4a5
+  - id: FEAT-PI-ROAM-009
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Unified Inbox and A2A
+    summary: "Collects agent Question, Give role/Admin, Make, and Sign in requests inside transcript cards and the Inbox drawer. agent-to-agent lets sessions exchange scoped messages."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L52
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 52ad963558d21b9f
+  - id: FEAT-PI-ROAM-010
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Code Mode and Search
+    summary: Runs deferred tools inside quickjs-wasi scripts. search.sqlite indexes committed message text without worker startup.
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L53
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4d52e47de788c599
+  - id: FEAT-PI-ROAM-011
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Onboarding and optional Radius
+    summary: "Ships a 12-step interactive Build your Pi walkthrough. Optional paid Radius (radius.earendil.com) supplies relay links, remote machines, and port-forward carriers."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L54
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce1de997a1a79c84
+  - id: FEAT-PI-ROAM-012
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: "Places and Things unify workspace hierarchy, content, and inherited configuration in on..."
+    summary: "Places and Things unify workspace hierarchy, content, and inherited configuration in one clear mental model."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L215
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6e7923a661961c2d
+  - id: FEAT-PI-ROAM-013
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: "4-rung roles, scoped invite links, Chat Mode, ReturnsDoc, Handoff, Steps, 6-tab Session..."
+    summary: "4-rung roles, scoped invite links, Chat Mode, ReturnsDoc, Handoff, Steps, 6-tab Session Info, Canvas, Inbox, and 12-step onboarding make multiplayer agent work approachable."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L216
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8c5602c227023ca3
+  - id: FEAT-PI-ROAM-014
+    kind: feature
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Hot-reload plugins and search.sqlite fast message search give builders immediate feedback.
+    summary: Hot-reload plugins and search.sqlite fast message search give builders immediate feedback.
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L217
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e3f74b0a6cdcc901
   - id: FEAT-PI-RUST-001
     kind: feature
     source_slug: pi-rust
@@ -408829,6 +409121,146 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 05d1c654569db951
+  - id: PAIN-PI-ROAM-001
+    kind: pain-point
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Heavy runtime stack
+    summary: "Node.js >=26, React 19, CodeMirror 6, Shiki, KaTeX, and WebKit/WebView2 increase memory use and slow cold startup."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L125
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 61e4e25014c8f8b6
+  - id: PAIN-PI-ROAM-002
+    kind: pain-point
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: No native mobile C-ABI
+    summary: Phone and tablet users rely on a PWA that requires the Navigation API.
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L126
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8e827871ce54de28
+  - id: PAIN-PI-ROAM-003
+    kind: pain-point
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: No built-in OS sandbox or formal verifier
+    summary: "Core tool execution does not enforce Landlock, Seatbelt, Job Objects, or Cedar policy verification by default."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L127
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c03ebc4209756a0a
+  - id: PAIN-PI-ROAM-004
+    kind: pain-point
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Optional paid Radius dependency
+    summary: "Remote invite URLs, port forwards, and device sync rely on Earendil's hosted Radius service for turnkey setup."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L128
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c30085b24f57fa24
+  - id: PAIN-PI-ROAM-005
+    kind: pain-point
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: "Never require Node.js, TypeScript, WebKit, or WebView2 inside core server or desktop ru..."
+    summary: "Never require Node.js, TypeScript, WebKit, or WebView2 inside core server or desktop runtimes."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L227
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f9c2e0625b6c43c8
+  - id: PAIN-PI-ROAM-006
+    kind: pain-point
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Never store unencrypted vault keys on disk or put session secrets inside browser Servic...
+    summary: Never store unencrypted vault keys on disk or put session secrets inside browser Service Workers or Web Storage.
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L228
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6dac627cf48882ac
+  - id: PAIN-PI-ROAM-007
+    kind: pain-point
+    source_slug: pi-roam
+    source_name: "Pi Roam (earendil-works/pi, apps/roam)"
+    verdict: Supersede
+    domain: Editor and UI
+    title: Never allow arbitrary npm
+    summary: "install scripts, arbitrary iframe JavaScript widgets, or self-elevating agent Admin rights."
+    origin: dossier
+    origin_ref: dossiers/pi-roam/README.md#L229
+    sharbh_owner: srx-mobile
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2a6a8017d7dca8d
   - id: PAIN-PI-RUST-001
     kind: pain-point
     source_slug: pi-rust

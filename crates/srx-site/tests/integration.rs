@@ -230,6 +230,34 @@ fn t3code_parity_website_routes_and_schema_stay_zero_js() {
     assert!(schema.contains("require_approval_for_new_devices"));
     assert!(schema.contains("3773"));
 
+    let roam_html = fs::read_to_string(out.join("roam/index.html"))
+        .unwrap_or_else(|e| panic!("read roam/index.html: {e}"));
+    assert!(roam_html.contains("Checkpoint 0K"));
+    assert!(roam_html.contains("<svg"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("roam/index.html"),
+            &roam_html
+        )
+        .is_ok()
+    );
+    let roam_mig = fs::read_to_string(out.join("migrate/roam/index.html"))
+        .unwrap_or_else(|e| panic!("read migrate/roam/index.html: {e}"));
+    assert!(roam_mig.contains("srx import-roam"));
+    assert!(
+        srx_site::verify::verify_tier1_no_executable_scripts(
+            std::path::Path::new("migrate/roam/index.html"),
+            &roam_mig
+        )
+        .is_ok()
+    );
+    let roam_schema = fs::read_to_string(out.join("schema/roam.json"))
+        .unwrap_or_else(|e| panic!("read schema/roam.json: {e}"));
+    assert!(roam_schema.contains("roam_widgets_sandbox_only"));
+    assert!(roam_schema.contains("roam_a2a_enabled"));
+    assert!(roam_schema.contains("roam_public_hosts"));
+    assert!(roam_schema.contains("0x00D9"));
+
     for rel in ["index.html", "docs/index.html", "surfaces/index.html"] {
         let html = fs::read_to_string(out.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         assert!(html.contains("/t3code/"), "{rel} missing /t3code/");
