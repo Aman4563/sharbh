@@ -1847,3 +1847,259 @@ fn srx_wasm_cli_invoke_hub_plugin_roundtrips_ui_slot_patches_and_enforces_cedar_
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+fn tool_host_probe_wasm() -> Vec<u8> {
+    let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+    let push_sec = |buf: &mut Vec<u8>, id: u8, body: &[u8]| {
+        buf.push(id);
+        let mut n = body.len();
+        loop {
+            let mut byte = (n & 0x7f) as u8;
+            n >>= 7;
+            if n != 0 {
+                byte |= 0x80;
+            }
+            buf.push(byte);
+            if n == 0 {
+                break;
+            }
+        }
+        buf.extend_from_slice(body);
+    };
+    push_sec(
+        &mut out,
+        1,
+        &[
+            4, 0x60, 4, 0x7e, 0x7e, 0x7f, 0x7f, 1, 0x7f, 0x60, 6, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+            0x7f, 1, 0x7f, 0x60, 2, 0x7f, 0x7f, 1, 0x7e, 0x60, 3, 0x7f, 0x7f, 0x7f, 1, 0x7f,
+        ],
+    );
+    let mut imp = vec![3u8];
+    for (mod_name, fname, ty_idx) in [
+        (&b"sharbh:core/cas-store@2.0.0"[..], &b"read-chunk"[..], 0u8),
+        (
+            &b"sharbh:core/tool-host@2.0.0"[..],
+            &b"invoke-tool"[..],
+            1u8,
+        ),
+        (
+            &b"sharbh:core/cas-store@2.0.0"[..],
+            &b"create-handle"[..],
+            2u8,
+        ),
+    ] {
+        imp.push(mod_name.len() as u8);
+        imp.extend_from_slice(mod_name);
+        imp.push(fname.len() as u8);
+        imp.extend_from_slice(fname);
+        imp.push(0x00);
+        imp.push(ty_idx);
+    }
+    push_sec(&mut out, 2, &imp);
+    push_sec(&mut out, 3, &[1, 3]);
+    push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+    let mut exp = vec![2u8];
+    exp.push(6);
+    exp.extend_from_slice(b"memory");
+    exp.extend_from_slice(&[0x02, 0x00]);
+    exp.push(9);
+    exp.extend_from_slice(b"call_tool");
+    exp.extend_from_slice(&[0x00, 0x03]);
+    push_sec(&mut out, 7, &exp);
+    let func_body: &[u8] = &[
+        0x01, 0x01, 0x7f, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0x00, 0x41, 0x80, 0x08, 0x10, 0x00,
+        0x1a, 0x41, 0x00, 0x20, 0x01, 0x20, 0x01, 0x20, 0x02, 0x41, 0x80, 0x08, 0x41, 0x80, 0x08,
+        0x10, 0x01, 0x21, 0x03, 0x20, 0x03, 0x41, 0x00, 0x48, 0x04, 0x7f, 0x41, 0x7f, 0x05, 0x41,
+        0x80, 0x08, 0x20, 0x03, 0x10, 0x02, 0xa7, 0x0b, 0x0b,
+    ];
+    let mut code = vec![1u8, func_body.len() as u8];
+    code.extend_from_slice(func_body);
+    push_sec(&mut out, 10, &code);
+    out
+}
+
+#[test]
+fn srx_wasm_cli_invoke_hub_plugin_tool_host_fails_closed_and_blocks_cross_world_import()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-wasm");
+    let dir = std::env::temp_dir().join(format!("srx-wasm-hub-toolhost-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+
+    let sk = SigningKey::from_bytes(&[0x8du8; 32]);
+    let pk_hex: String = sk
+        .verifying_key()
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+
+    let wasm = tool_host_probe_wasm();
+    let wasm_digest = sha256(&wasm);
+    let wasm_hex = srx_policy::sha256_hex_lower(&wasm);
+    let cedar_src = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"forbidden.tool"
+);"#;
+    let tool_iface = srx_wit::WitInterfaceId::parse("sharbh:core/tool-host@2.0.0")?;
+    let proof_caps = vec![
+        "sharbh:core/cas-store@2.0.0".to_owned(),
+        "sharbh:core/tool-host@2.0.0".to_owned(),
+    ];
+
+    let cas_blob = br#"docs.find{"q":"wasi"}"#;
+    let wasm_path = dir.join("toolhost.wasm");
+    let cedar_path = dir.join("overlay.cedar");
+    let cas_path = dir.join("cas-input.bin");
+    let bad_hub_path = dir.join("bad-hub.json");
+    let bad_plugin_path = dir.join("bad-plugin.json");
+    let bad_spec_path = dir.join("bad-spec.json");
+    let hub_path = dir.join("hub.json");
+    let plugin_path = dir.join("plugin.json");
+    let spec_path = dir.join("spec.json");
+    std::fs::write(&wasm_path, &wasm)?;
+    std::fs::write(&cedar_path, cedar_src)?;
+    std::fs::write(&cas_path, cas_blob)?;
+
+    let write_bundle = |id: &str,
+                        world: &str,
+                        hub_out: &std::path::Path,
+                        plugin_out: &std::path::Path,
+                        spec_out: &std::path::Path|
+     -> Result<(), Box<dyn std::error::Error>> {
+        let mut plugin_manifest = PluginManifest {
+            plugin_id: id.to_owned(),
+            version: "2.0.0".to_owned(),
+            wit_world: world.to_owned(),
+            wasm_sha256: wasm_digest,
+            declared_capabilities: vec![
+                WitCapability::BlobRead,
+                WitCapability::BlobWrite,
+                WitCapability::Custom(tool_iface.clone()),
+            ],
+            limits: ExtensionLimits::default(),
+            sigstore_pin: SigstorePin {
+                oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+                subject: "repo:Tantrh/plugins".to_owned(),
+                repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
+                expected_sha256: wasm_digest,
+            },
+            signer_public_key: [0u8; 32],
+            signature: Vec::new(),
+        };
+        sign_plugin_manifest(&mut plugin_manifest, &sk)?;
+
+        let hub_manifest = srx_proto::HubManifest {
+            schema_version: 1,
+            id: id.to_owned(),
+            class: srx_proto::HubArtifactClass::WasiPlugin,
+            version: "2.0.0".to_owned(),
+            license_spdx: "Apache-2.0".to_owned(),
+            sha256: wasm_hex.clone(),
+            byte_size: wasm.len() as u64,
+            chunk_size: 65_536,
+            chunk_sha256s: vec![wasm_hex.clone()],
+            mirrors: Vec::new(),
+            canonical_chat_template: None,
+            is_blind_holdout: false,
+            wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+                wit_world: world.to_owned(),
+                declared_capabilities: proof_caps.clone(),
+                cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+                max_fuel_budget: ExtensionLimits::default().fuel_budget,
+                max_linear_memory_bytes: ExtensionLimits::default().max_linear_memory_bytes,
+                max_wall_timeout_ms: ExtensionLimits::default().wall_timeout_ms,
+                max_table_elements: ExtensionLimits::default().max_table_elements,
+            }),
+        };
+
+        std::fs::write(hub_out, serde_json::to_vec(&hub_manifest)?)?;
+        std::fs::write(plugin_out, serde_json::to_vec(&plugin_manifest)?)?;
+        let spec = json!({
+            "hub_manifest_path": hub_out,
+            "plugin_manifest_path": plugin_out,
+            "wasm_path": wasm_path,
+            "cedar_policy_path": cedar_path,
+            "trusted_signers_hex": [pk_hex],
+            "allowed_capabilities": proof_caps,
+            "allow_wasi_plugins": true,
+            "repo_id": "Tantrh/plugins",
+            "cas_inputs": [cas_path],
+        });
+        std::fs::write(spec_out, serde_json::to_vec(&spec)?)?;
+        Ok(())
+    };
+
+    // 1. Cross-world capability/import wall rejects cas-store & tool-host on hook-observer@2.0.0.
+    write_bundle(
+        "cli-hub-cross-world",
+        "sharbh:core/hook-observer@2.0.0",
+        &bad_hub_path,
+        &bad_plugin_path,
+        &bad_spec_path,
+    )?;
+    let bad_spec_str = bad_spec_path.to_str().ok_or("non-UTF-8 bad spec path")?;
+    let bad_out = Command::new(bin)
+        .args(["--verify-hub-plugin", bad_spec_str, "--json"])
+        .output()?;
+    assert!(!bad_out.status.success());
+
+    // 2. Valid sharbh:core/tool-provider@2.0.0 verifies cleanly.
+    let world = "sharbh:core/tool-provider@2.0.0";
+    write_bundle(
+        "cli-hub-toolhost",
+        world,
+        &hub_path,
+        &plugin_path,
+        &spec_path,
+    )?;
+    let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
+    let verify_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(
+        verify_out.status.success(),
+        "verify-hub-plugin failed: {}",
+        String::from_utf8_lossy(&verify_out.stderr)
+    );
+    let verified: Value = serde_json::from_slice(&verify_out.stdout)?;
+    assert_eq!(verified["verified"], true);
+    assert_eq!(verified["world"], world);
+
+    // 3. Under aot-wasmtime, live invoke binds FailClosedToolDispatcher and returns [-1].
+    #[cfg(feature = "aot-wasmtime")]
+    {
+        let invoke_out = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "call_tool",
+                "--args-json",
+                "[1,9,12]",
+                "--json",
+            ])
+            .output()?;
+        assert!(
+            invoke_out.status.success(),
+            "tool-host invoke failed: {}",
+            String::from_utf8_lossy(&invoke_out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&invoke_out.stdout)?;
+        assert_eq!(parsed["ok"], true);
+        assert_eq!(parsed["values"], json!([-1]));
+        assert_eq!(parsed["tool_invocations_count"], 0);
+        assert_eq!(
+            parsed["cas_input_handles"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(parsed["cas_input_handles"][0]["handle_id"], 1);
+        assert_eq!(parsed["cas_input_handles"][0]["byte_len"], cas_blob.len());
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

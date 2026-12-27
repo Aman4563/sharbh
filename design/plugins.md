@@ -431,7 +431,7 @@ All staged plugin milestones (`FF-167`–`FF-172`, `v0.1.0` through `v0.4.0` fou
 | :--- | :--- | :--- |
 | **`v0.1.0` Core (`FF-167`–`FF-169`)** | `19ca8ffc9`, `192e37d76`, `0b272da8a`, `3bd56350a` | Built `plugin.toml`, `BLAKE3` Merkle hash checks, `KERNEL_SCHEMA_VERSION = 5`, 11-state FSM, `Cedar` attributes, `UiSlotTree`, and `srx plugin` CLI. |
 | **`v0.2.0`–`v0.3.0` (`FF-169`–`FF-171`)** | `41560a341`, `2bef834e4`, `9bac3a3ce`, `b9c67ba86`, `89581676e` | Added `plugins.lock`, NFC/NFD checks, `INV-SURF-02` wall, foreign importers, fault quarantine, Rank-0 leases, and Web/TUI/UI slots. |
-| **`v0.4.0` AOT & Supply Chain (`FF-172`)** | `a3b9c14e7`, `77700c3a5`, `a1324072f`, `d42076381`, `379d6603d`, `fab9bae20`, `3e877ee79` | Shipped optional `wasmtime 48` LTS AOT, OCI v1.1 puller, offline Sigstore/Rekor verifier, `iroh` CRL gossip, and `sharbh:core@2.0.0` host bindings. |
+| **`v0.4.0` AOT & Supply Chain (`FF-172`)** | `a3b9c14e7`, `77700c3a5`, `a1324072f`, `d42076381`, `379d6603d`, `fab9bae20`, `3e877ee79`, `dd9c2616f`, `49f667f81`, `861bc2563`, `fd2617eba`, `8ddfa7307`, `1166dc72e`, `1629287b3`, `4f6bbfb3b`, `4f5bffd67` | Shipped optional `wasmtime 48` LTS AOT, OCI v1.1, offline Sigstore, `iroh` CRL gossip, `sharbh:core@2.0.0` bindings, Hub WASI CLI, and cluster burst. |
 
 ---
 
