@@ -126,6 +126,11 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/fix.md](./design/fix.md) — Lean unified `/fix` workflow and pure-Rust `srx-flow` issue and read-only PR pipeline across the Trika.\n\
              * [design/brand.md](./design/brand.md) — Dedicated design system specification backing `./brand/`.\n\
              * [design/font.md](./design/font.md) — Clean-room `Apache-2.0` Nerd Font suite specification (`crates/srx-font`, `ADR-0012`).\n\
+             * [design/manikya.md](./design/manikya.md) — Sharbh Manikya (Ruby) brand identity, palette rules, and surface marks.\n\
+             * [design/onboarding.md](./design/onboarding.md) — Trika open-source developer onboarding across `sharbh`, `prangri`, and `shulni`.\n\
+             * [design/reference.md](./design/reference.md) — Source-verified reference and task documentation design.\n\
+             * [design/reliability.md](./design/reliability.md) — Cross-surface UI reliability, bounded widgets, and `gpui_app.rs` split.\n\
+             * [design/rings.md](./design/rings.md) — Sharbh five-layer ADE architecture and lean `v0.1.0` cut.\n\
              * [brand/DESIGN.md](./brand/DESIGN.md) — Visual design system, OKLCH themes, typography, and Safety Capsule rules.\n\
              * [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) — Brand rules, color tokens, first-party `Apache-2.0` vector IR icons, and TUI glyph fallbacks.\n\
              * [brand/VOICE.md](./brand/VOICE.md) — Verbal Identity Kit, locked surface copy, pronunciation, and Apache-2.0 copy guardrails.\n\
@@ -218,6 +223,11 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Unified `/fix` workflow and issue/PR pipeline:** [design/fix.md](./design/fix.md)\n\
              * **Dedicated design system spec:** [design/brand.md](./design/brand.md)\n\
              * **Clean-room Nerd Font suite (`ADR-0012`):** [design/font.md](./design/font.md)\n\
+             * **Manikya (Ruby) brand identity:** [design/manikya.md](./design/manikya.md)\n\
+             * **Trika developer onboarding:** [design/onboarding.md](./design/onboarding.md)\n\
+             * **Source-verified reference docs:** [design/reference.md](./design/reference.md)\n\
+             * **Cross-surface UI reliability:** [design/reliability.md](./design/reliability.md)\n\
+             * **Five-layer ADE architecture:** [design/rings.md](./design/rings.md)\n\
              * **Visual design system:** [brand/DESIGN.md](./brand/DESIGN.md)\n\
              * **Brand and UI iconography:** [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md)\n\
              * **Verbal identity kit:** [brand/VOICE.md](./brand/VOICE.md)\n\
