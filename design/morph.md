@@ -141,17 +141,19 @@ Three Phase-0 empirical checks must close before Phase-B tuning or final princip
 * **Question 2 — Windows `DWM` `Mica` versus `ALLOW_TEARING` threshold (Phase 0):** At what refresh rate (`144 Hz` versus `240 Hz`) does Windows 11 `Mica` add measurable frame-pacing drag relative to opaque `DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING`?
 * **Question 3 — Phase-B `ShaderPass` placement:** Should `1/4`-res Dual Kawase modal blur land first inside Track B `prangri` while Track A retains native OS backdrops, or also inside a small Track A `gpui` patch?
 
-### Phase-0 Headless Reference Baseline (`macOS aarch64`)
+### Phase-0 Reference Baselines (Three-OS CI and Apple M2 Max Metal)
 
-Measured with `cargo xtask morph bench --frames 120 --json` after `TumblingHistogram` (`56fb7b39`):
+GitHub Actions ran `morph-bench.yml` run `52131557241` (`c46a20f30`, `60` frames per tier, `webviews = 0`) across three operating systems:
 
-| Profile | `elapsed_ms` | `p50_us` | `p95_us` | `p99_us` | `rss_mib` | `transitions` |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `flat` | `1` | `12` | `13` | `16` | `3.9` | `1` |
-| `balanced` | `1` | `13` | `13` | `17` | `3.9` | `1` |
-| `full` | `1` | `12` | `13` | `15` | `3.9` | `1` |
+| Runner | Duration | `effective_profile` (`clamp_reason`) | `p50_us` | `p95_us` | `p99_us` | RSS (`MiB`) | `vram_budget_bytes` |
+| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+| `ubuntu-latest` | `1m56s` | `flat` (`remote_session`) | `3` | `3` | `3` | `6.1–6.2` | `null` |
+| `windows-latest` | `6m58s` | `balanced` (`reduced_motion`) | `42–44` | `45–49` | `56–72` | `5.6–6.1` | `null` |
+| `macos-latest` | `6m38s` | `balanced` (`reduced_motion`) | `6–20` | `9–22` | `10–41` | `3.8` | `5010795178` (`4.67 GiB`) |
 
-The headless `full` run reports effective fidelity `balanced` because `gpu`, `thermal`, and `accessibility` probes report `unsupported` and fail closed. Cross-OS `1440p`/`4K` GPU VRAM deltas and Windows 11 `Mica` `144 Hz`/`240 Hz` measurements remain open before `ADR-0021` promotion.
+Local Apple M2 Max Metal benchmarks (`120` frames per tier, `120 Hz` ProMotion, `32 GiB` unified RAM) measured `vram_budget_bytes = 25769803776` (`24 GiB`, `b15e9b299`). `layered` (`F4`) and `optical` (`F5`) enabled `blur_enabled = true`, with `clamp_reason = null` for `optical`. RSS delta versus `balanced` measured `+1.9`/`-0.2 MiB` at `1440p` and `+0.8`/`+6.7 MiB` at display-clamped `4K`.
+
+Physical Linux Vulkan and Windows DX11 `1440p`/`4K` native RSS and VRAM deltas remain open before `ADR-0021` promotion. Windows 11 `Mica` frame latency at `144 Hz` versus `240 Hz` also remains open.
 
 ---
 
@@ -350,12 +352,12 @@ Only `gpui_platform_apple` and `zed-font-kit` are vendored (`Cargo.toml:60-66`),
 | Signal | macOS (`vendor/gpui_platform_apple` + safe CLI) | Windows (Phase A `srx-sys` safe CLI/env; Phase B DXGI) | Linux (`srx-sys` `/proc`, `/sys`, env/CLI; zero `wgpu`) |
 | :--- | :--- | :--- | :--- |
 | **Display Hz / VRR** | `NSScreen.maximumFramesPerSecond`, `CADisplayLink` + `CAFrameRateRange` | `ProbeHealth::Unsupported` in Phase A (`IDXGIOutput6` Phase B) | DRM `/sys/class/drm` modes when readable; Wayland tearing Phase B |
-| **SW vs HW GPU** | `MTLDevice` (`isLowPower`, `isRemovable`) | Env/CLI hint or `ProbeHealth::Unsupported` (`DXGI_ADAPTER_FLAG3_SOFTWARE` Phase B) | Denylist strings (`llvmpipe`, `lavapipe`, `lvp`, `softpipe`, `swiftshader`) when adapter info present |
-| **GPU Class / VRAM** | `MTLDevice.hasUnifiedMemory`, `recommendedMaxWorkingSetSize`, `currentAllocatedSize` | `ProbeHealth::Unsupported` in Phase A (`DXGI_ADAPTER_DESC3` Phase B) | `/sys/class/drm` vendor/mem hints when readable (`VK_EXT_memory_budget` Phase B) |
-| **Power / Thermal** | Reuse `process_info.rs` (`ThermalState`, `PowerMode`) + safe CLI | Safe CLI / `ProbeHealth::Unsupported` | `/sys/class/power_supply/*`, `/sys/class/thermal/thermal_zone*/temp` |
-| **Memory Pressure** | `ProbeHealth::Unsupported` or `sysctl` safe CLI | Safe CLI / `ProbeHealth::Unsupported` | `/proc/pressure/memory` (`some avg10` in `u16` bps) |
+| **SW vs HW GPU** | `machdep.cpu.brand_string` (`Apple` live) + `MTLDevice` | Display-class registry `DriverDesc` (`reg.exe`, non-`D3cold`) + software denylist (`DXGI_ADAPTER_FLAG3_SOFTWARE` Phase B) | `/sys/class/drm/card*/device/vendor` PCI IDs + `LIBGL_ALWAYS_SOFTWARE` / `GALLIUM_DRIVER` / `MESA_LOADER_DRIVER_OVERRIDE` / `VK_ICD_FILENAMES` |
+| **GPU Class / VRAM** | `iogpu.wired_limit_mb` + `hw.memsize` unified budget (`MTLDevice` Phase B) | Display-class registry `HardwareInformation.qwMemorySize` / `MemorySize` (`REG_QWORD`, `REG_DWORD`, LE `REG_BINARY`; `DXGI_ADAPTER_DESC3` Phase B) | `/sys/class/drm/card*/device/mem_info_vram_total` and `mem_info_vram_used` (`VK_EXT_memory_budget` Phase B) |
+| **Power / Thermal** | Reuse `process_info.rs` (`ThermalState`, `PowerMode`) + `pmset` | `ProbeHealth::Unsupported` in Phase A | `/sys/firmware/acpi/platform_profile`, `/sys/class/power_supply/*`, `/sys/class/thermal/thermal_zone*/temp` |
+| **Memory Pressure** | `sysctl hw.memsize` + `vm_stat` | `systeminfo.exe /FO LIST` | `/proc/meminfo` + `/proc/pressure/memory` (`some avg10` in `u16` bps) |
 | **Remote / Headless** | `SSH_CONNECTION` (`kCGSSessionOnConsoleKey` Phase B) | `SSH_*`, `SESSIONNAME`, VDD string checks | `SSH_*`, non-local `$DISPLAY`, missing `/dev/dri/renderD*` |
-| **OS A11y Flags** | `accessibilityDisplayShouldReduce{Motion,Transparency}` | `ProbeHealth::Unsupported` in Phase A | XDG Portal / env hints where safe |
+| **OS A11y Flags** | `defaults read com.apple.universalaccess` (`reduceMotion`, `reduceTransparency`) | `reg.exe` `EnableTransparency` + `MinAnimate` | `GTK_ENABLE_ANIMATIONS` (XDG Portal Phase B) |
 
 **Detection Guards and Fail-Closed Rules:**
 
@@ -747,12 +749,14 @@ Do not edit these items during Phase 0 or Phase A:
 
 ## Delivery Ledger
 
-* **Status summary:** Phase A (`F0`–`F4`) and Phase B (`F5 Optical`) software pipelines are live across all surfaces.
+* **Status summary:** Phase A and Phase B (`F0`–`F5`) software pipelines are live across all surfaces.
 * **Delivered scope:**
-  * `srx-kit::morph`, `srx-ui`, `srx-tui`, `srx-cli`, and four-site Vyuha web parity deliver adaptive `F0`–`F4` profiles.
-  * Phase B adds the `F5 Optical` software pipeline, Apple M2 Max Metal `1440p` and `4K` measurements, Windows non-D3cold probes, and `MicaBackdrop` (`b15e9b299`).
+  * `srx-kit::morph`, `srx-ui`, `srx-tui`, `srx-cli`, and four-site Vyuha web parity (`sharbh.dev`, `prangri.dev`, `shulni.dev`, `mandrh.dev`) deliver adaptive `F0`–`F5` profiles.
+  * Phase B adds the `F5 Optical` software pipeline, Apple M2 Max Metal `1440p` and `4K` measurements, Linux/Windows non-`D3cold` probes (`aa13fe3b7`, `b15e9b299`), and `MicaBackdrop`.
+  * Pure-Rust non-`D3cold` VRAM probes (`c46a20f30`) populate `vram_budget_bytes` and `vram_usage_bytes` across `srx-sys`, `srx-ui`, and `srx doctor --json`.
 * **Live verification:**
-  * `cargo test -p srx-kit --lib morph` passes `16/16`.
+  * `cargo test -p srx-sys --lib hardware` passes `15/15`.
   * `cargo test -p srx --test morph_cli` passes `3/3`.
-  * `cargo xtask morph bench --frames 120 --json` verifies the morph frame loop.
+  * `cargo test -p srx-ui --lib` passes `77/77`.
+  * GitHub Actions `morph-bench.yml` run `52131557241` passes across `ubuntu-latest`, `windows-latest`, and `macos-latest` (`a40beb758`).
 * **Open ADR gate:** [ADR-0021](../adr/0021-morph.md) remains `Proposed` until physical Linux Vulkan and Windows DX11/Mica (`144 Hz` versus `240 Hz`) hardware benchmarks complete.
