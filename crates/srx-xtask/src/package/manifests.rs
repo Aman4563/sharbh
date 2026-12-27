@@ -667,7 +667,7 @@ pub fn render_homebrew_cask_for_tag(
   desc "Modular pure-Rust Agentic Development Environment"
   homepage "https://sharbh.dev"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Sharbh.app"
 
@@ -1275,6 +1275,8 @@ mod tests {
         let font_cask = render_homebrew_font_cask_for_tag("0.0.1", "v0.0.1-r6", &hashes);
         assert!(app_cask.contains("releases/download/v0.0.1-r6/sharbh-v0.0.1-macos-universal.dmg"));
         assert!(!app_cask.contains("verified:"));
+        assert!(app_cask.contains("depends_on macos: :sonoma"));
+        assert!(!app_cask.contains("\">= :sonoma\""));
         assert!(font_cask.contains("releases/download/v0.0.1-r6/sharbh-fonts-v0.0.1.tar.gz"));
         assert!(!font_cask.contains("verified:"));
     }
