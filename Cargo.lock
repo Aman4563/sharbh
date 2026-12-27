@@ -10484,7 +10484,6 @@ dependencies = [
  "srx-collab",
  "srx-design",
  "srx-kernel",
- "srx-mcp",
  "srx-policy",
  "srx-proto",
  "srx-pty-sys",

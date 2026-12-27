@@ -231,6 +231,8 @@ pub struct McpWorkerCallReq {
 pub struct McpWorkerCallResp {
     pub ok: bool,
     pub rug_pull_blocked: bool,
+    #[serde(default)]
+    pub call_attempted: bool,
     pub error: Option<String>,
     pub stderr_tail: String,
     pub rpc_response: Option<JsonRpcResponse>,

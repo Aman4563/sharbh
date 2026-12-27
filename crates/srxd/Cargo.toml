@@ -24,7 +24,6 @@ srx-policy.workspace = true
 srx-design = { path = "../srx-design", default-features = false }
 srx-sys.workspace = true
 srx-kernel.workspace = true
-srx-mcp.workspace = true
 srx-store.workspace = true
 srx-pty-sys.workspace = true
 srx-collab = { workspace = true, default-features = false, features = ["identity-sync"] }

@@ -85,7 +85,6 @@ pub const L0_L1_FORBIDDEN_CRATES: &[&str] = &[
 /// edge. `cargo xtask arch check --strict` rejects all entries below.
 pub const LEGACY_UPWARD_RATCHET: &[(&str, &str)] = &[
     ("srxd", "srx-collab"),
-    ("srxd", "srx-mcp"),
     ("srx-tui", "srx-editor"),
     ("srx-tui", "srx-icons"),
     ("srx-tui", "srx-kit"),

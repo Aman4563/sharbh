@@ -8,6 +8,13 @@ repository.workspace = true
 authors.workspace = true
 description = "Pure-Rust MCP JSON-RPC 2.0 router, scope and launcher guard, ui:// manifests, and read-only DB introspection."
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "srx-mcp"
+path = "src/main.rs"
+
 [lints]
 workspace = true
 

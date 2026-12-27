@@ -1,11 +1,13 @@
 //! Bounded live MCP stdio server discovery, pinning, session grants, Cedar gating, and `tools/call` for `srxd`.
 
 use crate::{DaemonError, DaemonRuntime, check_regular_non_symlink};
-use serde::Deserialize;
-use srx_mcp::{
-    MAX_JSON_NESTING_DEPTH, MCP_PROTOCOL_VERSION, McpServerSpec, REDACTED_ENCODED_SECRET,
-    StdioMcpClient, check_json_depth, check_outbound_json_secrets, compute_schema_digest,
-    compute_tool_fingerprint, scrub_mcp_text,
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use srx_kernel::mcp_wire::{
+    MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES, MCP_PROTOCOL_VERSION, McpServerSpec,
+    McpToolEntry, McpWorkerCallReq, McpWorkerCallResp, McpWorkerProbeReq, McpWorkerProbeResp,
+    REDACTED_ENCODED_SECRET, ToolStub, check_json_depth, check_outbound_json_secrets,
+    compute_schema_digest, compute_tool_fingerprint, format_tool_dts, scrub_mcp_text,
 };
 use srx_policy::{PolicyContext, PolicyEngine, PolicyRequest, PolicyVerdict};
 use srx_proto::{
@@ -673,6 +675,97 @@ fn collect_bounded_tools(
     tools
 }
 
+fn resolve_mcp_worker_bin() -> Result<std::path::PathBuf, String> {
+    if let Some(raw) = std::env::var_os("SRX_MCP_BIN").filter(|v| !v.is_empty()) {
+        let p = std::path::PathBuf::from(raw);
+        if srx_sys::is_safe_helper_file(&p) {
+            return Ok(p);
+        }
+        return Err("SRX_MCP_BIN does not point to a safe executable file".to_owned());
+    }
+    if let Some(path) = srx_sys::resolve_helper_bin("srx-mcp") {
+        return Ok(path);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let bin_name = srx_sys::platform_bin_name("srx-mcp");
+        for ancestor in exe.ancestors().skip(1).take(4) {
+            let candidate = ancestor.join(&bin_name);
+            if srx_sys::is_safe_helper_file(&candidate) {
+                return Ok(candidate);
+            }
+        }
+    }
+    Err("unable to locate safe srx-mcp worker binary".to_owned())
+}
+
+fn run_mcp_worker<Req: Serialize, Resp: DeserializeOwned>(
+    subcmd: &str,
+    req: &Req,
+) -> Result<Resp, String> {
+    let bin = resolve_mcp_worker_bin()?;
+    let payload =
+        serde_json::to_vec(req).map_err(|e| format!("serialize srx-mcp {subcmd} request: {e}"))?;
+    let mut child = std::process::Command::new(&bin)
+        .arg(subcmd)
+        .env_clear()
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn srx-mcp {subcmd}: {e}"))?;
+    {
+        use std::io::Write;
+        let Some(mut stdin) = child.stdin.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("srx-mcp stdin pipe unavailable".to_owned());
+        };
+        if let Err(err) = stdin.write_all(&payload).and_then(|()| stdin.flush()) {
+            drop(stdin);
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("write srx-mcp {subcmd} stdin: {err}"));
+        }
+    }
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("srx-mcp stdout pipe unavailable".to_owned());
+    };
+    let mut out_buf = Vec::new();
+    let limit = u64::try_from(MAX_JSONRPC_FRAME_BYTES)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    if let Err(err) = stdout.take(limit).read_to_end(&mut out_buf) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("read srx-mcp {subcmd} stdout: {err}"));
+    }
+    if out_buf.len() > MAX_JSONRPC_FRAME_BYTES {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!(
+            "srx-mcp {subcmd} output exceeds {MAX_JSONRPC_FRAME_BYTES} bytes"
+        ));
+    }
+    let mut err_buf = Vec::new();
+    if let Some(stderr) = child.stderr.take() {
+        let _ = stderr.take(4_096).read_to_end(&mut err_buf);
+    }
+    let _ = child.wait();
+    if out_buf.is_empty() {
+        let err_text = String::from_utf8_lossy(&err_buf);
+        let detail = err_text.trim();
+        return Err(if detail.is_empty() {
+            format!("srx-mcp {subcmd} exited with empty stdout")
+        } else {
+            format!("srx-mcp {subcmd} failed: {detail}")
+        });
+    }
+    serde_json::from_slice(&out_buf)
+        .map_err(|e| format!("invalid srx-mcp {subcmd} response JSON: {e}"))
+}
+
 fn probe_single_entry(
     entry: &McpServerConfigEntry,
     host_env: &BTreeMap<String, String>,
@@ -708,10 +801,50 @@ fn probe_single_entry(
         };
     };
     let sha_hex = digest_to_hex(&expected_digest);
-    let mut client = match StdioMcpClient::spawn(&spec, host_env) {
-        Ok(c) => c.with_request_timeout(MCP_PROBE_TIMEOUT),
-        Err(err) => {
-            return CachedServerDiag {
+    let worker_req = McpWorkerProbeReq {
+        spec,
+        host_env: host_env.clone(),
+        timeout_ms: u64::try_from(MCP_PROBE_TIMEOUT.as_millis()).unwrap_or(15_000),
+        client_name: "srxd".to_owned(),
+        client_version: env!("CARGO_PKG_VERSION").to_owned(),
+    };
+    let worker_res: Result<McpWorkerProbeResp, String> = run_mcp_worker("probe", &worker_req);
+    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    match worker_res {
+        Ok(resp) if resp.ok => {
+            let stderr_tail = scrub_bounded_tail(&resp.stderr_tail, MAX_MCP_STDERR_TAIL_BYTES);
+            if let Some(list_result) = resp.list_tools {
+                let (tools, tool_meta) = extract_tools(&entry.server_id, &list_result);
+                let tool_count = u32::try_from(tools.len()).unwrap_or(u32::MAX);
+                CachedServerDiag {
+                    lifecycle: "ok".to_owned(),
+                    tool_count,
+                    last_probe_ok: Some(true),
+                    last_elapsed_ms: Some(elapsed_ms),
+                    last_error: None,
+                    stderr_tail,
+                    binary_sha256_hex: Some(sha_hex),
+                    tools,
+                    tool_meta,
+                }
+            } else {
+                CachedServerDiag {
+                    lifecycle: "error".to_owned(),
+                    tool_count: 0,
+                    last_probe_ok: Some(false),
+                    last_elapsed_ms: Some(elapsed_ms),
+                    last_error: Some("srx-mcp probe returned no tool list".to_owned()),
+                    stderr_tail,
+                    binary_sha256_hex: Some(sha_hex),
+                    tools: Vec::new(),
+                    tool_meta: BTreeMap::new(),
+                }
+            }
+        }
+        Ok(resp) => {
+            let stderr_tail = scrub_bounded_tail(&resp.stderr_tail, MAX_MCP_STDERR_TAIL_BYTES);
+            let err_msg = resp.error.unwrap_or_else(|| "mcp probe failed".to_owned());
+            CachedServerDiag {
                 lifecycle: if entry_binary_present(entry) {
                     "error"
                 } else {
@@ -720,45 +853,26 @@ fn probe_single_entry(
                 .to_owned(),
                 tool_count: 0,
                 last_probe_ok: Some(false),
-                last_elapsed_ms: Some(u64::try_from(started.elapsed().as_millis()).unwrap_or(0)),
-                last_error: Some(scrub_bounded_prefix(&err.to_string(), MAX_MCP_ERROR_BYTES)),
-                stderr_tail: None,
+                last_elapsed_ms: Some(elapsed_ms),
+                last_error: Some(scrub_bounded_prefix(&err_msg, MAX_MCP_ERROR_BYTES)),
+                stderr_tail,
                 binary_sha256_hex: Some(sha_hex),
                 tools: Vec::new(),
                 tool_meta: BTreeMap::new(),
-            };
-        }
-    };
-    let handshake = client
-        .initialize("srxd", env!("CARGO_PKG_VERSION"))
-        .and_then(|_| client.ping())
-        .and_then(|_| client.list_tools());
-    let stderr_tail = scrub_bounded_tail(&client.stderr_contents(), MAX_MCP_STDERR_TAIL_BYTES);
-    let _ = client.shutdown();
-    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    match handshake {
-        Ok(list_result) => {
-            let (tools, tool_meta) = extract_tools(&entry.server_id, &list_result);
-            let tool_count = u32::try_from(tools.len()).unwrap_or(u32::MAX);
-            CachedServerDiag {
-                lifecycle: "ok".to_owned(),
-                tool_count,
-                last_probe_ok: Some(true),
-                last_elapsed_ms: Some(elapsed_ms),
-                last_error: None,
-                stderr_tail,
-                binary_sha256_hex: Some(sha_hex),
-                tools,
-                tool_meta,
             }
         }
         Err(err) => CachedServerDiag {
-            lifecycle: "error".to_owned(),
+            lifecycle: if entry_binary_present(entry) {
+                "error"
+            } else {
+                "missing"
+            }
+            .to_owned(),
             tool_count: 0,
             last_probe_ok: Some(false),
             last_elapsed_ms: Some(elapsed_ms),
-            last_error: Some(scrub_bounded_prefix(&err.to_string(), MAX_MCP_ERROR_BYTES)),
-            stderr_tail,
+            last_error: Some(scrub_bounded_prefix(&err, MAX_MCP_ERROR_BYTES)),
+            stderr_tail: None,
             binary_sha256_hex: Some(sha_hex),
             tools: Vec::new(),
             tool_meta: BTreeMap::new(),
@@ -1182,8 +1296,8 @@ impl DaemonRuntime {
                 };
                 let pinned_readonly =
                     scope.is_some_and(|s| s.allows_plan_readonly_tool(server_id, &tool.name));
-                let entry = srx_mcp::McpToolEntry {
-                    stub: srx_mcp::ToolStub {
+                let entry = McpToolEntry {
+                    stub: ToolStub {
                         name: tool.name.clone(),
                         summary_stub: tool.description.clone(),
                         schema_digest: meta.schema_digest,
@@ -1191,7 +1305,7 @@ impl DaemonRuntime {
                     schema_json: meta.schema_json.clone(),
                     action_risk: meta.action_risk,
                 };
-                let dts_signature = srx_mcp::format_tool_dts(server_id, &entry, pinned_readonly);
+                let dts_signature = format_tool_dts(server_id, &entry, pinned_readonly);
                 stubs.push(srx_proto::McpSearchStub {
                     server_id: server_id.clone(),
                     tool_name: tool.name.clone(),
@@ -1444,35 +1558,21 @@ impl DaemonRuntime {
         }
 
         let host_env: BTreeMap<String, String> = std::env::vars().collect();
-        let mut client = StdioMcpClient::spawn(&spec, &host_env)
-            .map(|c| c.with_request_timeout(MCP_CALL_TIMEOUT))
-            .map_err(|e| {
-                DaemonError::Io(scrub_bounded_prefix(&e.to_string(), MAX_MCP_ERROR_BYTES))
-            })?;
-        if let Err(err) = client.initialize("srxd", env!("CARGO_PKG_VERSION")) {
-            let _ = client.shutdown();
-            return Err(DaemonError::Io(scrub_bounded_prefix(
-                &err.to_string(),
-                MAX_MCP_ERROR_BYTES,
-            )));
-        }
-        let live_list = match client.list_tools() {
-            Ok(v) => v,
-            Err(err) => {
-                let _ = client.shutdown();
-                return Err(DaemonError::Io(scrub_bounded_prefix(
-                    &err.to_string(),
-                    MAX_MCP_ERROR_BYTES,
-                )));
-            }
+        let worker_req = McpWorkerCallReq {
+            spec,
+            host_env,
+            timeout_ms: u64::try_from(MCP_CALL_TIMEOUT.as_millis()).unwrap_or(30_000),
+            client_name: "srxd".to_owned(),
+            client_version: env!("CARGO_PKG_VERSION").to_owned(),
+            tool_name: req.tool_name.clone(),
+            arguments: args_val,
+            expected_schema_digest: grant.schema_digest,
+            expected_tool_fingerprint: grant.tool_fingerprint,
+            expected_action_risk: grant.max_risk,
         };
-        let (_, live_meta) = extract_tools(&req.server_id, &live_list);
-        let live_ok = live_meta.get(&req.tool_name).is_some_and(|meta| {
-            meta.schema_digest == grant.schema_digest
-                && meta.tool_fingerprint == grant.tool_fingerprint
-        });
-        if !live_ok {
-            let _ = client.shutdown();
+        let worker_resp: McpWorkerCallResp = run_mcp_worker("call", &worker_req)
+            .map_err(|e| DaemonError::Io(scrub_bounded_prefix(&e, MAX_MCP_ERROR_BYTES)))?;
+        if worker_resp.rug_pull_blocked {
             if let Ok(mut guard) = self.mcp_state.lock() {
                 guard.grants.remove(&grant_key);
             }
@@ -1489,17 +1589,23 @@ impl DaemonRuntime {
                 "tool fingerprint drifted during live call; grant revoked".to_owned(),
             ));
         }
-
-        let rpc_res = client.call_tool(&req.tool_name, args_val);
-        let stderr_tail = scrub_bounded_tail(&client.stderr_contents(), MAX_MCP_STDERR_TAIL_BYTES);
-        let _ = client.shutdown();
+        if !worker_resp.call_attempted {
+            let msg = worker_resp
+                .error
+                .unwrap_or_else(|| "mcp worker pre-call failed".to_owned());
+            return Err(DaemonError::Io(scrub_bounded_prefix(
+                &msg,
+                MAX_MCP_ERROR_BYTES,
+            )));
+        }
+        let stderr_tail = scrub_bounded_tail(&worker_resp.stderr_tail, MAX_MCP_STDERR_TAIL_BYTES);
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
         let schema_digest_hex = digest_to_hex(&grant.schema_digest);
         let tool_fingerprint_hex = digest_to_hex(&grant.tool_fingerprint);
 
-        let (ok, raw_result_json, error_msg) = match rpc_res {
-            Ok(resp) => {
+        let (ok, raw_result_json, error_msg) = match worker_resp.rpc_response {
+            Some(resp) => {
                 if let Some(err) = resp.error {
                     let msg = format!("{}: {}", err.code, err.message);
                     (
@@ -1515,11 +1621,16 @@ impl DaemonRuntime {
                     (true, encoded, None)
                 }
             }
-            Err(err) => (
-                false,
-                "{}".to_owned(),
-                Some(scrub_bounded_prefix(&err.to_string(), MAX_MCP_ERROR_BYTES)),
-            ),
+            None => {
+                let err_msg = worker_resp
+                    .error
+                    .unwrap_or_else(|| "mcp call failed".to_owned());
+                (
+                    false,
+                    "{}".to_owned(),
+                    Some(scrub_bounded_prefix(&err_msg, MAX_MCP_ERROR_BYTES)),
+                )
+            }
         };
 
         let prior_markers = count_redaction_markers(&raw_result_json);
