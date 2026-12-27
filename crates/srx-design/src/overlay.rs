@@ -2,6 +2,7 @@
 
 use crate::error::DesignError;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "webview")]
 use srx_webview::{ElementRef, parse_element_handle_index};
 use std::collections::BTreeSet;
 
@@ -14,9 +15,12 @@ pub const MAX_ALIGNMENT_SIBLINGS: usize = 4_096;
 /// Maximum column count permitted in a layout grid overlay.
 pub const MAX_GRID_COLUMNS: u16 = 64;
 
+#[cfg(feature = "webview")]
 const MAX_ELEMENT_ROLE_BYTES: usize = 64;
+#[cfg(feature = "webview")]
 const MAX_ELEMENT_NAME_BYTES: usize = 512;
 
+#[cfg(feature = "webview")]
 fn has_unsafe_overlay_chars(s: &str) -> bool {
     s.chars().any(|c| {
         c.is_control()
@@ -235,6 +239,7 @@ pub struct DesignOverlayState {
     enabled: bool,
     active_modes: BTreeSet<OverlayMode>,
     grid: OverlayGridConfig,
+    #[cfg(feature = "webview")]
     selected_ref: Option<ElementRef>,
 }
 
@@ -254,7 +259,10 @@ impl DesignOverlayState {
         self.enabled = enabled;
         if !enabled {
             self.active_modes.clear();
-            self.selected_ref = None;
+            #[cfg(feature = "webview")]
+            {
+                self.selected_ref = None;
+            }
         }
     }
 
@@ -301,6 +309,7 @@ impl DesignOverlayState {
     }
 
     /// Selects a validated `@eN` reference if its `frame_epoch` matches `live_frame_epoch`.
+    #[cfg(feature = "webview")]
     pub fn select_element(
         &mut self,
         elem: ElementRef,
@@ -332,11 +341,13 @@ impl DesignOverlayState {
     }
 
     /// Returns the currently selected `@eN` reference, if any.
+    #[cfg(feature = "webview")]
     pub fn selected_element(&self) -> Option<&ElementRef> {
         self.selected_ref.as_ref()
     }
 
     /// Clears the current element selection without disabling active overlay modes.
+    #[cfg(feature = "webview")]
     pub fn clear_selection(&mut self) {
         self.selected_ref = None;
     }
@@ -345,7 +356,10 @@ impl DesignOverlayState {
     pub fn reset(&mut self) {
         self.enabled = false;
         self.active_modes.clear();
-        self.selected_ref = None;
+        #[cfg(feature = "webview")]
+        {
+            self.selected_ref = None;
+        }
     }
 
     /// Computes bounded alignment guides when `OverlayMode::Alignment` is active.
@@ -467,6 +481,7 @@ impl DesignOverlayState {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "webview")]
     fn elem(handle: &str, epoch: u64) -> ElementRef {
         ElementRef {
             handle: handle.to_owned(),
@@ -500,9 +515,11 @@ mod tests {
         state.set_enabled(false);
         assert!(!state.is_enabled());
         assert!(state.active_modes().is_empty());
+        #[cfg(feature = "webview")]
         assert!(state.selected_element().is_none());
     }
 
+    #[cfg(feature = "webview")]
     #[test]
     fn validates_element_handle_and_epoch() {
         let mut state = DesignOverlayState::new();
@@ -579,21 +596,24 @@ mod tests {
     #[test]
     fn rejects_invalid_element_metadata_negative_padding_and_bad_siblings() {
         let mut state = DesignOverlayState::new();
-        let bad_role = ElementRef {
-            handle: "@e1".to_owned(),
-            frame_epoch: 1,
-            role: "button\x1b[31m".to_owned(),
-            accessible_name: "Save".to_owned(),
-        };
-        assert!(state.select_element(bad_role, 1).is_err());
+        #[cfg(feature = "webview")]
+        {
+            let bad_role = ElementRef {
+                handle: "@e1".to_owned(),
+                frame_epoch: 1,
+                role: "button\x1b[31m".to_owned(),
+                accessible_name: "Save".to_owned(),
+            };
+            assert!(state.select_element(bad_role, 1).is_err());
 
-        let bad_name = ElementRef {
-            handle: "@e1".to_owned(),
-            frame_epoch: 1,
-            role: "button".to_owned(),
-            accessible_name: "Save\u{E0001}".to_owned(),
-        };
-        assert!(state.select_element(bad_name, 1).is_err());
+            let bad_name = ElementRef {
+                handle: "@e1".to_owned(),
+                frame_epoch: 1,
+                role: "button".to_owned(),
+                accessible_name: "Save\u{E0001}".to_owned(),
+            };
+            assert!(state.select_element(bad_name, 1).is_err());
+        }
 
         let rect = BoxRect {
             x: 0.0,

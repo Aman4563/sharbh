@@ -11,11 +11,24 @@ description = "Design Mode overlays (A/G/D), workspace-confined Source Map v3 lo
 [lints]
 workspace = true
 
+[features]
+default = ["webview", "editor"]
+webview = ["dep:srx-webview", "dep:srx-policy", "dep:srx-proto"]
+editor = ["dep:srx-editor"]
+
+[[test]]
+name = "design"
+required-features = ["webview", "editor"]
+
+[[test]]
+name = "hardening"
+required-features = ["webview", "editor"]
+
 [dependencies]
-srx-webview.workspace = true
-srx-editor = { workspace = true, features = ["native-ts"] }
-srx-policy.workspace = true
-srx-proto = { workspace = true, features = ["std"] }
+srx-webview = { workspace = true, optional = true }
+srx-editor = { workspace = true, features = ["native-ts"], optional = true }
+srx-policy = { workspace = true, optional = true }
+srx-proto = { workspace = true, features = ["std"], optional = true }
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 thiserror = { workspace = true, features = ["std"] }

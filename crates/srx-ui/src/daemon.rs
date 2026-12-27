@@ -1015,6 +1015,30 @@ impl UiDaemonBridge {
         )
     }
 
+    /// Toggles or queries Design Mode overlays (`CMD_DESIGN_OVERLAY_STATE`, `0x00EF`).
+    pub fn design_overlay_state(
+        &self,
+        req: &srx_proto::DesignOverlayToggleReq,
+    ) -> Result<srx_proto::DesignOverlayStateResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_DESIGN_OVERLAY_STATE,
+            req,
+            "CMD_DESIGN_OVERLAY_STATE",
+        )
+    }
+
+    /// Resolves a generated bundle location through a workspace-confined Source Map v3 (`CMD_DESIGN_SOURCEMAP_RESOLVE`, `0x00F0`).
+    pub fn design_sourcemap_resolve(
+        &self,
+        req: &srx_proto::DesignSourcemapResolveReq,
+    ) -> Result<srx_proto::DesignSourcemapResolveResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_DESIGN_SOURCEMAP_RESOLVE,
+            req,
+            "CMD_DESIGN_SOURCEMAP_RESOLVE",
+        )
+    }
+
     /// Fetches unified background-task rollup (`CMD_BG_TASKS_SUMMARY`, `0x00CB`).
     pub fn bg_tasks_summary(
         &self,

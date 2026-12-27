@@ -12,8 +12,9 @@ use srx_proto::{
     BrowserHistoryReq, BrowserHistoryResp, BrowserInputReq, BrowserInputResp, BrowserLogsPayload,
     BrowserLogsReq, BrowserNavigateReq, BrowserNetworkEventDto, BrowserOpenReq, BrowserResizeReq,
     BrowserSelectionPayload, BrowserSnapshotPayload, BrowserSnapshotReq, BrowserViewportResp,
-    CustomizationEntryDto, CustomizationListResp, LearnApplyReq, LearnApplyResp, LearnDraftReq,
-    LearnDraftResp, LlmEngineMode, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord,
+    CustomizationEntryDto, CustomizationListResp, DesignOverlayStateResp, DesignOverlayToggleReq,
+    DesignSourcemapResolveReq, DesignSourcemapResolveResp, LearnApplyReq, LearnApplyResp,
+    LearnDraftReq, LearnDraftResp, LlmEngineMode, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord,
     ScheduleToggleReq, SessionForkReq, SessionForkResp, SubagentDto, SubagentKillReq,
     SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq, TrustRank,
     UsageSummaryResp, WorktreeCreateReq,
@@ -2319,6 +2320,131 @@ impl DaemonRuntime {
             profile,
             closed: false,
         })
+    }
+
+    /// Handles `CMD_DESIGN_OVERLAY_STATE` (`0x00EF`) toggling `A`/`G`/`D` overlay modes and grid metrics.
+    pub fn handle_design_overlay_state(
+        &self,
+        req: &DesignOverlayToggleReq,
+    ) -> Result<DesignOverlayStateResp, DaemonError> {
+        if req.toggle_modes.len() > 8 {
+            return Err(DaemonError::BadRequest(
+                "toggle_modes exceeds maximum length of 8.".to_owned(),
+            ));
+        }
+        let mut parsed_modes = Vec::with_capacity(req.toggle_modes.len());
+        for raw in &req.toggle_modes {
+            let mode = match raw.trim().to_ascii_lowercase().as_str() {
+                "a" | "alignment" => srx_design::OverlayMode::Alignment,
+                "g" | "grid" => srx_design::OverlayMode::Grid,
+                "d" | "dimensions" => srx_design::OverlayMode::Dimensions,
+                other => {
+                    return Err(DaemonError::BadRequest(format!(
+                        "Unsupported design overlay mode '{other}'; expected A, G, or D."
+                    )));
+                }
+            };
+            parsed_modes.push(mode);
+        }
+        let mut guard = self
+            .design_overlay
+            .lock()
+            .map_err(|_| DaemonError::Store("design_overlay lock poisoned".to_owned()))?;
+        if req.reset {
+            *guard = srx_design::DesignOverlayState::new();
+        }
+        for mode in parsed_modes {
+            let _ = guard.toggle_mode(mode);
+        }
+        if req.grid_columns.is_some()
+            || req.grid_gutter_px.is_some()
+            || req.grid_margin_px.is_some()
+            || req.grid_baseline_px.is_some()
+        {
+            let cur = *guard.grid_config();
+            let next = srx_design::OverlayGridConfig {
+                columns: req.grid_columns.unwrap_or(cur.columns),
+                gutter_px: req.grid_gutter_px.map_or(cur.gutter_px, f64::from),
+                margin_px: req.grid_margin_px.map_or(cur.margin_px, f64::from),
+                baseline_px: req.grid_baseline_px.map_or(cur.baseline_px, f64::from),
+            };
+            guard
+                .set_grid_config(next)
+                .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+        }
+        let grid = *guard.grid_config();
+        let alignment = guard.is_mode_active(srx_design::OverlayMode::Alignment);
+        let grid_active = guard.is_mode_active(srx_design::OverlayMode::Grid);
+        let dimensions = guard.is_mode_active(srx_design::OverlayMode::Dimensions);
+        let mut active_shortcuts = Vec::new();
+        if alignment {
+            active_shortcuts.push("A".to_owned());
+        }
+        if grid_active {
+            active_shortcuts.push("G".to_owned());
+        }
+        if dimensions {
+            active_shortcuts.push("D".to_owned());
+        }
+        let f64_to_u16 = |v: f64| -> u16 {
+            let clamped = v.round().clamp(0.0, f64::from(u16::MAX));
+            clamped.to_string().parse::<u16>().unwrap_or(0)
+        };
+        Ok(DesignOverlayStateResp {
+            alignment,
+            grid: grid_active,
+            dimensions,
+            grid_columns: grid.columns,
+            grid_gutter_px: f64_to_u16(grid.gutter_px),
+            grid_margin_px: f64_to_u16(grid.margin_px),
+            grid_baseline_px: f64_to_u16(grid.baseline_px),
+            active_shortcuts,
+        })
+    }
+
+    /// Handles `CMD_DESIGN_SOURCEMAP_RESOLVE` (`0x00F0`) with strict workspace confinement.
+    pub fn handle_design_sourcemap_resolve(
+        &self,
+        req: &DesignSourcemapResolveReq,
+    ) -> Result<DesignSourcemapResolveResp, DaemonError> {
+        let root = self.resolve_shell_worktree_root(&req.worktree_id)?;
+        let resolver = srx_design::WorkspaceSourceResolver::new(&root)
+            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let map_path = resolver
+            .resolve_source_path(None, &req.map_rel_path)
+            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let raw = read_regular_text_bounded(
+            &map_path.canonical_path,
+            srx_design::MAX_SOURCE_MAP_BYTES as u64,
+        )
+        .ok_or_else(|| {
+            DaemonError::BadRequest(format!(
+                "Source map unavailable or exceeds {} bytes: {}",
+                srx_design::MAX_SOURCE_MAP_BYTES,
+                req.map_rel_path
+            ))
+        })?;
+        let map = srx_design::SourceMapV3::parse_bytes(raw.as_bytes())
+            .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+        match resolver.resolve_generated_position(&map, req.generated_line, req.generated_column) {
+            Ok(target) => Ok(DesignSourcemapResolveResp {
+                found: true,
+                relative_path: Some(target.relative_path.to_string_lossy().replace('\\', "/")),
+                line: Some(target.line),
+                column: Some(target.column),
+                symbol: target.symbol_name,
+            }),
+            Err(srx_design::DesignError::SourceLocationNotFound { .. }) => {
+                Ok(DesignSourcemapResolveResp {
+                    found: false,
+                    relative_path: None,
+                    line: None,
+                    column: None,
+                    symbol: None,
+                })
+            }
+            Err(err) => Err(DaemonError::Policy(err.to_string())),
+        }
     }
 
     /// Handles `CMD_USAGE_SUMMARY` (`0x006D`).
@@ -4969,5 +5095,92 @@ mod tests {
             assert_eq!(sup.health_snapshot(now).1, None);
         }
         assert!(sup.is_circuit_open(now));
+    }
+
+    #[test]
+    fn design_overlay_toggles_and_sourcemap_resolve_enforce_confinement()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let base =
+            std::env::temp_dir().join(format!("srxd-design-{}", uuid::Uuid::now_v7().simple()));
+        let ws = base.join("ws");
+        let state = base.join("state");
+        std::fs::create_dir_all(ws.join("src"))?;
+        std::fs::create_dir_all(ws.join("dist"))?;
+        std::fs::create_dir_all(&state)?;
+        std::fs::write(ws.join("src/app.ts"), "export const answer = 42;\n")?;
+        std::fs::write(
+            ws.join("dist/app.js.map"),
+            r#"{"version":3,"sources":["../src/app.ts"],"names":["answer"],"mappings":"AAAA"}"#,
+        )?;
+        let rt = DaemonRuntime::open(crate::DaemonConfig::zero_config(state, ws.clone()))?;
+
+        // Toggle A and G on, then reset.
+        let st = rt.handle_design_overlay_state(&DesignOverlayToggleReq {
+            toggle_modes: vec!["A".into(), "grid".into()],
+            reset: false,
+            grid_columns: Some(16),
+            grid_gutter_px: Some(12),
+            grid_margin_px: Some(20),
+            grid_baseline_px: Some(4),
+        })?;
+        assert!(st.alignment);
+        assert!(st.grid);
+        assert!(!st.dimensions);
+        assert_eq!(st.grid_columns, 16);
+        assert_eq!(st.active_shortcuts, vec!["A", "G"]);
+
+        assert!(
+            rt.handle_design_overlay_state(&DesignOverlayToggleReq {
+                toggle_modes: vec!["Z".into()],
+                ..DesignOverlayToggleReq::default()
+            })
+            .is_err()
+        );
+
+        let reset = rt.handle_design_overlay_state(&DesignOverlayToggleReq {
+            reset: true,
+            ..DesignOverlayToggleReq::default()
+        })?;
+        assert!(reset.active_shortcuts.is_empty());
+
+        // Rewrite sourcemap with workspace-relative source and verify lookup returns relative path only.
+        std::fs::write(
+            ws.join("dist/clean.js.map"),
+            r#"{"version":3,"sources":["src/app.ts"],"names":["answer"],"mappings":"AAAAA"}"#,
+        )?;
+        let resolved = rt.handle_design_sourcemap_resolve(&DesignSourcemapResolveReq {
+            worktree_id: String::new(),
+            map_rel_path: "dist/clean.js.map".into(),
+            generated_line: 0,
+            generated_column: 0,
+        })?;
+        assert!(resolved.found);
+        assert_eq!(resolved.relative_path.as_deref(), Some("src/app.ts"));
+        assert_eq!(resolved.line, Some(0));
+        assert_eq!(resolved.column, Some(0));
+
+        // Traversal source map path is rejected fail-closed.
+        assert!(
+            rt.handle_design_sourcemap_resolve(&DesignSourcemapResolveReq {
+                worktree_id: String::new(),
+                map_rel_path: "../etc/passwd".into(),
+                generated_line: 0,
+                generated_column: 0,
+            })
+            .is_err()
+        );
+        // Escape inside sourcemap `sources` is also rejected fail-closed.
+        assert!(
+            rt.handle_design_sourcemap_resolve(&DesignSourcemapResolveReq {
+                worktree_id: String::new(),
+                map_rel_path: "dist/app.js.map".into(),
+                generated_line: 0,
+                generated_column: 0,
+            })
+            .is_err()
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
+        Ok(())
     }
 }

@@ -554,3 +554,35 @@ fn gpui_app_media_render_preview_uses_bg_ipc() {
         "synchronous media_render_preview IPC found outside dispatch_bg_ipc: {violations:?}"
     );
 }
+
+#[test]
+fn gpui_app_design_mode_rpcs_use_bg_ipc() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gpui/state/focus.rs");
+    let text =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    assert!(
+        text.contains("pub fn toggle_design_overlay_async"),
+        "gpui/state/focus.rs must define toggle_design_overlay_async"
+    );
+    assert!(
+        text.contains("pub fn resolve_design_sourcemap_async"),
+        "gpui/state/focus.rs must define resolve_design_sourcemap_async"
+    );
+    let lines: Vec<&str> = text.lines().collect();
+    let mut violations = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        for call in ["design_overlay_state(", "design_sourcemap_resolve("] {
+            if line.contains(call) {
+                let start = idx.saturating_sub(6);
+                let window = lines[start..=idx].join("\n");
+                if !window.contains("dispatch_bg_ipc") {
+                    violations.push((idx + 1, call, (*line).trim().to_owned()));
+                }
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "synchronous Design Mode IPC found outside dispatch_bg_ipc: {violations:?}"
+    );
+}

@@ -6,7 +6,9 @@
 
 pub mod error;
 pub mod overlay;
+#[cfg(feature = "webview")]
 pub mod scrub;
+#[cfg(all(feature = "webview", feature = "editor"))]
 pub mod session;
 pub mod sourcemap;
 
@@ -42,13 +44,15 @@ pub use overlay::{
     AlignmentGuide, BoxRect, BoxSpacing, DesignOverlayState, DimensionReadout, GuideAxis,
     MAX_ALIGNMENT_GUIDES, MAX_ALIGNMENT_SIBLINGS, MAX_GRID_COLUMNS, OverlayGridConfig, OverlayMode,
 };
+#[cfg(feature = "webview")]
 pub use scrub::{
     CssTokenDiff, GeneratedSourceHint, MAX_CSS_DIFF_PROPS, MAX_CSS_PROP_NAME_BYTES,
     MAX_CSS_PROP_VALUE_BYTES, MAX_SELECTOR_BYTES, MAX_TAG_NAME_BYTES, MAX_TEXT_EXCERPT_BYTES,
     RawDomInspection, SanitizedDesignPayload, SanitizedSourceLocation, scrub_dom_inspection,
 };
-#[cfg(unix)]
+#[cfg(all(unix, feature = "webview", feature = "editor"))]
 pub use session::UnixSocketWebviewTransport;
+#[cfg(all(feature = "webview", feature = "editor"))]
 pub use session::{
     DesignInspectionOutcome, DesignModeSession, DesignWebviewTransport, EditorNavigationResult,
     InProcessWebviewTransport, MAX_EDITOR_OPEN_BYTES, MAX_LINE_PREVIEW_BYTES,

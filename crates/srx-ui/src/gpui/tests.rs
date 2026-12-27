@@ -5181,3 +5181,25 @@ fn gpui_sublime_wave5g_live_imported_keymap_dispatch_and_primary_i_incremental_f
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn desktop_browser_design_overlay_toggles_a_g_d() {
+    let mut desk = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert_eq!(desk.browser_tool.active_design_shortcuts(), "off");
+    assert_eq!(
+        desk.toggle_design_overlay_async('a'),
+        Some(srx_design::OverlayMode::Alignment)
+    );
+    assert_eq!(
+        desk.toggle_design_overlay_async('G'),
+        Some(srx_design::OverlayMode::Grid)
+    );
+    assert_eq!(
+        desk.toggle_design_overlay_async('d'),
+        Some(srx_design::OverlayMode::Dimensions)
+    );
+    assert_eq!(desk.browser_tool.active_design_shortcuts(), "A G D");
+    assert_eq!(desk.toggle_design_overlay_async('x'), None);
+    let _ = desk.toggle_design_overlay_async('G');
+    assert_eq!(desk.browser_tool.active_design_shortcuts(), "A D");
+}

@@ -156,6 +156,11 @@ pub const CMD_INLINE_EDIT_CANCEL: u16 = 0x00D7;
 /// Out-of-process media preview rasterization RPC (`0x00D8`, routed via `srx-webview --mode media`).
 pub const CMD_MEDIA_RENDER_PREVIEW: u16 = 0x00D8;
 
+/// Design Mode overlay (`A`/`G`/`D`) toggle and state RPC (`0x00EF`).
+pub const CMD_DESIGN_OVERLAY_STATE: u16 = 0x00EF;
+/// Design Mode VLQ Source Map v3 confined lookup RPC (`0x00F0`).
+pub const CMD_DESIGN_SOURCEMAP_RESOLVE: u16 = 0x00F0;
+
 /// Maximum inline edit context window size sent in `InlineEditStartReq` (`64 KiB`).
 pub const MAX_INLINE_EDIT_CONTEXT_BYTES: usize = 64 * 1024;
 /// Maximum inline edit prompt size sent in `InlineEditStartReq` (`4 KiB`).
@@ -1706,6 +1711,64 @@ pub struct BrowserCloseReq {
 pub struct BrowserCloseResp {
     pub profile: String,
     pub closed: bool,
+}
+
+/// Request payload for `CMD_DESIGN_OVERLAY_STATE` (`0x00EF`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesignOverlayToggleReq {
+    #[serde(default)]
+    pub toggle_modes: Vec<String>,
+    #[serde(default)]
+    pub reset: bool,
+    #[serde(default)]
+    pub grid_columns: Option<u16>,
+    #[serde(default)]
+    pub grid_gutter_px: Option<u16>,
+    #[serde(default)]
+    pub grid_margin_px: Option<u16>,
+    #[serde(default)]
+    pub grid_baseline_px: Option<u16>,
+}
+
+/// Response payload for `CMD_DESIGN_OVERLAY_STATE` (`0x00EF`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesignOverlayStateResp {
+    pub alignment: bool,
+    pub grid: bool,
+    pub dimensions: bool,
+    pub grid_columns: u16,
+    pub grid_gutter_px: u16,
+    pub grid_margin_px: u16,
+    pub grid_baseline_px: u16,
+    pub active_shortcuts: Vec<String>,
+}
+
+/// Request payload for `CMD_DESIGN_SOURCEMAP_RESOLVE` (`0x00F0`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesignSourcemapResolveReq {
+    #[serde(default)]
+    pub worktree_id: String,
+    pub map_rel_path: String,
+    pub generated_line: u32,
+    pub generated_column: u32,
+}
+
+/// Response payload for `CMD_DESIGN_SOURCEMAP_RESOLVE` (`0x00F0`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesignSourcemapResolveResp {
+    pub found: bool,
+    #[serde(default)]
+    pub relative_path: Option<String>,
+    #[serde(default)]
+    pub line: Option<u32>,
+    #[serde(default)]
+    pub column: Option<u32>,
+    #[serde(default)]
+    pub symbol: Option<String>,
 }
 
 /// Secret-scrubbed browser element context attached to chat (`CMD_BROWSER_ADD_TO_CHAT`).
@@ -3644,6 +3707,87 @@ mod editor_tests {
         assert_eq!(
             serde_json::from_str::<AntigravitySettingsDto>(&serde_json::to_string(&settings)?)?,
             settings
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn design_mode_dtos_roundtrip_and_deny_unknown_fields() -> Result<(), serde_json::Error> {
+        assert_eq!(CMD_DESIGN_OVERLAY_STATE, 0x00EF);
+        assert_eq!(CMD_DESIGN_SOURCEMAP_RESOLVE, 0x00F0);
+
+        let toggle = DesignOverlayToggleReq {
+            toggle_modes: vec!["A".into(), "grid".into()],
+            reset: false,
+            grid_columns: Some(12),
+            grid_gutter_px: Some(16),
+            grid_margin_px: Some(24),
+            grid_baseline_px: Some(8),
+        };
+        assert_eq!(
+            serde_json::from_str::<DesignOverlayToggleReq>(&serde_json::to_string(&toggle)?)?,
+            toggle
+        );
+        assert!(
+            serde_json::from_str::<DesignOverlayToggleReq>(
+                r#"{"toggle_modes":["A"],"extra":true}"#
+            )
+            .is_err()
+        );
+
+        let state = DesignOverlayStateResp {
+            alignment: true,
+            grid: true,
+            dimensions: false,
+            grid_columns: 12,
+            grid_gutter_px: 16,
+            grid_margin_px: 24,
+            grid_baseline_px: 8,
+            active_shortcuts: vec!["A".into(), "G".into()],
+        };
+        assert_eq!(
+            serde_json::from_str::<DesignOverlayStateResp>(&serde_json::to_string(&state)?)?,
+            state
+        );
+        assert!(
+            serde_json::from_str::<DesignOverlayStateResp>(
+                r#"{"alignment":true,"grid":false,"dimensions":false,"grid_columns":12,"grid_gutter_px":16,"grid_margin_px":24,"grid_baseline_px":8,"active_shortcuts":[],"extra":1}"#
+            )
+            .is_err()
+        );
+
+        let sm_req = DesignSourcemapResolveReq {
+            worktree_id: String::new(),
+            map_rel_path: "dist/app.js.map".into(),
+            generated_line: 0,
+            generated_column: 4,
+        };
+        assert_eq!(
+            serde_json::from_str::<DesignSourcemapResolveReq>(&serde_json::to_string(&sm_req)?)?,
+            sm_req
+        );
+        assert!(
+            serde_json::from_str::<DesignSourcemapResolveReq>(
+                r#"{"map_rel_path":"a.map","generated_line":0,"generated_column":0,"extra":1}"#
+            )
+            .is_err()
+        );
+
+        let sm_resp = DesignSourcemapResolveResp {
+            found: true,
+            relative_path: Some("src/app.ts".into()),
+            line: Some(12),
+            column: Some(3),
+            symbol: Some("render".into()),
+        };
+        assert_eq!(
+            serde_json::from_str::<DesignSourcemapResolveResp>(&serde_json::to_string(&sm_resp)?)?,
+            sm_resp
+        );
+        assert!(
+            serde_json::from_str::<DesignSourcemapResolveResp>(r#"{"found":false,"extra":1}"#)
+                .is_err()
         );
         Ok(())
     }

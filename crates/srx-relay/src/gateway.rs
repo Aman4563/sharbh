@@ -12,7 +12,8 @@ use srx_proto::{
     CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_REVERT, CMD_CHAT_SESSION_CREATE,
     CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT, CMD_CHAT_SESSION_GET,
     CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE, CMD_CHAT_SESSION_UPDATE,
-    CMD_CUSTOMIZATION_LIST, CMD_DEVICE_APPROVAL_CHECK, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST,
+    CMD_CUSTOMIZATION_LIST, CMD_DESIGN_OVERLAY_STATE, CMD_DESIGN_SOURCEMAP_RESOLVE,
+    CMD_DEVICE_APPROVAL_CHECK, CMD_DIFF_COMMENT_ADD, CMD_DIFF_COMMENT_LIST,
     CMD_DIFF_COMMENT_RESOLVE, CMD_GATE_CREATE, CMD_GATE_LIST, CMD_GATE_RESOLVE, CMD_ID_DEVICE_ADD,
     CMD_ID_DEVICE_LIST, CMD_ID_DEVICE_REVOKE, CMD_ID_FEDERATION_BIND, CMD_ID_FEDERATION_LIST,
     CMD_ID_FEDERATION_REVOKE, CMD_ID_INIT, CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY,
@@ -1886,6 +1887,10 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/browser/history") => Some((CMD_BROWSER_HISTORY, req.body.clone())),
         ("POST", "/api/v1/browser/close") => Some((CMD_BROWSER_CLOSE, req.body.clone())),
         ("POST", "/api/v1/media/preview") => Some((CMD_MEDIA_RENDER_PREVIEW, req.body.clone())),
+        ("POST", "/api/v1/design/overlay") => Some((CMD_DESIGN_OVERLAY_STATE, req.body.clone())),
+        ("POST", "/api/v1/design/sourcemap") => {
+            Some((CMD_DESIGN_SOURCEMAP_RESOLVE, req.body.clone()))
+        }
         ("POST", "/api/v1/sessions/fork") => Some((CMD_SESSION_FORK, req.body.clone())),
         ("POST", "/api/v1/pairs/approve") => Some((CMD_PAIR_APPROVE, req.body.clone())),
         ("POST", "/api/v1/worktrees/commit") => Some((CMD_WORKTREE_COMMIT, req.body.clone())),
@@ -4284,6 +4289,12 @@ mod opencode_tests {
             ("POST", "/api/v1/browser/history", CMD_BROWSER_HISTORY),
             ("POST", "/api/v1/browser/close", CMD_BROWSER_CLOSE),
             ("POST", "/api/v1/media/preview", CMD_MEDIA_RENDER_PREVIEW),
+            ("POST", "/api/v1/design/overlay", CMD_DESIGN_OVERLAY_STATE),
+            (
+                "POST",
+                "/api/v1/design/sourcemap",
+                CMD_DESIGN_SOURCEMAP_RESOLVE,
+            ),
             ("POST", "/api/v1/sessions/fork", CMD_SESSION_FORK),
         ];
         for (method, path, expected_cmd) in cases {

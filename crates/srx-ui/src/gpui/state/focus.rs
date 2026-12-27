@@ -258,6 +258,92 @@ impl SharbhDesktopView {
         self.set_media_preview_zoom(1.0)
     }
 
+    /// Toggles a Design Mode overlay (`A`, `G`, or `D`) immediately and syncs with `srxd` off-thread.
+    pub fn toggle_design_overlay_async(&mut self, key: char) -> Option<srx_design::OverlayMode> {
+        let mode = self.browser_tool.toggle_design_overlay_key(key)?;
+        self.status_message = format!(
+            "Design Mode overlays: {}",
+            self.browser_tool.active_design_shortcuts()
+        );
+        self.mark_region_dirty(PartRegion::DiffDrawer);
+        if let Some(dir) = self.shell.daemon_state_dir() {
+            let mode_key = mode.shortcut_key().to_string();
+            let dir = dir.to_path_buf();
+            let _ = self.dispatch_bg_ipc(move || {
+                let result = crate::daemon::UiDaemonBridge::new(dir).design_overlay_state(
+                    &srx_proto::DesignOverlayToggleReq {
+                        toggle_modes: vec![mode_key],
+                        ..srx_proto::DesignOverlayToggleReq::default()
+                    },
+                );
+                Box::new(move |view| {
+                    match result {
+                        Ok(resp) => {
+                            let label = if resp.active_shortcuts.is_empty() {
+                                "off".to_owned()
+                            } else {
+                                resp.active_shortcuts.join(" ")
+                            };
+                            view.status_message = format!(
+                                "Design Mode synced: {label} ({} col, {}px base)",
+                                resp.grid_columns, resp.grid_baseline_px
+                            );
+                        }
+                        Err(err) => {
+                            view.status_message = format!("Design Mode sync failed: {err}");
+                        }
+                    }
+                    view.mark_region_dirty(PartRegion::DiffDrawer);
+                })
+            });
+        }
+        Some(mode)
+    }
+
+    /// Resolves a generated bundle location through a workspace-confined Source Map v3 off-thread.
+    pub fn resolve_design_sourcemap_async(
+        &mut self,
+        worktree_id: impl Into<String>,
+        map_rel_path: impl Into<String>,
+        generated_line: u32,
+        generated_column: u32,
+    ) -> bool {
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            self.status_message = "Sourcemap lookup unavailable: daemon not attached.".to_owned();
+            return false;
+        };
+        let worktree_id = worktree_id.into();
+        let map_rel_path = map_rel_path.into();
+        let dir = dir.to_path_buf();
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).design_sourcemap_resolve(
+                &srx_proto::DesignSourcemapResolveReq {
+                    worktree_id,
+                    map_rel_path,
+                    generated_line,
+                    generated_column,
+                },
+            );
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        view.status_message = match (&resp.relative_path, resp.line, resp.column) {
+                            (Some(path), Some(line), Some(col)) if resp.found => {
+                                format!("Sourcemap: {path}:{line}:{col}")
+                            }
+                            _ => "Sourcemap: no matching location.".to_owned(),
+                        };
+                        view.browser_tool.last_sourcemap_target = Some(resp);
+                    }
+                    Err(err) => {
+                        view.status_message = format!("Sourcemap lookup failed: {err}");
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+            })
+        })
+    }
+
     /// Opens a canonical Wave 3 [`srx_kit::ToolId`] in its orthogonal mount region.
     pub fn open_tool(&mut self, tool: srx_kit::ToolId) -> Result<(), SurfaceError> {
         if self.shell.is_kiosk_tv() {

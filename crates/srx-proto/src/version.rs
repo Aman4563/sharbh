@@ -270,6 +270,7 @@ pub mod rpc_kind {
     // Note: `daemon_rpc.rs` reserves `0x00D5..=0x00D7` for Cedar-gated inline edit RPCs (`CapFlags::INLINE_EDIT_V1 = 1 << 34`).
     // Note: `daemon_rpc.rs` reserves `0x00D8` for `CMD_MEDIA_RENDER_PREVIEW`.
     // Note: `roam.rs` reserves `0x00D9..=0x00EE` for Pi Roam parity RPCs (`CapFlags::ROAM_PARITY_V1 = 1 << 38`).
+    // Note: `daemon_rpc.rs` reserves `0x00EF..=0x00F0` for Design Mode overlay and sourcemap RPCs.
     pub const CMD_ROAM_PLACE_LIST: u16 = crate::roam::CMD_ROAM_PLACE_LIST;
     pub const CMD_ROAM_PLACE_UPSERT: u16 = crate::roam::CMD_ROAM_PLACE_UPSERT;
     pub const CMD_ROAM_THING_UPSERT: u16 = crate::roam::CMD_ROAM_THING_UPSERT;
@@ -321,6 +322,8 @@ pub mod rpc_kind {
     pub const CMD_INLINE_EDIT_START: u16 = crate::daemon_rpc::CMD_INLINE_EDIT_START;
     pub const CMD_INLINE_EDIT_CHUNK: u16 = crate::daemon_rpc::CMD_INLINE_EDIT_CHUNK;
     pub const CMD_INLINE_EDIT_CANCEL: u16 = crate::daemon_rpc::CMD_INLINE_EDIT_CANCEL;
+    pub const CMD_DESIGN_OVERLAY_STATE: u16 = crate::daemon_rpc::CMD_DESIGN_OVERLAY_STATE;
+    pub const CMD_DESIGN_SOURCEMAP_RESOLVE: u16 = crate::daemon_rpc::CMD_DESIGN_SOURCEMAP_RESOLVE;
 
     pub const PROJECT_ACTIVITY_START: u16 = 0x0110;
     pub const PROJECT_ACTIVITY_END: u16 = 0x0113;

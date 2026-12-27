@@ -253,7 +253,10 @@ fn trim_utf8_boundary(bytes: &[u8]) -> Result<String, DaemonError> {
 }
 
 impl DaemonRuntime {
-    fn resolve_shell_worktree_root(&self, worktree_id: &str) -> Result<PathBuf, DaemonError> {
+    pub(crate) fn resolve_shell_worktree_root(
+        &self,
+        worktree_id: &str,
+    ) -> Result<PathBuf, DaemonError> {
         let trimmed = worktree_id.trim();
         if trimmed.is_empty() || trimmed == "default" {
             return Ok(self.config.workspace_root.clone());

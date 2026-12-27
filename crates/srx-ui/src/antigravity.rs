@@ -1337,6 +1337,120 @@ mod gpui_views {
                                 }))
                                 .child("Logs"),
                         )
+                        .child(
+                            div()
+                                .id("btn-design-align")
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(
+                                    if self
+                                        .browser_tool
+                                        .design_overlay
+                                        .is_mode_active(srx_design::OverlayMode::Alignment)
+                                    {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.bg_elevated
+                                    },
+                                ))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(
+                                    if self
+                                        .browser_tool
+                                        .design_overlay
+                                        .is_mode_active(srx_design::OverlayMode::Alignment)
+                                    {
+                                        chrome.accent_on_primary
+                                    } else {
+                                        chrome.fg_primary
+                                    },
+                                ))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.toggle_design_overlay_async('A');
+                                    cx.notify();
+                                }))
+                                .child("A"),
+                        )
+                        .child(
+                            div()
+                                .id("btn-design-grid")
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(
+                                    if self
+                                        .browser_tool
+                                        .design_overlay
+                                        .is_mode_active(srx_design::OverlayMode::Grid)
+                                    {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.bg_elevated
+                                    },
+                                ))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(
+                                    if self
+                                        .browser_tool
+                                        .design_overlay
+                                        .is_mode_active(srx_design::OverlayMode::Grid)
+                                    {
+                                        chrome.accent_on_primary
+                                    } else {
+                                        chrome.fg_primary
+                                    },
+                                ))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.toggle_design_overlay_async('G');
+                                    cx.notify();
+                                }))
+                                .child("G"),
+                        )
+                        .child(
+                            div()
+                                .id("btn-design-dims")
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .bg(rgba8_to_gpui(
+                                    if self
+                                        .browser_tool
+                                        .design_overlay
+                                        .is_mode_active(srx_design::OverlayMode::Dimensions)
+                                    {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.bg_elevated
+                                    },
+                                ))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(
+                                    if self
+                                        .browser_tool
+                                        .design_overlay
+                                        .is_mode_active(srx_design::OverlayMode::Dimensions)
+                                    {
+                                        chrome.accent_on_primary
+                                    } else {
+                                        chrome.fg_primary
+                                    },
+                                ))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.toggle_design_overlay_async('D');
+                                    cx.notify();
+                                }))
+                                .child("D"),
+                        )
                         .when(!self.shell.is_kiosk_tv(), |el| {
                             el.child(
                                 div()
@@ -1394,6 +1508,32 @@ mod gpui_views {
                         .text_xs()
                         .text_color(rgba8_to_gpui(chrome.fg_secondary))
                         .child(self.browser_tool.status.clone()),
+                )
+                .when(
+                    !self.browser_tool.design_overlay.active_modes().is_empty()
+                        || self.browser_tool.last_sourcemap_target.is_some(),
+                    |el| {
+                        let grid = self.browser_tool.design_overlay.grid_config();
+                        let sm_summary = match &self.browser_tool.last_sourcemap_target {
+                            Some(t) if t.found => match (&t.relative_path, t.line, t.column) {
+                                (Some(p), Some(l), Some(c)) => format!(" | map: {p}:{l}:{c}"),
+                                _ => String::new(),
+                            },
+                            Some(_) => " | map: none".to_owned(),
+                            None => String::new(),
+                        };
+                        el.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.accent_primary))
+                                .child(format!(
+                                    "Design: {} ({} col, {:.0}px base){sm_summary}",
+                                    self.browser_tool.active_design_shortcuts(),
+                                    grid.columns,
+                                    grid.baseline_px
+                                )),
+                        )
+                    },
                 )
                 .child(refs)
                 .child(logs)
