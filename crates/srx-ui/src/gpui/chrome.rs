@@ -806,6 +806,7 @@ pub fn render_status_bar(
         .unwrap_or_else(|| "Ln 1, Col 1".to_owned());
     let locale_tag = view.shell.ide().i18n.active_locale().as_str().to_owned();
     let zen_active = view.shell.ide().zen_mode.active;
+    let kiosk = view.shell.is_kiosk_tv();
     let usage_chip = view.tasks_tool.usage.as_ref().map(|u| {
         srx_kit::format_ambient_usage_badge(
             u.prompt_tokens,
@@ -884,12 +885,13 @@ pub fn render_status_bar(
                         } else {
                             chrome.status_warn
                         }))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let res = this.execute_palette_action("workspace: toggle trust");
-                            this.apply_action_status(res);
-                            cx.notify();
-                        }))
+                        .when(!kiosk, |el| {
+                            el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.execute_palette_action("workspace: toggle trust");
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                        })
                         .child(if trust_trusted {
                             "Trusted"
                         } else {
@@ -1144,12 +1146,13 @@ pub fn render_status_bar(
                         .px_1()
                         .rounded(px(status_chip_r))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let res = this.execute_palette_action("profile: cycle");
-                            this.apply_action_status(res);
-                            cx.notify();
-                        }))
+                        .when(!kiosk, |el| {
+                            el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.execute_palette_action("profile: cycle");
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                        })
                         .child(active_profile),
                 )
                 .when(
@@ -1222,7 +1225,7 @@ pub fn render_status_bar(
                             .rounded(px(status_chip_r))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.fg_secondary))
-                            .when(!view.shell.is_kiosk_tv(), |el| {
+                            .when(!kiosk, |el| {
                                 el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                                     let res = this.execute_palette_action("agent: cycle profile");
                                     this.apply_action_status(res);
@@ -1238,12 +1241,14 @@ pub fn render_status_bar(
                             .rounded(px(status_chip_r))
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_color(rgba8(chrome.accent_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.execute_palette_action("zed: toggle layout style");
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
+                            .when(!kiosk, |el| {
+                                el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                    let res =
+                                        this.execute_palette_action("zed: toggle layout style");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                            })
                             .child(format!(
                                 "Worktree: {} ({} ops)",
                                 view.zed_delta.active_worktree_id,

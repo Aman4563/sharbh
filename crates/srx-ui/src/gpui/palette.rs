@@ -182,6 +182,7 @@ pub fn render_settings(
     let dm = view.effective_density_metrics();
     let shadows_allowed = allows_elevation_shadow_for_intent_ref(theme_id, intent);
     let hc = theme_id.is_high_contrast();
+    let kiosk = view.shell.is_kiosk_tv();
     let sections: [(SettingsSection, &str); 11] = [
         (SettingsSection::Appearance, "Appearance"),
         (SettingsSection::Editor, "Editor"),
@@ -296,16 +297,16 @@ pub fn render_settings(
                             .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                             .text_xs()
                             .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let res = this.execute_palette_action(cmd);
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
+                            .when(!kiosk, |el| {
+                                el.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                                    let res = this.execute_palette_action(cmd);
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                            })
                             .child(label),
                     );
                 }
-                let kiosk = view.shell.is_kiosk_tv();
                 let scope_row = div()
                     .flex()
                     .flex_row()
@@ -429,12 +430,13 @@ pub fn render_settings(
                             .border_1()
                             .border_color(rgba8(border))
                             .text_xs()
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let res = this.set_ide_setting_bool(&key_owned, !cur_bool);
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
+                            .when(!kiosk, |el| {
+                                el.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                                    let res = this.set_ide_setting_bool(&key_owned, !cur_bool);
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                            })
                             .child(div().text_color(rgba8(chrome.fg_primary)).child(
                                 if view.settings_raw_view {
                                     item.key.clone()
@@ -635,13 +637,17 @@ pub fn render_settings(
                                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_xs()
                                     .text_color(rgba8(chrome.accent_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let res = this
-                                            .execute_palette_action("zed: import workspace config");
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
+                                    .when(!kiosk, |el| {
+                                        el.cursor_pointer().on_click(cx.listener(
+                                            |this, _, _, cx| {
+                                                let res = this.execute_palette_action(
+                                                    "zed: import workspace config",
+                                                );
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            },
+                                        ))
+                                    })
                                     .child("Import .zed/ Configs"),
                             )
                             .child(div().text_xs().text_color(rgba8(chrome.fg_muted)).child(
@@ -667,7 +673,6 @@ pub fn render_settings(
                     .into_any_element()
             }
             SettingsSection::Agent => {
-                let kiosk = view.shell.is_kiosk_tv();
                 div()
                     .flex()
                     .flex_col()
@@ -2186,7 +2191,7 @@ pub fn render_settings(
                                             .text_color(rgba8(chrome.accent_primary))
                                             .child(row.key_chord.clone()),
                                     )
-                                    .when(is_user, |el| {
+                                    .when(is_user && !kiosk, |el| {
                                         el.child(
                                             div()
                                                 .id(SharedString::from(format!("kb-reset-{idx}")))
@@ -2231,12 +2236,13 @@ pub fn render_settings(
                             .border_color(rgba8(border))
                             .text_xs()
                             .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let res = this.set_ui_locale(tag);
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
+                            .when(!kiosk, |el| {
+                                el.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                                    let res = this.set_ui_locale(tag);
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                            })
                             .child(tag),
                     );
                 }
@@ -2262,12 +2268,13 @@ pub fn render_settings(
                             .border_color(rgba8(border))
                             .text_xs()
                             .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.execute_palette_action("profile: cycle");
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
+                            .when(!kiosk, |el| {
+                                el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.execute_palette_action("profile: cycle");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                            })
                             .child(format!(
                                 "Active Profile: {} (click to cycle)",
                                 trust.active_profile
@@ -2292,12 +2299,14 @@ pub fn render_settings(
                             } else {
                                 chrome.status_warn
                             }))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.execute_palette_action("workspace: toggle trust");
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
+                            .when(!kiosk, |el| {
+                                el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                    let res =
+                                        this.execute_palette_action("workspace: toggle trust");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                            })
                             .child(if trust.trusted {
                                 "Workspace Trust: Trusted (click for Restricted)"
                             } else {
@@ -2340,12 +2349,14 @@ pub fn render_settings(
                             .bg(rgba8(chrome.accent_primary))
                             .text_xs()
                             .text_color(rgba8(chrome.accent_on_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.execute_palette_action("settings: import vscode");
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
+                            .when(!kiosk, |el| {
+                                el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                    let res =
+                                        this.execute_palette_action("settings: import vscode");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                            })
                             .child("Scan & Import .vscode/"),
                     );
                 if let Some(sum) = &view.vscode_import_summary {
@@ -2461,19 +2472,22 @@ pub fn render_settings(
                                     .bg(rgba8(chrome.bg_elevated))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let res = this
-                                            .shell
-                                            .dispatch_live_action(
-                                                crate::daemon::DesktopLiveAction::MeshIntent(
-                                                    srx_kit::MeshUiIntent::EnableMesh,
-                                                ),
-                                            )
-                                            .map(|_| ());
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
+                                    .when(!kiosk, |el| {
+                                        el.cursor_pointer().on_click(cx.listener(
+                                            |this, _, _, cx| {
+                                                let res = this
+                                                    .shell
+                                                    .dispatch_live_action(
+                                                        crate::daemon::DesktopLiveAction::MeshIntent(
+                                                            srx_kit::MeshUiIntent::EnableMesh,
+                                                        ),
+                                                    )
+                                                    .map(|_| ());
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            },
+                                        ))
+                                    })
                                     .child("Enable Mesh"),
                             )
                             .child(
@@ -2485,21 +2499,24 @@ pub fn render_settings(
                                     .bg(rgba8(chrome.bg_elevated))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let res = this
-                                            .shell
-                                            .dispatch_live_action(
-                                                crate::daemon::DesktopLiveAction::MeshIntent(
-                                                    srx_kit::MeshUiIntent::PauseDonor {
-                                                        duration_secs: 1_800,
-                                                    },
-                                                ),
-                                            )
-                                            .map(|_| ());
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
+                                    .when(!kiosk, |el| {
+                                        el.cursor_pointer().on_click(cx.listener(
+                                            |this, _, _, cx| {
+                                                let res = this
+                                                    .shell
+                                                    .dispatch_live_action(
+                                                        crate::daemon::DesktopLiveAction::MeshIntent(
+                                                            srx_kit::MeshUiIntent::PauseDonor {
+                                                                duration_secs: 1_800,
+                                                            },
+                                                        ),
+                                                    )
+                                                    .map(|_| ());
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            },
+                                        ))
+                                    })
                                     .child("Pause 30m"),
                             )
                             .child(
@@ -2511,19 +2528,22 @@ pub fn render_settings(
                                     .bg(rgba8(chrome.bg_elevated))
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let res = this
-                                            .shell
-                                            .dispatch_live_action(
-                                                crate::daemon::DesktopLiveAction::MeshIntent(
-                                                    srx_kit::MeshUiIntent::CancelHold,
-                                                ),
-                                            )
-                                            .map(|_| ());
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
+                                    .when(!kiosk, |el| {
+                                        el.cursor_pointer().on_click(cx.listener(
+                                            |this, _, _, cx| {
+                                                let res = this
+                                                    .shell
+                                                    .dispatch_live_action(
+                                                        crate::daemon::DesktopLiveAction::MeshIntent(
+                                                            srx_kit::MeshUiIntent::CancelHold,
+                                                        ),
+                                                    )
+                                                    .map(|_| ());
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            },
+                                        ))
+                                    })
                                     .child("Evict & Cooldown"),
                             ),
                     )

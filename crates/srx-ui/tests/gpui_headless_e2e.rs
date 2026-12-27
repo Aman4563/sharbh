@@ -1972,3 +1972,23 @@ fn wave8_inspector_add_diff_comment_composer_and_kiosk_guard_headless_e2e() {
         );
     });
 }
+
+#[test]
+fn kiosk_tv_hides_mutating_code_tab_and_proposal_controls() {
+    let mut kcx = TestAppContext::single();
+    let (_kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+        v.set_focus_handle(handle.clone());
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    let _ = kvcx.refresh();
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("code-tab-close-main.rs").is_none());
+    assert!(kvcx.debug_bounds("insp-plan-prop-discard").is_none());
+    assert!(kvcx.debug_bounds("insp-plan-prop-all").is_none());
+    assert!(kvcx.debug_bounds("insp-plan-prop-none").is_none());
+}
