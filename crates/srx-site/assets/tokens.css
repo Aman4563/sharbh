@@ -1844,8 +1844,12 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 :root:has(#morph-f3:checked) .morph-cap--f3,
 :root:has(#morph-f4:checked) .morph-cap--f4,
 :root:has(#morph-f5:checked) .morph-cap--f5 { display: inline; }
-@media (pointer: coarse) {
-  .morph-auto-pill, .morph-opt { min-height: 44px; }
+@media (max-width: 640px), (pointer: coarse) {
+  .morph-trigger { min-height: 44px; height: 44px; }
+  .nav-icon-btn { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+  .morph-auto-pill { min-height: 44px; }
+  .morph-opt { min-height: 44px; min-width: 0; padding-inline: 0; }
+  .density-opt { min-height: 44px; height: 44px; min-width: 0; padding-inline: 0.25rem; }
   .morph-slider, .showcase-bar { height: 52px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2415,7 +2419,7 @@ main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 }
 
 @media (pointer: coarse) {
-  .btn, .btn-sm, .filter-pill, .mode-opt, .framework-pill, .density-opt, .morph-opt, .morph-trigger,
+  .btn, .btn-sm, .filter-pill, .mode-opt, .framework-pill,
   .ade-tab, .contain-tab, .pg-tab, .axis-pill, .stack-pills label.status-pill, .topo-pill,
   .diff-fold-btn, .srx-studio-select, .srx-studio-check {
     min-height: 44px; min-width: 44px; padding-inline: 0.9rem;
