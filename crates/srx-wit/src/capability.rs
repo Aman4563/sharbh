@@ -90,8 +90,7 @@ impl WitInterfaceId {
 }
 
 /// Typed host capability declared in a plugin manifest or Codemode plan.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-#[serde(tag = "kind")]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum WitCapability {
     BlobRead,
     BlobWrite,
@@ -99,6 +98,30 @@ pub enum WitCapability {
     EventEmit,
     ClockRead,
     Custom(WitInterfaceId),
+}
+
+impl Serialize for WitCapability {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(tag = "kind")]
+        enum WireWitCapability<'a> {
+            BlobRead,
+            BlobWrite,
+            ToolInvoke { tool_name: &'a str },
+            EventEmit,
+            ClockRead,
+            Custom { interface_id: &'a WitInterfaceId },
+        }
+        let wire = match self {
+            Self::BlobRead => WireWitCapability::BlobRead,
+            Self::BlobWrite => WireWitCapability::BlobWrite,
+            Self::ToolInvoke { tool_name } => WireWitCapability::ToolInvoke { tool_name },
+            Self::EventEmit => WireWitCapability::EventEmit,
+            Self::ClockRead => WireWitCapability::ClockRead,
+            Self::Custom(interface_id) => WireWitCapability::Custom { interface_id },
+        };
+        wire.serialize(serializer)
+    }
 }
 
 impl<'de> Deserialize<'de> for WitCapability {
@@ -111,7 +134,7 @@ impl<'de> Deserialize<'de> for WitCapability {
             ToolInvoke { tool_name: String },
             EventEmit,
             ClockRead,
-            Custom(WitInterfaceId),
+            Custom { interface_id: WitInterfaceId },
         }
         let cap = match RawWitCapability::deserialize(deserializer)? {
             RawWitCapability::BlobRead => Self::BlobRead,
@@ -119,7 +142,7 @@ impl<'de> Deserialize<'de> for WitCapability {
             RawWitCapability::ToolInvoke { tool_name } => Self::ToolInvoke { tool_name },
             RawWitCapability::EventEmit => Self::EventEmit,
             RawWitCapability::ClockRead => Self::ClockRead,
-            RawWitCapability::Custom(id) => Self::Custom(id),
+            RawWitCapability::Custom { interface_id } => Self::Custom(interface_id),
         };
         cap.validate().map_err(serde::de::Error::custom)?;
         Ok(cap)
@@ -324,6 +347,32 @@ mod tests {
             WitCapability::ToolInvoke {
                 tool_name: "fs:read_file".to_owned()
             }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn custom_capability_roundtrips_with_tagged_serde_and_rejects_bad_payloads()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let iface = WitInterfaceId::parse("sharbh:core/tool-host@2.0.0")?;
+        let cap = WitCapability::Custom(iface);
+        let json = serde_json::to_string(&cap)?;
+        assert_eq!(
+            json,
+            r#"{"kind":"Custom","interface_id":"sharbh:core/tool-host@2.0.0"}"#
+        );
+        let decoded: WitCapability = serde_json::from_str(&json)?;
+        assert_eq!(decoded, cap);
+
+        assert!(
+            serde_json::from_str::<WitCapability>(
+                r#"{"kind":"Custom","interface_id":"sharbh:core/tool-host@2.0.0","extra":1}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<WitCapability>(r#"{"kind":"Custom","interface_id":"INVALID"}"#)
+                .is_err()
         );
         Ok(())
     }

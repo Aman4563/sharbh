@@ -255,6 +255,10 @@ pub fn map_import_to_capability(module: &str, name: &str) -> Result<WitCapabilit
             Ok(WitCapability::BlobRead)
         }
         ("sharbh:core/cas-store@2.0.0", "create-handle") => Ok(WitCapability::BlobWrite),
+        ("sharbh:core/tool-host@2.0.0", "invoke-tool") => Ok(WitCapability::Custom(
+            WitInterfaceId::parse("sharbh:core/tool-host@2.0.0")
+                .map_err(|e| WasmError::InvalidModule(e.to_string()))?,
+        )),
         ("sharbh:core/tool-host@2.0.0", tool) => Ok(WitCapability::ToolInvoke {
             tool_name: tool.to_owned(),
         }),

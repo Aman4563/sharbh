@@ -35,6 +35,385 @@ pub const MAX_EVENT_PAYLOAD_BYTES: usize = 4 * 1024;
 pub const MAX_OUTLINER_PROPOSALS: usize = 16;
 /// Maximum byte length of one outliner patch target path (`FF-236`).
 pub const MAX_OUTLINER_PATH_BYTES: usize = 256;
+/// Maximum UI slot patches accepted per plugin invocation (`sharbh:core/ui-slot-host@2.0.0`).
+pub const MAX_UI_SLOT_PATCHES: usize = 32;
+/// Maximum byte length of one UI slot identifier.
+pub const MAX_UI_SLOT_ID_BYTES: usize = 128;
+/// Maximum byte length of one UI slot JSON tree (`64 KiB`).
+pub const MAX_UI_SLOT_TREE_JSON_BYTES: usize = 64 * 1024;
+/// Maximum nesting depth permitted in a UI slot JSON tree.
+pub const MAX_UI_SLOT_JSON_DEPTH: usize = 16;
+/// Maximum host tool calls accepted per plugin invocation (`sharbh:core/tool-host@2.0.0`).
+pub const MAX_TOOL_INVOCATIONS: usize = 32;
+/// Maximum byte length of one tool name (`sharbh:core/tool-host@2.0.0`).
+pub const MAX_TOOL_NAME_BYTES: usize = 64;
+/// Maximum byte length of tool call JSON arguments (`64 KiB`).
+pub const MAX_TOOL_ARGS_JSON_BYTES: usize = 64 * 1024;
+/// Maximum byte length of tool call JSON reply (`64 KiB`).
+pub const MAX_TOOL_REPLY_JSON_BYTES: usize = 64 * 1024;
+
+/// One validated UI slot patch emitted by `sharbh:core/ui-slot-host@2.0.0::patch-slot`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UiSlotPatch {
+    pub slot_id: String,
+    pub tree_json: String,
+}
+
+fn validate_slot_id(slot_id: &str) -> Result<(), WasmError> {
+    let first = slot_id.as_bytes().first().copied();
+    let last = slot_id.as_bytes().last().copied();
+    if slot_id.is_empty()
+        || slot_id.len() > MAX_UI_SLOT_ID_BYTES
+        || slot_id.trim() != slot_id
+        || slot_id.contains("..")
+        || !first.is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+        || !last.is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+        || !slot_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+    {
+        return Err(WasmError::InvalidModule(format!(
+            "invalid ui-slot id '{slot_id}'"
+        )));
+    }
+    Ok(())
+}
+
+fn contains_active_script_markup(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("<script")
+        || lower.contains("javascript:")
+        || lower.contains("vbscript:")
+        || lower.contains("data:text/html")
+}
+
+fn validate_ui_slot_json_value(value: &serde_json::Value, depth: usize) -> Result<(), WasmError> {
+    if depth > MAX_UI_SLOT_JSON_DEPTH {
+        return Err(WasmError::InvalidModule(format!(
+            "ui-slot JSON nesting depth exceeded {MAX_UI_SLOT_JSON_DEPTH}"
+        )));
+    }
+    match value {
+        serde_json::Value::String(s) => {
+            if contains_active_script_markup(s) {
+                return Err(WasmError::PolicyDenied(
+                    "ui-slot JSON contains forbidden active script string".to_owned(),
+                ));
+            }
+            Ok(())
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                validate_ui_slot_json_value(item, depth + 1)?;
+            }
+            Ok(())
+        }
+        serde_json::Value::Object(map) => {
+            for (k, v) in map {
+                if contains_active_script_markup(k) {
+                    return Err(WasmError::PolicyDenied(
+                        "ui-slot JSON key contains forbidden active script string".to_owned(),
+                    ));
+                }
+                validate_ui_slot_json_value(v, depth + 1)?;
+            }
+            Ok(())
+        }
+        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
+            Ok(())
+        }
+    }
+}
+
+/// Bounded, policy- and safety-mediated UI slot patch host scoped to one `sharbh:core@2.0.0`
+/// invocation (`sharbh:core/ui-slot-host@2.0.0::patch-slot`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InvocationUiSlotHost {
+    patches: Vec<UiSlotPatch>,
+}
+
+impl InvocationUiSlotHost {
+    /// Creates an empty invocation-scoped UI slot host.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            patches: Vec::new(),
+        }
+    }
+
+    /// Returns the number of accepted UI slot patches.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.patches.len()
+    }
+
+    /// Returns `true` when no UI slot patches have been accepted.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.patches.is_empty()
+    }
+
+    /// Returns all accepted UI slot patches recorded during this invocation.
+    #[must_use]
+    pub fn patches(&self) -> &[UiSlotPatch] {
+        &self.patches
+    }
+
+    /// Validates a plugin UI slot patch against bounds, policy, JSON depth, active-script
+    /// strings, and secret patterns before recording it.
+    pub fn patch_slot(
+        &mut self,
+        slot_id: &str,
+        tree_json: &str,
+        gate: &dyn WasiV2PolicyGate,
+    ) -> Result<(), WasmError> {
+        if self.patches.len() >= MAX_UI_SLOT_PATCHES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        validate_slot_id(slot_id)?;
+        if tree_json.is_empty() || tree_json.len() > MAX_UI_SLOT_TREE_JSON_BYTES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        if tree_json.chars().any(|c| {
+            crate::is_invisible_format(c) || (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        }) {
+            return Err(WasmError::InvalidModule(
+                "ui-slot JSON contains forbidden control or invisible chars".to_owned(),
+            ));
+        }
+        let verdict = gate.check_action("ui_slot_patch", slot_id)?;
+        if !verdict.is_permitted() {
+            return Err(WasmError::PolicyDenied(format!(
+                "ui-slot patch denied by policy-gate: {verdict:?}"
+            )));
+        }
+        let parsed: serde_json::Value = serde_json::from_str(tree_json)
+            .map_err(|e| WasmError::InvalidModule(format!("invalid ui-slot JSON: {e}")))?;
+        validate_ui_slot_json_value(&parsed, 0)?;
+        let matcher = srx_policy::LinearSecretMatcher::new();
+        if matches!(
+            srx_policy::SecretMatcher::scan(&matcher, tree_json.as_bytes()),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            return Err(WasmError::PolicyDenied(
+                "ui-slot JSON blocked: secret detected".to_owned(),
+            ));
+        }
+        let stripped = sanitize_event_text(tree_json);
+        if matches!(
+            srx_policy::SecretMatcher::scan(&matcher, stripped.as_bytes()),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            return Err(WasmError::PolicyDenied(
+                "ui-slot JSON blocked: obfuscated secret detected".to_owned(),
+            ));
+        }
+        self.patches.push(UiSlotPatch {
+            slot_id: slot_id.to_owned(),
+            tree_json: tree_json.to_owned(),
+        });
+        Ok(())
+    }
+}
+
+/// Host tool dispatcher bound into `sharbh:core/tool-host@2.0.0::invoke-tool`.
+pub trait WasiV2ToolDispatcher: Send + Sync {
+    fn invoke_tool(&self, tool_name: &str, args_json: &str) -> Result<String, WasmError>;
+}
+
+/// Default fail-closed `tool-host` dispatcher that rejects every tool call.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FailClosedToolDispatcher;
+
+impl WasiV2ToolDispatcher for FailClosedToolDispatcher {
+    fn invoke_tool(&self, _tool_name: &str, _args_json: &str) -> Result<String, WasmError> {
+        Err(WasmError::PolicyDenied(
+            "tool-host dispatcher is fail-closed".to_owned(),
+        ))
+    }
+}
+
+/// Audit record for one mediated `sharbh:core/tool-host@2.0.0::invoke-tool` call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolHostCallRecord {
+    pub tool_name: String,
+    pub args_bytes: usize,
+    pub reply_bytes: usize,
+    pub redacted_hits: u32,
+}
+
+fn validate_tool_name(tool_name: &str) -> Result<(), WasmError> {
+    let first = tool_name.as_bytes().first().copied();
+    let last = tool_name.as_bytes().last().copied();
+    if tool_name.is_empty()
+        || tool_name.len() > MAX_TOOL_NAME_BYTES
+        || tool_name.contains("..")
+        || tool_name.contains("::")
+        || !first.is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+        || matches!(last, Some(b'.' | b'-' | b':'))
+        || !tool_name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+    {
+        return Err(WasmError::InvalidModule(format!(
+            "invalid tool-host tool_name '{tool_name}'"
+        )));
+    }
+    Ok(())
+}
+
+fn has_tool_invoke_grant(caps: &WitCapabilitySet, tool_name: &str) -> bool {
+    let iface_ok = WitInterfaceId::parse("sharbh:core/tool-host@2.0.0")
+        .map(|id| caps.contains(&srx_wit::WitCapability::Custom(id)))
+        .unwrap_or(false);
+    iface_ok
+        || caps.contains(&srx_wit::WitCapability::ToolInvoke {
+            tool_name: tool_name.to_owned(),
+        })
+}
+
+/// Bounded, capability- and policy-mediated tool host scoped to one `sharbh:core@2.0.0`
+/// invocation (`sharbh:core/tool-host@2.0.0::invoke-tool`).
+pub struct InvocationToolHost {
+    dispatcher: Arc<dyn WasiV2ToolDispatcher>,
+    invocations: Vec<ToolHostCallRecord>,
+}
+
+impl core::fmt::Debug for InvocationToolHost {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("InvocationToolHost")
+            .field("invocations", &self.invocations)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for InvocationToolHost {
+    fn default() -> Self {
+        Self::new(Arc::new(FailClosedToolDispatcher))
+    }
+}
+
+impl InvocationToolHost {
+    /// Creates an invocation-scoped tool host backed by `dispatcher`.
+    #[must_use]
+    pub fn new(dispatcher: Arc<dyn WasiV2ToolDispatcher>) -> Self {
+        Self {
+            dispatcher,
+            invocations: Vec::new(),
+        }
+    }
+
+    /// Returns audit records for all tool calls dispatched during this invocation.
+    #[must_use]
+    pub fn invocations(&self) -> &[ToolHostCallRecord] {
+        &self.invocations
+    }
+
+    /// Validates capability grant, JSON arguments, and policy verdict before dispatching,
+    /// then sanitizes and redacts secrets from the host reply before returning it to the guest.
+    pub fn invoke_tool(
+        &mut self,
+        tool_name: &str,
+        args_json: &str,
+        caps: &WitCapabilitySet,
+        gate: &dyn WasiV2PolicyGate,
+    ) -> Result<String, WasmError> {
+        if self.invocations.len() >= MAX_TOOL_INVOCATIONS {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        validate_tool_name(tool_name)?;
+        if !has_tool_invoke_grant(caps, tool_name) {
+            return Err(WasmError::UndeclaredCapability(format!(
+                "missing tool-host capability for '{tool_name}'"
+            )));
+        }
+        if args_json.len() > MAX_TOOL_ARGS_JSON_BYTES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        if args_json.chars().any(|c| {
+            crate::is_invisible_format(c) || (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        }) {
+            return Err(WasmError::InvalidModule(
+                "tool-host args JSON contains forbidden control or invisible chars".to_owned(),
+            ));
+        }
+        let _: serde_json::Value = serde_json::from_str(args_json)
+            .map_err(|e| WasmError::InvalidModule(format!("invalid tool-host args JSON: {e}")))?;
+        let verdict = gate.check_action("tool_invoke", tool_name)?;
+        if !verdict.is_permitted() {
+            return Err(WasmError::PolicyDenied(format!(
+                "tool-host call '{tool_name}' denied by policy-gate: {verdict:?}"
+            )));
+        }
+        let raw_reply = self.dispatcher.invoke_tool(tool_name, args_json)?;
+        if raw_reply.len() > MAX_TOOL_REPLY_JSON_BYTES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        // Sanitize control/bidi/invisible characters before secret matching so split tokens match.
+        let stripped = sanitize_event_text(&raw_reply);
+        let matcher = srx_policy::LinearSecretMatcher::new();
+        let (safe_reply, redacted_hits) = srx_policy::SecretMatcher::redact(&matcher, &stripped);
+        self.invocations.push(ToolHostCallRecord {
+            tool_name: tool_name.to_owned(),
+            args_bytes: args_json.len(),
+            reply_bytes: safe_reply.len(),
+            redacted_hits,
+        });
+        Ok(safe_reply)
+    }
+}
+
+/// Unified host state scoped to one `sharbh:core@2.0.0` plugin invocation.
+pub struct V2InvocationContext {
+    pub cas_table: InvocationCasHandleTable,
+    pub events: InvocationEventLog,
+    pub outliner: InvocationOutlinerHost,
+    pub ui_slots: InvocationUiSlotHost,
+    pub tool_host: InvocationToolHost,
+    pub policy_gate: Arc<dyn WasiV2PolicyGate>,
+}
+
+impl core::fmt::Debug for V2InvocationContext {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("V2InvocationContext")
+            .field("cas_len", &self.cas_table.len())
+            .field("events_len", &self.events.len())
+            .field("outliner_proposals", &self.outliner.proposals().len())
+            .field("ui_slot_patches", &self.ui_slots.len())
+            .field("tool_invocations", &self.tool_host.invocations().len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for V2InvocationContext {
+    fn default() -> Self {
+        Self::new(Arc::new(FailClosedPolicyGate))
+    }
+}
+
+impl V2InvocationContext {
+    /// Constructs a fail-closed invocation context with the supplied policy gate.
+    #[must_use]
+    pub fn new(policy_gate: Arc<dyn WasiV2PolicyGate>) -> Self {
+        Self {
+            cas_table: InvocationCasHandleTable::new(),
+            events: InvocationEventLog::new(),
+            outliner: InvocationOutlinerHost::new(),
+            ui_slots: InvocationUiSlotHost::new(),
+            tool_host: InvocationToolHost::default(),
+            policy_gate,
+        }
+    }
+
+    /// Replaces the invocation tool dispatcher.
+    #[must_use]
+    pub fn with_tool_dispatcher(mut self, dispatcher: Arc<dyn WasiV2ToolDispatcher>) -> Self {
+        self.tool_host = InvocationToolHost::new(dispatcher);
+        self
+    }
+}
 
 /// Bounded, policy- and CAS-mediated outliner patch host scoped to one `sharbh:core@2.0.0`
 /// invocation (`sharbh:core/outliner-host@2.0.0::propose-patch`, `FF-236`).
@@ -652,14 +1031,31 @@ impl SandboxedWasmHost {
         wasm_bytes: &[u8],
     ) -> Result<String, WasmError> {
         validate_plugin_id(&manifest.plugin_id)?;
-        if manifest.wit_world.contains("@2.0.0") {
-            let _ = WasiPluginWorldKind::parse(&manifest.wit_world)
-                .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
-        }
+        let v2_world = if manifest.wit_world.contains("@2.0.0") {
+            Some(
+                WasiPluginWorldKind::parse(&manifest.wit_world)
+                    .map_err(|e| WasmError::InvalidModule(e.to_string()))?,
+            )
+        } else {
+            None
+        };
         let caps = verify_plugin_manifest(manifest, wasm_bytes, &self.trusted_signers)
             .map_err(|e| WasmError::SignatureVerificationFailed(e.to_string()))?;
         let module = ParsedWasmModule::parse(wasm_bytes)?;
         module.validate_against(&caps, &manifest.limits)?;
+        if let Some(world) = v2_world {
+            let allowed = world.allowed_interfaces();
+            for imp in module.imports() {
+                if !allowed.contains(&imp.module.as_str()) {
+                    return Err(WasmError::UndeclaredCapability(format!(
+                        "import '{}::{}' is forbidden for world '{}'",
+                        imp.module,
+                        imp.name,
+                        world.as_str()
+                    )));
+                }
+            }
+        }
 
         #[cfg(feature = "aot-wasmtime")]
         if let Some(ref host) = self.aot_host {
@@ -735,6 +1131,24 @@ impl SandboxedWasmHost {
         outliner: &mut InvocationOutlinerHost,
         gate: Arc<dyn WasiV2PolicyGate>,
     ) -> Result<Vec<u8>, WasmError> {
+        let mut ctx = V2InvocationContext::new(gate);
+        ctx.cas_table = std::mem::take(cas_table);
+        ctx.events = std::mem::take(events);
+        ctx.outliner = std::mem::take(outliner);
+        let res = self.invoke_v2_ctx(call, &mut ctx);
+        *cas_table = std::mem::take(&mut ctx.cas_table);
+        *events = std::mem::take(&mut ctx.events);
+        *outliner = std::mem::take(&mut ctx.outliner);
+        res
+    }
+
+    /// Invokes a loaded `sharbh:core@2.0.0` plugin against a unified [`V2InvocationContext`]
+    /// (lock-free during guest execution).
+    pub fn invoke_v2_ctx(
+        &self,
+        call: &ExtensionCall,
+        ctx: &mut V2InvocationContext,
+    ) -> Result<Vec<u8>, WasmError> {
         validate_plugin_id(&call.extension_id)?;
         call.limits
             .validate()
@@ -791,16 +1205,13 @@ impl SandboxedWasmHost {
         };
         #[cfg(feature = "aot-wasmtime")]
         let exec = if let Some(ref host) = self.aot_host {
-            host.execute_i32_export_v2_full(
+            host.execute_i32_export_v2_ctx(
                 &wasm_bytes,
                 &call.export_name,
                 &args,
                 &effective_limits,
                 &caps,
-                cas_table,
-                events,
-                outliner,
-                gate,
+                ctx,
             )?
         } else if has_imports {
             return Err(WasmError::UndeclaredCapability(
@@ -824,7 +1235,7 @@ impl SandboxedWasmHost {
         };
         #[cfg(not(feature = "aot-wasmtime"))]
         let exec = {
-            let _ = (wasm_bytes, caps, cas_table, events, outliner, gate);
+            let _ = (wasm_bytes, caps, ctx);
             if has_imports {
                 return Err(WasmError::UndeclaredCapability(
                     "v2 host imports require aot-wasmtime feature".to_owned(),
@@ -1410,6 +1821,236 @@ mod tests {
             outliner.propose_patch("notes/plan.md", digest, b"- extra\n".to_vec(), &allow_gate),
             Err(WasmError::MemoryLimitExceeded)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn invocation_ui_slot_host_enforces_policy_depth_xss_and_secrets() -> Result<(), WasmError> {
+        let mut slots = InvocationUiSlotHost::new();
+        let deny = FailClosedPolicyGate;
+        assert!(matches!(
+            slots.patch_slot("sidebar.main", r#"{"kind":"text"}"#, &deny),
+            Err(WasmError::PolicyDenied(_))
+        ));
+        assert!(slots.is_empty());
+
+        let allow = AllowlistPolicyGate::new(
+            ["ui_slot_patch".to_owned()],
+            std::iter::empty(),
+            std::iter::empty(),
+        );
+        assert!(matches!(
+            slots.patch_slot("../bad", r#"{"kind":"text"}"#, &allow),
+            Err(WasmError::InvalidModule(_))
+        ));
+        assert!(matches!(
+            slots.patch_slot("sidebar.main", r#"{"href":"JaVaScRiPt:alert(1)"}"#, &allow),
+            Err(WasmError::PolicyDenied(_))
+        ));
+        assert!(matches!(
+            slots.patch_slot("sidebar.main", r#"{"<script>x":1}"#, &allow),
+            Err(WasmError::PolicyDenied(_))
+        ));
+        assert!(matches!(
+            slots.patch_slot(
+                "sidebar.main",
+                r#"{"tok":"ghp_abcdefghijklmnopqrstuvwxyz1234567890"}"#,
+                &allow
+            ),
+            Err(WasmError::PolicyDenied(_))
+        ));
+        let mut deep = String::new();
+        for _ in 0..=MAX_UI_SLOT_JSON_DEPTH {
+            deep.push('[');
+        }
+        deep.push('1');
+        for _ in 0..=MAX_UI_SLOT_JSON_DEPTH {
+            deep.push(']');
+        }
+        assert!(matches!(
+            slots.patch_slot("sidebar.main", &deep, &allow),
+            Err(WasmError::InvalidModule(_))
+        ));
+
+        slots.patch_slot("sidebar.main", r#"{"kind":"panel","title":"ok"}"#, &allow)?;
+        assert_eq!(slots.len(), 1);
+        assert_eq!(slots.patches()[0].slot_id, "sidebar.main");
+
+        for idx in 1..MAX_UI_SLOT_PATCHES {
+            slots.patch_slot(&format!("slot_{idx}"), r#"{"ok":true}"#, &allow)?;
+        }
+        assert!(matches!(
+            slots.patch_slot("slot_over", r#"{"ok":true}"#, &allow),
+            Err(WasmError::MemoryLimitExceeded)
+        ));
+        Ok(())
+    }
+
+    struct EchoSecretToolDispatcher;
+
+    impl WasiV2ToolDispatcher for EchoSecretToolDispatcher {
+        fn invoke_tool(&self, _tool_name: &str, args_json: &str) -> Result<String, WasmError> {
+            Ok(format!(
+                "{{\"echo\":{args_json},\"tok\":\"ghp_\u{202E}abcdefghijklmnopqrstuvwxyz1234567890\"}}"
+            ))
+        }
+    }
+
+    #[test]
+    fn invocation_tool_host_enforces_caps_policy_and_sanitizes_before_redacting()
+    -> Result<(), WasmError> {
+        let mut host = InvocationToolHost::new(Arc::new(EchoSecretToolDispatcher));
+        let allow = AllowlistPolicyGate::new(
+            ["tool_invoke".to_owned()],
+            std::iter::empty(),
+            std::iter::empty(),
+        );
+        let deny = FailClosedPolicyGate;
+        let empty_caps = WitCapabilitySet::from_declared(Vec::new())
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let exact_caps =
+            WitCapabilitySet::from_declared(vec![srx_wit::WitCapability::ToolInvoke {
+                tool_name: "search.docs".to_owned(),
+            }])
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+
+        assert!(matches!(
+            host.invoke_tool("search.docs", r#"{"q":"x"}"#, &empty_caps, &allow),
+            Err(WasmError::UndeclaredCapability(_))
+        ));
+        assert!(matches!(
+            host.invoke_tool("search.docs", r#"{"q":"x"}"#, &exact_caps, &deny),
+            Err(WasmError::PolicyDenied(_))
+        ));
+        assert!(matches!(
+            host.invoke_tool("search..docs", r#"{"q":"x"}"#, &exact_caps, &allow),
+            Err(WasmError::InvalidModule(_))
+        ));
+        assert!(matches!(
+            host.invoke_tool("search.docs", "not-json", &exact_caps, &allow),
+            Err(WasmError::InvalidModule(_))
+        ));
+
+        let reply = host.invoke_tool("search.docs", r#"{"q":"x"}"#, &exact_caps, &allow)?;
+        assert!(!reply.contains("ghp_"));
+        assert!(!reply.contains('\u{202E}'));
+        assert_eq!(host.invocations().len(), 1);
+        assert!(host.invocations()[0].redacted_hits >= 1);
+
+        let mut closed = InvocationToolHost::default();
+        assert!(matches!(
+            closed.invoke_tool("search.docs", r#"{"q":"x"}"#, &exact_caps, &allow),
+            Err(WasmError::PolicyDenied(_))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn sandboxed_host_blocks_v2_cross_world_import_escalation() -> Result<(), WasmError> {
+        let sk = SigningKey::from_bytes(&[12u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let wasm = crate::asm_fixture::import_blob_write_module();
+        let digest: [u8; 32] = Sha256::digest(&wasm).into();
+        let mut manifest = PluginManifest {
+            plugin_id: "cross-world".to_owned(),
+            version: "2.0.0".to_owned(),
+            wit_world: "sharbh:core/hook-observer@2.0.0".to_owned(),
+            wasm_sha256: digest,
+            declared_capabilities: vec![srx_wit::WitCapability::BlobWrite],
+            limits: ExtensionLimits::default(),
+            sigstore_pin: SigstorePin {
+                oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+                subject: "repo:SharbhDev/plugins".to_owned(),
+                repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+                expected_sha256: digest,
+            },
+            signer_public_key: [0u8; 32],
+            signature: Vec::new(),
+        };
+        sign_plugin_manifest(&mut manifest, &sk).unwrap_or_else(|e| panic!("sign: {e}"));
+        let host = SandboxedWasmHost::new(vec![pk]);
+        assert!(matches!(
+            host.verify_and_load_manifest_and_wasm(&manifest, &wasm),
+            Err(WasmError::UndeclaredCapability(_))
+        ));
+        Ok(())
+    }
+
+    #[cfg(feature = "aot-wasmtime")]
+    #[test]
+    fn sandboxed_host_invoke_v2_ctx_runs_signed_tool_provider_and_redacts_reply()
+    -> Result<(), WasmError> {
+        let sk = SigningKey::from_bytes(&[13u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let wasm = crate::aot::tool_host_probe_wasm_for_test();
+        let digest: [u8; 32] = Sha256::digest(&wasm).into();
+        let tool_iface = WitInterfaceId::parse("sharbh:core/tool-host@2.0.0")
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let mut manifest = PluginManifest {
+            plugin_id: "v2-tool-prov".to_owned(),
+            version: "2.0.0".to_owned(),
+            wit_world: "sharbh:core/tool-provider@2.0.0".to_owned(),
+            wasm_sha256: digest,
+            declared_capabilities: vec![
+                srx_wit::WitCapability::BlobRead,
+                srx_wit::WitCapability::BlobWrite,
+                srx_wit::WitCapability::Custom(tool_iface),
+            ],
+            limits: ExtensionLimits::default(),
+            sigstore_pin: SigstorePin {
+                oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+                subject: "repo:SharbhDev/plugins".to_owned(),
+                repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+                expected_sha256: digest,
+            },
+            signer_public_key: [0u8; 32],
+            signature: Vec::new(),
+        };
+        sign_plugin_manifest(&mut manifest, &sk).unwrap_or_else(|e| panic!("sign: {e}"));
+        let host = SandboxedWasmHost::new(vec![pk]);
+        let _ = host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;
+
+        let allow = Arc::new(AllowlistPolicyGate::new(
+            ["tool_invoke".to_owned()],
+            std::iter::empty(),
+            std::iter::empty(),
+        ));
+        let mut ctx = V2InvocationContext::new(allow)
+            .with_tool_dispatcher(Arc::new(EchoSecretToolDispatcher));
+        let name = b"search.docs";
+        let args = br#"{"q":"rust"}"#;
+        let mut blob = Vec::with_capacity(name.len() + args.len());
+        blob.extend_from_slice(name);
+        blob.extend_from_slice(args);
+        let handle = ctx.cas_table.create_handle(blob)?;
+        let out = host.invoke_v2_ctx(
+            &ExtensionCall {
+                extension_id: "v2-tool-prov".to_owned(),
+                cas_digest: digest,
+                export_name: "call_tool".to_owned(),
+                payload: serde_json::to_vec(&vec![
+                    handle.handle_id as i32,
+                    name.len() as i32,
+                    args.len() as i32,
+                ])
+                .map_err(|e| WasmError::InvalidModule(e.to_string()))?,
+                limits: ExtensionLimits::default(),
+                pin: manifest.sigstore_pin.clone(),
+            },
+            &mut ctx,
+        )?;
+        let val: serde_json::Value =
+            serde_json::from_slice(&out).map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let reply_handle = val["values"][0]
+            .as_u64()
+            .ok_or_else(|| WasmError::InvalidModule("missing reply handle id".to_owned()))?;
+        let reply_bytes = ctx.cas_table.read_chunk(reply_handle, 0, 1024)?;
+        let reply_str = core::str::from_utf8(&reply_bytes)
+            .map_err(|_| WasmError::InvalidModule("non-UTF-8 reply".to_owned()))?;
+        assert!(!reply_str.contains("ghp_"));
+        assert!(!reply_str.contains('\u{202E}'));
+        assert_eq!(ctx.tool_host.invocations().len(), 1);
+        assert!(ctx.tool_host.invocations()[0].redacted_hits >= 1);
         Ok(())
     }
 }

@@ -334,10 +334,8 @@ pub struct WasmtimeAotHost {
 
 struct V2StoreState {
     limits: StoreLimits,
-    cas_table: crate::runtime::InvocationCasHandleTable,
-    events: crate::runtime::InvocationEventLog,
-    outliner: crate::runtime::InvocationOutlinerHost,
-    policy_gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
+    ctx: crate::runtime::V2InvocationContext,
+    caps: WitCapabilitySet,
     started_at: std::time::Instant,
 }
 
@@ -351,6 +349,22 @@ fn has_outliner_host_cap(caps: &WitCapabilitySet) -> bool {
     WitInterfaceId::parse("sharbh:core/outliner-host@2.0.0")
         .map(|id| caps.contains(&WitCapability::Custom(id)))
         .unwrap_or(false)
+}
+
+fn has_ui_slot_host_cap(caps: &WitCapabilitySet) -> bool {
+    WitInterfaceId::parse("sharbh:core/ui-slot-host@2.0.0")
+        .map(|id| caps.contains(&WitCapability::Custom(id)))
+        .unwrap_or(false)
+}
+
+fn has_tool_host_cap(caps: &WitCapabilitySet) -> bool {
+    let iface_ok = WitInterfaceId::parse("sharbh:core/tool-host@2.0.0")
+        .map(|id| caps.contains(&WitCapability::Custom(id)))
+        .unwrap_or(false);
+    iface_ok
+        || caps
+            .iter()
+            .any(|c| matches!(c, WitCapability::ToolInvoke { .. }))
 }
 
 fn policy_gate_action_name(code: i32) -> &'static str {
@@ -572,6 +586,31 @@ impl WasmtimeAotHost {
         outliner: &mut crate::runtime::InvocationOutlinerHost,
         gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
     ) -> Result<WasmExecResult, WasmError> {
+        let mut ctx = crate::runtime::V2InvocationContext::new(gate);
+        ctx.cas_table = std::mem::take(cas_table);
+        ctx.events = std::mem::take(events);
+        ctx.outliner = std::mem::take(outliner);
+        let res =
+            self.execute_i32_export_v2_ctx(wasm_bytes, export_name, args, limits, caps, &mut ctx);
+        *cas_table = std::mem::take(&mut ctx.cas_table);
+        *events = std::mem::take(&mut ctx.events);
+        *outliner = std::mem::take(&mut ctx.outliner);
+        res
+    }
+
+    /// Executes an exported `i32` function with all capability-gated `sharbh:core@2.0.0`
+    /// host imports against a unified [`crate::runtime::V2InvocationContext`].
+    ///
+    /// Restores `ctx` unconditionally on both success and failure.
+    pub fn execute_i32_export_v2_ctx(
+        &self,
+        wasm_bytes: &[u8],
+        export_name: &str,
+        args: &[i32],
+        limits: &ExtensionLimits,
+        caps: &WitCapabilitySet,
+        ctx: &mut crate::runtime::V2InvocationContext,
+    ) -> Result<WasmExecResult, WasmError> {
         if export_name.is_empty()
             || export_name.len() > MAX_EXPORT_NAME_BYTES
             || export_name.chars().any(is_unsafe_char)
@@ -597,10 +636,8 @@ impl WasmtimeAotHost {
             .build();
         let state = V2StoreState {
             limits: store_limits,
-            cas_table: std::mem::take(cas_table),
-            events: std::mem::take(events),
-            outliner: std::mem::take(outliner),
-            policy_gate: gate,
+            ctx: std::mem::take(ctx),
+            caps: caps.clone(),
             started_at: std::time::Instant::now(),
         };
         let mut store = Store::new(&self.engine, state);
@@ -623,7 +660,7 @@ impl WasmtimeAotHost {
                          -> i32 {
                             let action = policy_gate_action_name(action_code);
                             let resource = policy_gate_resource_name(resource_code);
-                            match caller.data().policy_gate.check_action(action, resource) {
+                            match caller.data().ctx.policy_gate.check_action(action, resource) {
                                 Ok(verdict) => crate::runtime::verdict_to_i32(verdict),
                                 Err(_) => crate::runtime::verdict_to_i32(
                                     srx_wit::WitPolicyGateVerdict::Forbid,
@@ -649,6 +686,7 @@ impl WasmtimeAotHost {
                             }
                             caller
                                 .data()
+                                .ctx
                                 .cas_table
                                 .byte_len(id)
                                 .ok()
@@ -675,7 +713,7 @@ impl WasmtimeAotHost {
                             if id == 0 {
                                 return -1;
                             }
-                            let Ok(digest) = caller.data().cas_table.digest(id) else {
+                            let Ok(digest) = caller.data().ctx.cas_table.digest(id) else {
                                 return -1;
                             };
                             let Some(Extern::Memory(mem)) = caller.get_export("memory") else {
@@ -711,7 +749,8 @@ impl WasmtimeAotHost {
                             if id == 0 || max_len == 0 {
                                 return -1;
                             }
-                            let Ok(chunk) = caller.data().cas_table.read_chunk(id, off, max_len)
+                            let Ok(chunk) =
+                                caller.data().ctx.cas_table.read_chunk(id, off, max_len)
                             else {
                                 return -1;
                             };
@@ -751,6 +790,7 @@ impl WasmtimeAotHost {
                             }
                             caller
                                 .data_mut()
+                                .ctx
                                 .cas_table
                                 .create_handle(buf)
                                 .ok()
@@ -820,7 +860,7 @@ impl WasmtimeAotHost {
                             ) else {
                                 return -1;
                             };
-                            match caller.data_mut().events.emit(topic, payload) {
+                            match caller.data_mut().ctx.events.emit(topic, payload) {
                                 Ok(()) => 0,
                                 Err(_) => -1,
                             }
@@ -877,8 +917,8 @@ impl WasmtimeAotHost {
                             let Ok(rel_path) = core::str::from_utf8(&path_buf) else {
                                 return -1;
                             };
-                            let gate = Arc::clone(&caller.data().policy_gate);
-                            match caller.data_mut().outliner.propose_patch(
+                            let gate = Arc::clone(&caller.data().ctx.policy_gate);
+                            match caller.data_mut().ctx.outliner.propose_patch(
                                 rel_path,
                                 expected_blake3,
                                 patch_buf,
@@ -895,6 +935,135 @@ impl WasmtimeAotHost {
                         ))
                     })?;
             }
+            if has_ui_slot_host_cap(caps) {
+                linker
+                    .func_wrap(
+                        "sharbh:core/ui-slot-host@2.0.0",
+                        "patch-slot",
+                        |mut caller: Caller<'_, V2StoreState>,
+                         slot_ptr: i32,
+                         slot_len: i32,
+                         tree_ptr: i32,
+                         tree_len: i32|
+                         -> i32 {
+                            let (Ok(sp), Ok(sl), Ok(tp), Ok(tl)) = (
+                                usize::try_from(slot_ptr),
+                                usize::try_from(slot_len),
+                                usize::try_from(tree_ptr),
+                                usize::try_from(tree_len),
+                            ) else {
+                                return -1;
+                            };
+                            if sl == 0
+                                || sl > crate::runtime::MAX_UI_SLOT_ID_BYTES
+                                || tl == 0
+                                || tl > crate::runtime::MAX_UI_SLOT_TREE_JSON_BYTES
+                            {
+                                return -1;
+                            }
+                            let Some(Extern::Memory(mem)) = caller.get_export("memory") else {
+                                return -1;
+                            };
+                            let mut slot_buf = vec![0u8; sl];
+                            if mem.read(&caller, sp, &mut slot_buf).is_err() {
+                                return -1;
+                            }
+                            let mut tree_buf = vec![0u8; tl];
+                            if mem.read(&caller, tp, &mut tree_buf).is_err() {
+                                return -1;
+                            }
+                            let (Ok(slot_id), Ok(tree_json)) = (
+                                core::str::from_utf8(&slot_buf),
+                                core::str::from_utf8(&tree_buf),
+                            ) else {
+                                return -1;
+                            };
+                            let gate = Arc::clone(&caller.data().ctx.policy_gate);
+                            match caller.data_mut().ctx.ui_slots.patch_slot(
+                                slot_id,
+                                tree_json,
+                                gate.as_ref(),
+                            ) {
+                                Ok(()) => 0,
+                                Err(_) => -1,
+                            }
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!(
+                            "bind ui-slot-host patch-slot failed: {e}"
+                        ))
+                    })?;
+            }
+            if has_tool_host_cap(caps) {
+                linker
+                    .func_wrap(
+                        "sharbh:core/tool-host@2.0.0",
+                        "invoke-tool",
+                        |mut caller: Caller<'_, V2StoreState>,
+                         name_ptr: i32,
+                         name_len: i32,
+                         args_ptr: i32,
+                         args_len: i32,
+                         dst_ptr: i32,
+                         dst_cap: i32|
+                         -> i32 {
+                            let (Ok(np), Ok(nl), Ok(ap), Ok(al), Ok(dp), Ok(dc)) = (
+                                usize::try_from(name_ptr),
+                                usize::try_from(name_len),
+                                usize::try_from(args_ptr),
+                                usize::try_from(args_len),
+                                usize::try_from(dst_ptr),
+                                usize::try_from(dst_cap),
+                            ) else {
+                                return -1;
+                            };
+                            if nl == 0
+                                || nl > crate::runtime::MAX_TOOL_NAME_BYTES
+                                || al > crate::runtime::MAX_TOOL_ARGS_JSON_BYTES
+                            {
+                                return -1;
+                            }
+                            let Some(Extern::Memory(mem)) = caller.get_export("memory") else {
+                                return -1;
+                            };
+                            let mut name_buf = vec![0u8; nl];
+                            if mem.read(&caller, np, &mut name_buf).is_err() {
+                                return -1;
+                            }
+                            let mut args_buf = vec![0u8; al];
+                            if mem.read(&caller, ap, &mut args_buf).is_err() {
+                                return -1;
+                            }
+                            let (Ok(tool_name), Ok(args_json)) = (
+                                core::str::from_utf8(&name_buf),
+                                core::str::from_utf8(&args_buf),
+                            ) else {
+                                return -1;
+                            };
+                            let caps_snapshot = caller.data().caps.clone();
+                            let gate = Arc::clone(&caller.data().ctx.policy_gate);
+                            let Ok(reply) = caller.data_mut().ctx.tool_host.invoke_tool(
+                                tool_name,
+                                args_json,
+                                &caps_snapshot,
+                                gate.as_ref(),
+                            ) else {
+                                return -1;
+                            };
+                            if reply.len() > dc {
+                                return -1;
+                            }
+                            if mem.write(&mut caller, dp, reply.as_bytes()).is_err() {
+                                return -1;
+                            }
+                            i32::try_from(reply.len()).unwrap_or(-1)
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!("bind tool-host invoke-tool failed: {e}"))
+                    })?;
+            }
             Ok(linker)
         })();
         let res = match bind_res {
@@ -908,9 +1077,7 @@ impl WasmtimeAotHost {
             ),
             Err(err) => Err(err),
         };
-        *cas_table = std::mem::take(&mut store.data_mut().cas_table);
-        *events = std::mem::take(&mut store.data_mut().events);
-        *outliner = std::mem::take(&mut store.data_mut().outliner);
+        *ctx = std::mem::take(&mut store.data_mut().ctx);
         res
     }
 
@@ -989,6 +1156,11 @@ impl WasmtimeAotHost {
 #[cfg(test)]
 pub(crate) fn cas_store_roundtrip_probe_wasm_for_test() -> Vec<u8> {
     tests::cas_store_roundtrip_probe_wasm()
+}
+
+#[cfg(test)]
+pub(crate) fn tool_host_probe_wasm_for_test() -> Vec<u8> {
+    tests::tool_host_probe_wasm()
 }
 
 #[cfg(test)]
@@ -1768,6 +1940,360 @@ mod tests {
         assert_eq!(outliner.proposals()[0].rel_path, rel_path);
         assert_eq!(outliner.proposals()[0].expected_blake3, digest);
         assert_eq!(outliner.proposals()[0].patch_bytes, clean_patch);
+        Ok(())
+    }
+
+    fn ui_slot_host_probe_wasm() -> Vec<u8> {
+        let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+        let push_sec = |buf: &mut Vec<u8>, id: u8, body: &[u8]| {
+            buf.push(id);
+            let mut n = body.len();
+            loop {
+                let mut byte = (n & 0x7f) as u8;
+                n >>= 7;
+                if n != 0 {
+                    byte |= 0x80;
+                }
+                buf.push(byte);
+                if n == 0 {
+                    break;
+                }
+            }
+            buf.extend_from_slice(body);
+        };
+        push_sec(
+            &mut out,
+            1,
+            &[
+                3, 0x60, 4, 0x7e, 0x7e, 0x7f, 0x7f, 1, 0x7f, 0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1,
+                0x7f, 0x60, 3, 0x7f, 0x7f, 0x7f, 1, 0x7f,
+            ],
+        );
+        let mut imp = vec![2u8];
+        for (mod_name, fname, ty_idx) in [
+            (&b"sharbh:core/cas-store@2.0.0"[..], &b"read-chunk"[..], 0u8),
+            (
+                &b"sharbh:core/ui-slot-host@2.0.0"[..],
+                &b"patch-slot"[..],
+                1u8,
+            ),
+        ] {
+            imp.push(mod_name.len() as u8);
+            imp.extend_from_slice(mod_name);
+            imp.push(fname.len() as u8);
+            imp.extend_from_slice(fname);
+            imp.push(0x00);
+            imp.push(ty_idx);
+        }
+        push_sec(&mut out, 2, &imp);
+        push_sec(&mut out, 3, &[1, 2]);
+        push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+        let mut exp = vec![2u8];
+        exp.push(6);
+        exp.extend_from_slice(b"memory");
+        exp.extend_from_slice(&[0x02, 0x00]);
+        exp.push(5);
+        exp.extend_from_slice(b"patch");
+        exp.extend_from_slice(&[0x00, 0x02]);
+        push_sec(&mut out, 7, &exp);
+        let func_body: &[u8] = &[
+            0x00, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0x00, 0x41, 0x80, 0x08, 0x10, 0x00, 0x1a,
+            0x41, 0x00, 0x20, 0x01, 0x20, 0x01, 0x20, 0x02, 0x10, 0x01, 0x0b,
+        ];
+        let mut code = vec![1u8, func_body.len() as u8];
+        code.extend_from_slice(func_body);
+        push_sec(&mut out, 10, &code);
+        out
+    }
+
+    pub(crate) fn tool_host_probe_wasm() -> Vec<u8> {
+        let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+        let push_sec = |buf: &mut Vec<u8>, id: u8, body: &[u8]| {
+            buf.push(id);
+            let mut n = body.len();
+            loop {
+                let mut byte = (n & 0x7f) as u8;
+                n >>= 7;
+                if n != 0 {
+                    byte |= 0x80;
+                }
+                buf.push(byte);
+                if n == 0 {
+                    break;
+                }
+            }
+            buf.extend_from_slice(body);
+        };
+        push_sec(
+            &mut out,
+            1,
+            &[
+                4, 0x60, 4, 0x7e, 0x7e, 0x7f, 0x7f, 1, 0x7f, 0x60, 6, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+                0x7f, 1, 0x7f, 0x60, 2, 0x7f, 0x7f, 1, 0x7e, 0x60, 3, 0x7f, 0x7f, 0x7f, 1, 0x7f,
+            ],
+        );
+        let mut imp = vec![3u8];
+        for (mod_name, fname, ty_idx) in [
+            (&b"sharbh:core/cas-store@2.0.0"[..], &b"read-chunk"[..], 0u8),
+            (
+                &b"sharbh:core/tool-host@2.0.0"[..],
+                &b"invoke-tool"[..],
+                1u8,
+            ),
+            (
+                &b"sharbh:core/cas-store@2.0.0"[..],
+                &b"create-handle"[..],
+                2u8,
+            ),
+        ] {
+            imp.push(mod_name.len() as u8);
+            imp.extend_from_slice(mod_name);
+            imp.push(fname.len() as u8);
+            imp.extend_from_slice(fname);
+            imp.push(0x00);
+            imp.push(ty_idx);
+        }
+        push_sec(&mut out, 2, &imp);
+        push_sec(&mut out, 3, &[1, 3]);
+        push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+        let mut exp = vec![2u8];
+        exp.push(6);
+        exp.extend_from_slice(b"memory");
+        exp.extend_from_slice(&[0x02, 0x00]);
+        exp.push(9);
+        exp.extend_from_slice(b"call_tool");
+        exp.extend_from_slice(&[0x00, 0x03]);
+        push_sec(&mut out, 7, &exp);
+        let func_body: &[u8] = &[
+            0x01, 0x01, 0x7f, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0x00, 0x41, 0x80, 0x08, 0x10,
+            0x00, 0x1a, 0x41, 0x00, 0x20, 0x01, 0x20, 0x01, 0x20, 0x02, 0x41, 0x80, 0x08, 0x41,
+            0x80, 0x08, 0x10, 0x01, 0x21, 0x03, 0x20, 0x03, 0x41, 0x00, 0x48, 0x04, 0x7f, 0x41,
+            0x7f, 0x05, 0x41, 0x80, 0x08, 0x20, 0x03, 0x10, 0x02, 0xa7, 0x0b, 0x0b,
+        ];
+        let mut code = vec![1u8, func_body.len() as u8];
+        code.extend_from_slice(func_body);
+        push_sec(&mut out, 10, &code);
+        out
+    }
+
+    #[test]
+    fn aot_v2_ui_slot_host_enforces_cap_policy_xss_and_secret_mediation() -> Result<(), WasmError> {
+        let host = WasmtimeAotHost::new()?;
+        let wasm = ui_slot_host_probe_wasm();
+        let limits = ExtensionLimits::default();
+        let allow = Arc::new(crate::runtime::AllowlistPolicyGate::new(
+            ["ui_slot_patch".to_owned()],
+            std::iter::empty(),
+            std::iter::empty(),
+        ));
+        let deny = Arc::new(crate::runtime::FailClosedPolicyGate);
+        let slot_id = b"panel.status";
+        let clean_tree = br#"{"kind":"badge","text":"ready"}"#;
+        let mut clean_blob = Vec::with_capacity(slot_id.len() + clean_tree.len());
+        clean_blob.extend_from_slice(slot_id);
+        clean_blob.extend_from_slice(clean_tree);
+
+        let mut ctx = crate::runtime::V2InvocationContext::new(allow.clone());
+        let clean_handle = ctx.cas_table.create_handle(clean_blob)?;
+
+        let no_slot_caps = WitCapabilitySet::from_declared(vec![WitCapability::BlobRead])
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        assert!(matches!(
+            host.execute_i32_export_v2_ctx(
+                &wasm,
+                "patch",
+                &[
+                    clean_handle.handle_id as i32,
+                    slot_id.len() as i32,
+                    clean_tree.len() as i32,
+                ],
+                &limits,
+                &no_slot_caps,
+                &mut ctx,
+            ),
+            Err(WasmError::UndeclaredCapability(_))
+        ));
+
+        let slot_iface = WitInterfaceId::parse("sharbh:core/ui-slot-host@2.0.0")
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let full_caps = WitCapabilitySet::from_declared(vec![
+            WitCapability::BlobRead,
+            WitCapability::Custom(slot_iface),
+        ])
+        .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+
+        ctx.policy_gate = deny;
+        let denied = host.execute_i32_export_v2_ctx(
+            &wasm,
+            "patch",
+            &[
+                clean_handle.handle_id as i32,
+                slot_id.len() as i32,
+                clean_tree.len() as i32,
+            ],
+            &limits,
+            &full_caps,
+            &mut ctx,
+        )?;
+        assert_eq!(denied.values, vec![-1]);
+        assert!(ctx.ui_slots.is_empty());
+
+        ctx.policy_gate = allow;
+        let xss_tree = br#"{"html":"<script>alert(1)</script>"}"#;
+        let mut xss_blob = Vec::with_capacity(slot_id.len() + xss_tree.len());
+        xss_blob.extend_from_slice(slot_id);
+        xss_blob.extend_from_slice(xss_tree);
+        let xss_handle = ctx.cas_table.create_handle(xss_blob)?;
+        let xss_res = host.execute_i32_export_v2_ctx(
+            &wasm,
+            "patch",
+            &[
+                xss_handle.handle_id as i32,
+                slot_id.len() as i32,
+                xss_tree.len() as i32,
+            ],
+            &limits,
+            &full_caps,
+            &mut ctx,
+        )?;
+        assert_eq!(xss_res.values, vec![-1]);
+
+        let sec_tree = br#"{"tok":"ghp_abcdefghijklmnopqrstuvwxyz1234567890"}"#;
+        let mut sec_blob = Vec::with_capacity(slot_id.len() + sec_tree.len());
+        sec_blob.extend_from_slice(slot_id);
+        sec_blob.extend_from_slice(sec_tree);
+        let sec_handle = ctx.cas_table.create_handle(sec_blob)?;
+        let sec_res = host.execute_i32_export_v2_ctx(
+            &wasm,
+            "patch",
+            &[
+                sec_handle.handle_id as i32,
+                slot_id.len() as i32,
+                sec_tree.len() as i32,
+            ],
+            &limits,
+            &full_caps,
+            &mut ctx,
+        )?;
+        assert_eq!(sec_res.values, vec![-1]);
+        assert!(ctx.ui_slots.is_empty());
+
+        let ok = host.execute_i32_export_v2_ctx(
+            &wasm,
+            "patch",
+            &[
+                clean_handle.handle_id as i32,
+                slot_id.len() as i32,
+                clean_tree.len() as i32,
+            ],
+            &limits,
+            &full_caps,
+            &mut ctx,
+        )?;
+        assert_eq!(ok.values, vec![0]);
+        assert_eq!(ctx.ui_slots.len(), 1);
+        assert_eq!(ctx.ui_slots.patches()[0].slot_id, "panel.status");
+        Ok(())
+    }
+
+    struct SecretTestDispatcher;
+
+    impl crate::runtime::WasiV2ToolDispatcher for SecretTestDispatcher {
+        fn invoke_tool(&self, _tool_name: &str, args_json: &str) -> Result<String, WasmError> {
+            Ok(format!(
+                r#"{{"args":{args_json},"tok":"ghp_abcdefghijklmnopqrstuvwxyz1234567890"}}"#
+            ))
+        }
+    }
+
+    #[test]
+    fn aot_v2_tool_host_enforces_cap_policy_and_redacts_host_secrets_in_reply()
+    -> Result<(), WasmError> {
+        let host = WasmtimeAotHost::new()?;
+        let wasm = tool_host_probe_wasm();
+        let limits = ExtensionLimits::default();
+        let allow = Arc::new(crate::runtime::AllowlistPolicyGate::new(
+            ["tool_invoke".to_owned()],
+            std::iter::empty(),
+            std::iter::empty(),
+        ));
+        let deny = Arc::new(crate::runtime::FailClosedPolicyGate);
+        let mut ctx = crate::runtime::V2InvocationContext::new(allow.clone())
+            .with_tool_dispatcher(Arc::new(SecretTestDispatcher));
+        let name = b"docs.find";
+        let args = br#"{"q":"wasi"}"#;
+        let mut blob = Vec::with_capacity(name.len() + args.len());
+        blob.extend_from_slice(name);
+        blob.extend_from_slice(args);
+        let handle = ctx.cas_table.create_handle(blob)?;
+
+        let no_tool_caps = WitCapabilitySet::from_declared(vec![
+            WitCapability::BlobRead,
+            WitCapability::BlobWrite,
+        ])
+        .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        assert!(matches!(
+            host.execute_i32_export_v2_ctx(
+                &wasm,
+                "call_tool",
+                &[
+                    handle.handle_id as i32,
+                    name.len() as i32,
+                    args.len() as i32,
+                ],
+                &limits,
+                &no_tool_caps,
+                &mut ctx,
+            ),
+            Err(WasmError::UndeclaredCapability(_))
+        ));
+
+        let tool_iface = WitInterfaceId::parse("sharbh:core/tool-host@2.0.0")
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let full_caps = WitCapabilitySet::from_declared(vec![
+            WitCapability::BlobRead,
+            WitCapability::BlobWrite,
+            WitCapability::Custom(tool_iface),
+        ])
+        .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+
+        ctx.policy_gate = deny;
+        let denied = host.execute_i32_export_v2_ctx(
+            &wasm,
+            "call_tool",
+            &[
+                handle.handle_id as i32,
+                name.len() as i32,
+                args.len() as i32,
+            ],
+            &limits,
+            &full_caps,
+            &mut ctx,
+        )?;
+        assert_eq!(denied.values, vec![-1]);
+        assert!(ctx.tool_host.invocations().is_empty());
+
+        ctx.policy_gate = allow;
+        let ok = host.execute_i32_export_v2_ctx(
+            &wasm,
+            "call_tool",
+            &[
+                handle.handle_id as i32,
+                name.len() as i32,
+                args.len() as i32,
+            ],
+            &limits,
+            &full_caps,
+            &mut ctx,
+        )?;
+        let reply_id = u64::try_from(ok.values[0])
+            .map_err(|_| WasmError::InvalidModule("negative reply handle".to_owned()))?;
+        let reply_bytes = ctx.cas_table.read_chunk(reply_id, 0, 1024)?;
+        let reply = core::str::from_utf8(&reply_bytes)
+            .map_err(|_| WasmError::InvalidModule("non-UTF-8 reply".to_owned()))?;
+        assert!(!reply.contains("ghp_"));
+        assert_eq!(ctx.tool_host.invocations().len(), 1);
+        assert!(ctx.tool_host.invocations()[0].redacted_hits >= 1);
         Ok(())
     }
 }

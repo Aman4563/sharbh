@@ -64,10 +64,14 @@ pub use ptc::PtcVmRunner;
 pub use ptc::ir::{PtcEffectHost, PtcHostError};
 pub use runtime::{
     AllowlistPolicyGate, ExtensionCall, ExtensionRuntime, FailClosedPolicyGate,
-    InvocationCasHandleTable, InvocationEvent, InvocationEventLog, InvocationOutlinerHost,
-    MAX_CAS_READ_CHUNK_BYTES, MAX_EVENT_PAYLOAD_BYTES, MAX_EVENT_TOPIC_BYTES,
-    MAX_INVOCATION_CAS_HANDLES, MAX_INVOCATION_EVENTS, MAX_OUTLINER_PATH_BYTES,
-    MAX_OUTLINER_PROPOSALS, SandboxedWasmHost, WasiV2PolicyGate, verdict_to_i32,
+    FailClosedToolDispatcher, InvocationCasHandleTable, InvocationEvent, InvocationEventLog,
+    InvocationOutlinerHost, InvocationToolHost, InvocationUiSlotHost, MAX_CAS_READ_CHUNK_BYTES,
+    MAX_EVENT_PAYLOAD_BYTES, MAX_EVENT_TOPIC_BYTES, MAX_INVOCATION_CAS_HANDLES,
+    MAX_INVOCATION_EVENTS, MAX_OUTLINER_PATH_BYTES, MAX_OUTLINER_PROPOSALS,
+    MAX_TOOL_ARGS_JSON_BYTES, MAX_TOOL_INVOCATIONS, MAX_TOOL_NAME_BYTES, MAX_TOOL_REPLY_JSON_BYTES,
+    MAX_UI_SLOT_ID_BYTES, MAX_UI_SLOT_JSON_DEPTH, MAX_UI_SLOT_PATCHES, MAX_UI_SLOT_TREE_JSON_BYTES,
+    SandboxedWasmHost, ToolHostCallRecord, UiSlotPatch, V2InvocationContext, WasiV2PolicyGate,
+    WasiV2ToolDispatcher, verdict_to_i32,
 };
 
 #[cfg(test)]
