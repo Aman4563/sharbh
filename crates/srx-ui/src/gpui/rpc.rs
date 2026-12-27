@@ -11,6 +11,7 @@ use srx_kit::{
     PartRegion, SurfaceError, SwarmSlashCommand, parse_mermaid_flowchart_to_board,
     parse_swarm_slash_command,
 };
+use srx_policy::{LinearSecretMatcher, SecretMatcher as _};
 use srx_proto::{
     ApprovalDecideReq, DispatchRecord, GateCreateReq, GateRecord, GateResolveReq, LoopConfigDto,
     LoopStartRequest, MailboxCheckReq, MailboxMessage, MailboxSendReq, MapRpcRequest, McpCallReq,
@@ -24,6 +25,8 @@ use srx_proto::{
 };
 use std::fmt::Write as _;
 use std::path::Path;
+
+const MAX_ORCA_MAILBOX_CACHED: usize = 32;
 
 impl SharbhDesktopView {
     /// Approves or denies one pending approval item (blocked in TV kiosk mode).
@@ -236,11 +239,17 @@ impl SharbhDesktopView {
                 recipient,
                 body,
             }))?;
-        let DesktopLiveResult::MailboxMessage(msg) = result else {
+        let DesktopLiveResult::MailboxMessage(mut msg) = result else {
             return Err(SurfaceError::Platform(
                 "unexpected srxd response for SendMailbox".to_owned(),
             ));
         };
+        msg.body = LinearSecretMatcher::new().redact(&msg.body).0;
+        self.last_orca_mailbox.push(msg.clone());
+        if self.last_orca_mailbox.len() > MAX_ORCA_MAILBOX_CACHED {
+            let excess = self.last_orca_mailbox.len() - MAX_ORCA_MAILBOX_CACHED;
+            self.last_orca_mailbox.drain(0..excess);
+        }
         self.status_message = format!("Sent mailbox message {}.", msg.id);
         Ok(msg)
     }
@@ -264,11 +273,17 @@ impl SharbhDesktopView {
                 recipient,
                 mark_read: effective_mark_read,
             }))?;
-        let DesktopLiveResult::MailboxMessages(msgs) = result else {
+        let DesktopLiveResult::MailboxMessages(mut msgs) = result else {
             return Err(SurfaceError::Platform(
                 "unexpected srxd response for CheckMailbox".to_owned(),
             ));
         };
+        let matcher = LinearSecretMatcher::new();
+        for msg in &mut msgs {
+            msg.body = matcher.redact(&msg.body).0;
+        }
+        let start = msgs.len().saturating_sub(MAX_ORCA_MAILBOX_CACHED);
+        self.last_orca_mailbox = msgs[start..].to_vec();
         self.status_message = format!("Checked {} mailbox message(s).", msgs.len());
         Ok(msgs)
     }

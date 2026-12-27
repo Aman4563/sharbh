@@ -4573,6 +4573,189 @@ pub fn resolve_tui_skill_topic(
     ))
 }
 
+const MAX_TUI_ORCA_YAML_BYTES: u64 = 65_536;
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const TUI_UNIX_O_NOFOLLOW: i32 = 0x0100;
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const TUI_UNIX_O_NOFOLLOW: i32 = 0o100000;
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "aarch64", target_arch = "arm"))
+))]
+const TUI_UNIX_O_NOFOLLOW: i32 = 0o400000;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    ))
+))]
+const TUI_UNIX_O_NOFOLLOW: i32 = 0;
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+const TUI_UNIX_O_NONBLOCK: i32 = 0x0004;
+#[cfg(target_os = "linux")]
+const TUI_UNIX_O_NONBLOCK: i32 = 0x0800;
+#[cfg(all(
+    unix,
+    not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    ))
+))]
+const TUI_UNIX_O_NONBLOCK: i32 = 0;
+
+/// Passively previews a confined workspace `orca.yaml` file with `auto_run_denied = true`.
+pub fn preview_tui_orca_yaml(
+    path_arg: &str,
+    workspace_root: Option<&Path>,
+) -> Result<String, String> {
+    use srx_policy::SecretMatcher as _;
+    use std::io::Read as _;
+    use std::path::Component;
+
+    let Some(root) = workspace_root else {
+        return Err("no workspace directory configured".to_owned());
+    };
+    let rel = {
+        let trimmed = path_arg.trim();
+        if trimmed.is_empty() {
+            "orca.yaml"
+        } else {
+            trimmed
+        }
+    };
+    if rel.contains('\0') || rel.contains('\\') {
+        return Err(format!("invalid path: {rel}"));
+    }
+    let rel_path = Path::new(rel);
+    let mut normal_parts = Vec::new();
+    for comp in rel_path.components() {
+        match comp {
+            Component::Normal(part) => normal_parts.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!("path escapes workspace root: {rel}"));
+            }
+        }
+    }
+    if normal_parts.is_empty() {
+        return Err(format!("invalid path: {rel}"));
+    }
+
+    let canon_root =
+        std::fs::canonicalize(root).map_err(|e| format!("cannot resolve workspace root: {e}"))?;
+    let mut cur = canon_root.clone();
+    let mut leaf_meta = None;
+    let last_idx = normal_parts.len() - 1;
+    for (idx, part) in normal_parts.iter().enumerate() {
+        cur.push(part);
+        let meta = std::fs::symlink_metadata(&cur).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                format!("file not found: {rel}")
+            } else {
+                format!("cannot inspect '{rel}': {e}")
+            }
+        })?;
+        if meta.file_type().is_symlink() {
+            return Err(format!("symlink rejected: {rel}"));
+        }
+        if idx == last_idx {
+            leaf_meta = Some(meta);
+        } else if !meta.file_type().is_dir() {
+            return Err(format!("parent path is not a directory: {rel}"));
+        }
+    }
+
+    let meta = leaf_meta.ok_or_else(|| format!("file not found: {rel}"))?;
+    if !meta.file_type().is_file() {
+        return Err(format!("target is not a regular file: {rel}"));
+    }
+    if meta.len() > MAX_TUI_ORCA_YAML_BYTES {
+        return Err(format!(
+            "file exceeds {MAX_TUI_ORCA_YAML_BYTES} B limit: {rel} ({} B)",
+            meta.len()
+        ));
+    }
+
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(TUI_UNIX_O_NOFOLLOW | TUI_UNIX_O_NONBLOCK);
+    }
+    let file = opts
+        .open(&cur)
+        .map_err(|e| format!("cannot open '{rel}': {e}"))?;
+    let open_meta = file
+        .metadata()
+        .map_err(|e| format!("cannot stat open '{rel}': {e}"))?;
+    if !open_meta.file_type().is_file() {
+        return Err(format!("opened target is not a regular file: {rel}"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if (open_meta.dev(), open_meta.ino()) != (meta.dev(), meta.ino()) {
+            return Err(format!("file changed between stat and open: {rel}"));
+        }
+    }
+
+    let canon_target =
+        std::fs::canonicalize(&cur).map_err(|e| format!("cannot resolve '{rel}': {e}"))?;
+    if !canon_target.starts_with(&canon_root) {
+        return Err(format!("canonical path escapes workspace root: {rel}"));
+    }
+
+    let mut bytes = Vec::new();
+    file.take(MAX_TUI_ORCA_YAML_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("cannot read '{rel}': {e}"))?;
+    if bytes.len() as u64 > MAX_TUI_ORCA_YAML_BYTES {
+        return Err(format!(
+            "file exceeds {MAX_TUI_ORCA_YAML_BYTES} B limit: {rel}"
+        ));
+    }
+    let raw = String::from_utf8(bytes).map_err(|_| format!("file is not valid UTF-8: {rel}"))?;
+    let parsed = srx_kit::import_terminal_config(srx_kit::TerminalImportFormat::OrcaYaml, &raw)
+        .map_err(|e| format!("invalid orca.yaml: {e}"))?;
+    let theme = parsed.theme_name.as_deref().unwrap_or("default");
+    let font_size = parsed
+        .font_size
+        .map_or_else(|| "default".to_owned(), |s| s.to_string());
+    let ignored = parsed.ignored_unsafe_keys.join(", ");
+    let summary = format!(
+        "[import-orca] file={rel} theme={theme} font_size={font_size} ignored_unsafe=[{ignored}] auto_run_denied=true"
+    );
+    Ok(srx_policy::LinearSecretMatcher::new().redact(&summary).0)
+}
+
 #[cfg(test)]
 mod approval_binding_tests {
     use super::*;
@@ -4658,6 +4841,59 @@ mod approval_binding_tests {
         assert!(resolve_tui_skill_topic("../etc/passwd", None).is_err());
         assert!(resolve_tui_skill_topic("a/b", None).is_err());
         assert!(resolve_tui_skill_topic("", None).is_err());
+    }
+
+    #[test]
+    fn preview_tui_orca_yaml_reads_confined_file_and_blocks_escapes() {
+        let dir = std::env::temp_dir().join(format!("srx-tui-import-orca-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir failed: {e}"));
+
+        // Missing workspace & missing file.
+        assert!(preview_tui_orca_yaml("", None).is_err());
+        let missing = preview_tui_orca_yaml("", Some(&dir))
+            .err()
+            .unwrap_or_else(|| panic!("expected missing error"));
+        assert!(missing.contains("file not found"), "got: {missing}");
+
+        // Valid orca.yaml with unsafe keys.
+        let orca_path = dir.join("orca.yaml");
+        std::fs::write(
+            &orca_path,
+            "theme: sharbh-dark\nfont_size: 16\nhooks: echo pwned\ncommand: id\n",
+        )
+        .unwrap_or_else(|e| panic!("write orca.yaml failed: {e}"));
+        let summary =
+            preview_tui_orca_yaml("", Some(&dir)).unwrap_or_else(|e| panic!("preview failed: {e}"));
+        assert!(summary.contains("theme=sharbh-dark"), "got: {summary}");
+        assert!(summary.contains("font_size=16"), "got: {summary}");
+        assert!(summary.contains("hooks"), "got: {summary}");
+        assert!(summary.contains("command"), "got: {summary}");
+        assert!(summary.contains("auto_run_denied=true"), "got: {summary}");
+
+        // Traversal and absolute paths rejected.
+        assert!(preview_tui_orca_yaml("../orca.yaml", Some(&dir)).is_err());
+        assert!(preview_tui_orca_yaml("/etc/passwd", Some(&dir)).is_err());
+
+        // Oversize (> 64 KiB) rejected.
+        let big_path = dir.join("big.yaml");
+        let big_buf = vec![b'a'; (MAX_TUI_ORCA_YAML_BYTES as usize) + 1];
+        std::fs::write(&big_path, big_buf).unwrap_or_else(|e| panic!("write big.yaml failed: {e}"));
+        assert!(preview_tui_orca_yaml("big.yaml", Some(&dir)).is_err());
+
+        // Symlink rejected on Unix.
+        #[cfg(unix)]
+        {
+            let link_path = dir.join("link.yaml");
+            std::os::unix::fs::symlink(&orca_path, &link_path)
+                .unwrap_or_else(|e| panic!("symlink failed: {e}"));
+            let sym_err = preview_tui_orca_yaml("link.yaml", Some(&dir))
+                .err()
+                .unwrap_or_else(|| panic!("expected symlink rejection"));
+            assert!(sym_err.contains("symlink rejected"), "got: {sym_err}");
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
         assert!(resolve_tui_skill_topic("missing-topic-xyz", None).is_err());
     }
 

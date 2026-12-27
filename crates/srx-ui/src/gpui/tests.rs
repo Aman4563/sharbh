@@ -5180,17 +5180,74 @@ fn orca_gpui_methods_enforce_tv_kiosk_readonly_and_preview_import_fail_closed() 
         kiosk.execute_palette_action("orca: new cow worktree"),
         Err(SurfaceError::TvKioskReadOnly)
     );
+    let mut no_ws = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
     assert_eq!(
-        desk.execute_palette_action("orca: preview orca.yaml"),
+        no_ws.execute_palette_action("orca: preview orca.yaml"),
         Ok(())
     );
-    assert!(
-        desk.shell
-            .last_orca_import_preview()
-            .is_some_and(|p| p.auto_run_denied)
+    assert_eq!(
+        no_ws.status_message,
+        "Open a workspace to preview orca.yaml."
     );
+    assert!(no_ws.shell.last_orca_import_preview().is_none());
     assert_eq!(desk.execute_palette_action("orca: check inbox"), Ok(()));
     assert!(desk.status_message.contains("Select a run"));
+}
+
+#[test]
+fn orca_gpui_preview_reads_workspace_file_and_rejects_symlinks() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-orca-preview-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir workspace: {e}"));
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert_eq!(
+        view.execute_palette_action("orca: preview orca.yaml"),
+        Ok(())
+    );
+    assert_eq!(view.status_message, "No orca.yaml found in workspace root.");
+    assert!(view.shell.last_orca_import_preview().is_none());
+
+    let orca_path = dir.join("orca.yaml");
+    std::fs::write(
+        &orca_path,
+        "theme: sharbh-dark\nfont_size: 15\nhooks: blocked-by-sharbh\n",
+    )
+    .unwrap_or_else(|e| panic!("write orca.yaml: {e}"));
+    assert_eq!(
+        view.execute_palette_action("orca: preview orca.yaml"),
+        Ok(())
+    );
+    let preview = view
+        .shell
+        .last_orca_import_preview()
+        .unwrap_or_else(|| panic!("expected cached orca preview"));
+    assert!(preview.auto_run_denied);
+    assert_eq!(preview.theme_name.as_deref(), Some("sharbh-dark"));
+    assert_eq!(preview.font_size, Some(15));
+    assert!(preview.ignored_unsafe_keys.iter().any(|k| k == "hooks"));
+
+    #[cfg(unix)]
+    {
+        let secret_target = dir.join("secret.yaml");
+        std::fs::write(&secret_target, "theme: light\n")
+            .unwrap_or_else(|e| panic!("write secret target: {e}"));
+        std::fs::remove_file(&orca_path).unwrap_or_else(|e| panic!("rm orca.yaml: {e}"));
+        std::os::unix::fs::symlink(&secret_target, &orca_path)
+            .unwrap_or_else(|e| panic!("symlink orca.yaml: {e}"));
+        assert!(matches!(
+            view.execute_palette_action("orca: preview orca.yaml"),
+            Err(SurfaceError::Platform(_))
+        ));
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -360,7 +360,7 @@ pub fn resolve_confined_path(root: &Path, rel_path: &str) -> Result<PathBuf, Sur
     Ok(canon_target)
 }
 
-fn read_capped_regular_file(
+pub(crate) fn read_capped_regular_file(
     path: &Path,
     max_bytes: u64,
     label: &str,

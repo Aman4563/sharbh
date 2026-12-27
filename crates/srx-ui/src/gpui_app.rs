@@ -228,6 +228,7 @@ pub struct SharbhDesktopView {
     pub focus_restore_stack: srx_kit::FocusRestoreStack,
     pub active_drawer_tool: srx_kit::ToolId,
     pub last_bg_tasks: Option<srx_proto::BgTasksSummaryResp>,
+    pub last_orca_mailbox: Vec<srx_proto::MailboxMessage>,
     pub last_media_stat: Option<srx_proto::MediaStatRangeResp>,
     pub last_media_preview: Option<srx_proto::MediaRenderPreviewResp>,
     pub media_preview_zoom: f32,
@@ -620,6 +621,7 @@ impl SharbhDesktopView {
             zed_extensions: ExtensionWorkbenchModel::default(),
             zed_collab: CollabWorkbenchModel::new("local-peer"),
             pending_thread_join: None,
+            last_orca_mailbox: Vec::new(),
             deep_link_guard: crate::security::DeepLinkGuard::new(),
             zed_delta,
             roam: crate::roam::RoamDesktopState {

@@ -1639,6 +1639,69 @@ fn render_agents_body(
                 ),
         );
     }
+    if let Some(preview) = view.shell.last_orca_import_preview() {
+        let theme = preview.theme_name.as_deref().unwrap_or("default");
+        let font_size = preview
+            .font_size
+            .map_or_else(|| "default".to_owned(), |s| s.to_string());
+        let ignored = if preview.ignored_unsafe_keys.is_empty() {
+            "none".to_owned()
+        } else {
+            preview.ignored_unsafe_keys.join(", ")
+        };
+        col = col.child(
+            div()
+                .id("insp-orca-import-preview")
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_2()
+                .py_1()
+                .rounded(px(card_r))
+                .bg(rgba8(chrome.bg_elevated))
+                .text_xs()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(format!(
+                            "Orca Import Preview (auto_run_denied={})",
+                            preview.auto_run_denied
+                        )),
+                )
+                .child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
+                    "theme={theme} font_size={font_size} ignored_unsafe=[{ignored}]"
+                ))),
+        );
+    }
+    if !view.last_orca_mailbox.is_empty() {
+        let mut mailbox = div()
+            .id("insp-orca-mailbox")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .pt_1()
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .child(format!("Orca Mailbox ({})", view.last_orca_mailbox.len())),
+            );
+        for msg in view.last_orca_mailbox.iter().rev().take(10) {
+            mailbox = mailbox.child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .child(format!("{} -> {}: {}", msg.sender, msg.recipient, msg.body)),
+            );
+        }
+        col = col.child(mailbox);
+    }
     if let Some(summary) = view.last_bg_tasks.as_ref()
         && !summary.entries.is_empty()
     {

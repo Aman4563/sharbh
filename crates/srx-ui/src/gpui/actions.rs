@@ -2526,11 +2526,32 @@ impl SharbhDesktopView {
                 }
             }
             "orca: preview orca.yaml" => {
-                let _ = self
-                    .preview_orca_yaml_import(
-                        "theme: sharbh-dark\nfont_size: 14\nhooks: blocked-by-sharbh\n",
-                    )
-                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                if let Some(root) = self.workspace.root.clone() {
+                    let orca_path = root.join("orca.yaml");
+                    if let Err(err) = std::fs::symlink_metadata(&orca_path) {
+                        if err.kind() == std::io::ErrorKind::NotFound {
+                            self.status_message =
+                                "No orca.yaml found in workspace root.".to_owned();
+                            return Ok(());
+                        }
+                        return Err(SurfaceError::Platform(format!(
+                            "cannot inspect 'orca.yaml': {err}"
+                        )));
+                    }
+                    let bytes = crate::workspace::read_capped_regular_file(
+                        &orca_path,
+                        65_536,
+                        "orca.yaml",
+                    )?;
+                    let raw = String::from_utf8(bytes).map_err(|_| {
+                        SurfaceError::Platform("orca.yaml is not valid UTF-8".to_owned())
+                    })?;
+                    let _ = self
+                        .preview_orca_yaml_import(&raw)
+                        .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                } else {
+                    self.status_message = "Open a workspace to preview orca.yaml.".to_owned();
+                }
             }
             _ => {
                 return Err(SurfaceError::Platform(format!(

@@ -3071,6 +3071,18 @@ pub fn dispatch_submitted_line(
                 }
             }
         }
+        "/import-orca" => {
+            let fallback_cwd = if workspace_root.is_none() {
+                std::env::current_dir().ok()
+            } else {
+                None
+            };
+            let root = workspace_root.or(fallback_cwd.as_deref());
+            match crate::daemon::preview_tui_orca_yaml(rest, root) {
+                Ok(summary) => app.push_chat_line(&app.scrub_text(&summary)),
+                Err(err) => app.push_chat_line(&app.scrub_text(&format!("[import-orca] {err}"))),
+            }
+        }
         "/plan-create" | "/plan-status" | "/plan-dep" => {
             if let Some(b) = bridge {
                 if let Err(e) = b.dispatch_plan_slash(app, trimmed) {
