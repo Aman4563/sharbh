@@ -16,6 +16,7 @@ pub mod plugins;
 pub mod pty;
 pub mod rail;
 pub mod splits;
+pub mod state;
 pub mod subview;
 pub mod thread;
 pub mod tokens;
