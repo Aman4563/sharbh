@@ -67,15 +67,7 @@ const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const RECOVERY_KIT_BASE32_LEN: usize = 58;
 
 fn is_unsafe_identity_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-        )
+    c.is_control() || crate::is_invisible_format(c)
 }
 
 fn validate_identity_text(
@@ -1782,7 +1774,12 @@ pub fn parse_and_validate_did_web(did: &str) -> Result<String, IdentityError> {
     let invalid = |msg: &str| {
         IdentityError::Failure(IdentityFailureCode::FederationTokenInvalid, msg.to_owned())
     };
-    if did.is_empty() || did.len() > 256 || did.chars().any(is_unsafe_identity_char) {
+    if did.is_empty()
+        || did.len() > 256
+        || did
+            .chars()
+            .any(|c| is_unsafe_identity_char(c) || c.is_whitespace())
+    {
         return Err(invalid(
             "did:web is empty, oversized, or contains unsafe chars",
         ));
@@ -1807,7 +1804,7 @@ pub fn parse_and_validate_did_web(did: &str) -> Result<String, IdentityError> {
         return Err(invalid("did:web host segment missing"));
     };
     let host = host_raw.to_ascii_lowercase();
-    if host.contains('%') || is_disallowed_federation_host(&host) {
+    if host.contains('%') || host.ends_with('.') || is_disallowed_federation_host(&host) {
         return Err(invalid(
             "did:web host must be a valid non-local domain name",
         ));
@@ -1845,19 +1842,33 @@ fn validate_https_issuer_host(url: &str, label: &str) -> Result<String, Identity
     let invalid = |msg: &str| {
         IdentityError::Failure(IdentityFailureCode::FederationTokenInvalid, msg.to_owned())
     };
-    if url.is_empty() || url.len() > 256 || url.chars().any(is_unsafe_identity_char) {
+    if url.is_empty()
+        || url.len() > 256
+        || url
+            .chars()
+            .any(|c| is_unsafe_identity_char(c) || c.is_whitespace())
+    {
         return Err(invalid(&format!("{label} is empty, oversized, or unsafe")));
     }
     let Some(rest) = url.strip_prefix("https://") else {
         return Err(invalid(&format!("{label} must use https://")));
     };
-    if rest.contains('@') || rest.contains('?') || rest.contains('#') || rest.contains('\\') {
+    let lower_rest = rest.to_ascii_lowercase();
+    if rest.contains('@')
+        || rest.contains('?')
+        || rest.contains('#')
+        || rest.contains('\\')
+        || rest.contains("//")
+        || rest.contains("..")
+        || lower_rest.contains("%2e")
+        || lower_rest.contains("%2f")
+    {
         return Err(invalid(&format!(
             "{label} contains forbidden URI components"
         )));
     }
     let host = rest.split('/').next().unwrap_or("");
-    if is_disallowed_federation_host(host) {
+    if host.ends_with('.') || is_disallowed_federation_host(host) {
         return Err(invalid(&format!(
             "{label} host must be a non-local, non-IP domain"
         )));
@@ -1872,12 +1883,14 @@ pub fn validate_rfc8628_device_auth(start: &OidcDeviceAuthStart) -> Result<(), I
     };
     let _ = validate_https_issuer_host(&start.verification_uri, "verification_uri")?;
     if start.device_code.trim().is_empty()
+        || start.device_code.trim() != start.device_code
         || start.device_code.len() > 512
         || start.device_code.chars().any(is_unsafe_identity_char)
     {
         return Err(invalid("RFC 8628 device_code is invalid"));
     }
     if start.user_code.trim().is_empty()
+        || start.user_code.trim() != start.user_code
         || start.user_code.len() > 64
         || start.user_code.chars().any(is_unsafe_identity_char)
     {
@@ -1886,8 +1899,13 @@ pub fn validate_rfc8628_device_auth(start: &OidcDeviceAuthStart) -> Result<(), I
     if !(60..=1_800).contains(&start.expires_in_secs) {
         return Err(invalid("RFC 8628 expires_in_secs must be in 60..=1800"));
     }
-    if start.interval_secs < 5 {
-        return Err(invalid("RFC 8628 interval_secs must be >= 5"));
+    if start.interval_secs < 5
+        || start.interval_secs > 60
+        || start.interval_secs > start.expires_in_secs
+    {
+        return Err(invalid(
+            "RFC 8628 interval_secs must be in 5..=60 and <= expires_in_secs",
+        ));
     }
     Ok(())
 }
@@ -1933,6 +1951,8 @@ struct JwtHeaderView {
     alg: String,
     #[serde(default)]
     kid: Option<String>,
+    #[serde(default)]
+    crit: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -1976,8 +1996,14 @@ pub fn verify_oidc_jwt_with_jwks(
     if jwks_json.is_empty() || jwks_json.len() > MAX_OIDC_JWKS_BYTES {
         return Err(invalid("JWKS is empty or exceeds 64 KiB limit"));
     }
+    if now_secs <= 0 {
+        return Err(invalid("now_secs must be positive"));
+    }
     let issuer_host = validate_https_issuer_host(expected_issuer, "expected_issuer")?;
-    if expected_audience.trim().is_empty() || expected_audience.chars().any(is_unsafe_identity_char)
+    if expected_audience.trim().is_empty()
+        || expected_audience.trim() != expected_audience
+        || expected_audience.len() > 256
+        || expected_audience.chars().any(is_unsafe_identity_char)
     {
         return Err(invalid("expected_audience is invalid"));
     }
@@ -2005,11 +2031,30 @@ pub fn verify_oidc_jwt_with_jwks(
 
     let header: JwtHeaderView =
         serde_json::from_slice(&header_bytes).map_err(|_| invalid("malformed JWT header JSON"))?;
-    let Some(kid) = header.kid.filter(|k| !k.trim().is_empty()) else {
-        return Err(invalid("JWT header must specify a non-empty kid"));
+    if header.crit.is_some() {
+        return Err(invalid("JWT header crit extensions are not supported"));
+    }
+    let Some(kid) = header.kid.filter(|k| {
+        !k.trim().is_empty()
+            && k.trim() == k
+            && k.len() <= 256
+            && !k.chars().any(is_unsafe_identity_char)
+    }) else {
+        return Err(invalid("JWT header must specify a valid non-empty kid"));
     };
     let jwks: JwksDoc =
         serde_json::from_str(jwks_json).map_err(|_| invalid("malformed JWKS JSON"))?;
+    let matching_kids: Vec<&JwkEntry> = jwks
+        .keys
+        .iter()
+        .filter(|k| k.kid.as_deref() == Some(kid.as_str()))
+        .collect();
+    if matching_kids.len() != 1 {
+        return Err(invalid(
+            "JWKS must contain exactly one entry for the requested kid",
+        ));
+    }
+    let jwk = matching_kids[0];
     let signing_input = format!("{}.{}", parts[0], parts[1]);
 
     match header.alg.as_str() {
@@ -2018,17 +2063,13 @@ pub fn verify_oidc_jwt_with_jwks(
                 .as_slice()
                 .try_into()
                 .map_err(|_| invalid("EdDSA signature must be 64 bytes"))?;
-            let jwk = jwks
-                .keys
-                .iter()
-                .find(|k| {
-                    k.kid.as_deref() == Some(kid.as_str())
-                        && k.kty == "OKP"
-                        && k.crv.as_deref() == Some("Ed25519")
-                        && k.key_use.as_deref().is_none_or(|u| u == "sig")
-                        && k.alg.as_deref().is_none_or(|a| a == "EdDSA")
-                })
-                .ok_or_else(|| invalid("no matching OKP/Ed25519 signing key found in JWKS"))?;
+            if jwk.kty != "OKP"
+                || jwk.crv.as_deref() != Some("Ed25519")
+                || !jwk.key_use.as_deref().is_none_or(|u| u == "sig")
+                || !jwk.alg.as_deref().is_none_or(|a| a == "EdDSA")
+            {
+                return Err(invalid("no matching OKP/Ed25519 signing key found in JWKS"));
+            }
             let x_b64 = jwk
                 .x
                 .as_deref()
@@ -2056,17 +2097,13 @@ pub fn verify_oidc_jwt_with_jwks(
                 if sig_arr[..32].iter().all(|&b| b == 0) || sig_arr[32..].iter().all(|&b| b == 0) {
                     return Err(invalid("ES256 signature contains zero r or s component"));
                 }
-                let jwk = jwks
-                    .keys
-                    .iter()
-                    .find(|k| {
-                        k.kid.as_deref() == Some(kid.as_str())
-                            && k.kty == "EC"
-                            && k.crv.as_deref() == Some("P-256")
-                            && k.key_use.as_deref().is_none_or(|u| u == "sig")
-                            && k.alg.as_deref().is_none_or(|a| a == "ES256")
-                    })
-                    .ok_or_else(|| invalid("no matching EC/P-256 signing key found in JWKS"))?;
+                if jwk.kty != "EC"
+                    || jwk.crv.as_deref() != Some("P-256")
+                    || !jwk.key_use.as_deref().is_none_or(|u| u == "sig")
+                    || !jwk.alg.as_deref().is_none_or(|a| a == "ES256")
+                {
+                    return Err(invalid("no matching EC/P-256 signing key found in JWKS"));
+                }
                 let x_b64 = jwk
                     .x
                     .as_deref()
@@ -2124,7 +2161,12 @@ pub fn verify_oidc_jwt_with_jwks(
     let sub = claims
         .get("sub")
         .and_then(serde_json::Value::as_str)
-        .filter(|s| !s.trim().is_empty() && !s.chars().any(is_unsafe_identity_char))
+        .filter(|s| {
+            !s.trim().is_empty()
+                && s.trim() == *s
+                && s.len() <= 256
+                && !s.chars().any(is_unsafe_identity_char)
+        })
         .ok_or_else(|| invalid("JWT missing or invalid sub claim"))?;
     let aud_ok = match claims.get("aud") {
         Some(serde_json::Value::String(s)) => s == expected_audience,
@@ -2140,25 +2182,31 @@ pub fn verify_oidc_jwt_with_jwks(
         .get("exp")
         .and_then(serde_json::Value::as_i64)
         .ok_or_else(|| invalid("JWT missing integer exp claim"))?;
-    if exp <= now_secs {
+    if exp <= 0 || exp <= now_secs {
         return Err(invalid("JWT has expired"));
     }
     let iat = claims
         .get("iat")
         .and_then(serde_json::Value::as_i64)
         .ok_or_else(|| invalid("JWT missing integer iat claim"))?;
-    if iat > now_secs.saturating_add(MAX_OIDC_CLOCK_SKEW_SECS) {
-        return Err(invalid("JWT iat is in the future"));
+    if iat <= 0 || iat > now_secs.saturating_add(MAX_OIDC_CLOCK_SKEW_SECS) {
+        return Err(invalid("JWT iat is invalid or in the future"));
     }
     if exp <= iat {
         return Err(invalid("JWT exp must be greater than iat"));
     }
+    let (Some(issued_ns), Some(expires_ns)) = (
+        iat.checked_mul(1_000_000_000),
+        exp.checked_mul(1_000_000_000),
+    ) else {
+        return Err(invalid("JWT timestamp overflows nanoseconds"));
+    };
     if let Some(raw_nbf) = claims.get("nbf") {
         let nbf = raw_nbf
             .as_i64()
             .ok_or_else(|| invalid("JWT nbf claim must be an integer"))?;
-        if nbf > now_secs.saturating_add(MAX_OIDC_CLOCK_SKEW_SECS) {
-            return Err(invalid("JWT nbf is not yet valid"));
+        if nbf <= 0 || nbf > exp || nbf > now_secs.saturating_add(MAX_OIDC_CLOCK_SKEW_SECS) {
+            return Err(invalid("JWT nbf is invalid or not yet valid"));
         }
     }
 
@@ -2186,8 +2234,8 @@ pub fn verify_oidc_jwt_with_jwks(
         audience: expected_audience.to_owned(),
         jwks_kid: kid,
         did_web: validated_did,
-        issued_ns: iat.saturating_mul(1_000_000_000),
-        expires_ns: exp.saturating_mul(1_000_000_000),
+        issued_ns,
+        expires_ns,
         revoked: false,
     })
 }
@@ -2314,6 +2362,28 @@ mod pqc_v2 {
                 "TvKiosk peers cannot seal vault snapshots".to_owned(),
             ));
         }
+        if srx_id == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "envelope srx_id must not be all-zero".to_owned(),
+            ));
+        }
+        if vault_epoch == 0 {
+            return Err(IdentityError::InvalidInput(
+                "envelope vault_epoch must be non-zero".to_owned(),
+            ));
+        }
+        if writer_cert.srx_id != srx_id
+            || writer_cert.node_id != writer_key.verifying_key().to_bytes()
+        {
+            return Err(IdentityError::InvalidSignature(
+                "writer DeviceCert does not match signer or srx_id".to_owned(),
+            ));
+        }
+        if writer_cert.vault_mask & vault_id.mask_bit() == 0 {
+            return Err(IdentityError::InvalidSignature(
+                "writer DeviceCert lacks permission for this vault".to_owned(),
+            ));
+        }
         if plaintext_snapshot.len() > MAX_VAULT_SNAPSHOT_BYTES {
             return Err(IdentityError::InvalidInput(
                 "vault snapshot exceeds maximum size".to_owned(),
@@ -2438,6 +2508,52 @@ mod pqc_v2 {
     ) -> Result<Vec<u8>, IdentityError> {
         enforce_min_envelope_ver(&env.header, min_envelope_ver)?;
         enforce_min_envelope_ver(&env.header, IDENTITY_ENVELOPE_VER_V2_XWING)?;
+        if env.header.envelope_ver != IDENTITY_ENVELOPE_VER_V2_XWING {
+            return Err(IdentityError::InvalidInput(format!(
+                "unsupported X-Wing envelope_ver {}",
+                env.header.envelope_ver
+            )));
+        }
+        if env.header.srx_id == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "envelope srx_id must not be all-zero".to_owned(),
+            ));
+        }
+        if env.header.vault_epoch == 0 {
+            return Err(IdentityError::InvalidInput(
+                "envelope vault_epoch must be non-zero".to_owned(),
+            ));
+        }
+        if recipient_id == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "recipient_id must not be all-zero".to_owned(),
+            ));
+        }
+        if env.header.stanzas.is_empty() || env.header.stanzas.len() > MAX_RECIPIENT_STANZAS {
+            return Err(IdentityError::InvalidInput(format!(
+                "envelope stanza count {} must be in 1..={MAX_RECIPIENT_STANZAS}",
+                env.header.stanzas.len()
+            )));
+        }
+        let mut seen_recipients = BTreeSet::new();
+        for s in &env.header.stanzas {
+            if s.recipient_id == [0u8; 32] || !seen_recipients.insert(s.recipient_id) {
+                return Err(IdentityError::InvalidInput(
+                    "envelope contains zero or duplicate recipient_id stanza".to_owned(),
+                ));
+            }
+        }
+        if env.ciphertext.len() < 16 {
+            return Err(IdentityError::InvalidInput(
+                "vault ciphertext shorter than Poly1305 tag".to_owned(),
+            ));
+        }
+        if env.ciphertext.len() > MAX_VAULT_SNAPSHOT_BYTES + 16 {
+            return Err(IdentityError::InvalidInput(format!(
+                "vault ciphertext size {} exceeds maximum",
+                env.ciphertext.len()
+            )));
+        }
         if env.header.vault_epoch < min_expected_epoch {
             return Err(IdentityError::Failure(
                 IdentityFailureCode::EpochRollbackRejected,

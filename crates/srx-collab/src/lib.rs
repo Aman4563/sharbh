@@ -448,17 +448,20 @@ pub(crate) const fn is_invisible_format(ch: char) -> bool {
             | '\u{200B}'..='\u{200F}'
             | '\u{2028}'..='\u{202E}'
             | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
             | '\u{FEFF}'
             | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
             | '\u{E0000}'..='\u{E007F}'
     )
 }
 
 /// Decodes a 64-byte Ed25519 signature from `SSHSIG` armor framing.
 pub(crate) fn decode_sshsig_armor(armor: &str, op_id_hex: &str) -> Result<[u8; 64], CollabError> {
-    if armor
-        .chars()
-        .any(|c| (c.is_control() && c != '\n') || is_invisible_format(c))
+    if armor.len() > 512
+        || armor
+            .chars()
+            .any(|c| (c.is_control() && c != '\n') || is_invisible_format(c))
     {
         return Err(CollabError::SignatureInvalid {
             op_id_hex: op_id_hex.to_owned(),

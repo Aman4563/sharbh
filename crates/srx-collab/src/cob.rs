@@ -132,11 +132,15 @@ pub fn sign_cob_op(
 /// Verifies bounds, `payload_digest`, peer revocation status, and strict Ed25519 `SSHSIG` armor (`CLB-02`/`03`).
 pub fn verify_cob_op(op: &CobOp, peers: &PeerRegistry) -> Result<(), CollabError> {
     let op_hex = hex_encode(&op.op_id);
+    if bool::from(op.op_id.ct_eq(&[0u8; 32])) {
+        return Err(CollabError::SignatureInvalid { op_id_hex: op_hex });
+    }
     if op
         .object_id
         .chars()
         .any(|c| c.is_control() || crate::is_invisible_format(c))
         || op.object_id.trim().is_empty()
+        || op.object_id.trim() != op.object_id
         || op.object_id.len() > MAX_COB_OBJECT_ID_BYTES
     {
         return Err(CollabError::Transport("invalid cob object_id".to_owned()));
@@ -170,6 +174,9 @@ pub fn verify_cob_op(op: &CobOp, peers: &PeerRegistry) -> Result<(), CollabError
             op_id_hex: op_hex.clone(),
         })?;
     if vk.is_weak() {
+        return Err(CollabError::SignatureInvalid { op_id_hex: op_hex });
+    }
+    if op.sshsig_armor.len() > 512 {
         return Err(CollabError::SignatureInvalid { op_id_hex: op_hex });
     }
     let sig_bytes = decode_sshsig_armor(&op.sshsig_armor, &op_hex)?;

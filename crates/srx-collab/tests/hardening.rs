@@ -956,3 +956,108 @@ fn crdt_enforces_key_value_ops_cap_atomicity_and_since_version()
     ));
     Ok(())
 }
+
+#[test]
+fn collab_pass2_invisibles_cob_armor_and_store_hardening() -> Result<(), Box<dyn std::error::Error>>
+{
+    let sk = SigningKey::from_bytes(&[0x47; 32]);
+    let mut peers = PeerRegistry::new();
+    peers.register(peer_from_key(&sk, "desk", false));
+
+    for ch in ['\u{3164}', '\u{FFF9}'] {
+        let bad_obj = sign_cob_op(
+            &sk,
+            CobKind::Doc,
+            &format!("doc{ch}1"),
+            [0x21; 32],
+            Vec::new(),
+            None,
+            b"ok".to_vec(),
+            1,
+        );
+        assert!(verify_cob_op(&bad_obj, &peers).is_err());
+    }
+
+    for bad_obj_id in [" doc", "doc "] {
+        let op = sign_cob_op(
+            &sk,
+            CobKind::Doc,
+            bad_obj_id,
+            [0x22; 32],
+            Vec::new(),
+            None,
+            b"ok".to_vec(),
+            1,
+        );
+        assert!(verify_cob_op(&op, &peers).is_err());
+    }
+
+    let zero_op = sign_cob_op(
+        &sk,
+        CobKind::Doc,
+        "doc-zero",
+        [0u8; 32],
+        Vec::new(),
+        None,
+        b"ok".to_vec(),
+        1,
+    );
+    assert!(matches!(
+        verify_cob_op(&zero_op, &peers),
+        Err(CollabError::SignatureInvalid { .. })
+    ));
+
+    let mut huge_armor = sign_cob_op(
+        &sk,
+        CobKind::Doc,
+        "doc-armor",
+        [0x23; 32],
+        Vec::new(),
+        None,
+        b"ok".to_vec(),
+        1,
+    );
+    huge_armor.sshsig_armor = "A".repeat(513);
+    assert!(matches!(
+        verify_cob_op(&huge_armor, &peers),
+        Err(CollabError::SignatureInvalid { .. })
+    ));
+
+    let db = CollabDb::open_in_memory()?;
+    for ch in ['\u{3164}', '\u{FFF9}'] {
+        assert!(db.save_snapshot(&format!("doc{ch}"), b"x", 1).is_err());
+        assert!(
+            db.upsert_peer(&[1u8; 32], &format!("dev{ch}"), "DesktopGui", false, 1)
+                .is_err()
+        );
+        assert!(
+            db.upsert_peer(&[1u8; 32], "dev", &format!("Cli{ch}"), false, 1)
+                .is_err()
+        );
+    }
+    for bad_doc in [" doc", "doc "] {
+        assert!(db.save_snapshot(bad_doc, b"x", 1).is_err());
+    }
+    for bad_label in [" dev", "dev "] {
+        assert!(
+            db.upsert_peer(&[2u8; 32], bad_label, "DesktopGui", false, 1)
+                .is_err()
+        );
+    }
+    for bad_surface in [" DesktopGui", "DesktopGui "] {
+        assert!(
+            db.upsert_peer(&[2u8; 32], "dev", bad_surface, false, 1)
+                .is_err()
+        );
+    }
+    let bad_row = srx_collab::BlobManifestFileRow {
+        manifest_root: [0x11; 32],
+        file_idx: 0,
+        rel_path: "weights.safetensors".to_owned(),
+        byte_len: 128,
+        cas_digest: [0x22; 32],
+        torrent_meta_blake3: Some([0u8; 32]),
+    };
+    assert!(db.put_blob_manifest_files(&[bad_row]).is_err());
+    Ok(())
+}

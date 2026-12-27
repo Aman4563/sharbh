@@ -577,3 +577,366 @@ fn oidc_jwks_es256_p256_verifies_and_rejects_alg_confusion_and_bad_keys() {
         );
     }
 }
+
+#[test]
+fn oidc_did_web_rfc8628_and_xwing_v2_hardening() {
+    let sk = SigningKey::from_bytes(&[0x51u8; 32]);
+    let pk = sk.verifying_key().to_bytes();
+    let jwks = jwks_for(&sk, "k1");
+    let now = 1_700_000_000i64;
+    let base_claims = || {
+        serde_json::json!({
+            "iss": "https://idp.example.com",
+            "sub": "alice",
+            "aud": "sharbh-cli",
+            "iat": now - 10,
+            "nbf": now - 10,
+            "exp": now + 600,
+        })
+    };
+
+    for ch in ['\u{3164}', '\u{E0001}', '\u{FFF9}'] {
+        assert!(parse_and_validate_did_web(&format!("did:web:idp.example.com:u{ch}")).is_err());
+        let bad_dev = OidcDeviceAuthStart {
+            device_code: format!("dev{ch}1"),
+            user_code: "ABCD-EFGH".to_owned(),
+            verification_uri: "https://idp.example.com/device".to_owned(),
+            expires_in_secs: 600,
+            interval_secs: 5,
+        };
+        assert!(validate_rfc8628_device_auth(&bad_dev).is_err());
+        let bad_user = OidcDeviceAuthStart {
+            device_code: "dev-1".to_owned(),
+            user_code: format!("AB{ch}CD"),
+            verification_uri: "https://idp.example.com/device".to_owned(),
+            expires_in_secs: 600,
+            interval_secs: 5,
+        };
+        assert!(validate_rfc8628_device_auth(&bad_user).is_err());
+
+        let bad_kid = format!("k{ch}1");
+        let bad_jwks = jwks_for(&sk, &bad_kid);
+        let jwt = sign_jwt(&sk, "EdDSA", &bad_kid, &base_claims());
+        assert!(
+            verify_oidc_jwt_with_jwks(
+                &jwt,
+                &bad_jwks,
+                "https://idp.example.com",
+                "sharbh-cli",
+                None,
+                now
+            )
+            .is_err()
+        );
+        let mut sub_claims = base_claims();
+        sub_claims["sub"] = serde_json::json!(format!("alice{ch}"));
+        let jwt_sub = sign_jwt(&sk, "EdDSA", "k1", &sub_claims);
+        assert!(
+            verify_oidc_jwt_with_jwks(
+                &jwt_sub,
+                &jwks,
+                "https://idp.example.com",
+                "sharbh-cli",
+                None,
+                now
+            )
+            .is_err()
+        );
+        let aud = format!("sharbh{ch}cli");
+        let mut aud_claims = base_claims();
+        aud_claims["aud"] = serde_json::json!(aud);
+        let jwt_aud = sign_jwt(&sk, "EdDSA", "k1", &aud_claims);
+        assert!(
+            verify_oidc_jwt_with_jwks(&jwt_aud, &jwks, "https://idp.example.com", &aud, None, now)
+                .is_err()
+        );
+    }
+
+    assert!(parse_and_validate_did_web("did:web:idp.example.com.").is_err());
+    assert!(parse_and_validate_did_web("did:web:idp.example.com:a b").is_err());
+    for bad_uri in [
+        "https://idp.example.com./device",
+        "https://idp.example.com/auth/../admin",
+        "https://idp.example.com/%2e%2e/x",
+        "https://idp.example.com//double",
+        "https://idp.example.com/a b",
+    ] {
+        let s = OidcDeviceAuthStart {
+            device_code: "dev-1".to_owned(),
+            user_code: "ABCD-EFGH".to_owned(),
+            verification_uri: bad_uri.to_owned(),
+            expires_in_secs: 600,
+            interval_secs: 5,
+        };
+        assert!(
+            validate_rfc8628_device_auth(&s).is_err(),
+            "expected bad URI rejected: {bad_uri}"
+        );
+    }
+    for (dev, user, interval) in [
+        (" dev-1", "ABCD", 5),
+        ("dev-1 ", "ABCD", 5),
+        ("dev-1", " ABCD", 5),
+        ("dev-1", "ABCD ", 5),
+        ("dev-1", "ABCD", 61),
+    ] {
+        let s = OidcDeviceAuthStart {
+            device_code: dev.to_owned(),
+            user_code: user.to_owned(),
+            verification_uri: "https://idp.example.com/device".to_owned(),
+            expires_in_secs: 600,
+            interval_secs: interval,
+        };
+        assert!(validate_rfc8628_device_auth(&s).is_err());
+    }
+
+    // RFC 7515 crit header rejected.
+    let crit_hdr = serde_json::json!({
+        "alg": "EdDSA",
+        "typ": "JWT",
+        "kid": "k1",
+        "crit": ["exp"],
+    });
+    let h = base64url_nopad(crit_hdr.to_string().as_bytes());
+    let p = base64url_nopad(base_claims().to_string().as_bytes());
+    let si = format!("{h}.{p}");
+    let sig = sk.sign(si.as_bytes()).to_bytes();
+    let crit_jwt = format!("{si}.{}", base64url_nopad(&sig));
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &crit_jwt,
+            &jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    // Untrimmed and oversized kid rejected.
+    for bad_kid in [" k1", "k1 ", &"k".repeat(257)] {
+        let bad_jwks = jwks_for(&sk, bad_kid);
+        let jwt = sign_jwt(&sk, "EdDSA", bad_kid, &base_claims());
+        assert!(
+            verify_oidc_jwt_with_jwks(
+                &jwt,
+                &bad_jwks,
+                "https://idp.example.com",
+                "sharbh-cli",
+                None,
+                now
+            )
+            .is_err()
+        );
+    }
+
+    // Duplicate kid in JWKS rejected.
+    let dup_jwks = serde_json::json!({
+        "keys": [
+            { "kty": "OKP", "crv": "Ed25519", "use": "sig", "kid": "k1", "x": base64url_nopad(&pk) },
+            { "kty": "OKP", "crv": "Ed25519", "use": "sig", "kid": "k1", "x": base64url_nopad(&pk) },
+        ]
+    })
+    .to_string();
+    let valid_jwt = sign_jwt(&sk, "EdDSA", "k1", &base_claims());
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &valid_jwt,
+            &dup_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    // JWK alg mismatch rejected.
+    let bad_alg_jwks = serde_json::json!({
+        "keys": [
+            { "kty": "OKP", "crv": "Ed25519", "use": "sig", "alg": "RS256", "kid": "k1", "x": base64url_nopad(&pk) },
+        ]
+    })
+    .to_string();
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &valid_jwt,
+            &bad_alg_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    // Untrimmed/oversized sub and invalid timestamps rejected.
+    for bad_sub in [" alice", "alice ", &"a".repeat(257)] {
+        let mut c = base_claims();
+        c["sub"] = serde_json::json!(bad_sub);
+        let jwt = sign_jwt(&sk, "EdDSA", "k1", &c);
+        assert!(
+            verify_oidc_jwt_with_jwks(
+                &jwt,
+                &jwks,
+                "https://idp.example.com",
+                "sharbh-cli",
+                None,
+                now
+            )
+            .is_err()
+        );
+    }
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &valid_jwt,
+            &jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            0
+        )
+        .is_err()
+    );
+    for (iat, nbf, exp) in [
+        (0i64, Some(now - 10), now + 600),
+        (now - 10, Some(0), now + 600),
+        (now - 10, Some(now + 700), now + 600),
+        (now - 10, None, i64::MAX),
+    ] {
+        let mut c = serde_json::json!({
+            "iss": "https://idp.example.com",
+            "sub": "alice",
+            "aud": "sharbh-cli",
+            "iat": iat,
+            "exp": exp,
+        });
+        if let Some(n) = nbf {
+            c["nbf"] = serde_json::json!(n);
+        }
+        let jwt = sign_jwt(&sk, "EdDSA", "k1", &c);
+        assert!(
+            verify_oidc_jwt_with_jwks(
+                &jwt,
+                &jwks,
+                "https://idp.example.com",
+                "sharbh-cli",
+                None,
+                now
+            )
+            .is_err()
+        );
+    }
+
+    #[cfg(feature = "identity-pqc")]
+    {
+        use srx_collab::{
+            MAX_VAULT_SNAPSHOT_BYTES, VaultCipherEnvelope, X25519Key, XWingKeypair,
+            open_vault_snapshot_v2_xwing, seal_vault_snapshot_v2_xwing,
+        };
+        use srx_proto::{
+            DeviceCert, RecipientStanza, SignerRole, SurfaceKind, VAULT_MASK_ALL_V030,
+        };
+        use zeroize::Zeroizing;
+
+        let writer_sk = SigningKey::from_bytes(&[0x61u8; 32]);
+        let srx_id = [0x12u8; 32];
+        let mut cert = DeviceCert {
+            srx_id,
+            node_id: writer_sk.verifying_key().to_bytes(),
+            device_label: "Desk".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: VAULT_MASK_ALL_V030,
+            role: SignerRole::Operational,
+            issued_entry_hash: [0x34u8; 32],
+        };
+        let recipient_id = [0x45u8; 32];
+        let dummy_pk = vec![0u8; 1216];
+
+        assert!(
+            seal_vault_snapshot_v2_xwing(
+                [0u8; 32],
+                VaultId::Secrets,
+                1,
+                &cert,
+                &writer_sk,
+                &[(recipient_id, dummy_pk.clone())],
+                b"ok"
+            )
+            .is_err()
+        );
+        assert!(
+            seal_vault_snapshot_v2_xwing(
+                srx_id,
+                VaultId::Secrets,
+                0,
+                &cert,
+                &writer_sk,
+                &[(recipient_id, dummy_pk.clone())],
+                b"ok"
+            )
+            .is_err()
+        );
+        cert.vault_mask = 0;
+        assert!(
+            seal_vault_snapshot_v2_xwing(
+                srx_id,
+                VaultId::Secrets,
+                1,
+                &cert,
+                &writer_sk,
+                &[(recipient_id, dummy_pk)],
+                b"ok"
+            )
+            .is_err()
+        );
+        cert.vault_mask = VAULT_MASK_ALL_V030;
+
+        let kp = XWingKeypair {
+            mlkem_ek: Vec::new(),
+            mlkem_dk: Zeroizing::new(Vec::new()),
+            x25519: X25519Key::from_secret_bytes([0x55u8; 32]),
+        };
+        let stanza = RecipientStanza {
+            recipient_id,
+            encap_pk: vec![0u8; 1120],
+            wrapped_dek: vec![0u8; 60],
+        };
+        let make_env = |ver: u16, stanzas: Vec<RecipientStanza>, ct: Vec<u8>| VaultCipherEnvelope {
+            header: VaultEpochHeader {
+                srx_id,
+                vault_id: VaultId::Secrets,
+                vault_epoch: 1,
+                envelope_ver: ver,
+                writer_node_id: cert.node_id,
+                writer_sig: [0u8; 64],
+                stanzas,
+            },
+            nonce: [0u8; 12],
+            ciphertext: ct,
+        };
+        // Future unknown envelope_ver rejected.
+        let future_env = make_env(3, vec![stanza.clone()], vec![0u8; 32]);
+        assert!(matches!(
+            open_vault_snapshot_v2_xwing(&future_env, &cert, recipient_id, &kp, 1, 2),
+            Err(IdentityError::InvalidInput(_))
+        ));
+        // Truncated and oversized ciphertexts rejected.
+        let short_env = make_env(2, vec![stanza.clone()], vec![0u8; 15]);
+        assert!(open_vault_snapshot_v2_xwing(&short_env, &cert, recipient_id, &kp, 1, 2).is_err());
+        let big_env = make_env(
+            2,
+            vec![stanza.clone()],
+            vec![0u8; MAX_VAULT_SNAPSHOT_BYTES + 17],
+        );
+        assert!(open_vault_snapshot_v2_xwing(&big_env, &cert, recipient_id, &kp, 1, 2).is_err());
+        // Zero recipient_id and duplicate recipient stanza rejected.
+        let mut zero_stanza = stanza.clone();
+        zero_stanza.recipient_id = [0u8; 32];
+        let zero_env = make_env(2, vec![zero_stanza], vec![0u8; 32]);
+        assert!(open_vault_snapshot_v2_xwing(&zero_env, &cert, recipient_id, &kp, 1, 2).is_err());
+        let dup_env = make_env(2, vec![stanza.clone(), stanza], vec![0u8; 32]);
+        assert!(open_vault_snapshot_v2_xwing(&dup_env, &cert, recipient_id, &kp, 1, 2).is_err());
+    }
+}

@@ -29,7 +29,7 @@ const MAX_CRL_ENTRY_BYTES: usize = 256;
 const MAX_CRL_SSHSIG_ARMOR_BYTES: usize = 2_048;
 
 fn validate_ed25519_pubkey(bytes: &[u8; 32], op_id_hex: &str) -> Result<VerifyingKey, CollabError> {
-    if bytes == &[0u8; 32] {
+    if bool::from(bytes.ct_eq(&[0u8; 32])) {
         return Err(CollabError::SignatureInvalid {
             op_id_hex: op_id_hex.to_owned(),
         });

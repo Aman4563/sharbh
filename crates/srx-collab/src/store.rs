@@ -304,6 +304,7 @@ impl CollabDb {
             .chars()
             .any(|c| c.is_control() || crate::is_invisible_format(c))
             || doc_id.trim().is_empty()
+            || doc_id.trim() != doc_id
             || doc_id.len() > MAX_DB_DOC_ID_BYTES
         {
             return Err(CollabError::Storage("invalid snapshot doc_id".to_owned()));
@@ -361,6 +362,7 @@ impl CollabDb {
             .chars()
             .any(|c| c.is_control() || crate::is_invisible_format(c))
             || device_label.trim().is_empty()
+            || device_label.trim() != device_label
             || device_label.len() > 256
         {
             return Err(CollabError::Storage("invalid device_label".to_owned()));
@@ -369,6 +371,7 @@ impl CollabDb {
             .chars()
             .any(|c| c.is_control() || crate::is_invisible_format(c))
             || surface.trim().is_empty()
+            || surface.trim() != surface
             || surface.len() > 64
         {
             return Err(CollabError::Storage("invalid surface".to_owned()));
@@ -446,6 +449,11 @@ impl CollabDb {
             if row.cas_digest == [0u8; 32] {
                 return Err(CollabError::Storage(
                     "blob cas_digest must not be all zeros".to_owned(),
+                ));
+            }
+            if row.torrent_meta_blake3 == Some([0u8; 32]) {
+                return Err(CollabError::Storage(
+                    "blob torrent_meta_blake3 must not be all zeros".to_owned(),
                 ));
             }
             if !seen_idx.insert(row.file_idx) {
