@@ -977,7 +977,7 @@ fn page_shell_with_meta(
 </div>\n\
 <label class=\"cvd-toggle\" for=\"cvd-safe\" title=\"Color vision palette (page preview)\" aria-label=\"Color vision palette\">{}<span class=\"sr-only\">Vision</span></label>\n\
 <a class=\"nav-icon-btn\" href=\"https://github.com/Tantrh/sharbh\" rel=\"noopener noreferrer\" aria-label=\"GitHub Repository\">{}</a>\n\
-<button type=\"button\" class=\"mobile-menu-btn\" popovertarget=\"mobile-nav\" aria-label=\"Open menu\">Menu</button>\n\
+<button type=\"button\" class=\"mobile-menu-btn\" popovertarget=\"mobile-nav\" title=\"Menu\" aria-label=\"Open menu\"><svg class=\"icon\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 7h16M4 12h16M4 17h16\"/></svg><span class=\"sr-only\">Menu</span></button>\n\
 </div></div><div class=\"read-progress\" aria-hidden=\"true\"></div></header>\n\
 {mobile_nav}\
 <div id=\"morph-popover\" class=\"morph-popover\" popover=\"auto\" aria-label=\"Effects level\">\n\
