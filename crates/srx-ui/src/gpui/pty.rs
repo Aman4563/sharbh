@@ -443,12 +443,8 @@ impl Element for TerminalGridElement {
 
         let w: f32 = bounds.size.width.into();
         let h: f32 = bounds.size.height.into();
-        let target_cols = ((w - self.inset_w).max(0.0) / cell_w)
-            .floor()
-            .clamp(MIN_TERM_COLS as f32, MAX_TERM_COLS as f32) as u16;
-        let target_rows = ((h - self.inset_h).max(0.0) / line_h)
-            .floor()
-            .clamp(MIN_TERM_ROWS as f32, MAX_TERM_ROWS as f32) as u16;
+        let (target_cols, target_rows) =
+            terminal_grid_for_bounds(w, h, self.inset_w, self.inset_h, cell_w, line_h);
         if !self.kiosk && self.current_dims != Some((target_cols, target_rows)) {
             let entity = self.entity.clone();
             window.defer(cx, move |_window, cx| {
@@ -1459,4 +1455,62 @@ mod tests {
         assert!(!cache.has_key(&key_nord));
         assert_ne!(key_catppuccin, key_nord);
     }
+
+    #[test]
+    fn terminal_grid_for_bounds_guards_non_finite_and_zero_metrics_1056() {
+        let min = (MIN_TERM_COLS as u16, MIN_TERM_ROWS as u16);
+        assert_eq!(
+            terminal_grid_for_bounds(f32::NAN, 400.0, 20.0, 12.0, 8.0, 18.0),
+            min
+        );
+        assert_eq!(
+            terminal_grid_for_bounds(800.0, f32::INFINITY, 20.0, 12.0, 8.0, 18.0),
+            min
+        );
+        assert_eq!(
+            terminal_grid_for_bounds(f32::NEG_INFINITY, 400.0, 20.0, 12.0, 8.0, 18.0),
+            min
+        );
+        assert_eq!(
+            terminal_grid_for_bounds(800.0, 400.0, 20.0, 12.0, 0.0, 18.0),
+            min
+        );
+        assert_eq!(
+            terminal_grid_for_bounds(800.0, 400.0, 20.0, 12.0, 8.0, 0.0),
+            min
+        );
+        assert_eq!(
+            terminal_grid_for_bounds(660.0, 372.0, 20.0, 12.0, 8.0, 18.0),
+            (80, 20)
+        );
+    }
+}
+
+/// Computes bounded terminal `(cols, rows)` from viewport pixel bounds, guarding non-finite inputs (`#1056`).
+pub(crate) fn terminal_grid_for_bounds(
+    width_px: f32,
+    height_px: f32,
+    inset_w: f32,
+    inset_h: f32,
+    cell_w: f32,
+    line_h: f32,
+) -> (u16, u16) {
+    if !width_px.is_finite()
+        || !height_px.is_finite()
+        || !inset_w.is_finite()
+        || !inset_h.is_finite()
+        || !cell_w.is_finite()
+        || !line_h.is_finite()
+        || cell_w <= 0.0
+        || line_h <= 0.0
+    {
+        return (MIN_TERM_COLS as u16, MIN_TERM_ROWS as u16);
+    }
+    let cols = ((width_px - inset_w).max(0.0) / cell_w)
+        .floor()
+        .clamp(MIN_TERM_COLS as f32, MAX_TERM_COLS as f32) as u16;
+    let rows = ((height_px - inset_h).max(0.0) / line_h)
+        .floor()
+        .clamp(MIN_TERM_ROWS as f32, MAX_TERM_ROWS as f32) as u16;
+    (cols, rows)
 }

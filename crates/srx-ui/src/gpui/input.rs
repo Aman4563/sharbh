@@ -63,6 +63,33 @@ impl PartialEq for TextInputImeState {
 
 impl Eq for TextInputImeState {}
 
+/// Returns the first display line of `text`, stripping a trailing `\r` on CRLF input (`#1072`).
+pub(crate) fn first_shaped_line(text: &str) -> &str {
+    text.split('\n').next().unwrap_or("").trim_end_matches('\r')
+}
+
+/// Bounds IME preedit text to `MAX_INPUT_BUF_BYTES` on a UTF-8 boundary and normalizes cursor range (`#1072`).
+pub(crate) fn clamp_preedit_and_cursor(
+    new_text: &str,
+    selected: Option<Range<usize>>,
+) -> (&str, Option<(u32, u32)>) {
+    let mut end = new_text.len().min(MAX_INPUT_BUF_BYTES);
+    while end > 0 && !new_text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let capped = &new_text[..end];
+    let cursor = selected.map(|r| {
+        let a = r.start.min(capped.len());
+        let b = r.end.min(capped.len());
+        let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+        (
+            u32::try_from(lo).unwrap_or(u32::MAX),
+            u32::try_from(hi).unwrap_or(u32::MAX),
+        )
+    });
+    (capped, cursor)
+}
+
 impl TextInputImeState {
     /// Clears any active composition overlay.
     pub fn clear(&mut self) {
@@ -93,7 +120,7 @@ impl TextInputImeState {
 
     fn ensure_shaped_line(&mut self, text: &str, window: &Window) -> &ShapedLine {
         // GPUI's `shape_line` asserts there are no newlines in the shaped segment.
-        let single_line = text.split('\n').next().unwrap_or("");
+        let single_line = first_shaped_line(text);
         if self.cached_line.is_none() || self.cached_text != single_line {
             let font = window.text_style().font();
             let run = TextRun {
@@ -451,17 +478,22 @@ impl EntityInputHandler for SharbhDesktopView {
             return;
         }
         // Keep IME preedit ephemeral so committed BufferRev never mutates mid-composition.
+        let (capped, cursor) = clamp_preedit_and_cursor(new_text, new_selected_range);
+        if capped.is_empty() {
+            self.ime_state.clear();
+            cx.notify();
+            return;
+        }
         let base_utf16 = self
             .active_input_text()
             .as_deref()
             .map(utf16_len)
             .unwrap_or(0);
         let start_u16 = range.map_or(base_utf16, |r| r.start.min(base_utf16));
-        let preedit_len = utf16_len(new_text);
-        let cursor = new_selected_range.map(|r| (r.start as u32, r.end as u32));
+        let preedit_len = utf16_len(capped);
         self.ime_state.preedit = Some(ImePreedit {
             anchor: CharOffset(start_u16 as u64),
-            text: new_text.to_owned(),
+            text: capped.to_owned(),
             cursor_range: cursor,
         });
         self.ime_state.marked_utf16_range = Some(start_u16..start_u16.saturating_add(preedit_len));
@@ -609,5 +641,21 @@ mod tests {
             panic!("active doc missing");
         }
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn clamp_preedit_cursor_and_crlf_line_1072() {
+        let oversized = "é".repeat(MAX_INPUT_BUF_BYTES);
+        let (capped, cur) = clamp_preedit_and_cursor(&oversized, Some(usize::MAX..4));
+        assert!(capped.len() <= MAX_INPUT_BUF_BYTES);
+        assert!(oversized.is_char_boundary(capped.len()));
+        assert_eq!(cur, Some((4, capped.len() as u32)));
+
+        let (small, inverted) = clamp_preedit_and_cursor("abcdef", Some(8..2));
+        assert_eq!(small, "abcdef");
+        assert_eq!(inverted, Some((2, 6)));
+
+        assert_eq!(first_shaped_line("hello\r\nworld"), "hello");
+        assert_eq!(first_shaped_line("plain\r"), "plain");
     }
 }

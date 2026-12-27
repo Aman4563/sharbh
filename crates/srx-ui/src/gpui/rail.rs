@@ -72,6 +72,9 @@ fn emit_dir_rows(
     }
 }
 
+/// Maximum directory nesting depth allocated on the explorer tree (`#1058`).
+const MAX_EXPLORER_TREE_DEPTH: usize = 32;
+
 /// Builds deterministic sorted explorer rows (directories before files, respecting collapsed dirs).
 #[must_use]
 pub fn build_explorer_tree_rows(
@@ -85,7 +88,11 @@ pub fn build_explorer_tree_rows(
             .take(MAX_FLAT_FILTER_ROWS)
             .map(|rel| ExplorerTreeRow {
                 path: rel.clone(),
-                name: rel.rsplit('/').next().unwrap_or(rel.as_str()).to_owned(),
+                name: rel
+                    .split(['/', '\\'])
+                    .rfind(|s| !s.is_empty())
+                    .unwrap_or(rel.as_str())
+                    .to_owned(),
                 depth: 0,
                 is_dir: false,
                 is_collapsed: false,
@@ -95,19 +102,23 @@ pub fn build_explorer_tree_rows(
 
     let mut root = DirNode::default();
     for rel in paths {
-        let trimmed = rel.trim_matches('/');
-        if trimmed.is_empty() {
+        let segs: Vec<&str> = rel.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+        if segs.is_empty() {
             continue;
         }
-        let mut segments = trimmed.split('/').peekable();
+        let norm = segs.join("/");
+        let dir_count = segs.len().saturating_sub(1);
+        let walk_dirs = dir_count.min(MAX_EXPLORER_TREE_DEPTH);
         let mut cursor = &mut root;
-        while let Some(seg) = segments.next() {
-            if segments.peek().is_some() {
-                cursor = cursor.dirs.entry(seg.to_owned()).or_default();
-            } else {
-                cursor.files.insert(seg.to_owned(), trimmed.to_owned());
-            }
+        for &seg in segs.iter().take(walk_dirs) {
+            cursor = cursor.dirs.entry(seg.to_owned()).or_default();
         }
+        let leaf_name = if dir_count > MAX_EXPLORER_TREE_DEPTH {
+            segs[MAX_EXPLORER_TREE_DEPTH..].join("/")
+        } else {
+            segs[dir_count].to_owned()
+        };
+        cursor.files.insert(leaf_name, norm);
     }
 
     let mut out = Vec::new();
@@ -850,5 +861,30 @@ mod tests {
         let flat = build_explorer_tree_rows(&paths, &collapsed, true);
         assert_eq!(flat.len(), 4);
         assert!(flat.iter().all(|r| r.depth == 0 && !r.is_dir));
+    }
+
+    #[test]
+    fn explorer_tree_normalizes_slashes_and_bounds_depth_1058() {
+        let deep = format!(
+            "{}/leaf.rs",
+            (0..256)
+                .map(|i| format!("d{i}"))
+                .collect::<Vec<_>>()
+                .join("/")
+        );
+        let paths = vec![
+            "src//nested///lib.rs".to_owned(),
+            r"win\sub\main.rs".to_owned(),
+            deep,
+        ];
+        let rows = build_explorer_tree_rows(&paths, &BTreeSet::new(), false);
+        assert!(rows.iter().all(|r| !r.name.is_empty()));
+        assert!(rows.iter().any(|r| r.path == "src/nested/lib.rs"));
+        assert!(rows.iter().any(|r| r.path == "win/sub/main.rs"));
+        assert!(rows.iter().all(|r| r.depth <= MAX_EXPLORER_TREE_DEPTH));
+
+        let flat = build_explorer_tree_rows(&paths[..2], &BTreeSet::new(), true);
+        assert_eq!(flat[0].name, "lib.rs");
+        assert_eq!(flat[1].name, "main.rs");
     }
 }
