@@ -1128,3 +1128,144 @@ fn identity_v040_es256_p256_federation_rpc_roundtrip() -> Result<(), Box<dyn std
     let _ = fs::remove_dir_all(&workspace);
     Ok(())
 }
+
+// Throwaway test-only 2048-bit RSA PKCS#1 DER key for RS256 RPC integration tests.
+const TEST_RSA_2048_PKCS1_DER_HEX: &str = concat!(
+    "308204a20201000282010100991fd06227b27ca3fe71a651667f8821bc27681ecc76b9823e042d11d8f2d2e7d700b636",
+    "c15ced44596518abd02b881768abecb084592802c3dee241723940abeca2d04413919129c0d180688328143419b9c3ef",
+    "42ae9800b9e2c80f4cb6729148f4d191b0e0d16285422019cbb363e5cab48b63680952c07bc8f136cc58831a0fb279c7",
+    "f5f1848e5ad80d718b8184248bac729c511fd1bc29efbfbfae9eb0a484b0638e9e80480355830f0b5baf7fd71f57b5a2",
+    "181b8f4394587a5a93e157ee7359621140f88d018fdfafb1d40dac169ff1b7d6b60b7a16b0244fa2501915d66f7fb8e7",
+    "51ffd2320b68dde817dcd00103950ea21afc5fac9a3923f342ed7421020301000102820100010e8e27f9f17fc3660084",
+    "cf05051651c7f45701f7694e5dcec31a9ddd4077ccda82b51495ab12dc28e8760e2186b0b970a32c795f6b24c7e2c589",
+    "6192ec959204dfc4238ed05a0f240c8e1fffdfbe9bf41d8073b34dc9db74c252f280160b9e6316dad21af017a1e01cea",
+    "6478851ec8643e1b6ed935f9ede82ccfe00ff30071f7dce8e2e266db2bc03760fada6601169edb7c61fa839cc24d37be",
+    "67f79917cf7a6fc66efe8f56f0764968a6c93f5c06d4266b22f4a193566ed1db4819b8a9db19905e3f28c4bf9861be94",
+    "55e3207ac69720ccbc69a5c1084cf1c906fd57b7f573156ce3651160cdcee97d447edd6bd8d8f23a202bba9d3e229b50",
+    "be012f252d02818100d4f4ee02e1e7e3f3cebb0f62fa5c3dd838080c596e7f0c96f5ab4d642c872dcd3e8156640edc77",
+    "eb10db1146f02b87cf25ad3e353ee85d3202ff065405fc3da2a073244f683e80755f69b3ee5cbd1af092b973555d445f",
+    "a49c7242895db2f9b320b29c56534d87967ef8098bd1caf603cf44fa49f4594b7cc1733cdf4ceb541b02818100b812f5",
+    "57afa21c649000651e3316d9a89ba59589e06835710e2253347479913b7f33a70c31200a4fcadc485ce852027d376755",
+    "41970f5e95e9797772157af14dd99d571d85c5ba6918b674fdafb3da4e49eef5875af27c5326b3633ffa1c2d35c588a5",
+    "a10e1b10c658345c0266909981c1317a2df9abc5d987962a3ed396c4730281802dc21b4a5f443684f2ccdaf787983e69",
+    "b1507966d60952a9354c83aa9caec736acd199c09238e9438731ab3ab4ec85980b1e78997454f58183874cd2cd1e7017",
+    "fba6020d55f6e81f504b24307998e0ab04bbf87e453625def706ce293a0af5007a6c268f9e02b0b9b3ba944288e7b589",
+    "080668496fc9a820bc688891eab33e3502818020fcfccd0f23cd54d45dcdc160c48a9365f981d828c8643373a6012558",
+    "6e64f1b5b52b0dcb4c03ad131cf136fd479d3c958e46402ff3482f339d5a23aee7ce90f61bf57dcbf88894c72203cb67",
+    "0ea363fe69fdc4992ef5caed179f04db2ceb8944725dc48443a378f85bc1d5884e07c4b23bccbaaa90f72f29d66691c5",
+    "d7b2330281801cd55b308cae52deb50902d07997620f239a07c6d79eb80869f33417e21017c2dddf88dc96a58aa24289",
+    "df07fd38afb45d46afde4a69a31dc66eb46d73ff6e86f3701ba3d139819b30af2ae1ca8bc8df3d631a364ac59e30feaf",
+    "de1f7de5c6638c0a2ada2c1c7274c9d182de54e5422e636bb235e2e6a6eee2ef9a4ceb5bf38b"
+);
+
+#[test]
+fn identity_v040_rs256_rsa_federation_rpc_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    use ring::rand::SystemRandom;
+    use ring::rsa::{KeyPair as RsaKeyPair, PublicKeyComponents};
+    use ring::signature::RSA_PKCS1_SHA256;
+
+    let state_dir = temp_dir("v040-rs256");
+    let workspace = temp_dir("v040-rs256-ws");
+    let mut rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+    let init_req = serde_json::to_vec(&IdInitReq {
+        device_label: "Primary".to_owned(),
+        export_recovery_kit: false,
+        source_trust_rank: 4,
+    })?;
+    let _ = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_INIT, init_req))?;
+    rt.axes.egress = EgressTier::LanVpnMesh;
+
+    let mut der = Vec::with_capacity(TEST_RSA_2048_PKCS1_DER_HEX.len() / 2);
+    for pair in TEST_RSA_2048_PKCS1_DER_HEX.as_bytes().as_chunks::<2>().0 {
+        let s = std::str::from_utf8(pair)?;
+        der.push(u8::from_str_radix(s, 16)?);
+    }
+    let rng = SystemRandom::new();
+    let kp = RsaKeyPair::from_der(&der).map_err(|_| "load rsa keypair")?;
+    let comps = PublicKeyComponents::<Vec<u8>>::from(kp.public());
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs() as i64;
+    let header = b64url_nopad(
+        serde_json::json!({ "alg": "RS256", "typ": "JWT", "kid": "rsa-k1" })
+            .to_string()
+            .as_bytes(),
+    );
+    let payload = b64url_nopad(
+        serde_json::json!({
+            "iss": "https://idp.example.com",
+            "sub": "carol-rs256",
+            "aud": "sharbh-cli",
+            "iat": now_secs - 5,
+            "exp": now_secs + 600,
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let sig_input = format!("{header}.{payload}");
+    let mut sig = vec![0u8; kp.public().modulus_len()];
+    kp.sign(&RSA_PKCS1_SHA256, &rng, sig_input.as_bytes(), &mut sig)
+        .map_err(|_| "sign rs256")?;
+    let jwt = format!("{sig_input}.{}", b64url_nopad(&sig));
+    let jwks_json = serde_json::json!({
+        "keys": [{
+            "kty": "RSA",
+            "use": "sig",
+            "alg": "RS256",
+            "kid": "rsa-k1",
+            "n": b64url_nopad(&comps.n),
+            "e": b64url_nopad(&comps.e),
+        }]
+    })
+    .to_string();
+
+    let bind_req = IdFederationBindReq {
+        jwt: jwt.clone(),
+        jwks_json,
+        expected_issuer: "https://idp.example.com".to_owned(),
+        expected_audience: "sharbh-cli".to_owned(),
+        expected_did_web: None,
+        actor_surface: Some(SurfaceKind::DesktopGui),
+        source_trust_rank: 4,
+    };
+    let (ok_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_FEDERATION_BIND, serde_json::to_vec(&bind_req)?),
+    )?;
+    let ok_resp: IdFederationBindResp = serde_json::from_slice(&ok_bytes)?;
+    assert!(ok_resp.bound);
+    let rec = ok_resp.record.ok_or("missing RS256 federation record")?;
+    assert_eq!(rec.subject, "carol-rs256");
+
+    let (list_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_FEDERATION_LIST, vec![]),
+    )?;
+    let list_resp: IdFederationListResp = serde_json::from_slice(&list_bytes)?;
+    assert_eq!(list_resp.bindings.len(), 1);
+
+    let (rev_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(
+            CMD_ID_FEDERATION_REVOKE,
+            serde_json::to_vec(&IdFederationRevokeReq {
+                attestation_id_hex: rec.attestation_id_hex,
+            })?,
+        ),
+    )?;
+    let rev_resp: IdFederationRevokeResp = serde_json::from_slice(&rev_bytes)?;
+    assert!(rev_resp.revoked);
+
+    // Audit log never stores raw JWT.
+    let audit = AuditStore::open(&state_dir.join("srx-audit.db"), BreakerConfig::default())?;
+    for ev in audit.recent_events(50, Some(AuditCategory::IdentityEvent))? {
+        assert!(!ev.payload_jcs.contains(&jwt));
+    }
+
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&workspace);
+    Ok(())
+}

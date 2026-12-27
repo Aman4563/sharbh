@@ -1976,9 +1976,15 @@ struct JwkEntry {
     #[cfg_attr(not(feature = "identity-sync"), allow(dead_code))]
     #[serde(default)]
     y: Option<String>,
+    #[cfg_attr(not(feature = "identity-sync"), allow(dead_code))]
+    #[serde(default)]
+    n: Option<String>,
+    #[cfg_attr(not(feature = "identity-sync"), allow(dead_code))]
+    #[serde(default)]
+    e: Option<String>,
 }
 
-/// Verifies a stateless `EdDSA` (`Ed25519`) or `ES256` (`P-256`, `identity-sync`) OIDC JWT against JWKS.
+/// Verifies a stateless `EdDSA` (`Ed25519`), `ES256` (`P-256`, `identity-sync`), or `RS256` (`RSA` 2048-8192, `identity-sync`) OIDC JWT against JWKS.
 pub fn verify_oidc_jwt_with_jwks(
     jwt: &str,
     jwks_json: &str,
@@ -2142,9 +2148,67 @@ pub fn verify_oidc_jwt_with_jwks(
                 return Err(invalid("JWT alg ES256 requires identity-sync feature"));
             }
         }
+        "RS256" => {
+            #[cfg(feature = "identity-sync")]
+            {
+                let jwk = jwks
+                    .keys
+                    .iter()
+                    .find(|k| {
+                        k.kid.as_deref() == Some(kid.as_str())
+                            && k.kty == "RSA"
+                            && k.key_use.as_deref().is_none_or(|u| u == "sig")
+                            && k.alg.as_deref().is_none_or(|a| a == "RS256")
+                    })
+                    .ok_or_else(|| invalid("no matching RSA signing key found in JWKS"))?;
+                let n_b64 = jwk
+                    .n
+                    .as_deref()
+                    .ok_or_else(|| invalid("matching JWK missing n RSA modulus"))?;
+                let e_b64 = jwk
+                    .e
+                    .as_deref()
+                    .ok_or_else(|| invalid("matching JWK missing e RSA exponent"))?;
+                let n_bytes = decode_base64url_nopad(n_b64)?;
+                let e_bytes = decode_base64url_nopad(e_b64)?;
+                if !(256..=1024).contains(&n_bytes.len()) || n_bytes.first() == Some(&0) {
+                    return Err(invalid(
+                        "RSA JWK n must be 2048-8192 bits without leading zero",
+                    ));
+                }
+                if e_bytes.is_empty()
+                    || e_bytes.len() > 8
+                    || e_bytes.first() == Some(&0)
+                    || e_bytes.last().is_none_or(|b| b & 1 == 0)
+                    || e_bytes.as_slice() == [1]
+                {
+                    return Err(invalid(
+                        "RSA JWK e must be an odd exponent >= 3 without leading zero",
+                    ));
+                }
+                if sig_bytes.len() != n_bytes.len() {
+                    return Err(invalid("RS256 signature length must match RSA modulus"));
+                }
+                ring::signature::RsaPublicKeyComponents {
+                    n: n_bytes.as_slice(),
+                    e: e_bytes.as_slice(),
+                }
+                .verify(
+                    &ring::signature::RSA_PKCS1_2048_8192_SHA256,
+                    signing_input.as_bytes(),
+                    &sig_bytes,
+                )
+                .map_err(|_| invalid("JWT RS256 signature verification failed"))?;
+            }
+            #[cfg(not(feature = "identity-sync"))]
+            {
+                let _ = (sig_bytes, jwks, signing_input);
+                return Err(invalid("JWT alg RS256 requires identity-sync feature"));
+            }
+        }
         _ => {
             return Err(invalid(
-                "JWT alg must be EdDSA or ES256; alg:none and others rejected",
+                "JWT alg must be EdDSA, ES256, or RS256; alg:none and others rejected",
             ));
         }
     }
