@@ -169,6 +169,22 @@ pub fn build_tv_wallboard_model(
     }
 }
 
+/// Clamps TV wallboard viewport pixel dimensions before `u32` conversion, guarding non-finite inputs (`#1062`).
+#[must_use]
+pub(crate) fn sanitize_tv_viewport_px(window_size_px: (f32, f32)) -> (u32, u32) {
+    let w = if window_size_px.0.is_finite() && window_size_px.0 > 0.0 {
+        window_size_px.0.clamp(640.0, 16_384.0) as u32
+    } else {
+        640
+    };
+    let h = if window_size_px.1.is_finite() && window_size_px.1 > 0.0 {
+        window_size_px.1.clamp(360.0, 16_384.0) as u32
+    } else {
+        360
+    };
+    (w, h)
+}
+
 /// Renders the dedicated read-only ten-foot TV kiosk wallboard (`INV-SURF-10`).
 pub fn render_tv_wallboard(
     view: &SharbhDesktopView,
@@ -182,8 +198,7 @@ pub fn render_tv_wallboard(
     let intent = view.shell.active_effect_intent();
     let card_r = morph_card_radius_px(intent);
     let chip_r = morph_chip_radius_px(intent);
-    let screen_w = window_size_px.0.max(640.0) as u32;
-    let screen_h = window_size_px.1.max(360.0) as u32;
+    let (screen_w, screen_h) = sanitize_tv_viewport_px(window_size_px);
     let model = build_tv_wallboard_model(
         view,
         screen_w,
@@ -468,6 +483,21 @@ mod tests {
         assert_eq!(
             safety_tile.map(|t| t.detail_line.as_str()),
             Some("PTC PAUSED · Read-only TV")
+        );
+    }
+
+    #[test]
+    fn sanitize_tv_viewport_clamps_non_finite_and_oversized_1062() {
+        assert_eq!(sanitize_tv_viewport_px((f32::NAN, f32::NAN)), (640, 360));
+        assert_eq!(
+            sanitize_tv_viewport_px((f32::INFINITY, f32::NEG_INFINITY)),
+            (640, 360)
+        );
+        assert_eq!(sanitize_tv_viewport_px((-10.0, 0.0)), (640, 360));
+        assert_eq!(sanitize_tv_viewport_px((1920.0, 1080.0)), (1920, 1080));
+        assert_eq!(
+            sanitize_tv_viewport_px((99_999.0, 50_000.0)),
+            (16_384, 16_384)
         );
     }
 }

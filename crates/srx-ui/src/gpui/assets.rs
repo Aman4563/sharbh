@@ -71,9 +71,20 @@ pub fn resolve_icon_id(name: &str) -> IconId {
     IconId::Ui(UiIcon::Info)
 }
 
+/// Maps non-finite or non-positive icon sizes to `16.0` px and clamps positive sizes to `1.0..=1024.0` (`#1054`).
+#[must_use]
+pub(crate) fn sanitize_icon_size_px(size_px: f32) -> f32 {
+    if !size_px.is_finite() || size_px <= 0.0 {
+        16.0
+    } else {
+        size_px.clamp(1.0, 1024.0)
+    }
+}
+
 /// Selects the nearest optical stroke tier for a target pixel dimension.
 #[must_use]
 pub fn optical_size_for(size_px: f32) -> OpticalSize {
+    let size_px = sanitize_icon_size_px(size_px);
     if size_px <= 17.0 {
         OpticalSize::Size16
     } else if size_px <= 22.0 {
@@ -92,6 +103,7 @@ pub fn icon_id_styled(
     style: IconStyle,
     color: Rgba8,
 ) -> impl IntoElement {
+    let size_px = sanitize_icon_size_px(size_px);
     let key = IconCacheKey::new(id, optical_size_for(size_px), style);
     let tess = ICON_CACHE.with(|cache| cache.borrow_mut().get_or_tessellate(key));
     let target_color = rgba8(color);
@@ -389,5 +401,29 @@ mod tests {
             resolve_file_icon("wave3/pn_core/src/overlay.sn", false).icon,
             FileIcon::Shulni
         );
+    }
+
+    #[test]
+    fn sanitize_icon_size_and_optical_tier_guard_non_finite_1054() {
+        assert_eq!(sanitize_icon_size_px(f32::NAN), 16.0);
+        assert_eq!(sanitize_icon_size_px(f32::INFINITY), 16.0);
+        assert_eq!(sanitize_icon_size_px(f32::NEG_INFINITY), 16.0);
+        assert_eq!(sanitize_icon_size_px(0.0), 16.0);
+        assert_eq!(sanitize_icon_size_px(-8.0), 16.0);
+        assert_eq!(sanitize_icon_size_px(0.25), 1.0);
+        assert_eq!(sanitize_icon_size_px(16.0), 16.0);
+        assert_eq!(sanitize_icon_size_px(20.0), 20.0);
+        assert_eq!(sanitize_icon_size_px(30.0), 30.0);
+        assert_eq!(sanitize_icon_size_px(48.0), 48.0);
+        assert_eq!(sanitize_icon_size_px(2048.0), 1024.0);
+
+        assert_eq!(optical_size_for(f32::NAN), OpticalSize::Size16);
+        assert_eq!(optical_size_for(f32::INFINITY), OpticalSize::Size16);
+        assert_eq!(optical_size_for(-8.0), OpticalSize::Size16);
+        assert_eq!(optical_size_for(16.0), OpticalSize::Size16);
+        assert_eq!(optical_size_for(20.0), OpticalSize::Size20);
+        assert_eq!(optical_size_for(30.0), OpticalSize::Size24);
+        assert_eq!(optical_size_for(48.0), OpticalSize::Size48Tv);
+        assert_eq!(optical_size_for(2048.0), OpticalSize::Size48Tv);
     }
 }

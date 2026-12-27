@@ -14,4 +14,4 @@ pub use input::{SrxTextField, SrxTextInput, sanitize_text_for_input};
 pub use modal::{ModalConfig, render_clamped_modal};
 pub use panels::render_focus_stable_panel;
 pub use tree::{clamped_tree_indent_px, tree_truncation_label};
-pub use zone0::render_zone0_overlay_slot;
+pub use zone0::{Zone0SlotMetrics, render_zone0_overlay_slot};

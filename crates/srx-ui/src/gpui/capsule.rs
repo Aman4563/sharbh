@@ -283,10 +283,12 @@ pub fn render_approval_capsule(
         &cap,
         hc,
         shadows_allowed,
-        560.0,
-        dm.capsule_pad_px as f32,
-        dm.capsule_gap_px as f32,
-        card_r,
+        crate::gpui::widgets::Zone0SlotMetrics {
+            max_w_px: 560.0,
+            pad_px: dm.capsule_pad_px as f32,
+            gap_px: dm.capsule_gap_px as f32,
+            card_radius_px: card_r,
+        },
         card_body,
     )
 }

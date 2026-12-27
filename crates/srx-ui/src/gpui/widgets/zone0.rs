@@ -7,15 +7,21 @@ use gpui::{
 };
 use srx_icons::theme::SafetyCapsuleStyle;
 
+/// Layout geometry metrics for [`render_zone0_overlay_slot`].
+#[derive(Debug, Clone, Copy)]
+pub struct Zone0SlotMetrics {
+    pub max_w_px: f32,
+    pub pad_px: f32,
+    pub gap_px: f32,
+    pub card_radius_px: f32,
+}
+
 /// Renders the opaque, unblurred, non-dismissible Zone 0 SafetyCapsule overlay slot.
 pub fn render_zone0_overlay_slot(
     cap: &SafetyCapsuleStyle,
     high_contrast: bool,
     shadows_allowed: bool,
-    max_w_px: f32,
-    pad_px: f32,
-    gap_px: f32,
-    card_radius_px: f32,
+    metrics: Zone0SlotMetrics,
     card_body: AnyElement,
 ) -> AnyElement {
     let scrim_alpha = (f32::from(cap.scrim_min_alpha()) / 255.0).max(0.55);
@@ -42,13 +48,13 @@ pub fn render_zone0_overlay_slot(
                 .debug_selector(|| "safety-capsule-card".to_owned())
                 .flex()
                 .flex_col()
-                .w(px(max_w_px))
+                .w(px(metrics.max_w_px))
                 .max_w_full()
                 .max_h_full()
                 .overflow_hidden()
-                .gap(px(gap_px))
-                .p(px(pad_px))
-                .rounded(px(card_radius_px))
+                .gap(px(metrics.gap_px))
+                .p(px(metrics.pad_px))
+                .rounded(px(metrics.card_radius_px))
                 .bg(rgba8(cap.bg()))
                 .when(high_contrast, |el| el.border_2())
                 .when(!high_contrast, |el| el.border_1())
