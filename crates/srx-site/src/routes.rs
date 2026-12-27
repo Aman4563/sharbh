@@ -240,10 +240,12 @@ fn build_doc_route_map(
         map.insert("design/roadmap.md".to_owned(), "/roadmap/".to_owned());
         map.insert("pitch/README.md".to_owned(), "/investors/".to_owned());
         map.insert("learn/README.md".to_owned(), "/learn/".to_owned());
+        map.insert("learn/katas.yaml".to_owned(), "/learn/katas/".to_owned());
         for (slug, doc) in &data.learn_handbooks {
             map.insert(doc.rel_path.clone(), format!("/learn/{slug}/"));
         }
     } else {
+        map.insert("learn/katas.yaml".to_owned(), "/learn/katas/".to_owned());
         for (slug, doc) in &data.learn_handbooks {
             if slug == "troubleshooting" || slug.starts_with("cookbook-") {
                 map.insert(doc.rel_path.clone(), format!("/learn/{slug}/"));
@@ -2142,6 +2144,7 @@ fn build_llms_txt(data: &SiteData, p: &DocPrefix, resolver: &UrlResolver) -> Str
     llms.push_str("\n## Product Pages\n");
     for (route, label) in [
         ("/journeys/", "Six-Surface Journeys & Wireframe Atlases"),
+        ("/learn/katas/", "Sharbh Onboarding Katas"),
         (
             "/reference/",
             "Source-Verified Reference (CLI, Crates, Diagnostics, Environment)",
@@ -2759,6 +2762,14 @@ fn build_gh_pages(
         "CLI commands, workspace crates, diagnostics, environment variables, and governance links.",
         &ref_body,
     );
+    if !data.katas.is_empty() {
+        insert(
+            "/learn/katas/",
+            "Sharbh Onboarding Katas",
+            "Offline rustc_test exercises in a gitignored local scratch workspace.",
+            &render_learn_katas(SiteTarget::GhPages, data, resolver),
+        );
+    }
     for (slug, doc) in &data.learn_handbooks {
         if slug == "troubleshooting" || slug.starts_with("cookbook-") {
             let ren = render_markdown_doc_with_assets(
@@ -4416,6 +4427,14 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         "CLI commands, workspace crates, diagnostics, environment variables, and governance links.",
         &render_reference_page(&p, mode, data, resolver),
     );
+    if !data.katas.is_empty() {
+        insert(
+            "/learn/katas/",
+            "Sharbh Onboarding Katas",
+            "Offline rustc_test exercises in a gitignored local scratch workspace.",
+            &render_learn_katas(SiteTarget::Website, data, resolver),
+        );
+    }
     for (slug, doc) in &data.learn_handbooks {
         if slug == "quickstart" || PERSONA_TRACKS.iter().any(|t| t.slug == slug) {
             continue;
@@ -5043,9 +5062,51 @@ fn render_search_directory(
                 html_escape(&e.summary),
             ));
         }
+        let katas_href = resolver.href("/learn/katas/");
+        for k in &data.katas {
+            s.push_str(&format!(
+                "<tr><td>Kata</td><td><a href=\"{katas_href}#kata-{}\"><code>{}</code></a></td><td>{}</td></tr>\n",
+                html_escape(&k.id),
+                html_escape(&k.id),
+                html_escape(&k.summary),
+            ));
+        }
         s.push_str("</tbody></table></div>\n</section>\n<!--/email_off-->\n");
     }
     s.push_str(render_trika_cross_links());
+    s
+}
+
+fn render_learn_katas(target: SiteTarget, data: &SiteData, resolver: &UrlResolver) -> String {
+    let home = html_escape(&resolver.href("/"));
+    let (parent_href, parent_label) = match target {
+        SiteTarget::Website => (html_escape(&resolver.href("/learn/")), "Learn"),
+        SiteTarget::GhPages => (html_escape(&resolver.href("/reference/")), "Reference"),
+    };
+    let mut s = format!(
+        "<!--email_off-->\n<p class=\"breadcrumb\"><a href=\"{home}\">Home</a> / <a href=\"{parent_href}\">{parent_label}</a> / Katas</p>\n\
+<h1>Sharbh Onboarding Katas</h1>\n\
+<p class=\"lead\">Practice Sharbh invariants locally with <code>cargo xtask learn</code>. Edits live in gitignored <code>.srx/learn-scratch/&lt;id&gt;/</code> to keep <code>git status</code> clean (not an OS security sandbox).</p>\n\
+<pre><code>cargo xtask learn list\ncargo xtask learn next\ncargo xtask learn check --all</code></pre>\n\
+<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Kata</th><th>Track</th><th>Verifier</th><th>Expected Fail</th><th>Summary &amp; Hint</th><th>Commands</th></tr></thead><tbody>\n"
+    );
+    for k in &data.katas {
+        s.push_str(&format!(
+            "<tr id=\"kata-{}\"><td><code>{}</code><br>{}</td><td>{}<br><span class=\"muted\">{}</span></td><td><code>{}</code></td><td><code>{}</code></td><td>{}<br><span class=\"muted\">Hint: {}</span></td><td><code>cargo xtask learn start {}</code><br><code>cargo xtask learn check {}</code></td></tr>\n",
+            html_escape(&k.id),
+            html_escape(&k.id),
+            html_escape(&k.title),
+            html_escape(&k.track),
+            html_escape(&k.difficulty),
+            html_escape(&k.verifier),
+            html_escape(&k.expected_fail_signature),
+            html_escape(&k.summary),
+            html_escape(&k.hint),
+            html_escape(&k.id),
+            html_escape(&k.id),
+        ));
+    }
+    s.push_str("</tbody></table></div>\n<!--/email_off-->\n");
     s
 }
 

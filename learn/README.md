@@ -13,8 +13,9 @@ Choose the entry door that matches your goal today.
 | Goal | First Step | Next Link |
 | :--- | :--- | :--- |
 | **Run it in 5 minutes** | Run `cargo run -p srx -- demo --json` offline. | [quickstart.md](./quickstart.md) |
+| **Practice local katas** | Run `cargo xtask learn list` in `.srx/learn-scratch/` (not an OS sandbox). | [katas.yaml](./katas.yaml) |
 | **Submit your first PR** | Fork on GitHub, run `cargo xtask install-hooks`, and commit with `git commit -s`. | [CONTRIBUTING.md](../CONTRIBUTING.md) |
-| **Work with an AI agent** | Open the repo in your agent runtime and run `/start <slug>`. | [.agents/doors/start.md](../.agents/doors/start.md) |
+| **Work with an AI agent** | Open the repo in your agent runtime and run `/onboard` or `/start <slug>`. | [.agents/doors/onboard.md](../.agents/doors/onboard.md) |
 
 ## Plain-English Key Terms
 

@@ -375,6 +375,19 @@ pub struct ReferenceFacts {
     pub envs: Vec<RefEnv>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KataEntry {
+    pub id: String,
+    pub track: String,
+    pub difficulty: String,
+    pub verifier: String,
+    pub entry_file: String,
+    pub expected_fail_signature: String,
+    pub title: String,
+    pub summary: String,
+    pub hint: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct SiteData {
     pub repo_root: PathBuf,
@@ -394,6 +407,7 @@ pub struct SiteData {
     pub guide_docs: Vec<DocPage>,
     pub learn_handbooks: BTreeMap<String, DocPage>,
     pub ref_facts: ReferenceFacts,
+    pub katas: Vec<KataEntry>,
     pub changelog_md: String,
     pub matrix_md: String,
     pub roadmap_md: String,
@@ -623,6 +637,7 @@ pub fn ingest_repo(
     let guide_docs = load_guide_docs(root)?;
     let learn_handbooks = load_learn_handbooks(root)?;
     let ref_facts = load_reference_facts(root)?;
+    let katas = load_katas(root)?;
 
     let changelog_path = root.join("CHANGELOG.md");
     let changelog_md = if changelog_path.is_file() {
@@ -680,6 +695,7 @@ pub fn ingest_repo(
         guide_docs,
         learn_handbooks,
         ref_facts,
+        katas,
         changelog_md,
         matrix_md,
         roadmap_md,
@@ -2234,6 +2250,57 @@ fn is_ref_safe(s: &str) -> bool {
                 '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
             )
     })
+}
+
+fn load_katas(root: &Path) -> Result<Vec<KataEntry>, SiteError> {
+    let path = root.join("learn/katas.yaml");
+    if !path.is_file() {
+        return Ok(Vec::new());
+    }
+    let raw = read_regular_utf8_capped(&path, MAX_SITE_TEXT_FILE_BYTES)?;
+    let mut katas: Vec<KataEntry> = Vec::new();
+    let mut hints: BTreeMap<String, String> = BTreeMap::new();
+    for (idx, line) in raw.lines().enumerate() {
+        let lineno = idx + 1;
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if !is_ref_safe(trimmed) {
+            return Err(SiteError::InvalidManifest(format!(
+                "learn/katas.yaml:{lineno}: forbidden control or BiDi character"
+            )));
+        }
+        if let Some(rest) = trimmed.strip_prefix("kata:") {
+            let parts: Vec<&str> = rest.trim().split('|').collect();
+            if parts.len() != 8 {
+                return Err(SiteError::InvalidManifest(format!(
+                    "learn/katas.yaml:{lineno}: malformed kata row"
+                )));
+            }
+            katas.push(KataEntry {
+                id: parts[0].trim().to_owned(),
+                track: parts[1].trim().to_owned(),
+                difficulty: parts[2].trim().to_owned(),
+                verifier: parts[3].trim().to_owned(),
+                entry_file: parts[4].trim().to_owned(),
+                expected_fail_signature: parts[5].trim().to_owned(),
+                title: parts[6].trim().to_owned(),
+                summary: parts[7].trim().to_owned(),
+                hint: String::new(),
+            });
+        } else if let Some(rest) = trimmed.strip_prefix("hint:")
+            && let Some((id, h)) = rest.trim().split_once('|')
+        {
+            hints.insert(id.trim().to_owned(), h.trim().to_owned());
+        }
+    }
+    for k in &mut katas {
+        if let Some(h) = hints.remove(&k.id) {
+            k.hint = h;
+        }
+    }
+    Ok(katas)
 }
 
 fn load_reference_facts(root: &Path) -> Result<ReferenceFacts, SiteError> {

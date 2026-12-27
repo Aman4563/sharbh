@@ -3,6 +3,7 @@ repo: sharbh
 version: "0.0.1"
 cmd: cargo|xtask docs check|cargo-xtask-docs-check|shipped||Run doc headers, links, ASD-STE100, and refcheck checks offline.
 cmd: cargo|xtask install-hooks|cargo-xtask-install-hooks|shipped||Configure Git core.hooksPath to use .githooks.
+cmd: cargo|xtask learn|cargo-xtask-learn|shipped||Run local onboarding katas in gitignored .srx/learn-scratch/.
 cmd: cargo|xtask site check|cargo-xtask-site-check|shipped||Build and verify website and gh-pages static outputs.
 cmd: cargo|xtask validate|cargo-xtask-validate|shipped||Run workspace lint, doc, research, and integrity checks.
 cmd: srx|acp|srx-acp|shipped|--sandbox,--state-dir|Run the Agent Client Protocol (ACP v2) JSON-RPC server over stdin/stdout
@@ -119,7 +120,7 @@ cmd: srx|gateway|srx-gateway|shipped||Verify Sharbh Gateway attestations, header
 cmd: srx|gateway check-admission|srx-gateway-check-admission|shipped|--active-streams,--bulk-wave,--json,--mode|Evaluate metered or pack job admission limits offline
 cmd: srx|gateway check-config|srx-gateway-check-config|shipped|--config,--json,--org-mdm,--repo-config|Validate UserGlobal [llm.gateway] config, optional OrgMdm tightening, and optional repo denial
 cmd: srx|gateway parse-headers|srx-gateway-parse-headers|shipped|--config,--file,--header,--json,--key-id,--pubkey,--request-id,--revoked-key|Parse canonical x-srx-* HTTP response headers into GatewayResponseMeta
-cmd: srx|gateway probe|srx-gateway-probe|shipped|--allow-lan-rfc1918,--base-url,--egress-tier,--endpoint,--json,--proxy-bin|Probe live srx-gateway /healthz, /readyz, or /metrics strictly via isolated srx-proxy
+cmd: srx|gateway probe|srx-gateway-probe|shipped|--allow-lan-rfc1918,--base-url,--egress-tier,--endpoint,--json,--pqc-strict-tls,--proxy-bin|Probe live srx-gateway /healthz, /readyz, or /metrics strictly via isolated srx-proxy
 cmd: srx|gateway verify-attestation|srx-gateway-verify-attestation|shipped|--config,--header,--header-file,--json,--key-id,--pubkey,--request-id,--revoked-key|Verify a Base64 x-srx-route-attestation header against a pinned Ed25519 key
 cmd: srx|hub|srx-hub|shipped||Verify static signed Sharbh Hub snapshots and UserPinned model specs offline
 cmd: srx|hub diff|srx-hub-diff|shipped|--allow-rollback,--allow-wasi-plugins,--brand,--json,--new-snapshot,--now-utc,--old-snapshot,--root,--state-dir,--tap|Verify and diff two signed StaticHubSnapshot files offline with rollback detection
@@ -304,7 +305,7 @@ cmd: srx|plugin explain|srx-plugin-explain|shipped|--json,--state-dir,--via-daem
 cmd: srx|plugin hooks|srx-plugin-hooks|shipped|--json,--list,--workspace|Display deterministic hook evaluation order
 cmd: srx|plugin import|srx-plugin-import|shipped|--dry-run,--from,--json|Scan a foreign bundle offline with zero execution (v0.2.0)
 cmd: srx|plugin init|srx-plugin-init|shipped|--dir,--json,--template|Scaffold a local plugin bundle
-cmd: srx|plugin install|srx-plugin-install|shipped|--activate,--allow-wasi-plugins,--bypass-age-gate,--egress-tier,--json,--mirror-index,--now-utc,--proxy-bin,--reason,--root,--sigstore-bundle,--sigstore-root,--snapshot,--state-dir,--tap-first-seen-secs,--tap-id,--via-daemon|Verify and record a local plugin bundle or signed Hub coordinate in srx-kernel.db
+cmd: srx|plugin install|srx-plugin-install|shipped|--activate,--allow-wasi-plugins,--bypass-age-gate,--egress-tier,--json,--mirror-index,--now-utc,--pqc-strict-tls,--proxy-bin,--reason,--root,--sigstore-bundle,--sigstore-root,--snapshot,--state-dir,--tap-first-seen-secs,--tap-id,--via-daemon|Verify and record a local plugin bundle or signed Hub coordinate in srx-kernel.db
 cmd: srx|plugin list|srx-plugin-list|shipped|--json,--state-dir,--via-daemon|List installed plugins from the local kernel store
 cmd: srx|plugin lock|srx-plugin-lock|shipped|--json,--out|Generate or update a canonical plugins.lock entry for a verified bundle (FF-167)
 cmd: srx|plugin mirror|srx-plugin-mirror|shipped|--config,--json|Resolve an upstream HTTPS URL through [plugins.mirrors] longest-prefix rules (FF-170)

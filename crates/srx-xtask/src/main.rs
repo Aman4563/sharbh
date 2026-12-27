@@ -1,7 +1,7 @@
 use srx_xtask::{
     airgap, arcade, backlog, bench, capture_cargo_stdout, dispatch, enterprise, flagship, gui,
-    hook, island, journeys, morph, package, pqc, release, site, sn, tdd, tree_contains_crate,
-    validate,
+    hook, island, journeys, learn, morph, package, pqc, release, site, sn, tdd,
+    tree_contains_crate, validate,
 };
 use std::env;
 use std::process::ExitCode;
@@ -10,6 +10,9 @@ fn print_usage() {
     println!("Usage: cargo xtask <command> [args...]");
     println!("Commands:");
     println!("  docs <sync|check|stats|deferred-check|install-hooks> [args...]");
+    println!(
+        "  learn <list|next|start|check|reset> [args...]  Run offline onboarding katas in .srx/learn-scratch/ (not an OS sandbox)"
+    );
     println!("  track <args...>        Delegate to srx-track");
     println!("  flow <args...>         Delegate to srx-flow");
     println!("  research <args...>     Delegate to srx-research");
@@ -194,6 +197,7 @@ fn run() -> Result<ExitCode, String> {
     let rest = &args[1..];
     let unit_res = match cmd {
         "tdd" => return tdd::run_cli(&repo_root, rest).map(ExitCode::from),
+        "learn" => return learn::run_cli(&repo_root, rest).map(ExitCode::from),
         "check" => return tdd::run_check_cli(&repo_root, rest).map(ExitCode::from),
         "docs" => {
             if rest.first().map(String::as_str) == Some("install-hooks") {

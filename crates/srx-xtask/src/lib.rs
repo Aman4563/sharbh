@@ -10,6 +10,8 @@ pub mod gui;
 pub mod hook;
 pub mod island;
 pub mod journeys;
+pub mod learn;
+pub mod learn_core;
 pub mod morph;
 pub mod package;
 pub mod pqc;

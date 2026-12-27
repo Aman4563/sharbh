@@ -1,0 +1,8 @@
+schema: 1
+repo: sharbh
+kata: 01-policy-tighten|intern|beginner|rustc_test|main.rs|repo_config_cannot_weaken_org_lock|Enforce Tighten-Only Policy Merge|Merge org and repo permissions so untrusted repos cannot widen access.
+hint: 01-policy-tighten|Return org_allow && repo_allow so repo rules can only restrict access.
+kata: 02-ste100-lint|developer|beginner|rustc_test|main.rs|flags_contraction_outside_code_spans|Detect Contractions Outside Code Spans|Flag ASD-STE100 contractions in prose while ignoring backtick code spans.
+hint: 02-ste100-lint|Toggle an in_code flag on each backtick before checking prose tokens.
+kata: 03-fence-verify|architect|intermediate|rustc_test|main.rs|rejects_untagged_shell_fence_and_parent_escape|Validate Verify Fence Tags and Paths|Reject untagged sh fences and parent-directory path escapes fail-closed.
+hint: 03-fence-verify|Require verify=cmd, verify=external, or verify=output and reject any .. component.

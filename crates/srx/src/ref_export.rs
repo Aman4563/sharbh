@@ -38,6 +38,11 @@ const XTASK_ROWS: &[(&str, &str, &str)] = &[
         "Configure Git core.hooksPath to use .githooks.",
     ),
     (
+        "xtask learn",
+        "cargo-xtask-learn",
+        "Run local onboarding katas in gitignored .srx/learn-scratch/.",
+    ),
+    (
         "xtask site check",
         "cargo-xtask-site-check",
         "Build and verify website and gh-pages static outputs.",

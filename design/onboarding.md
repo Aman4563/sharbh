@@ -19,7 +19,7 @@ Each repository serves three audiences on the first screen through three separat
 2. **External open-source contributors:** Clone, test, and open a DCO pull request from a standard GitHub fork.
 3. **AI-assisted developers:** Start work through contributor-safe `.agents/doors/` templates across the Core 6 agent runtimes.
 
-Phase 1B (local kata runner and `/onboard` door) and Phase 2 (`Tier-2 Flagship` conversion links) defer to `## Future Improvements` until Checkpoint `0A` crates and [design/flagship.md](./flagship.md) stabilize.
+Phase 1B (read-only `/onboard` door, zero-dependency `cargo xtask learn` runner, `learn/katas.yaml` with 9 katas across all three repositories, and static `0 B` JS `/learn/katas/` catalogs) is now shipped. Phase 2 (`Tier-2 Flagship` conversion links) remains in `## Future Improvements` until [design/flagship.md](./flagship.md) stabilizes.
 
 ### Key Terms
 
@@ -243,7 +243,7 @@ Scope note: `AGENTS.md` Section 3 reserves the six strategic frameworks (`SWOT`,
 
 ## Future Improvements
 
-* **Phase 1B (Follow-Up RFC After Checkpoint `0A`):** Add a read-only `/onboard` door, a zero-dependency `cargo xtask learn` runner using a workspace overlay or standalone non-workspace crates (with exact test-failure signature assertions and honest Git-cleanliness scratch framing rather than false OS-sandbox claims), and a static `0 B` JS `/learn/katas/` web catalog.
+* **Phase 1B (Shipped 2026-12-27):** Shipped across all three Trika repositories (`shulni` `414d39d`, `prangri` `1208059`, and `sharbh`). Includes byte-identical pure-`std` `learn_core.rs` (`d26521a09ca92ff3bce95ab47763eb96cb3d9a6948c0510a1dcec9252380300c`), read-only `.agents/doors/onboard.md`, 9 katas (`3` per repository in `learn/katas.yaml`), honest gitignored `.srx/learn-scratch/` framing, and static `/learn/katas/` pages.
 * **Phase 2 (Follow-Up After `design/flagship.md` Approval):** Wire `Under the Hood` quickstart and kata links on airlocked `Tier-2 Flagship` routes (`sharbh.dev/learn/play/`, `shulni.dev/learn/`, `prangri.dev/play/`) via static metadata in `*-site` without coupling `srx-site` across the excluded-crate boundary.
 
 ---

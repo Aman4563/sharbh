@@ -465,6 +465,7 @@ pub fn render_learn_hub(
 <a class=\"btn btn-primary\" href=\"{}\">{} Run in 5 Minutes</a> \
 <a class=\"btn\" href=\"https://github.com/SharbhDev/sharbh/blob/main/CONTRIBUTING.md\" rel=\"noopener noreferrer\">{} Submit Your First PR</a> \
 <a class=\"btn\" href=\"{}#ai-assisted-contributors\">{} Work With an AI Agent</a> \
+<a class=\"btn\" href=\"{}\">{} Katas</a> \
 <a class=\"btn\" href=\"{}\">{} Cookbooks</a> \
 <a class=\"btn\" href=\"{}\">{} Troubleshooting</a> \
 <a class=\"btn\" href=\"{}\">{} Reference</a>\
@@ -491,6 +492,8 @@ pub fn render_learn_hub(
         icon("git-branch"),
         href("/learn/quickstart/"),
         icon("cpu"),
+        href("/learn/katas/"),
+        icon("terminal"),
         href("/learn/cookbook-wrap/"),
         icon("book-open"),
         href("/learn/troubleshooting/"),
