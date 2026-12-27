@@ -550,8 +550,20 @@ fn handle_connection(
     let _ = write_response(&mut write_stream, &resp);
 }
 
-fn build_web_sse_snapshot(cfg: &WebSecurityConfig, state_dir: &Path) -> serde_json::Value {
-    let daemon = load_daemon(cfg);
+fn is_kiosk_role(role: &str) -> bool {
+    role == "KioskViewer" || role == "Kiosk"
+}
+
+fn build_web_sse_snapshot(
+    cfg: &WebSecurityConfig,
+    state_dir: &Path,
+    is_kiosk: bool,
+) -> serde_json::Value {
+    let daemon = if is_kiosk {
+        load_daemon(cfg).for_kiosk()
+    } else {
+        load_daemon(cfg)
+    };
     let plan_items = list_daemon_plan_items(state_dir)
         .map(|r| r.items)
         .unwrap_or_default();
@@ -688,7 +700,8 @@ fn handle_sse_connection(
         return;
     }
 
-    let initial = build_web_sse_snapshot(cfg, state_dir);
+    let is_kiosk = is_kiosk_role(&session.role);
+    let initial = build_web_sse_snapshot(cfg, state_dir, is_kiosk);
     if write_sse_frame(stream, "snapshot", &initial.to_string()).is_err() {
         return;
     }
@@ -725,7 +738,7 @@ fn handle_sse_connection(
                     return false;
                 }
                 if is_plan {
-                    let snap = build_web_sse_snapshot(cfg, state_dir);
+                    let snap = build_web_sse_snapshot(cfg, state_dir, is_kiosk);
                     if write_sse_frame(stream, "snapshot", &snap.to_string()).is_err() {
                         return false;
                     }
@@ -1068,7 +1081,7 @@ fn render_tv_resp(
 ) -> HttpResponse {
     let label = workspace_label(cfg);
     let plan_board = load_plan(cfg);
-    let daemon = load_daemon(cfg);
+    let daemon = load_daemon(cfg).for_kiosk();
     let oled_minute_tick = u64::try_from(now_ns.max(0) / 60_000_000_000).unwrap_or(0);
     let view = TvWallboardView {
         egress: cfg.egress,
@@ -1152,7 +1165,11 @@ fn render_ws_html_with_browser(
 ) -> HttpResponse {
     let label = workspace_label(cfg);
     let plan_board = load_plan(cfg);
-    let daemon = load_daemon(cfg);
+    let daemon = if is_kiosk_role(&session.role) {
+        load_daemon(cfg).for_kiosk()
+    } else {
+        load_daemon(cfg)
+    };
     let audit_events = auth.lock().map(|a| a.recent_audit(16)).unwrap_or_default();
     let view = WorkspaceView {
         egress: cfg.egress,
@@ -1194,7 +1211,11 @@ fn render_ws_html_for_view(
 ) -> HttpResponse {
     let label = workspace_label(cfg);
     let plan_board = load_plan(cfg);
-    let daemon = load_daemon(cfg);
+    let daemon = if is_kiosk_role(&session.role) {
+        load_daemon(cfg).for_kiosk()
+    } else {
+        load_daemon(cfg)
+    };
     let audit_events = auth.lock().map(|a| a.recent_audit(16)).unwrap_or_default();
     let probe = PolicyProbeInput::default();
     let view = WorkspaceView {
@@ -6940,7 +6961,7 @@ fn dispatch(
             };
             if is_mutating && role != "Operator" {
                 record_audit(auth, now_ns, audit_action, &role, "api", "DENY");
-                let msg = if role == "KioskViewer" {
+                let msg = if is_kiosk_role(&role) {
                     "TV kiosk mode is strictly read-only (INV-SURF-10)."
                 } else {
                     "Only Operator sessions can modify outliner data."
@@ -7277,7 +7298,7 @@ fn dispatch(
                     "Invalid or revoked session token.".to_owned(),
                 ));
             };
-            if role == "KioskViewer" {
+            if is_kiosk_role(&role) {
                 record_audit(
                     auth,
                     now_ns,
@@ -7866,7 +7887,7 @@ fn dispatch(
                 ));
             };
             let snapshot = load_daemon(cfg);
-            let effective = if session.role == "KioskViewer" || session.role == "Kiosk" {
+            let effective = if is_kiosk_role(&session.role) {
                 snapshot.for_kiosk()
             } else {
                 snapshot
@@ -7995,7 +8016,7 @@ fn dispatch(
                     "Invalid or revoked session token.".to_owned(),
                 ));
             };
-            if session.role == "KioskViewer" || session.role == "Kiosk" {
+            if is_kiosk_role(&session.role) {
                 record_audit(
                     auth,
                     now_ns,
@@ -8306,7 +8327,7 @@ fn dispatch(
             };
             match query_daemon_identity_status(sd, cfg.egress) {
                 Ok(view) => {
-                    let effective = if session.role == "KioskViewer" || session.role == "Kiosk" {
+                    let effective = if is_kiosk_role(&session.role) {
                         view.for_kiosk()
                     } else {
                         view
@@ -8331,7 +8352,7 @@ fn dispatch(
                     "Invalid or revoked session token.".to_owned(),
                 ));
             };
-            if session.role == "KioskViewer" || session.role == "Kiosk" {
+            if is_kiosk_role(&session.role) {
                 record_audit(
                     auth,
                     now_ns,
@@ -8373,7 +8394,7 @@ fn dispatch(
                     "Invalid or revoked session token.".to_owned(),
                 ));
             };
-            if session.role == "KioskViewer" || session.role == "Kiosk" {
+            if is_kiosk_role(&session.role) {
                 record_audit(
                     auth,
                     now_ns,
@@ -8414,7 +8435,7 @@ fn dispatch(
                     "Invalid or revoked session token.".to_owned(),
                 ));
             };
-            if session.role == "KioskViewer" || session.role == "Kiosk" {
+            if is_kiosk_role(&session.role) {
                 record_audit(
                     auth,
                     now_ns,
@@ -14155,7 +14176,11 @@ fn dispatch(
                 form.get("show_archived").map(String::as_str),
                 Some("1" | "true" | "on")
             );
-            let mut daemon = load_daemon(cfg);
+            let mut daemon = if is_kiosk_role(&session.role) {
+                load_daemon(cfg).for_kiosk()
+            } else {
+                load_daemon(cfg)
+            };
             if show_archived
                 && let Some(sd) = cfg.state_dir.as_deref()
                 && let Ok(rows) = list_daemon_chat_sessions_with_archived(sd, true)
@@ -17791,5 +17816,50 @@ mod editor_web_tests {
             let resp = dispatch(&req, peer, &cfg, &auth, b"", b"");
             assert_eq!(resp.status, 403, "KioskViewer must be forbidden on {path}");
         }
+    }
+
+    #[test]
+    fn batch_ba_kiosk_role_helper_sse_snapshot_and_ide_import_guard() {
+        assert!(is_kiosk_role("KioskViewer"));
+        assert!(is_kiosk_role("Kiosk"));
+        for role in ["Operator", "Viewer", ""] {
+            assert!(!is_kiosk_role(role), "unexpected kiosk match for {role:?}");
+        }
+
+        let cfg = WebSecurityConfig {
+            egress: EgressTier::AirgapLocal,
+            workspace_dir: None,
+            state_dir: None,
+            ..WebSecurityConfig::default()
+        };
+        let state_dir = std::env::temp_dir().join("srx-web-ba-sse-nonexistent");
+        let snap = build_web_sse_snapshot(&cfg, &state_dir, true);
+        let detail = &snap["daemon"]["identity_detail"];
+        assert!(detail["devices"].as_array().is_none_or(Vec::is_empty));
+        assert!(
+            detail["federation_bindings"]
+                .as_array()
+                .is_none_or(Vec::is_empty)
+        );
+        assert!(detail["profiles"].as_array().is_none_or(Vec::is_empty));
+
+        let auth = Mutex::new(WebAuthState::new());
+        let kiosk_token = auth
+            .lock()
+            .unwrap_or_else(|e| panic!("{e}"))
+            .insert_test_kiosk_session(system_now_ns());
+        let mut headers = BTreeMap::new();
+        headers.insert("authorization".to_owned(), format!("Bearer {kiosk_token}"));
+        let req = HttpRequest {
+            method: "POST".to_owned(),
+            path: "/api/v1/ide/import-vscode".to_owned(),
+            query: BTreeMap::new(),
+            headers,
+            body: b"{}".to_vec(),
+        };
+        let peer: std::net::SocketAddr =
+            "127.0.0.1:40000".parse().unwrap_or_else(|e| panic!("{e}"));
+        let resp = dispatch(&req, peer, &cfg, &auth, b"", b"");
+        assert_eq!(resp.status, 403);
     }
 }
