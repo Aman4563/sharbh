@@ -42,6 +42,8 @@ pub const MAX_MEDIA_CHUNK_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_MEDIA_FILE_BYTES: u64 = 512 * 1024 * 1024;
 /// Maximum compressed local raster input size decoded in-process (`10 MiB`, Wave 3).
 pub const MAX_RASTER_INPUT_BYTES: usize = 10 * 1024 * 1024;
+/// Maximum base64-encoded character length corresponding to [`MAX_RASTER_INPUT_BYTES`].
+pub const MAX_RASTER_BASE64_BYTES: usize = MAX_RASTER_INPUT_BYTES.div_ceil(3) * 4;
 /// Maximum decoded local raster edge length after aspect-preserving downscale (`2048 px`).
 pub const MAX_RASTER_DECODED_DIM: u32 = 2_048;
 /// Maximum decoded local raster RGBA8 footprint per image (`16 MiB`).
@@ -200,6 +202,11 @@ pub fn decode_base64_std(input: &str) -> Result<Vec<u8>, MediaStreamError> {
             detail: "invalid base64 length".to_owned(),
         });
     }
+    if bytes.len() > MAX_RASTER_BASE64_BYTES {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: format!("base64 input exceeds {MAX_RASTER_BASE64_BYTES} byte cap"),
+        });
+    }
     let val = |b: u8| -> Option<u8> {
         match b {
             b'A'..=b'Z' => Some(b - b'A'),
@@ -231,6 +238,11 @@ pub fn decode_base64_std(input: &str) -> Result<Vec<u8>, MediaStreamError> {
             let v2 = val(chunk[2]).ok_or_else(|| MediaStreamError::RasterDecodeFailed {
                 detail: "invalid base64 character".to_owned(),
             })?;
+            if pad_count == 1 && (v2 & 0x03) != 0 {
+                return Err(MediaStreamError::RasterDecodeFailed {
+                    detail: "non-canonical base64 trailing bits".to_owned(),
+                });
+            }
             out.push((v1 << 4) | (v2 >> 2));
             if pad_count == 0 {
                 let v3 = val(chunk[3]).ok_or_else(|| MediaStreamError::RasterDecodeFailed {
@@ -238,6 +250,10 @@ pub fn decode_base64_std(input: &str) -> Result<Vec<u8>, MediaStreamError> {
                 })?;
                 out.push((v2 << 6) | v3);
             }
+        } else if (v1 & 0x0F) != 0 {
+            return Err(MediaStreamError::RasterDecodeFailed {
+                detail: "non-canonical base64 trailing bits".to_owned(),
+            });
         }
     }
     Ok(out)
@@ -252,11 +268,40 @@ pub fn decode_daemon_media_preview_png(
             detail: "media requires OS handoff".to_owned(),
         });
     }
+    if resp.png_bytes == 0 || (resp.png_bytes as usize) > MAX_RASTER_INPUT_BYTES {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: format!("PNG byte length must be in 1..={MAX_RASTER_INPUT_BYTES}"),
+        });
+    }
     let Some(b64) = resp.png_base64.as_deref() else {
         return Err(MediaStreamError::RasterDecodeFailed {
             detail: "daemon omitted inline png_base64 payload".to_owned(),
         });
     };
+    if b64.len() > MAX_RASTER_BASE64_BYTES {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: format!("base64 input exceeds {MAX_RASTER_BASE64_BYTES} byte cap"),
+        });
+    }
+    if resp.blake3_hex.len() != 64
+        || !resp
+            .blake3_hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: "invalid lowercase 64-hex BLAKE3 digest".to_owned(),
+        });
+    }
+    let mut expected_digest = [0u8; 32];
+    let hex_bytes = resp.blake3_hex.as_bytes();
+    for (idx, slot) in expected_digest.iter_mut().enumerate() {
+        let nibble = |b: u8| match b {
+            b'0'..=b'9' => b - b'0',
+            _ => b - b'a' + 10,
+        };
+        *slot = (nibble(hex_bytes[idx * 2]) << 4) | nibble(hex_bytes[idx * 2 + 1]);
+    }
     let png_bytes = decode_base64_std(b64)?;
     if png_bytes.len() != resp.png_bytes as usize {
         return Err(MediaStreamError::RasterDecodeFailed {
@@ -267,13 +312,30 @@ pub fn decode_daemon_media_preview_png(
             ),
         });
     }
-    let actual_hex = blake3::hash(&png_bytes).to_hex().to_string();
-    if actual_hex != resp.blake3_hex {
+    let actual_digest = *blake3::hash(&png_bytes).as_bytes();
+    if !ct_eq_32(&actual_digest, &expected_digest) {
         return Err(MediaStreamError::RasterDecodeFailed {
             detail: "PNG BLAKE3 digest mismatch".to_owned(),
         });
     }
-    decode_local_raster_bounded(&png_bytes)
+    if !png_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: "media preview payload is not a PNG image".to_owned(),
+        });
+    }
+    let decoded = decode_local_raster_bounded(&png_bytes)?;
+    if resp.width > 0
+        && resp.height > 0
+        && (decoded.width != resp.width || decoded.height != resp.height)
+    {
+        return Err(MediaStreamError::RasterDecodeFailed {
+            detail: format!(
+                "PNG dimension mismatch: expected {}x{}, got {}x{}",
+                resp.width, resp.height, decoded.width, decoded.height
+            ),
+        });
+    }
+    Ok(decoded)
 }
 
 /// Shared LRU cache for decoded local rasters capped at [`MAX_RASTER_CACHE_BYTES`] (`32 MiB`).
@@ -1158,8 +1220,46 @@ mod tests {
         assert!(decode_daemon_media_preview_png(&bad_digest).is_err());
 
         // OS handoff rejected.
-        let mut handoff = valid_resp;
+        let mut handoff = valid_resp.clone();
         handoff.os_handoff_required = true;
         assert!(decode_daemon_media_preview_png(&handoff).is_err());
+
+        // Non-canonical base64 padding rejected; canonical accepted.
+        assert!(decode_base64_std("AB==").is_err());
+        assert!(decode_base64_std("AAB=").is_err());
+        assert_eq!(decode_base64_std("AA==").ok(), Some(vec![0u8]));
+        assert_eq!(decode_base64_std("AAA=").ok(), Some(vec![0u8, 0u8]));
+
+        // Zero or oversized png_bytes rejected.
+        let mut zero_len = valid_resp.clone();
+        zero_len.png_bytes = 0;
+        assert!(decode_daemon_media_preview_png(&zero_len).is_err());
+        let mut huge_len = valid_resp.clone();
+        huge_len.png_bytes = (MAX_RASTER_INPUT_BYTES as u32).saturating_add(1);
+        assert!(decode_daemon_media_preview_png(&huge_len).is_err());
+
+        // Uppercase blake3_hex rejected.
+        let mut upper_hex = valid_resp.clone();
+        upper_hex.blake3_hex = upper_hex.blake3_hex.to_ascii_uppercase();
+        assert!(decode_daemon_media_preview_png(&upper_hex).is_err());
+
+        // Valid JPEG disguised as PNG preview rejected by PNG magic check.
+        let jpeg = encode_test_image(4, 4, image::ImageFormat::Jpeg);
+        let jpeg_resp = srx_proto::MediaRenderPreviewResp {
+            rel_path: "spoof.png".to_owned(),
+            format: "png".to_owned(),
+            width: 4,
+            height: 4,
+            png_bytes: jpeg.len() as u32,
+            png_base64: Some(b64_encode(&jpeg)),
+            blake3_hex: blake3::hash(&jpeg).to_hex().to_string(),
+            os_handoff_required: false,
+        };
+        assert!(decode_daemon_media_preview_png(&jpeg_resp).is_err());
+
+        // Spoofed width mismatch rejected.
+        let mut bad_dim = valid_resp;
+        bad_dim.width = 9;
+        assert!(decode_daemon_media_preview_png(&bad_dim).is_err());
     }
 }
