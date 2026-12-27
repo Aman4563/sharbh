@@ -20,14 +20,14 @@ pub enum OutlinerFrameAction {
 }
 
 /// Cross-surface Outliner request DTO (`srx-web`, `srx-mobile`, `srx-ui`, `srx-tui`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutlinerFrameRequest {
     pub vault_root: String,
     pub action: OutlinerFrameAction,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub target: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub query_expr: Option<String>,
     #[serde(default)]
     pub include_unlinked: bool,
@@ -37,20 +37,69 @@ pub struct OutlinerFrameRequest {
     pub limit: u32,
 }
 
+impl Serialize for OutlinerFrameRequest {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let human = serializer.is_human_readable();
+        let skip_target = human && self.target.is_none();
+        let skip_query = human && self.query_expr.is_none();
+        let count = 5 + usize::from(!skip_target) + usize::from(!skip_query);
+        let mut st = serializer.serialize_struct("OutlinerFrameRequest", count)?;
+        st.serialize_field("vault_root", &self.vault_root)?;
+        st.serialize_field("action", &self.action)?;
+        if !skip_target {
+            st.serialize_field("target", &self.target)?;
+        }
+        if !skip_query {
+            st.serialize_field("query_expr", &self.query_expr)?;
+        }
+        st.serialize_field("include_unlinked", &self.include_unlinked)?;
+        st.serialize_field("depth", &self.depth)?;
+        st.serialize_field("limit", &self.limit)?;
+        st.end()
+    }
+}
+
 /// Cross-surface Outliner summary response DTO.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutlinerFrameResponse {
     pub graph_rev: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub active_slug: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub rel_path: Option<String>,
     pub blocks_rendered: u32,
     pub backlink_count: u32,
     pub neighbor_count: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub diagnostic: Option<String>,
+}
+
+impl Serialize for OutlinerFrameResponse {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let human = serializer.is_human_readable();
+        let skip_slug = human && self.active_slug.is_none();
+        let skip_rel = human && self.rel_path.is_none();
+        let skip_diag = human && self.diagnostic.is_none();
+        let count = 4 + usize::from(!skip_slug) + usize::from(!skip_rel) + usize::from(!skip_diag);
+        let mut st = serializer.serialize_struct("OutlinerFrameResponse", count)?;
+        st.serialize_field("graph_rev", &self.graph_rev)?;
+        if !skip_slug {
+            st.serialize_field("active_slug", &self.active_slug)?;
+        }
+        if !skip_rel {
+            st.serialize_field("rel_path", &self.rel_path)?;
+        }
+        st.serialize_field("blocks_rendered", &self.blocks_rendered)?;
+        st.serialize_field("backlink_count", &self.backlink_count)?;
+        st.serialize_field("neighbor_count", &self.neighbor_count)?;
+        if !skip_diag {
+            st.serialize_field("diagnostic", &self.diagnostic)?;
+        }
+        st.end()
+    }
 }
 
 /// One pinned reference card inside `ToolId::BlockStack`.

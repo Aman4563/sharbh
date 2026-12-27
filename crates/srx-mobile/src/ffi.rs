@@ -202,6 +202,7 @@ struct MobileSession {
     push_decryptor: crate::PushBoxDecryptor,
     marketplace: crate::MobileMarketplaceCatalog,
     editor_frames: crate::frames::MobileEditorFrameState,
+    outliner: crate::outliner::MobileOutlinerStore,
     plugins: crate::MobilePluginState,
     posture: crate::MobilePostureState,
     surface: crate::SurfaceKind,
@@ -238,6 +239,7 @@ impl MobileSession {
             push_decryptor: crate::PushBoxDecryptor::new(),
             marketplace: crate::MobileMarketplaceCatalog::default(),
             editor_frames: crate::frames::MobileEditorFrameState::new(),
+            outliner: crate::outliner::MobileOutlinerStore::new(),
             plugins: crate::MobilePluginState::default(),
             posture: crate::MobilePostureState::default(),
             surface: crate::SurfaceKind::Mobile,
@@ -820,9 +822,21 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                     })
                 }
             }
-            MobileRequest::ReplayOfflineDrafts => Ok(MobileResponse::OfflineDraftCount {
-                count: session.drafts.len(),
-            }),
+            MobileRequest::ReplayOfflineDrafts => {
+                if session.surface == crate::SurfaceKind::TvKiosk {
+                    Err(MobileError::TvRemoteConfirmRejected)
+                } else {
+                    let replayed = session.drafts.replay_once();
+                    for draft in &replayed {
+                        if let Ok(Some(response)) = session.outliner.apply_replayed_draft(draft) {
+                            session.push_event(MobileEvent::OutlinerUpdated { response });
+                        }
+                    }
+                    Ok(MobileResponse::OfflineDraftCount {
+                        count: replayed.len(),
+                    })
+                }
+            }
             MobileRequest::BuildApprovalPayload {
                 approval_id,
                 allow,
@@ -1094,30 +1108,16 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                     Err(MobileError::Codec(
                         "cannot process outliner frame while suspended".to_owned(),
                     ))
-                } else if let Some(target) = frame.target.as_deref()
-                    && !srx_policy::is_safe_vault_rel_path(target)
-                {
-                    Err(MobileError::Codec(format!(
-                        "unsafe outliner target path: {target}"
-                    )))
                 } else {
-                    let response = srx_kit::OutlinerFrameResponse {
-                        graph_rev: 0,
-                        active_slug: frame.target.clone(),
-                        rel_path: frame.target,
-                        blocks_rendered: 0,
-                        backlink_count: 0,
-                        neighbor_count: 0,
-                        diagnostic: if session.surface == crate::SurfaceKind::TvKiosk {
-                            Some("read-only tv kiosk".to_owned())
-                        } else {
-                            None
-                        },
-                    };
-                    session.push_event(MobileEvent::OutlinerUpdated {
-                        response: response.clone(),
-                    });
-                    Ok(MobileResponse::OutlinerFrameReply { response })
+                    session
+                        .outliner
+                        .handle_frame(frame, session.surface)
+                        .map(|response| {
+                            session.push_event(MobileEvent::OutlinerUpdated {
+                                response: response.clone(),
+                            });
+                            MobileResponse::OutlinerFrameReply { response }
+                        })
                 }
             }
             MobileRequest::QueueOfflineOutlinerDraft {
@@ -3134,6 +3134,247 @@ mod tests {
                 alert_active: true,
             })
         );
+        Ok(())
+    }
+
+    #[test]
+    fn outliner_frame_stateful_ops_replay_drain_and_tv_kiosk_rejection() -> Result<(), String> {
+        let handle = srx_mobile_create();
+
+        let open_resp = send_roundtrip(
+            handle,
+            &MobileRequest::OutlinerFrame {
+                frame: srx_kit::OutlinerFrameRequest {
+                    vault_root: "/vault".to_owned(),
+                    action: srx_kit::OutlinerFrameAction::OpenJournal,
+                    target: Some("journals/2026_12_28.md".to_owned()),
+                    query_expr: None,
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 16,
+                },
+            },
+        )?;
+        assert!(matches!(
+            open_resp,
+            MobileResponse::OutlinerFrameReply { ref response }
+                if response.blocks_rendered == 0 && response.graph_rev == 0
+        ));
+
+        let append_resp = send_roundtrip(
+            handle,
+            &MobileRequest::OutlinerFrame {
+                frame: srx_kit::OutlinerFrameRequest {
+                    vault_root: "/vault".to_owned(),
+                    action: srx_kit::OutlinerFrameAction::AppendBlock,
+                    target: Some("journals/2026_12_28.md".to_owned()),
+                    query_expr: Some("Review [[arch]] spec".to_owned()),
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 16,
+                },
+            },
+        )?;
+        assert!(matches!(
+            append_resp,
+            MobileResponse::OutlinerFrameReply { ref response }
+                if response.blocks_rendered == 1 && response.graph_rev == 1
+        ));
+
+        let patch_resp = send_roundtrip(
+            handle,
+            &MobileRequest::OutlinerFrame {
+                frame: srx_kit::OutlinerFrameRequest {
+                    vault_root: "/vault".to_owned(),
+                    action: srx_kit::OutlinerFrameAction::PatchBlock,
+                    target: Some("journals/2026_12_28.md".to_owned()),
+                    query_expr: Some("0:Updated [[arch]] plan".to_owned()),
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 16,
+                },
+            },
+        )?;
+        assert!(matches!(
+            patch_resp,
+            MobileResponse::OutlinerFrameReply { ref response }
+                if response.blocks_rendered == 1 && response.graph_rev == 2
+        ));
+
+        let bl_resp = send_roundtrip(
+            handle,
+            &MobileRequest::OutlinerFrame {
+                frame: srx_kit::OutlinerFrameRequest {
+                    vault_root: "/vault".to_owned(),
+                    action: srx_kit::OutlinerFrameAction::Backlinks,
+                    target: Some("pages/arch.md".to_owned()),
+                    query_expr: None,
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 16,
+                },
+            },
+        )?;
+        assert!(matches!(
+            bl_resp,
+            MobileResponse::OutlinerFrameReply { ref response }
+                if response.backlink_count == 1
+        ));
+
+        let nb_resp = send_roundtrip(
+            handle,
+            &MobileRequest::OutlinerFrame {
+                frame: srx_kit::OutlinerFrameRequest {
+                    vault_root: "/vault".to_owned(),
+                    action: srx_kit::OutlinerFrameAction::Neighbors,
+                    target: Some("pages/arch.md".to_owned()),
+                    query_expr: None,
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 16,
+                },
+            },
+        )?;
+        assert!(matches!(
+            nb_resp,
+            MobileResponse::OutlinerFrameReply { ref response }
+                if response.neighbor_count == 1
+        ));
+
+        let q_resp = send_roundtrip(
+            handle,
+            &MobileRequest::OutlinerFrame {
+                frame: srx_kit::OutlinerFrameRequest {
+                    vault_root: "/vault".to_owned(),
+                    action: srx_kit::OutlinerFrameAction::Query,
+                    target: None,
+                    query_expr: Some("Updated".to_owned()),
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 16,
+                },
+            },
+        )?;
+        assert!(matches!(
+            q_resp,
+            MobileResponse::OutlinerFrameReply { ref response }
+                if response.blocks_rendered == 1
+        ));
+
+        // Secret on AppendBlock is rejected.
+        let secret_err = call_frame(
+            handle,
+            &MobileRequest::OutlinerFrame {
+                frame: srx_kit::OutlinerFrameRequest {
+                    vault_root: "/vault".to_owned(),
+                    action: srx_kit::OutlinerFrameAction::AppendBlock,
+                    target: Some("journals/2026_12_28.md".to_owned()),
+                    query_expr: Some("ghp_1234567890abcdef1234567890abcdef1234".to_owned()),
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 16,
+                },
+            },
+        );
+        assert!(secret_err.is_err());
+
+        // Offline outliner drafts: non-approval applies on replay, approval-required does not.
+        let _ = send_roundtrip(
+            handle,
+            &MobileRequest::QueueOfflineOutlinerDraft {
+                idempotency_key: srx_proto::IdempotencyKey([0x21; 16]),
+                body: "Auto replayed note".to_owned(),
+                requires_approval: false,
+                target_vault_id: Some([0x33; 32]),
+                target_rel_path: Some("journals/2026_12_28.md".to_owned()),
+                capture_utc_date: Some("2026-12-28".to_owned()),
+            },
+        )?;
+        let _ = send_roundtrip(
+            handle,
+            &MobileRequest::QueueOfflineOutlinerDraft {
+                idempotency_key: srx_proto::IdempotencyKey([0x22; 16]),
+                body: "Needs human approval".to_owned(),
+                requires_approval: true,
+                target_vault_id: Some([0x33; 32]),
+                target_rel_path: Some("journals/2026_12_28.md".to_owned()),
+                capture_utc_date: Some("2026-12-28".to_owned()),
+            },
+        )?;
+        let replay1 = send_roundtrip(handle, &MobileRequest::ReplayOfflineDrafts)?;
+        assert!(matches!(
+            replay1,
+            MobileResponse::OfflineDraftCount { count: 2 }
+        ));
+        let replay2 = send_roundtrip(handle, &MobileRequest::ReplayOfflineDrafts)?;
+        assert!(matches!(
+            replay2,
+            MobileResponse::OfflineDraftCount { count: 0 }
+        ));
+        let after_replay = send_roundtrip(
+            handle,
+            &MobileRequest::OutlinerFrame {
+                frame: srx_kit::OutlinerFrameRequest {
+                    vault_root: "/vault".to_owned(),
+                    action: srx_kit::OutlinerFrameAction::OpenJournal,
+                    target: Some("journals/2026_12_28.md".to_owned()),
+                    query_expr: None,
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 16,
+                },
+            },
+        )?;
+        assert!(matches!(
+            after_replay,
+            MobileResponse::OutlinerFrameReply { ref response }
+                if response.blocks_rendered == 2
+        ));
+
+        // TvKiosk rejects AppendBlock, PatchBlock, and ReplayOfflineDrafts.
+        let _ = send_roundtrip(
+            handle,
+            &MobileRequest::SurfaceInfo {
+                surface: crate::SurfaceKind::TvKiosk,
+            },
+        )?;
+        assert!(
+            call_frame(
+                handle,
+                &MobileRequest::OutlinerFrame {
+                    frame: srx_kit::OutlinerFrameRequest {
+                        vault_root: "/vault".to_owned(),
+                        action: srx_kit::OutlinerFrameAction::AppendBlock,
+                        target: Some("journals/2026_12_28.md".to_owned()),
+                        query_expr: Some("blocked".to_owned()),
+                        include_unlinked: false,
+                        depth: 1,
+                        limit: 16,
+                    },
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            call_frame(
+                handle,
+                &MobileRequest::OutlinerFrame {
+                    frame: srx_kit::OutlinerFrameRequest {
+                        vault_root: "/vault".to_owned(),
+                        action: srx_kit::OutlinerFrameAction::PatchBlock,
+                        target: Some("journals/2026_12_28.md".to_owned()),
+                        query_expr: Some("0:blocked".to_owned()),
+                        include_unlinked: false,
+                        depth: 1,
+                        limit: 16,
+                    },
+                },
+            )
+            .is_err()
+        );
+        assert!(call_frame(handle, &MobileRequest::ReplayOfflineDrafts).is_err());
+
+        assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
         Ok(())
     }
 }

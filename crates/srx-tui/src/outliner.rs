@@ -11,17 +11,145 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use srx_editor::TextEdit;
 use srx_editor::outliner::{
-    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, indent_block_edit,
-    live_preview_for_block, outdent_block_edit, parse_outliner, toggle_task_edit,
+    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, cycle_priority_edit, indent_block_edit,
+    indent_subtree_edit, insert_sibling_block_edit, live_preview_for_block,
+    merge_with_previous_block_edit, move_subtree_down_edit, move_subtree_up_edit,
+    normalize_page_slug, outdent_block_edit, outdent_subtree_edit, parse_outliner,
+    split_block_edit, subtree_end_idx, toggle_task_edit,
 };
+use srx_editor::{ByteOffset, RopeBuffer, compute_streamed_blake3};
 use srx_icons::theme::OutputCapability;
-use srx_kit::{BlockStackState, NeighborTreeModel};
+use srx_kit::{BlockStackRef, BlockStackState, NeighborTreeModel};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
-use srx_proto::GraphBacklinkHit;
+use srx_proto::{
+    GraphBacklinkHit, GraphPageSummary, GraphQueryRow, OutlinerPatchFileReq, OutlinerPatchOp,
+    is_invisible_or_control,
+};
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Minimum terminal width for the side-by-side `BlockStack` + neighbors sidebar.
 pub const TUI_OUTLINER_SIDEBAR_MIN_COLS: u16 = 100;
+/// Maximum undo/redo snapshots retained for TUI outliner edits.
+pub const MAX_TUI_OUTLINER_UNDO: usize = 64;
+/// Maximum vault note file size loaded into the TUI outliner (`600 KiB`).
+pub const MAX_TUI_OUTLINER_FILE_BYTES: u64 = 600 * 1024;
+
+/// Strips ANSI escape sequences, control characters, and BiDi/invisible code points.
+pub fn scrub_tui_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    let _ = chars.next();
+                }
+                None => {}
+            }
+            continue;
+        }
+        if is_invisible_or_control(ch) || ch.is_control() {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn hash_text_blake3(text: &str) -> [u8; 32] {
+    compute_streamed_blake3(&RopeBuffer::from_str(text))
+}
+
+fn read_configured_vault_dirs(vault_root: Option<&Path>) -> (String, String) {
+    let (mut pages, mut journals) = ("pages".to_owned(), "journals".to_owned());
+    let Some(root) = vault_root else {
+        return (pages, journals);
+    };
+    let overlay_path = root.join(".srx").join("logseq.toml");
+    let Ok(meta) = std::fs::symlink_metadata(&overlay_path) else {
+        return (pages, journals);
+    };
+    if !meta.file_type().is_file() || meta.len() > 64 * 1024 {
+        return (pages, journals);
+    }
+    let Ok(text) = std::fs::read_to_string(&overlay_path) else {
+        return (pages, journals);
+    };
+    let mut in_outliner = false;
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') {
+            in_outliner = line == "[outliner]";
+            continue;
+        }
+        if !in_outliner {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let val = v.trim().trim_matches('"').trim_matches('\'');
+        if val.is_empty()
+            || val.contains("..")
+            || val.contains('\\')
+            || val.chars().any(char::is_control)
+        {
+            continue;
+        }
+        match k.trim() {
+            "pages_directory" => pages = val.trim_matches('/').to_owned(),
+            "journals_directory" => journals = val.trim_matches('/').to_owned(),
+            _ => {}
+        }
+    }
+    (pages, journals)
+}
+
+fn civil_ymd_from_unix_secs(secs: i64) -> (i32, u32, u32) {
+    let days = secs.div_euclid(86_400);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = (y + i64::from(m <= 2)) as i32;
+    (year, m as u32, d as u32)
+}
+
+fn page_slug_from_rel_path(rel: &str) -> String {
+    let file = rel.rsplit('/').next().unwrap_or(rel);
+    let stem = file
+        .strip_suffix(".md")
+        .or_else(|| file.strip_suffix(".org"))
+        .unwrap_or(file);
+    normalize_page_slug(stem).unwrap_or_else(|_| stem.to_ascii_lowercase())
+}
 
 /// Active sub-view shown inside the `srx-tui` outliner surface (`v0.4.0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -38,9 +166,21 @@ pub enum TuiOutlinerViewMode {
 pub struct TuiOutlinerState {
     pub active: bool,
     pub view_mode: TuiOutlinerViewMode,
+    pub vault_root: Option<PathBuf>,
     pub active_slug: String,
     pub active_rel_path: String,
     pub source_text: String,
+    pub source_blake3: [u8; 32],
+    pub persisted_blake3: [u8; 32],
+    pub persisted_text_len: u64,
+    pub dirty: bool,
+    pub editing_mode: bool,
+    pub edit_cursor_byte: usize,
+    pub undo_stack: Vec<String>,
+    pub redo_stack: Vec<String>,
+    pub zoomed_block: Option<usize>,
+    pub include_unlinked: bool,
+    pub page_list: Vec<GraphPageSummary>,
     pub block_tree: BlockTree,
     pub focused_block: usize,
     pub raw_mode: bool,
@@ -52,18 +192,35 @@ pub struct TuiOutlinerState {
     pub srs_due_total: u64,
     pub srs_cards: Vec<srx_proto::SrsCardEntry>,
     pub selected_srs_idx: usize,
+    pub srs_answer_revealed: bool,
     pub graph_layout: Option<srx_proto::GraphForceLayoutResp>,
+    pub graph_selected_idx: usize,
+    pub last_query_title: Option<String>,
+    pub last_query_rows: Vec<GraphQueryRow>,
     pub status_banner: Option<String>,
 }
 
 impl Default for TuiOutlinerState {
     fn default() -> Self {
+        let empty_hash = hash_text_blake3("");
         Self {
             active: false,
             view_mode: TuiOutlinerViewMode::Outliner,
+            vault_root: None,
             active_slug: String::new(),
             active_rel_path: String::new(),
             source_text: String::new(),
+            source_blake3: empty_hash,
+            persisted_blake3: empty_hash,
+            persisted_text_len: 0,
+            dirty: false,
+            editing_mode: false,
+            edit_cursor_byte: 0,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            zoomed_block: None,
+            include_unlinked: false,
+            page_list: Vec::new(),
             block_tree: parse_outliner("", false, ""),
             focused_block: 0,
             raw_mode: false,
@@ -75,52 +232,293 @@ impl Default for TuiOutlinerState {
             srs_due_total: 0,
             srs_cards: Vec::new(),
             selected_srs_idx: 0,
+            srs_answer_revealed: false,
             graph_layout: None,
+            graph_selected_idx: 0,
+            last_query_title: None,
+            last_query_rows: Vec::new(),
             status_banner: None,
         }
     }
 }
 
 impl TuiOutlinerState {
-    /// Loads a Markdown buffer into the dual-grammar `BlockTree`.
-    pub fn load_document(&mut self, rel_path: impl Into<String>, text: impl Into<String>) {
-        let rel = rel_path.into();
-        let src = text.into();
-        let slug = rel
-            .rsplit('/')
-            .next()
-            .unwrap_or(&rel)
-            .strip_suffix(".md")
-            .unwrap_or(&rel)
-            .to_ascii_lowercase();
+    /// Returns `true` only when `root` holds a regular non-symlink vault marker.
+    pub fn is_marked_vault(root: &Path) -> bool {
+        let srx_marker = root.join(".srx").join("vault.toml");
+        let logseq_marker = root.join("logseq").join("config.edn");
+        std::fs::symlink_metadata(&srx_marker).is_ok_and(|m| m.file_type().is_file())
+            || std::fs::symlink_metadata(&logseq_marker).is_ok_and(|m| m.file_type().is_file())
+    }
+
+    /// Returns today's journal relative path (`journals/YYYY_MM_DD.md` or configured dir).
+    pub fn today_journal_rel_path(vault_root: Option<&Path>) -> String {
+        let (_, journals_dir) = read_configured_vault_dirs(vault_root);
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let (y, m, d) = civil_ymd_from_unix_secs(secs);
+        format!("{journals_dir}/{y:04}_{m:02}_{d:02}.md")
+    }
+
+    /// Lists safe candidate relative paths for a Logseq page slug (namespaces + journals).
+    pub fn slug_to_candidate_rel_paths(slug: &str, vault_root: Option<&Path>) -> Vec<String> {
+        let norm = normalize_page_slug(slug).unwrap_or_else(|_| slug.trim().to_ascii_lowercase());
+        let (pages_dir, journals_dir) = read_configured_vault_dirs(vault_root);
+        let encoded_ns = norm.replace('/', "___");
+        let mut out = vec![
+            format!("{pages_dir}/{encoded_ns}.md"),
+            format!("{pages_dir}/{norm}.md"),
+            format!("{journals_dir}/{norm}.md"),
+            format!("{pages_dir}/{encoded_ns}.org"),
+            format!("{pages_dir}/{norm}.org"),
+        ];
+        out.dedup();
+        out
+    }
+
+    /// Safely reads a vault-relative regular file (`<= 600 KiB`), refusing symlinks and traversal.
+    pub fn safe_read_vault_file(
+        vault_root: &Path,
+        rel_path: &str,
+    ) -> Result<Option<String>, String> {
+        if !srx_policy::is_safe_vault_rel_path(rel_path) {
+            return Err(format!("unsafe vault relative path: {rel_path}"));
+        }
+        let mut cur = vault_root.to_path_buf();
+        let parts: Vec<&str> = rel_path.split('/').collect();
+        for seg in &parts[..parts.len().saturating_sub(1)] {
+            cur.push(seg);
+            if let Ok(m) = std::fs::symlink_metadata(&cur)
+                && (m.file_type().is_symlink() || !m.file_type().is_dir())
+            {
+                return Err(format!("intermediate directory is not a safe dir: {seg}"));
+            }
+        }
+        let candidate = vault_root.join(rel_path);
+        let meta = match std::fs::symlink_metadata(&candidate) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("stat failed: {e}")),
+        };
+        if !meta.file_type().is_file() {
+            return Err("refusing non-regular file or symlink".to_owned());
+        }
+        if meta.len() > MAX_TUI_OUTLINER_FILE_BYTES {
+            return Err(format!(
+                "file exceeds {MAX_TUI_OUTLINER_FILE_BYTES}-byte outliner limit"
+            ));
+        }
+        let text = std::fs::read_to_string(&candidate).map_err(|e| format!("read failed: {e}"))?;
+        Ok(Some(text))
+    }
+
+    fn parse_into_buffer(&mut self, rel: String, src: String) {
+        let slug = page_slug_from_rel_path(&rel);
         let tree = parse_outliner(&rel, true, &src);
+        let hash = hash_text_blake3(&src);
         self.active_rel_path = rel;
         self.active_slug = slug;
         self.source_text = src;
+        self.source_blake3 = hash;
         self.block_tree = tree;
         self.focused_block = self
             .focused_block
             .min(self.block_tree.blocks.len().saturating_sub(1));
+        if let Some(z) = self.zoomed_block
+            && z >= self.block_tree.blocks.len()
+        {
+            self.zoomed_block = None;
+        }
+    }
+
+    /// Loads a Markdown buffer directly from disk as a clean CAS baseline.
+    pub fn load_document_from_disk(
+        &mut self,
+        rel_path: impl Into<String>,
+        text: impl Into<String>,
+    ) {
+        let rel = rel_path.into();
+        let src = text.into();
+        self.parse_into_buffer(rel, src);
+        self.persisted_blake3 = self.source_blake3;
+        self.persisted_text_len = self.source_text.len() as u64;
+        self.dirty = false;
+        self.editing_mode = false;
+        self.edit_cursor_byte = 0;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.zoomed_block = None;
+        self.collapsed.clear();
+    }
+
+    /// Loads a Markdown buffer into the dual-grammar `BlockTree`.
+    pub fn load_document(&mut self, rel_path: impl Into<String>, text: impl Into<String>) {
+        let rel = rel_path.into();
+        let src = text.into();
+        let is_new_file = self.active_rel_path.is_empty() || self.active_rel_path != rel;
+        self.parse_into_buffer(rel, src);
+        if is_new_file {
+            self.persisted_blake3 = self.source_blake3;
+            self.persisted_text_len = self.source_text.len() as u64;
+            self.dirty = false;
+        } else {
+            self.dirty = self.source_blake3 != self.persisted_blake3;
+        }
+    }
+
+    /// Opens a vault-relative file from disk (or creates an empty unsaved buffer if missing).
+    pub fn open_page_by_rel_path(
+        &mut self,
+        vault_root: &Path,
+        rel_path: &str,
+    ) -> Result<(), String> {
+        let text = Self::safe_read_vault_file(vault_root, rel_path)?.unwrap_or_default();
+        self.vault_root = Some(vault_root.to_path_buf());
+        self.active = true;
+        self.view_mode = TuiOutlinerViewMode::Outliner;
+        self.load_document_from_disk(rel_path, text);
+        self.status_banner = Some(format!("Opened {rel_path}"));
+        Ok(())
+    }
+
+    /// Resolves a Logseq page slug via `page_list` and safe candidate paths, then opens it.
+    pub fn open_slug(&mut self, vault_root: &Path, slug: &str) -> Result<String, String> {
+        let norm = normalize_page_slug(slug).unwrap_or_else(|_| slug.trim().to_ascii_lowercase());
+        if let Some(hit) = self
+            .page_list
+            .iter()
+            .find(|p| p.slug.eq_ignore_ascii_case(&norm))
+            .map(|p| p.rel_path.clone())
+        {
+            self.open_page_by_rel_path(vault_root, &hit)?;
+            return Ok(hit);
+        }
+        let candidates = Self::slug_to_candidate_rel_paths(&norm, Some(vault_root));
+        for rel in &candidates {
+            if let Some(text) = Self::safe_read_vault_file(vault_root, rel)? {
+                self.vault_root = Some(vault_root.to_path_buf());
+                self.active = true;
+                self.view_mode = TuiOutlinerViewMode::Outliner;
+                self.load_document_from_disk(rel.clone(), text);
+                self.status_banner = Some(format!("Opened {rel}"));
+                return Ok(rel.clone());
+            }
+        }
+        let fallback = candidates
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| format!("pages/{norm}.md"));
+        self.open_page_by_rel_path(vault_root, &fallback)?;
+        Ok(fallback)
+    }
+
+    /// Saves the current buffer to `srxd` via CAS `CMD_OUTLINER_PATCH_FILE`.
+    pub fn save_to_daemon(
+        &mut self,
+        bridge: &crate::daemon::DaemonBridge,
+        vault_root: &Path,
+    ) -> Result<bool, String> {
+        if self.active_rel_path.is_empty() {
+            return Ok(false);
+        }
+        if matches!(
+            LinearSecretMatcher::default().scan(self.source_text.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            self.status_banner = Some("AUTO-SAVE PAUSED: secret detected".to_owned());
+            return Err("secret_detected".to_owned());
+        }
+        let req = OutlinerPatchFileReq {
+            vault_root: vault_root.display().to_string(),
+            rel_path: self.active_rel_path.clone(),
+            expected_blake3: self.persisted_blake3,
+            edits: vec![OutlinerPatchOp {
+                start_byte: 0,
+                end_byte: self.persisted_text_len,
+                replacement: self.source_text.clone(),
+            }],
+        };
+        let resp = bridge.outliner_patch_file(&req)?;
+        if resp.conflict {
+            let msg = resp
+                .diagnostic
+                .unwrap_or_else(|| "CAS conflict on disk; reopen note to refresh".to_owned());
+            self.status_banner = Some(format!("SAVE CONFLICT: {msg}"));
+            return Err(msg);
+        }
+        if let Some(diag) = resp.diagnostic {
+            self.status_banner = Some(format!("SAVE BLOCKED: {diag}"));
+            return Err(diag);
+        }
+        self.persisted_blake3 = resp.new_blake3;
+        self.source_blake3 = resp.new_blake3;
+        self.persisted_text_len = self.source_text.len() as u64;
+        self.dirty = false;
+        self.status_banner = Some(format!(
+            "Saved {} ({} B)",
+            self.active_rel_path, resp.bytes_written
+        ));
+        Ok(true)
     }
 
     /// Loads a starter daily journal buffer when opening `/journal` on an empty state.
     pub fn ensure_default_document(&mut self) {
         if self.active_rel_path.is_empty() {
-            self.load_document(
+            self.load_document_from_disk(
                 "journals/today.md",
                 "- TODO Review daily notes #journal\n  - [[Architecture]]\n  owner:: dev\n",
             );
         }
     }
 
-    /// Moves focus one block up.
-    pub fn move_focus_up(&mut self) {
-        self.focused_block = self.focused_block.saturating_sub(1);
+    /// Returns visible block indices after applying `zoomed_block` and `collapsed`.
+    pub fn visible_block_indices(&self) -> Vec<usize> {
+        let (start, end) = match self.zoomed_block {
+            Some(z) if z < self.block_tree.blocks.len() => {
+                (z, subtree_end_idx(&self.block_tree, z))
+            }
+            _ => (0, self.block_tree.blocks.len()),
+        };
+        let mut out = Vec::new();
+        let mut hidden_below_depth: Option<u16> = None;
+        for idx in start..end {
+            let depth = self.block_tree.blocks[idx].depth;
+            if let Some(d) = hidden_below_depth {
+                if depth > d {
+                    continue;
+                }
+                hidden_below_depth = None;
+            }
+            out.push(idx);
+            if self.collapsed.contains(&idx) {
+                hidden_below_depth = Some(depth);
+            }
+        }
+        out
     }
 
-    /// Moves focus one block down.
+    /// Moves focus one visible block up.
+    pub fn move_focus_up(&mut self) {
+        let visible = self.visible_block_indices();
+        if let Some(pos) = visible.iter().position(|&i| i == self.focused_block) {
+            if pos > 0 {
+                self.focused_block = visible[pos - 1];
+            }
+        } else {
+            self.focused_block = self.focused_block.saturating_sub(1);
+        }
+    }
+
+    /// Moves focus one visible block down.
     pub fn move_focus_down(&mut self) {
-        if self.focused_block + 1 < self.block_tree.blocks.len() {
+        let visible = self.visible_block_indices();
+        if let Some(pos) = visible.iter().position(|&i| i == self.focused_block) {
+            if pos + 1 < visible.len() {
+                self.focused_block = visible[pos + 1];
+            }
+        } else if self.focused_block + 1 < self.block_tree.blocks.len() {
             self.focused_block += 1;
         }
     }
@@ -159,13 +557,270 @@ impl TuiOutlinerState {
             self.status_banner = Some("AUTO-SAVE PAUSED: secret detected".to_owned());
             return Err("secret_detected".to_owned());
         }
+        if self.undo_stack.len() >= MAX_TUI_OUTLINER_UNDO {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push(self.source_text.clone());
+        self.redo_stack.clear();
         self.status_banner = None;
         let rel = self.active_rel_path.clone();
-        self.load_document(rel, next);
+        self.parse_into_buffer(rel, next);
+        self.dirty = self.source_blake3 != self.persisted_blake3;
         Ok(())
     }
 
-    /// Cycles task marker on the focused block (`TODO`/`DONE`).
+    /// Reverts the most recent outliner edit.
+    pub fn undo(&mut self) -> bool {
+        let Some(prev) = self.undo_stack.pop() else {
+            return false;
+        };
+        if self.redo_stack.len() >= MAX_TUI_OUTLINER_UNDO {
+            self.redo_stack.remove(0);
+        }
+        self.redo_stack.push(self.source_text.clone());
+        let rel = self.active_rel_path.clone();
+        self.parse_into_buffer(rel, prev);
+        self.dirty = self.source_blake3 != self.persisted_blake3;
+        self.status_banner = Some("Undid last edit".to_owned());
+        true
+    }
+
+    /// Reapplies the most recently undone outliner edit.
+    pub fn redo(&mut self) -> bool {
+        let Some(next) = self.redo_stack.pop() else {
+            return false;
+        };
+        if self.undo_stack.len() >= MAX_TUI_OUTLINER_UNDO {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push(self.source_text.clone());
+        let rel = self.active_rel_path.clone();
+        self.parse_into_buffer(rel, next);
+        self.dirty = self.source_blake3 != self.persisted_blake3;
+        self.status_banner = Some("Redid edit".to_owned());
+        true
+    }
+
+    fn focused_body_bounds(&self) -> Option<(usize, usize)> {
+        let block = self.block_tree.blocks.get(self.focused_block)?;
+        let start = block.content_range.start.0 as usize;
+        let end = (block.content_range.end.0 as usize).min(self.source_text.len());
+        if start <= end
+            && self.source_text.is_char_boundary(start)
+            && self.source_text.is_char_boundary(end)
+        {
+            Some((start, end))
+        } else {
+            None
+        }
+    }
+
+    fn clamp_cursor_to_focused(&mut self) {
+        let Some((start, end)) = self.focused_body_bounds() else {
+            self.edit_cursor_byte = 0;
+            return;
+        };
+        let body = &self.source_text[start..end];
+        let mut c = self.edit_cursor_byte.min(body.len());
+        while c > 0 && !body.is_char_boundary(c) {
+            c -= 1;
+        }
+        self.edit_cursor_byte = c;
+    }
+
+    /// Enters inline edit mode on the focused block with the caret at end of line.
+    pub fn enter_edit_mode(&mut self) {
+        if self.block_tree.blocks.is_empty() {
+            if self.active_rel_path.is_empty() {
+                self.ensure_default_document();
+            } else {
+                let rel = self.active_rel_path.clone();
+                let _ = self.apply_text_edit(TextEdit {
+                    range: ByteOffset(0)..ByteOffset(self.source_text.len() as u64),
+                    replacement: "- \n".to_owned(),
+                });
+                self.active_rel_path = rel;
+            }
+        }
+        self.editing_mode = true;
+        self.edit_cursor_byte = self
+            .focused_body_bounds()
+            .map_or(0, |(s, e)| e.saturating_sub(s));
+    }
+
+    /// Exits inline edit mode.
+    pub fn exit_edit_mode(&mut self) {
+        self.editing_mode = false;
+    }
+
+    /// Inserts one non-control character at the focused block's caret.
+    pub fn insert_char_in_focused_block(&mut self, ch: char) -> bool {
+        if ch.is_control() || is_invisible_or_control(ch) {
+            return false;
+        }
+        self.clamp_cursor_to_focused();
+        let Some((start, _)) = self.focused_body_bounds() else {
+            return false;
+        };
+        let pos = ByteOffset((start + self.edit_cursor_byte) as u64);
+        let mut buf = [0u8; 4];
+        let rep = ch.encode_utf8(&mut buf).to_owned();
+        if self
+            .apply_text_edit(TextEdit {
+                range: pos..pos,
+                replacement: rep,
+            })
+            .is_ok()
+        {
+            self.edit_cursor_byte = self.edit_cursor_byte.saturating_add(ch.len_utf8());
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Deletes the character before the caret, or merges with the previous block at col 0.
+    pub fn backspace_in_focused_block(&mut self) -> bool {
+        self.clamp_cursor_to_focused();
+        if self.edit_cursor_byte == 0 {
+            if self.focused_block == 0 {
+                return false;
+            }
+            let prev_len = self
+                .block_tree
+                .blocks
+                .get(self.focused_block - 1)
+                .map(|b| (b.content_range.end.0 - b.content_range.start.0) as usize)
+                .unwrap_or(0);
+            let Some(edit) = merge_with_previous_block_edit(
+                &self.source_text,
+                &self.block_tree,
+                self.focused_block,
+            ) else {
+                return false;
+            };
+            if self.apply_text_edit(edit).is_ok() {
+                self.focused_block = self.focused_block.saturating_sub(1);
+                self.edit_cursor_byte = prev_len;
+                self.clamp_cursor_to_focused();
+                return true;
+            }
+            return false;
+        }
+        let Some((start, end)) = self.focused_body_bounds() else {
+            return false;
+        };
+        let body = &self.source_text[start..end];
+        let prev_char_len = body[..self.edit_cursor_byte]
+            .chars()
+            .next_back()
+            .map_or(0, char::len_utf8);
+        if prev_char_len == 0 {
+            return false;
+        }
+        let del_start = self.edit_cursor_byte - prev_char_len;
+        if self
+            .apply_text_edit(TextEdit {
+                range: ByteOffset((start + del_start) as u64)
+                    ..ByteOffset((start + self.edit_cursor_byte) as u64),
+                replacement: String::new(),
+            })
+            .is_ok()
+        {
+            self.edit_cursor_byte = del_start;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Deletes the character at the caret inside the focused block.
+    pub fn delete_in_focused_block(&mut self) -> bool {
+        self.clamp_cursor_to_focused();
+        let Some((start, end)) = self.focused_body_bounds() else {
+            return false;
+        };
+        let body = &self.source_text[start..end];
+        let next_char_len = body[self.edit_cursor_byte..]
+            .chars()
+            .next()
+            .map_or(0, char::len_utf8);
+        if next_char_len == 0 {
+            return false;
+        }
+        self.apply_text_edit(TextEdit {
+            range: ByteOffset((start + self.edit_cursor_byte) as u64)
+                ..ByteOffset((start + self.edit_cursor_byte + next_char_len) as u64),
+            replacement: String::new(),
+        })
+        .is_ok()
+    }
+
+    pub fn move_edit_cursor_left(&mut self) {
+        self.clamp_cursor_to_focused();
+        if let Some((start, end)) = self.focused_body_bounds() {
+            let body = &self.source_text[start..end];
+            if let Some(ch) = body[..self.edit_cursor_byte].chars().next_back() {
+                self.edit_cursor_byte = self.edit_cursor_byte.saturating_sub(ch.len_utf8());
+            }
+        }
+    }
+
+    pub fn move_edit_cursor_right(&mut self) {
+        self.clamp_cursor_to_focused();
+        if let Some((start, end)) = self.focused_body_bounds() {
+            let body = &self.source_text[start..end];
+            if let Some(ch) = body[self.edit_cursor_byte..].chars().next() {
+                self.edit_cursor_byte = (self.edit_cursor_byte + ch.len_utf8()).min(body.len());
+            }
+        }
+    }
+
+    pub fn move_edit_cursor_home(&mut self) {
+        self.edit_cursor_byte = 0;
+    }
+
+    pub fn move_edit_cursor_end(&mut self) {
+        self.edit_cursor_byte = self
+            .focused_body_bounds()
+            .map_or(0, |(s, e)| e.saturating_sub(s));
+    }
+
+    /// Splits the focused bullet at the caret (or inserts a sibling if split is unavailable).
+    pub fn split_or_insert_block(&mut self) -> bool {
+        self.clamp_cursor_to_focused();
+        if let Some(edit) = split_block_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block,
+            self.edit_cursor_byte,
+        ) && self.apply_text_edit(edit).is_ok()
+        {
+            self.focused_block =
+                (self.focused_block + 1).min(self.block_tree.blocks.len().saturating_sub(1));
+            self.edit_cursor_byte = 0;
+            return true;
+        }
+        self.insert_sibling_and_edit()
+    }
+
+    /// Inserts a new sibling block after the focused subtree and enters edit mode.
+    pub fn insert_sibling_and_edit(&mut self) -> bool {
+        if let Some(edit) =
+            insert_sibling_block_edit(&self.source_text, &self.block_tree, self.focused_block, "")
+        {
+            let next_idx = subtree_end_idx(&self.block_tree, self.focused_block);
+            if self.apply_text_edit(edit).is_ok() {
+                self.focused_block = next_idx.min(self.block_tree.blocks.len().saturating_sub(1));
+                self.edit_cursor_byte = 0;
+                self.editing_mode = true;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Cycles task marker on the focused block (`TODO`/`DOING`/`DONE`).
     pub fn toggle_task_current(&mut self) -> bool {
         let Some(edit) = toggle_task_edit(&self.source_text, &self.block_tree, self.focused_block)
         else {
@@ -174,22 +829,159 @@ impl TuiOutlinerState {
         self.apply_text_edit(edit).is_ok()
     }
 
-    /// Indents the focused `BulletOutliner` block by two spaces.
-    pub fn indent_current(&mut self) -> bool {
-        let Some(edit) = indent_block_edit(&self.block_tree, self.focused_block) else {
+    /// Cycles priority badge on the focused block (`[#A]`/`[#B]`/`[#C]`/none).
+    pub fn cycle_priority_current(&mut self) -> bool {
+        let Some(edit) =
+            cycle_priority_edit(&self.source_text, &self.block_tree, self.focused_block)
+        else {
             return false;
         };
         self.apply_text_edit(edit).is_ok()
     }
 
-    /// Outdents the focused `BulletOutliner` block by up to two spaces.
+    /// Indents the focused `BulletOutliner` subtree (or single block) by two spaces.
+    pub fn indent_current(&mut self) -> bool {
+        let edit = indent_subtree_edit(&self.source_text, &self.block_tree, self.focused_block)
+            .or_else(|| indent_block_edit(&self.block_tree, self.focused_block));
+        edit.is_some_and(|e| self.apply_text_edit(e).is_ok())
+    }
+
+    /// Outdents the focused `BulletOutliner` subtree (or single block) by up to two spaces.
     pub fn outdent_current(&mut self) -> bool {
+        let edit = outdent_subtree_edit(&self.source_text, &self.block_tree, self.focused_block)
+            .or_else(|| {
+                outdent_block_edit(&self.source_text, &self.block_tree, self.focused_block)
+            });
+        edit.is_some_and(|e| self.apply_text_edit(e).is_ok())
+    }
+
+    /// Moves the focused subtree one sibling slot up.
+    pub fn move_subtree_up(&mut self) -> bool {
         let Some(edit) =
-            outdent_block_edit(&self.source_text, &self.block_tree, self.focused_block)
+            move_subtree_up_edit(&self.source_text, &self.block_tree, self.focused_block)
         else {
             return false;
         };
-        self.apply_text_edit(edit).is_ok()
+        let depth = self.block_tree.blocks[self.focused_block].depth;
+        let mut target = self.focused_block;
+        while target > 0 {
+            target -= 1;
+            if self.block_tree.blocks[target].depth == depth {
+                break;
+            }
+        }
+        if self.apply_text_edit(edit).is_ok() {
+            self.focused_block = target;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Moves the focused subtree one sibling slot down.
+    pub fn move_subtree_down(&mut self) -> bool {
+        let Some(edit) =
+            move_subtree_down_edit(&self.source_text, &self.block_tree, self.focused_block)
+        else {
+            return false;
+        };
+        let next_idx = subtree_end_idx(&self.block_tree, self.focused_block);
+        let moved_len = next_idx.saturating_sub(self.focused_block);
+        let next_sub_end = subtree_end_idx(&self.block_tree, next_idx);
+        let target = next_sub_end.saturating_sub(moved_len);
+        if self.apply_text_edit(edit).is_ok() {
+            self.focused_block = target.min(self.block_tree.blocks.len().saturating_sub(1));
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Toggles subtree zoom on the focused block.
+    pub fn toggle_zoom_current(&mut self) -> bool {
+        if self.zoomed_block == Some(self.focused_block) {
+            self.zoomed_block = None;
+            return false;
+        }
+        if self.focused_block < self.block_tree.blocks.len() {
+            self.zoomed_block = Some(self.focused_block);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Exits subtree zoom.
+    pub fn unzoom(&mut self) {
+        self.zoomed_block = None;
+    }
+
+    /// Returns the first `[[wikilink]]` target inside the focused block.
+    pub fn first_wikilink_in_focused(&self) -> Option<String> {
+        let block = self.block_tree.blocks.get(self.focused_block)?;
+        for span in &block.spans {
+            if let InlineSpan::WikiLink(target) = span {
+                let trimmed = target.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_owned());
+                }
+            }
+        }
+        None
+    }
+
+    /// Pins the focused block into the `BlockStack` drawer.
+    pub fn pin_focused_to_block_stack(&mut self) -> bool {
+        let Some(block) = self.block_tree.blocks.get(self.focused_block) else {
+            return false;
+        };
+        let (s, e) = (
+            block.content_range.start.0 as usize,
+            (block.content_range.end.0 as usize).min(self.source_text.len()),
+        );
+        let raw = self.source_text.get(s..e).unwrap_or("");
+        let (redacted, _) = LinearSecretMatcher::default().redact(raw);
+        let preview = scrub_tui_text(&redacted);
+        self.block_stack.push_dedup(BlockStackRef {
+            slug: self.active_slug.clone(),
+            rel_path: self.active_rel_path.clone(),
+            ord: u32::try_from(self.focused_block).unwrap_or(u32::MAX),
+            explicit_uuid: block.explicit_uuid.clone(),
+            title: scrub_tui_text(&self.active_slug),
+            preview_redacted: preview.chars().take(72).collect(),
+        });
+        self.status_banner = Some(format!(
+            "Pinned {}#{} to BlockStack",
+            self.active_slug, self.focused_block
+        ));
+        true
+    }
+
+    /// Toggles answer visibility on the active SRS card.
+    pub fn toggle_srs_answer(&mut self) {
+        self.srs_answer_revealed = !self.srs_answer_revealed;
+    }
+
+    /// Moves Graph View node selection one entry up.
+    pub fn select_prev_graph_node(&mut self) {
+        self.graph_selected_idx = self.graph_selected_idx.saturating_sub(1);
+    }
+
+    /// Moves Graph View node selection one entry down.
+    pub fn select_next_graph_node(&mut self) {
+        let len = self.graph_layout.as_ref().map_or(0, |l| l.nodes.len());
+        if self.graph_selected_idx + 1 < len {
+            self.graph_selected_idx += 1;
+        }
+    }
+
+    /// Returns the slug of the currently selected Graph View node.
+    pub fn selected_graph_slug(&self) -> Option<String> {
+        self.graph_layout
+            .as_ref()?
+            .nodes
+            .get(self.graph_selected_idx)
+            .map(|n| n.slug.clone())
     }
 
     /// Applies a `CMD_SRS_DUE_LIST` response onto TUI SRS state.
@@ -211,6 +1003,7 @@ impl TuiOutlinerState {
         {
             *slot = updated.clone();
         }
+        self.srs_answer_revealed = false;
         self.status_banner = Some(format!(
             "Reviewed '{}' ({:?}) — next interval {}d",
             updated.slug, updated.last_rating, updated.interval_days
@@ -222,18 +1015,26 @@ impl TuiOutlinerState {
 
     /// Applies a `CMD_GRAPH_FORCE_LAYOUT` response onto TUI Graph View state.
     pub fn apply_graph_layout_resp(&mut self, resp: srx_proto::GraphForceLayoutResp) {
+        self.graph_selected_idx = self
+            .graph_selected_idx
+            .min(resp.nodes.len().saturating_sub(1));
         self.graph_layout = Some(resp);
     }
 
     /// Moves SRS card selection one entry up.
     pub fn select_prev_srs_card(&mut self) {
-        self.selected_srs_idx = self.selected_srs_idx.saturating_sub(1);
+        let next = self.selected_srs_idx.saturating_sub(1);
+        if next != self.selected_srs_idx {
+            self.selected_srs_idx = next;
+            self.srs_answer_revealed = false;
+        }
     }
 
     /// Moves SRS card selection one entry down.
     pub fn select_next_srs_card(&mut self) {
         if self.selected_srs_idx + 1 < self.srs_cards.len() {
             self.selected_srs_idx += 1;
+            self.srs_answer_revealed = false;
         }
     }
 
@@ -328,7 +1129,8 @@ fn build_sidebar_lines(state: &TuiOutlinerState) -> Vec<Line<'static>> {
         for item in state.block_stack.refs.iter().take(12) {
             lines.push(Line::from(format!(
                 "  • {} — {}",
-                item.title, item.preview_redacted
+                scrub_tui_text(&item.title),
+                scrub_tui_text(&item.preview_redacted)
             )));
         }
     }
@@ -339,7 +1141,11 @@ fn build_sidebar_lines(state: &TuiOutlinerState) -> Vec<Line<'static>> {
     )));
     if let Some(model) = &state.neighbors {
         for node in model.nodes.iter().take(12) {
-            lines.push(Line::from(format!("  h{} {}", node.hop, node.title)));
+            lines.push(Line::from(format!(
+                "  h{} {}",
+                node.hop,
+                scrub_tui_text(&node.title)
+            )));
         }
     } else {
         lines.push(Line::from("  (dormant)"));
@@ -351,7 +1157,11 @@ fn build_sidebar_lines(state: &TuiOutlinerState) -> Vec<Line<'static>> {
             Style::default().add_modifier(Modifier::BOLD),
         )));
         for hit in state.backlinks.iter().take(8) {
-            lines.push(Line::from(format!("  ← {}", hit.src_slug)));
+            let badge = if hit.linked { "linked" } else { "unlinked" };
+            lines.push(Line::from(format!(
+                "  ← {} [{badge}]",
+                scrub_tui_text(&hit.src_slug)
+            )));
         }
     }
     lines
@@ -364,6 +1174,12 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     match state.view_mode {
         TuiOutlinerViewMode::Srs => {
             let mut lines = Vec::new();
+            if let Some(banner) = &state.status_banner {
+                lines.push(Line::from(Span::styled(
+                    scrub_tui_text(banner),
+                    Style::default().add_modifier(Modifier::BOLD),
+                )));
+            }
             if state.srs_cards.is_empty() {
                 lines.push(Line::from("No #card items due."));
             } else {
@@ -378,15 +1194,33 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     lines.push(Line::from(Span::styled(
                         format!(
                             "{prefix}[{}] ease={}bp int={}d — {}",
-                            card.slug, card.ease_bp, card.interval_days, card.prompt_redacted
+                            scrub_tui_text(&card.slug),
+                            card.ease_bp,
+                            card.interval_days,
+                            scrub_tui_text(&card.prompt_redacted)
                         ),
                         style,
                     )));
+                    if selected {
+                        if state.srs_answer_revealed {
+                            let answer = if card.answer_redacted.trim().is_empty() {
+                                "(no answer body)".to_owned()
+                            } else {
+                                scrub_tui_text(&card.answer_redacted)
+                            };
+                            lines.push(Line::from(Span::styled(
+                                format!("    Answer: {answer}"),
+                                Style::default().add_modifier(Modifier::BOLD),
+                            )));
+                        } else {
+                            lines.push(Line::from("    [Space/Enter to reveal answer]"));
+                        }
+                    }
                 }
             }
             lines.push(Line::from(""));
             lines.push(Line::from(
-                "1:Again 2:Hard 3:Good 4:Easy | /outliner | /graph | Esc:Back",
+                "Space:Flip 1:Again 2:Hard 3:Good 4:Easy | /outliner | /graph | Esc:Back",
             ));
             let widget = Paragraph::new(lines)
                 .block(
@@ -405,11 +1239,31 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         }
         TuiOutlinerViewMode::Graph => {
             let mut lines = Vec::new();
+            if let Some(banner) = &state.status_banner {
+                lines.push(Line::from(Span::styled(
+                    scrub_tui_text(banner),
+                    Style::default().add_modifier(Modifier::BOLD),
+                )));
+            }
             let title = if let Some(layout) = &state.graph_layout {
-                for node in layout.nodes.iter().take(20) {
-                    lines.push(Line::from(format!(
-                        "• {} ({}) deg={} [{}, {}] bp",
-                        node.title, node.slug, node.degree, node.x_bp, node.y_bp
+                for (idx, node) in layout.nodes.iter().take(20).enumerate() {
+                    let selected = idx == state.graph_selected_idx;
+                    let prefix = if selected { "> " } else { "  " };
+                    let style = if selected {
+                        Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED)
+                    } else {
+                        Style::default()
+                    };
+                    lines.push(Line::from(Span::styled(
+                        format!(
+                            "{prefix}• {} ({}) deg={} [{}, {}] bp",
+                            scrub_tui_text(&node.title),
+                            scrub_tui_text(&node.slug),
+                            node.degree,
+                            node.x_bp,
+                            node.y_bp
+                        ),
+                        style,
                     )));
                 }
                 for edge in layout.edges.iter().take(12) {
@@ -417,7 +1271,11 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                         layout.nodes.get(usize::from(edge.src_idx)),
                         layout.nodes.get(usize::from(edge.dst_idx)),
                     ) {
-                        lines.push(Line::from(format!("  {} -> {}", src.slug, dst.slug)));
+                        lines.push(Line::from(format!(
+                            "  {} -> {}",
+                            scrub_tui_text(&src.slug),
+                            scrub_tui_text(&dst.slug)
+                        )));
                     }
                 }
                 format!(
@@ -432,7 +1290,9 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 " Knowledge Graph (dormant) ".to_owned()
             };
             lines.push(Line::from(""));
-            lines.push(Line::from("/outliner | /srs | Esc:Back"));
+            lines.push(Line::from(
+                "j/k:Select Enter:Open | /outliner | /srs | Esc:Back",
+            ));
             let widget = Paragraph::new(lines)
                 .block(
                     Block::default()
@@ -467,46 +1327,74 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         DocumentGrammar::ProseSections => "Prose",
         DocumentGrammar::OrgOutliner => "Org",
     };
+    let dirty_mark = if state.dirty { "*" } else { "" };
+    let mode_label = if state.editing_mode {
+        "Edit"
+    } else if state.raw_mode {
+        "Raw"
+    } else {
+        "Live"
+    };
     let title = format!(
-        " Outliner: {} [{} | {}] ",
+        " Outliner: {}{} [{} | {}] ",
         if state.active_rel_path.is_empty() {
-            "empty"
+            "empty".to_owned()
         } else {
-            &state.active_rel_path
+            scrub_tui_text(&state.active_rel_path)
         },
+        dirty_mark,
         grammar,
-        if state.raw_mode { "Raw" } else { "Live" }
+        mode_label
     );
 
     let mut lines: Vec<Line<'static>> = Vec::new();
     if let Some(banner) = &state.status_banner {
         lines.push(Line::from(Span::styled(
-            banner.clone(),
+            scrub_tui_text(banner),
+            Style::default().add_modifier(Modifier::BOLD),
+        )));
+    }
+    if let Some(z) = state.zoomed_block {
+        lines.push(Line::from(Span::styled(
+            format!("Zoom: block #{z} (Z/Esc to unzoom)"),
             Style::default().add_modifier(Modifier::BOLD),
         )));
     }
     if state.block_tree.blocks.is_empty() {
-        lines.push(Line::from("Empty page. Press Esc to return."));
+        lines.push(Line::from(
+            "Empty page. Press i to start writing or Esc to return.",
+        ));
     } else {
-        let mut hidden_below_depth: Option<u16> = None;
-        for (idx, block) in state.block_tree.blocks.iter().enumerate() {
-            if let Some(d) = hidden_below_depth {
-                if block.depth > d {
-                    continue;
-                }
-                hidden_below_depth = None;
-            }
+        let base_depth = state
+            .zoomed_block
+            .and_then(|z| state.block_tree.blocks.get(z))
+            .map_or(0, |b| b.depth);
+        for idx in state.visible_block_indices() {
+            let block = &state.block_tree.blocks[idx];
             let collapsed = state.collapsed.contains(&idx);
-            if collapsed {
-                hidden_below_depth = Some(block.depth);
-            }
             let focused = idx == state.focused_block;
-            let text =
+            let raw_body = if focused && state.editing_mode {
+                let s = block.content_range.start.0 as usize;
+                let e = (block.content_range.end.0 as usize).min(state.source_text.len());
+                let body = state.source_text.get(s..e).unwrap_or("");
+                let mut cur = state.edit_cursor_byte.min(body.len());
+                while cur > 0 && !body.is_char_boundary(cur) {
+                    cur -= 1;
+                }
+                let mut with_caret = String::with_capacity(body.len() + 1);
+                with_caret.push_str(&body[..cur]);
+                with_caret.push('|');
+                with_caret.push_str(&body[cur..]);
+                with_caret
+            } else {
                 match live_preview_for_block(&state.source_text, block, focused, state.raw_mode) {
                     BlockPreview::Raw(s) => s.to_owned(),
                     BlockPreview::Rendered(spans) => spans_to_plain(spans),
-                };
-            let indent = "  ".repeat(usize::from(block.depth.min(6)));
+                }
+            };
+            let text = scrub_tui_text(&raw_body);
+            let rel_depth = block.depth.saturating_sub(base_depth).min(6);
+            let indent = "  ".repeat(usize::from(rel_depth));
             let marker = if collapsed { "▸" } else { "•" };
             let prefix = if focused { "> " } else { "  " };
             let style = if focused {
@@ -521,15 +1409,38 @@ pub fn render_outliner_pane(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             for prop in &block.properties {
                 lines.push(Line::from(format!(
                     "    {indent}[{}: {}]",
-                    prop.key, prop.value
+                    scrub_tui_text(&prop.key),
+                    scrub_tui_text(&prop.value)
                 )));
             }
         }
     }
+    if let Some(qtitle) = &state.last_query_title {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            format!(
+                "Query: {} ({} rows)",
+                scrub_tui_text(qtitle),
+                state.last_query_rows.len()
+            ),
+            Style::default().add_modifier(Modifier::BOLD),
+        )));
+        for row in state.last_query_rows.iter().take(10) {
+            lines.push(Line::from(format!(
+                "  [{}#{}] {}",
+                scrub_tui_text(&row.slug),
+                row.ord,
+                scrub_tui_text(&row.body_redacted)
+            )));
+        }
+    }
     lines.push(Line::from(""));
-    lines.push(Line::from(
-        "j/k:Move Tab/S-Tab:Indent Space:Task Enter:Fold r:Raw b:Stack Esc:Back",
-    ));
+    let footer = if state.editing_mode {
+        "EDIT: type text | Enter:Split Bksp:Del/Merge Tab/S-Tab:Indent Esc:Done+Save"
+    } else {
+        "j/k:Move i:Edit o:New w:Save Space:Task p:Prio K/J:Move u/U:Undo z:Zoom g:Follow P:Pin n:Unlinked b:Stack Esc:Back"
+    };
+    lines.push(Line::from(footer));
 
     let main_widget = Paragraph::new(lines)
         .block(
@@ -877,5 +1788,62 @@ mod tests {
             edges: Vec::new(),
         });
         assert_eq!(st.graph_layout.as_ref().map(|l| l.graph_rev), Some(3));
+    }
+
+    #[test]
+    fn tui_outliner_edit_split_merge_zoom_undo_and_ansi_bidi_scrub() {
+        let mut app = TuiApp::new();
+        app.outliner.active = true;
+        app.outliner.load_document_from_disk(
+            "pages/demo.md",
+            "- First [[arch]]\n  - Child note\n- Second\n",
+        );
+
+        assert_eq!(
+            app.outliner.first_wikilink_in_focused().as_deref(),
+            Some("arch")
+        );
+        assert!(app.outliner.pin_focused_to_block_stack());
+        assert_eq!(app.outliner.block_stack.refs.len(), 1);
+
+        assert!(app.outliner.cycle_priority_current());
+        assert!(app.outliner.source_text.contains("[#A]"));
+        assert!(app.outliner.undo());
+        assert!(!app.outliner.source_text.contains("[#A]"));
+        assert!(app.outliner.redo());
+        assert!(app.outliner.source_text.contains("[#A]"));
+        assert!(app.outliner.undo());
+
+        // Zoom hides sibling blocks outside the focused subtree.
+        assert!(app.outliner.toggle_zoom_current());
+        assert_eq!(app.outliner.visible_block_indices(), vec![0, 1]);
+        app.outliner.unzoom();
+        assert_eq!(app.outliner.visible_block_indices(), vec![0, 1, 2]);
+
+        // Move subtree down/up preserves child under First.
+        assert!(app.outliner.move_subtree_down());
+        assert!(app.outliner.source_text.starts_with("- Second"));
+        assert!(app.outliner.move_subtree_up());
+        assert!(app.outliner.source_text.starts_with("- First"));
+
+        // Edit, split, and backspace-merge at col 0.
+        app.outliner.focused_block = 0;
+        app.outliner.enter_edit_mode();
+        assert!(app.outliner.insert_char_in_focused_block('!'));
+        assert!(app.outliner.split_or_insert_block());
+        assert!(app.outliner.block_tree.blocks.len() >= 4);
+        assert!(app.outliner.backspace_in_focused_block());
+        app.outliner.exit_edit_mode();
+        assert!(app.outliner.dirty);
+
+        // Scrub ANSI CSI, OSC, and BiDi override characters in rendered output.
+        let dirty = "\x1b[31mRed\x1b[0m \x1b]0;spoof\x07\u{202e}bidi";
+        let clean = scrub_tui_text(dirty);
+        assert_eq!(clean, "Red bidi");
+        app.outliner.status_banner = Some(dirty.to_owned());
+        let rendered = render_text(&app, 120, 30);
+        assert!(!rendered.contains('\x1b'));
+        assert!(!rendered.contains('\u{202e}'));
+        assert!(rendered.contains("Red bidi"));
     }
 }

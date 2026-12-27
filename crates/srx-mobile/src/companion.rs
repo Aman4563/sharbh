@@ -681,7 +681,7 @@ impl OfflineDraftQueue {
         Ok(self.queue.len())
     }
 
-    /// Validates an optional vault target path, scrubs secrets, and enqueues an outliner draft.
+    /// Validates an optional vault target path, vault ID, UTC date, scrubs secrets, and enqueues an outliner draft.
     pub fn enqueue_outliner(
         &mut self,
         idempotency_key: IdempotencyKey,
@@ -691,11 +691,23 @@ impl OfflineDraftQueue {
         target_rel_path: Option<String>,
         capture_utc_date: Option<String>,
     ) -> Result<usize, MobileError> {
+        if target_vault_id == Some([0u8; 32]) {
+            return Err(MobileError::Codec(
+                "target_vault_id must not be all zeroes".to_owned(),
+            ));
+        }
         if let Some(rel) = target_rel_path.as_deref()
             && !srx_policy::is_safe_vault_rel_path(rel)
         {
             return Err(MobileError::Codec(format!(
                 "unsafe vault target path: {rel}"
+            )));
+        }
+        if let Some(date) = capture_utc_date.as_deref()
+            && !validate_capture_utc_date(date)
+        {
+            return Err(MobileError::Codec(format!(
+                "invalid capture_utc_date: {date}"
             )));
         }
         let count = self.enqueue(idempotency_key, body, requires_approval)?;
@@ -834,6 +846,25 @@ impl OfflineDraftQueue {
             if draft.idempotency_key.0 == [0u8; 16] {
                 return Err(MobileError::InvalidSignature);
             }
+            if draft.target_vault_id == Some([0u8; 32]) {
+                return Err(MobileError::Codec(
+                    "target_vault_id must not be all zeroes".to_owned(),
+                ));
+            }
+            if let Some(rel) = draft.target_rel_path.as_deref()
+                && !srx_policy::is_safe_vault_rel_path(rel)
+            {
+                return Err(MobileError::Codec(format!(
+                    "unsafe vault target path: {rel}"
+                )));
+            }
+            if let Some(date) = draft.capture_utc_date.as_deref()
+                && !validate_capture_utc_date(date)
+            {
+                return Err(MobileError::Codec(format!(
+                    "invalid capture_utc_date: {date}"
+                )));
+            }
             if self.replayed_keys.contains(&draft.idempotency_key.0) {
                 return Err(MobileError::NonceReplayed);
             }
@@ -880,7 +911,10 @@ impl OfflineDraftQueue {
             let key = draft.idempotency_key;
             let body = std::mem::take(&mut draft.body);
             let req = draft.requires_approval;
-            count = self.enqueue(key, body, req)?;
+            let vault_id = draft.target_vault_id;
+            let rel_path = draft.target_rel_path.take();
+            let utc_date = draft.capture_utc_date.take();
+            count = self.enqueue_outliner(key, body, req, vault_id, rel_path, utc_date)?;
         }
         Ok(count)
     }
@@ -890,6 +924,30 @@ impl OfflineDraftQueue {
         self.queue.clear();
         self.total_bytes = 0;
     }
+}
+
+fn validate_capture_utc_date(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 10 {
+        return false;
+    }
+    let sep = bytes[4];
+    if (sep != b'-' && sep != b'_') || bytes[7] != sep {
+        return false;
+    }
+    let digits_ok = bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[8..10].iter().all(u8::is_ascii_digit);
+    if !digits_ok {
+        return false;
+    }
+    let Ok(month) = raw[5..7].parse::<u8>() else {
+        return false;
+    };
+    let Ok(day) = raw[8..10].parse::<u8>() else {
+        return false;
+    };
+    (1..=12).contains(&month) && (1..=31).contains(&day)
 }
 
 /// Offline queue for tablet stylus strokes. Deduplicates entries by `stroke_id` (`VER-SURF-14`).
@@ -4790,5 +4848,90 @@ mod sse_and_escape_tests {
             tv.build_read_span_request(sid, 0, false),
             Err(MobileError::TvRemoteConfirmRejected)
         ));
+    }
+
+    #[test]
+    fn encrypted_draft_roundtrip_preserves_outliner_metadata_and_validates_fields() {
+        let mut q = OfflineDraftQueue::new();
+        let key_mat = [0x42u8; 32];
+        let vault_id = [0x77u8; 32];
+
+        assert!(
+            q.enqueue_outliner(
+                IdempotencyKey([1; 16]),
+                "bad vault",
+                false,
+                Some([0u8; 32]),
+                Some("journals/2026_12_28.md".to_owned()),
+                Some("2026-12-28".to_owned()),
+            )
+            .is_err()
+        );
+        assert!(
+            q.enqueue_outliner(
+                IdempotencyKey([2; 16]),
+                "bad path",
+                false,
+                Some(vault_id),
+                Some("../escape.md".to_owned()),
+                Some("2026-12-28".to_owned()),
+            )
+            .is_err()
+        );
+        assert!(
+            q.enqueue_outliner(
+                IdempotencyKey([3; 16]),
+                "bad date",
+                false,
+                Some(vault_id),
+                Some("journals/2026_12_28.md".to_owned()),
+                Some("2026-13-01".to_owned()),
+            )
+            .is_err()
+        );
+
+        let count = q
+            .enqueue_outliner(
+                IdempotencyKey([9; 16]),
+                "- Captured note [[arch]]",
+                false,
+                Some(vault_id),
+                Some("journals/2026_12_28.md".to_owned()),
+                Some("2026-12-28".to_owned()),
+            )
+            .unwrap_or(0);
+        assert_eq!(count, 1);
+
+        let sealed = q.seal_encrypted_drafts(&key_mat).unwrap_or_default();
+        assert!(!sealed.is_empty());
+
+        let mut restored = OfflineDraftQueue::new();
+        let opened = restored
+            .open_encrypted_drafts(&sealed, &key_mat)
+            .unwrap_or(0);
+        assert_eq!(opened, 1);
+        let replayed = restored.replay_once();
+        assert_eq!(replayed.len(), 1);
+        assert_eq!(replayed[0].target_vault_id, Some(vault_id));
+        assert_eq!(
+            replayed[0].target_rel_path.as_deref(),
+            Some("journals/2026_12_28.md")
+        );
+        assert_eq!(replayed[0].capture_utc_date.as_deref(), Some("2026-12-28"));
+
+        // Re-check atomic validation rejects tampered metadata inside sealed blob.
+        let mut tampered = OfflineDraftQueue::new();
+        assert!(
+            tampered
+                .enqueue(IdempotencyKey([10; 16]), "tampered", false)
+                .is_ok()
+        );
+        if let Some(d) = tampered.queue.back_mut() {
+            d.capture_utc_date = Some("invalid".to_owned());
+        }
+        let bad_blob = tampered.seal_encrypted_drafts(&key_mat).unwrap_or_default();
+        let mut target = OfflineDraftQueue::new();
+        assert!(target.open_encrypted_drafts(&bad_blob, &key_mat).is_err());
+        assert_eq!(target.len(), 0);
     }
 }

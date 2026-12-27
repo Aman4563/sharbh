@@ -5,6 +5,7 @@
 pub mod companion;
 pub mod ffi;
 pub mod frames;
+pub mod outliner;
 pub mod security;
 pub mod types;
 pub mod x25519;
@@ -44,6 +45,10 @@ pub use frames::{
     EditorViewportDiff, MAX_EDITOR_FRAME_DOC_ID_BYTES, MAX_EDITOR_FRAME_MACRO_NAME_BYTES,
     MAX_EDITOR_FRAME_OP_BYTES, MAX_EDITOR_FRAME_PATH_BYTES, MAX_EDITOR_FRAME_QUERY_BYTES,
     MAX_EDITOR_OPEN_DOCS, MAX_EDITOR_VIEWPORT_LINES, MobileEditorFrameState,
+};
+pub use outliner::{
+    MAX_MOBILE_OUTLINER_BLOCK_BYTES, MAX_MOBILE_OUTLINER_BLOCKS_PER_PAGE,
+    MAX_MOBILE_OUTLINER_PAGES, MAX_MOBILE_OUTLINER_QUERY_BYTES, MobileOutlinerStore,
 };
 pub use security::{
     ApprovalVerifier, EXT_TLV_MUST_UNDERSTAND, ExtTlvEntry, MAX_APPROVAL_TTL_NS,

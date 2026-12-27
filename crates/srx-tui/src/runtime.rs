@@ -411,109 +411,274 @@ pub fn handle_key_event(
         && !key.modifiers.contains(KeyModifiers::ALT)
     {
         if app.outliner.view_mode == crate::outliner::TuiOutlinerViewMode::Srs {
-            let rating = match key.code {
+            if matches!(key.code, KeyCode::Char('/')) {
+                // Allow slash-command entry in the composer.
+            } else {
+                let rating = match key.code {
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        app.outliner.select_next_srs_card();
+                        return TuiLoopAction::Continue;
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        app.outliner.select_prev_srs_card();
+                        return TuiLoopAction::Continue;
+                    }
+                    KeyCode::Char(' ') | KeyCode::Enter => {
+                        app.outliner.toggle_srs_answer();
+                        return TuiLoopAction::Continue;
+                    }
+                    KeyCode::Char('1') => Some(srx_proto::SrsRating::Again),
+                    KeyCode::Char('2') => Some(srx_proto::SrsRating::Hard),
+                    KeyCode::Char('3') => Some(srx_proto::SrsRating::Good),
+                    KeyCode::Char('4') => Some(srx_proto::SrsRating::Easy),
+                    KeyCode::Esc => {
+                        app.outliner.view_mode = crate::outliner::TuiOutlinerViewMode::Outliner;
+                        return TuiLoopAction::Continue;
+                    }
+                    _ => return TuiLoopAction::Continue,
+                };
+                if let Some(rating) = rating {
+                    if let Some(card) = app.outliner.srs_cards.get(app.outliner.selected_srs_idx) {
+                        let block_id = card.block_id;
+                        let slug = card.slug.clone();
+                        if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                            let now_epoch_s = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+                            match b.srs_record_review(&srx_proto::SrsRecordReviewReq {
+                                vault_root: root.display().to_string(),
+                                block_id,
+                                rating,
+                                now_epoch_s,
+                            }) {
+                                Ok(resp) => {
+                                    app.outliner.apply_srs_review_resp(resp);
+                                }
+                                Err(err) => {
+                                    app.push_chat_line(&format!("[srs] {err}"));
+                                }
+                            }
+                        } else {
+                            if let Some(c) = app
+                                .outliner
+                                .srs_cards
+                                .get_mut(app.outliner.selected_srs_idx)
+                            {
+                                c.last_rating = Some(rating);
+                                c.repetitions = match rating {
+                                    srx_proto::SrsRating::Again => 0,
+                                    _ => c.repetitions.saturating_add(1),
+                                };
+                            }
+                            app.outliner.srs_answer_revealed = false;
+                            app.outliner.status_banner = Some(format!(
+                                "Rated '{slug}' ({rating:?}) locally (daemon offline)"
+                            ));
+                            app.outliner.select_next_srs_card();
+                        }
+                    }
+                    return TuiLoopAction::Continue;
+                }
+            }
+        } else if app.outliner.view_mode == crate::outliner::TuiOutlinerViewMode::Graph {
+            match key.code {
+                KeyCode::Char('/') => {
+                    // Allow slash-command entry in the composer.
+                }
                 KeyCode::Down | KeyCode::Char('j') => {
-                    app.outliner.select_next_srs_card();
+                    app.outliner.select_next_graph_node();
                     return TuiLoopAction::Continue;
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
-                    app.outliner.select_prev_srs_card();
+                    app.outliner.select_prev_graph_node();
                     return TuiLoopAction::Continue;
                 }
-                KeyCode::Char('1') => Some(srx_proto::SrsRating::Again),
-                KeyCode::Char('2') => Some(srx_proto::SrsRating::Hard),
-                KeyCode::Char('3') => Some(srx_proto::SrsRating::Good),
-                KeyCode::Char('4') => Some(srx_proto::SrsRating::Easy),
+                KeyCode::Enter => {
+                    if let (Some(slug), Some(root)) =
+                        (app.outliner.selected_graph_slug(), workspace_root)
+                    {
+                        match app.outliner.open_slug(root, &slug) {
+                            Ok(rel) => {
+                                refresh_tui_outliner_context(app, workspace_root, bridge);
+                                app.push_chat_line(&format!("[graph] opened {rel}"));
+                            }
+                            Err(err) => {
+                                app.outliner.status_banner = Some(format!("Open failed: {err}"));
+                            }
+                        }
+                    }
+                    return TuiLoopAction::Continue;
+                }
                 KeyCode::Esc => {
                     app.outliner.view_mode = crate::outliner::TuiOutlinerViewMode::Outliner;
                     return TuiLoopAction::Continue;
                 }
-                _ => None,
-            };
-            if let Some(rating) = rating {
-                if let Some(card) = app.outliner.srs_cards.get(app.outliner.selected_srs_idx) {
-                    let block_id = card.block_id;
-                    let slug = card.slug.clone();
-                    if let (Some(b), Some(root)) = (bridge, workspace_root) {
-                        let now_epoch_s = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-                        match b.srs_record_review(&srx_proto::SrsRecordReviewReq {
-                            vault_root: root.display().to_string(),
-                            block_id,
-                            rating,
-                            now_epoch_s,
-                        }) {
-                            Ok(resp) => {
-                                app.outliner.apply_srs_review_resp(resp);
-                            }
-                            Err(err) => {
-                                app.push_chat_line(&format!("[srs] {err}"));
-                            }
+                _ => return TuiLoopAction::Continue,
+            }
+        } else if app.outliner.editing_mode {
+            match key.code {
+                KeyCode::Esc => {
+                    app.outliner.exit_edit_mode();
+                    if app.outliner.dirty
+                        && let (Some(b), Some(root)) = (bridge, workspace_root)
+                    {
+                        match app.outliner.save_to_daemon(b, root) {
+                            Ok(_) => refresh_tui_outliner_context(app, workspace_root, bridge),
+                            Err(err) => app.push_chat_line(&format!("[outliner] save: {err}")),
                         }
-                    } else {
-                        if let Some(c) = app
-                            .outliner
-                            .srs_cards
-                            .get_mut(app.outliner.selected_srs_idx)
-                        {
-                            c.last_rating = Some(rating);
-                            c.repetitions = match rating {
-                                srx_proto::SrsRating::Again => 0,
-                                _ => c.repetitions.saturating_add(1),
-                            };
-                        }
-                        app.outliner.status_banner = Some(format!(
-                            "Rated '{slug}' ({rating:?}) locally (daemon offline)"
-                        ));
-                        app.outliner.select_next_srs_card();
                     }
                 }
-                return TuiLoopAction::Continue;
-            }
-        }
-        match key.code {
-            KeyCode::Down | KeyCode::Char('j') => {
-                app.outliner.move_focus_down();
-                return TuiLoopAction::Continue;
-            }
-            KeyCode::Up | KeyCode::Char('k') => {
-                app.outliner.move_focus_up();
-                return TuiLoopAction::Continue;
-            }
-            KeyCode::Tab => {
-                let _ = app.outliner.indent_current();
-                return TuiLoopAction::Continue;
-            }
-            KeyCode::BackTab => {
-                let _ = app.outliner.outdent_current();
-                return TuiLoopAction::Continue;
-            }
-            KeyCode::Char(' ') => {
-                let _ = app.outliner.toggle_task_current();
-                return TuiLoopAction::Continue;
-            }
-            KeyCode::Enter => {
-                app.outliner.toggle_collapse();
-                return TuiLoopAction::Continue;
-            }
-            KeyCode::Char('r') => {
-                app.outliner.raw_mode = !app.outliner.raw_mode;
-                return TuiLoopAction::Continue;
-            }
-            KeyCode::Char('b') => {
-                app.outliner.toggle_block_stack_modal();
-                return TuiLoopAction::Continue;
-            }
-            KeyCode::Esc => {
-                if app.outliner.block_stack_modal_open {
-                    app.outliner.block_stack_modal_open = false;
-                } else {
-                    app.outliner.active = false;
+                KeyCode::Enter => {
+                    let _ = app.outliner.split_or_insert_block();
                 }
-                return TuiLoopAction::Continue;
+                KeyCode::Backspace => {
+                    let _ = app.outliner.backspace_in_focused_block();
+                }
+                KeyCode::Delete => {
+                    let _ = app.outliner.delete_in_focused_block();
+                }
+                KeyCode::Left => app.outliner.move_edit_cursor_left(),
+                KeyCode::Right => app.outliner.move_edit_cursor_right(),
+                KeyCode::Home => app.outliner.move_edit_cursor_home(),
+                KeyCode::End => app.outliner.move_edit_cursor_end(),
+                KeyCode::Tab => {
+                    let _ = app.outliner.indent_current();
+                }
+                KeyCode::BackTab => {
+                    let _ = app.outliner.outdent_current();
+                }
+                KeyCode::Char(c) => {
+                    let _ = app.outliner.insert_char_in_focused_block(c);
+                }
+                _ => {}
             }
-            _ => {}
+            return TuiLoopAction::Continue;
+        } else {
+            match key.code {
+                KeyCode::Down | KeyCode::Char('j') => {
+                    app.outliner.move_focus_down();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    app.outliner.move_focus_up();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('i') | KeyCode::Char('e') => {
+                    app.outliner.enter_edit_mode();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('o') => {
+                    let _ = app.outliner.insert_sibling_and_edit();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('w') => {
+                    if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                        match app.outliner.save_to_daemon(b, root) {
+                            Ok(_) => refresh_tui_outliner_context(app, workspace_root, bridge),
+                            Err(err) => app.push_chat_line(&format!("[outliner] save: {err}")),
+                        }
+                    } else {
+                        app.outliner.status_banner = Some("Cannot save: daemon offline".to_owned());
+                    }
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Tab => {
+                    let _ = app.outliner.indent_current();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::BackTab => {
+                    let _ = app.outliner.outdent_current();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char(' ') => {
+                    let _ = app.outliner.toggle_task_current();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('p') => {
+                    let _ = app.outliner.cycle_priority_current();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('K') => {
+                    let _ = app.outliner.move_subtree_up();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('J') => {
+                    let _ = app.outliner.move_subtree_down();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('u') => {
+                    let _ = app.outliner.undo();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('U') => {
+                    let _ = app.outliner.redo();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('z') => {
+                    let _ = app.outliner.toggle_zoom_current();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('Z') => {
+                    app.outliner.unzoom();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('g') => {
+                    if let (Some(target), Some(root)) =
+                        (app.outliner.first_wikilink_in_focused(), workspace_root)
+                    {
+                        match app.outliner.open_slug(root, &target) {
+                            Ok(rel) => {
+                                refresh_tui_outliner_context(app, workspace_root, bridge);
+                                app.push_chat_line(&format!("[outliner] followed {rel}"));
+                            }
+                            Err(err) => {
+                                app.outliner.status_banner = Some(format!("Follow failed: {err}"));
+                            }
+                        }
+                    }
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('P') => {
+                    let _ = app.outliner.pin_focused_to_block_stack();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('n') => {
+                    app.outliner.include_unlinked = !app.outliner.include_unlinked;
+                    refresh_tui_outliner_context(app, workspace_root, bridge);
+                    app.outliner.status_banner = Some(format!(
+                        "Unlinked mentions: {}",
+                        if app.outliner.include_unlinked {
+                            "on"
+                        } else {
+                            "off"
+                        }
+                    ));
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Enter => {
+                    app.outliner.toggle_collapse();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('r') => {
+                    app.outliner.raw_mode = !app.outliner.raw_mode;
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Char('b') => {
+                    app.outliner.toggle_block_stack_modal();
+                    return TuiLoopAction::Continue;
+                }
+                KeyCode::Esc => {
+                    if app.outliner.block_stack_modal_open {
+                        app.outliner.block_stack_modal_open = false;
+                    } else if app.outliner.zoomed_block.is_some() {
+                        app.outliner.unzoom();
+                    } else {
+                        app.outliner.active = false;
+                    }
+                    return TuiLoopAction::Continue;
+                }
+                _ => {}
+            }
         }
     }
     if app.active_pane == crate::app::TuiPane::DagPlan
@@ -1068,6 +1233,47 @@ pub fn sanitize_tui_diff_comment_path(raw: &str) -> Option<String> {
     Some(trimmed.to_owned())
 }
 
+fn refresh_tui_outliner_context(
+    app: &mut TuiApp,
+    workspace_root: Option<&Path>,
+    bridge: Option<&DaemonBridge>,
+) {
+    let (Some(b), Some(root)) = (bridge, workspace_root) else {
+        return;
+    };
+    let vault_root = root.display().to_string();
+    if let Ok(pages) = b.graph_page_list(&srx_proto::GraphPageListReq {
+        vault_root: vault_root.clone(),
+        namespace_prefix: None,
+        cursor: None,
+        limit: 64,
+    }) {
+        app.outliner.page_list = pages.pages;
+    }
+    let slug = app.outliner.active_slug.clone();
+    if slug.is_empty() {
+        return;
+    }
+    if let Ok(bl) = b.graph_backlinks(&srx_proto::GraphBacklinksReq {
+        vault_root: vault_root.clone(),
+        target_slug: slug.clone(),
+        include_unlinked: app.outliner.include_unlinked,
+        cursor: None,
+        limit: 64,
+    }) {
+        app.outliner.backlinks = bl.hits;
+    }
+    if let Ok(nb) = b.graph_neighbors(&srx_proto::GraphNeighborsReq {
+        vault_root,
+        center_slug: slug.clone(),
+        depth: 2,
+        cursor: None,
+        limit: 64,
+    }) {
+        app.outliner.neighbors = Some(srx_kit::NeighborTreeModel::from_proto(&nb, slug, 2));
+    }
+}
+
 pub fn dispatch_submitted_line(
     app: &mut TuiApp,
     text: &str,
@@ -1110,13 +1316,77 @@ pub fn dispatch_submitted_line(
             app.outliner.active = !app.outliner.active;
             if app.outliner.active {
                 app.outliner.view_mode = crate::outliner::TuiOutlinerViewMode::Outliner;
-                app.outliner.ensure_default_document();
+                if let Some(root) = workspace_root
+                    && crate::outliner::TuiOutlinerState::is_marked_vault(root)
+                    && (app.outliner.active_rel_path.is_empty() || cmd == "/journal")
+                {
+                    let today_rel =
+                        crate::outliner::TuiOutlinerState::today_journal_rel_path(Some(root));
+                    if let Err(err) = app.outliner.open_page_by_rel_path(root, &today_rel) {
+                        app.push_chat_line(&format!("[outliner] {err}"));
+                        app.outliner.ensure_default_document();
+                    }
+                } else {
+                    app.outliner.ensure_default_document();
+                }
+                refresh_tui_outliner_context(app, workspace_root, bridge);
                 app.push_chat_line(&format!(
                     "[outliner] active={}",
                     app.outliner.active_rel_path
                 ));
             } else {
+                app.outliner.exit_edit_mode();
                 app.push_chat_line("[outliner] closed");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/open-note" => {
+            if rest.is_empty() {
+                app.push_chat_line("[outliner] usage: /open-note <slug>");
+            } else if let Some(root) = workspace_root {
+                match app.outliner.open_slug(root, rest) {
+                    Ok(rel) => {
+                        refresh_tui_outliner_context(app, workspace_root, bridge);
+                        app.push_chat_line(&format!("[outliner] opened {rel}"));
+                    }
+                    Err(err) => app.push_chat_line(&format!("[outliner] {err}")),
+                }
+            } else {
+                app.push_chat_line("[outliner] no workspace root");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/query" => {
+            if rest.is_empty() {
+                app.push_chat_line("[query] usage: /query <expr>");
+            } else if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                match b.graph_query(&srx_proto::GraphQueryReq {
+                    vault_root: root.display().to_string(),
+                    query_expr: rest.to_owned(),
+                    cursor: None,
+                    limit: 25,
+                }) {
+                    Ok(resp) => {
+                        app.outliner.last_query_title = Some(rest.to_owned());
+                        app.outliner.last_query_rows = resp.rows.clone();
+                        app.push_chat_line(&format!(
+                            "[query] rows={} rev={}",
+                            resp.rows.len(),
+                            resp.graph_rev
+                        ));
+                        for row in resp.rows.iter().take(15) {
+                            app.push_chat_line(&format!(
+                                "  [{}#{}] {}",
+                                crate::outliner::scrub_tui_text(&row.slug),
+                                row.ord,
+                                crate::outliner::scrub_tui_text(&row.body_redacted)
+                            ));
+                        }
+                    }
+                    Err(err) => app.push_chat_line(&format!("[query] {err}")),
+                }
+            } else {
+                app.push_chat_line("[query] daemon offline");
             }
             return TuiLoopAction::Continue;
         }
@@ -1177,15 +1447,27 @@ pub fn dispatch_submitted_line(
                     limit: 25,
                     cursor: None,
                 }) {
-                    Ok(resp) => app.push_chat_line(&format!(
-                        "[datalog] rows={} total={} rev={} strata={} joins={} depth={}",
-                        resp.rows.len(),
-                        resp.total_count,
-                        resp.graph_rev,
-                        resp.strata_used,
-                        resp.joins_used,
-                        resp.recursive_depth
-                    )),
+                    Ok(resp) => {
+                        app.outliner.last_query_title = Some(rest.to_owned());
+                        app.outliner.last_query_rows = resp.rows.clone();
+                        app.push_chat_line(&format!(
+                            "[datalog] rows={} total={} rev={} strata={} joins={} depth={}",
+                            resp.rows.len(),
+                            resp.total_count,
+                            resp.graph_rev,
+                            resp.strata_used,
+                            resp.joins_used,
+                            resp.recursive_depth
+                        ));
+                        for row in resp.rows.iter().take(15) {
+                            app.push_chat_line(&format!(
+                                "  [{}#{}] {}",
+                                crate::outliner::scrub_tui_text(&row.slug),
+                                row.ord,
+                                crate::outliner::scrub_tui_text(&row.body_redacted)
+                            ));
+                        }
+                    }
                     Err(err) => app.push_chat_line(&format!("[datalog] {err}")),
                 }
             } else {

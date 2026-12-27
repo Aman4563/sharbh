@@ -228,6 +228,12 @@ mod unix_tui_outliner_live_e2e {
             "chat_lines={:?}",
             app.chat_lines
         );
+        assert_eq!(app.outliner.last_query_rows.len(), 1);
+        assert!(
+            app.chat_lines.iter().any(|l| l.contains("Ship Wave 9")),
+            "chat_lines={:?}",
+            app.chat_lines
+        );
 
         // /graph populates force layout nodes and edges.
         let _ = dispatch_submitted_line(&mut app, "/graph", &ctx, Some(&vault.0), Some(&bridge));
@@ -258,5 +264,133 @@ mod unix_tui_outliner_live_e2e {
             app.outliner.status_banner
         );
         assert!(app.outliner.srs_cards[0].repetitions >= 1);
+
+        // /srs Space flips the selected card answer.
+        if let Some(c) = app
+            .outliner
+            .srs_cards
+            .get_mut(app.outliner.selected_srs_idx)
+        {
+            c.answer_redacted = "Wave9Answer".to_owned();
+        }
+        assert!(!app.outliner.srs_answer_revealed);
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        assert!(app.outliner.srs_answer_revealed);
+
+        // Seed today's journal and verify /journal loads real disk file + context.
+        let today_rel = srx_tui::TuiOutlinerState::today_journal_rel_path(Some(&vault.0));
+        let today_abs = vault.0.join(&today_rel);
+        if let Some(parent) = today_abs.parent() {
+            fs::create_dir_all(parent).unwrap_or_else(|e| panic!("mkdir today parent: {e}"));
+        }
+        fs::write(&today_abs, "- Today entry [[arch]]\n")
+            .unwrap_or_else(|e| panic!("write today journal: {e}"));
+        let _ = bridge
+            .graph_reindex_path(&srx_proto::GraphReindexPathReq {
+                vault_root: vault_root.clone(),
+                rel_path: today_rel.clone(),
+                expected_blake3: srx_editor::compute_streamed_blake3(
+                    &srx_editor::RopeBuffer::from_str("- Today entry [[arch]]\n"),
+                ),
+            })
+            .unwrap_or_else(|e| panic!("reindex today: {e}"));
+
+        app.outliner.active = false;
+        let _ = dispatch_submitted_line(&mut app, "/journal", &ctx, Some(&vault.0), Some(&bridge));
+        assert!(app.outliner.active);
+        assert_eq!(app.outliner.active_rel_path, today_rel);
+        assert!(app.outliner.source_text.contains("Today entry"));
+        assert!(app.outliner.neighbors.is_some());
+
+        // Inline edit (i -> type -> Esc) saves via CAS OutlinerPatchFile to disk.
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE),
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        for ch in [' ', 'O', 'K'] {
+            let _ = handle_key_event(
+                &mut app,
+                KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE),
+                &ctx,
+                Some(&vault.0),
+                Some(&bridge),
+            );
+        }
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        assert!(!app.outliner.dirty, "expected clean after CAS save");
+        let saved_disk =
+            fs::read_to_string(&today_abs).unwrap_or_else(|e| panic!("read saved journal: {e}"));
+        assert!(
+            saved_disk.contains("Today entry [[arch]] OK"),
+            "saved_disk={saved_disk:?}"
+        );
+
+        // /query populates last_query_rows and prints scrubbed row text.
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/query {{query (task TODO)}}",
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        assert!(
+            app.chat_lines.iter().any(|l| l.contains("[query] rows=")),
+            "chat_lines={:?}",
+            app.chat_lines
+        );
+
+        // /graph swallows mutating outliner keys and Enter opens selected node.
+        let _ = dispatch_submitted_line(&mut app, "/graph", &ctx, Some(&vault.0), Some(&bridge));
+        let before_src = app.outliner.source_text.clone();
+        let before_raw = app.outliner.raw_mode;
+        let before_modal = app.outliner.block_stack_modal_open;
+        for key in [
+            KeyCode::Tab,
+            KeyCode::Char(' '),
+            KeyCode::Char('r'),
+            KeyCode::Char('b'),
+        ] {
+            let _ = handle_key_event(
+                &mut app,
+                KeyEvent::new(key, KeyModifiers::NONE),
+                &ctx,
+                Some(&vault.0),
+                Some(&bridge),
+            );
+        }
+        assert_eq!(app.outliner.source_text, before_src);
+        assert_eq!(app.outliner.raw_mode, before_raw);
+        assert_eq!(app.outliner.block_stack_modal_open, before_modal);
+        let expected_slug = app
+            .outliner
+            .selected_graph_slug()
+            .unwrap_or_else(|| panic!("expected selected graph node"));
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        assert_eq!(
+            app.outliner.view_mode,
+            srx_tui::outliner::TuiOutlinerViewMode::Outliner
+        );
+        assert_eq!(app.outliner.active_slug, expected_slug);
     }
 }
