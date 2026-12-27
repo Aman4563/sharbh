@@ -3329,7 +3329,7 @@ fn layer_a_morph_slider_renders_zero_js_on_website_and_gh_pages() {
     let prefs_sri = srx_site::theme::prefs_js_sri();
     let prefs_body = fs::read_to_string(web_out.join("assets/prefs.js"))
         .unwrap_or_else(|e| panic!("read prefs.js: {e}"));
-    for key in ["srx_morph", "srx_theme", "srx_density", "srx_cvd"] {
+    for key in ["srx_morph", "srx_theme_v2", "srx_density", "srx_cvd"] {
         assert!(prefs_body.contains(key), "missing prefs key {key}");
     }
     for html in [&web_home, &web_docs] {

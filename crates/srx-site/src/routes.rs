@@ -882,7 +882,7 @@ fn page_shell_with_meta(
 <div class=\"mobile-nav-list\">{mobile_links}</div>\
 <div class=\"mobile-mode-row\" role=\"group\" aria-label=\"Color mode\">\
 <label class=\"mode-opt\" for=\"theme-light\">{}<span>Light</span></label>\
-<label class=\"mode-opt\" for=\"theme-auto\">{}<span>Auto</span></label>\
+<label class=\"mode-opt\" for=\"theme-auto\">{}<span>System</span></label>\
 <label class=\"mode-opt\" for=\"theme-obsidian\">{}<span>Dark</span></label></div>\
 <div class=\"mobile-ctl-block\"><div class=\"theme-section-lbl\">Effects</div>\
 <div class=\"morph-auto-row\"><label class=\"morph-auto-pill\" for=\"morph-auto\" title=\"Auto adaptive fidelity\">Auto</label><span class=\"morph-auto-meta\">Active: <strong class=\"morph-trigger-val\"></strong></span></div>\
@@ -1029,7 +1029,7 @@ fn page_shell_with_meta(
         html_escape(&resolver.asset("apple-touch-icon.png")),
         html_escape(&resolver.asset("site.css")),
         html_escape(&resolver.href("/")),
-        html_escape(&resolver.asset("brand/icon.jpg")),
+        html_escape(&resolver.asset("brand/mark.svg")),
         html_escape(&pill_text),
         icon("sparkles"),
         icon("sun"),
