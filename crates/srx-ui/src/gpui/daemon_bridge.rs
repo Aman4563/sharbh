@@ -420,7 +420,15 @@ impl SharbhDesktopView {
                         self.mark_region_dirty(PartRegion::MainStage);
                     }
                 }
-                Err(_) => {}
+                Err(err) => {
+                    self.status_message = format!("Daemon error: {err}");
+                    if self.outliner.active {
+                        self.outliner.last_error = Some(err.to_string());
+                        self.outliner.save_in_flight = false;
+                        self.mark_region_dirty(PartRegion::MainStage);
+                    }
+                    self.mark_region_dirty(PartRegion::StatusBar);
+                }
             }
         }
         count
@@ -542,6 +550,7 @@ impl SharbhDesktopView {
 
                 if !targets.is_empty() && has_worker {
                     let queued = this.update(cx, |view, _| {
+                        view.maybe_flush_outliner_autosave();
                         for (sid, after_seq) in targets {
                             let _ = view.submit_daemon_action(
                                 DesktopLiveAction::ReadSession(SessionReadReq {
@@ -553,6 +562,13 @@ impl SharbhDesktopView {
                                 false,
                             );
                         }
+                    });
+                    if queued.is_err() {
+                        break;
+                    }
+                } else if has_worker {
+                    let queued = this.update(cx, |view, _| {
+                        view.maybe_flush_outliner_autosave();
                     });
                     if queued.is_err() {
                         break;

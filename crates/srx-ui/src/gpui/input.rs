@@ -181,6 +181,7 @@ pub fn sanitize_paste_text(raw: &str) -> Result<String, SurfaceError> {
 enum ActiveInputAdapter<'a> {
     StringBuf(&'a mut String),
     EditorCanvas,
+    OutlinerBlock,
     TerminalLive,
 }
 
@@ -211,6 +212,7 @@ impl SharbhDesktopView {
             InputTarget::OcSessionSearch => Some(self.oc.session_query.clone()),
             InputTarget::OcTimelineFind => Some(self.oc.timeline_find.clone()),
             InputTarget::OcDiffComment => Some(self.oc.diff_comment_draft.clone()),
+            InputTarget::OutlinerBlock => self.outliner.focused_block_content().map(str::to_owned),
             InputTarget::OutlinerDatalog => Some(self.outliner.datalog_query_input.clone()),
             InputTarget::EditorCanvas => {
                 let doc = self.workspace.active_doc.as_ref()?;
@@ -277,6 +279,7 @@ impl SharbhDesktopView {
             InputTarget::OcDiffComment => Some(ActiveInputAdapter::StringBuf(
                 &mut self.oc.diff_comment_draft,
             )),
+            InputTarget::OutlinerBlock => Some(ActiveInputAdapter::OutlinerBlock),
             InputTarget::OutlinerDatalog => Some(ActiveInputAdapter::StringBuf(
                 &mut self.outliner.datalog_query_input,
             )),
@@ -450,6 +453,13 @@ impl EntityInputHandler for SharbhDesktopView {
                 if self.apply_editor_canvas_ime(range, &clean) {
                     cx.notify();
                 }
+            }
+            Some(ActiveInputAdapter::OutlinerBlock) => {
+                if let Err(err) = self.outliner.insert_text_in_focused_block(&clean) {
+                    self.status_message = format!("Outliner edit blocked: {err}");
+                }
+                self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                cx.notify();
             }
             Some(ActiveInputAdapter::TerminalLive) => {
                 self.ime_state.last_terminal_commit = Some(clean.clone());

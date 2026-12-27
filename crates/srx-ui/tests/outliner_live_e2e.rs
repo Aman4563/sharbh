@@ -11,9 +11,9 @@ mod unix_ui_outliner_live_e2e {
         WhiteboardShape, WhiteboardShapeKind, render_pdf_annot_yaml, render_whiteboard_yaml,
     };
     use srx_proto::{
-        DatalogResultPreset, GraphDatalogQueryReq, GraphForceLayoutReq, PdfAnnotationListReq,
-        PdfAnnotationUpsertReq, SrsDueListReq, SrsRating, SrsRecordReviewReq, WhiteboardLoadReq,
-        WhiteboardPatchReq,
+        DatalogResultPreset, GraphDatalogQueryReq, GraphForceLayoutReq, OutlinerPatchFileReq,
+        OutlinerPatchOp, PdfAnnotationListReq, PdfAnnotationUpsertReq, SrsDueListReq, SrsRating,
+        SrsRecordReviewReq, WhiteboardLoadReq, WhiteboardPatchReq,
     };
     use srx_ui::{
         DesktopLiveAction, DesktopLiveResult, DesktopShell, GpuBackend, HeadlessDesktopBackend,
@@ -411,13 +411,84 @@ mod unix_ui_outliner_live_e2e {
         assert_eq!(
             kiosk.dispatch_live_action(DesktopLiveAction::PdfAnnotationUpsert(
                 PdfAnnotationUpsertReq {
-                    vault_root,
+                    vault_root: vault_root.clone(),
                     pdf_stem: "paper".to_owned(),
                     expected_blake3: pdf_up.new_blake3,
                     yaml_body: "version: 1\npdf_stem: paper\nannotations: []\n".to_owned(),
                 }
             )),
             Err(SurfaceError::TvKioskReadOnly)
+        );
+
+        // 5. Real OutlinerPatchFile CAS roundtrip: edit -> verify disk -> stale conflict -> secret block.
+        let journal_rel = "journals/2026_12_27.md";
+        let orig_bytes =
+            fs::read(vault.0.join(journal_rel)).unwrap_or_else(|e| panic!("read journal: {e}"));
+        let orig_hash = *blake3::hash(&orig_bytes).as_bytes();
+        let edited_text = "- TODO Ship Wave 13 #card\n  - See [[arch]]\n";
+        let patch_ok = match shell.dispatch_live_action(DesktopLiveAction::OutlinerPatchFile(
+            OutlinerPatchFileReq {
+                vault_root: vault_root.clone(),
+                rel_path: journal_rel.to_owned(),
+                expected_blake3: orig_hash,
+                edits: vec![OutlinerPatchOp {
+                    start_byte: 0,
+                    end_byte: orig_bytes.len() as u64,
+                    replacement: edited_text.to_owned(),
+                }],
+            },
+        )) {
+            Ok(DesktopLiveResult::OutlinerPatchFile(r)) => r,
+            other => panic!("unexpected outliner patch: {other:?}"),
+        };
+        assert!(!patch_ok.conflict);
+        assert!(patch_ok.diagnostic.is_none());
+        let disk_after = fs::read_to_string(vault.0.join(journal_rel))
+            .unwrap_or_else(|e| panic!("read edited journal: {e}"));
+        assert_eq!(disk_after, edited_text);
+
+        let patch_conflict = match shell.dispatch_live_action(DesktopLiveAction::OutlinerPatchFile(
+            OutlinerPatchFileReq {
+                vault_root: vault_root.clone(),
+                rel_path: journal_rel.to_owned(),
+                expected_blake3: orig_hash,
+                edits: vec![OutlinerPatchOp {
+                    start_byte: 0,
+                    end_byte: edited_text.len() as u64,
+                    replacement: "- stale\n".to_owned(),
+                }],
+            },
+        )) {
+            Ok(DesktopLiveResult::OutlinerPatchFile(r)) => r,
+            other => panic!("unexpected conflict patch: {other:?}"),
+        };
+        assert!(patch_conflict.conflict);
+
+        let patch_secret = match shell.dispatch_live_action(DesktopLiveAction::OutlinerPatchFile(
+            OutlinerPatchFileReq {
+                vault_root,
+                rel_path: journal_rel.to_owned(),
+                expected_blake3: patch_ok.new_blake3,
+                edits: vec![OutlinerPatchOp {
+                    start_byte: 0,
+                    end_byte: edited_text.len() as u64,
+                    replacement: format!("- secret {FAKE_GH_SECRET}\n"),
+                }],
+            },
+        )) {
+            Ok(DesktopLiveResult::OutlinerPatchFile(r)) => r,
+            other => panic!("unexpected secret patch: {other:?}"),
+        };
+        assert!(
+            patch_secret
+                .diagnostic
+                .as_deref()
+                .is_some_and(|d| d.contains("secret"))
+        );
+        assert_eq!(
+            fs::read_to_string(vault.0.join(journal_rel))
+                .unwrap_or_else(|e| panic!("re-read journal: {e}")),
+            edited_text
         );
     }
 }

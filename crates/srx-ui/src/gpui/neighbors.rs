@@ -91,8 +91,8 @@ pub fn render_neighbors_strip(
                 }))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.outliner.active_slug = slug.clone();
-                    this.status_message = format!("Selected neighbor page: {slug}");
+                    this.open_outliner_slug(&slug, None);
+                    this.status_message = format!("Opened neighbor page: {slug}");
                     cx.notify();
                 }))
                 .child(format!("h{} {}", node.hop, node.title)),

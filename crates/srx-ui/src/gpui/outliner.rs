@@ -11,17 +11,27 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use srx_editor::outliner::{
-    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, live_preview_for_block, parse_outliner,
+    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, cycle_priority_edit, indent_subtree_edit,
+    insert_sibling_block_edit, live_preview_for_block, merge_with_previous_block_edit,
+    move_subtree_down_edit, move_subtree_up_edit, normalize_page_slug, outdent_subtree_edit,
+    parse_outliner, split_block_edit, subtree_end_idx, toggle_task_with_workflow_edit,
 };
-use srx_editor::{FenwickHeightIndex, TextEdit};
+use srx_editor::{ByteOffset, FenwickHeightIndex, TextEdit};
 use srx_kit::{BlockStackRef, BlockStackState, NeighborTreeModel};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
-use srx_proto::{GraphBacklinkHit, GraphQueryResp, GraphStatusResp};
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use srx_proto::{DatalogResultPreset, GraphBacklinkHit, GraphQueryResp, GraphStatusResp};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// Maximum cached flat `{{query ...}}` responses keyed by `(graph_rev, expr)`.
 pub const MAX_OUTLINER_QUERY_CACHE: usize = 64;
+/// Maximum cached resolved `((uuid))` / `[[page]]` embeds.
+pub const MAX_OUTLINER_EMBED_CACHE: usize = 64;
+/// Maximum undo/redo snapshots retained for outliner edits.
+pub const MAX_OUTLINER_UNDO: usize = 64;
+/// Maximum vault note file size loaded into the desktop outliner (`600 KiB`).
+pub const MAX_OUTLINER_FILE_BYTES: u64 = 600 * 1024;
 
 /// Active sub-tab displayed inside the GPUI peer Outliner stage (`v0.4.0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -44,33 +54,55 @@ pub struct DesktopOutlinerState {
     pub active_slug: String,
     pub source_text: String,
     pub source_blake3: [u8; 32],
+    pub persisted_blake3: [u8; 32],
+    pub persisted_text_len: u64,
     pub block_tree: BlockTree,
     pub focused_block_idx: usize,
+    pub cursor_byte_in_block: usize,
+    pub dirty: bool,
+    pub save_in_flight: bool,
+    pub last_edit_at: Option<Instant>,
+    pub undo_stack: Vec<String>,
+    pub redo_stack: Vec<String>,
+    pub zoomed_block_idx: Option<usize>,
     pub raw_source_mode: bool,
     pub collapsed_blocks: BTreeSet<usize>,
     pub heights: FenwickHeightIndex,
     pub block_stack: BlockStackState,
     pub neighbors: Option<NeighborTreeModel>,
     pub backlinks: Vec<GraphBacklinkHit>,
+    pub include_unlinked_backlinks: bool,
+    pub page_list: Vec<srx_proto::GraphPageSummary>,
+    pub resolved_embeds: BTreeMap<String, srx_proto::GraphRefTarget>,
+    pub pending_query_exprs: VecDeque<String>,
+    pub pending_resolve_refs: VecDeque<String>,
     pub query_cache: BTreeMap<(u64, String), GraphQueryResp>,
     pub graph_status: Option<GraphStatusResp>,
     pub open_task_count: usize,
     pub auto_save_paused_reason: Option<String>,
     pub conflict_banner: Option<String>,
+    pub last_error: Option<String>,
     pub embed_focus_target: Option<String>,
     pub srs_due_cards: Vec<srx_proto::SrsCardEntry>,
     pub srs_due_total: u64,
     pub selected_srs_idx: usize,
+    pub srs_answer_revealed: bool,
     pub srs_last_rating_note: Option<String>,
+    pub preferred_workflow_later: bool,
     pub force_layout: Option<srx_proto::GraphForceLayoutResp>,
+    pub selected_graph_node: Option<String>,
     pub active_whiteboard_slug: Option<String>,
     pub active_whiteboard_blake3: [u8; 32],
     pub active_whiteboard: Option<srx_kit::WhiteboardDocument>,
+    pub selected_whiteboard_shape_id: Option<String>,
+    pub whiteboard_zoom_pct: u16,
     pub active_pdf_stem: Option<String>,
     pub active_pdf_blake3: [u8; 32],
     pub active_pdf_annots: Option<srx_kit::PdfAnnotationSidecar>,
+    pub pdf_page: u32,
     pub datalog_last_summary: Option<String>,
     pub datalog_query_input: String,
+    pub datalog_preset: DatalogResultPreset,
     pub datalog_last_rows: Vec<srx_proto::GraphQueryRow>,
     pub datalog_last_diagnostic: Option<srx_proto::GraphQueryDiagnostic>,
     pub live_embed_opt_in: bool,
@@ -80,6 +112,7 @@ pub struct DesktopOutlinerState {
 impl Default for DesktopOutlinerState {
     fn default() -> Self {
         let empty = parse_outliner("", false, "");
+        let empty_hash = *blake3::hash(b"").as_bytes();
         Self {
             active: false,
             active_tab: DesktopOutlinerTab::Notes,
@@ -87,34 +120,56 @@ impl Default for DesktopOutlinerState {
             active_rel_path: String::new(),
             active_slug: String::new(),
             source_text: String::new(),
-            source_blake3: *blake3::hash(b"").as_bytes(),
+            source_blake3: empty_hash,
+            persisted_blake3: empty_hash,
+            persisted_text_len: 0,
             block_tree: empty,
             focused_block_idx: 0,
+            cursor_byte_in_block: 0,
+            dirty: false,
+            save_in_flight: false,
+            last_edit_at: None,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            zoomed_block_idx: None,
             raw_source_mode: false,
             collapsed_blocks: BTreeSet::new(),
             heights: FenwickHeightIndex::new(0, 1),
             block_stack: BlockStackState::new(),
             neighbors: None,
             backlinks: Vec::new(),
+            include_unlinked_backlinks: false,
+            page_list: Vec::new(),
+            resolved_embeds: BTreeMap::new(),
+            pending_query_exprs: VecDeque::new(),
+            pending_resolve_refs: VecDeque::new(),
             query_cache: BTreeMap::new(),
             graph_status: None,
             open_task_count: 0,
             auto_save_paused_reason: None,
             conflict_banner: None,
+            last_error: None,
             embed_focus_target: None,
             srs_due_cards: Vec::new(),
             srs_due_total: 0,
             selected_srs_idx: 0,
+            srs_answer_revealed: false,
             srs_last_rating_note: None,
+            preferred_workflow_later: false,
             force_layout: None,
+            selected_graph_node: None,
             active_whiteboard_slug: None,
-            active_whiteboard_blake3: *blake3::hash(b"").as_bytes(),
+            active_whiteboard_blake3: empty_hash,
             active_whiteboard: None,
+            selected_whiteboard_shape_id: None,
+            whiteboard_zoom_pct: 100,
             active_pdf_stem: None,
-            active_pdf_blake3: *blake3::hash(b"").as_bytes(),
+            active_pdf_blake3: empty_hash,
             active_pdf_annots: None,
+            pdf_page: 1,
             datalog_last_summary: None,
             datalog_query_input: String::new(),
+            datalog_preset: DatalogResultPreset::Table,
             datalog_last_rows: Vec::new(),
             datalog_last_diagnostic: None,
             live_embed_opt_in: false,
@@ -123,18 +178,156 @@ impl Default for DesktopOutlinerState {
     }
 }
 
+fn page_slug_from_rel_path(rel_path: &str) -> String {
+    let trimmed = rel_path.replace('\\', "/");
+    let without_dir = trimmed
+        .strip_prefix("pages/")
+        .or_else(|| trimmed.strip_prefix("journals/"))
+        .unwrap_or(trimmed.as_str());
+    let stem = without_dir
+        .strip_suffix(".md")
+        .or_else(|| without_dir.strip_suffix(".org"))
+        .or_else(|| without_dir.strip_suffix(".MD"))
+        .or_else(|| without_dir.strip_suffix(".ORG"))
+        .unwrap_or(without_dir);
+    normalize_page_slug(stem)
+        .unwrap_or_else(|_| stem.rsplit('/').next().unwrap_or(stem).to_ascii_lowercase())
+}
+
+fn read_configured_vault_dirs(vault_root: Option<&Path>) -> (String, String) {
+    let (mut pages, mut journals) = ("pages".to_owned(), "journals".to_owned());
+    let Some(root) = vault_root else {
+        return (pages, journals);
+    };
+    let overlay_path = root.join(".srx").join("logseq.toml");
+    let Ok(meta) = std::fs::symlink_metadata(&overlay_path) else {
+        return (pages, journals);
+    };
+    if !meta.file_type().is_file() || meta.len() > 64 * 1024 {
+        return (pages, journals);
+    }
+    let Ok(text) = std::fs::read_to_string(&overlay_path) else {
+        return (pages, journals);
+    };
+    let mut in_outliner = false;
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') {
+            in_outliner = line == "[outliner]";
+            continue;
+        }
+        if !in_outliner {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let val = v.trim().trim_matches('"').trim_matches('\'');
+        if val.is_empty()
+            || val.contains("..")
+            || val.contains('\\')
+            || val.chars().any(char::is_control)
+        {
+            continue;
+        }
+        match k.trim() {
+            "pages_directory" => pages = val.to_owned(),
+            "journals_directory" => journals = val.to_owned(),
+            _ => {}
+        }
+    }
+    (pages, journals)
+}
+
+fn civil_ymd_from_unix_secs(secs: i64) -> (i32, u32, u32) {
+    let days = secs.div_euclid(86_400);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = (y + i64::from(m <= 2)) as i32;
+    (year, m as u32, d as u32)
+}
+
 impl DesktopOutlinerState {
-    /// Loads Markdown source into the dual-grammar `BlockTree` and refreshes `FenwickHeightIndex`.
-    pub fn load_document(&mut self, rel_path: impl Into<String>, text: impl Into<String>) {
-        let rel = rel_path.into();
-        let src = text.into();
-        let slug = rel
-            .rsplit('/')
-            .next()
-            .unwrap_or(&rel)
-            .strip_suffix(".md")
-            .unwrap_or(&rel)
-            .to_ascii_lowercase();
+    /// Returns `true` only when `root` holds a regular non-symlink vault marker.
+    pub fn is_marked_vault(root: &Path) -> bool {
+        let srx_marker = root.join(".srx").join("vault.toml");
+        let logseq_marker = root.join("logseq").join("config.edn");
+        std::fs::symlink_metadata(&srx_marker).is_ok_and(|m| m.file_type().is_file())
+            || std::fs::symlink_metadata(&logseq_marker).is_ok_and(|m| m.file_type().is_file())
+    }
+
+    /// Returns today's journal relative path (`journals/YYYY_MM_DD.md` or configured dir).
+    pub fn today_journal_rel_path(vault_root: Option<&Path>) -> String {
+        let (_, journals_dir) = read_configured_vault_dirs(vault_root);
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let (y, m, d) = civil_ymd_from_unix_secs(secs);
+        format!("{journals_dir}/{y:04}_{m:02}_{d:02}.md")
+    }
+
+    /// Lists safe candidate relative paths for a Logseq page slug (namespaces + journals).
+    pub fn slug_to_candidate_rel_paths(slug: &str, vault_root: Option<&Path>) -> Vec<String> {
+        let norm = normalize_page_slug(slug).unwrap_or_else(|_| slug.trim().to_ascii_lowercase());
+        let (pages_dir, journals_dir) = read_configured_vault_dirs(vault_root);
+        let encoded_ns = norm.replace('/', "___");
+        let mut out = vec![
+            format!("{pages_dir}/{encoded_ns}.md"),
+            format!("{pages_dir}/{norm}.md"),
+            format!("{journals_dir}/{norm}.md"),
+            format!("{pages_dir}/{encoded_ns}.org"),
+            format!("{pages_dir}/{norm}.org"),
+        ];
+        out.dedup();
+        out
+    }
+
+    /// Safely reads a regular non-symlink vault file under `<= 600 KiB` cap.
+    pub fn safe_read_vault_file(
+        vault_root: &Path,
+        rel_path: &str,
+    ) -> Result<Option<String>, String> {
+        if !srx_policy::is_safe_vault_rel_path(rel_path) {
+            return Err(format!("unsafe vault relative path: {rel_path}"));
+        }
+        let mut cur = vault_root.to_path_buf();
+        let parts: Vec<&str> = rel_path.split('/').collect();
+        for seg in &parts[..parts.len().saturating_sub(1)] {
+            cur.push(seg);
+            if let Ok(m) = std::fs::symlink_metadata(&cur)
+                && (m.file_type().is_symlink() || !m.file_type().is_dir())
+            {
+                return Err(format!("intermediate directory is not a safe dir: {seg}"));
+            }
+        }
+        let candidate = vault_root.join(rel_path);
+        let meta = match std::fs::symlink_metadata(&candidate) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("stat failed: {e}")),
+        };
+        if !meta.file_type().is_file() {
+            return Err("refusing non-regular file or symlink".to_owned());
+        }
+        if meta.len() > MAX_OUTLINER_FILE_BYTES {
+            return Err(format!(
+                "file exceeds {MAX_OUTLINER_FILE_BYTES}-byte outliner limit"
+            ));
+        }
+        let text = std::fs::read_to_string(&candidate).map_err(|e| format!("read failed: {e}"))?;
+        Ok(Some(text))
+    }
+
+    fn parse_into_state(&mut self, rel: String, src: String) {
+        let slug = page_slug_from_rel_path(&rel);
         let tree = parse_outliner(&rel, true, &src);
         let open_tasks = tree
             .blocks
@@ -157,7 +350,178 @@ impl DesktopOutlinerState {
         self.focused_block_idx = self
             .focused_block_idx
             .min(self.block_tree.blocks.len().saturating_sub(1));
+        self.clamp_cursor_to_focused_block();
+        if let Some(z) = self.zoomed_block_idx
+            && z >= self.block_tree.blocks.len()
+        {
+            self.zoomed_block_idx = None;
+        }
         self.rebuild_heights();
+    }
+
+    fn clamp_cursor_to_focused_block(&mut self) {
+        let Some(content) = self.focused_block_content() else {
+            self.cursor_byte_in_block = 0;
+            return;
+        };
+        let mut c = self.cursor_byte_in_block.min(content.len());
+        while c > 0 && !content.is_char_boundary(c) {
+            c -= 1;
+        }
+        self.cursor_byte_in_block = c;
+    }
+
+    /// Loads Markdown source into the dual-grammar `BlockTree` and refreshes `FenwickHeightIndex`.
+    pub fn load_document(&mut self, rel_path: impl Into<String>, text: impl Into<String>) {
+        let rel = rel_path.into();
+        let src = text.into();
+        let sync_persisted =
+            !self.dirty && self.undo_stack.is_empty() && self.persisted_text_len == 0;
+        self.parse_into_state(rel, src);
+        if sync_persisted {
+            self.persisted_blake3 = self.source_blake3;
+            self.persisted_text_len = self.source_text.len() as u64;
+        }
+    }
+
+    /// Loads a document from disk (or starter buffer for a new file) and resets CAS baseline.
+    pub fn load_document_from_disk(
+        &mut self,
+        rel_path: impl Into<String>,
+        text: impl Into<String>,
+        exists_on_disk: bool,
+    ) {
+        let rel = rel_path.into();
+        let src = text.into();
+        self.parse_into_state(rel, src);
+        if exists_on_disk {
+            self.persisted_blake3 = self.source_blake3;
+            self.persisted_text_len = self.source_text.len() as u64;
+        } else {
+            self.persisted_blake3 = *blake3::hash(b"").as_bytes();
+            self.persisted_text_len = 0;
+        }
+        self.dirty = false;
+        self.save_in_flight = false;
+        self.last_edit_at = None;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.zoomed_block_idx = None;
+        self.collapsed_blocks.clear();
+        self.conflict_banner = None;
+        self.auto_save_paused_reason = None;
+        self.last_error = None;
+        self.focused_block_idx = 0;
+        self.cursor_byte_in_block = self.focused_block_content().map_or(0, str::len);
+        self.rebuild_heights();
+    }
+
+    /// Returns the raw content slice of the currently focused block.
+    pub fn focused_block_content(&self) -> Option<&str> {
+        let block = self.block_tree.blocks.get(self.focused_block_idx)?;
+        let s = block.content_range.start.0 as usize;
+        let e = (block.content_range.end.0 as usize).min(self.source_text.len());
+        self.source_text.get(s..e)
+    }
+
+    /// Focuses `idx` and positions the caret at the end of the block body.
+    pub fn focus_block(&mut self, idx: usize) {
+        if self.block_tree.blocks.is_empty() {
+            self.focused_block_idx = 0;
+            self.cursor_byte_in_block = 0;
+            return;
+        }
+        self.focused_block_idx = idx.min(self.block_tree.blocks.len() - 1);
+        self.cursor_byte_in_block = self.focused_block_content().map_or(0, str::len);
+    }
+
+    /// Returns visible block indices honoring `zoomed_block_idx` and `collapsed_blocks`.
+    pub fn visible_block_indices(&self) -> Vec<usize> {
+        let (start, end) = match self.zoomed_block_idx {
+            Some(z) if z < self.block_tree.blocks.len() => {
+                (z, subtree_end_idx(&self.block_tree, z))
+            }
+            _ => (0, self.block_tree.blocks.len()),
+        };
+        let mut out = Vec::with_capacity(end.saturating_sub(start));
+        let mut hidden_below_depth: Option<u16> = None;
+        for idx in start..end {
+            let block = &self.block_tree.blocks[idx];
+            if let Some(d) = hidden_below_depth {
+                if block.depth > d {
+                    continue;
+                }
+                hidden_below_depth = None;
+            }
+            out.push(idx);
+            if self.collapsed_blocks.contains(&idx) {
+                hidden_below_depth = Some(block.depth);
+            }
+        }
+        out
+    }
+
+    /// Moves focus up or down across currently visible (non-collapsed, zoomed) blocks.
+    pub fn move_focus_visible(&mut self, delta: isize) {
+        let visible = self.visible_block_indices();
+        if visible.is_empty() {
+            return;
+        }
+        let pos = visible
+            .iter()
+            .position(|&i| i == self.focused_block_idx)
+            .unwrap_or(0);
+        let next_pos = if delta < 0 {
+            pos.saturating_sub(delta.unsigned_abs())
+        } else {
+            pos.saturating_add(delta as usize)
+                .min(visible.len().saturating_sub(1))
+        };
+        self.focus_block(visible[next_pos]);
+    }
+
+    /// Moves the caret inside the focused block by `delta_chars`.
+    pub fn move_cursor_in_block(&mut self, delta_chars: isize) {
+        let Some(content) = self.focused_block_content() else {
+            self.cursor_byte_in_block = 0;
+            return;
+        };
+        let cur = self.cursor_byte_in_block.min(content.len());
+        if delta_chars < 0 {
+            let mut pos = cur;
+            for _ in 0..delta_chars.unsigned_abs() {
+                if pos == 0 {
+                    break;
+                }
+                if let Some((prev, _)) = content[..pos].char_indices().next_back() {
+                    pos = prev;
+                } else {
+                    pos = 0;
+                }
+            }
+            self.cursor_byte_in_block = pos;
+        } else {
+            let mut pos = cur;
+            for _ in 0..(delta_chars as usize) {
+                if pos >= content.len() {
+                    break;
+                }
+                if let Some(ch) = content[pos..].chars().next() {
+                    pos += ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            self.cursor_byte_in_block = pos;
+        }
+    }
+
+    pub fn move_cursor_home(&mut self) {
+        self.cursor_byte_in_block = 0;
+    }
+
+    pub fn move_cursor_end(&mut self) {
+        self.cursor_byte_in_block = self.focused_block_content().map_or(0, str::len);
     }
 
     /// Rebuilds per-block heights (`0` for descendants of a collapsed block, `1` otherwise).
@@ -191,7 +555,20 @@ impl DesktopOutlinerState {
         self.rebuild_heights();
     }
 
-    /// Applies a UTF-8 byte-range edit while pausing auto-save if `LinearSecretMatcher` hits.
+    /// Zooms the view into block `idx`'s subtree.
+    pub fn zoom_to_block(&mut self, idx: usize) {
+        if idx < self.block_tree.blocks.len() {
+            self.zoomed_block_idx = Some(idx);
+            self.focus_block(idx);
+        }
+    }
+
+    /// Resets zoom to the full page root.
+    pub fn unzoom(&mut self) {
+        self.zoomed_block_idx = None;
+    }
+
+    /// Applies a UTF-8 byte-range edit while preserving `persisted_blake3` for CAS save.
     pub fn apply_outliner_edit(&mut self, edit: TextEdit) -> Result<(), String> {
         let start = edit.range.start.0 as usize;
         let end = edit.range.end.0 as usize;
@@ -211,11 +588,276 @@ impl DesktopOutlinerState {
                 Some("Secret detected; auto-save paused until removed.".to_owned());
             return Err("secret_detected".to_owned());
         }
+        if self.undo_stack.len() >= MAX_OUTLINER_UNDO {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push(self.source_text.clone());
+        self.redo_stack.clear();
         self.auto_save_paused_reason = None;
         self.conflict_banner = None;
+        self.last_error = None;
         let rel = self.active_rel_path.clone();
-        self.load_document(rel, next);
+        self.parse_into_state(rel, next);
+        self.dirty = self.source_blake3 != self.persisted_blake3;
+        self.last_edit_at = Some(Instant::now());
         Ok(())
+    }
+
+    /// Inserts UTF-8 text at the caret inside the focused block.
+    pub fn insert_text_in_focused_block(&mut self, text: &str) -> Result<(), String> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let Some(block) = self.block_tree.blocks.get(self.focused_block_idx) else {
+            let edit = TextEdit {
+                range: ByteOffset(self.source_text.len() as u64)
+                    ..ByteOffset(self.source_text.len() as u64),
+                replacement: format!("- {text}\n"),
+            };
+            self.apply_outliner_edit(edit)?;
+            self.focus_block(0);
+            return Ok(());
+        };
+        let abs = (block.content_range.start.0 as usize)
+            .saturating_add(self.cursor_byte_in_block)
+            .min(block.content_range.end.0 as usize);
+        let edit = TextEdit {
+            range: ByteOffset(abs as u64)..ByteOffset(abs as u64),
+            replacement: text.to_owned(),
+        };
+        self.apply_outliner_edit(edit)?;
+        self.cursor_byte_in_block = self.cursor_byte_in_block.saturating_add(text.len());
+        self.clamp_cursor_to_focused_block();
+        Ok(())
+    }
+
+    /// Deletes the previous char in the focused block, or merges with the previous block at byte 0.
+    pub fn backspace_in_focused_block(&mut self) -> Result<(), String> {
+        if self.block_tree.blocks.is_empty() {
+            return Ok(());
+        }
+        if self.cursor_byte_in_block == 0 {
+            if self.focused_block_idx == 0 {
+                return Ok(());
+            }
+            let prev_idx = self.focused_block_idx - 1;
+            let prev_len = self.block_tree.blocks.get(prev_idx).map_or(0, |b| {
+                (b.content_range
+                    .end
+                    .0
+                    .saturating_sub(b.content_range.start.0)) as usize
+            });
+            let Some(edit) = merge_with_previous_block_edit(
+                &self.source_text,
+                &self.block_tree,
+                self.focused_block_idx,
+            ) else {
+                return Ok(());
+            };
+            self.apply_outliner_edit(edit)?;
+            self.focused_block_idx = prev_idx;
+            self.cursor_byte_in_block = prev_len;
+            self.clamp_cursor_to_focused_block();
+            return Ok(());
+        }
+        let block = &self.block_tree.blocks[self.focused_block_idx];
+        let b_start = block.content_range.start.0 as usize;
+        let b_end = (block.content_range.end.0 as usize).min(self.source_text.len());
+        let body = &self.source_text[b_start..b_end];
+        let cur = self.cursor_byte_in_block.min(body.len());
+        let Some((prev_off, _)) = body[..cur].char_indices().next_back() else {
+            return Ok(());
+        };
+        let edit = TextEdit {
+            range: ByteOffset((b_start + prev_off) as u64)..ByteOffset((b_start + cur) as u64),
+            replacement: String::new(),
+        };
+        self.apply_outliner_edit(edit)?;
+        self.cursor_byte_in_block = prev_off;
+        self.clamp_cursor_to_focused_block();
+        Ok(())
+    }
+
+    /// Deletes the next char after the caret inside the focused block.
+    pub fn delete_in_focused_block(&mut self) -> Result<(), String> {
+        let Some(block) = self.block_tree.blocks.get(self.focused_block_idx) else {
+            return Ok(());
+        };
+        let b_start = block.content_range.start.0 as usize;
+        let b_end = (block.content_range.end.0 as usize).min(self.source_text.len());
+        let body = &self.source_text[b_start..b_end];
+        let cur = self.cursor_byte_in_block.min(body.len());
+        let Some(ch) = body[cur..].chars().next() else {
+            return Ok(());
+        };
+        let edit = TextEdit {
+            range: ByteOffset((b_start + cur) as u64)
+                ..ByteOffset((b_start + cur + ch.len_utf8()) as u64),
+            replacement: String::new(),
+        };
+        self.apply_outliner_edit(edit)?;
+        self.clamp_cursor_to_focused_block();
+        Ok(())
+    }
+
+    /// Splits the focused block at the caret (or inserts a sibling bullet at end of body).
+    pub fn split_or_insert_block(&mut self) -> Result<(), String> {
+        let Some(block) = self.block_tree.blocks.get(self.focused_block_idx) else {
+            return self.insert_text_in_focused_block("");
+        };
+        let body_len = (block
+            .content_range
+            .end
+            .0
+            .saturating_sub(block.content_range.start.0)) as usize;
+        let next_idx = self.focused_block_idx + 1;
+        let edit = if self.cursor_byte_in_block < body_len {
+            split_block_edit(
+                &self.source_text,
+                &self.block_tree,
+                self.focused_block_idx,
+                self.cursor_byte_in_block,
+            )
+        } else {
+            insert_sibling_block_edit(
+                &self.source_text,
+                &self.block_tree,
+                self.focused_block_idx,
+                "",
+            )
+        };
+        if let Some(e) = edit {
+            self.apply_outliner_edit(e)?;
+            self.focused_block_idx = next_idx.min(self.block_tree.blocks.len().saturating_sub(1));
+            self.cursor_byte_in_block = 0;
+        }
+        Ok(())
+    }
+
+    pub fn indent_focused_subtree(&mut self) -> Result<(), String> {
+        if let Some(e) =
+            indent_subtree_edit(&self.source_text, &self.block_tree, self.focused_block_idx)
+        {
+            self.apply_outliner_edit(e)?;
+        }
+        Ok(())
+    }
+
+    pub fn outdent_focused_subtree(&mut self) -> Result<(), String> {
+        if let Some(e) =
+            outdent_subtree_edit(&self.source_text, &self.block_tree, self.focused_block_idx)
+        {
+            self.apply_outliner_edit(e)?;
+        }
+        Ok(())
+    }
+
+    pub fn move_focused_subtree_up(&mut self) -> Result<(), String> {
+        let idx = self.focused_block_idx;
+        let Some(cur) = self.block_tree.blocks.get(idx) else {
+            return Ok(());
+        };
+        let depth = cur.depth;
+        let mut prev_sib = None;
+        let mut p = idx;
+        while p > 0 {
+            p -= 1;
+            let d = self.block_tree.blocks[p].depth;
+            if d < depth {
+                break;
+            }
+            if d == depth {
+                prev_sib = Some(p);
+                break;
+            }
+        }
+        if let Some(e) = move_subtree_up_edit(&self.source_text, &self.block_tree, idx) {
+            self.apply_outliner_edit(e)?;
+            if let Some(target) = prev_sib {
+                self.focused_block_idx = target;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn move_focused_subtree_down(&mut self) -> Result<(), String> {
+        let idx = self.focused_block_idx;
+        let Some(cur) = self.block_tree.blocks.get(idx) else {
+            return Ok(());
+        };
+        let next_sib = subtree_end_idx(&self.block_tree, idx);
+        let next_len = self
+            .block_tree
+            .blocks
+            .get(next_sib)
+            .filter(|b| b.depth == cur.depth)
+            .map(|_| subtree_end_idx(&self.block_tree, next_sib) - next_sib);
+        if let Some(e) = move_subtree_down_edit(&self.source_text, &self.block_tree, idx) {
+            self.apply_outliner_edit(e)?;
+            if let Some(nlen) = next_len {
+                self.focused_block_idx =
+                    (idx + nlen).min(self.block_tree.blocks.len().saturating_sub(1));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn toggle_focused_task(&mut self) -> Result<(), String> {
+        if let Some(e) = toggle_task_with_workflow_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block_idx,
+            self.preferred_workflow_later,
+        ) {
+            self.apply_outliner_edit(e)?;
+        }
+        Ok(())
+    }
+
+    pub fn cycle_focused_priority(&mut self) -> Result<(), String> {
+        if let Some(e) =
+            cycle_priority_edit(&self.source_text, &self.block_tree, self.focused_block_idx)
+        {
+            self.apply_outliner_edit(e)?;
+        }
+        Ok(())
+    }
+
+    /// Reverts the last in-memory outliner edit without altering `persisted_blake3`.
+    pub fn undo_outliner_edit(&mut self) -> bool {
+        let Some(prev) = self.undo_stack.pop() else {
+            return false;
+        };
+        if self.redo_stack.len() >= MAX_OUTLINER_UNDO {
+            self.redo_stack.remove(0);
+        }
+        self.redo_stack.push(self.source_text.clone());
+        let rel = self.active_rel_path.clone();
+        self.parse_into_state(rel, prev);
+        self.dirty = self.source_blake3 != self.persisted_blake3;
+        self.last_edit_at = Some(Instant::now());
+        true
+    }
+
+    /// Re-applies the last undone in-memory outliner edit without altering `persisted_blake3`.
+    pub fn redo_outliner_edit(&mut self) -> bool {
+        let Some(next) = self.redo_stack.pop() else {
+            return false;
+        };
+        if self.undo_stack.len() >= MAX_OUTLINER_UNDO {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push(self.source_text.clone());
+        let rel = self.active_rel_path.clone();
+        self.parse_into_state(rel, next);
+        self.dirty = self.source_blake3 != self.persisted_blake3;
+        self.last_edit_at = Some(Instant::now());
+        true
+    }
+
+    /// Reveals or hides the active SRS card answer.
+    pub fn toggle_srs_answer(&mut self) {
+        self.srs_answer_revealed = !self.srs_answer_revealed;
     }
 
     /// Detects static click-to-focus embed cards (never spawns shells or PTYs directly).
@@ -279,6 +921,7 @@ impl DesktopOutlinerState {
                 "Rated '{}' ({rating:?}); sync pending via CMD_SRS_RECORD_REVIEW",
                 card.slug
             ));
+            self.srs_answer_revealed = false;
             if self.selected_srs_idx + 1 < self.srs_due_cards.len() {
                 self.selected_srs_idx += 1;
             }
@@ -517,11 +1160,8 @@ impl DesktopOutlinerState {
         };
         self.active = true;
         let loaded_from_disk = if let Some(root) = self.vault_root.as_deref() {
-            let candidate = root.join(&rel_path);
-            let meta_ok = std::fs::symlink_metadata(&candidate)
-                .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink());
-            if meta_ok && let Ok(text) = std::fs::read_to_string(&candidate) {
-                self.load_document(rel_path.clone(), text);
+            if let Ok(Some(text)) = Self::safe_read_vault_file(root, &rel_path) {
+                self.load_document_from_disk(rel_path.clone(), text, true);
                 true
             } else {
                 false
@@ -531,13 +1171,7 @@ impl DesktopOutlinerState {
         };
         if !loaded_from_disk && self.active_rel_path != rel_path {
             self.active_rel_path = rel_path.clone();
-            self.active_slug = rel_path
-                .rsplit('/')
-                .next()
-                .unwrap_or(&rel_path)
-                .strip_suffix(".md")
-                .unwrap_or(&rel_path)
-                .to_ascii_lowercase();
+            self.active_slug = page_slug_from_rel_path(&rel_path);
         }
         self.embed_focus_target = block_id.clone();
         if let Some(target_id) = block_id.as_deref()
@@ -672,6 +1306,95 @@ pub fn render_outliner_stage(
                         .text_xs()
                         .text_color(rgba8(chrome.accent_primary))
                         .child(grammar_label),
+                )
+                .child(
+                    div()
+                        .id("outliner-journal-btn")
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_journal_view();
+                            cx.notify();
+                        }))
+                        .child("Journal"),
+                )
+                .child(
+                    div()
+                        .id("outliner-save-btn")
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(if state.dirty {
+                            chrome.bg_selection
+                        } else {
+                            chrome.bg_canvas
+                        }))
+                        .border_1()
+                        .border_color(rgba8(if state.dirty {
+                            chrome.accent_primary
+                        } else {
+                            border
+                        }))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.request_outliner_save();
+                            cx.notify();
+                        }))
+                        .child(if state.save_in_flight {
+                            "Saving..."
+                        } else if state.dirty {
+                            "Save *"
+                        } else {
+                            "Saved"
+                        }),
+                )
+                .child(
+                    div()
+                        .id("outliner-pin-page-btn")
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let title = if this.outliner.active_slug.is_empty() {
+                                "page".to_owned()
+                            } else {
+                                this.outliner.active_slug.clone()
+                            };
+                            let preview = this
+                                .outliner
+                                .block_tree
+                                .blocks
+                                .first()
+                                .map(|b| render_spans_plain(&b.spans))
+                                .unwrap_or_default();
+                            this.outliner.push_block_stack(BlockStackRef {
+                                slug: title.clone(),
+                                rel_path: this.outliner.active_rel_path.clone(),
+                                ord: 0,
+                                explicit_uuid: None,
+                                title,
+                                preview_redacted: preview,
+                            });
+                            this.inspector_open = true;
+                            this.active_drawer_tool = srx_kit::ToolId::BlockStack;
+                            cx.notify();
+                        }))
+                        .child("Pin Page"),
                 ),
         )
         .child(
@@ -829,739 +1552,186 @@ pub fn render_outliner_stage(
                 ),
         );
 
-    let mut body = div().flex().flex_col().gap_2().flex_1().min_h_0().p_3();
+    let mut body = div()
+        .id("outliner-stage-scroll")
+        .flex()
+        .flex_col()
+        .gap_2()
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .p_3();
     body = body.child(header);
 
     if state.active_tab == DesktopOutlinerTab::Srs {
-        let mut panel = div()
+        return body.child(crate::gpui::canvas::render_srs_panel(view, cx));
+    }
+
+    if state.active_tab == DesktopOutlinerTab::Graph {
+        return body.child(crate::gpui::canvas::render_graph_panel(view, cx));
+    }
+
+    if state.active_tab == DesktopOutlinerTab::Whiteboard {
+        return body.child(crate::gpui::canvas::render_whiteboard_panel(view, cx));
+    }
+
+    if !state.page_list.is_empty() {
+        let mut switcher = div().flex().flex_row().flex_wrap().items_center().gap_1();
+        for (idx, p) in state.page_list.iter().take(12).enumerate() {
+            let rel = p.rel_path.clone();
+            let active_page = p.rel_path == state.active_rel_path;
+            switcher = switcher.child(
+                div()
+                    .id(SharedString::from(format!("outliner-page-chip-{idx}")))
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(if active_page {
+                        chrome.bg_selection
+                    } else {
+                        chrome.bg_recessed
+                    }))
+                    .border_1()
+                    .border_color(rgba8(if active_page {
+                        chrome.accent_primary
+                    } else {
+                        border
+                    }))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_outliner_page_by_rel_path(rel.clone(), None);
+                        cx.notify();
+                    }))
+                    .child(p.title.clone()),
+            );
+        }
+        body = body.child(switcher);
+    }
+
+    if let Some(zoom_idx) = state.zoomed_block_idx {
+        let mut crumbs = div()
             .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .rounded(px(card_r))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .rounded(px(chip_r))
             .bg(rgba8(chrome.bg_recessed))
             .border_1()
             .border_color(rgba8(border))
             .child(
                 div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(chrome.fg_primary))
-                            .child(format!(
-                                "SRS Review Queue — {} due ({} loaded)",
-                                state.srs_due_total,
-                                state.srs_due_cards.len()
-                            )),
-                    )
-                    .child(
-                        div()
-                            .id("srs-refresh-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.request_outliner_srs_due();
-                                cx.notify();
-                            }))
-                            .child("Refresh"),
-                    ),
-            );
-        if let Some(note) = &state.srs_last_rating_note {
-            panel = panel.child(
-                div()
+                    .id("outliner-zoom-root")
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_canvas))
                     .text_xs()
                     .text_color(rgba8(chrome.accent_primary))
-                    .child(note.clone()),
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.outliner.unzoom();
+                        cx.notify();
+                    }))
+                    .child(if state.active_slug.is_empty() {
+                        "Page".to_owned()
+                    } else {
+                        state.active_slug.clone()
+                    }),
             );
+        let mut chain = Vec::new();
+        let mut cur = Some(zoom_idx);
+        let mut guard = 0usize;
+        while let Some(ci) = cur
+            && guard < 16
+        {
+            guard += 1;
+            chain.push(ci);
+            cur = state.block_tree.blocks.get(ci).and_then(|b| b.parent);
         }
-        if let Some(card) = state.srs_due_cards.get(state.selected_srs_idx) {
-            let block_id = card.block_id;
-            panel = panel
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgba8(chrome.fg_primary))
-                        .child(card.prompt_redacted.clone()),
-                )
+        chain.reverse();
+        for (k, ci) in chain.into_iter().enumerate() {
+            let label = state
+                .block_tree
+                .blocks
+                .get(ci)
+                .map(|b| {
+                    let t = render_spans_plain(&b.spans);
+                    let short: String = t.chars().take(28).collect();
+                    if short.is_empty() {
+                        format!("Block {ci}")
+                    } else {
+                        short
+                    }
+                })
+                .unwrap_or_else(|| format!("Block {ci}"));
+            crumbs = crumbs
                 .child(
                     div()
                         .text_xs()
                         .text_color(rgba8(chrome.fg_muted))
-                        .child(format!(
-                            "{} | ease {} bp | interval {} d | reps {} | lapses {}",
-                            card.slug,
-                            card.ease_bp,
-                            card.interval_days,
-                            card.repetitions,
-                            card.lapses
-                        )),
+                        .child(">"),
                 )
                 .child(
                     div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .child(
-                            div()
-                                .id("srs-rate-again")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .bg(rgba8(chrome.bg_canvas))
-                                .border_1()
-                                .border_color(rgba8(border))
-                                .text_xs()
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.outliner
-                                        .record_local_srs_rating(srx_proto::SrsRating::Again);
-                                    this.request_outliner_srs_review(
-                                        block_id,
-                                        srx_proto::SrsRating::Again,
-                                    );
-                                    cx.notify();
-                                }))
-                                .child("Again"),
-                        )
-                        .child(
-                            div()
-                                .id("srs-rate-hard")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .bg(rgba8(chrome.bg_canvas))
-                                .border_1()
-                                .border_color(rgba8(border))
-                                .text_xs()
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.outliner
-                                        .record_local_srs_rating(srx_proto::SrsRating::Hard);
-                                    this.request_outliner_srs_review(
-                                        block_id,
-                                        srx_proto::SrsRating::Hard,
-                                    );
-                                    cx.notify();
-                                }))
-                                .child("Hard"),
-                        )
-                        .child(
-                            div()
-                                .id("srs-rate-good")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .bg(rgba8(chrome.bg_canvas))
-                                .border_1()
-                                .border_color(rgba8(border))
-                                .text_xs()
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.outliner
-                                        .record_local_srs_rating(srx_proto::SrsRating::Good);
-                                    this.request_outliner_srs_review(
-                                        block_id,
-                                        srx_proto::SrsRating::Good,
-                                    );
-                                    cx.notify();
-                                }))
-                                .child("Good"),
-                        )
-                        .child(
-                            div()
-                                .id("srs-rate-easy")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .bg(rgba8(chrome.bg_canvas))
-                                .border_1()
-                                .border_color(rgba8(border))
-                                .text_xs()
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.outliner
-                                        .record_local_srs_rating(srx_proto::SrsRating::Easy);
-                                    this.request_outliner_srs_review(
-                                        block_id,
-                                        srx_proto::SrsRating::Easy,
-                                    );
-                                    cx.notify();
-                                }))
-                                .child("Easy"),
-                        ),
+                        .id(SharedString::from(format!("outliner-zoom-crumb-{k}")))
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.outliner.zoom_to_block(ci);
+                            cx.notify();
+                        }))
+                        .child(label),
                 );
-        } else {
-            panel = panel.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8(chrome.fg_muted))
-                    .child("No #card items due."),
-            );
         }
-        return body.child(panel);
+        body = body.child(crumbs);
     }
 
-    if state.active_tab == DesktopOutlinerTab::Graph {
-        let mut panel = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p_3()
-            .rounded(px(card_r))
-            .bg(rgba8(chrome.bg_recessed))
-            .border_1()
-            .border_color(rgba8(border))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(chrome.fg_primary))
-                            .child(if let Some(layout) = &state.force_layout {
-                                format!(
-                                    "Force Graph — {} nodes, {} edges, {} iters (rev {})",
-                                    layout.nodes.len(),
-                                    layout.edges.len(),
-                                    layout.iterations_run,
-                                    layout.graph_rev
-                                )
-                            } else {
-                                "Force Graph — dormant".to_owned()
-                            }),
-                    )
-                    .child(
-                        div()
-                            .id("graph-refresh-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.request_outliner_graph_layout();
-                                cx.notify();
-                            }))
-                            .child("Refresh"),
-                    ),
-            );
-        let datalog_focused = view.active_input == crate::gpui::state::InputTarget::OutlinerDatalog;
-        panel = panel.child(
+    if let Some(err) = &state.last_error {
+        body = body.child(
             div()
                 .flex()
                 .flex_row()
                 .items_center()
+                .justify_between()
                 .gap_2()
+                .px_3()
+                .py_2()
+                .rounded(px(card_r))
+                .bg(rgba8(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8(chrome.accent_primary))
                 .child(
                     div()
-                        .id("outliner-datalog-input")
-                        .flex_1()
-                        .px_2()
-                        .py_1()
-                        .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_canvas))
-                        .border_1()
-                        .border_color(rgba8(if datalog_focused {
-                            chrome.accent_primary
-                        } else {
-                            border
-                        }))
                         .text_xs()
-                        .text_color(rgba8(if state.datalog_query_input.is_empty() {
-                            chrome.fg_muted
-                        } else {
-                            chrome.fg_primary
-                        }))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.active_input = crate::gpui::state::InputTarget::OutlinerDatalog;
-                            cx.notify();
-                        }))
-                        .child(if state.datalog_query_input.is_empty() {
-                            "Datalog query (click to type, Enter to run)".to_owned()
-                        } else {
-                            state.datalog_query_input.clone()
-                        }),
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(format!("ERROR: {err}")),
                 )
                 .child(
                     div()
-                        .id("outliner-datalog-run")
+                        .id("outliner-dismiss-err")
                         .px_2()
-                        .py_1()
+                        .py_0p5()
                         .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_selection))
-                        .border_1()
-                        .border_color(rgba8(border))
+                        .bg(rgba8(chrome.bg_canvas))
                         .text_xs()
-                        .text_color(rgba8(chrome.fg_primary))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.request_outliner_datalog_query();
+                            this.outliner.last_error = None;
                             cx.notify();
                         }))
-                        .child("Run Datalog"),
+                        .child("Dismiss"),
                 ),
         );
-        if let Some(diag) = &state.datalog_last_diagnostic {
-            panel = panel.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8(chrome.accent_primary))
-                    .child(format!("[{}] {}", diag.code, diag.message)),
-            );
-        }
-        if let Some(summary) = &state.datalog_last_summary {
-            panel = panel.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8(chrome.accent_primary))
-                    .child(format!("Datalog: {summary}")),
-            );
-        }
-        for row in state.datalog_last_rows.iter().take(24) {
-            let state_label = row.task_state.as_deref().unwrap_or("NOTE");
-            panel = panel.child(div().text_xs().text_color(rgba8(chrome.fg_primary)).child(
-                format!("  [{state_label}] {} — {}", row.slug, row.body_redacted),
-            ));
-        }
-        if let Some(layout) = &state.force_layout {
-            for node in layout.nodes.iter().take(24) {
-                panel = panel.child(div().text_xs().text_color(rgba8(chrome.fg_primary)).child(
-                    format!(
-                        "• {} ({}) deg={} [{}, {}] bp",
-                        node.title, node.slug, node.degree, node.x_bp, node.y_bp
-                    ),
-                ));
-            }
-            for edge in layout.edges.iter().take(16) {
-                if let (Some(src), Some(dst)) = (
-                    layout.nodes.get(usize::from(edge.src_idx)),
-                    layout.nodes.get(usize::from(edge.dst_idx)),
-                ) {
-                    panel = panel.child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_muted))
-                            .child(format!("  {} -> {} ({})", src.slug, dst.slug, edge.kind)),
-                    );
-                }
-            }
-        } else {
-            panel = panel.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8(chrome.fg_muted))
-                    .child("Graph layout dormant. Trigger CMD_GRAPH_FORCE_LAYOUT to populate."),
-            );
-        }
-        return body.child(panel);
-    }
-
-    if state.active_tab == DesktopOutlinerTab::Whiteboard {
-        let board_slug = state
-            .active_whiteboard_slug
-            .clone()
-            .unwrap_or_else(|| "default".to_owned());
-        let pdf_stem = state
-            .active_pdf_stem
-            .clone()
-            .unwrap_or_else(|| "notes".to_owned());
-        let mut panel = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .rounded(px(card_r))
-            .bg(rgba8(chrome.bg_recessed))
-            .border_1()
-            .border_color(rgba8(border))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .id("whiteboard-load-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.request_outliner_whiteboard_load(board_slug.clone());
-                                cx.notify();
-                            }))
-                            .child("Load Board"),
-                    )
-                    .child(
-                        div()
-                            .id("whiteboard-save-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.request_outliner_whiteboard_save();
-                                cx.notify();
-                            }))
-                            .child("Save Board"),
-                    )
-                    .child(
-                        div()
-                            .id("pdf-load-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.request_outliner_pdf_load(pdf_stem.clone());
-                                cx.notify();
-                            }))
-                            .child("Load PDF Notes"),
-                    )
-                    .child(
-                        div()
-                            .id("pdf-save-btn")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.request_outliner_pdf_save();
-                                cx.notify();
-                            }))
-                            .child("Save PDF Notes"),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .id("whiteboard-add-rect")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.shell.is_kiosk_tv() {
-                                    let _ = this.outliner.add_whiteboard_shape(
-                                        srx_kit::WhiteboardShapeKind::Rect,
-                                        "Node",
-                                        "",
-                                    );
-                                    cx.notify();
-                                }
-                            }))
-                            .child("+ Rect"),
-                    )
-                    .child(
-                        div()
-                            .id("whiteboard-add-text")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.shell.is_kiosk_tv() {
-                                    let _ = this.outliner.add_whiteboard_shape(
-                                        srx_kit::WhiteboardShapeKind::Text,
-                                        "Note",
-                                        "",
-                                    );
-                                    cx.notify();
-                                }
-                            }))
-                            .child("+ Text"),
-                    )
-                    .child(
-                        div()
-                            .id("whiteboard-add-embed")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.shell.is_kiosk_tv() {
-                                    let target = if this.outliner.active_slug.is_empty() {
-                                        "index".to_owned()
-                                    } else {
-                                        this.outliner.active_slug.clone()
-                                    };
-                                    let _ = this.outliner.add_whiteboard_shape(
-                                        srx_kit::WhiteboardShapeKind::PageEmbed,
-                                        target.clone(),
-                                        target,
-                                    );
-                                    cx.notify();
-                                }
-                            }))
-                            .child("+ Page Embed"),
-                    )
-                    .child(
-                        div()
-                            .id("pdf-add-highlight")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.shell.is_kiosk_tv() {
-                                    let _ = this.outliner.add_pdf_annotation(
-                                        1,
-                                        srx_kit::PdfAnnotKind::Highlight,
-                                        "Highlight",
-                                    );
-                                    cx.notify();
-                                }
-                            }))
-                            .child("+ Highlight"),
-                    )
-                    .child(
-                        div()
-                            .id("pdf-add-sticky")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.shell.is_kiosk_tv() {
-                                    let _ = this.outliner.add_pdf_annotation(
-                                        1,
-                                        srx_kit::PdfAnnotKind::StickyNote,
-                                        "Sticky note",
-                                    );
-                                    cx.notify();
-                                }
-                            }))
-                            .child("+ Sticky Note"),
-                    ),
-            );
-        if let Some(reason) = &state.auto_save_paused_reason {
-            panel = panel.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8(chrome.accent_primary))
-                    .child(format!("AUTO-SAVE PAUSED: {reason}")),
-            );
-        }
-        if let Some(conflict) = &state.conflict_banner {
-            panel = panel.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8(chrome.accent_primary))
-                    .child(format!("CONFLICT: {conflict}")),
-            );
-        }
-        if let Some(doc) = &state.active_whiteboard {
-            panel = panel.child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgba8(chrome.fg_primary))
-                    .child(format!(
-                        "Whiteboard: {} ({} shapes)",
-                        doc.title,
-                        doc.shapes.len()
-                    )),
-            );
-            for (idx, shape) in doc.shapes.iter().take(24).enumerate() {
-                let id_nudge = shape.id.clone();
-                let id_del = shape.id.clone();
-                panel = panel.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgba8(chrome.fg_primary))
-                                .child(format!(
-                                    "• [{}] {} ({}, {}) {} -> {}",
-                                    shape.kind.as_str(),
-                                    shape.id,
-                                    shape.x_bp,
-                                    shape.y_bp,
-                                    shape.label,
-                                    shape.target
-                                )),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("whiteboard-nudge-{idx}")))
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .rounded(px(chip_r))
-                                        .bg(rgba8(chrome.bg_canvas))
-                                        .border_1()
-                                        .border_color(rgba8(border))
-                                        .text_xs()
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if !this.shell.is_kiosk_tv() {
-                                                this.outliner
-                                                    .nudge_whiteboard_shape(&id_nudge, 250, 150);
-                                                cx.notify();
-                                            }
-                                        }))
-                                        .child("Nudge"),
-                                )
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("whiteboard-del-{idx}")))
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .rounded(px(chip_r))
-                                        .bg(rgba8(chrome.bg_canvas))
-                                        .border_1()
-                                        .border_color(rgba8(border))
-                                        .text_xs()
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if !this.shell.is_kiosk_tv() {
-                                                this.outliner.remove_whiteboard_shape(&id_del);
-                                                cx.notify();
-                                            }
-                                        }))
-                                        .child("Remove"),
-                                ),
-                        ),
-                );
-            }
-        } else {
-            panel = panel.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8(chrome.fg_muted))
-                    .child("No whiteboard loaded (whiteboards/<slug>.srx-board.yaml)."),
-            );
-        }
-        if let Some(sidecar) = &state.active_pdf_annots {
-            panel = panel.child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgba8(chrome.fg_primary))
-                    .child(format!(
-                        "PDF Sidecar (source PDF read-only): {} ({} annotations)",
-                        sidecar.pdf_stem,
-                        sidecar.annotations.len()
-                    )),
-            );
-            for (idx, a) in sidecar.annotations.iter().take(16).enumerate() {
-                let id_del = a.id.clone();
-                panel =
-                    panel.child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(div().text_xs().text_color(rgba8(chrome.fg_muted)).child(
-                                format!("  p{} [{}] {}", a.page, a.kind.as_str(), a.note_redacted),
-                            ))
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("pdf-del-{idx}")))
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded(px(chip_r))
-                                    .bg(rgba8(chrome.bg_canvas))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.outliner.remove_pdf_annotation(&id_del);
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child("Remove"),
-                            ),
-                    );
-            }
-        }
-        return body.child(panel);
     }
 
     if let Some(reason) = &state.auto_save_paused_reason {
@@ -1581,15 +1751,40 @@ pub fn render_outliner_stage(
     if let Some(conflict) = &state.conflict_banner {
         body = body.child(
             div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
                 .px_3()
                 .py_2()
                 .rounded(px(card_r))
                 .bg(rgba8(chrome.bg_recessed))
                 .border_1()
                 .border_color(rgba8(chrome.accent_primary))
-                .text_xs()
-                .text_color(rgba8(chrome.fg_primary))
-                .child(format!("CONFLICT: {conflict}")),
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(format!("CONFLICT: {conflict}")),
+                )
+                .child(
+                    div()
+                        .id("outliner-reload-conflict")
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.reload_active_outliner_document();
+                            cx.notify();
+                        }))
+                        .child("Reload from Disk"),
+                ),
         );
     }
 
@@ -1609,24 +1804,27 @@ pub fn render_outliner_stage(
     } else if state.block_tree.blocks.is_empty() {
         blocks_col = blocks_col.child(
             div()
+                .id("outliner-empty-create")
                 .p_3()
                 .text_xs()
                 .text_color(rgba8(chrome.fg_muted))
-                .child("Empty page. Open a marked vault or press Cmd+Shift+J to return."),
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if !this.shell.is_kiosk_tv() {
+                        let _ = this.outliner.insert_text_in_focused_block("");
+                        this.active_input = crate::gpui::state::InputTarget::OutlinerBlock;
+                        cx.notify();
+                    }
+                }))
+                .child("Empty page. Click to start typing or press Cmd+Shift+J to return."),
         );
     } else {
-        let mut hidden_below_depth: Option<u16> = None;
-        for (idx, block) in state.block_tree.blocks.iter().enumerate() {
-            if let Some(d) = hidden_below_depth {
-                if block.depth > d {
-                    continue;
-                }
-                hidden_below_depth = None;
-            }
+        let visible = state.visible_block_indices();
+        let editing_block = view.active_input == crate::gpui::state::InputTarget::OutlinerBlock;
+        let kiosk = view.shell.is_kiosk_tv();
+        for idx in visible {
+            let block = &state.block_tree.blocks[idx];
             let collapsed = state.collapsed_blocks.contains(&idx);
-            if collapsed {
-                hidden_below_depth = Some(block.depth);
-            }
             let focused = idx == state.focused_block_idx;
             let raw_start = block.content_range.start.0 as usize;
             let raw_end = (block.content_range.end.0 as usize).min(state.source_text.len());
@@ -1635,11 +1833,11 @@ pub fn render_outliner_stage(
                 .get(raw_start..raw_end)
                 .unwrap_or("")
                 .to_owned();
-            let display = match live_preview_for_block(&state.source_text, block, focused, false) {
-                BlockPreview::Raw(s) => s.to_owned(),
-                BlockPreview::Rendered(spans) => render_spans_plain(spans),
-            };
-            let indent_px = f32::from(block.depth.min(8)) * 16.0;
+            let base_depth = state
+                .zoomed_block_idx
+                .and_then(|z| state.block_tree.blocks.get(z))
+                .map_or(0, |b| b.depth);
+            let indent_px = f32::from(block.depth.saturating_sub(base_depth).min(8)) * 16.0;
             let embed = DesktopOutlinerState::classify_static_embed(&raw_body);
 
             let mut row = div()
@@ -1657,7 +1855,10 @@ pub fn render_outliner_stage(
                         .border_color(rgba8(chrome.accent_primary))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.outliner.focused_block_idx = idx;
+                    this.outliner.focus_block(idx);
+                    if !this.shell.is_kiosk_tv() {
+                        this.active_input = crate::gpui::state::InputTarget::OutlinerBlock;
+                    }
                     cx.notify();
                 }));
 
@@ -1675,13 +1876,137 @@ pub fn render_outliner_stage(
                     }))
                     .child(if collapsed { "▸" } else { "▾" }),
             );
-            line = line.child(
-                div()
-                    .flex_1()
-                    .text_sm()
-                    .text_color(rgba8(chrome.fg_primary))
-                    .child(display),
-            );
+
+            if focused && editing_block {
+                let mut cur = state.cursor_byte_in_block.min(raw_body.len());
+                while cur > 0 && !raw_body.is_char_boundary(cur) {
+                    cur -= 1;
+                }
+                let with_caret = format!("{}|{}", &raw_body[..cur], &raw_body[cur..]);
+                line = line.child(
+                    div()
+                        .flex_1()
+                        .text_sm()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(with_caret),
+                );
+            } else {
+                match live_preview_for_block(&state.source_text, block, focused, false) {
+                    BlockPreview::Raw(s) => {
+                        line = line.child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .child(s.to_owned()),
+                        );
+                    }
+                    BlockPreview::Rendered(spans) => {
+                        line = line.child(render_inline_spans(
+                            view, idx, spans, chrome, border, chip_r, cx,
+                        ));
+                    }
+                }
+            }
+
+            if focused && !kiosk {
+                let pin_uuid = block.explicit_uuid.clone();
+                let pin_ord = u32::try_from(idx).unwrap_or(0);
+                let pin_preview = render_spans_plain(&block.spans);
+                line = line.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(block_action_btn(
+                            SharedString::from(format!("outliner-act-task-{idx}")),
+                            "✓",
+                            chip_r,
+                            chrome,
+                            border,
+                            cx.listener(move |this, _, _, cx| {
+                                this.outliner.focus_block(idx);
+                                let _ = this.outliner.toggle_focused_task();
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(block_action_btn(
+                            SharedString::from(format!("outliner-act-prio-{idx}")),
+                            "#",
+                            chip_r,
+                            chrome,
+                            border,
+                            cx.listener(move |this, _, _, cx| {
+                                this.outliner.focus_block(idx);
+                                let _ = this.outliner.cycle_focused_priority();
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(block_action_btn(
+                            SharedString::from(format!("outliner-act-out-{idx}")),
+                            "←",
+                            chip_r,
+                            chrome,
+                            border,
+                            cx.listener(move |this, _, _, cx| {
+                                this.outliner.focus_block(idx);
+                                let _ = this.outliner.outdent_focused_subtree();
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(block_action_btn(
+                            SharedString::from(format!("outliner-act-in-{idx}")),
+                            "→",
+                            chip_r,
+                            chrome,
+                            border,
+                            cx.listener(move |this, _, _, cx| {
+                                this.outliner.focus_block(idx);
+                                let _ = this.outliner.indent_focused_subtree();
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(block_action_btn(
+                            SharedString::from(format!("outliner-act-zoom-{idx}")),
+                            "Zoom",
+                            chip_r,
+                            chrome,
+                            border,
+                            cx.listener(move |this, _, _, cx| {
+                                this.outliner.zoom_to_block(idx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(block_action_btn(
+                            SharedString::from(format!("outliner-act-pin-{idx}")),
+                            "Pin",
+                            chip_r,
+                            chrome,
+                            border,
+                            cx.listener(move |this, _, _, cx| {
+                                let slug = this.outliner.active_slug.clone();
+                                this.outliner.push_block_stack(BlockStackRef {
+                                    slug: slug.clone(),
+                                    rel_path: this.outliner.active_rel_path.clone(),
+                                    ord: pin_ord,
+                                    explicit_uuid: pin_uuid.clone(),
+                                    title: format!("{slug}#{pin_ord}"),
+                                    preview_redacted: pin_preview.clone(),
+                                });
+                                this.inspector_open = true;
+                                this.active_drawer_tool = srx_kit::ToolId::BlockStack;
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )),
+                );
+            }
             row = row.child(line);
 
             if !block.properties.is_empty() {
@@ -1719,6 +2044,20 @@ pub fn render_outliner_stage(
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.outliner.embed_focus_target = Some(target_clone.clone());
+                            match label {
+                                "Code Embed" => {
+                                    this.outliner.active = false;
+                                    let _ = this.open_workspace_file(&target_clone);
+                                }
+                                "Thread Embed" => {
+                                    this.outliner.active = false;
+                                    this.set_workspace_mode(srx_kit::WorkspaceMode::ThreadFirst);
+                                }
+                                "Terminal Embed" => {
+                                    let _ = this.open_tool(srx_kit::ToolId::Terminal);
+                                }
+                                _ => {}
+                            }
                             this.status_message = format!("Focused {label}: {target_clone}");
                             cx.stop_propagation();
                             cx.notify();
@@ -1733,35 +2072,384 @@ pub fn render_outliner_stage(
 
     body = body.child(blocks_col);
 
-    if !state.backlinks.is_empty() {
-        let mut bl = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p_2()
-            .rounded(px(card_r))
-            .bg(rgba8(chrome.bg_recessed))
-            .border_1()
-            .border_color(rgba8(border))
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgba8(chrome.fg_primary))
-                    .child(format!("Backlinks ({})", state.backlinks.len())),
-            );
-        for hit in state.backlinks.iter().take(8) {
-            bl = bl.child(
-                div()
-                    .text_xs()
-                    .text_color(rgba8(chrome.fg_muted))
-                    .child(format!("{} — {}", hit.src_slug, hit.snippet_redacted)),
-            );
-        }
-        body = body.child(bl);
+    let linked_count = state.backlinks.iter().filter(|h| h.linked).count();
+    let unlinked_count = state.backlinks.iter().filter(|h| !h.linked).count();
+    let mut bl = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .p_2()
+        .rounded(px(card_r))
+        .bg(rgba8(chrome.bg_recessed))
+        .border_1()
+        .border_color(rgba8(border))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(format!(
+                            "Backlinks — Linked ({linked_count}) / Unlinked ({unlinked_count})"
+                        )),
+                )
+                .child(
+                    div()
+                        .id("outliner-toggle-unlinked")
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.outliner.include_unlinked_backlinks =
+                                !this.outliner.include_unlinked_backlinks;
+                            this.request_outliner_backlinks();
+                            cx.notify();
+                        }))
+                        .child(if state.include_unlinked_backlinks {
+                            "Hide Unlinked"
+                        } else {
+                            "Show Unlinked"
+                        }),
+                ),
+        );
+    for (idx, hit) in state.backlinks.iter().take(16).enumerate() {
+        let slug = hit.src_slug.clone();
+        let kind = if hit.linked { "linked" } else { "unlinked" };
+        bl = bl.child(
+            div()
+                .id(SharedString::from(format!("outliner-backlink-{idx}")))
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_outliner_slug(&slug, None);
+                    cx.notify();
+                }))
+                .child(format!(
+                    "[{kind}] {} — {}",
+                    hit.src_slug, hit.snippet_redacted
+                )),
+        );
     }
+    body = body.child(bl);
 
     body.child(crate::gpui::neighbors::render_neighbors_strip(view, cx))
+}
+
+fn block_action_btn(
+    id: SharedString,
+    label: &'static str,
+    chip_r: f32,
+    chrome: &srx_icons::theme::ChromeTokens,
+    border: srx_icons::theme::Rgba8,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .px_1p5()
+        .py_0p5()
+        .rounded(px(chip_r))
+        .bg(rgba8(chrome.bg_canvas))
+        .border_1()
+        .border_color(rgba8(border))
+        .text_xs()
+        .text_color(rgba8(chrome.fg_primary))
+        .cursor_pointer()
+        .on_click(on_click)
+        .child(label)
+}
+
+fn render_inline_spans(
+    view: &SharbhDesktopView,
+    block_idx: usize,
+    spans: &[InlineSpan],
+    chrome: &srx_icons::theme::ChromeTokens,
+    border: srx_icons::theme::Rgba8,
+    chip_r: f32,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    let mut row = div()
+        .flex()
+        .flex_1()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_1()
+        .text_sm();
+    for (sidx, span) in spans.iter().enumerate() {
+        match span {
+            InlineSpan::Text(s) => {
+                row = row.child(div().text_color(rgba8(chrome.fg_primary)).child(s.clone()));
+            }
+            InlineSpan::Bold(s) => {
+                row = row.child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(s.clone()),
+                );
+            }
+            InlineSpan::Italic(s) => {
+                row = row.child(
+                    div()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(s.clone()),
+                );
+            }
+            InlineSpan::Code(s) => {
+                row = row.child(
+                    div()
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(s.clone()),
+                );
+            }
+            InlineSpan::Highlight(s) => {
+                row = row.child(
+                    div()
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_selection))
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(s.clone()),
+                );
+            }
+            InlineSpan::Strike(s) => {
+                row = row.child(
+                    div()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child(format!("~~{s}~~")),
+                );
+            }
+            InlineSpan::Cloze(_) => {
+                row = row.child(
+                    div()
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_selection))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child("[...]"),
+                );
+            }
+            InlineSpan::Url(u) => {
+                row = row.child(
+                    div()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(u.clone()),
+                );
+            }
+            InlineSpan::WikiLink(target) => {
+                let t = target.clone();
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("il-link-{block_idx}-{sidx}")))
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .text_color(rgba8(chrome.accent_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_outliner_slug(&t, None);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }))
+                        .child(format!("[[{target}]]")),
+                );
+            }
+            InlineSpan::Tag(tag) => {
+                let t = tag.clone();
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("il-tag-{block_idx}-{sidx}")))
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_selection))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.run_outliner_tag_query(&t);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }))
+                        .child(format!("#{tag}")),
+                );
+            }
+            InlineSpan::BlockRef(uuid) => {
+                let expr = format!("(({uuid}))");
+                let resolved = view.outliner.resolved_embeds.get(&expr);
+                let label = resolved
+                    .map(|r| r.body_redacted.clone())
+                    .unwrap_or_else(|| expr.clone());
+                let jump_slug = resolved.map(|r| r.slug.clone());
+                let jump_uuid = uuid.clone();
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("il-bref-{block_idx}-{sidx}")))
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(slug) = &jump_slug {
+                                this.open_outliner_slug(slug, Some(jump_uuid.clone()));
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }))
+                        .child(label),
+                );
+            }
+            InlineSpan::EmbedPage(slug) => {
+                let expr = format!("[[{slug}]]");
+                let preview = view
+                    .outliner
+                    .resolved_embeds
+                    .get(&expr)
+                    .map(|r| r.body_redacted.clone())
+                    .unwrap_or_else(|| format!("Embed page: {slug}"));
+                let target_slug = slug.clone();
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("il-ep-{block_idx}-{sidx}")))
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(chrome.accent_primary))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_outliner_slug(&target_slug, None);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }))
+                        .child(preview),
+                );
+            }
+            InlineSpan::EmbedBlock(uuid) => {
+                let expr = format!("(({uuid}))");
+                let resolved = view.outliner.resolved_embeds.get(&expr);
+                let preview = resolved
+                    .map(|r| r.body_redacted.clone())
+                    .unwrap_or_else(|| format!("Embed block: {uuid}"));
+                let jump_slug = resolved.map(|r| r.slug.clone());
+                let jump_uuid = uuid.clone();
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("il-eb-{block_idx}-{sidx}")))
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(chrome.accent_primary))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(slug) = &jump_slug {
+                                this.open_outliner_slug(slug, Some(jump_uuid.clone()));
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }))
+                        .child(preview),
+                );
+            }
+            InlineSpan::Query(expr) => {
+                let cached = view
+                    .outliner
+                    .query_cache
+                    .iter()
+                    .rev()
+                    .find(|((_, k), _)| k == expr)
+                    .map(|(_, v)| v);
+                let mut qbox = div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8(chrome.accent_primary))
+                            .child(format!("Query: {expr}")),
+                    );
+                if let Some(resp) = cached {
+                    for (ri, r) in resp.rows.iter().take(6).enumerate() {
+                        let rs = r.slug.clone();
+                        qbox = qbox.child(
+                            div()
+                                .id(SharedString::from(format!("il-qr-{block_idx}-{sidx}-{ri}")))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.open_outliner_slug(&rs, None);
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                }))
+                                .child(format!("• {} — {}", r.slug, r.body_redacted)),
+                        );
+                    }
+                }
+                row = row.child(qbox);
+            }
+            InlineSpan::EmbedCode(s) => {
+                row = row.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(format!("[code: {s}]")),
+                );
+            }
+            InlineSpan::EmbedThread(s) => {
+                row = row.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(format!("[thread: {s}]")),
+                );
+            }
+            InlineSpan::EmbedTerminal(s) => {
+                row = row.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(format!("[terminal: {s}]")),
+                );
+            }
+        }
+    }
+    row
 }
 
 #[cfg(test)]
@@ -2011,5 +2699,111 @@ mod tests {
         );
         assert!(st.remove_pdf_annotation(&aid));
         assert!(!st.remove_pdf_annotation(&aid));
+    }
+
+    #[test]
+    fn wysiwyg_block_editing_split_merge_indent_move_task_undo_and_persisted_blake3_preserved() {
+        let mut st = DesktopOutlinerState::default();
+        let initial = "- Alpha\n- Beta\n";
+        st.load_document_from_disk("pages/notes.md", initial, true);
+        let disk_hash = st.persisted_blake3;
+        let disk_len = st.persisted_text_len;
+        assert!(!st.dirty);
+
+        st.focus_block(0);
+        st.move_cursor_end();
+        st.insert_text_in_focused_block(" Gamma")
+            .unwrap_or_else(|e| panic!("insert: {e}"));
+        assert!(st.dirty);
+        assert_eq!(st.persisted_blake3, disk_hash);
+        assert_eq!(st.persisted_text_len, disk_len);
+        assert_ne!(st.source_blake3, disk_hash);
+        assert_eq!(st.focused_block_content(), Some("Alpha Gamma"));
+
+        st.cursor_byte_in_block = 5;
+        st.split_or_insert_block()
+            .unwrap_or_else(|e| panic!("split: {e}"));
+        assert_eq!(st.block_tree.blocks.len(), 3);
+        assert_eq!(st.focused_block_idx, 1);
+
+        st.cursor_byte_in_block = 0;
+        st.backspace_in_focused_block()
+            .unwrap_or_else(|e| panic!("merge: {e}"));
+        assert_eq!(st.block_tree.blocks.len(), 2);
+        assert_eq!(st.focused_block_content(), Some("Alpha Gamma"));
+
+        st.focus_block(1);
+        st.indent_focused_subtree()
+            .unwrap_or_else(|e| panic!("indent: {e}"));
+        assert_eq!(st.block_tree.blocks[1].depth, 1);
+        st.outdent_focused_subtree()
+            .unwrap_or_else(|e| panic!("outdent: {e}"));
+        assert_eq!(st.block_tree.blocks[1].depth, 0);
+
+        st.move_focused_subtree_up()
+            .unwrap_or_else(|e| panic!("move up: {e}"));
+        assert_eq!(st.focused_block_idx, 0);
+        assert_eq!(st.focused_block_content(), Some("Beta"));
+        st.move_focused_subtree_down()
+            .unwrap_or_else(|e| panic!("move down: {e}"));
+        assert_eq!(st.focused_block_idx, 1);
+
+        st.toggle_focused_task()
+            .unwrap_or_else(|e| panic!("task: {e}"));
+        assert!(st.source_text.contains("TODO Beta"));
+        st.cycle_focused_priority()
+            .unwrap_or_else(|e| panic!("prio: {e}"));
+        assert!(st.source_text.contains("[#A] Beta"));
+
+        while st.undo_outliner_edit() {}
+        assert_eq!(st.source_text, initial);
+        assert!(!st.dirty);
+        assert!(st.redo_outliner_edit());
+        assert!(st.dirty);
+        assert_eq!(st.persisted_blake3, disk_hash);
+    }
+
+    #[test]
+    fn zoom_and_srs_flip_and_today_journal_and_namespace_slug() {
+        let mut st = DesktopOutlinerState::default();
+        st.load_document_from_disk(
+            "pages/Project___Design.md",
+            "- Root\n  - Child A\n  - Child B\n- Other\n",
+            true,
+        );
+        assert_eq!(st.active_slug, "project/design");
+        assert_eq!(st.visible_block_indices(), vec![0, 1, 2, 3]);
+
+        st.zoom_to_block(0);
+        assert_eq!(st.visible_block_indices(), vec![0, 1, 2]);
+        st.unzoom();
+        assert_eq!(st.visible_block_indices(), vec![0, 1, 2, 3]);
+
+        let today = DesktopOutlinerState::today_journal_rel_path(None);
+        assert!(today.starts_with("journals/") && today.ends_with(".md"));
+        assert_eq!(today.len(), "journals/2026_12_27.md".len());
+
+        st.set_srs_due(
+            vec![srx_proto::SrsCardEntry {
+                block_id: 7,
+                slug: "project/design".to_owned(),
+                rel_path: "pages/Project___Design.md".to_owned(),
+                ord: 0,
+                prompt_redacted: "Q?".to_owned(),
+                answer_redacted: "A!".to_owned(),
+                ease_bp: 2500,
+                interval_days: 1,
+                repetitions: 0,
+                lapses: 0,
+                due_epoch_s: 1_700_000_000,
+                last_rating: None,
+            }],
+            1,
+        );
+        assert!(!st.srs_answer_revealed);
+        st.toggle_srs_answer();
+        assert!(st.srs_answer_revealed);
+        st.record_local_srs_rating(srx_proto::SrsRating::Good);
+        assert!(!st.srs_answer_revealed);
     }
 }

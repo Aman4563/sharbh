@@ -1148,16 +1148,331 @@ impl SharbhDesktopView {
         }
     }
 
-    /// Activates the peer `MainStage` Outliner view on the daily journal buffer.
+    /// Activates the peer `MainStage` Outliner view on today's real journal file.
     pub fn open_journal_view(&mut self) {
-        self.outliner.active = true;
-        if self.outliner.active_rel_path.is_empty() {
-            self.outliner.load_document(
-                "journals/today.md",
-                "- Today\n  - Use Cmd+Shift+J to toggle the peer Outliner view.\n",
-            );
+        if self.outliner.vault_root.is_none()
+            && let Some(ws_root) = self.workspace.root.clone()
+            && crate::gpui::outliner::DesktopOutlinerState::is_marked_vault(&ws_root)
+        {
+            self.outliner.vault_root = Some(ws_root);
         }
+        let rel_path = crate::gpui::outliner::DesktopOutlinerState::today_journal_rel_path(
+            self.outliner.vault_root.as_deref(),
+        );
+        self.open_outliner_page_by_rel_path(rel_path, None);
+    }
+
+    /// Opens a vault note by relative path (or starter buffer if absent) and refreshes live graph data.
+    pub fn open_outliner_page_by_rel_path(&mut self, rel_path: String, block_uuid: Option<String>) {
+        self.outliner.active = true;
+        self.outliner.active_tab = crate::gpui::outliner::DesktopOutlinerTab::Notes;
+        if let Some(root) = self.outliner.vault_root.clone() {
+            match crate::gpui::outliner::DesktopOutlinerState::safe_read_vault_file(
+                &root, &rel_path,
+            ) {
+                Ok(Some(text)) => {
+                    self.outliner.load_document_from_disk(rel_path, text, true);
+                }
+                Ok(None) => {
+                    let starter = if rel_path.starts_with("journals/") {
+                        "- Today\n".to_owned()
+                    } else {
+                        "- \n".to_owned()
+                    };
+                    self.outliner
+                        .load_document_from_disk(rel_path, starter, false);
+                }
+                Err(err) => {
+                    self.outliner.last_error = Some(err);
+                }
+            }
+        } else {
+            let starter = if rel_path.starts_with("journals/") {
+                "- Today\n".to_owned()
+            } else {
+                "- \n".to_owned()
+            };
+            self.outliner
+                .load_document_from_disk(rel_path, starter, false);
+        }
+        if let Some(target_id) = block_uuid {
+            self.outliner.embed_focus_target = Some(target_id.clone());
+            if let Some(idx) = self
+                .outliner
+                .block_tree
+                .blocks
+                .iter()
+                .position(|b| b.explicit_uuid.as_deref() == Some(target_id.as_str()))
+            {
+                self.outliner.focus_block(idx);
+            }
+        }
+        self.refresh_outliner_live_context();
         self.mark_region_dirty(PartRegion::MainStage);
+    }
+
+    /// Resolves a Logseq page slug (or namespace) against `page_list` and disk candidates, then opens it.
+    pub fn open_outliner_slug(&mut self, slug: &str, block_uuid: Option<String>) {
+        let norm = srx_editor::outliner::normalize_page_slug(slug)
+            .unwrap_or_else(|_| slug.trim().to_ascii_lowercase());
+        if let Some(summary) = self
+            .outliner
+            .page_list
+            .iter()
+            .find(|p| p.slug.eq_ignore_ascii_case(&norm))
+        {
+            let rel = summary.rel_path.clone();
+            self.open_outliner_page_by_rel_path(rel, block_uuid);
+            return;
+        }
+        let candidates = crate::gpui::outliner::DesktopOutlinerState::slug_to_candidate_rel_paths(
+            &norm,
+            self.outliner.vault_root.as_deref(),
+        );
+        if let Some(root) = self.outliner.vault_root.as_deref() {
+            for cand in &candidates {
+                if std::fs::symlink_metadata(root.join(cand)).is_ok_and(|m| m.file_type().is_file())
+                {
+                    self.open_outliner_page_by_rel_path(cand.clone(), block_uuid);
+                    return;
+                }
+            }
+        }
+        let fallback = candidates
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| format!("pages/{}.md", norm.replace('/', "___")));
+        self.open_outliner_page_by_rel_path(fallback, block_uuid);
+    }
+
+    /// Reloads the active outliner document from disk, clearing conflict banners.
+    pub fn reload_active_outliner_document(&mut self) {
+        let rel = self.outliner.active_rel_path.clone();
+        if rel.is_empty() {
+            return;
+        }
+        self.outliner.conflict_banner = None;
+        self.open_outliner_page_by_rel_path(rel, None);
+    }
+
+    /// Switches to the Graph tab and runs a Datalog query for `#tag`.
+    pub fn run_outliner_tag_query(&mut self, tag: &str) {
+        let clean = tag.trim().trim_start_matches('#');
+        if clean.is_empty() {
+            return;
+        }
+        self.outliner.active_tab = crate::gpui::outliner::DesktopOutlinerTab::Graph;
+        self.outliner.datalog_query_input = format!(":where [?b :block/refs \"{clean}\"]");
+        self.request_outliner_datalog_query();
+        self.mark_region_dirty(PartRegion::MainStage);
+    }
+
+    /// Fires non-blocking graph status, page catalog, backlinks, neighbors, embed, and query RPCs.
+    pub fn refresh_outliner_live_context(&mut self) {
+        self.request_outliner_graph_status();
+        self.request_outliner_page_list();
+        self.request_outliner_backlinks();
+        self.request_outliner_neighbors();
+
+        let mut refs_to_resolve = Vec::new();
+        let mut queries_to_run = Vec::new();
+        for block in &self.outliner.block_tree.blocks {
+            for span in &block.spans {
+                match span {
+                    srx_editor::outliner::InlineSpan::BlockRef(u)
+                    | srx_editor::outliner::InlineSpan::EmbedBlock(u) => {
+                        if refs_to_resolve.len() < 16 {
+                            let expr = format!("(({u}))");
+                            if !refs_to_resolve.contains(&expr) {
+                                refs_to_resolve.push(expr);
+                            }
+                        }
+                    }
+                    srx_editor::outliner::InlineSpan::EmbedPage(s) => {
+                        if refs_to_resolve.len() < 16 {
+                            let expr = format!("[[{s}]]");
+                            if !refs_to_resolve.contains(&expr) {
+                                refs_to_resolve.push(expr);
+                            }
+                        }
+                    }
+                    srx_editor::outliner::InlineSpan::Query(q)
+                        if queries_to_run.len() < 8 && !queries_to_run.contains(q) =>
+                    {
+                        queries_to_run.push(q.clone());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for expr in refs_to_resolve {
+            self.request_outliner_resolve_ref(expr);
+        }
+        for q in queries_to_run {
+            self.request_outliner_flat_query(q);
+        }
+    }
+
+    /// Submits a CAS `CMD_OUTLINER_PATCH_FILE` save using `persisted_blake3`.
+    pub fn request_outliner_save(&mut self) {
+        if self.shell.is_kiosk_tv()
+            || !self.outliner.dirty
+            || self.outliner.save_in_flight
+            || self.outliner.auto_save_paused_reason.is_some()
+            || self.outliner.conflict_banner.is_some()
+        {
+            return;
+        }
+        if matches!(
+            srx_policy::SecretMatcher::scan(
+                &srx_policy::LinearSecretMatcher::default(),
+                self.outliner.source_text.as_bytes(),
+            ),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            self.outliner.auto_save_paused_reason =
+                Some("Secret detected; auto-save paused until removed.".to_owned());
+            return;
+        }
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let rel_path = self.outliner.active_rel_path.clone();
+        if rel_path.is_empty() {
+            return;
+        }
+        let action = DesktopLiveAction::OutlinerPatchFile(srx_proto::OutlinerPatchFileReq {
+            vault_root,
+            rel_path,
+            expected_blake3: self.outliner.persisted_blake3,
+            edits: vec![srx_proto::OutlinerPatchOp {
+                start_byte: 0,
+                end_byte: self.outliner.persisted_text_len,
+                replacement: self.outliner.source_text.clone(),
+            }],
+        });
+        if self.submit_daemon_action(action, None, false).is_ok() {
+            self.outliner.save_in_flight = true;
+        }
+    }
+
+    /// Flushes a dirty outliner document after 500ms of idle time.
+    pub fn maybe_flush_outliner_autosave(&mut self) -> bool {
+        if !self.outliner.active
+            || !self.outliner.dirty
+            || self.outliner.save_in_flight
+            || self.outliner.auto_save_paused_reason.is_some()
+            || self.outliner.conflict_banner.is_some()
+        {
+            return false;
+        }
+        if self
+            .outliner
+            .last_edit_at
+            .is_some_and(|t| t.elapsed() >= std::time::Duration::from_millis(500))
+        {
+            self.request_outliner_save();
+            return self.outliner.save_in_flight;
+        }
+        false
+    }
+
+    pub fn request_outliner_graph_status(&mut self) {
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let _ = self.submit_daemon_action(
+            DesktopLiveAction::GraphStatus(srx_proto::GraphStatusReq { vault_root }),
+            None,
+            false,
+        );
+    }
+
+    pub fn request_outliner_page_list(&mut self) {
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let _ = self.submit_daemon_action(
+            DesktopLiveAction::GraphPageList(srx_proto::GraphPageListReq {
+                vault_root,
+                namespace_prefix: None,
+                cursor: None,
+                limit: 64,
+            }),
+            None,
+            false,
+        );
+    }
+
+    pub fn request_outliner_backlinks(&mut self) {
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let slug = self.outliner.active_slug.clone();
+        if slug.is_empty() {
+            return;
+        }
+        let _ = self.submit_daemon_action(
+            DesktopLiveAction::GraphBacklinks(srx_proto::GraphBacklinksReq {
+                vault_root,
+                target_slug: slug,
+                include_unlinked: self.outliner.include_unlinked_backlinks,
+                cursor: None,
+                limit: 50,
+            }),
+            None,
+            false,
+        );
+    }
+
+    pub fn request_outliner_neighbors(&mut self) {
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let center_slug = self.outliner.active_slug.clone();
+        if center_slug.is_empty() {
+            return;
+        }
+        let _ = self.submit_daemon_action(
+            DesktopLiveAction::GraphNeighbors(srx_proto::GraphNeighborsReq {
+                vault_root,
+                center_slug,
+                depth: 2,
+                cursor: None,
+                limit: 32,
+            }),
+            None,
+            false,
+        );
+    }
+
+    pub fn request_outliner_resolve_ref(&mut self, ref_expr: String) {
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let action = DesktopLiveAction::GraphResolveRef(srx_proto::GraphResolveRefReq {
+            vault_root,
+            ref_expr: ref_expr.clone(),
+            max_depth: 4,
+        });
+        if self.submit_daemon_action(action, None, false).is_ok() {
+            self.outliner.pending_resolve_refs.push_back(ref_expr);
+        }
+    }
+
+    pub fn request_outliner_flat_query(&mut self, query_expr: String) {
+        let Some(vault_root) = self.outliner_vault_root_string() else {
+            return;
+        };
+        let action = DesktopLiveAction::GraphQuery(srx_proto::GraphQueryReq {
+            vault_root,
+            query_expr: query_expr.clone(),
+            cursor: None,
+            limit: 24,
+        });
+        if self.submit_daemon_action(action, None, false).is_ok() {
+            self.outliner.pending_query_exprs.push_back(query_expr);
+        }
     }
 
     /// Applies an Outliner graph or patch RPC result onto [`Self::outliner`].
@@ -1178,25 +1493,61 @@ impl SharbhDesktopView {
                 true
             }
             DesktopLiveResult::GraphQuery(resp) => {
-                self.outliner
-                    .cache_query_result(resp.graph_rev, String::new(), resp);
+                let expr = self
+                    .outliner
+                    .pending_query_exprs
+                    .pop_front()
+                    .unwrap_or_default();
+                self.outliner.cache_query_result(resp.graph_rev, expr, resp);
                 true
             }
             DesktopLiveResult::OutlinerPatchFile(resp) => {
+                self.outliner.save_in_flight = false;
                 if resp.conflict {
                     self.outliner.conflict_banner = resp.diagnostic;
                 } else if let Some(diag) = resp.diagnostic {
                     self.outliner.auto_save_paused_reason = Some(diag);
                 } else {
-                    self.outliner.source_blake3 = resp.new_blake3;
+                    self.outliner.persisted_blake3 = resp.new_blake3;
+                    self.outliner.persisted_text_len = resp.bytes_written;
+                    let cur_hash = *blake3::hash(self.outliner.source_text.as_bytes()).as_bytes();
+                    if cur_hash == resp.new_blake3 {
+                        self.outliner.source_blake3 = resp.new_blake3;
+                        self.outliner.dirty = false;
+                    }
                     self.outliner.conflict_banner = None;
                     self.outliner.auto_save_paused_reason = None;
+                    self.outliner.last_error = None;
+                    self.request_outliner_backlinks();
+                    self.request_outliner_neighbors();
+                    self.request_outliner_page_list();
                 }
                 true
             }
-            DesktopLiveResult::GraphReindexPath(_)
-            | DesktopLiveResult::GraphPageList(_)
-            | DesktopLiveResult::GraphResolveRef(_) => true,
+            DesktopLiveResult::GraphPageList(resp) => {
+                self.outliner.page_list = resp.pages;
+                true
+            }
+            DesktopLiveResult::GraphResolveRef(resp) => {
+                let key = self
+                    .outliner
+                    .pending_resolve_refs
+                    .pop_front()
+                    .unwrap_or_default();
+                if !key.is_empty()
+                    && let Some(target) = resp.target
+                {
+                    if self.outliner.resolved_embeds.len()
+                        >= crate::gpui::outliner::MAX_OUTLINER_EMBED_CACHE
+                        && let Some(oldest) = self.outliner.resolved_embeds.keys().next().cloned()
+                    {
+                        self.outliner.resolved_embeds.remove(&oldest);
+                    }
+                    self.outliner.resolved_embeds.insert(key, target);
+                }
+                true
+            }
+            DesktopLiveResult::GraphReindexPath(_) => true,
             DesktopLiveResult::GraphDatalogQuery(resp) => {
                 self.outliner.datalog_last_summary = Some(format!(
                     "{} rows (rev {}, strata {}, joins {}, depth {})",
@@ -1228,6 +1579,7 @@ impl SharbhDesktopView {
                     "Synced '{}' ({:?}) — next interval {} d",
                     updated.slug, updated.last_rating, updated.interval_days
                 ));
+                self.outliner.srs_answer_revealed = false;
                 true
             }
             DesktopLiveResult::GraphForceLayout(resp) => {
@@ -1354,7 +1706,7 @@ impl SharbhDesktopView {
         let action = DesktopLiveAction::GraphDatalogQuery(srx_proto::GraphDatalogQueryReq {
             vault_root,
             query_expr,
-            preset: Some(srx_proto::DatalogResultPreset::Compact),
+            preset: Some(self.outliner.datalog_preset),
             limit: 50,
             cursor: None,
         });

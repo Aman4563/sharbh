@@ -1366,7 +1366,10 @@ impl SharbhDesktopView {
 
     pub(crate) fn active_input_buf_mut(&mut self) -> Option<&mut String> {
         match self.active_input {
-            InputTarget::None | InputTarget::TerminalLive | InputTarget::EditorCanvas => None,
+            InputTarget::None
+            | InputTarget::TerminalLive
+            | InputTarget::EditorCanvas
+            | InputTarget::OutlinerBlock => None,
             InputTarget::QuickOpen => Some(&mut self.workspace.quick_open_query),
             InputTarget::WorkspaceSearch => Some(&mut self.workspace.workspace_search_query),
             InputTarget::EditorFind => Some(&mut self.editor_find_buf),

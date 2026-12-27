@@ -2480,6 +2480,8 @@ fn render_block_stack_body(
     }
     for (idx, item) in refs.iter().enumerate() {
         let slug = item.slug.clone();
+        let rel_path = item.rel_path.clone();
+        let explicit_uuid = item.explicit_uuid.clone();
         col = col.child(
             div()
                 .flex()
@@ -2518,8 +2520,17 @@ fn render_block_stack_body(
                                         .text_xs()
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.outliner.active = true;
-                                            this.outliner.active_slug = slug.clone();
+                                            if rel_path.is_empty() {
+                                                this.open_outliner_slug(
+                                                    &slug,
+                                                    explicit_uuid.clone(),
+                                                );
+                                            } else {
+                                                this.open_outliner_page_by_rel_path(
+                                                    rel_path.clone(),
+                                                    explicit_uuid.clone(),
+                                                );
+                                            }
                                             cx.notify();
                                         }))
                                         .child("Open"),

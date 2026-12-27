@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod assets;
+pub mod canvas;
 pub mod capsule;
 pub mod chrome;
 pub mod code;

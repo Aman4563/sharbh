@@ -48,6 +48,7 @@ pub enum InputTarget {
     OcSessionSearch,
     OcTimelineFind,
     OcDiffComment,
+    OutlinerBlock,
     OutlinerDatalog,
 }
 
@@ -420,7 +421,10 @@ impl DesktopBrowserToolState {
     }
 
     /// Toggles a Design Mode overlay shortcut (`A`, `G`, or `D`).
-    pub fn toggle_design_overlay_key(&mut self, key: char) -> Option<srx_kernel::design::OverlayMode> {
+    pub fn toggle_design_overlay_key(
+        &mut self,
+        key: char,
+    ) -> Option<srx_kernel::design::OverlayMode> {
         self.design_overlay.handle_shortcut_key(key)
     }
 

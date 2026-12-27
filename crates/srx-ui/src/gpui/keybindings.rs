@@ -610,6 +610,171 @@ impl SharbhDesktopView {
             return true;
         }
 
+        if self.outliner.active
+            && self.outliner.active_tab == crate::gpui::outliner::DesktopOutlinerTab::Srs
+            && self.active_input == InputTarget::None
+            && !ctrl
+            && !platform
+            && !alt
+            && !shift
+        {
+            match lower_key.as_str() {
+                "space" | "enter" => {
+                    self.outliner.toggle_srs_answer();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "1" | "2" | "3" | "4" if !self.shell.is_kiosk_tv() => {
+                    let rating = match lower_key.as_str() {
+                        "1" => srx_proto::SrsRating::Again,
+                        "2" => srx_proto::SrsRating::Hard,
+                        "3" => srx_proto::SrsRating::Good,
+                        _ => srx_proto::SrsRating::Easy,
+                    };
+                    if let Some(card) = self
+                        .outliner
+                        .srs_due_cards
+                        .get(self.outliner.selected_srs_idx)
+                    {
+                        let block_id = card.block_id;
+                        self.outliner.record_local_srs_rating(rating);
+                        self.request_outliner_srs_review(block_id, rating);
+                        self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        // Interactive OutlinerBlock handles WYSIWYG block editing shortcuts.
+        if self.outliner.active && self.active_input == InputTarget::OutlinerBlock {
+            if self.shell.is_kiosk_tv() {
+                self.active_input = InputTarget::None;
+                self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+                return true;
+            }
+            let mod_primary = ctrl || platform;
+            match lower_key.as_str() {
+                "escape" => {
+                    self.active_input = InputTarget::None;
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "s" if mod_primary && !shift && !alt => {
+                    self.request_outliner_save();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "z" if mod_primary && !shift && !alt => {
+                    self.outliner.undo_outliner_edit();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "z" if mod_primary && shift && !alt => {
+                    self.outliner.redo_outliner_edit();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "enter" if mod_primary => {
+                    let _ = self.outliner.toggle_focused_task();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "p" if alt && !mod_primary => {
+                    let _ = self.outliner.cycle_focused_priority();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "up" if alt && !mod_primary => {
+                    let _ = self.outliner.move_focused_subtree_up();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "down" if alt && !mod_primary => {
+                    let _ = self.outliner.move_focused_subtree_down();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "backtab" => {
+                    let _ = self.outliner.outdent_focused_subtree();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "tab" if !mod_primary && !alt => {
+                    let _ = if shift {
+                        self.outliner.outdent_focused_subtree()
+                    } else {
+                        self.outliner.indent_focused_subtree()
+                    };
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "enter" if !mod_primary && !alt => {
+                    let _ = self.outliner.split_or_insert_block();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "backspace" if !mod_primary => {
+                    let _ = self.outliner.backspace_in_focused_block();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "delete" if !mod_primary => {
+                    let _ = self.outliner.delete_in_focused_block();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "left" if !mod_primary && !alt => {
+                    self.outliner.move_cursor_in_block(-1);
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "right" if !mod_primary && !alt => {
+                    self.outliner.move_cursor_in_block(1);
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "home" if !mod_primary => {
+                    self.outliner.move_cursor_home();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "end" if !mod_primary => {
+                    self.outliner.move_cursor_end();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "up" if !mod_primary && !alt => {
+                    self.outliner.move_focus_visible(-1);
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "down" if !mod_primary && !alt => {
+                    self.outliner.move_focus_visible(1);
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                _ if !mod_primary && !alt => {
+                    let ch = match key_char {
+                        Some(c) if !c.is_empty() && !c.chars().any(char::is_control) => Some(c),
+                        _ if lower_key == "space" => Some(" "),
+                        _ if key.chars().count() == 1 && !key.chars().any(char::is_control) => {
+                            Some(key)
+                        }
+                        _ => None,
+                    };
+                    if let Some(chunk) = ch {
+                        let _ = self.outliner.insert_text_in_focused_block(chunk);
+                        self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+            return false;
+        }
+
         // Interactive EditorCanvas handles Undo/Redo, Vim/Helix modal keys, and direct typing.
         if self.active_input == InputTarget::EditorCanvas {
             let kiosk = self.shell.is_kiosk_tv();
@@ -925,6 +1090,7 @@ impl SharbhDesktopView {
                 self.active_input,
                 InputTarget::EditorLine
                     | InputTarget::EditorCanvas
+                    | InputTarget::OutlinerBlock
                     | InputTarget::SessionCommand
                     | InputTarget::TerminalLive
                     | InputTarget::ChatComposer
@@ -1017,9 +1183,10 @@ impl SharbhDesktopView {
                         self.mark_region_dirty(srx_kit::PartRegion::MainStage);
                         return true;
                     }
-                    InputTarget::None | InputTarget::TerminalLive | InputTarget::EditorCanvas => {
-                        Ok(())
-                    }
+                    InputTarget::None
+                    | InputTarget::TerminalLive
+                    | InputTarget::EditorCanvas
+                    | InputTarget::OutlinerBlock => Ok(()),
                 };
                 self.apply_action_status(res);
                 return true;

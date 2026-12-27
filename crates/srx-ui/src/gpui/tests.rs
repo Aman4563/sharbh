@@ -3941,6 +3941,96 @@ fn outliner_datalog_input_target_typing_and_result_rows_work() {
 }
 
 #[test]
+fn outliner_block_keyboard_editing_srs_shortcuts_and_ipc_lanes() {
+    use crate::daemon::{DesktopLiveAction, IpcLane};
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.outliner.active = true;
+    view.outliner
+        .load_document_from_disk("pages/demo.md", "- Hello\n", true);
+    let disk_hash = view.outliner.persisted_blake3;
+    view.outliner.focus_block(0);
+    view.active_input = crate::gpui::state::InputTarget::OutlinerBlock;
+
+    assert!(view.handle_key_input_full("!", Some("!"), false, false, false, false));
+    assert_eq!(view.outliner.focused_block_content(), Some("Hello!"));
+    assert!(view.outliner.dirty);
+    assert_eq!(view.outliner.persisted_blake3, disk_hash);
+
+    assert!(view.handle_key_input_full("enter", None, false, false, false, false));
+    assert_eq!(view.outliner.block_tree.blocks.len(), 2);
+    assert!(view.handle_key_input_full("tab", None, false, false, false, false));
+    assert_eq!(view.outliner.block_tree.blocks[1].depth, 1);
+    assert!(view.handle_key_input_full("enter", None, false, true, false, false));
+    assert!(view.outliner.source_text.contains("TODO"));
+    assert!(view.handle_key_input_full("z", Some("z"), false, true, false, false));
+    assert!(!view.outliner.source_text.contains("TODO"));
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert_eq!(view.active_input, crate::gpui::state::InputTarget::None);
+
+    // OutlinerPatchFileResp advances persisted_blake3 and clears dirty when hash matches.
+    let cur_hash = *blake3::hash(view.outliner.source_text.as_bytes()).as_bytes();
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::OutlinerPatchFile(
+            srx_proto::OutlinerPatchFileResp {
+                new_blake3: cur_hash,
+                bytes_written: view.outliner.source_text.len() as u64,
+                conflict: false,
+                diagnostic: None,
+            },
+        ))
+    );
+    assert_eq!(view.outliner.persisted_blake3, cur_hash);
+    assert!(!view.outliner.dirty);
+
+    // SRS Space flip + 3 Good shortcut.
+    view.outliner
+        .select_tab(crate::gpui::outliner::DesktopOutlinerTab::Srs);
+    view.outliner.set_srs_due(
+        vec![srx_proto::SrsCardEntry {
+            block_id: 99,
+            slug: "demo".to_owned(),
+            rel_path: "pages/demo.md".to_owned(),
+            ord: 0,
+            prompt_redacted: "Prompt".to_owned(),
+            answer_redacted: "Answer".to_owned(),
+            ease_bp: 2500,
+            interval_days: 1,
+            repetitions: 0,
+            lapses: 0,
+            due_epoch_s: 1_700_000_000,
+            last_rating: None,
+        }],
+        1,
+    );
+    assert!(view.handle_key_input_full("space", None, false, false, false, false));
+    assert!(view.outliner.srs_answer_revealed);
+    assert!(view.handle_key_input_full("3", Some("3"), false, false, false, false));
+    assert!(!view.outliner.srs_answer_revealed);
+    assert_eq!(view.outliner.srs_due_cards[0].repetitions, 1);
+
+    // IPC lane routing matches Wave 13 classification.
+    assert_eq!(
+        DesktopLiveAction::GraphStatus(srx_proto::GraphStatusReq {
+            vault_root: "/v".to_owned(),
+        })
+        .ipc_lane(),
+        IpcLane::BackgroundSheddable
+    );
+    assert_eq!(
+        DesktopLiveAction::GraphBacklinks(srx_proto::GraphBacklinksReq {
+            vault_root: "/v".to_owned(),
+            target_slug: "demo".to_owned(),
+            include_unlinked: false,
+            cursor: None,
+            limit: 10,
+        })
+        .ipc_lane(),
+        IpcLane::InteractiveCoalesced
+    );
+}
+
+#[test]
 fn collab_join_and_leave_room_enforce_kiosk_and_relay_guards() {
     use crate::gpui::chrome::multiplayer_pill_label;
 

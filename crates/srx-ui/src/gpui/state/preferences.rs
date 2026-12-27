@@ -213,6 +213,7 @@ impl SharbhDesktopView {
                 self.outliner
                     .open_note_ref(&uri)
                     .map_err(SurfaceError::Platform)?;
+                self.refresh_outliner_live_context();
                 self.status_message = format!("Opened note {}.", self.outliner.active_rel_path);
                 self.mark_region_dirty(PartRegion::MainStage);
             }

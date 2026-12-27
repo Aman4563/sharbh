@@ -1441,6 +1441,7 @@ impl DesktopLiveAction {
             | Self::PlanList
             | Self::SubscribeSwarmEvents(_)
             | Self::IndexStatus
+            | Self::GraphStatus(_)
             | Self::VerifyStatus
             | Self::VerifySelfTest
             | Self::RelayStatus
@@ -1463,6 +1464,11 @@ impl DesktopLiveAction {
             | Self::ListTasks(_)
             | Self::ListGates(_)
             | Self::DraftWorktreePr(_)
+            | Self::GraphPageList(_)
+            | Self::GraphBacklinks(_)
+            | Self::GraphResolveRef(_)
+            | Self::GraphQuery(_)
+            | Self::GraphNeighbors(_)
             | Self::GraphDatalogQuery(_)
             | Self::SrsDueList(_)
             | Self::GraphForceLayout(_)
@@ -1486,6 +1492,14 @@ impl DesktopLiveAction {
             Self::CustomizationList => Some("customizations".to_owned()),
             Self::IndexStatus => Some("index_status".to_owned()),
             Self::GraphStatus(_) => Some("graph_status".to_owned()),
+            Self::GraphPageList(_) => Some("graph_page_list".to_owned()),
+            Self::GraphBacklinks(r) => Some(format!(
+                "graph_backlinks:{}:{}",
+                r.target_slug, r.include_unlinked
+            )),
+            Self::GraphNeighbors(r) => {
+                Some(format!("graph_neighbors:{}:{}", r.center_slug, r.depth))
+            }
             Self::GraphForceLayout(_) => Some("graph_force_layout".to_owned()),
             Self::VerifyStatus => Some("verify_status".to_owned()),
             Self::RelayStatus => Some("relay_status".to_owned()),
