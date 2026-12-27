@@ -292,6 +292,157 @@ impl TuiEditorState {
         collapsed
     }
 
+    fn apply_line_op_edits(
+        &mut self,
+        label: &str,
+        edits: Vec<TextEdit>,
+        after: MultiCursorState,
+    ) -> Result<(), TuiError> {
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let ts = self.edit_ts_seq;
+        self.edit_ts_seq = self.edit_ts_seq.saturating_add(1);
+        self.session
+            .apply_edits(label, edits, after, ts, false)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Toggles line comments across all touched lines using the file's comment prefix.
+    pub fn toggle_line_comment(&mut self) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Comment toggle blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let prefix = srx_editor::comment_prefix_for_path(&self.rel_path);
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_toggle_comment_edits(&self.session.buffer, prefix)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.toggle_comment", edits, after)
+    }
+
+    /// Duplicates each selection in place, or each empty caret's full line below.
+    pub fn duplicate_line_or_selection(&mut self) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Duplicate blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_duplicate_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.duplicate", edits, after)
+    }
+
+    /// Deletes all full lines touched by any cursor or selection.
+    pub fn delete_line(&mut self) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Delete line blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_delete_line_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.delete_line", edits, after)
+    }
+
+    /// Swaps each contiguous block of touched lines up or down by one line.
+    pub fn swap_lines(&mut self, move_up: bool) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Swap lines blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_swap_lines_edits(&self.session.buffer, move_up)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.swap_lines", edits, after)
+    }
+
+    /// Inserts an indented blank line before or after each touched line.
+    pub fn insert_line(&mut self, before: bool) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Insert line blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_insert_line_edits(&self.session.buffer, before)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.insert_line", edits, after)
+    }
+
+    /// Indents or outdents all touched lines by four spaces.
+    pub fn indent_lines(&mut self, indent: bool) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Indent blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_indent_edits(&self.session.buffer, indent, "    ")
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.indent_lines", edits, after)
+    }
+
+    /// Joins each selection's lines (or current and next line) with a single space.
+    pub fn join_lines(&mut self) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Join lines blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_join_lines_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.join_lines", edits, after)
+    }
+
+    /// Returns all 0-based line indices containing any cursor or spanned by a selection.
+    pub fn active_cursor_lines(&self) -> std::collections::BTreeSet<usize> {
+        self.session
+            .cursors
+            .touched_lines(&self.session.buffer)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|ln| usize::try_from(ln).ok())
+            .collect()
+    }
+
     /// Pastes `clipboard` across all active cursors (line-per-cursor when counts match).
     pub fn paste_at_cursors(&mut self, clipboard: &str) -> Result<(), TuiError> {
         if self.is_large_file_mode() {
@@ -1424,6 +1575,34 @@ foreground = "#333333"
         ed.insert_char('g')?;
         assert!(ed.try_expand_snippet_at_cursor()?);
         assert_eq!(ed.text(), "fn go() {}");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5i_line_ops_and_comment_toggle() -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("script.py", "alpha\nbeta\n");
+        ed.toggle_line_comment()?;
+        assert_eq!(ed.text(), "# alpha\nbeta\n");
+        ed.toggle_line_comment()?;
+        assert_eq!(ed.text(), "alpha\nbeta\n");
+
+        ed.duplicate_line_or_selection()?;
+        assert_eq!(ed.text(), "alpha\nalpha\nbeta\n");
+        ed.swap_lines(false)?;
+        assert_eq!(ed.text(), "alpha\nbeta\nalpha\n");
+        // Cursor follows swapped `alpha` onto line 2, so indent/outdent/delete act on line 2.
+        ed.indent_lines(true)?;
+        assert_eq!(ed.text(), "alpha\nbeta\n    alpha\n");
+        ed.indent_lines(false)?;
+        assert_eq!(ed.text(), "alpha\nbeta\nalpha\n");
+        ed.delete_line()?;
+        assert_eq!(ed.text(), "alpha\nbeta\n");
+        let _ = ed.goto_compound(":1:1")?;
+        ed.join_lines()?;
+        assert_eq!(ed.text(), "alpha beta\n");
+        ed.insert_line(true)?;
+        assert_eq!(ed.text(), "\nalpha beta\n");
+        assert!(ed.active_cursor_lines().contains(&0));
         Ok(())
     }
 }

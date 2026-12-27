@@ -432,6 +432,109 @@ impl SharbhDesktopView {
         Ok(true)
     }
 
+    /// Toggles line comments across all active cursors/selections (`Primary+/`).
+    pub fn toggle_line_comment(&mut self) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.toggle_line_comment(kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = "Toggled line comment.".to_owned();
+        Ok(())
+    }
+
+    /// Duplicates each selection in place, or each empty caret's line below (`Primary+Shift+D`).
+    pub fn duplicate_line_or_selection(&mut self) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.duplicate_line_or_selection(kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = "Duplicated line or selection.".to_owned();
+        Ok(())
+    }
+
+    /// Deletes all full lines touched by any cursor or selection (`Ctrl+Shift+K`).
+    pub fn delete_line(&mut self) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.delete_line(kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = "Deleted line(s).".to_owned();
+        Ok(())
+    }
+
+    /// Swaps each contiguous block of touched lines up or down (`Alt+Up`/`Alt+Down`).
+    pub fn swap_lines(&mut self, move_up: bool) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.swap_lines(move_up, kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if move_up {
+            "Swapped line(s) up.".to_owned()
+        } else {
+            "Swapped line(s) down.".to_owned()
+        };
+        Ok(())
+    }
+
+    /// Inserts an indented blank line before or after each touched line (`Primary+[Shift+]Enter`).
+    pub fn insert_line(&mut self, before: bool) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.insert_line(before, kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if before {
+            "Inserted line before.".to_owned()
+        } else {
+            "Inserted line after.".to_owned()
+        };
+        Ok(())
+    }
+
+    /// Indents or outdents all touched lines (`Primary+]` / `Primary+[`).
+    pub fn indent_lines(&mut self, indent: bool) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.indent_lines(indent, kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if indent {
+            "Indented line(s).".to_owned()
+        } else {
+            "Outdented line(s).".to_owned()
+        };
+        Ok(())
+    }
+
+    /// Joins each selection's lines (or current and next line) with a single space.
+    pub fn join_lines(&mut self) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.join_lines(kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = "Joined line(s).".to_owned();
+        Ok(())
+    }
+
     /// Passively imports a `.sublime-color-scheme` JSONC document with WCAG AA verification.
     pub fn import_sublime_color_scheme_text(
         &mut self,
@@ -1342,6 +1445,70 @@ impl SharbhDesktopView {
             return Ok(0);
         }
         if let Some(line_idx) = self.workspace.jump_to_next_doc_match()
+            && let Some(doc) = &self.workspace.active_doc
+        {
+            self.editor_line_buf = doc
+                .visible_lines(line_idx, 1)
+                .into_iter()
+                .next()
+                .map(|(_, text)| text)
+                .unwrap_or_default();
+            let shown_idx = if self.workspace.active_find_index == 0 {
+                total
+            } else {
+                self.workspace.active_find_index
+            };
+            self.status_message = format!(
+                "Match {shown_idx}/{total} at line {} in {}.",
+                line_idx + 1,
+                doc.rel_path
+            );
+        }
+        Ok(total)
+    }
+
+    /// Jumps to and selects the next match in the active document (`Primary+G` / `F3`).
+    pub fn find_next_in_active_doc(&mut self) -> Result<usize, SurfaceError> {
+        self.find_step_in_active_doc(true)
+    }
+
+    /// Jumps to and selects the previous match in the active document (`Primary+Shift+G` / `Shift+F3`).
+    pub fn find_prev_in_active_doc(&mut self) -> Result<usize, SurfaceError> {
+        self.find_step_in_active_doc(false)
+    }
+
+    fn find_step_in_active_doc(&mut self, forward: bool) -> Result<usize, SurfaceError> {
+        if self.workspace.active_doc.is_none() {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        }
+        let query = self.editor_find_buf.clone();
+        let needs_search = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.search_matches.is_empty() && !query.is_empty());
+        if needs_search {
+            self.search_active_document(&query);
+            self.workspace.active_find_index = 0;
+        }
+        let total = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.search_matches.len())
+            .unwrap_or(0);
+        if total == 0 {
+            self.status_message = "No active find matches.".to_owned();
+            return Ok(0);
+        }
+        let jumped = if forward {
+            self.workspace.jump_to_next_doc_match()
+        } else {
+            self.workspace.jump_to_prev_doc_match()
+        };
+        if let Some(line_idx) = jumped
             && let Some(doc) = &self.workspace.active_doc
         {
             self.editor_line_buf = doc

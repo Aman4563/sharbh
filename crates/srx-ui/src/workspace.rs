@@ -1381,6 +1381,160 @@ impl EditorDocument {
         Ok(())
     }
 
+    fn apply_cursor_edit_batch(
+        &mut self,
+        label: &str,
+        edits: Vec<TextEdit>,
+        after: MultiCursorState,
+    ) -> Result<(), SurfaceError> {
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let before = self.cursors.clone();
+        let ts = self.next_edit_ts();
+        self.undo_tree
+            .apply_and_record(
+                &mut self.buffer,
+                label,
+                edits.clone(),
+                before,
+                after.clone(),
+                ts,
+                false,
+            )
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.session.bookmarks.adjust_for_edits(&edits);
+        self.cursors = after;
+        self.sync_cursor_line_col_from_state();
+        self.dirty = !self.undo_tree.is_at_saved_checkpoint();
+        self.refresh_derived();
+        Ok(())
+    }
+
+    /// Toggles line comments across all touched lines using the file's comment prefix.
+    pub fn toggle_line_comment(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let prefix = srx_editor::comment_prefix_for_path(&self.rel_path);
+        let (edits, after) = self
+            .cursors
+            .build_toggle_comment_edits(&self.buffer, prefix)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.apply_cursor_edit_batch("editor.toggle_comment", edits, after)
+    }
+
+    /// Duplicates each non-empty selection in place, or each empty caret's full line below.
+    pub fn duplicate_line_or_selection(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_duplicate_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.apply_cursor_edit_batch("editor.duplicate", edits, after)
+    }
+
+    /// Deletes all full lines touched by any cursor or selection.
+    pub fn delete_line(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_delete_line_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.apply_cursor_edit_batch("editor.delete_line", edits, after)
+    }
+
+    /// Swaps each contiguous block of touched lines up or down by one line.
+    pub fn swap_lines(&mut self, move_up: bool, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_swap_lines_edits(&self.buffer, move_up)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let label = if move_up {
+            "editor.swap_line_up"
+        } else {
+            "editor.swap_line_down"
+        };
+        self.apply_cursor_edit_batch(label, edits, after)
+    }
+
+    /// Inserts an indented blank line before or after each touched line.
+    pub fn insert_line(&mut self, before: bool, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_insert_line_edits(&self.buffer, before)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let label = if before {
+            "editor.insert_line_before"
+        } else {
+            "editor.insert_line_after"
+        };
+        self.apply_cursor_edit_batch(label, edits, after)
+    }
+
+    /// Indents or outdents all touched lines by four spaces.
+    pub fn indent_lines(&mut self, indent: bool, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_indent_edits(&self.buffer, indent, "    ")
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let label = if indent {
+            "editor.indent_lines"
+        } else {
+            "editor.outdent_lines"
+        };
+        self.apply_cursor_edit_batch(label, edits, after)
+    }
+
+    /// Joins each selection's lines (or current and next line) with a single space.
+    pub fn join_lines(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_join_lines_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.apply_cursor_edit_batch("editor.join_lines", edits, after)
+    }
+
+    /// Returns all 0-based line indices containing any cursor or spanned by a selection.
+    pub fn active_cursor_lines(&self) -> std::collections::BTreeSet<usize> {
+        self.cursors
+            .touched_lines(&self.buffer)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|ln| usize::try_from(ln).ok())
+            .collect()
+    }
+
     /// Records the current selection snapshot in [`SoftUndoStack`].
     pub fn push_soft_undo(&mut self) {
         self.soft_undo_stack.push(self.cursors.clone());
@@ -2415,7 +2569,7 @@ impl WorkspaceWorkbenchState {
         self.workspace_search_truncated = false;
     }
 
-    /// Advances to the next match in the active document and centers the viewport on that line.
+    /// Advances to the next match in the active document, selects it, and centers the viewport.
     pub fn jump_to_next_doc_match(&mut self) -> Option<usize> {
         let doc = self.active_doc.as_mut()?;
         if doc.search_matches.is_empty() {
@@ -2423,14 +2577,60 @@ impl WorkspaceWorkbenchState {
         }
         let total = doc.search_matches.len();
         let idx = self.active_find_index % total;
-        let line_1based = usize::try_from(doc.search_matches[idx].line).unwrap_or(1);
+        let hit = doc.search_matches[idx].clone();
+        let line_1based = usize::try_from(hit.line).unwrap_or(1);
         let max_line = doc.line_count().saturating_sub(1);
         let target_line = line_1based.saturating_sub(1).min(max_line);
-        doc.cursor_line = target_line;
+        if let (Ok(sc), Ok(ec)) = (
+            doc.buffer.byte_to_char(hit.range.start),
+            doc.buffer.byte_to_char(hit.range.end),
+        ) {
+            doc.cursors = MultiCursorState::new(CursorSelection {
+                anchor: sc,
+                head: ec,
+                preferred_col: None,
+            });
+            doc.sync_cursor_line_col_from_state();
+        } else {
+            doc.cursor_line = target_line;
+        }
         self.editor_scroll_line = target_line
             .saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2)
             .min(max_line);
         self.active_find_index = (idx + 1) % total;
+        Some(target_line)
+    }
+
+    /// Steps backward to the previous match in the active document, selects it, and centers the viewport.
+    pub fn jump_to_prev_doc_match(&mut self) -> Option<usize> {
+        let doc = self.active_doc.as_mut()?;
+        if doc.search_matches.is_empty() {
+            return None;
+        }
+        let total = doc.search_matches.len();
+        let cur_idx = (self.active_find_index + total - 1) % total;
+        let prev_idx = (cur_idx + total - 1) % total;
+        let hit = doc.search_matches[prev_idx].clone();
+        let line_1based = usize::try_from(hit.line).unwrap_or(1);
+        let max_line = doc.line_count().saturating_sub(1);
+        let target_line = line_1based.saturating_sub(1).min(max_line);
+        if let (Ok(sc), Ok(ec)) = (
+            doc.buffer.byte_to_char(hit.range.start),
+            doc.buffer.byte_to_char(hit.range.end),
+        ) {
+            doc.cursors = MultiCursorState::new(CursorSelection {
+                anchor: sc,
+                head: ec,
+                preferred_col: None,
+            });
+            doc.sync_cursor_line_col_from_state();
+        } else {
+            doc.cursor_line = target_line;
+        }
+        self.editor_scroll_line = target_line
+            .saturating_sub(DEFAULT_EDITOR_PAGE_LINES / 2)
+            .min(max_line);
+        self.active_find_index = (prev_idx + 1) % total;
         Some(target_line)
     }
 

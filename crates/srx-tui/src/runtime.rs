@@ -861,6 +861,42 @@ pub fn handle_key_event(
                 let _ = app.editor.add_next_occurrence();
                 return TuiLoopAction::Continue;
             }
+            (KeyCode::Char('d' | 'D'), mods)
+                if mods.contains(KeyModifiers::CONTROL) && mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let _ = app.editor.duplicate_line_or_selection();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('k' | 'K'), mods)
+                if mods.contains(KeyModifiers::CONTROL) && mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let _ = app.editor.delete_line();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('/'), mods) if mods.contains(KeyModifiers::CONTROL) => {
+                let _ = app.editor.toggle_line_comment();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char(']'), mods) if mods.contains(KeyModifiers::CONTROL) => {
+                let _ = app.editor.indent_lines(true);
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('['), mods) if mods.contains(KeyModifiers::CONTROL) => {
+                let _ = app.editor.indent_lines(false);
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Up, mods) if mods.contains(KeyModifiers::ALT) => {
+                let _ = app.editor.swap_lines(true);
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Down, mods) if mods.contains(KeyModifiers::ALT) => {
+                let _ = app.editor.swap_lines(false);
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('j' | 'J'), mods) if mods.contains(KeyModifiers::ALT) => {
+                let _ = app.editor.join_lines();
+                return TuiLoopAction::Continue;
+            }
             (KeyCode::F(11), mods) if mods.contains(KeyModifiers::SHIFT) => {
                 app.editor.distraction_free = !app.editor.distraction_free;
                 app.zen_mode = app.editor.distraction_free;
@@ -6753,5 +6789,87 @@ mod sublime_runtime_tests {
             None,
         );
         assert_eq!(app.editor.text(), "fn hi() {}");
+    }
+
+    #[test]
+    fn tui_runtime_sublime_wave5i_line_ops_and_comment_keys() {
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+        app.active_pane = crate::app::TuiPane::Editor;
+        app.editor = crate::editor::TuiEditorState::open_text("lib.rs", "alpha\nbeta\n");
+
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "// alpha\nbeta\n");
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "alpha\nbeta\n");
+
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(
+                KeyCode::Char('D'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            ),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "alpha\nalpha\nbeta\n");
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Down, KeyModifiers::ALT),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "alpha\nbeta\nalpha\n");
+        // Cursor follows swapped `alpha` onto line 2.
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char(']'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "alpha\nbeta\n    alpha\n");
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('['), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "alpha\nbeta\nalpha\n");
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(
+                KeyCode::Char('K'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            ),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "alpha\nbeta\n");
+        let _ = app.editor.goto_compound(":1:1");
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('j'), KeyModifiers::ALT),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "alpha beta\n");
     }
 }

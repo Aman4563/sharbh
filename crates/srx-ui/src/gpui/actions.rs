@@ -158,6 +158,18 @@ impl SharbhDesktopView {
             ("Editor: Reindent", "Sublime", "code"),
             ("Editor: Wrap Paragraph", "Sublime", "code"),
             ("Editor: Permute Lines (Sort)", "Sublime", "list"),
+            ("Editor: Toggle Line Comment", "Cmd+/", "code"),
+            ("Editor: Duplicate Line or Selection", "Cmd+Shift+D", "plus"),
+            ("Editor: Delete Line", "Ctrl+Shift+K", "trash"),
+            ("Editor: Swap Line Up", "Alt+Up", "chevron-up"),
+            ("Editor: Swap Line Down", "Alt+Down", "chevron-down"),
+            ("Editor: Insert Line After", "Cmd+Enter", "plus"),
+            ("Editor: Insert Line Before", "Cmd+Shift+Enter", "plus"),
+            ("Editor: Indent Lines", "Cmd+]", "chevron-right"),
+            ("Editor: Outdent Lines", "Cmd+[", "chevron-left"),
+            ("Editor: Join Lines", "Sublime", "list"),
+            ("Editor: Find Next Match", "Cmd+G", "chevron-down"),
+            ("Editor: Find Previous Match", "Cmd+Shift+G", "chevron-up"),
             ("Editor: Keymap Vim", "Keymap", "code"),
             ("Editor: Keymap Helix", "Keymap", "code"),
             (
@@ -694,6 +706,54 @@ impl SharbhDesktopView {
             }
             "Editor: Permute Lines (Sort)" => {
                 let res = self.execute_palette_action("editor: permute lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Line Comment" => {
+                let res = self.execute_palette_action("editor: toggle line comment");
+                self.apply_action_status(res);
+            }
+            "Editor: Duplicate Line or Selection" => {
+                let res = self.execute_palette_action("editor: duplicate line");
+                self.apply_action_status(res);
+            }
+            "Editor: Delete Line" => {
+                let res = self.execute_palette_action("editor: delete line");
+                self.apply_action_status(res);
+            }
+            "Editor: Swap Line Up" => {
+                let res = self.execute_palette_action("editor: swap line up");
+                self.apply_action_status(res);
+            }
+            "Editor: Swap Line Down" => {
+                let res = self.execute_palette_action("editor: swap line down");
+                self.apply_action_status(res);
+            }
+            "Editor: Insert Line After" => {
+                let res = self.execute_palette_action("editor: insert line after");
+                self.apply_action_status(res);
+            }
+            "Editor: Insert Line Before" => {
+                let res = self.execute_palette_action("editor: insert line before");
+                self.apply_action_status(res);
+            }
+            "Editor: Indent Lines" => {
+                let res = self.execute_palette_action("editor: indent lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Outdent Lines" => {
+                let res = self.execute_palette_action("editor: outdent lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Join Lines" => {
+                let res = self.execute_palette_action("editor: join lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Find Next Match" => {
+                let res = self.execute_palette_action("editor: find next match");
+                self.apply_action_status(res);
+            }
+            "Editor: Find Previous Match" => {
+                let res = self.execute_palette_action("editor: find previous match");
                 self.apply_action_status(res);
             }
             "Tools: Open File" => {
@@ -1278,6 +1338,42 @@ impl SharbhDesktopView {
             }
             "editor: permute lines" => {
                 let _ = self.dispatch_sublime_command_id("editor.permute_lines")?;
+            }
+            "editor: toggle line comment" => {
+                self.toggle_line_comment()?;
+            }
+            "editor: duplicate line" => {
+                self.duplicate_line_or_selection()?;
+            }
+            "editor: delete line" => {
+                self.delete_line()?;
+            }
+            "editor: swap line up" => {
+                self.swap_lines(true)?;
+            }
+            "editor: swap line down" => {
+                self.swap_lines(false)?;
+            }
+            "editor: insert line after" => {
+                self.insert_line(false)?;
+            }
+            "editor: insert line before" => {
+                self.insert_line(true)?;
+            }
+            "editor: indent lines" => {
+                self.indent_lines(true)?;
+            }
+            "editor: outdent lines" => {
+                self.indent_lines(false)?;
+            }
+            "editor: join lines" => {
+                self.join_lines()?;
+            }
+            "editor: find next match" => {
+                let _ = self.find_next_in_active_doc()?;
+            }
+            "editor: find previous match" => {
+                let _ = self.find_prev_in_active_doc()?;
             }
             "tools: open file" => {
                 self.open_tool(srx_kit::ToolId::OpenFile)?;
@@ -2476,7 +2572,11 @@ impl SharbhDesktopView {
             let task_label = task.label.clone();
             let req = SessionSpawnReq {
                 worktree_id: None,
-                cwd: self.workspace.root.as_ref().map(|p| p.display().to_string()),
+                cwd: self
+                    .workspace
+                    .root
+                    .as_ref()
+                    .map(|p| p.display().to_string()),
                 program: Some(task.command),
                 args: task.args,
                 cols: Some(120),
@@ -2484,8 +2584,8 @@ impl SharbhDesktopView {
             };
             self.status_message = format!("Spawning Zed task: {task_label}...");
             let _ = self.dispatch_bg_ipc(move || {
-                let res = DesktopDaemonClient::new(dir)
-                    .execute(DesktopLiveAction::SpawnSession(req));
+                let res =
+                    DesktopDaemonClient::new(dir).execute(DesktopLiveAction::SpawnSession(req));
                 Box::new(move |view| match res {
                     Ok(DesktopLiveResult::Session(info)) => {
                         let sid = info.session_id;

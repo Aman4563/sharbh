@@ -1135,6 +1135,7 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Paddi
         let content = ed.text();
         let all_lines: Vec<&str> = content.lines().collect();
         let visible_rows = usize::from(area.height.saturating_sub(3)).max(1);
+        let cursor_lines = ed.active_cursor_lines();
         let cursor_line = ed
             .session
             .cursors
@@ -1154,10 +1155,13 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Paddi
             .skip(scroll_top)
             .take(visible_rows)
         {
-            let mark = if bookmarked.binary_search(&(idx as u32)).is_ok() {
-                "◆"
-            } else {
-                " "
+            let is_bm = bookmarked.binary_search(&(idx as u32)).is_ok();
+            let is_cur = cursor_lines.contains(&idx);
+            let mark = match (is_bm, is_cur) {
+                (true, true) => "◈",
+                (true, false) => "◆",
+                (false, true) => "▸",
+                (false, false) => " ",
             };
             let expanded = srx_kit::text::expand_tabs(&app.scrub_text(line), 4);
             lines.push(Line::from(format!("{mark}{:>4} | {expanded}", idx + 1)));

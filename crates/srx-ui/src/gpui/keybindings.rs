@@ -603,7 +603,14 @@ impl SharbhDesktopView {
             self.apply_action_status(res);
             return true;
         }
-        if mod_primary && lower_key == "k" && self.active_input != InputTarget::None {
+        if mod_primary
+            && !shift
+            && lower_key == "k"
+            && !matches!(
+                self.active_input,
+                InputTarget::None | InputTarget::EditorCanvas
+            )
+        {
             if let Some(buf) = self.active_input_buf_mut() {
                 buf.clear();
             }
@@ -931,6 +938,69 @@ impl SharbhDesktopView {
             {
                 let res = self.dispatch_sublime_command_id("editor.select_all_matches");
                 self.apply_action_status(res.map(|_| ()));
+                return true;
+            }
+            if mod_primary && !shift && !alt && (lower_key == "/" || lower_key == "slash") {
+                let res = self.toggle_line_comment();
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && shift && !alt && lower_key == "d" {
+                let res = self.duplicate_line_or_selection();
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && shift && !platform && !alt && lower_key == "k" {
+                let res = self.delete_line();
+                self.apply_action_status(res);
+                return true;
+            }
+            if (alt && !ctrl && !platform && !shift && lower_key == "up")
+                || (ctrl && platform && !alt && lower_key == "up")
+            {
+                let res = self.swap_lines(true);
+                self.apply_action_status(res);
+                return true;
+            }
+            if (alt && !ctrl && !platform && !shift && lower_key == "down")
+                || (ctrl && platform && !alt && lower_key == "down")
+            {
+                let res = self.swap_lines(false);
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && !shift && !alt && lower_key == "enter" {
+                let res = self.insert_line(false);
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && shift && !alt && lower_key == "enter" {
+                let res = self.insert_line(true);
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && !shift && !alt && (lower_key == "]" || lower_key == "bracketright") {
+                let res = self.indent_lines(true);
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && !shift && !alt && (lower_key == "[" || lower_key == "bracketleft") {
+                let res = self.indent_lines(false);
+                self.apply_action_status(res);
+                return true;
+            }
+            if (mod_primary && !shift && !alt && !(ctrl && platform) && lower_key == "g")
+                || (!mod_primary && !shift && !alt && lower_key == "f3")
+            {
+                let res = self.find_next_in_active_doc().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if (mod_primary && shift && !alt && !(ctrl && platform) && lower_key == "g")
+                || (!mod_primary && shift && !alt && lower_key == "f3")
+            {
+                let res = self.find_prev_in_active_doc().map(|_| ());
+                self.apply_action_status(res);
                 return true;
             }
             if !mod_primary && !shift && !alt && lower_key == "tab" {

@@ -660,7 +660,17 @@ pub fn render_code_pane(
                             .font_family(mono.clone())
                             .text_xs()
                             .text_color(rgba8(chrome.fg_primary))
-                            .child(format!("L{}: {line_display}|", cursor_line + 1)),
+                            .child({
+                                let cursor_count = doc.cursors.selections.len();
+                                if cursor_count > 1 {
+                                    format!(
+                                        "L{}: {line_display}| ({cursor_count} cursors)",
+                                        cursor_line + 1
+                                    )
+                                } else {
+                                    format!("L{}: {line_display}|", cursor_line + 1)
+                                }
+                            }),
                     )
                     .child(
                         div()
@@ -698,6 +708,7 @@ pub fn render_code_pane(
                     let peer_chip_r = morph_chip_radius_px(this.shell.active_effect_intent());
                     let rel_path = doc.rel_path.clone();
                     let cursor_line = doc.cursor_line;
+                    let active_cursor_lines = doc.active_cursor_lines();
                     let row_kiosk = this.shell.is_kiosk_tv();
                     let code_colors = this.active_sublime_code_colors();
                     let code_fg = code_colors.map_or(chrome.fg_primary, |(fg, _)| fg);
@@ -769,7 +780,8 @@ pub fn render_code_pane(
                     let mut rows = Vec::with_capacity(lines.len());
                     for (line_no, text, is_fold_start, is_collapsed) in lines {
                         let line_idx = line_no.saturating_sub(1);
-                        let is_cursor = line_idx == cursor_line;
+                        let is_cursor =
+                            line_idx == cursor_line || active_cursor_lines.contains(&line_idx);
                         let gutter_mark = show_git_gutter
                             .then(|| doc.gutter_marks.get(&line_no).copied())
                             .flatten();

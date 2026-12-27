@@ -5612,3 +5612,110 @@ fn gpui_sublime_wave5h_multicursor_edit_selection_tab_snippet_and_palette() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gpui_sublime_wave5i_line_ops_comment_toggle_find_next_prev_and_cursor_lines() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-sublime-w5i-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(dir.join("main.rs"), "alpha\nbeta\nalpha\n").is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+    view.active_input = InputTarget::EditorCanvas;
+
+    let buf_text = |v: &SharbhDesktopView| {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default()
+    };
+
+    // Cmd+/ toggles comment on and off.
+    assert!(view.handle_key_input_full("/", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "// alpha\nbeta\nalpha\n");
+    assert!(view.handle_key_input_full("/", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "alpha\nbeta\nalpha\n");
+
+    // Cmd+Shift+D duplicates line, Alt+Down swaps down, Ctrl+Shift+K deletes line, Undo restores.
+    assert!(view.handle_key_input_full("d", None, false, true, true, false));
+    assert_eq!(buf_text(&view), "alpha\nalpha\nbeta\nalpha\n");
+    assert!(view.handle_key_input_full("down", None, false, false, false, true));
+    assert_eq!(buf_text(&view), "alpha\nbeta\nalpha\nalpha\n");
+    assert!(view.handle_key_input_full("k", None, true, false, true, false));
+    assert_eq!(buf_text(&view), "alpha\nbeta\nalpha\n");
+    assert!(view.handle_key_input_full("z", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "alpha\nbeta\nalpha\nalpha\n");
+
+    // Indent / Outdent and Insert Line After / Before.
+    assert!(view.handle_key_input_full("]", None, false, true, false, false));
+    assert!(buf_text(&view).contains("    alpha"));
+    assert!(view.handle_key_input_full("[", None, false, true, false, false));
+    assert!(!buf_text(&view).contains("    alpha"));
+
+    // Reset to clean 3 lines for Find Next/Prev and active_cursor_lines().
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        assert!(
+            doc.replace_byte_range(
+                srx_editor::ByteOffset(0)..doc.buffer.len_bytes(),
+                "alpha\nbeta\nalpha\n",
+                false,
+            )
+            .is_ok()
+        );
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_editor::CharOffset(0),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.execute_palette_action("editor: join lines").is_ok());
+    assert_eq!(buf_text(&view), "alpha beta\nalpha\n");
+
+    // Insert line before/after works via shortcut.
+    assert!(view.handle_key_input_full("enter", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "alpha beta\n\nalpha\n");
+    assert!(view.handle_key_input_full("enter", None, false, true, true, false));
+    assert_eq!(buf_text(&view), "alpha beta\n\n\nalpha\n");
+
+    // Find Next / Find Prev select match ranges and wrap cleanly.
+    view.editor_find_buf = "alpha".to_owned();
+    assert!(view.submit_editor_find().is_ok());
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(0)
+    );
+    assert!(view.handle_key_input_full("g", None, false, true, false, false));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(3)
+    );
+    assert!(view.handle_key_input_full("g", None, false, true, true, false));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(0)
+    );
+
+    // active_cursor_lines highlights every multi-cursor line.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        let _ = doc
+            .cursors
+            .select_all_matches(&doc.buffer, srx_editor::MAX_MULTI_CURSOR_LIMIT);
+        let lines = doc.active_cursor_lines();
+        assert!(lines.contains(&0));
+        assert!(lines.contains(&3));
+        assert!(!lines.contains(&1));
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
