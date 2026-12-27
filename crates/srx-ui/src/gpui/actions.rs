@@ -1,12 +1,14 @@
 //! Command palette filtering and action dispatch for [`SharbhDesktopView`]
 //! (`design/reliability.md` Phase 3 Slice 2).
 
-use crate::daemon::DesktopDaemonClient;
+use crate::daemon::{DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult};
 use crate::gpui_app::{MainStageOverlay, ReviewSubTab, SettingsSection, SharbhDesktopView};
 use crate::zed_delta::UiDeltaAuthor;
 use crate::zed_runtime::DapStepAction;
 use srx_editor::KeymapMode;
-use srx_kit::{SurfaceError, WorkspaceMode};
+use srx_icons::theme::ThemeId;
+use srx_kit::{PartRegion, SurfaceError, WorkspaceMode};
+use srx_proto::SessionSpawnReq;
 
 impl SharbhDesktopView {
     /// Returns filtered `(label, shortcut_or_hint, icon_name)` rows for the `Cmd+K` palette.
@@ -1861,10 +1863,12 @@ impl SharbhDesktopView {
             }
             "zed: cycle base keymap" => {
                 let km = self.zed_delta.cycle_base_keymap(kiosk)?;
+                self.apply_zed_base_keymap(km);
                 self.status_message = format!("Base keymap: {}.", km.label());
             }
             "zed: cycle theme mode" => {
                 let mode = self.zed_delta.cycle_theme_mode();
+                self.apply_zed_theme_mode(mode);
                 self.status_message = format!("Theme mode: {}.", mode.label());
             }
             "zed: import workspace config" => {
@@ -1874,15 +1878,18 @@ impl SharbhDesktopView {
                     ));
                 };
                 let count = self.zed_delta.load_workspace_zed_configs(&root);
+                // Respect INV-SURF-02 and tighten-only merge: sync preset from effective
+                // base_keymap (workspace configs never override user theme or base_keymap).
+                self.apply_zed_base_keymap(self.zed_delta.settings.base_keymap);
                 self.status_message = format!("Loaded {count} passive .zed config file(s).");
             }
             "task: spawn" => {
                 let label = self.zed_delta.spawn_task(None, kiosk)?;
-                self.status_message = format!("Spawned Zed task: {label}.");
+                self.launch_zed_task_in_terminal(&label);
             }
             "task: rerun" => {
                 let label = self.zed_delta.rerun_last_task(kiosk)?;
-                self.status_message = format!("Reran Zed task: {label}.");
+                self.launch_zed_task_in_terminal(&label);
             }
             "debugger: start" => {
                 let label = self.zed_delta.start_debug_config(None, kiosk)?;
@@ -2380,5 +2387,65 @@ impl SharbhDesktopView {
             }
         }
         Ok(())
+    }
+
+    fn apply_zed_theme_mode(&mut self, mode: srx_kit::ZedThemeMode) {
+        let cvd = self.shell.is_cvd_safe();
+        match mode {
+            srx_kit::ZedThemeMode::Light => self.shell.set_theme(ThemeId::SharbhLight, cvd),
+            srx_kit::ZedThemeMode::Dark => self.shell.set_theme(ThemeId::SharbhDark, cvd),
+            srx_kit::ZedThemeMode::System => {}
+        }
+    }
+
+    fn apply_zed_base_keymap(&mut self, km: srx_kit::ZedBaseKeymap) {
+        self.keymap_preset = match km {
+            srx_kit::ZedBaseKeymap::SublimeText => srx_kit::KeymapPreset::Sublime,
+            _ => srx_kit::KeymapPreset::Cua,
+        };
+    }
+
+    fn launch_zed_task_in_terminal(&mut self, label: &str) {
+        let task = self
+            .zed_delta
+            .tasks
+            .iter()
+            .find(|t| t.label == label)
+            .cloned();
+        self.terminal_drawer_open = true;
+        self.mark_region_dirty(PartRegion::TerminalDock);
+        if let Some(task) = task
+            && let Some(dir) = self.shell.daemon_state_dir()
+        {
+            let task_label = task.label.clone();
+            let req = SessionSpawnReq {
+                worktree_id: None,
+                cwd: self.workspace.root.as_ref().map(|p| p.display().to_string()),
+                program: Some(task.command),
+                args: task.args,
+                cols: Some(120),
+                rows: Some(32),
+            };
+            self.status_message = format!("Spawning Zed task: {task_label}...");
+            let _ = self.dispatch_bg_ipc(move || {
+                let res = DesktopDaemonClient::new(dir)
+                    .execute(DesktopLiveAction::SpawnSession(req));
+                Box::new(move |view| match res {
+                    Ok(DesktopLiveResult::Session(info)) => {
+                        let sid = info.session_id;
+                        view.selected_session = Some(sid.clone());
+                        view.status_message =
+                            format!("Running Zed task '{task_label}' (session {sid}).");
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        view.status_message =
+                            format!("Zed task '{task_label}' launch failed: {err}");
+                    }
+                })
+            });
+        } else {
+            self.status_message = format!("Spawned Zed task: {label}.");
+        }
     }
 }

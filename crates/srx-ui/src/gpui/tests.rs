@@ -5203,3 +5203,146 @@ fn desktop_browser_design_overlay_toggles_a_g_d() {
     let _ = desk.toggle_design_overlay_async('G');
     assert_eq!(desk.browser_tool.active_design_shortcuts(), "A D");
 }
+
+#[test]
+fn zed_editor_keyboard_prediction_tab_alt_right_esc_tab_size_and_live_settings() {
+    let dir = std::env::temp_dir().join(format!("srx-zed-e2e-phase18-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let zed_dir = dir.join(".zed");
+    std::fs::create_dir_all(&zed_dir).unwrap_or_else(|e| panic!("mkdir .zed: {e}"));
+    std::fs::write(dir.join("main.rs"), "fn main() {}\n")
+        .unwrap_or_else(|e| panic!("write main.rs: {e}"));
+    std::fs::write(
+        zed_dir.join("settings.json"),
+        r#"{
+            "tab_size": 2,
+            "base_keymap": "SublimeText",
+            "theme": { "mode": "light", "light": "One Light", "dark": "Ayu Dark" }
+        }"#,
+    )
+    .unwrap_or_else(|e| panic!("write settings.json: {e}"));
+    std::fs::write(
+        zed_dir.join("tasks.json"),
+        r#"[{ "label": "Run tests", "command": "cargo", "args": ["test"] }]"#,
+    )
+    .unwrap_or_else(|e| panic!("write tasks.json: {e}"));
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.execute_palette_action("zed: import workspace config")
+        .unwrap_or_else(|e| panic!("import zed config: {e}"));
+    // INV-SURF-02 / tighten-only merge: workspace .zed/settings.json may never override
+    // user-global theme or base_keymap; safe formatting overrides like tab_size apply.
+    assert_eq!(view.shell.theme_id(), ThemeId::SharbhDark);
+    assert_eq!(view.keymap_preset, srx_kit::KeymapPreset::Cua);
+    assert_eq!(view.zed_delta.settings.tab_size, 2);
+
+    // Explicit user keymap cycle (VSCode -> JetBrains -> SublimeText) updates live keymap_preset.
+    view.execute_palette_action("zed: cycle base keymap")
+        .unwrap_or_else(|e| panic!("cycle base keymap 1: {e}"));
+    view.execute_palette_action("zed: cycle base keymap")
+        .unwrap_or_else(|e| panic!("cycle base keymap 2: {e}"));
+    assert_eq!(view.keymap_preset, srx_kit::KeymapPreset::Sublime);
+
+    view.open_workspace_file("main.rs")
+        .unwrap_or_else(|e| panic!("open main.rs: {e}"));
+    view.active_input = InputTarget::EditorCanvas;
+
+    // Tab with no active prediction inserts tab_size (2 spaces, not 4).
+    assert!(view.handle_key_input_full("tab", None, false, false, false, false));
+    let after_tab = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| d.buffer.line_utf8(0))
+        .unwrap_or_default();
+    assert!(after_tab.starts_with("  fn main()"), "got: {after_tab:?}");
+
+    // Stage prediction: Alt+Right accepts first word, Tab accepts remainder and records Delta op.
+    let (rev, rel_path) = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .map(|d| (d.buffer.rev(), d.rel_path.clone()))
+        .unwrap_or_else(|| panic!("active doc missing"));
+    view.zed_prediction
+        .propose(rev, rel_path, 0, "hello world", "test");
+    let ops_before = view.zed_delta.ops().len();
+    assert!(view.handle_key_input_full("right", None, false, false, false, true));
+    let after_word = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| d.buffer.line_utf8(0))
+        .unwrap_or_default();
+    assert!(after_word.starts_with("hello  fn"), "got: {after_word:?}");
+    assert!(view.zed_prediction.active().is_some());
+
+    assert!(view.handle_key_input_full("tab", None, false, false, false, false));
+    let after_full = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| d.buffer.line_utf8(0))
+        .unwrap_or_default();
+    assert!(
+        after_full.starts_with("hello world  fn"),
+        "got: {after_full:?}"
+    );
+    assert!(view.zed_prediction.active().is_none());
+    assert!(view.zed_delta.ops().len() > ops_before);
+
+    // Progressive Escape: dismiss prediction first, keep focus.
+    let rev2 = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .map(|d| d.buffer.rev())
+        .unwrap_or_else(|| panic!("active doc missing"));
+    view.zed_prediction
+        .propose(rev2, "main.rs", 0, "stale", "test");
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert!(view.zed_prediction.active().is_none());
+    assert_eq!(view.active_input, InputTarget::EditorCanvas);
+
+    // Progressive Escape: dismiss Inline Assistant draft before blurring.
+    assert!(
+        view.zed_inline
+            .start("comment", rev2, 0, 0, "// AI\n", false)
+            .is_ok()
+    );
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert!(view.zed_inline.draft().is_none());
+    assert_eq!(view.active_input, InputTarget::EditorCanvas);
+
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert_eq!(view.active_input, InputTarget::None);
+
+    // Explicit user theme mode cycle switches live shell theme polarity.
+    for _ in 0..3 {
+        view.execute_palette_action("zed: cycle theme mode")
+            .unwrap_or_else(|e| panic!("cycle theme mode: {e}"));
+        if view.zed_delta.settings.theme.mode == srx_kit::ZedThemeMode::Light {
+            assert_eq!(view.shell.theme_id(), ThemeId::SharbhLight);
+        } else if view.zed_delta.settings.theme.mode == srx_kit::ZedThemeMode::Dark {
+            assert_eq!(view.shell.theme_id(), ThemeId::SharbhDark);
+        }
+    }
+
+    // Trust-gated task spawn opens terminal drawer.
+    view.terminal_drawer_open = false;
+    assert!(view.execute_palette_action("task: spawn").is_err());
+    view.zed_delta
+        .grant_workspace_trust(false)
+        .unwrap_or_else(|e| panic!("grant trust: {e}"));
+    view.execute_palette_action("task: spawn")
+        .unwrap_or_else(|e| panic!("task spawn: {e}"));
+    assert!(view.terminal_drawer_open);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

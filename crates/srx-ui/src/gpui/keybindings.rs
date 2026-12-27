@@ -679,6 +679,36 @@ impl SharbhDesktopView {
                 return false;
             };
             let keymap = doc.modal.mode();
+            if !matches!(keymap, KeymapMode::Vim | KeymapMode::Helix) {
+                if lower_key == "escape" {
+                    if self.zed_prediction.active().is_some() {
+                        self.zed_prediction.dismiss();
+                        self.status_message = "Edit prediction dismissed.".to_owned();
+                        return true;
+                    }
+                    if self.zed_inline.draft().is_some() {
+                        self.zed_inline.reject();
+                        self.status_message = "Inline assistant dismissed.".to_owned();
+                        return true;
+                    }
+                    self.active_input = InputTarget::None;
+                    return true;
+                }
+                if lower_key == "right"
+                    && alt
+                    && !mod_primary
+                    && self.zed_prediction.active().is_some()
+                {
+                    let res = self.execute_palette_action("prediction: accept next word");
+                    self.apply_action_status(res);
+                    return true;
+                }
+                if lower_key == "tab" && !mod_primary && self.zed_prediction.active().is_some() {
+                    let res = self.execute_palette_action("prediction: accept full");
+                    self.apply_action_status(res);
+                    return true;
+                }
+            }
             if matches!(keymap, KeymapMode::Vim | KeymapMode::Helix) {
                 let key_text = match key_char {
                     Some(c) if !c.is_empty() && !c.chars().any(char::is_control) => c.to_owned(),
@@ -767,6 +797,7 @@ impl SharbhDesktopView {
                 "delete" => {
                     let res = doc.delete_at_cursor(kiosk);
                     if res.is_ok() {
+                        self.zed_prediction.dismiss();
                         let _ = self.zed_collab.on_local_edit();
                     }
                     self.workspace.sync_active_doc_into_map();
@@ -777,6 +808,7 @@ impl SharbhDesktopView {
                 "backspace" => {
                     let res = doc.backspace_at_cursor(kiosk).map(|_| ());
                     if res.is_ok() {
+                        self.zed_prediction.dismiss();
                         let _ = self.zed_collab.on_local_edit();
                     }
                     self.workspace.sync_active_doc_into_map();
@@ -789,6 +821,7 @@ impl SharbhDesktopView {
                     let rel = doc.rel_path.clone();
                     let res = doc.newline_with_auto_indent(kiosk);
                     if res.is_ok() {
+                        self.zed_prediction.dismiss();
                         let _ = self.zed_collab.on_local_edit();
                         let author = UiDeltaAuthor::Human("local-user".to_owned());
                         let _ = self.zed_delta.record_edit_op(
@@ -808,8 +841,10 @@ impl SharbhDesktopView {
                     return true;
                 }
                 "tab" if !mod_primary => {
-                    let res = doc.insert_text_at_cursor("    ", kiosk);
+                    let spaces = " ".repeat(self.zed_delta.settings.tab_size.clamp(1, 16));
+                    let res = doc.insert_text_at_cursor(&spaces, kiosk);
                     if res.is_ok() {
+                        self.zed_prediction.dismiss();
                         let _ = self.zed_collab.on_local_edit();
                     }
                     self.workspace.sync_active_doc_into_map();
@@ -829,6 +864,7 @@ impl SharbhDesktopView {
                     if let Some(chunk) = ch {
                         let res = doc.insert_text_at_cursor(chunk, kiosk);
                         if res.is_ok() {
+                            self.zed_prediction.dismiss();
                             let _ = self.zed_collab.on_local_edit();
                         }
                         self.workspace.sync_active_doc_into_map();
