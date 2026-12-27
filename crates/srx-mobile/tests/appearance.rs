@@ -113,6 +113,9 @@ fn ffi_appearance_defaults_density_tokens_and_catalog() {
     assert!(!initial.cvd_safe);
     assert_eq!(initial.density_u8, 1);
     assert_eq!(initial.fidelity_u8, 2);
+    assert_eq!(initial.card_radius_px, 8);
+    assert_eq!(initial.control_radius_px, 8);
+    assert_eq!(initial.badge_radius_px, 4);
     assert!(initial.touch_target_ios_pt >= 44);
     assert!(initial.touch_target_android_dp >= 48);
     assert!(initial.tv_touch_target_pt >= 64);
@@ -190,6 +193,27 @@ fn ffi_appearance_defaults_density_tokens_and_catalog() {
     assert_eq!(comfortable.theme_slug, "hc-dark");
     assert_eq!(comfortable.density_u8, 2);
     assert_eq!(comfortable.fidelity_u8, 4);
+    assert_eq!(comfortable.card_radius_px, 14);
+    assert_eq!(comfortable.control_radius_px, 10);
+    assert_eq!(comfortable.badge_radius_px, 6);
+
+    // Balanced (3) reports 12/10/6 concentric radii.
+    let balanced = match call_frame(
+        handle,
+        &MobileRequest::SetAppearance {
+            theme_slug: "sharbh-dark".to_owned(),
+            cvd_safe: false,
+            density_u8: 1,
+            fidelity_u8: Some(3),
+        },
+    ) {
+        Ok(MobileResponse::AppearanceSnapshot(dto)) => dto,
+        other => panic!("unexpected balanced appearance response: {other:?}"),
+    };
+    assert_eq!(balanced.fidelity_u8, 3);
+    assert_eq!(balanced.card_radius_px, 12);
+    assert_eq!(balanced.control_radius_px, 10);
+    assert_eq!(balanced.badge_radius_px, 6);
     assert!(comfortable.density_card_pad_px > initial.density_card_pad_px);
     assert!(comfortable.touch_target_ios_pt >= 44);
     assert!(comfortable.touch_target_android_dp >= 48);
@@ -322,6 +346,9 @@ fn tv_kiosk_locks_comfortable_and_rejects_mutation() {
     };
     assert_eq!(locked.density_u8, 2);
     assert_eq!(locked.fidelity_u8, 2);
+    assert_eq!(locked.card_radius_px, 8);
+    assert_eq!(locked.control_radius_px, 8);
+    assert_eq!(locked.badge_radius_px, 4);
     assert_eq!(locked.clamp_reason.as_deref(), Some("tv_kiosk_locked"));
     assert_eq!(locked.tv_touch_target_pt, 64);
 

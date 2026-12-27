@@ -5,7 +5,52 @@
 
 use crate::breakpoints::BreakpointClass;
 use serde::{Deserialize, Serialize};
-pub use srx_proto::UiDensity;
+pub use srx_proto::{FidelityProfile, UiDensity};
+
+/// Returns the canonical concentric card corner radius in logical pixels for one [`FidelityProfile`].
+#[must_use]
+pub const fn morph_card_radius_px(profile: FidelityProfile) -> u16 {
+    match profile {
+        FidelityProfile::Plain => 0,
+        FidelityProfile::Solid => 4,
+        FidelityProfile::Flat => 8,
+        FidelityProfile::Balanced => 12,
+        FidelityProfile::Layered | FidelityProfile::Optical => 14,
+    }
+}
+
+/// Returns the canonical concentric control corner radius in logical pixels for one [`FidelityProfile`].
+#[must_use]
+pub const fn morph_control_radius_px(profile: FidelityProfile) -> u16 {
+    match profile {
+        FidelityProfile::Plain => 0,
+        FidelityProfile::Solid => 3,
+        FidelityProfile::Flat => 8,
+        FidelityProfile::Balanced | FidelityProfile::Layered | FidelityProfile::Optical => 10,
+    }
+}
+
+/// Returns the concentric inner corner radius (`3 px` inset from control radius).
+#[must_use]
+pub const fn morph_inner_radius_px(profile: FidelityProfile) -> u16 {
+    match profile {
+        FidelityProfile::Plain => 0,
+        FidelityProfile::Solid => 2,
+        FidelityProfile::Flat => 5,
+        FidelityProfile::Balanced | FidelityProfile::Layered | FidelityProfile::Optical => 7,
+    }
+}
+
+/// Returns the static badge corner radius in logical pixels for one [`FidelityProfile`].
+#[must_use]
+pub const fn morph_badge_radius_px(profile: FidelityProfile) -> u16 {
+    match profile {
+        FidelityProfile::Plain => 0,
+        FidelityProfile::Solid => 2,
+        FidelityProfile::Flat => 4,
+        FidelityProfile::Balanced | FidelityProfile::Layered | FidelityProfile::Optical => 6,
+    }
+}
 
 /// Base spatial grid unit in logical pixels (`brand/tokens.toml` `[spacing] unit_px = 4`).
 pub const DENSITY_UNIT_PX: u16 = 4;
@@ -656,5 +701,38 @@ mod tests {
         assert!(yaml.contains("  compact:\n    wire_u8: 0\n    scale_bps: 6250\n"));
         assert!(yaml.contains("  normal:\n    wire_u8: 1\n    scale_bps: 10000\n"));
         assert!(yaml.contains("  comfortable:\n    wire_u8: 2\n    scale_bps: 15000\n"));
+    }
+
+    #[test]
+    fn morph_radii_follow_concentric_scale() {
+        assert_eq!(morph_card_radius_px(FidelityProfile::Plain), 0);
+        assert_eq!(morph_control_radius_px(FidelityProfile::Plain), 0);
+        assert_eq!(morph_inner_radius_px(FidelityProfile::Plain), 0);
+        assert_eq!(morph_badge_radius_px(FidelityProfile::Plain), 0);
+
+        assert_eq!(morph_card_radius_px(FidelityProfile::Flat), 8);
+        assert_eq!(morph_control_radius_px(FidelityProfile::Flat), 8);
+        assert_eq!(morph_inner_radius_px(FidelityProfile::Flat), 5);
+        assert_eq!(morph_badge_radius_px(FidelityProfile::Flat), 4);
+
+        assert_eq!(morph_card_radius_px(FidelityProfile::Balanced), 12);
+        assert_eq!(morph_control_radius_px(FidelityProfile::Balanced), 10);
+        assert_eq!(morph_inner_radius_px(FidelityProfile::Balanced), 7);
+        assert_eq!(morph_badge_radius_px(FidelityProfile::Balanced), 6);
+
+        assert_eq!(morph_card_radius_px(FidelityProfile::Layered), 14);
+        assert_eq!(morph_card_radius_px(FidelityProfile::Optical), 14);
+
+        for profile in [
+            FidelityProfile::Flat,
+            FidelityProfile::Balanced,
+            FidelityProfile::Layered,
+            FidelityProfile::Optical,
+        ] {
+            assert_eq!(
+                morph_inner_radius_px(profile) + 3,
+                morph_control_radius_px(profile)
+            );
+        }
     }
 }

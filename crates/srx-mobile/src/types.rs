@@ -237,6 +237,12 @@ pub struct MobileAppearanceDto {
     pub tv_touch_target_pt: u16,
     /// Resolved `FidelityProfile` byte (`0=F0..5=F5`, default `F2 Flat = 2`).
     pub fidelity_u8: u8,
+    #[serde(default)]
+    pub card_radius_px: u16,
+    #[serde(default)]
+    pub control_radius_px: u16,
+    #[serde(default)]
+    pub badge_radius_px: u16,
     pub clamp_reason: Option<String>,
     // Chrome tokens (`0xRRGGBBAA`) from `spec.chrome()`.
     pub bg_canvas_rgba: u32,

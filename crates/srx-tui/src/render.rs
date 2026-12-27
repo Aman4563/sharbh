@@ -13,10 +13,26 @@ use ratatui::backend::TestBackend;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Sparkline, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Sparkline, Wrap};
 use srx_editor::TextBuffer;
 use srx_icons::theme::OutputCapability;
 use srx_icons::{DefaultIconRegistry, IconRegistry};
+
+/// Computes inner cell padding for a TUI pane block from the resolved [`srx_kit::TuiDensitySpacing`].
+///
+/// Collapses to [`Padding::ZERO`] on panes smaller than `16x6` so content never starves.
+#[must_use]
+pub const fn density_padding(area: Rect, spacing: srx_kit::TuiDensitySpacing) -> Padding {
+    if area.width < 16 || area.height < 6 {
+        return Padding::ZERO;
+    }
+    Padding::new(
+        spacing.pad_x_cells,
+        spacing.pad_x_cells,
+        spacing.pad_y_cells,
+        spacing.pad_y_cells,
+    )
+}
 
 /// One-line bottom hint bar with four live actions (`/` cmd, palette, pane, `?` help).
 const BOTTOM_HINT_BAR: &str = "[/] cmd  [Ctrl+P] palette  [Tab] pane  [?] help";
@@ -50,9 +66,9 @@ pub fn render_app(frame: &mut Frame<'_>, app: &TuiApp) {
         if app.outliner.active {
             crate::outliner::render_outliner_pane(frame, area, app);
         } else if app.active_pane == TuiPane::Editor {
-            render_editor(frame, area, app);
+            render_editor(frame, area, app, Padding::ZERO);
         } else {
-            render_chat(frame, area, app);
+            render_chat(frame, area, app, Padding::ZERO);
         }
     } else if app.layout_mode == LayoutMode::Mini
         || (app.layout_mode == LayoutMode::Full
@@ -91,13 +107,13 @@ pub fn render_app(frame: &mut Frame<'_>, app: &TuiApp) {
             ])
             .split(vertical[1]);
 
-        render_sessions(frame, middle[0], app);
+        render_sessions(frame, middle[0], app, density_padding(middle[0], spacing));
         if app.outliner.active {
             crate::outliner::render_outliner_pane(frame, middle[1], app);
         } else if app.active_pane == TuiPane::Editor {
-            render_editor(frame, middle[1], app);
+            render_editor(frame, middle[1], app, density_padding(middle[1], spacing));
         } else {
-            render_chat(frame, middle[1], app);
+            render_chat(frame, middle[1], app, density_padding(middle[1], spacing));
         }
 
         let right = Layout::default()
@@ -110,9 +126,9 @@ pub fn render_app(frame: &mut Frame<'_>, app: &TuiApp) {
             ])
             .split(middle[2]);
 
-        render_dag(frame, right[0], app);
-        render_diff(frame, right[1], app);
-        render_mcp_app(frame, right[2], app);
+        render_dag(frame, right[0], app, density_padding(right[0], spacing));
+        render_diff(frame, right[1], app, density_padding(right[1], spacing));
+        render_mcp_app(frame, right[2], app, density_padding(right[2], spacing));
         if let Some(notice) = clamp_notice {
             render_clamp_notice(frame, vertical[2], app, &notice);
         }
@@ -551,12 +567,12 @@ fn render_minimal_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         crate::outliner::render_outliner_pane(frame, chat_area, app);
     } else {
         match app.active_pane {
-            TuiPane::Sessions => render_sessions(frame, chat_area, app),
-            TuiPane::ChatPty => render_chat(frame, chat_area, app),
-            TuiPane::DagPlan => render_dag(frame, chat_area, app),
-            TuiPane::DiffReview => render_diff(frame, chat_area, app),
-            TuiPane::McpApp => render_mcp_app(frame, chat_area, app),
-            TuiPane::Editor => render_editor(frame, chat_area, app),
+            TuiPane::Sessions => render_sessions(frame, chat_area, app, Padding::ZERO),
+            TuiPane::ChatPty => render_chat(frame, chat_area, app, Padding::ZERO),
+            TuiPane::DagPlan => render_dag(frame, chat_area, app, Padding::ZERO),
+            TuiPane::DiffReview => render_diff(frame, chat_area, app, Padding::ZERO),
+            TuiPane::McpApp => render_mcp_app(frame, chat_area, app, Padding::ZERO),
+            TuiPane::Editor => render_editor(frame, chat_area, app, Padding::ZERO),
         }
     }
 
@@ -608,12 +624,12 @@ fn render_mini_layout(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         crate::outliner::render_outliner_pane(frame, vertical[2], app);
     } else {
         match app.active_pane {
-            TuiPane::Sessions => render_sessions(frame, vertical[2], app),
-            TuiPane::ChatPty => render_chat(frame, vertical[2], app),
-            TuiPane::DagPlan => render_dag(frame, vertical[2], app),
-            TuiPane::DiffReview => render_diff(frame, vertical[2], app),
-            TuiPane::McpApp => render_mcp_app(frame, vertical[2], app),
-            TuiPane::Editor => render_editor(frame, vertical[2], app),
+            TuiPane::Sessions => render_sessions(frame, vertical[2], app, Padding::ZERO),
+            TuiPane::ChatPty => render_chat(frame, vertical[2], app, Padding::ZERO),
+            TuiPane::DagPlan => render_dag(frame, vertical[2], app, Padding::ZERO),
+            TuiPane::DiffReview => render_diff(frame, vertical[2], app, Padding::ZERO),
+            TuiPane::McpApp => render_mcp_app(frame, vertical[2], app, Padding::ZERO),
+            TuiPane::Editor => render_editor(frame, vertical[2], app, Padding::ZERO),
         }
     }
 
@@ -745,7 +761,7 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     }
 }
 
-fn render_sessions(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+fn render_sessions(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding) {
     let mut lines: Vec<Line<'_>> = Vec::new();
     let filter_suffix = if app.thread_provider_filter == "all" {
         String::new()
@@ -777,14 +793,24 @@ fn render_sessions(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         lines.push(Line::from(app.scrub_text(s)));
     }
     let widget = Paragraph::new(lines)
-        .block(pane_block(TuiPane::Sessions, app))
+        .block(pane_block(TuiPane::Sessions, app).padding(padding))
         .wrap(Wrap { trim: true });
     frame.render_widget(widget, area);
 }
 
-fn render_chat(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
-    let inner_w = usize::from(area.width.saturating_sub(2)).max(1);
-    let inner_h = usize::from(area.height.saturating_sub(2)).max(1);
+fn render_chat(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding) {
+    let inner_w = usize::from(
+        area.width
+            .saturating_sub(2)
+            .saturating_sub(padding.left.saturating_add(padding.right)),
+    )
+    .max(1);
+    let inner_h = usize::from(
+        area.height
+            .saturating_sub(2)
+            .saturating_sub(padding.top.saturating_add(padding.bottom)),
+    )
+    .max(1);
     let lines: Vec<Line<'_>> = app
         .chat_lines
         .iter()
@@ -799,13 +825,13 @@ fn render_chat(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         .sum();
     let scroll_y = u16::try_from(wrapped_rows.saturating_sub(inner_h)).unwrap_or(u16::MAX);
     let widget = Paragraph::new(lines)
-        .block(pane_block(TuiPane::ChatPty, app))
+        .block(pane_block(TuiPane::ChatPty, app).padding(padding))
         .wrap(Wrap { trim: true })
         .scroll((scroll_y, 0));
     frame.render_widget(widget, area);
 }
 
-fn render_dag(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+fn render_dag(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding) {
     let spec = app.active_palette();
     let spec = &spec;
     let mut lines: Vec<Line<'_>> = Vec::new();
@@ -885,12 +911,12 @@ fn render_dag(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     };
     lines.extend(body_lines);
     let widget = Paragraph::new(lines)
-        .block(pane_block(TuiPane::DagPlan, app))
+        .block(pane_block(TuiPane::DagPlan, app).padding(padding))
         .wrap(Wrap { trim: true });
     frame.render_widget(widget, area);
 }
 
-fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding) {
     let spec = app.active_palette();
     let spec = &spec;
     let header_line_text;
@@ -1023,7 +1049,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let max_scroll = total_body.saturating_sub(viewport_rows);
     let start = app.diff_scroll_offset.min(max_scroll);
     let end = start.saturating_add(viewport_rows).min(total_body);
-    let mut block = pane_block(TuiPane::DiffReview, app);
+    let mut block = pane_block(TuiPane::DiffReview, app).padding(padding);
     if total_body > viewport_rows {
         let shown_start = start.saturating_add(1);
         block = block.title(format!(
@@ -1067,7 +1093,7 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     }
 }
 
-fn render_mcp_app(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+fn render_mcp_app(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding) {
     let lines = match &app.mcp_app {
         Some(manifest) => vec![
             Line::from(format!("Title: {}", app.scrub_text(&manifest.title))),
@@ -1077,12 +1103,12 @@ fn render_mcp_app(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         None => vec![Line::from("No active ui:// app.")],
     };
     let widget = Paragraph::new(lines)
-        .block(pane_block(TuiPane::McpApp, app))
+        .block(pane_block(TuiPane::McpApp, app).padding(padding))
         .wrap(Wrap { trim: true });
     frame.render_widget(widget, area);
 }
 
-fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
+fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding) {
     let ed = &app.editor;
     let dirty_mark = if ed.dirty { "*" } else { "" };
     let macro_badge = if ed.macro_recording { " [REC]" } else { "" };
@@ -1155,7 +1181,8 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             .direction(Direction::Horizontal)
             .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
             .split(area);
-        let mut primary = Paragraph::new(lines).block(pane_block(TuiPane::Editor, app));
+        let mut primary =
+            Paragraph::new(lines).block(pane_block(TuiPane::Editor, app).padding(padding));
         if let Some(style) = editor_style {
             primary = primary.style(style);
         }
@@ -1173,7 +1200,8 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         );
         frame.render_widget(secondary, panes[1]);
     } else {
-        let mut widget = Paragraph::new(lines).block(pane_block(TuiPane::Editor, app));
+        let mut widget =
+            Paragraph::new(lines).block(pane_block(TuiPane::Editor, app).padding(padding));
         if let Some(style) = editor_style {
             widget = widget.style(style);
         }

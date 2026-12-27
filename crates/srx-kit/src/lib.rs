@@ -63,6 +63,7 @@ pub use density::{
     MinimalShellState, ShellDrawerIntent, TuiDensitySpacing, UiDensity,
     canonical_density_vectors_yaml, density_metrics, effective_touch_target_android_dp,
     effective_touch_target_pt, effective_tui_density, effective_tui_density_for_layout,
+    morph_badge_radius_px, morph_card_radius_px, morph_control_radius_px, morph_inner_radius_px,
     resolve_effective_density,
 };
 pub use eval::{

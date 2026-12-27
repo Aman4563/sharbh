@@ -600,3 +600,31 @@ fn diff_pane_windows_and_scrolls_past_row_20_with_clamping() {
     );
     assert_eq!(app.diff_scroll_offset, 0);
 }
+
+#[test]
+fn density_padding_scales_and_collapses_on_small_panes() {
+    use ratatui::layout::Rect;
+    use ratatui::widgets::Padding;
+    use srx_tui::density_padding;
+
+    let large = Rect::new(0, 0, 60, 20);
+    let compact = srx_kit::effective_tui_density(UiDensity::Compact, 140, 44, false);
+    let normal = srx_kit::effective_tui_density(UiDensity::Normal, 140, 44, false);
+    let comfortable = srx_kit::effective_tui_density(UiDensity::Comfortable, 140, 44, false);
+
+    assert_eq!(density_padding(large, compact), Padding::ZERO);
+    assert_eq!(density_padding(large, normal), Padding::new(1, 1, 0, 0));
+    assert_eq!(
+        density_padding(large, comfortable),
+        Padding::new(2, 2, 1, 1)
+    );
+
+    assert_eq!(
+        density_padding(Rect::new(0, 0, 15, 20), comfortable),
+        Padding::ZERO
+    );
+    assert_eq!(
+        density_padding(Rect::new(0, 0, 60, 5), comfortable),
+        Padding::ZERO
+    );
+}
