@@ -3033,16 +3033,35 @@ fn revoke_device(
     )
     .map_err(|e| e.to_string())?;
     store.append_id_log(&entry).map_err(|e| e.to_string())?;
+    let min_ver = store
+        .root()
+        .map_err(|e| e.to_string())?
+        .map_or(1, |r| r.min_envelope_ver.max(1));
     let ts = now_ns();
     let mut rotated = Vec::new();
-    for v in [VaultId::AppearanceWallboard, VaultId::Workspace] {
-        let prev = store
-            .vault_epoch(v)
-            .map_err(|e| e.to_string())?
-            .map_or(0, |r| r.current_epoch);
-        let next = prev.saturating_add(1);
+    for v in [
+        VaultId::AppearanceWallboard,
+        VaultId::Workspace,
+        VaultId::SecurityPolicy,
+        VaultId::Secrets,
+        VaultId::HistoryMemory,
+    ] {
+        let existing = store.vault_epoch(v).map_err(|e| e.to_string())?;
+        let always_rotate = matches!(v, VaultId::AppearanceWallboard | VaultId::Workspace);
+        if !always_rotate && existing.is_none() {
+            continue;
+        }
+        let next = existing
+            .as_ref()
+            .map_or(0, |r| r.current_epoch)
+            .saturating_add(1);
+        let next_ver = existing
+            .as_ref()
+            .map_or(1, |r| r.envelope_ver)
+            .max(min_ver)
+            .max(1);
         store
-            .rotate_vault_epoch(v, next, 1, entry.entry_hash, ts, &[])
+            .rotate_vault_epoch(v, next, next_ver, entry.entry_hash, ts, &[])
             .map_err(|e| e.to_string())?;
         rotated.push((v as u8, next));
     }

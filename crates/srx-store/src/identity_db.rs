@@ -771,19 +771,39 @@ impl IdentityStore {
         let tx = conn
             .transaction()
             .map_err(|e| KernelError::Storage(format!("begin vault epoch tx: {e}")))?;
-        let existing: Option<i64> = tx
+        let existing: Option<(i64, i64)> = tx
             .query_row(
-                "SELECT current_epoch FROM vault_epochs WHERE vault_id = ?1",
+                "SELECT current_epoch, envelope_ver FROM vault_epochs WHERE vault_id = ?1",
                 params![i64::from(vault_id as u8)],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
             .map_err(|e| KernelError::Storage(format!("read current vault epoch: {e}")))?;
-        if let Some(prev) = existing
-            && new_epoch_i64 <= prev
+        if let Some((prev_epoch, prev_ver)) = existing {
+            if new_epoch_i64 <= prev_epoch {
+                return Err(KernelError::Storage(format!(
+                    "ID_EPOCH_ROLLBACK_REJECTED: new_epoch {new_epoch} must exceed {prev_epoch}"
+                )));
+            }
+            if i64::from(envelope_ver) < prev_ver {
+                return Err(KernelError::Storage(format!(
+                    "ID_ENVELOPE_DOWNGRADE_REJECTED: envelope_ver {envelope_ver} must be >= {prev_ver}"
+                )));
+            }
+        }
+        let root_min: Option<i64> = tx
+            .query_row(
+                "SELECT min_envelope_ver FROM identity_root LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read min_envelope_ver: {e}")))?;
+        if let Some(min_ver) = root_min
+            && i64::from(envelope_ver) < min_ver
         {
             return Err(KernelError::Storage(format!(
-                "ID_EPOCH_ROLLBACK_REJECTED: new_epoch {new_epoch} must exceed {prev}"
+                "ID_ENVELOPE_DOWNGRADE_REJECTED: envelope_ver {envelope_ver} must be >= min_envelope_ver {min_ver}"
             )));
         }
         tx.execute(
@@ -1274,6 +1294,57 @@ mod identity_db_hardening_tests {
                     &[([2u8; 32], Vec::new())],
                 )
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn rotate_vault_epoch_rejects_envelope_ver_downgrades() {
+        let store =
+            IdentityStore::open_in_memory().unwrap_or_else(|e| panic!("open_in_memory: {e}"));
+        store
+            .init_root(&IdentityRootRow {
+                srx_id: [1u8; 32],
+                genesis_pk: vec![2u8; 32],
+                pk_rec_x25519: [3u8; 32],
+                min_envelope_ver: 1,
+                created_ns: 1,
+            })
+            .unwrap_or_else(|e| panic!("init_root: {e}"));
+        store
+            .rotate_vault_epoch(VaultId::AppearanceWallboard, 1, 2, [4u8; 32], 2, &[])
+            .unwrap_or_else(|e| panic!("rotate v0 epoch 1 v2: {e}"));
+        let err = store
+            .rotate_vault_epoch(VaultId::AppearanceWallboard, 2, 1, [5u8; 32], 3, &[])
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        assert!(
+            err.contains("ID_ENVELOPE_DOWNGRADE_REJECTED"),
+            "unexpected err: {err}"
+        );
+
+        store
+            .update_recovery_key([6u8; 32], 2)
+            .unwrap_or_else(|e| panic!("update_recovery_key: {e}"));
+        let err_new = store
+            .rotate_vault_epoch(VaultId::Secrets, 1, 1, [7u8; 32], 4, &[])
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        assert!(
+            err_new.contains("ID_ENVELOPE_DOWNGRADE_REJECTED"),
+            "unexpected err: {err_new}"
+        );
+
+        assert!(
+            store
+                .rotate_vault_epoch(VaultId::AppearanceWallboard, 2, 2, [8u8; 32], 5, &[])
+                .is_ok()
+        );
+        assert!(
+            store
+                .rotate_vault_epoch(VaultId::Secrets, 1, 2, [9u8; 32], 6, &[])
+                .is_ok()
         );
     }
 }

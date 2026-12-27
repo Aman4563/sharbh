@@ -795,20 +795,49 @@ impl DaemonRuntime {
             .append_id_log(&entry)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
 
+        let min_ver = store
+            .root()
+            .map_err(|e| DaemonError::Store(e.to_string()))?
+            .map_or(1, |r| r.min_envelope_ver.max(1));
         let mut rotated_vaults = Vec::new();
-        for vault_id in [VaultId::AppearanceWallboard, VaultId::Workspace] {
-            let prev = store
+        for vault_id in [
+            VaultId::AppearanceWallboard,
+            VaultId::Workspace,
+            VaultId::SecurityPolicy,
+            VaultId::Secrets,
+            VaultId::HistoryMemory,
+        ] {
+            let existing = store
                 .vault_epoch(vault_id)
-                .map_err(|e| DaemonError::Store(e.to_string()))?
-                .map_or(0, |r| r.current_epoch);
-            let next_epoch = prev.saturating_add(1);
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            let always_rotate =
+                matches!(vault_id, VaultId::AppearanceWallboard | VaultId::Workspace);
+            if !always_rotate && existing.is_none() {
+                continue;
+            }
+            let next_epoch = existing
+                .as_ref()
+                .map_or(0, |r| r.current_epoch)
+                .saturating_add(1);
+            let next_ver = existing
+                .as_ref()
+                .map_or(1, |r| r.envelope_ver)
+                .max(min_ver)
+                .max(1);
             store
-                .rotate_vault_epoch(vault_id, next_epoch, 1, entry.entry_hash, now_ns, &[])
+                .rotate_vault_epoch(
+                    vault_id,
+                    next_epoch,
+                    next_ver,
+                    entry.entry_hash,
+                    now_ns,
+                    &[],
+                )
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
             rotated_vaults.push(VaultEpochSummary {
                 vault_id,
                 current_epoch: next_epoch,
-                envelope_ver: 1,
+                envelope_ver: next_ver,
             });
         }
         self.append_identity_audit(

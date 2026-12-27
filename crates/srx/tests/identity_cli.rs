@@ -1270,3 +1270,88 @@ fn identity_cli_v040_pqc_rotate_and_sync_fail_closed_or_roundtrip()
     let _ = fs::remove_dir_all(&state);
     Ok(())
 }
+
+#[test]
+fn identity_cli_offline_revoke_rotates_v030_vaults_without_pqc_downgrade()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_proto::VaultId;
+    use srx_store::IdentityStore;
+
+    let state = temp_dir("revoke-v030-pqc");
+    let sdir = state.to_str().ok_or("bad state dir")?;
+    let _ = run_srx(&[
+        "id",
+        "init",
+        "--offline",
+        "--label",
+        "Primary",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+
+    let dev_hex = "77".repeat(32);
+    let _ = run_srx(&[
+        "id",
+        "device",
+        "add",
+        "--offline",
+        "--node-id",
+        &dev_hex,
+        "--label",
+        "Laptop",
+        "--surface",
+        "desktop",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+
+    let _ = run_srx(&[
+        "id",
+        "recovery",
+        "rotate",
+        "--generate-kit",
+        "--pqc",
+        "--offline",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+
+    let store = IdentityStore::open(&state.join("srx-identity.db"))?;
+    store.rotate_vault_epoch(VaultId::Secrets, 1, 2, [0x99; 32], 10, &[])?;
+    drop(store);
+
+    let rev = run_srx(&[
+        "id",
+        "device",
+        "revoke",
+        "--offline",
+        "--node-id",
+        &dev_hex,
+        "--reason",
+        "rotated",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+    let rotated = rev["rotated_epochs"]
+        .as_array()
+        .ok_or("missing rotated_epochs")?;
+    let vault_ids: Vec<u64> = rotated
+        .iter()
+        .filter_map(|pair| pair.get(0).and_then(serde_json::Value::as_u64))
+        .collect();
+    assert_eq!(vault_ids, vec![0, 1, 3]);
+
+    let doc = run_srx(&["doctor", "--identity", "--state-dir", sdir, "--json"])?;
+    assert_eq!(doc["vault_0_epoch"], serde_json::json!(2));
+    assert_eq!(doc["vault_1_epoch"], serde_json::json!(2));
+    assert_eq!(doc["vault_3_epoch"], serde_json::json!(2));
+    assert_eq!(doc["max_envelope_ver"], serde_json::json!(2));
+    assert_eq!(doc["pqc_xwing_active"], serde_json::json!(true));
+
+    let _ = fs::remove_dir_all(&state);
+    Ok(())
+}

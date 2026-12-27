@@ -1269,3 +1269,74 @@ fn identity_v040_rs256_rsa_federation_rpc_roundtrip() -> Result<(), Box<dyn std:
     let _ = fs::remove_dir_all(&workspace);
     Ok(())
 }
+
+#[test]
+fn identity_device_revoke_rotates_all_active_vaults_and_preserves_min_envelope_ver()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state_dir = temp_dir("revoke-5v");
+    let workspace = temp_dir("revoke-5v-ws");
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+
+    let init_req = serde_json::to_vec(&IdInitReq {
+        device_label: "Primary".to_owned(),
+        export_recovery_kit: false,
+        source_trust_rank: 4,
+    })?;
+    let _ = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_INIT, init_req))?;
+
+    let dev_hex = "44".repeat(32);
+    let add_req = serde_json::to_vec(&IdDeviceAddReq {
+        node_id_hex: dev_hex.clone(),
+        device_label: "Tablet".to_owned(),
+        surface_kind: SurfaceKind::Tablet,
+        vault_mask: None,
+    })?;
+    let _ = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_ADD, add_req))?;
+
+    let rot_req = serde_json::to_vec(&IdRecoveryRotateReq {
+        new_pk_rec_x25519_hex: "55".repeat(32),
+        min_envelope_ver: 2,
+        active_secret_providers: vec!["openai".to_owned()],
+    })?;
+    let (rot_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_RECOVERY_ROTATE, rot_req),
+    )?;
+    let rot_resp: IdRecoveryRotateResp = serde_json::from_slice(&rot_bytes)?;
+    assert_eq!(rot_resp.min_envelope_ver, 2);
+
+    let store = IdentityStore::open(&state_dir.join("srx-identity.db"))?;
+    for v in [
+        srx_proto::VaultId::SecurityPolicy,
+        srx_proto::VaultId::Secrets,
+        srx_proto::VaultId::HistoryMemory,
+    ] {
+        store.rotate_vault_epoch(v, 1, 2, [0x66; 32], 10, &[])?;
+    }
+    drop(store);
+
+    let rev_req = serde_json::to_vec(&IdDeviceRevokeReq {
+        node_id_hex: dev_hex,
+        reason: Some("lost".to_owned()),
+    })?;
+    let (rev_bytes, _) =
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_REVOKE, rev_req))?;
+    let rev_resp: IdDeviceRevokeResp = serde_json::from_slice(&rev_bytes)?;
+    assert_eq!(rev_resp.rotated_vaults.len(), 5);
+    for summary in &rev_resp.rotated_vaults {
+        assert_eq!(summary.current_epoch, 2);
+        assert_eq!(summary.envelope_ver, 2);
+    }
+
+    let (st_bytes, _) = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_STATUS, vec![]))?;
+    let status: IdStatusResp = serde_json::from_slice(&st_bytes)?;
+    assert_eq!(status.vault_epochs.len(), 5);
+    assert!(status.vault_epochs.iter().all(|v| v.envelope_ver == 2));
+
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&workspace);
+    Ok(())
+}
