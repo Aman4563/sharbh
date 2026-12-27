@@ -76,6 +76,14 @@ Sharbh extends `crates/srx-mcp/src/customizations.rs`, `skill.rs`, `manager.rs`,
 * Reconciles `crates/srxd/Cargo.toml` depending on `srx-mcp` for `CMD_MCP_SEARCH` and pinned read-only MCP dispatch while keeping zero `srx-wasm`, `wasmtime`, `rustls`, or `argon2` edges in `srxd`.
 * Deletes `CodemodeRunner` and the `0G` `PtcOutcome::Suspended` path; keeps `sharbh:core@1.0.0` intact and defers `wasmtime >= 48.0.12` LTS AOT to `v0.4.0` (`FF-172`).
 
+## Addendum (`2026-12-27`, `FF-172`)
+
+`crates/srx-wasm` now implements the optional `--features aot-wasmtime` `v2` host behind `#![forbid(unsafe_code)]`:
+
+* `SandboxedWasmHost::invoke_v2_with_events` executes `sharbh:core@2.0.0` plugins lock-free with `cas-store`, 4-state `policy-gate`, `event-stream`, and `monotonic-clock@0.3.0` grants.
+* `revoke_plugin` removes the plugin and calls `trigger_crl_revoke_interrupt` to halt active AOT guests promptly.
+* `HubVerifyOptions::allow_wasi_plugins` and `verify_wasi_plugin_capability_proof` keep `HubArtifactClass::WasiPlugin` fail-closed until operators grant explicit allowlists.
+
 ## Exit Trigger
 
 Revisit if `wasmtime` LTS misses CVE or startup budgets (triggering `srx-ptc` per [ADR-0007](./0007-sandbox.md)), or if `KERNEL_SCHEMA_VERSION = 5` collides with another `v0.2.0` schema migration.

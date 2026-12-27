@@ -335,7 +335,9 @@ pub struct WasmtimeAotHost {
 struct V2StoreState {
     limits: StoreLimits,
     cas_table: crate::runtime::InvocationCasHandleTable,
+    events: crate::runtime::InvocationEventLog,
     policy_gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
+    started_at: std::time::Instant,
 }
 
 fn has_policy_gate_cap(caps: &WitCapabilitySet) -> bool {
@@ -502,6 +504,35 @@ impl WasmtimeAotHost {
         cas_table: &mut crate::runtime::InvocationCasHandleTable,
         gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
     ) -> Result<WasmExecResult, WasmError> {
+        let mut events = crate::runtime::InvocationEventLog::new();
+        self.execute_i32_export_v2_with_events(
+            wasm_bytes,
+            export_name,
+            args,
+            limits,
+            caps,
+            cas_table,
+            &mut events,
+            gate,
+        )
+    }
+
+    /// Executes an exported `i32` function with capability-gated `sharbh:core/cas-store@2.0.0`,
+    /// `event-stream@2.0.0`, `policy-gate@2.0.0`, and `wasi:clocks/monotonic-clock@0.3.0`.
+    ///
+    /// Restores both `cas_table` and `events` on success and failure.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_i32_export_v2_with_events(
+        &self,
+        wasm_bytes: &[u8],
+        export_name: &str,
+        args: &[i32],
+        limits: &ExtensionLimits,
+        caps: &WitCapabilitySet,
+        cas_table: &mut crate::runtime::InvocationCasHandleTable,
+        events: &mut crate::runtime::InvocationEventLog,
+        gate: Arc<dyn crate::runtime::WasiV2PolicyGate>,
+    ) -> Result<WasmExecResult, WasmError> {
         if export_name.is_empty()
             || export_name.len() > MAX_EXPORT_NAME_BYTES
             || export_name.chars().any(is_unsafe_char)
@@ -528,7 +559,9 @@ impl WasmtimeAotHost {
         let state = V2StoreState {
             limits: store_limits,
             cas_table: std::mem::take(cas_table),
+            events: std::mem::take(events),
             policy_gate: gate,
+            started_at: std::time::Instant::now(),
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
@@ -585,6 +618,37 @@ impl WasmtimeAotHost {
                     )
                     .map_err(|e| {
                         WasmError::InvalidModule(format!("bind cas-store byte-len failed: {e}"))
+                    })?;
+                linker
+                    .func_wrap(
+                        "sharbh:core/cas-store@2.0.0",
+                        "digest",
+                        |mut caller: Caller<'_, V2StoreState>,
+                         handle_id: i64,
+                         dst_ptr: i32|
+                         -> i32 {
+                            let (Ok(id), Ok(dst)) =
+                                (u64::try_from(handle_id), usize::try_from(dst_ptr))
+                            else {
+                                return -1;
+                            };
+                            if id == 0 {
+                                return -1;
+                            }
+                            let Ok(digest) = caller.data().cas_table.digest(id) else {
+                                return -1;
+                            };
+                            let Some(Extern::Memory(mem)) = caller.get_export("memory") else {
+                                return -1;
+                            };
+                            if mem.write(&mut caller, dst, &digest).is_err() {
+                                return -1;
+                            }
+                            32
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!("bind cas-store digest failed: {e}"))
                     })?;
                 linker
                     .func_wrap(
@@ -660,6 +724,74 @@ impl WasmtimeAotHost {
                         ))
                     })?;
             }
+            if caps.contains(&WitCapability::ClockRead) {
+                linker
+                    .func_wrap(
+                        "wasi:clocks/monotonic-clock@0.3.0",
+                        "now",
+                        |caller: Caller<'_, V2StoreState>| -> i64 {
+                            i64::try_from(caller.data().started_at.elapsed().as_nanos())
+                                .unwrap_or(i64::MAX)
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!("bind monotonic-clock now failed: {e}"))
+                    })?;
+            }
+            if caps.contains(&WitCapability::EventEmit) {
+                linker
+                    .func_wrap(
+                        "sharbh:core/event-stream@2.0.0",
+                        "emit-event",
+                        |mut caller: Caller<'_, V2StoreState>,
+                         topic_ptr: i32,
+                         topic_len: i32,
+                         payload_ptr: i32,
+                         payload_len: i32|
+                         -> i32 {
+                            let (Ok(tp), Ok(tl), Ok(pp), Ok(pl)) = (
+                                usize::try_from(topic_ptr),
+                                usize::try_from(topic_len),
+                                usize::try_from(payload_ptr),
+                                usize::try_from(payload_len),
+                            ) else {
+                                return -1;
+                            };
+                            if tl == 0
+                                || tl > crate::runtime::MAX_EVENT_TOPIC_BYTES
+                                || pl > crate::runtime::MAX_EVENT_PAYLOAD_BYTES
+                            {
+                                return -1;
+                            }
+                            let Some(Extern::Memory(mem)) = caller.get_export("memory") else {
+                                return -1;
+                            };
+                            let mut topic_buf = vec![0u8; tl];
+                            if mem.read(&caller, tp, &mut topic_buf).is_err() {
+                                return -1;
+                            }
+                            let mut payload_buf = vec![0u8; pl];
+                            if mem.read(&caller, pp, &mut payload_buf).is_err() {
+                                return -1;
+                            }
+                            let (Ok(topic), Ok(payload)) = (
+                                core::str::from_utf8(&topic_buf),
+                                core::str::from_utf8(&payload_buf),
+                            ) else {
+                                return -1;
+                            };
+                            match caller.data_mut().events.emit(topic, payload) {
+                                Ok(()) => 0,
+                                Err(_) => -1,
+                            }
+                        },
+                    )
+                    .map_err(|e| {
+                        WasmError::InvalidModule(format!(
+                            "bind event-stream emit-event failed: {e}"
+                        ))
+                    })?;
+            }
             Ok(linker)
         })();
         let res = match bind_res {
@@ -674,6 +806,7 @@ impl WasmtimeAotHost {
             Err(err) => Err(err),
         };
         *cas_table = std::mem::take(&mut store.data_mut().cas_table);
+        *events = std::mem::take(&mut store.data_mut().events);
         res
     }
 
@@ -1219,6 +1352,129 @@ mod tests {
         assert_eq!(table.len(), 2);
         assert_eq!(table.read_chunk(new_id, 0, 1024)?, payload);
         assert_eq!(table.digest(new_id)?, src_handle.digest);
+        Ok(())
+    }
+
+    fn digest_clock_event_probe_wasm() -> Vec<u8> {
+        let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+        let push_sec = |buf: &mut Vec<u8>, id: u8, body: &[u8]| {
+            buf.push(id);
+            let mut n = body.len();
+            loop {
+                let mut byte = (n & 0x7f) as u8;
+                n >>= 7;
+                if n != 0 {
+                    byte |= 0x80;
+                }
+                buf.push(byte);
+                if n == 0 {
+                    break;
+                }
+            }
+            buf.extend_from_slice(body);
+        };
+        push_sec(
+            &mut out,
+            1,
+            &[
+                5, 0x60, 2, 0x7e, 0x7f, 1, 0x7f, 0x60, 0, 1, 0x7e, 0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f,
+                1, 0x7f, 0x60, 4, 0x7e, 0x7e, 0x7f, 0x7f, 1, 0x7f, 0x60, 1, 0x7f, 1, 0x7f,
+            ],
+        );
+        let mut imp = vec![4u8];
+        for (mod_name, fname, ty_idx) in [
+            (&b"sharbh:core/cas-store@2.0.0"[..], &b"digest"[..], 0u8),
+            (&b"wasi:clocks/monotonic-clock@0.3.0"[..], &b"now"[..], 1u8),
+            (
+                &b"sharbh:core/event-stream@2.0.0"[..],
+                &b"emit-event"[..],
+                2u8,
+            ),
+            (&b"sharbh:core/cas-store@2.0.0"[..], &b"read-chunk"[..], 3u8),
+        ] {
+            imp.push(mod_name.len() as u8);
+            imp.extend_from_slice(mod_name);
+            imp.push(fname.len() as u8);
+            imp.extend_from_slice(fname);
+            imp.push(0x00);
+            imp.push(ty_idx);
+        }
+        push_sec(&mut out, 2, &imp);
+        push_sec(&mut out, 3, &[1, 4]);
+        push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+        let mut exp = vec![2u8];
+        exp.push(6);
+        exp.extend_from_slice(b"memory");
+        exp.extend_from_slice(&[0x02, 0x00]);
+        exp.push(3);
+        exp.extend_from_slice(b"run");
+        exp.extend_from_slice(&[0x00, 0x04]);
+        push_sec(&mut out, 7, &exp);
+        let func_body: &[u8] = &[
+            1, 1, 0x7f, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0xc0, 0x00, 0x41, 0x80, 0x08, 0x10,
+            0x03, 0x21, 0x01, 0x10, 0x01, 0x1a, 0x41, 0xc0, 0x00, 0x41, 0x0a, 0x41, 0xca, 0x00,
+            0x20, 0x01, 0x41, 0x0a, 0x6b, 0x10, 0x02, 0x1a, 0x20, 0x00, 0xad, 0x41, 0x00, 0x10,
+            0x00, 0x0b,
+        ];
+        let mut code = vec![1u8, func_body.len() as u8];
+        code.extend_from_slice(func_body);
+        push_sec(&mut out, 10, &code);
+        out
+    }
+
+    #[test]
+    fn aot_v2_digest_clock_and_event_stream_enforce_caps_and_scrub_secrets() -> Result<(), WasmError>
+    {
+        let host = WasmtimeAotHost::new()?;
+        let wasm = digest_clock_event_probe_wasm();
+        let limits = ExtensionLimits::default();
+        let mut table = crate::runtime::InvocationCasHandleTable::new();
+        let blob = b"audit.ping{\"k\":\"ghp_abcdefghijklmnopqrstuvwxyz1234567890\"}".to_vec();
+        let handle = table.create_handle(blob)?;
+        let mut events = crate::runtime::InvocationEventLog::new();
+        let gate = Arc::new(crate::runtime::FailClosedPolicyGate);
+
+        let missing_caps = WitCapabilitySet::from_declared(vec![
+            WitCapability::BlobRead,
+            WitCapability::ClockRead,
+        ])
+        .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        assert!(matches!(
+            host.execute_i32_export_v2_with_events(
+                &wasm,
+                "run",
+                &[handle.handle_id as i32],
+                &limits,
+                &missing_caps,
+                &mut table,
+                &mut events,
+                gate.clone(),
+            ),
+            Err(WasmError::UndeclaredCapability(_))
+        ));
+        assert!(events.is_empty());
+
+        let full_caps = WitCapabilitySet::from_declared(vec![
+            WitCapability::BlobRead,
+            WitCapability::ClockRead,
+            WitCapability::EventEmit,
+        ])
+        .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let res = host.execute_i32_export_v2_with_events(
+            &wasm,
+            "run",
+            &[handle.handle_id as i32],
+            &limits,
+            &full_caps,
+            &mut table,
+            &mut events,
+            gate,
+        )?;
+        assert_eq!(res.values, vec![32]);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events.events()[0].topic, "audit.ping");
+        assert!(events.events()[0].redacted_hits >= 1);
+        assert!(!events.events()[0].payload_json.contains("ghp_"));
         Ok(())
     }
 }

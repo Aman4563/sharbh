@@ -25,6 +25,108 @@ pub const MAX_I32_ARGS: usize = 64;
 pub const MAX_INVOCATION_CAS_HANDLES: usize = 64;
 /// Maximum byte length returned by one `cas-handle.read-chunk` call (`32 KiB`).
 pub const MAX_CAS_READ_CHUNK_BYTES: u32 = 32 * 1024;
+/// Maximum events emitted by one plugin invocation (`sharbh:core/event-stream@2.0.0`).
+pub const MAX_INVOCATION_EVENTS: usize = 64;
+/// Maximum byte length of one event topic string.
+pub const MAX_EVENT_TOPIC_BYTES: usize = 128;
+/// Maximum byte length of one event JSON payload (`4 KiB`).
+pub const MAX_EVENT_PAYLOAD_BYTES: usize = 4 * 1024;
+
+/// One sanitized, secret-scrubbed event emitted by `sharbh:core/event-stream@2.0.0`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InvocationEvent {
+    pub topic: String,
+    pub payload_json: String,
+    pub redacted_hits: u32,
+}
+
+fn sanitize_event_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if crate::is_invisible_format(ch) {
+            continue;
+        }
+        if ch == '\r' {
+            continue;
+        }
+        if ch == '\n' || ch == '\t' {
+            out.push(' ');
+            continue;
+        }
+        if ch.is_control() {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Bounded, sanitize-before-redact event log scoped to one `sharbh:core@2.0.0` invocation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InvocationEventLog {
+    events: Vec<InvocationEvent>,
+}
+
+impl InvocationEventLog {
+    /// Creates an empty invocation-scoped event log.
+    #[must_use]
+    pub fn new() -> Self {
+        Self { events: Vec::new() }
+    }
+
+    /// Returns the number of recorded events.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.events.len()
+    }
+
+    /// Returns `true` when no events have been recorded.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+
+    /// Returns all sanitized, redacted events emitted during the invocation.
+    #[must_use]
+    pub fn events(&self) -> &[InvocationEvent] {
+        &self.events
+    }
+
+    /// Validates, strips control/invisible characters, redacts secrets, and records one event.
+    pub fn emit(&mut self, topic: &str, payload_json: &str) -> Result<(), WasmError> {
+        if self.events.len() >= MAX_INVOCATION_EVENTS {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        let clean_topic_raw = topic.trim();
+        if clean_topic_raw.is_empty()
+            || clean_topic_raw.len() > MAX_EVENT_TOPIC_BYTES
+            || clean_topic_raw
+                .chars()
+                .any(|c| c.is_control() || crate::is_invisible_format(c))
+        {
+            return Err(WasmError::InvalidModule(
+                "event topic must be 1..=128 non-control, non-invisible bytes".to_owned(),
+            ));
+        }
+        if payload_json.len() > MAX_EVENT_PAYLOAD_BYTES {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        // Sanitize control/bidi/invisible characters before secret matching so split tokens match.
+        let stripped_topic = sanitize_event_text(clean_topic_raw);
+        let stripped_payload = sanitize_event_text(payload_json);
+        let matcher = srx_policy::LinearSecretMatcher::new();
+        let (safe_topic, topic_hits) = srx_policy::SecretMatcher::redact(&matcher, &stripped_topic);
+        let (safe_payload, payload_hits) =
+            srx_policy::SecretMatcher::redact(&matcher, &stripped_payload);
+        self.events.push(InvocationEvent {
+            topic: safe_topic,
+            payload_json: safe_payload,
+            redacted_hits: topic_hits.saturating_add(payload_hits),
+        });
+        Ok(())
+    }
+}
 
 /// Maps a four-state `sharbh:core/policy-gate@2.0.0` verdict to a canonical `i32` code.
 #[must_use]
@@ -520,6 +622,19 @@ impl SandboxedWasmHost {
         cas_table: &mut InvocationCasHandleTable,
         gate: Arc<dyn WasiV2PolicyGate>,
     ) -> Result<Vec<u8>, WasmError> {
+        let mut events = InvocationEventLog::new();
+        self.invoke_v2_with_events(call, cas_table, &mut events, gate)
+    }
+
+    /// Invokes a loaded `sharbh:core@2.0.0` plugin with capability-gated `cas-store`,
+    /// `event-stream`, `monotonic-clock`, and four-state `policy-gate` host imports.
+    pub fn invoke_v2_with_events(
+        &self,
+        call: &ExtensionCall,
+        cas_table: &mut InvocationCasHandleTable,
+        events: &mut InvocationEventLog,
+        gate: Arc<dyn WasiV2PolicyGate>,
+    ) -> Result<Vec<u8>, WasmError> {
         validate_plugin_id(&call.extension_id)?;
         call.limits
             .validate()
@@ -576,13 +691,14 @@ impl SandboxedWasmHost {
         };
         #[cfg(feature = "aot-wasmtime")]
         let exec = if let Some(ref host) = self.aot_host {
-            host.execute_i32_export_v2(
+            host.execute_i32_export_v2_with_events(
                 &wasm_bytes,
                 &call.export_name,
                 &args,
                 &effective_limits,
                 &caps,
                 cas_table,
+                events,
                 gate,
             )?
         } else if has_imports {
@@ -607,7 +723,7 @@ impl SandboxedWasmHost {
         };
         #[cfg(not(feature = "aot-wasmtime"))]
         let exec = {
-            let _ = (wasm_bytes, caps, cas_table, gate);
+            let _ = (wasm_bytes, caps, cas_table, events, gate);
             if has_imports {
                 return Err(WasmError::UndeclaredCapability(
                     "v2 host imports require aot-wasmtime feature".to_owned(),
@@ -1090,6 +1206,41 @@ mod tests {
         assert_eq!(table.read_chunk(new_id, 0, 128)?, b"signed-v2-cas-bytes");
         assert!(host.revoke_plugin("v2-cas-copy")?);
         assert!(!host.is_loaded("v2-cas-copy"));
+        Ok(())
+    }
+
+    #[test]
+    fn invocation_event_log_sanitizes_before_redacting_and_enforces_caps() -> Result<(), WasmError>
+    {
+        let mut log = InvocationEventLog::new();
+        let split_secret = "{\"tok\":\"ghp_\u{202E}abcdefghijklmnopqrstuvwxyz1234567890\"}";
+        log.emit("audit.event", split_secret)?;
+        assert_eq!(log.len(), 1);
+        let ev = &log.events()[0];
+        assert!(ev.redacted_hits >= 1);
+        assert!(!ev.payload_json.contains("ghp_"));
+        assert!(!ev.payload_json.contains('\u{202E}'));
+
+        assert!(matches!(
+            log.emit("", "{}"),
+            Err(WasmError::InvalidModule(_))
+        ));
+        assert!(matches!(
+            log.emit("bad\u{202E}topic", "{}"),
+            Err(WasmError::InvalidModule(_))
+        ));
+        let huge = "a".repeat(MAX_EVENT_PAYLOAD_BYTES + 1);
+        assert!(matches!(
+            log.emit("audit.huge", &huge),
+            Err(WasmError::MemoryLimitExceeded)
+        ));
+        for idx in 1..MAX_INVOCATION_EVENTS {
+            log.emit(&format!("audit.e{idx}"), "{}")?;
+        }
+        assert!(matches!(
+            log.emit("audit.overflow", "{}"),
+            Err(WasmError::MemoryLimitExceeded)
+        ));
         Ok(())
     }
 }

@@ -64,8 +64,9 @@ pub use ptc::PtcVmRunner;
 pub use ptc::ir::{PtcEffectHost, PtcHostError};
 pub use runtime::{
     AllowlistPolicyGate, ExtensionCall, ExtensionRuntime, FailClosedPolicyGate,
-    InvocationCasHandleTable, MAX_CAS_READ_CHUNK_BYTES, MAX_INVOCATION_CAS_HANDLES,
-    SandboxedWasmHost, WasiV2PolicyGate, verdict_to_i32,
+    InvocationCasHandleTable, InvocationEvent, InvocationEventLog, MAX_CAS_READ_CHUNK_BYTES,
+    MAX_EVENT_PAYLOAD_BYTES, MAX_EVENT_TOPIC_BYTES, MAX_INVOCATION_CAS_HANDLES,
+    MAX_INVOCATION_EVENTS, SandboxedWasmHost, WasiV2PolicyGate, verdict_to_i32,
 };
 
 #[cfg(test)]

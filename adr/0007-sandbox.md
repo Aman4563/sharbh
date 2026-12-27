@@ -72,6 +72,15 @@ Sharbh may author a first-party pure-Rust typed `srx-ptc` bytecode interpreter b
 * Runs disposable `srx-wasm --worker-ptc --worker-fd <fd>` workers under 3-OS `srx-jail` (`JailPlan::inherit_handles`) with `srxd`-owned `Origin` taint and `AgentPolicyGate`.
 * Keeps `wasmtime >= 48.0.12` LTS AOT deferred to `v0.4.0` durable polyglot plugins (`FF-172`).
 
+## Addendum (`2026-12-27`, `FF-172`)
+
+`crates/srx-wasm` now ships an optional `--features aot-wasmtime` backend pinned to `wasmtime = "=48.0.12"` under `#![forbid(unsafe_code)]`:
+
+* Enables `epoch_interruption`, `trigger_crl_revoke_interrupt`, and `Trap::Interrupt => WasmError::Timeout` for prompt CRL revocation.
+* Persists ephemeral `0600` `.cwasm` cache files while lockfiles pin portable `.wasm` digests only.
+* Adds `InvocationCasHandleTable` (`64` handles, `32 KiB` chunks) and `InvocationEventLog` (`64` events, `4 KiB` payloads, sanitize-before-redact).
+* Binds capability-gated `sharbh:core@2.0.0` (`cas-store`, 4-state `policy-gate`, `event-stream`) and `wasi:clocks/monotonic-clock@0.3.0` via `SandboxedWasmHost::invoke_v2_with_events`.
+
 ## Exit Trigger
 
 Author `srx-ptc` or evaluate another `WASI` runtime if `wasmtime` LTS incurs an unpatched sandbox-escape CVE or misses startup budgets in CI.
