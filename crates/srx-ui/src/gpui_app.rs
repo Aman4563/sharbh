@@ -528,7 +528,7 @@ impl SharbhDesktopView {
             ui_density: if kiosk_tv {
                 srx_kit::density::UiDensity::Comfortable
             } else {
-                srx_kit::density::UiDensity::Normal
+                srx_kit::CANONICAL_SURFACE_DEFAULTS.density
             },
             pending_deferred_sync: defer_initial_sync,
             approval_capsule_open: false,

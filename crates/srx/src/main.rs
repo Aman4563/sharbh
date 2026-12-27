@@ -4044,12 +4044,12 @@ fn resolve_density_from_layers(
         .is_some()
     {
         (
-            srx_proto::UiDensity::Normal,
+            srx_kit::CANONICAL_SURFACE_DEFAULTS.density,
             srx_kit::DensitySource::UserGlobal,
         )
     } else {
         (
-            srx_proto::UiDensity::Normal,
+            srx_kit::CANONICAL_SURFACE_DEFAULTS.density,
             srx_kit::DensitySource::Default,
         )
     };

@@ -4117,7 +4117,8 @@ impl Default for MobileAppearanceState {
 }
 
 impl MobileAppearanceState {
-    /// Creates appearance state initialized to `sharbh-dark`, `Normal`, and `F2 Flat`.
+    /// Creates appearance state initialized from `srx_kit::CANONICAL_SURFACE_DEFAULTS`
+    /// (`TvKiosk` clamped to `Comfortable` + `F2 Flat`).
     pub fn new(surface_kind: SurfaceKind) -> Self {
         let is_tv = surface_kind == SurfaceKind::TvKiosk;
         Self {
@@ -4129,9 +4130,13 @@ impl MobileAppearanceState {
             density: if is_tv {
                 srx_kit::density::UiDensity::Comfortable
             } else {
-                srx_kit::density::UiDensity::Normal
+                srx_kit::CANONICAL_SURFACE_DEFAULTS.density
             },
-            fidelity: FidelityProfile::Flat,
+            fidelity: if is_tv {
+                FidelityProfile::Flat
+            } else {
+                srx_kit::CANONICAL_SURFACE_DEFAULTS.fidelity
+            },
             fallback_clamp_reason: None,
         }
     }
@@ -4197,6 +4202,7 @@ impl MobileAppearanceState {
             fidelity_u8: effective_fidelity as u8,
             card_radius_px: srx_kit::morph_card_radius_px(effective_fidelity),
             control_radius_px: srx_kit::morph_control_radius_px(effective_fidelity),
+            inner_radius_px: srx_kit::morph_inner_radius_px(effective_fidelity),
             badge_radius_px: srx_kit::morph_badge_radius_px(effective_fidelity),
             clamp_reason,
             bg_canvas_rgba: pack_rgba8(chrome.bg_canvas),

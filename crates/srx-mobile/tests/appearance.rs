@@ -103,22 +103,28 @@ fn ffi_appearance_defaults_density_tokens_and_catalog() {
     let handle = srx_mobile_create();
     assert_ne!(handle, 0);
 
-    // Defaults: sharbh-dark, Normal (1), F2 Flat (2), touch floors 44/48/64.
+    // Defaults: canonical `srx_kit::CANONICAL_SURFACE_DEFAULTS` (sharbh-dark, Normal, F3 Balanced, 12/10/7/6, 44/48/64).
     let initial = match call_frame(handle, &MobileRequest::GetAppearance) {
         Ok(MobileResponse::AppearanceSnapshot(dto)) => dto,
         other => panic!("unexpected initial appearance response: {other:?}"),
     };
-    assert_eq!(initial.theme_slug, "sharbh-dark");
+    let canonical = srx_kit::CANONICAL_SURFACE_DEFAULTS;
+    assert_eq!(initial.theme_slug, canonical.theme_slug);
     assert!(initial.is_dark);
     assert!(!initial.cvd_safe);
-    assert_eq!(initial.density_u8, 1);
-    assert_eq!(initial.fidelity_u8, 2);
-    assert_eq!(initial.card_radius_px, 8);
-    assert_eq!(initial.control_radius_px, 8);
-    assert_eq!(initial.badge_radius_px, 4);
-    assert!(initial.touch_target_ios_pt >= 44);
+    assert_eq!(initial.density_u8, canonical.density.to_u8());
+    assert_eq!(initial.fidelity_u8, canonical.fidelity as u8);
+    assert_eq!(initial.card_radius_px, canonical.card_radius_px);
+    assert_eq!(initial.control_radius_px, canonical.control_radius_px);
+    assert_eq!(initial.inner_radius_px, canonical.inner_radius_px);
+    assert_eq!(initial.badge_radius_px, canonical.badge_radius_px);
+    assert_eq!(
+        initial.inner_radius_px + canonical.segmented_inset_px,
+        initial.control_radius_px
+    );
+    assert!(initial.touch_target_ios_pt >= canonical.touch_min_target_px);
     assert!(initial.touch_target_android_dp >= 48);
-    assert!(initial.tv_touch_target_pt >= 64);
+    assert!(initial.tv_touch_target_pt >= canonical.tv_min_target_px);
     assert!(initial.clamp_reason.is_none());
 
     let expected_spec = spec_for(ThemeId::SharbhDark, false);
@@ -160,7 +166,7 @@ fn ffi_appearance_defaults_density_tokens_and_catalog() {
     assert!(!compact.is_dark);
     assert!(compact.cvd_safe);
     assert_eq!(compact.density_u8, 0);
-    assert_eq!(compact.fidelity_u8, 2);
+    assert_eq!(compact.fidelity_u8, 3);
     assert!(compact.density_card_pad_px < initial.density_card_pad_px);
     assert!(compact.density_row_h_px < initial.density_row_h_px);
     assert!(compact.touch_target_ios_pt >= 44);

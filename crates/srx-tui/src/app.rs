@@ -2627,7 +2627,10 @@ fn resolve_initial_density(
     if let Some(density) = user_density {
         return (density, srx_kit::DensitySource::UserGlobal);
     }
-    (srx_kit::UiDensity::Normal, srx_kit::DensitySource::Default)
+    (
+        srx_kit::CANONICAL_SURFACE_DEFAULTS.density,
+        srx_kit::DensitySource::Default,
+    )
 }
 
 #[cfg(test)]
