@@ -863,6 +863,27 @@ swept:
     admitted: 11
     rejected: 0
     notes: "Batch 41: admitted 11 peer-reviewed T1 threat DOIs across all non-security domains via OpenAlex+CrossRef (422 papers, 228 pr, 542 claims, d33/pr18/rec19/th6)."
+  - from: 2018-01-01
+    to: 2026-12-27
+    run: 2026-12-27
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 259
+    admitted: 12
+    rejected: 0
+    notes: "Batch 42: admitted 12 peer-reviewed T1 counterpoint DOIs across all 12 domains via OpenAlex+CrossRef (434 papers, 240 pr, 554 claims, d34/pr19/rec20/cp6)."
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -20050,6 +20071,532 @@ papers:
         sharbh_implication: Sharbh voice workflows in srx-voice must never grant privileged tool approval solely from speaker-verification scores; require explicit hardware or token confirmation.
         target_artifact: specs/collab.md
     limitations: Experiments run digital black-box audio queries against benchmark SASV architectures; live over-the-air acoustic playback adds room distortion.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.18653/2026.emnlp-main.2396
+    pinned_id: 10.18653/2026.emnlp-main.2396
+    channel: doi
+    title: "Context Compression for LLM Agents: A Survey of Methods, Failure Modes, and Evaluation"
+    authors:
+      - Yifei Wang
+      - Ziteng Wang
+      - Yuling Shi
+      - Silin Chen
+      - Xinrui Wang
+      - Yueqi Wang
+      - Beijun Shen
+      - Linjing Li
+      - Xiaodong Gu
+      - Julian McAuley
+      - Daniel Dajun Zeng
+    published: 2026-01-01
+    venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.emnlp-main.2396
+    pdf_url: null
+    doi: 10.18653/2026.emnlp-main.2396
+    code_url: null
+    domain: agents
+    subdomain: context-compression-limits
+    sharbh_components:
+      - srx-agent
+      - srx-memory
+    target_artifacts:
+      - specs/agent.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This EMNLP 2026 survey classifies agent context compression across target, mechanism, and control policy, and maps three recurring failure modes."
+    claims:
+      - id: C1
+        claim: "Agent context compression loses temporal dependencies and actionable state through pre-compression error, in-compression loss, and post-compression access failure."
+        evidence: "EMNLP 2026 synthesizes heterogeneous agent trajectory compression across software engineering, web navigation, and deep research into failures F1, F2, and F3."
+        sharbh_implication: Sharbh agent compaction in srx-agent must retain verbatim tool-state anchors and support deterministic replay outside lossy summary windows.
+        target_artifact: specs/agent.md
+    limitations: This qualitative survey compares diverse frameworks without a single unified benchmark score across identical hardware and model snapshots.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1007/s41019-026-00377-3
+    pinned_id: 10.1007/s41019-026-00377-3
+    channel: doi
+    title: "ACC: Cloud-Assisted Database Synchronization for End-to-Cloud Mobile Collaboration under Intermittent Connectivity"
+    authors:
+      - Wenbo Zhao
+      - Longhai Li
+      - Hui Li
+      - Mingtao Chen
+      - Kaijie Gu
+      - Haotian Sun
+      - Yuheng Chang
+      - Mingzhe Wang
+      - Jiangtao Cui
+    published: 2026-12-02
+    venue: Data Science and Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1007/s41019-026-00377-3
+    pdf_url: null
+    doi: 10.1007/s41019-026-00377-3
+    code_url: null
+    domain: crdt
+    subdomain: sync-overhead-tradeoffs
+    sharbh_components:
+      - srx-collab
+      - srx-store
+    target_artifacts:
+      - specs/collab.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This Data Science and Engineering 2026 paper evaluates ACC branch-and-merge database sync against local-first CRDT and Merkle-tree baselines.
+    claims:
+      - id: C1
+        claim: CRDT database sync incurs heavy communication cost on intermittent mobile links; ACC cuts end-to-end latency by over 90% versus Triplit.
+        evidence: Evaluations show ACC adds under 10% write latency over native SQLite and cuts offline repair time by up to 96.45% and CPU load by 94.09%.
+        sharbh_implication: Sharbh sync in srx-collab should reserve fine-grained CRDT state for live editor buffers and use compact delta packs for offline SQLite replicas.
+        target_artifact: specs/collab.md
+    limitations: ACC assumes a cloud-assisted state transition DAG; strictly peer-to-peer air-gapped teams cannot rely on a central coordinator.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.26615/978-954-452-098-4-124
+    pinned_id: 10.26615/978-954-452-098-4-124
+    channel: doi
+    title: "The Hidden Cost of Structure: How Constrained Decoding Affects Language Model Performance"
+    authors:
+      - Maximilian Schall
+      - Gerard de Melo
+    published: 2025-01-01
+    venue: International Conference Recent Advances in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.26615/978-954-452-098-4-124
+    pdf_url: null
+    doi: 10.26615/978-954-452-098-4-124
+    code_url: null
+    domain: decoding
+    subdomain: structure-accuracy-tax
+    sharbh_components:
+      - srx-infer
+      - srx-agent
+    target_artifacts:
+      - specs/agent.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This RANLP 2025 study tests 11 language models across multiple benchmarks to measure task-accuracy effects from strict token-level grammar masks.
+    claims:
+      - id: C1
+        claim: Strict constrained decoding degrades instruction-tuned models on complex generation tasks by push into lower-probability structured tokens.
+        evidence: RANLP 2025 compares base and instruction-tuned models across 11 systems via log-probability analysis and finds base models gain while tuned models drop.
+        sharbh_implication: Sharbh local inference in srx-infer should allow free-form reasoning blocks before schema-masked JSON tool calls and adapt few-shot examples.
+        target_artifact: specs/agent.md
+    limitations: Experiments evaluate 11 models on selected NLP benchmarks; newer grammar-tuned reasoning models may exhibit smaller accuracy drops.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1145/3793302.3793349
+    pinned_id: 10.1145/3793302.3793349
+    channel: doi
+    title: Speed at the Cost of Quality
+    authors:
+      - Hao He
+      - Courtney Miller
+      - Shyam Agarwal
+      - Christian Kästner
+      - Bogdan Vasilescu
+    published: 2026-04-13
+    venue: Proceedings of the 23rd International Conference on Mining Software Repositories
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3793302.3793349
+    pdf_url: null
+    doi: 10.1145/3793302.3793349
+    code_url: null
+    domain: editor
+    subdomain: ai-editor-debt
+    sharbh_components:
+      - srx-edit
+      - srx-verify
+    target_artifacts:
+      - specs/surfaces.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This MSR 2026 Distinguished Paper uses difference-in-differences and panel GMM estimation to measure project-level Cursor AI adoption outcomes.
+    claims:
+      - id: C1
+        claim: "AI editor adoption produces a transient velocity boost followed by persistent static-analysis warnings, higher complexity, and slower long-term delivery."
+        evidence: MSR 2026 matches open-source GitHub adopters against controls and links warning and complexity growth to subsequent velocity slowdowns.
+        sharbh_implication: "Sharbh editor workflows in srx-edit must gate agent-written patches behind automated clippy, complexity, and static-analysis checks before commit."
+        target_artifact: specs/surfaces.md
+    limitations: Observational open-source GitHub matches may miss private enterprise review gates and unmeasured developer experience shifts.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.18653/v1/2026.trustnlp-main.27
+    pinned_id: 10.18653/v1/2026.trustnlp-main.27
+    channel: doi
+    title: A Systematic Taxonomy of Failure Modes in Retrieval-Augmented Generation Systems
+    authors:
+      - Anupama Garani
+    published: 2026-01-01
+    venue: Proceedings of the 6th Workshop on Trustworthy NLP (TrustNLP 2026)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2026.trustnlp-main.27
+    pdf_url: null
+    doi: 10.18653/v1/2026.trustnlp-main.27
+    code_url: null
+    domain: memory
+    subdomain: rag-failure-taxonomy
+    sharbh_components:
+      - srx-memory
+      - srx-index
+    target_artifacts:
+      - specs/agent.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This TrustNLP 2026 paper reviews 48 sources to construct a 33-mode taxonomy across seven RAG pipeline stages with explicit evidence grades.
+    claims:
+      - id: C1
+        claim: "Twelve of 33 RAG failure modes lack peer-reviewed empirical evidence, and all eight agentic orchestration failure modes sit inside that gap."
+        evidence: "TrustNLP 2026 grades 48 sources across ingestion, representation, retrieval, generation, evaluation, deployment, and agentic orchestration stages."
+        sharbh_implication: "Sharbh memory evals in srx-memory must instrument ingestion, representation, and agentic retrieval stages instead of single-stage recall scores."
+        target_artifact: specs/agent.md
+    limitations: The structured review covers 48 selected sources and reports qualitative evidence grades without new controlled runtime benchmarks.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1145/3669940.3707249
+    pinned_id: 10.1145/3669940.3707249
+    channel: doi
+    title: "Segue & ColorGuard: Optimizing SFI Performance and Scalability on Modern Architectures"
+    authors:
+      - Shravan Narayan
+      - Tal Garfinkel
+      - Evan Johnson
+      - Zachary Yedidia
+      - Yingchen Wang
+      - Andrew Brown
+      - Anjo Vahldiek-Oberwagner
+      - Michael LeMay
+      - Wenyong Huang
+      - Xin Wang
+      - Mingqiu Sun
+      - Dean Tullsen
+      - Deian Stefan
+    published: 2025-03-30
+    venue: "Proceedings of the 30th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 1"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3669940.3707249
+    pdf_url: null
+    doi: 10.1145/3669940.3707249
+    code_url: null
+    domain: security
+    subdomain: wasm-sfi-overhead
+    sharbh_components:
+      - srx-sandbox
+      - srx-wasm
+    target_artifacts:
+      - specs/sandbox.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This ASPLOS 2025 paper quantifies software fault isolation overhead and virtual-address waste in WebAssembly runtimes such as Wasmtime, WAMR, and Wasm2c."
+    claims:
+      - id: C1
+        claim: Default software-based WebAssembly sandboxes impose steep memory-instrumentation overhead and guard-region waste unless paired with hardware assistance.
+        evidence: ASPLOS 2025 eliminates 44.7% of Wasm SPEC CPU 2006 overhead with Segue and scales concurrent instances up to 15x with ColorGuard.
+        sharbh_implication: Sharbh plugin isolation in srx-sandbox must budget virtual-address reservations and monitor Wasmtime runtime overhead on dense multi-tenant hosts.
+        target_artifact: specs/sandbox.md
+    limitations: Segue and ColorGuard rely on x86-64 segmentation and Intel MPK features absent on standard ARM64 Apple Silicon laptops.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.3390/app16105160
+    pinned_id: 10.3390/app16105160
+    channel: doi
+    title: "On the Challenges and Opportunities of Fuzzing via Large Language Models: A Review"
+    authors:
+      - Yiqing Sun
+      - Villads H. Andersen
+      - Gaurav Choudhary
+      - Nicola Dragoni
+    published: 2026-05-21
+    venue: Applied Sciences
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.3390/app16105160
+    pdf_url: null
+    doi: 10.3390/app16105160
+    code_url: null
+    domain: fuzzing
+    subdomain: llm-fuzzing-gaps
+    sharbh_components:
+      - srx-fuzz
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This Applied Sciences 2026 review evaluates LLM integration across fuzz workflows and documents uneven task coverage and absent shared standards.
+    claims:
+      - id: C1
+        claim: "LLM fuzz research concentrates on test-case generation while defect detection, post-processing, and shared benchmarks remain under-developed."
+        evidence: "Applied Sciences 2026 compares LLM fuzz tools against pre-LLM deep learning fuzzers across workflow stages, target types, and evaluation setups."
+        sharbh_implication: "Sharbh verification lanes in srx-verify must pair LLM seed generators with deterministic crash triage, deduplication, and pinned corpora."
+        target_artifact: specs/verify.md
+    limitations: This narrative review synthesizes published studies without re-running controlled fuzz campaigns on common hardware.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.3389/frobt.2026.1877762
+    pinned_id: 10.3389/frobt.2026.1877762
+    channel: doi
+    title: OpenAI single-agent LLM architecture reduces computational overhead relative to multi-agent orchestration in a simulated mars rover decision-support benchmark
+    authors:
+      - Dan Sanabria
+    published: 2026-07-06
+    venue: Frontiers in Robotics and AI
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.3389/frobt.2026.1877762
+    pdf_url: null
+    doi: 10.3389/frobt.2026.1877762
+    code_url: null
+    domain: orchestration
+    subdomain: multi-agent-tax
+    sharbh_components:
+      - srx-flow
+      - srx-kernel
+    target_artifacts:
+      - specs/kernel.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This Frontiers in Robotics and AI 2026 study compares single-agent and multi-agent LLM orchestration across 100 controlled mission scenarios.
+    claims:
+      - id: C1
+        claim: "Multi-agent orchestration adds token cost, latency, and false-positive hazards without significant decision-quality gains when inputs fit one context."
+        evidence: "Across 100 simulated scenarios, a single-agent baseline uses fewer tokens and lower runtime while multi-agent pipelines yield extra false-positive hazards."
+        sharbh_implication: Sharbh task routing in srx-flow must default to one capable agent for bounded tasks and fan out only when parallel context exceeds one window.
+        target_artifact: specs/kernel.md
+    limitations: Experiments cover 100 short-context simulated decision scenarios; long-horizon multi-file repository edits may reward parallel subagents.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.18653/2026.emnlp-main.2451
+    pinned_id: 10.18653/2026.emnlp-main.2451
+    channel: doi
+    title: "MacAgentBench: Benchmarking AI Agents on Real-World macOS Desktop"
+    authors:
+      - Yikun Fu
+      - Bowen Fu
+      - Zhenyu Wu
+      - Shuang Cheng
+      - Xiaowei Sun
+      - Bowen Yang
+      - Zehao Li
+      - Yibo Zhao
+      - Zichen Ding
+      - Zhoumianze Liu
+      - Shijie Wang
+      - Biqing Qi
+      - Bowen Zhou
+    published: 2026-01-01
+    venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.emnlp-main.2451
+    pdf_url: null
+    doi: 10.18653/2026.emnlp-main.2451
+    code_url: null
+    domain: terminal
+    subdomain: hybrid-cli-gui-gaps
+    sharbh_components:
+      - srx-pty
+      - srx-oracle
+    target_artifacts:
+      - specs/pty.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This EMNLP 2026 benchmark evaluates 16 models across three desktop frameworks on 676 macOS tasks that mix CLI and GUI workflows.
+    claims:
+      - id: C1
+        claim: "Top CLI-GUI agent stacks still fail over a quarter of real-world desktop tasks, and binary pass scores hide sub-goal divergence."
+        evidence: "EMNLP 2026 reports 73.7% Pass@1 for OpenClaw with Claude Opus 4.6, 66.9% for Agent-S3, and 39.2% for a vanilla baseline across 25 macOS apps."
+        sharbh_implication: Sharbh CLI-GUI benchmarks in srx-pty must score deterministic intermediate checkpoints rather than rely on binary final exit status.
+        target_artifact: specs/pty.md
+    limitations: MacAgentBench evaluates macOS applications only; Linux Wayland and Windows desktop accessibility APIs show distinct failure profiles.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1145/3808664
+    pinned_id: 10.1145/3808664
+    channel: doi
+    title: In-Network Retransmissions for Encrypted Transport Protocols
+    authors:
+      - Gina Yuan
+      - Thea Rossman
+      - Michael Welzl
+      - Keith Winstein
+    published: 2026-06-01
+    venue: Proceedings of the ACM on Networking
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3808664
+    pdf_url: null
+    doi: 10.1145/3808664
+    code_url: null
+    domain: transport
+    subdomain: encrypted-loss-recovery
+    sharbh_components:
+      - srx-proto
+      - srx-relay
+    target_artifacts:
+      - specs/proto.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This PACMNET 2026 paper addresses encrypted transport loss recovery on lossy links with Rateless IBLT reconciliation and receiver-aware SACK delays.
+    claims:
+      - id: C1
+        claim: End-to-end encrypted protocols such as QUIC confuse wireless packet loss with congestion and trigger avoidable retransmissions and tail latency.
+        evidence: PACMNET 2026 demonstrates lower tail latency for real-time media and higher HTTP/3 goodput when receivers coordinate with local loss recovery.
+        sharbh_implication: Sharbh relay profiles in srx-proto should budget loss-recovery tail latency over unstable wireless links rather than assume QUIC eliminates loss stalls.
+        target_artifact: specs/proto.md
+    limitations: "Network-originated retransmission requires cooperative middleboxes and receiver awareness, which standard public Internet paths do not yet deploy."
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1145/3808209
+    pinned_id: 10.1145/3808209
+    channel: doi
+    title: "Satisfiability Solving with LLMs: A Matched-Pair Evaluation of Reasoning Capability"
+    authors:
+      - Leizhen Zhang
+      - Shuhan Chen
+      - Sheng Chen
+    published: 2026-06-30
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3808209
+    pdf_url: null
+    doi: 10.1145/3808209
+    code_url: null
+    domain: verification
+    subdomain: llm-sat-limits
+    sharbh_components:
+      - srx-verify
+      - srx-policy
+    target_artifacts:
+      - specs/verify.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This PACMSE FSE 2026 study evaluates LLM Boolean satisfiability skills with matched SAT/UNSAT formula pairs and canonical problem reductions.
+    claims:
+      - id: C1
+        claim: Standard accuracy metrics overstate LLM constraint checks because models exhibit satisfiability bias and fail sharply as variable count grows.
+        evidence: "FSE 2026 pairs minimally altered SAT/UNSAT formulas across CNF, Vertex Cover, and 3D-packing reductions and measures Accurate Differentiation Rate."
+        sharbh_implication: Sharbh policy and proof gates in srx-verify must delegate satisfiability checks to deterministic SMT solvers rather than LLM judgment.
+        target_artifact: specs/verify.md
+    limitations: "Experiments test 2-SAT, 3-SAT, and two canonical reductions; domain-specific invariant synthesis with solver feedback remains distinct."
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.3390/technologies13120591
+    pinned_id: 10.3390/technologies13120591
+    channel: doi
+    title: "Turn-Taking Modelling in Conversational Systems: A Review of Recent Advances"
+    authors:
+      - Rutherford Agbeshi Patamia
+      - Ha Pham Thien Dinh
+      - Ming Liu
+      - Akansel Cosgun
+    published: 2025-12-15
+    venue: Technologies
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.3390/technologies13120591
+    pdf_url: null
+    doi: 10.3390/technologies13120591
+    code_url: null
+    domain: voice
+    subdomain: turn-taking-latency-tradeoffs
+    sharbh_components:
+      - srx-voice
+      - srx-vad
+    target_artifacts:
+      - specs/collab.md
+    relation: counterpoint
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This Technologies 2025 review analyzes voice activity detection, hold-versus-shift timing, and turn-floor offset trade-offs in spoken dialogue systems."
+    claims:
+      - id: C1
+        claim: Simple pause-based turn heuristics cut unwanted interruptions at the cost of unnatural response delays and fail to separate hold from shift pauses.
+        evidence: "Technologies 2025 synthesizes linguistic, prosodic, and multimodal timing evidence and documents cross-linguistic variation in turn-floor offsets."
+        sharbh_implication: Sharbh voice pipelines in srx-vad should expose tunable silence-hold thresholds and pair VAD cues with prosodic or explicit push-to-talk modes.
+        target_artifact: specs/collab.md
+    limitations: This literature review synthesizes prior dialogue studies without a new multilingual real-time benchmark on developer voice commands.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-27
