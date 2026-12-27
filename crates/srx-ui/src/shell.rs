@@ -1723,7 +1723,7 @@ impl DesktopShell {
         resolved
     }
 
-    /// Resolves and applies a unified 3-axis theme request (`INV-SURF-02`, all 62 themes).
+    /// Resolves and applies a unified 3-axis theme request (`INV-SURF-02`, all 64 themes).
     pub fn apply_resolved_theme_ref(
         &mut self,
         input: ResolveInput<'_>,

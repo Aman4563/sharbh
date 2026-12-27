@@ -4270,7 +4270,7 @@ impl MobileAppearanceState {
         Ok(self.snapshot())
     }
 
-    /// Returns the static catalog of all 62 compiled themes (22 Trinity + 40 MIT Community).
+    /// Returns the static catalog of all 64 compiled themes (24 Vyuha + 40 MIT Community).
     pub fn theme_catalog() -> Vec<crate::MobileThemeEntry> {
         srx_icons::community::ThemeRef::all_catalog()
             .iter()

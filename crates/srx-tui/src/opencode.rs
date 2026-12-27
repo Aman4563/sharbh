@@ -1,5 +1,5 @@
 //! OpenCode TUI parity state: multiline composer, cursor/history, `@`/`/` autocomplete,
-//! `!` shell mode, interactive pickers (all 62 catalog themes), `/btw` overlay, and scrollable diff.
+//! `!` shell mode, interactive pickers (all 64 catalog themes), `/btw` overlay, and scrollable diff.
 
 /// Interactive picker modal kind (`Ctrl+P` command palette, models, agents, themes, sessions,
 /// settings, and machines).
@@ -20,7 +20,7 @@ impl PickerKind {
             Self::CommandPalette => "Command Palette (Ctrl+P)",
             Self::ModelPicker => "Select Model (42 Providers)",
             Self::AgentPicker => "Select Agent Mode",
-            Self::ThemePicker => "Select Theme (22 Trinity + 40 OSS)",
+            Self::ThemePicker => "Select Theme (24 Vyuha + 40 OSS)",
             Self::SessionPicker => "Switch Session",
             Self::SettingsPicker => "Settings (14 Categories)",
             Self::MachinePicker => "Switch Machine (Local/SSH/WSL/Iroh)",
@@ -73,7 +73,7 @@ impl PickerModal {
                     "Switch Agent Mode",
                     "Build / Plan / General / Explore",
                 ),
-                item("/themes", "Switch Theme", "All 62 Trinity + OSS themes"),
+                item("/themes", "Switch Theme", "All 64 Vyuha + OSS themes"),
                 item(
                     "/sessions",
                     "Switch Session",
@@ -185,7 +185,7 @@ impl PickerModal {
                 .collect(),
             PickerKind::SettingsPicker => vec![
                 item("general", "General", "Locale and startup defaults"),
-                item("appearance", "Appearance", "22 Trinity + 40 OSS themes"),
+                item("appearance", "Appearance", "24 Vyuha + 40 OSS themes"),
                 item("providers", "Providers", "42 offline providers"),
                 item("models", "Models", "Effort, favorites, 20% buffer"),
                 item("agents", "Agents", "Build / Plan / General / Explore"),
@@ -464,9 +464,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picker_has_all_62_themes_and_filters() {
+    fn picker_has_all_64_themes_and_filters() {
         let mut p = PickerModal::open(PickerKind::ThemePicker, &[]);
-        assert_eq!(p.items.len(), 62);
+        assert_eq!(p.items.len(), 64);
         assert!(p.items.iter().all(|it| it.label.starts_with("[■■■] ")));
         assert!(
             p.items

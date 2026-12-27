@@ -225,13 +225,13 @@ fn ffi_appearance_defaults_density_tokens_and_catalog() {
     assert!(comfortable.touch_target_android_dp >= 48);
     assert!(comfortable.tv_touch_target_pt >= 64);
 
-    // ThemeCatalog returns all 62 compiled themes (22 trinity + 40 community) with swatch colors.
+    // ThemeCatalog returns all 64 compiled themes (24 Vyuha + 40 community) with swatch colors.
     let themes: Vec<MobileThemeEntry> = match call_frame(handle, &MobileRequest::ListThemes) {
         Ok(MobileResponse::ThemeCatalog(list)) => list,
         other => panic!("unexpected theme catalog response: {other:?}"),
     };
-    assert_eq!(themes.len(), 62);
-    assert_eq!(themes.iter().filter(|t| t.group == "trinity").count(), 22);
+    assert_eq!(themes.len(), 64);
+    assert_eq!(themes.iter().filter(|t| t.group == "trinity").count(), 24);
     assert_eq!(themes.iter().filter(|t| t.group == "community").count(), 40);
     assert!(themes.iter().any(|t| t.slug == "sharbh-dark" && t.is_dark));
     assert!(themes.iter().any(|t| t.slug == "patra-light" && !t.is_dark));

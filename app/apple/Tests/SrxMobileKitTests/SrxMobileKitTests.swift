@@ -908,17 +908,22 @@ final class SrxMobileKitTests: XCTestCase {
         let telemetry = SrxMorphTelemetry(refreshHz: 240, thermal: .nominal)
         let expected: [(SrxMorphProfile, Double, Double, Bool, Bool, Bool)] = [
             (.f0, 0, 0, false, false, false),
-            (.f1, 4, 0, false, false, false),
+            (.f1, 3, 0, false, false, false),
             (.f2, 8, 0, false, false, true),
             (.f3, 12, 6, false, false, true),
-            (.f4, 16, 12, true, false, true),
-            (.f5, 20, 18, true, true, true),
+            (.f4, 14, 12, true, false, true),
+            (.f5, 14, 18, true, true, true),
         ]
         for (profile, radius, shadow, glass, glow, anim) in expected {
             let intent = SrxMorphPolicy.evaluate(mode: .fixed(profile), telemetry: telemetry)
             XCTAssertEqual(intent.profile, profile)
             XCTAssertEqual(intent.cardCornerRadius, radius)
             XCTAssertEqual(intent.cardShadowRadius, shadow)
+            if profile == .f3 {
+                XCTAssertEqual(intent.controlCornerRadius, 10)
+                XCTAssertEqual(intent.innerCornerRadius, 7)
+                XCTAssertEqual(intent.badgeCornerRadius, 6)
+            }
             XCTAssertEqual(intent.glassBlurEnabled, glass)
             XCTAssertEqual(intent.specularGlowEnabled, glow)
             XCTAssertEqual(intent.animationsEnabled, anim)
@@ -1191,7 +1196,11 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertTrue(initial.isDark)
         XCTAssertFalse(initial.cvdSafe)
         XCTAssertEqual(initial.density, .normal)
-        XCTAssertEqual(initial.fidelityU8, 2)
+        XCTAssertEqual(initial.fidelityU8, 3)
+        XCTAssertEqual(initial.cardRadiusPx, 12)
+        XCTAssertEqual(initial.controlRadiusPx, 10)
+        XCTAssertEqual(initial.innerRadiusPx, 7)
+        XCTAssertEqual(initial.badgeRadiusPx, 6)
         XCTAssertGreaterThanOrEqual(initial.touchTargetIosPt, 44)
         XCTAssertGreaterThanOrEqual(initial.touchTargetAndroidDp, 48)
         XCTAssertGreaterThanOrEqual(initial.tvTouchTargetPt, 64)
@@ -1206,7 +1215,7 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertFalse(compact.isDark)
         XCTAssertTrue(compact.cvdSafe)
         XCTAssertEqual(compact.density, .compact)
-        XCTAssertEqual(compact.fidelityU8, 2)
+        XCTAssertEqual(compact.fidelityU8, 3)
         XCTAssertLessThan(compact.densityCardPadPx, initial.densityCardPadPx)
         XCTAssertGreaterThanOrEqual(compact.touchTargetIosPt, 44)
 
@@ -1216,7 +1225,7 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertEqual(colors.capsuleCedarBgRgba, compact.capsuleCedarBgRgba)
 
         let themes = try bridge.listThemes()
-        XCTAssertEqual(themes.count, 22)
+        XCTAssertEqual(themes.count, 64)
         let hcMatches = themes.filter {
             $0.matches(query: "", groupFilter: .trinity, polarityFilter: .highContrast)
         }
@@ -1224,7 +1233,7 @@ final class SrxMobileKitTests: XCTestCase {
         let communityMatches = themes.filter {
             $0.matches(query: "", groupFilter: .community, polarityFilter: .all)
         }
-        XCTAssertTrue(communityMatches.isEmpty)
+        XCTAssertEqual(communityMatches.count, 40)
 
         // TV kiosk locks Comfortable density and rejects mutation.
         let tvBridge = SrxMobileBridge()
@@ -1232,6 +1241,10 @@ final class SrxMobileKitTests: XCTestCase {
         let tvInitial = try tvBridge.getAppearance()
         XCTAssertEqual(tvInitial.density, .comfortable)
         XCTAssertEqual(tvInitial.fidelityU8, 2)
+        XCTAssertEqual(tvInitial.cardRadiusPx, 8)
+        XCTAssertEqual(tvInitial.controlRadiusPx, 8)
+        XCTAssertEqual(tvInitial.innerRadiusPx, 5)
+        XCTAssertEqual(tvInitial.badgeRadiusPx, 4)
         XCTAssertEqual(tvInitial.tvTouchTargetPt, 64)
         XCTAssertThrowsError(
             try tvBridge.setAppearance(

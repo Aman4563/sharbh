@@ -126,11 +126,11 @@ class MorphPolicyTest {
     fun visualTokensScaleAcrossAllSixProfilesAndWireHelpers() {
         val expected = listOf(
             Triple(SrxMorphProfile.F0, 0, 0),
-            Triple(SrxMorphProfile.F1, 4, 0),
+            Triple(SrxMorphProfile.F1, 3, 0),
             Triple(SrxMorphProfile.F2, 8, 0),
             Triple(SrxMorphProfile.F3, 12, 4),
-            Triple(SrxMorphProfile.F4, 16, 8),
-            Triple(SrxMorphProfile.F5, 20, 12),
+            Triple(SrxMorphProfile.F4, 14, 8),
+            Triple(SrxMorphProfile.F5, 14, 12),
         )
         assertEquals(7, SrxMorphSliderMode.allSteps.size)
         assertEquals(6, SrxMorphSliderMode.fixedSteps.size)

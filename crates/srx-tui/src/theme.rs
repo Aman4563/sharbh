@@ -54,7 +54,7 @@ pub const MAX_THEME_JSON_BYTES: usize = 65_536;
 /// Minimum required WCAG 2.1 contrast ratio for foreground/background text pairs.
 pub const MIN_THEME_CONTRAST_RATIO: f64 = 4.5;
 
-/// Canonical count of built-in WCAG-validated data-only JSON themes (`22` Trinity + `40` OSS = `62`).
+/// Canonical count of built-in WCAG-validated data-only JSON themes (`24` Vyuha + `40` OSS = `64`).
 pub const BUILTIN_JSON_THEME_COUNT: usize =
     srx_icons::theme::THEME_COUNT + srx_icons::community::COMMUNITY_COUNT;
 
@@ -62,7 +62,7 @@ fn format_hex_rgb(c: Rgba8) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
 }
 
-/// Returns all built-in JSON theme slugs (`62` themes, `>= 33` per `FF-064`).
+/// Returns all built-in JSON theme slugs (`64` themes, `>= 33` per `FF-064`).
 pub fn builtin_json_theme_slugs() -> Vec<&'static str> {
     srx_icons::community::ThemeRef::all_catalog()
         .iter()
@@ -105,7 +105,7 @@ pub fn builtin_json_theme(slug: &str) -> Result<ThemeSchemaDocument, TuiError> {
     validate_theme_json(&json)
 }
 
-/// Builds and strictly validates all `62` built-in JSON themes (`FF-064`).
+/// Builds and strictly validates all `64` built-in JSON themes (`FF-064`).
 pub fn all_builtin_json_themes() -> Result<Vec<ThemeSchemaDocument>, TuiError> {
     srx_icons::community::ThemeRef::all_catalog()
         .iter()

@@ -465,13 +465,13 @@ fn tab_context_local_shift_tab_safe_mode_palette_help_and_theme_picker_swatches(
     assert!(app.picker.is_some());
     assert!(buffer_text(&render_to_term(&app, 100, 30)).contains("Command Palette"));
 
-    // ThemePicker renders [■■■] swatches, Dark/Light polarity, and unified 62-theme catalog.
+    // ThemePicker renders [■■■] swatches, Dark/Light polarity, and unified 64-theme catalog.
     app.picker = Some(PickerModal::open(PickerKind::ThemePicker, &[]));
     let theme_screen = buffer_text(&render_to_term(&app, 120, 40));
     assert!(theme_screen.contains("[■■■] sharbh-dark"));
     assert!(theme_screen.contains("Dark"));
     assert!(theme_screen.contains("Light"));
-    assert!(theme_screen.contains("22 Trinity + 40 OSS"));
+    assert!(theme_screen.contains("24 Vyuha + 40 OSS"));
     assert!(theme_screen.contains("Trinity"));
 
     // Legacy TUI alias and community OSS theme resolve directly via ThemeRef.

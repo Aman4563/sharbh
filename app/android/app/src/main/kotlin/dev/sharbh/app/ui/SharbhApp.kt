@@ -2125,7 +2125,7 @@ private fun PairScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Appearance (22 Schema v2 Themes)", style = MaterialTheme.typography.titleMedium)
+                    Text("Appearance (64 Built-In Themes)", style = MaterialTheme.typography.titleMedium)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,

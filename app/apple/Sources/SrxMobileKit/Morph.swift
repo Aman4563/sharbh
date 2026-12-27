@@ -208,6 +208,9 @@ public struct SrxMorphEffectIntent: Equatable, Sendable {
     public let zone0OpaqueLocked: Bool
     public let cardCornerRadius: Double
     public let cardShadowRadius: Double
+    public let controlCornerRadius: Double
+    public let innerCornerRadius: Double
+    public let badgeCornerRadius: Double
 
     public init(
         profile: SrxMorphProfile,
@@ -217,7 +220,10 @@ public struct SrxMorphEffectIntent: Equatable, Sendable {
         animationsEnabled: Bool,
         zone0OpaqueLocked: Bool,
         cardCornerRadius: Double,
-        cardShadowRadius: Double
+        cardShadowRadius: Double,
+        controlCornerRadius: Double = 10,
+        innerCornerRadius: Double = 7,
+        badgeCornerRadius: Double = 6
     ) {
         self.profile = profile
         self.targetRefreshHz = targetRefreshHz
@@ -227,6 +233,9 @@ public struct SrxMorphEffectIntent: Equatable, Sendable {
         self.zone0OpaqueLocked = zone0OpaqueLocked
         self.cardCornerRadius = cardCornerRadius
         self.cardShadowRadius = cardShadowRadius
+        self.controlCornerRadius = controlCornerRadius
+        self.innerCornerRadius = innerCornerRadius
+        self.badgeCornerRadius = badgeCornerRadius
     }
 }
 
@@ -246,7 +255,10 @@ public enum SrxMorphPolicy {
                 animationsEnabled: false,
                 zone0OpaqueLocked: true,
                 cardCornerRadius: 8,
-                cardShadowRadius: 0
+                cardShadowRadius: 0,
+                controlCornerRadius: 8,
+                innerCornerRadius: 5,
+                badgeCornerRadius: 4
             )
         }
 
@@ -280,13 +292,22 @@ public enum SrxMorphPolicy {
         let anim = profile >= .f2 && !telemetry.reduceMotion
 
         let cornerRadius: Double
+        let controlRadius: Double
+        let innerRadius: Double
+        let badgeRadius: Double
         switch profile {
-        case .f0: cornerRadius = 0
-        case .f1: cornerRadius = 4
-        case .f2: cornerRadius = 8
-        case .f3: cornerRadius = 12
-        case .f4: cornerRadius = 16
-        case .f5: cornerRadius = 20
+        case .f0:
+            cornerRadius = 0; controlRadius = 0; innerRadius = 0; badgeRadius = 0
+        case .f1:
+            cornerRadius = 3; controlRadius = 3; innerRadius = 0; badgeRadius = 2
+        case .f2:
+            cornerRadius = 8; controlRadius = 8; innerRadius = 5; badgeRadius = 4
+        case .f3:
+            cornerRadius = 12; controlRadius = 10; innerRadius = 7; badgeRadius = 6
+        case .f4:
+            cornerRadius = 14; controlRadius = 10; innerRadius = 7; badgeRadius = 6
+        case .f5:
+            cornerRadius = 14; controlRadius = 10; innerRadius = 7; badgeRadius = 6
         }
 
         let shadowRadius: Double
@@ -308,7 +329,10 @@ public enum SrxMorphPolicy {
             animationsEnabled: anim,
             zone0OpaqueLocked: true,
             cardCornerRadius: cornerRadius,
-            cardShadowRadius: shadowRadius
+            cardShadowRadius: shadowRadius,
+            controlCornerRadius: controlRadius,
+            innerCornerRadius: innerRadius,
+            badgeCornerRadius: badgeRadius
         )
     }
 }

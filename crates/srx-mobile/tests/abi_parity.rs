@@ -1422,3 +1422,27 @@ fn native_ui_wires_shell_tools_sheet_and_2x2_tv_wallboard() {
         assert!(kt_ui.contains(token), "SharbhApp.kt missing {token}");
     }
 }
+
+#[test]
+fn mobile_appearance_dto_decodes_radius_fields_in_rust_postcard_order() {
+    let root = repo_root();
+    let swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Appearance.swift"))
+            .unwrap_or_else(|e| panic!("read Appearance.swift: {e}"));
+    let kotlin = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ffi/AppearanceBridge.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read AppearanceBridge.kt: {e}"));
+
+    let swift_needle = "fidelityU8: try decoder.readU8(),\n            cardRadiusPx: try decoder.readU16(),\n            controlRadiusPx: try decoder.readU16(),\n            innerRadiusPx: try decoder.readU16(),\n            badgeRadiusPx: try decoder.readU16(),\n            clampReason: try decoder.readOptionalString(),";
+    assert!(
+        swift.contains(swift_needle),
+        "Appearance.swift must decode radius fields in exact Rust postcard order"
+    );
+
+    let kotlin_needle = "fidelityU8 = dec.readU8().toInt(),\n            cardRadiusPx = dec.readU16(),\n            controlRadiusPx = dec.readU16(),\n            innerRadiusPx = dec.readU16(),\n            badgeRadiusPx = dec.readU16(),\n            clampReason = dec.readOptionalString(),";
+    assert!(
+        kotlin.contains(kotlin_needle),
+        "AppearanceBridge.kt must decode radius fields in exact Rust postcard order"
+    );
+}

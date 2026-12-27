@@ -73,7 +73,7 @@ use std::process::ExitCode;
     version,
     about = "Unified Sharbh terminal UI (TTY) and scriptable CLI (subcommands or piped output).",
     subcommand_precedence_over_arg = true,
-    after_help = "Quick Start:\n  srx                              Start the interactive TUI\n  srx -p \"summarize git status\"    Run a one-shot prompt\n  srx theme list                   List all 62 Trinity and community themes\n  srx --theme catppuccin-mocha     Run with an open-source community theme\n  srx --density compact            Override UI spacing density (compact, normal, comfortable)\n  srx doctor                       Check local runtime health and config layers"
+    after_help = "Quick Start:\n  srx                              Start the interactive TUI\n  srx -p \"summarize git status\"    Run a one-shot prompt\n  srx theme list                   List all 64 Vyuha and community themes\n  srx --theme catppuccin-mocha     Run with an open-source community theme\n  srx --density compact            Override UI spacing density (compact, normal, comfortable)\n  srx doctor                       Check local runtime health and config layers"
 )]
 struct Cli {
     /// Override active theme slug (e.g. sharbh-dark, catppuccin-mocha, nord, ayu-dark, rose-pine, hc-dark).
@@ -7440,7 +7440,7 @@ mod cli_docs_parity_tests {
         use srx_icons::community::{CommunityThemeId, ThemeRef, resolve_ref};
         use srx_icons::theme::ResolveInput;
 
-        assert_eq!(ThemeRef::all_catalog().len(), 62);
+        assert_eq!(ThemeRef::all_catalog().len(), 64);
         assert!(std::mem::size_of::<Cli>() <= 512);
 
         let catppuccin = resolve_ref(ResolveInput {

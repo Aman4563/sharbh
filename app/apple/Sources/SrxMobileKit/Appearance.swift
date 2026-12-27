@@ -287,6 +287,10 @@ public struct SrxMobileAppearanceDto: Equatable, Sendable {
     public let touchTargetAndroidDp: UInt16
     public let tvTouchTargetPt: UInt16
     public let fidelityU8: UInt8
+    public let cardRadiusPx: UInt16
+    public let controlRadiusPx: UInt16
+    public let innerRadiusPx: UInt16
+    public let badgeRadiusPx: UInt16
     public let clampReason: String?
     public let bgCanvasRgba: UInt32
     public let bgElevatedRgba: UInt32
@@ -327,6 +331,10 @@ public struct SrxMobileAppearanceDto: Equatable, Sendable {
             touchTargetAndroidDp: try decoder.readU16(),
             tvTouchTargetPt: try decoder.readU16(),
             fidelityU8: try decoder.readU8(),
+            cardRadiusPx: try decoder.readU16(),
+            controlRadiusPx: try decoder.readU16(),
+            innerRadiusPx: try decoder.readU16(),
+            badgeRadiusPx: try decoder.readU16(),
             clampReason: try decoder.readOptionalString(),
             bgCanvasRgba: try decoder.readU32(),
             bgElevatedRgba: try decoder.readU32(),

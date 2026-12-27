@@ -125,6 +125,9 @@ data class SrxMorphEffectIntent(
     val zone0OpaqueLocked: Boolean,
     val cardCornerRadiusDp: Int,
     val cardElevationDp: Int,
+    val controlCornerRadiusDp: Int = 10,
+    val innerCornerRadiusDp: Int = 7,
+    val badgeCornerRadiusDp: Int = 6,
 )
 
 /** Pure-data adaptive fidelity evaluator with uncapped VRR above `120 Hz`. */
@@ -144,6 +147,9 @@ object SrxMorphPolicy {
                 zone0OpaqueLocked = true,
                 cardCornerRadiusDp = 8,
                 cardElevationDp = 0,
+                controlCornerRadiusDp = 8,
+                innerCornerRadiusDp = 5,
+                badgeCornerRadiusDp = 4,
             )
         }
 
@@ -184,11 +190,28 @@ object SrxMorphPolicy {
 
         val cornerRadiusDp = when (profile) {
             SrxMorphProfile.F0 -> 0
-            SrxMorphProfile.F1 -> 4
+            SrxMorphProfile.F1 -> 3
             SrxMorphProfile.F2 -> 8
             SrxMorphProfile.F3 -> 12
-            SrxMorphProfile.F4 -> 16
-            SrxMorphProfile.F5 -> 20
+            SrxMorphProfile.F4 -> 14
+            SrxMorphProfile.F5 -> 14
+        }
+        val controlCornerRadiusDp = when (profile) {
+            SrxMorphProfile.F0 -> 0
+            SrxMorphProfile.F1 -> 3
+            SrxMorphProfile.F2 -> 8
+            SrxMorphProfile.F3, SrxMorphProfile.F4, SrxMorphProfile.F5 -> 10
+        }
+        val innerCornerRadiusDp = when (profile) {
+            SrxMorphProfile.F0, SrxMorphProfile.F1 -> 0
+            SrxMorphProfile.F2 -> 5
+            SrxMorphProfile.F3, SrxMorphProfile.F4, SrxMorphProfile.F5 -> 7
+        }
+        val badgeCornerRadiusDp = when (profile) {
+            SrxMorphProfile.F0 -> 0
+            SrxMorphProfile.F1 -> 2
+            SrxMorphProfile.F2 -> 4
+            SrxMorphProfile.F3, SrxMorphProfile.F4, SrxMorphProfile.F5 -> 6
         }
 
         val elevationDp = when {
@@ -207,6 +230,9 @@ object SrxMorphPolicy {
             zone0OpaqueLocked = true,
             cardCornerRadiusDp = cornerRadiusDp,
             cardElevationDp = elevationDp,
+            controlCornerRadiusDp = controlCornerRadiusDp,
+            innerCornerRadiusDp = innerCornerRadiusDp,
+            badgeCornerRadiusDp = badgeCornerRadiusDp,
         )
     }
 }
