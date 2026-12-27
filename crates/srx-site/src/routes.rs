@@ -3552,7 +3552,7 @@ fn build_website(
 {verify_links}\n\
 </div>\n\
 </section>\n",
-        resolver.asset("brand/icon.jpg"),
+        resolver.asset("brand/mark.svg"),
         html_escape(&nar.positioning.headline),
         html_escape(&nar.positioning.subhead),
         html_escape(&primary_cta_href),
