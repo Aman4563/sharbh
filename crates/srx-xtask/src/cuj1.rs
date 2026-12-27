@@ -415,6 +415,43 @@ fn json_str<'a>(val: &'a JsonVal, key: &str) -> Option<&'a str> {
     }
 }
 
+fn json_u64(val: &JsonVal, key: &str) -> Option<u64> {
+    match json_get(val, key) {
+        Some(JsonVal::Num(n)) if *n >= 0.0 => Some(*n as u64),
+        _ => None,
+    }
+}
+
+fn json_byte_array_hex(val: &JsonVal, key: &str) -> Option<String> {
+    match json_get(val, key) {
+        Some(JsonVal::Arr(items)) => {
+            let mut out = String::with_capacity(items.len() * 2);
+            for item in items {
+                match item {
+                    JsonVal::Num(n) if (0.0..=255.0).contains(n) => {
+                        let b = *n as u8;
+                        out.push_str(&format!("{b:02x}"));
+                    }
+                    _ => return None,
+                }
+            }
+            Some(out)
+        }
+        Some(JsonVal::Str(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+fn disposition_label(code: u64) -> &'static str {
+    match code {
+        0 => "Block",
+        1 => "Hold",
+        2 => "ShipEligible",
+        3 => "Ship",
+        _ => "Unknown",
+    }
+}
+
 fn json_bool(val: &JsonVal, key: &str) -> Option<bool> {
     match json_get(val, key) {
         Some(JsonVal::Bool(b)) => Some(*b),
@@ -524,6 +561,16 @@ fn probe_srxd(srxd_bin: &Path, state_dir: &Path, ws_dir: &Path) -> Result<(u64, 
 }
 
 fn probe_srx_pty(pty_bin: &Path) -> Result<(u64, u64, u64), String> {
+    // Warmup exec clears first-run OS signature verification cache (e.g. macOS AMFI).
+    let mut warm_cmd = Command::new(pty_bin);
+    warm_cmd.arg("--version");
+    let _ = run_cmd_bounded(
+        &mut warm_cmd,
+        PROBE_TIMEOUT,
+        MAX_PROBE_STDOUT_BYTES,
+        MAX_PROBE_STDERR_BYTES,
+    );
+
     let t_start = Instant::now();
     let mut self_cmd = Command::new(pty_bin);
     self_cmd.arg("--self-test");
@@ -652,11 +699,11 @@ fn evaluate_ademark_cli(
         )
     })?;
     let disposition = json_str(&parsed, "disposition")
+        .or_else(|| json_u64(&parsed, "disposition").map(disposition_label))
         .unwrap_or("Unknown")
         .to_owned();
-    let evidence_digest = json_get(&parsed, "envelope")
-        .and_then(|env| json_str(env, "evidence_digest"))
-        .map(str::to_owned);
+    let evidence_digest =
+        json_get(&parsed, "envelope").and_then(|env| json_byte_array_hex(env, "evidence_digest"));
     Ok((disposition, evidence_digest))
 }
 
@@ -1057,6 +1104,25 @@ mod tests {
     fn format_rfc3339_utc_formats_known_epochs() {
         assert_eq!(format_rfc3339_utc(0), "1970-01-01T00:00:00Z");
         assert_eq!(format_rfc3339_utc(1_766_840_400), "2025-12-27T13:00:00Z");
+    }
+
+    #[test]
+    fn disposition_and_digest_decoders_handle_serde_repr_and_byte_arrays() {
+        let raw = r#"{"disposition":2,"envelope":{"evidence_digest":[10,255,0]}}"#;
+        let parsed = parse_json(raw);
+        assert!(parsed.is_ok());
+        if let Ok(val) = parsed {
+            assert_eq!(
+                json_u64(&val, "disposition").map(disposition_label),
+                Some("ShipEligible")
+            );
+            assert_eq!(
+                json_get(&val, "envelope").and_then(|e| json_byte_array_hex(e, "evidence_digest")),
+                Some("0aff00".to_owned())
+            );
+        }
+        assert_eq!(disposition_label(0), "Block");
+        assert_eq!(disposition_label(9), "Unknown");
     }
 
     #[test]
