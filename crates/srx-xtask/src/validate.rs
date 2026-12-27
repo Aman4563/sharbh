@@ -611,13 +611,20 @@ fn walk_k_inv_15_sources(
                 }
             }
         } else {
-            for (idx, line) in text.lines().enumerate() {
-                for key in K_INV_15_AMBIENT_KEYS {
-                    if line.contains(key) {
-                        errors.push(format!(
-                            "K-INV-15: forbidden ambient LLM API key '{key}' detected in '{rel}:{}'",
-                            idx + 1
-                        ));
+            let is_byok_strip_list = rel == "crates/srx-sandbox/src/byok_guard.rs"
+                && !text.contains("env::var")
+                && !text.contains("env::vars")
+                && !text.contains("option_env!")
+                && !text.contains("from_env(");
+            if !is_byok_strip_list {
+                for (idx, line) in text.lines().enumerate() {
+                    for key in K_INV_15_AMBIENT_KEYS {
+                        if line.contains(key) {
+                            errors.push(format!(
+                                "K-INV-15: forbidden ambient LLM API key '{key}' detected in '{rel}:{}'",
+                                idx + 1
+                            ));
+                        }
                     }
                 }
             }
@@ -4379,6 +4386,32 @@ mod validate_hardening_tests {
         let mut errs = Vec::new();
         check_k_inv_15_source_walls(&dir, &mut errs);
         assert!(errs.iter().any(|m| m.contains(".from_env(")));
+        assert!(errs.iter().any(|m| m.contains("OPENAI_API_KEY")));
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn k_inv_15_byok_guard_allows_pure_strip_list_but_rejects_env_reads()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-byok-guard")?;
+        let sandbox_src = dir.join("crates/srx-sandbox/src");
+        fs::create_dir_all(&sandbox_src)?;
+        fs::write(
+            sandbox_src.join("byok_guard.rs"),
+            "pub const SENSITIVE_BYOK_ENV_KEYS: &[&str] = &[\"OPENAI_API_KEY\", \"ANTHROPIC_API_KEY\"];\n",
+        )?;
+        let mut errs = Vec::new();
+        check_k_inv_15_source_walls(&dir, &mut errs);
+        assert!(errs.is_empty(), "pure strip list must pass: {errs:?}");
+
+        fs::write(
+            sandbox_src.join("byok_guard.rs"),
+            "pub const K: &str = \"OPENAI_API_KEY\";\npub fn f() { let _ = std::env::var(K); }\n",
+        )?;
+        let mut errs = Vec::new();
+        check_k_inv_15_source_walls(&dir, &mut errs);
         assert!(errs.iter().any(|m| m.contains("OPENAI_API_KEY")));
 
         let _ = fs::remove_dir_all(&dir);
