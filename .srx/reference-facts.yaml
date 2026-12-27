@@ -185,6 +185,7 @@ cmd: srx|import orca|srx-import-orca|shipped|--config-dir,--json,--write|Passive
 cmd: srx|import sublime|srx-import-sublime|shipped|--allow-external-roots,--color-scheme,--config-dir,--json,--keymap,--macro,--project,--snippet,--write|Passively import `.sublime-keymap`, `.sublime-project`, `.sublime-macro`, `.sublime-snippet`, or `.sublime-color-scheme` files
 cmd: srx|import-antigravity|srx-import-antigravity|shipped|--apply,--json,--settings,--state-dir,--trust,--workspace|Import Antigravity CLI settings and inspect workspace customizations (dry-run by default)
 cmd: srx|import-opencode|srx-import-opencode|shipped|--apply,--json,--repo,--source|Import OpenCode JSONC configs and custom agents (dry-run by default)
+cmd: srx|import-roam|srx-import-roam|shipped|--apply,--json|Passively import Pi Roam JSONC configs (dry-run default, hooks/npm: blocked)
 cmd: srx|import-t3|srx-import-t3|shipped|--json,--trust,--write-tasks|Import a repository t3.json project config (fail-closed, one-way)
 cmd: srx|inbox|srx-inbox|shipped||Exchange FIFO messages across workers
 cmd: srx|inbox ask|srx-inbox-ask|shipped|--from,--json,--no-wait,--run,--state-dir,--timeout-secs,--to|Send a question to a recipient and optionally wait for a matching reply
@@ -229,6 +230,9 @@ cmd: srx|mcp remove|srx-mcp-remove|shipped|--json,--state-dir|Remove a registere
 cmd: srx|mcp revoke|srx-mcp-revoke|shipped|--json,--server,--state-dir,--tool|Revoke active MCP tool grants for a session
 cmd: srx|mcp serve-ptc|srx-mcp-serve-ptc|shipped|--caller-id,--state-dir,--workspace|Serve opt-in inbound BYO MCP (search_tools, execute_code) over NDJSON stdin/stdout
 cmd: srx|mcp status|srx-mcp-status|shipped|--json,--state-dir|Query read-only MCP stdio server diagnostics from srxd
+cmd: srx|media|srx-media|shipped||Inspect or rasterize workspace media previews via `srx-webview --mode media`
+cmd: srx|media preview|srx-media-preview|shipped|--json,--max-height,--max-width,--page,--state-dir,--worktree|Render an out-of-process SVG, raster, or PDF preview via `srx-webview --mode media`
+cmd: srx|media stat|srx-media-stat|shipped|--json,--state-dir,--worktree|Inspect confined workspace media MIME classification and handoff posture
 cmd: srx|mesh|srx-mesh|shipped||Manage the opt-in compute and inference mesh over authenticated iroh QUIC
 cmd: srx|mesh diag|srx-mesh-diag|shipped|--allow-relay-bulk,--json,--state-dir|Export redacted diagnostics for `trace_id` without altering `DiagBundleV1`
 cmd: srx|mesh disable|srx-mesh-disable|shipped|--json,--state-dir|Disable compute mesh and stop any active `srx-mesh` worker (`0 MiB` RSS)
@@ -355,6 +359,18 @@ cmd: srx|report file|srx-report-file|shipped|--actor,--body,--body-file,--bug,--
 cmd: srx|report prepare|srx-report-prepare|shipped|--attach-diagnostics,--body,--body-file,--bug,--crate-scope,--feature,--json,--kind,--label,--out,--repo,--surface,--symptom,--title|Scrub secrets, redact local paths, and preview a report draft
 cmd: srx|report validate|srx-report-validate|shipped|--body,--body-file,--bug,--crate-scope,--draft,--feature,--json,--kind,--label,--repo,--surface,--symptom,--title|Check report bounds, surface policy, and secret residue without redaction
 cmd: srx|research|srx-research|shipped||Run Sharbh academic research sweeps, catalog checks, and citation audits inside the repository
+cmd: srx|roam|srx-roam|shipped||Pi Roam multiplayer workspace DX commands (`list`, `paths`, `place`, `invite`, `inbox`, `search-msg`, `handoff`, `onboard`, `config-check`, `apply`)
+cmd: srx|roam apply|srx-roam-apply|shipped|--json,--state-dir|Hot-reload report placeholder (verifies daemon ping)
+cmd: srx|roam config-check|srx-roam-config-check|shipped|--json,--public-host|Validate config files and optional `--public-host` DNS-rebinding entries
+cmd: srx|roam handoff|srx-roam-handoff|shipped|--json,--state-dir|Create a transcript-preserving secret-scrubbed Handoff summary
+cmd: srx|roam inbox|srx-roam-inbox|shipped|--decision,--id,--json,--state-dir,--text|List or respond to Unified Request Inbox items
+cmd: srx|roam invite|srx-roam-invite|shipped|--id,--json,--max-uses,--place,--role,--state-dir,--ttl-secs|List, create, or revoke scoped Invite links
+cmd: srx|roam list|srx-roam-list|shipped|--json|List local named Sharbh instances
+cmd: srx|roam onboard|srx-roam-onboard|shipped|--json,--reset,--state-dir,--step|Show or advance the 12-step Craft Your Sharbh onboarding checklist
+cmd: srx|roam paths|srx-roam-paths|shipped|--json|Print canonical config, data, state, log, cache, and plugin directories
+cmd: srx|roam place|srx-roam-place|shipped|--all-things,--id,--json,--state-dir,--title|List or create Places
+cmd: srx|roam role-set|srx-roam-role-set|shipped|--json,--receipt,--state-dir|Set a Place role (Admin requires `--receipt`)
+cmd: srx|roam search-msg|srx-roam-search-msg|shipped|--json,--place,--state-dir|Search committed scrubbed message text across sessions
 cmd: srx|route|srx-route|shipped||Inspect local-first routing decisions via srxd
 cmd: srx|route explain|srx-route-explain|shipped|--egress,--intent,--json,--state-dir|Explain how srxd routes one intent and egress tier
 cmd: srx|run|srx-run|shipped||Manage multi-agent orchestration runs
@@ -370,7 +386,7 @@ cmd: srx|schedule list|srx-schedule-list|shipped|--json,--state-dir|List schedul
 cmd: srx|schedule run-now|srx-schedule-run-now|shipped|--json,--state-dir|Trigger a scheduled task immediately
 cmd: srx|schedule toggle|srx-schedule-toggle|shipped|--enabled,--state-dir|Enable or disable a scheduled task
 cmd: srx|scout|srx-scout|shipped||Discover ADEs, audit dossiers, and run strict product-depth checks inside the repository
-cmd: srx|serve|srx-serve|shipped|--host,--lan,--no-browser,--port,--state-dir,--workspace|Serve the single-host pure-Rust control plane (loopback default port 3773)
+cmd: srx|serve|srx-serve|shipped|--host,--lan,--no-browser,--port,--public-host,--state-dir,--workspace|Serve the single-host pure-Rust control plane (loopback default port 3773)
 cmd: srx|session|srx-session|shipped||Spawn and control live OS PTY sessions
 cmd: srx|session kill|srx-session-kill|shipped|--json,--state-dir|Terminate a live PTY session
 cmd: srx|session list|srx-session-list|shipped|--json,--state-dir|List live PTY sessions
@@ -394,7 +410,7 @@ cmd: srx|sessions show|srx-sessions-show|shipped|--find,--json,--state-dir|Show 
 cmd: srx|sessions unarchive|srx-sessions-unarchive|shipped|--json,--state-dir|Restore an archived chat session
 cmd: srx|settings|srx-settings|shipped||Inspect or update persisted Antigravity ADE settings via srxd
 cmd: srx|settings catalog|srx-settings-catalog|shipped|--json|Show the 14-category OpenCode settings and 16 slash-command parity catalog
-cmd: srx|settings set|srx-settings-set|shipped|--agent-mode,--auto-checkpoint,--browser-allow,--byo-quota-telemetry,--command-allow,--command-deny,--compaction-buffer,--control-plane-port,--control-plane-port-offset,--diff-mode,--file-access,--internet-access,--json,--keep-awake,--keymap-mode,--model,--notifications,--pr-base,--preset,--project-scoped,--prompt-delivery,--require-device-approval,--sandbox,--show-thinking,--state-dir,--t3-untrusted-hooks-blocked,--theme,--thinking,--thread-env,--thread-provider,--two-phase-revert,--voice-safety-gate|Update persisted Antigravity ADE settings in srxd
+cmd: srx|settings set|srx-settings-set|shipped|--agent-mode,--auto-checkpoint,--browser-allow,--byo-quota-telemetry,--command-allow,--command-deny,--compaction-buffer,--control-plane-port,--control-plane-port-offset,--diff-mode,--file-access,--internet-access,--json,--keep-awake,--keymap-mode,--model,--notifications,--pr-base,--preset,--project-scoped,--prompt-delivery,--require-device-approval,--roam-a2a-enabled,--roam-backup-target,--roam-canvas-follow-enabled,--roam-chat-mode-default,--roam-onboarding-completed,--roam-place-inherit-default,--roam-public-host,--roam-show-all-things,--roam-start-app,--roam-text-zoom-pct,--roam-transcript-detail-level,--roam-widgets-sandbox-only,--sandbox,--show-thinking,--state-dir,--t3-untrusted-hooks-blocked,--theme,--thinking,--thread-env,--thread-provider,--two-phase-revert,--voice-safety-gate|Update persisted Antigravity ADE settings in srxd
 cmd: srx|settings show|srx-settings-show|shipped|--json,--state-dir|Show persisted Antigravity ADE settings from srxd
 cmd: srx|shell-init|srx-shell-init|shipped||Print zero-edit shell integration script for OSC 133 marks
 cmd: srx|skill|srx-skill|shipped||List or verify local SKILL.md entries
@@ -426,7 +442,7 @@ cmd: srx|thread revert|srx-thread-revert|shipped|--expected-tree,--json,--revert
 cmd: srx|thread steer|srx-thread-steer|shipped|--json,--state-dir|Shortcut to steer an active thread immediately
 cmd: srx|thread switch-model|srx-thread-switch-model|shipped|--json,--model,--provider,--reason,--state-dir|Swap provider and model mid-thread
 cmd: srx|uninstall|srx-uninstall|shipped|--dry-run,--state-dir|Guided uninstall with daemon ownership check (`FF-074`)
-cmd: srx|up|srx-up|shipped|--connect,--dry-run,--host,--json,--lan,--no-browser,--port,--state-dir,--yes|Start the local daemon check, optional pairing ticket, and web control plane (default port 3773)
+cmd: srx|up|srx-up|shipped|--connect,--dry-run,--host,--json,--lan,--no-browser,--port,--public-host,--state-dir,--yes|Start the local daemon check, optional pairing ticket, and web control plane (default port 3773)
 cmd: srx|update|srx-update|shipped|--channel,--check,--from-dir,--install-prefix,--json,--signers,--yes|Check for or apply SSHSIG-verified Sharbh updates (origin-aware, explicit-only)
 cmd: srx|upgrade|srx-upgrade|shipped|--manifest|Check an opt-in Ed25519-signed `ocpatch-v1` update manifest (`FF-078`)
 cmd: srx|usage|srx-usage|shipped|--json,--state-dir|Show model usage, token spend, caps, active sessions, and circuit breaker state
