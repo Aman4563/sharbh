@@ -25,7 +25,7 @@ This design focuses Sharbh on a measurable engineering wedge instead of a UI par
 
 Three locked decisions govern this revision (`Path A`, `2026-12-27`):
 
-1. **Lean `v0.1.0` cut (`CUJ 1` only):** Narrow `v0.1.0` to `18` crates (`L0` = `11`, `L1` = `7`).
+1. **Lean `v0.1.0` cut (`CUJ 1` only):** Narrow `v0.1.0` to `21` crates (`L0` = `11`, `L1` = `10`).
    Keep `L2` to `L4` behind explicit deferred pointers until `v0.1.0` publishes signed benchmark receipts.
 2. **Deterministic-first routing:** Ship in-process FSM, `Cedar`, `Ucb1Router`, and `TabuMemory` behind `DecisionModel` first.
    Add the local `Apache-2.0` `Kev` pointer-head only after logged runs show `>5%` accuracy loss or `>30%` cost waste.
@@ -66,7 +66,7 @@ Staff engineers switch ADEs when one tool delivers zero secret exposure, sandbox
 * **G1 — 60-Second Day-1 Wedge:** Ship one static CLI/TUI binary with an explicit first-run mode prompt (`Cloud API (Secret Vault)` or `Offline Local`).
   Isolate each edit in a CoW worktree, accept mid-run steers in `<50 ms`, run the fastest repo check, and save a Restore Point.
   Keep headless CI runs fail-closed.
-* **G2 — Measurable `v0.1.0` Proof Gates (`L0+L1`):** Ship the `18`-crate core with reproducible `ADEMark` receipts, `0` leaked secrets, and `10/10` anti-gaming rejections.
+* **G2 — Measurable `v0.1.0` Proof Gates (`L0+L1`):** Ship the `21`-crate core with reproducible `ADEMark` receipts, `0` leaked secrets, and `10/10` anti-gaming rejections.
   Record `0` leaked CoW worktrees after `SIGKILL` on a pinned single-branch benchmark subset.
 * **G3 — Zero-Tax Monotonic Layers:** Map all `44` workspace members into `L0` to `L4`.
   Enforce the Zero-Tax Layer Invariant: layer `N` adds `0 ms` startup time, `0` config keys, and `0` security loss to layer `N-1`.
@@ -147,8 +147,8 @@ flowchart TD
     end
     L4["L4: Capability Packs (8 crates)"]
     L3["L3: Thin Surfaces and Sync (6 crates)"]
-    L2["L2: Rooms, Workbench, Extensions (12 crates)"]
-    L1["L1: Core Engine and CLI/TUI (7 crates)"]
+    L2["L2: Rooms, Workbench, Extensions (9 crates)"]
+    L1["L1: Core Engine, UI Kit, CLI/TUI (10 crates)"]
     L0["L0: Micro-Kernel (11 crates)"]
 
     L4 --> L2
@@ -167,8 +167,8 @@ flowchart TD
 | Layer | Count | Workspace Member Crates (`origin/main:Cargo.toml`) | `v0.1.0` |
 | :--- | ---: | :--- | :--- |
 | **`L0`** | `11` | `srx-proto-sys`, `srx-proto`, `srx-sys`, `srx-policy`, `srx-sandbox-sys`, `srx-sandbox`, `srx-pty-sys`, `srx-pty`, `srx-kernel`, `srx-store`, `srxd` | **Yes** |
-| **`L1`** | `7` | `srx-vcs`, `srx-llm`, `srx-agent`, `srx-verify`, `srx-lint`, `srx-tui`, `srx` | **Yes** |
-| **`L2`** | `12` | `srx-oracle`, `srx-dream`, `srx-mcp`, `srx-collab`, `srx-index-sys`, `srx-index`, `srx-editor`, `srx-icons`, `srx-kit`, `srx-ui`, `srx-design`, `srx-debug` | No |
+| **`L1`** | `10` | `srx-vcs`, `srx-llm`, `srx-agent`, `srx-verify`, `srx-lint`, `srx-editor`, `srx-icons`, `srx-kit`, `srx-tui`, `srx` | **Yes** |
+| **`L2`** | `9` | `srx-oracle`, `srx-dream`, `srx-mcp`, `srx-collab`, `srx-index-sys`, `srx-index`, `srx-ui`, `srx-design`, `srx-debug` | No |
 | **`L3`** | `6` | `srx-relay`, `srx-web`, `srx-mobile`, `srx-drive`, `srx-remote`, `srx-telemetry` | No |
 | **`L4`** | `8` | `srx-voice`, `srx-webview`, `srx-bots`, `srx-computer`, `srx-onnx`, `srx-wit`, `srx-wasm`, `srx-cluster` | No |
 
@@ -398,7 +398,7 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
 
 ## Delivery Ledger
 
-* **Status summary:** Phase 0A, Phase 1 storage and handover, Phase 2A, Phase 2B, and Phase 3 gates are live. Wave 4 achieves zero `L0` upward edges and cuts ratcheted edges to 10.
+* **Status summary:** Phase 0A, Phase 1 storage and handover, Phase 2A, Phase 2B, and Phase 3 gates are live. Wave 5 achieves zero `L0` and `L1` upward edges and cuts ratcheted edges to 5.
 * **Delivered scope:**
   * Phase 0A (`c84f25fab`, `87a1e7412`) lands `srx-proto` Unicode unification, `crates/srx-xtask/src/arch.rs`, and [ADR-0034](../adr/0034-rings.md).
   * Phase 1 storage and handover (`4c03b8bc1`) lands `KERNEL_V13`, `worktree_leases_v13.rs`, OS CoW pre-DDL backup, and `crates/srx-pty/tests/handover.rs`.
@@ -406,6 +406,7 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
   * Phase 1 decoupling Wave 3A lifts pure MCP wire helpers to `srx-kernel::mcp_wire`, decouples `crates/srx/src/mcp.rs`, adds sibling `srx-mcp`, and cuts `srxd->mcp` (`14` to `13`).
   * Wave 3B lifts design modules to `srx-kernel::design` (`srxd->design` severed) and plugin validators to `srx-kernel::plugin` (`srx->mcp` severed, `13` to `12`, zero `srx-mcp` edges left).
   * Wave 4 lifts collab modules to `srx-kernel::collab` and `srx-store::collab`, severs `srxd->collab` and `srx->collab`, and leaves zero `L0` or `srx-collab` upward edges (`12` to `10`).
+  * Wave 5 amends [ADR-0034](../adr/0034-rings.md) to place pure headless `srx-icons`, `srx-editor`, and `srx-kit` in `L1` (`L1` = `10`, `L2` = `9`). Wave 5 clears all `5` `L1` upward edges (`10` to `5`) and locks the zero `L0`/`L1` ratchet rule in `arch.rs`.
   * Phase 2A (`676a7ae61`, `d0858fff2`, `5bb07b692`) adds `StreamEvent`, `UsageSource`, `FinishReason`, `trace_ctx`, `LlmDiagSink`, `AgentStreamHandle`, `stream_events()`, `srx-agent::decision`, and gates `2-1` and `2-2`.
   * Phase 2B (`cfa6dd153`, `410f69787`) adds CAS todos, bounded subagents, ephemeral keys, SSE `stream_events()`, `srx doctor --bundle --redact`, and onboarding mode flags.
   * Phase 3 adds `srx-verify::antigaming` (`10/10` bypass patches rejected, Gate `3-1`) and `srx-sandbox::byok_guard` (`0` secret bytes exposed, Gate `3-2`).
@@ -418,5 +419,5 @@ Execute runtime phases `0A` to `3` in order. Run Track H in parallel without blo
   * `srx` passes `bin` `159/159`, `cli` `18/18`, `init_cli` `5/5`, and `rings_p2b_cli` `4/4`. `srx` also passes `bots_cli` `2/2`, `web_cli` `1/1`, `mcp_cli` `4/4`, `plugin_cli` `24/24`, `blob_cli` `2/2`, `identity_cli` `8/8`, and `reference_facts` `1/1`.
   * `srxd` passes `lib` `75/75`, `blob_supervision` `25/25`, `identity_rpc` `10/10`, `llm_relay_backpressure` `3/3`, `live_ipc` `18/18`, `ptc_inbound_mcp` `4/4`, and `sync_rpc_concurrency` `5/5`.
   * `srx-verify --test antigaming` passes `3/3`, and `srx-sandbox` passes `proxy_leak` `4/4` and `sandbox` `12/12`.
-  * `cargo xtask arch check` reports `mapped=44`, `upward_ratcheted=10`, `new_violations=0`, and `forbidden=0`, and `cargo deny` reports `bans ok`, `licenses ok`, and `sources ok`.
-* **Planned scope:** The remaining `10` ratcheted upward edges (`L1` to `L4`) and Track H (`tools/` move) remain open.
+  * `srx-xtask` `arch::tests` passes `4/4`. `cargo xtask arch check` reports `mapped=44`, `upward_ratcheted=5`, `new_violations=0`, and `forbidden=0`, and `cargo deny` reports `bans ok`, `licenses ok`, and `sources ok`.
+* **Planned scope:** The remaining `5` ratcheted upward edges (`L2` to `L4`) and Track H (`tools/` move) remain open.
