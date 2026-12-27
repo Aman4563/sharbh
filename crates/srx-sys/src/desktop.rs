@@ -11,6 +11,9 @@ pub const ALLOWED_EXTERNAL_EDITORS: &[&str] = &[
     "code", "cursor", "zed", "nvim", "vim", "helix", "hx", "emacs", "subl", "idea",
 ];
 
+/// Allowlisted OS opener executables permitted by [`ExternalLauncher::spawn_detached`].
+pub const ALLOWED_OS_OPENERS: &[&str] = &["open", "xdg-open", "explorer", "rundll32"];
+
 /// Notification payload scrubbed of control characters before OS dispatch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopNotification {
@@ -533,6 +536,35 @@ impl ExternalLauncher {
             Ok(("xdg-open".to_owned(), vec![url.to_owned()]))
         }
     }
+
+    /// Spawns an allowlisted detached OS opener with null stdio and validated arguments.
+    pub fn spawn_detached(bin: &str, args: &[String]) -> Result<(), SysError> {
+        if !ALLOWED_OS_OPENERS.contains(&bin) {
+            return Err(SysError::Unsupported(format!(
+                "OS opener '{bin}' is not in allowlist"
+            )));
+        }
+        for arg in args {
+            if arg.is_empty()
+                || arg.len() > 4_096
+                || arg
+                    .chars()
+                    .any(|c| c == '\0' || c.is_control() || crate::is_bidi_or_invisible(c))
+            {
+                return Err(SysError::Unsupported(
+                    "invalid argument for OS opener".to_owned(),
+                ));
+            }
+        }
+        std::process::Command::new(bin)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| SysError::Io(e.to_string()))
+    }
 }
 
 fn confine_target(workspace_root: &Path, rel_path: &str) -> Result<PathBuf, SysError> {
@@ -846,5 +878,20 @@ mod tests {
                 "expected rejection for {bad_url:?}"
             );
         }
+    }
+
+    #[test]
+    fn spawn_detached_rejects_unlisted_bins_and_bad_args() {
+        let valid_arg = vec!["https://example.com".to_owned()];
+        for bad_bin in ["sh", "/bin/sh", "rm", "open "] {
+            assert!(
+                ExternalLauncher::spawn_detached(bad_bin, &valid_arg).is_err(),
+                "expected rejection for {bad_bin:?}"
+            );
+        }
+        assert!(ExternalLauncher::spawn_detached("open", &[String::new()]).is_err());
+        assert!(ExternalLauncher::spawn_detached("open", &["a\nb".to_owned()]).is_err());
+        assert!(ExternalLauncher::spawn_detached("open", &["a\u{202E}b".to_owned()]).is_err());
+        assert!(ExternalLauncher::spawn_detached("open", &["a\u{200B}b".to_owned()]).is_err());
     }
 }

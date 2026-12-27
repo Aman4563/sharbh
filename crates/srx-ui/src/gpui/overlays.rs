@@ -97,12 +97,7 @@ impl SharbhDesktopView {
                                         Ok((bin, args)) => {
                                             #[cfg(all(feature = "gpui-native", not(test)))]
                                             {
-                                                let spawned = std::process::Command::new(&bin)
-                                                    .args(&args)
-                                                    .stdin(std::process::Stdio::null())
-                                                    .stdout(std::process::Stdio::null())
-                                                    .stderr(std::process::Stdio::null())
-                                                    .spawn();
+                                                let spawned = srx_sys::desktop::ExternalLauncher::spawn_detached(&bin, &args);
                                                 this.status_message = match spawned {
                                                     Ok(_) => {
                                                         format!("Revealed {reveal_rel} via {bin}.")
