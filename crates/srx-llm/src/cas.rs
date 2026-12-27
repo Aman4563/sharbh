@@ -406,21 +406,25 @@ pub fn estimate_model_mib(file_size_bytes: u64, ctx_tokens: u32) -> u32 {
     u32::try_from(weights_mib.saturating_add(kv_mib)).unwrap_or(u32::MAX)
 }
 
-use srx_proto::is_invisible_format as is_bidi_override;
-
 fn validate_cas_path(path: &Path, label: &str) -> Result<(), LlmError> {
     if path.as_os_str().is_empty() {
         return Err(LlmError::TransportFailed {
             detail: format!("{label} must not be empty"),
         });
     }
-    if path
-        .to_string_lossy()
-        .chars()
-        .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+    let lossy = path.to_string_lossy();
+    if lossy.trim() != lossy
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        || lossy
+            .chars()
+            .any(|c| c == '\0' || c.is_control() || srx_proto::is_invisible_format(c))
     {
         return Err(LlmError::TransportFailed {
-            detail: format!("{label} contains control or BiDi override characters"),
+            detail: format!(
+                "{label} contains untrimmed whitespace, traversal, control, or invisible format characters"
+            ),
         });
     }
     Ok(())
@@ -434,7 +438,7 @@ fn validate_non_empty_meta_field(value: &str, label: &str) -> Result<(), LlmErro
     if value.is_empty()
         || value
             .chars()
-            .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+            .any(|c| c == '\0' || c.is_control() || srx_proto::is_invisible_format(c))
     {
         return Err(LlmError::WeightDigestMismatch {
             expected: format!("valid non-empty {label}"),

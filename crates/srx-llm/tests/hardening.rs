@@ -1175,3 +1175,325 @@ async fn proxy_routing_rejects_anthropic_spoof_host_and_bidi_model_id() {
     };
     assert!(client.complete(&acct, bad_model_req).await.is_err());
 }
+
+#[tokio::test]
+async fn invisible_chars_http_uds_ipc_gateway_quota_cas_and_lease_hardening() {
+    use srx_llm::{
+        AccountHandle, AmberBackpressureController, BlobDigest, CacheRetention,
+        GatewayAttestationVerifier, GrammarConstraint, LlmRequest, LlmTransport, ModelIntent,
+        QuotaTracker, RateLimitHeaders, SpendLeaseLedger, parse_gateway_response_headers,
+        validate_worker_model_path,
+    };
+    use srx_proto::{
+        ContentDigest, IdempotencyKey, OrgKeySig, QuotaBackpressureState,
+        SPEND_LEASE_V1_SCHEMA_VER, SessionId, SpendLeaseV1,
+    };
+
+    let invisible_samples = ["\u{3164}", "\u{E0001}", "\u{FFF9}", "\u{00AD}"];
+
+    // 1. Worker IPC path validation rejects untrimmed, backslash, and invisible chars.
+    for bad in [
+        " /models/a.gguf",
+        "/models/a.gguf ",
+        "/models\\..\\evil.gguf",
+        "/models/a\u{3164}b.gguf",
+        "/models/a\u{E0001}b.gguf",
+        "/models/a\u{FFF9}b.gguf",
+        "/models/a\u{00AD}b.gguf",
+    ] {
+        assert!(
+            validate_worker_model_path(bad).is_err(),
+            "expected worker model_path rejection for {bad:?}"
+        );
+    }
+
+    // 2. Worker event error sanitizer strips full ANSI CSI/OSC sequences and invisible chars.
+    let ansi_frame = encode_worker_event(
+        CMD_WORKER_INFER,
+        Some(9),
+        0,
+        &WorkerEvent::Error {
+            code: "\x1b[31merr\x1b[0m\u{3164}".to_owned(),
+            message: "\x1b]0;title\x07\x1b[31mboom\x1b[0m\u{E0001}\x1b]8;;https://e\x1b\\!"
+                .to_owned(),
+        },
+    )
+    .unwrap_or_else(|e| panic!("encode ansi event: {e}"));
+    let mut rx_seq = StreamSeqTracker::new();
+    let (_, _, ev) =
+        decode_worker_event(&ansi_frame, &mut rx_seq).unwrap_or_else(|e| panic!("decode: {e}"));
+    match ev {
+        WorkerEvent::Error { code, message } => {
+            assert_eq!(code, "err");
+            assert_eq!(message, "boom!");
+        }
+        other => panic!("expected Error event, got {other:?}"),
+    }
+
+    // 3. HyperLocalClient constructor rejects invisible, empty/whitespace api_key, untrimmed/oversized active_model, and untrimmed/backslash uds_path.
+    assert!(
+        HyperLocalClient::new(
+            "http://127.0.0.1:8080".to_owned(),
+            EngineKind::LlamaServer,
+            None,
+            None,
+            Some(String::new()),
+            0,
+        )
+        .is_err()
+    );
+    assert!(
+        HyperLocalClient::new(
+            "http://127.0.0.1:8080".to_owned(),
+            EngineKind::LlamaServer,
+            None,
+            None,
+            Some("sk-bad key".to_owned()),
+            0,
+        )
+        .is_err()
+    );
+    let long_model = "m".repeat(257);
+    for bad_model in [" model", "model ", long_model.as_str(), "m\u{3164}x"] {
+        assert!(
+            HyperLocalClient::new(
+                "http://127.0.0.1:8080".to_owned(),
+                EngineKind::LlamaServer,
+                None,
+                Some(bad_model.to_owned()),
+                None,
+                0,
+            )
+            .is_err(),
+            "expected active_model rejection for {bad_model:?}"
+        );
+    }
+    for bad_uds in [
+        " /tmp/s.sock",
+        "/tmp/s.sock ",
+        "/tmp/a\\b.sock",
+        "/tmp/a\u{E0001}.sock",
+    ] {
+        assert!(
+            HyperLocalClient::new(
+                "http://localhost".to_owned(),
+                EngineKind::Proxy,
+                Some(PathBuf::from(bad_uds)),
+                None,
+                None,
+                0,
+            )
+            .is_err(),
+            "expected uds_path rejection for {bad_uds:?}"
+        );
+    }
+
+    // 4. Proxy rejects percent-encoded traversal, bad upstream_host, and oversized/non-ASCII receipt.
+    let proxy = HyperLocalClient::new(
+        "http://127.0.0.1:1".to_owned(),
+        EngineKind::Proxy,
+        None,
+        None,
+        None,
+        0,
+    )
+    .unwrap_or_else(|e| panic!("proxy client: {e}"));
+    let acct = AccountHandle("acct".to_owned());
+    let base_req = |host: &str, path: Option<&str>, receipt: &str| LlmRequest {
+        session: SessionId([1u8; 16]),
+        idempotency_key: IdempotencyKey([2u8; 16]),
+        prefix_hash: BlobDigest(ContentDigest([3u8; 32])),
+        model_id: "gpt-4o".to_owned(),
+        intent: ModelIntent::Standard,
+        cache_retention: CacheRetention::None,
+        grammar: GrammarConstraint::None,
+        max_output_tokens: 16,
+        messages_json: "[]".to_owned(),
+        declassification_receipt_b64: Some(receipt.to_owned()),
+        upstream_host: Some(host.to_owned()),
+        upstream_scheme: None,
+        upstream_path: path.map(ToOwned::to_owned),
+        wire_protocol: None,
+        trace_ctx: None,
+    };
+    for bad_path in [
+        "/v1/%2e%2e/secret",
+        "/v1/a%2Fb",
+        "/v1/a%5Cb",
+        "/v1/a%00b",
+        "/v1/\u{3164}x",
+    ] {
+        assert!(
+            proxy
+                .complete(&acct, base_req("api.openai.com", Some(bad_path), "cmVj"))
+                .await
+                .is_err(),
+            "expected upstream_path rejection for {bad_path:?}"
+        );
+    }
+    let long_host = format!("{}.example.com", "a".repeat(255));
+    for bad_host in [
+        ".api.openai.com",
+        "api..openai.com",
+        " api.openai.com",
+        "api.openai.com ",
+        "api.op\u{00E9}nai.com",
+        "api.openai.com\u{3164}",
+        long_host.as_str(),
+    ] {
+        assert!(
+            proxy
+                .complete(&acct, base_req(bad_host, None, "cmVj"))
+                .await
+                .is_err(),
+            "expected upstream_host rejection for {bad_host:?}"
+        );
+    }
+    let long_receipt = "A".repeat(16 * 1024 + 1);
+    for bad_receipt in [" cmVj", "cmVj ", "cmV\u{00E9}", long_receipt.as_str()] {
+        assert!(
+            proxy
+                .complete(&acct, base_req("api.openai.com", None, bad_receipt))
+                .await
+                .is_err(),
+            "expected receipt rejection for len={}",
+            bad_receipt.len()
+        );
+    }
+
+    // 5. Gateway parser drops duplicate ZDR, rejects whitespace provider, rejects invisible chars, and caps at 256 headers.
+    let dup_zdr = parse_gateway_response_headers(&[
+        (
+            "X-Srx-Zdr-Assurance".to_owned(),
+            "contractual_dpa_pinned".to_owned(),
+        ),
+        ("x-srx-zdr-assurance".to_owned(), "unverified".to_owned()),
+    ]);
+    assert!(dup_zdr.zdr_assurance.is_none());
+
+    let ws_prov =
+        parse_gateway_response_headers(&[("X-Srx-Upstream-Provider".to_owned(), "a b".to_owned())]);
+    assert!(ws_prov.upstream_provider.is_none());
+
+    for inv in invisible_samples {
+        let meta = parse_gateway_response_headers(&[(
+            "X-Srx-Upstream-Provider".to_owned(),
+            format!("openai{inv}"),
+        )]);
+        assert!(meta.upstream_provider.is_none());
+
+        let bp = AmberBackpressureController::new();
+        bp.record_state(&format!("openai{inv}"), QuotaBackpressureState::Red);
+        assert_eq!(bp.tracked_provider_count(), 0);
+
+        let verifier = GatewayAttestationVerifier::new().with_trusted_key("k1", "aa".repeat(32));
+        let bad_att = format!("abc{inv}");
+        assert!(verifier.verify_header(Some(&bad_att), None).is_err());
+    }
+
+    let mut flooded_gw: Vec<(String, String)> = (0..256)
+        .map(|i| (format!("X-Dummy-{i}"), "val".to_owned()))
+        .collect();
+    flooded_gw.push(("X-Srx-Upstream-Provider".to_owned(), "openai".to_owned()));
+    assert!(
+        parse_gateway_response_headers(&flooded_gw)
+            .upstream_provider
+            .is_none()
+    );
+
+    // 6. Quota tracker rejects invisible keys and bounds/validates dates & header count.
+    let tracker = QuotaTracker::default();
+    let now_ns = 1_800_000_000_000_000_000i64;
+    let sample_hdrs = RateLimitHeaders {
+        retry_after_ms: Some(1_000),
+        ..RateLimitHeaders::default()
+    };
+    for inv in invisible_samples {
+        tracker.record_at(&format!("openai{inv}"), &sample_hdrs, now_ns);
+        assert!(tracker.is_empty());
+
+        let (parsed, _) = RateLimitHeaders::from_headers_with_fallbacks(
+            &[("retry-after".to_owned(), format!("10{inv}"))],
+            now_ns,
+        );
+        assert!(parsed.is_empty());
+
+        let (bad_name_parsed, _) = RateLimitHeaders::from_headers_with_fallbacks(
+            &[(format!("retry-after{inv}"), "10".to_owned())],
+            now_ns,
+        );
+        assert!(bad_name_parsed.is_empty());
+    }
+    for bad_date in [
+        "1969-12-31T23:59:59Z",
+        "Foo, 20 Dec 2026 19:00:30 GMT",
+        "Sun, 2 Dec 2026 19:00:30 GMT",
+        "Sun, 20 Dec 26 19:00:30 GMT",
+        "Sun, 20 Dec 2026 9:00:30 GMT",
+        "Thu, 01 Jan 1969 00:00:00 GMT",
+    ] {
+        let parsed = RateLimitHeaders::from_headers(
+            &[("retry-after".to_owned(), bad_date.to_owned())],
+            now_ns,
+        );
+        assert!(
+            parsed.retry_after_ms.is_none(),
+            "expected date rejection for {bad_date:?}"
+        );
+    }
+    let mut flooded_rl: Vec<(String, String)> = (0..256)
+        .map(|i| (format!("x-unused-{i}"), "1".to_owned()))
+        .collect();
+    flooded_rl.push(("retry-after-ms".to_owned(), "500".to_owned()));
+    assert!(RateLimitHeaders::from_headers(&flooded_rl, now_ns).is_empty());
+
+    // 7. CAS rejects traversal and untrimmed paths.
+    for bad in [
+        "/tmp/../evil.gguf",
+        " /tmp/model.gguf",
+        "/tmp/model.gguf ",
+        "/tmp/m\u{3164}.gguf",
+    ] {
+        assert!(verify_model(Path::new(bad)).is_err());
+        assert!(import_model(Path::new(bad), Path::new("/tmp"), 1).is_err());
+    }
+
+    // 8. SpendLeaseLedger validates IDs/meta and caps active zero-cost legs at 4096.
+    let mk_lease = |lease_id: &str, org_scope: &str, cost_center: Option<&str>| SpendLeaseV1 {
+        schema_ver: SPEND_LEASE_V1_SCHEMA_VER,
+        lease_id: lease_id.to_owned(),
+        org_scope: org_scope.to_owned(),
+        signer_set_epoch: 1,
+        cost_center: cost_center.map(ToOwned::to_owned),
+        principal_scope: "agent:test".to_owned(),
+        budget_micro_usd: 1_000,
+        max_request_micro_usd: None,
+        issued_ns: 1_000,
+        expires_ns: 2_000,
+        allow_local_fallback: false,
+        signature: OrgKeySig {
+            key_id: "k1".to_owned(),
+            signature_hex: "00".repeat(64),
+        },
+    };
+    assert!(SpendLeaseLedger::new(mk_lease("bad id", "acme", None), 0).is_err());
+    assert!(SpendLeaseLedger::new(mk_lease("id\u{3164}1", "acme", None), 0).is_err());
+    assert!(SpendLeaseLedger::new(mk_lease("id1", "acme\u{E0001}", None), 0).is_err());
+    assert!(SpendLeaseLedger::new(mk_lease("id1", "acme", Some("cc\n1")), 0).is_err());
+
+    let ledger = std::sync::Arc::new(
+        SpendLeaseLedger::new(mk_lease("lease-cap", "acme", Some("eng")), 0)
+            .unwrap_or_else(|e| panic!("new ledger: {e}")),
+    );
+    assert!(ledger.reserve("bad leg", "r", "t", 0, 1_500).is_err());
+    assert!(ledger.reserve("leg\u{00AD}1", "r", "t", 0, 1_500).is_err());
+    let mut held = Vec::with_capacity(4_096);
+    for idx in 0..4_096usize {
+        let g = ledger
+            .reserve(&format!("l{idx}"), "req", "tgt", 0, 1_500)
+            .unwrap_or_else(|e| panic!("reserve {idx}: {e}"));
+        held.push(g);
+    }
+    assert!(ledger.reserve("overflow", "req", "tgt", 0, 1_500).is_err());
+    drop(held);
+}

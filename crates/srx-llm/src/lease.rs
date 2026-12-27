@@ -113,6 +113,37 @@ impl std::fmt::Debug for SpendLeaseLedger {
     }
 }
 
+const MAX_SPEND_ID_BYTES: usize = 128;
+const MAX_SPEND_SCOPE_BYTES: usize = 256;
+const MAX_ACTIVE_SPEND_LEGS: usize = 4_096;
+
+fn validate_spend_ident(raw: &str, label: &str) -> Result<(), LlmError> {
+    if raw.is_empty()
+        || raw.len() > MAX_SPEND_ID_BYTES
+        || raw
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || srx_proto::is_invisible_format(c))
+    {
+        return Err(LlmError::SpendLeaseStoreFailed {
+            detail: format!("invalid {label}"),
+        });
+    }
+    Ok(())
+}
+
+fn validate_spend_meta(raw: &str, label: &str) -> Result<(), LlmError> {
+    if raw.len() > MAX_SPEND_SCOPE_BYTES
+        || raw
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+    {
+        return Err(LlmError::SpendLeaseStoreFailed {
+            detail: format!("invalid {label}"),
+        });
+    }
+    Ok(())
+}
+
 impl SpendLeaseLedger {
     /// Creates a ledger for a caller-verified [`SpendLeaseV1`] and persisted prior spend.
     pub fn new(lease: SpendLeaseV1, initial_spent_micro_usd: u64) -> Result<Self, LlmError> {
@@ -121,10 +152,11 @@ impl SpendLeaseLedger {
                 detail: format!("SpendLeaseV1 schema_ver must equal {SPEND_LEASE_V1_SCHEMA_VER}"),
             });
         }
-        if lease.lease_id.is_empty() {
-            return Err(LlmError::SpendLeaseStoreFailed {
-                detail: "lease_id must not be empty".to_owned(),
-            });
+        validate_spend_ident(&lease.lease_id, "lease_id")?;
+        validate_spend_meta(&lease.org_scope, "org_scope")?;
+        validate_spend_meta(&lease.principal_scope, "principal_scope")?;
+        if let Some(ref cc) = lease.cost_center {
+            validate_spend_meta(cc, "cost_center")?;
         }
         if lease.budget_micro_usd == 0 {
             return Err(LlmError::SpendLeaseStoreFailed {
@@ -198,11 +230,9 @@ impl SpendLeaseLedger {
         estimated_micro_usd: u64,
         now_ns: i64,
     ) -> Result<SpendReservationGuard, LlmError> {
-        if leg_id.is_empty() {
-            return Err(LlmError::SpendLeaseStoreFailed {
-                detail: "leg_id must not be empty".to_owned(),
-            });
-        }
+        validate_spend_ident(leg_id, "leg_id")?;
+        validate_spend_meta(request_id, "request_id")?;
+        validate_spend_meta(target_id, "target_id")?;
         if now_ns <= 0
             || now_ns > self.lease.expires_ns
             || now_ns
@@ -245,6 +275,11 @@ impl SpendLeaseLedger {
             if st.active.contains_key(leg_id) {
                 return Err(LlmError::SpendLeaseStoreFailed {
                     detail: format!("duplicate active reservation leg '{leg_id}'"),
+                });
+            }
+            if st.active.len() >= MAX_ACTIVE_SPEND_LEGS {
+                return Err(LlmError::SpendLeaseStoreFailed {
+                    detail: "active spend reservation limit reached".to_owned(),
                 });
             }
             st.active.insert(leg_id.to_owned(), estimated_micro_usd);

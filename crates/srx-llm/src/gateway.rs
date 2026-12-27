@@ -15,22 +15,14 @@ use std::sync::Mutex;
 
 const MAX_SCALAR_HEADER_BYTES: usize = 128;
 const MAX_ROUTE_ATTESTATION_HEADER_BYTES: usize = 8 * 1024;
+const MAX_GATEWAY_HEADERS: usize = 256;
 
 fn is_unsafe_header_value(raw: &str, max_bytes: usize) -> bool {
     raw.is_empty()
         || raw.len() > max_bytes
-        || raw.chars().any(|c| {
-            c == '\0'
-                || c.is_control()
-                || matches!(
-                    c,
-                    '\u{061C}'
-                        | '\u{200E}'
-                        | '\u{200F}'
-                        | '\u{202A}'..='\u{202E}'
-                        | '\u{2066}'..='\u{2069}'
-                )
-        })
+        || raw
+            .chars()
+            .any(|c| c == '\0' || c.is_control() || srx_proto::is_invisible_format(c))
 }
 
 fn parse_zdr_assurance(raw: &str) -> Option<ZdrAssurance> {
@@ -70,17 +62,7 @@ fn normalize_backpressure_provider(raw: &str) -> Option<String> {
     if trimmed.is_empty()
         || trimmed.len() > MAX_BACKPRESSURE_PROVIDER_BYTES
         || trimmed.chars().any(|c| {
-            c == '\0'
-                || c.is_control()
-                || c.is_whitespace()
-                || matches!(
-                    c,
-                    '\u{061C}'
-                        | '\u{200E}'
-                        | '\u{200F}'
-                        | '\u{202A}'..='\u{202E}'
-                        | '\u{2066}'..='\u{2069}'
-                )
+            c == '\0' || c.is_control() || c.is_whitespace() || srx_proto::is_invisible_format(c)
         })
     {
         return None;
@@ -93,7 +75,9 @@ pub fn parse_gateway_response_headers(headers: &[(String, String)]) -> GatewayRe
     let mut meta = GatewayResponseMeta::default();
     let mut attestation_seen = false;
     let mut attestation_duplicate = false;
-    for (name, val) in headers {
+    let mut zdr_seen = false;
+    let mut zdr_duplicate = false;
+    for (name, val) in headers.iter().take(MAX_GATEWAY_HEADERS) {
         let key = name.trim().to_ascii_lowercase();
         if key == HDR_SRX_ROUTE_ATTESTATION {
             if attestation_seen {
@@ -102,6 +86,14 @@ pub fn parse_gateway_response_headers(headers: &[(String, String)]) -> GatewayRe
                 continue;
             }
             attestation_seen = true;
+        }
+        if key == HDR_SRX_ZDR_ASSURANCE {
+            if zdr_seen {
+                zdr_duplicate = true;
+                meta.zdr_assurance = None;
+                continue;
+            }
+            zdr_seen = true;
         }
         let max_len = if key == HDR_SRX_ROUTE_ATTESTATION {
             MAX_ROUTE_ATTESTATION_HEADER_BYTES
@@ -113,7 +105,11 @@ pub fn parse_gateway_response_headers(headers: &[(String, String)]) -> GatewayRe
         }
         let trimmed = val.trim();
         match key.as_str() {
-            HDR_SRX_UPSTREAM_PROVIDER => meta.upstream_provider = Some(trimmed.to_owned()),
+            HDR_SRX_UPSTREAM_PROVIDER => {
+                if !trimmed.chars().any(char::is_whitespace) {
+                    meta.upstream_provider = Some(trimmed.to_owned());
+                }
+            }
             HDR_SRX_STICKY_HIT => {
                 meta.sticky_hit = match trimmed.to_ascii_lowercase().as_str() {
                     "true" | "1" => Some(true),
@@ -121,7 +117,9 @@ pub fn parse_gateway_response_headers(headers: &[(String, String)]) -> GatewayRe
                     _ => None,
                 };
             }
-            HDR_SRX_ZDR_ASSURANCE => meta.zdr_assurance = parse_zdr_assurance(trimmed),
+            HDR_SRX_ZDR_ASSURANCE if !zdr_duplicate => {
+                meta.zdr_assurance = parse_zdr_assurance(trimmed);
+            }
             HDR_SRX_COST_MICROS => meta.cost_micros = trimmed.parse().ok(),
             HDR_SRX_QUOTA_REMAINING_MICROS => meta.quota_remaining_micros = trimmed.parse().ok(),
             HDR_SRX_QUOTA_RESET_AT => meta.quota_reset_at_secs = trimmed.parse().ok(),
@@ -321,18 +319,9 @@ impl GatewayAttestationVerifier {
         };
         if raw.is_empty()
             || raw.len() > MAX_ROUTE_ATTESTATION_HEADER_BYTES
-            || raw.chars().any(|c| {
-                c.is_whitespace()
-                    || c.is_control()
-                    || matches!(
-                        c,
-                        '\u{061C}'
-                            | '\u{200E}'
-                            | '\u{200F}'
-                            | '\u{202A}'..='\u{202E}'
-                            | '\u{2066}'..='\u{2069}'
-                    )
-            })
+            || raw
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || srx_proto::is_invisible_format(c))
         {
             return Err(LlmError::RouteAttestationInvalid {
                 detail: "invalid or oversized x-srx-route-attestation header".to_owned(),

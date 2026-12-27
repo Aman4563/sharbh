@@ -432,6 +432,9 @@ fn parse_rfc3339_utc_ms(s: &str) -> Option<i128> {
         return None;
     }
     let year: i64 = parse_digits(&s[0..4])? as i64;
+    if year < 1970 {
+        return None;
+    }
     let month = parse_digits(&s[5..7])?;
     let day = parse_digits(&s[8..10])?;
     let hour = parse_digits(&s[11..13])?;
@@ -496,16 +499,28 @@ fn parse_http_date_ms(s: &str) -> Option<i128> {
     if !s.is_ascii() {
         return None;
     }
-    let after_comma = s.split_once(", ")?.1;
+    let (weekday, after_comma) = s.split_once(", ")?;
+    if !matches!(
+        weekday,
+        "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun"
+    ) {
+        return None;
+    }
     let parts: Vec<&str> = after_comma.split(' ').collect();
     if parts.len() != 5 || parts[4] != "GMT" {
+        return None;
+    }
+    if parts[0].len() != 2 || parts[2].len() != 4 {
         return None;
     }
     let day = parse_digits(parts[0])?;
     let month = parse_month_abbrev(parts[1])?;
     let year: i64 = parse_digits(parts[2])? as i64;
+    if year < 1970 {
+        return None;
+    }
     let hms: Vec<&str> = parts[3].split(':').collect();
-    if hms.len() != 3 {
+    if hms.len() != 3 || !hms.iter().all(|p| p.len() == 2) {
         return None;
     }
     let hour = parse_digits(hms[0])?;
@@ -518,6 +533,16 @@ fn parse_http_date_ms(s: &str) -> Option<i128> {
     let secs =
         days * 86_400 + i128::from(hour) * 3_600 + i128::from(minute) * 60 + i128::from(second);
     Some(secs * 1_000)
+}
+
+const MAX_RATE_LIMIT_HEADERS: usize = 256;
+
+fn is_valid_quota_key(trimmed: &str) -> bool {
+    !trimmed.is_empty()
+        && trimmed.len() <= MAX_QUOTA_KEY_BYTES
+        && !trimmed
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
 }
 
 fn parse_u64_header(raw: &str) -> Option<u64> {
@@ -594,13 +619,22 @@ impl RateLimitHeaders {
         let mut rst_tok_primary: Option<u64> = None;
         let mut rst_tok_fallback: Option<u64> = None;
 
-        for (raw_name, raw_val) in pairs {
+        for (raw_name, raw_val) in pairs.into_iter().take(MAX_RATE_LIMIT_HEADERS) {
+            if raw_name
+                .chars()
+                .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+            {
+                continue;
+            }
             let name = raw_name.trim();
             let val = raw_val.trim();
             if name.is_empty() || val.is_empty() {
                 continue;
             }
-            if raw_val.bytes().any(|b| b < 0x20 || b == 0x7f) || val.len() > MAX_HEADER_VALUE_BYTES
+            if raw_val
+                .chars()
+                .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+                || val.len() > MAX_HEADER_VALUE_BYTES
             {
                 if is_recognized_rate_limit_header(name) {
                     fallbacks = fallbacks.saturating_add(1);
@@ -843,11 +877,7 @@ impl QuotaTracker {
     /// Records parsed rate-limit headers at explicit timestamp `now_ns`.
     pub fn record_at(&self, key: &str, headers: &RateLimitHeaders, now_ns: i64) {
         let trimmed = key.trim();
-        if headers.is_empty()
-            || trimmed.is_empty()
-            || trimmed.len() > MAX_QUOTA_KEY_BYTES
-            || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
-        {
+        if headers.is_empty() || !is_valid_quota_key(trimmed) {
             return;
         }
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
@@ -959,10 +989,7 @@ impl QuotaTracker {
             return 0;
         }
         let trimmed = key.trim();
-        if trimmed.is_empty()
-            || trimmed.len() > MAX_QUOTA_KEY_BYTES
-            || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
-        {
+        if !is_valid_quota_key(trimmed) {
             return 0;
         }
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
@@ -1020,10 +1047,7 @@ impl QuotaTracker {
         now_ns: i64,
     ) {
         let trimmed = key.trim();
-        if trimmed.is_empty()
-            || trimmed.len() > MAX_QUOTA_KEY_BYTES
-            || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
-        {
+        if !is_valid_quota_key(trimmed) {
             return;
         }
         let clamped_ms = window_duration_ms.clamp(1, MAX_QUOTA_WINDOW_MS);

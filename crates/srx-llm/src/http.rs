@@ -18,18 +18,25 @@ use zeroize::Zeroizing;
 
 pub(crate) use srx_proto::is_invisible_format as is_bidi_override;
 
+const MAX_UPSTREAM_HOST_BYTES: usize = 260;
+const MAX_DECLASSIFICATION_RECEIPT_BYTES: usize = 16 * 1024;
+const MAX_API_KEY_BYTES: usize = 8 * 1024;
+const MAX_ACTIVE_MODEL_BYTES: usize = 256;
+
 fn validate_uds_path(path: &Path) -> Result<(), LlmError> {
+    let lossy = path.to_string_lossy();
     if path.as_os_str().is_empty()
         || !path.is_absolute()
-        || path
-            .to_string_lossy()
+        || lossy.trim() != lossy
+        || lossy.contains('\\')
+        || lossy
             .chars()
-            .any(|c| c.is_control() || is_bidi_override(c))
+            .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
         || path.components().any(|c| matches!(c, Component::ParentDir))
     {
         return Err(LlmError::TransportFailed {
             detail:
-                "uds_path must be a non-empty absolute path without control, bidi, or parent traversal"
+                "uds_path must be a non-empty absolute path without control, bidi, backslash, or parent traversal"
                     .to_owned(),
         });
     }
@@ -143,11 +150,16 @@ impl std::fmt::Debug for HyperLocalClient {
 const MAX_UPSTREAM_PATH_BYTES: usize = 512;
 
 fn validate_upstream_path(path: &str) -> Result<&str, LlmError> {
+    let lower = path.to_ascii_lowercase();
     if path.is_empty()
         || path.len() > MAX_UPSTREAM_PATH_BYTES
         || !path.starts_with('/')
         || path.contains("..")
         || path.contains(['?', '#', '\\'])
+        || lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains("%00")
         || path
             .chars()
             .any(|c| c.is_whitespace() || c.is_control() || is_bidi_override(c))
@@ -157,6 +169,27 @@ fn validate_upstream_path(path: &str) -> Result<&str, LlmError> {
         });
     }
     Ok(path)
+}
+
+fn validate_upstream_host(host: &str) -> Result<(), LlmError> {
+    if host.is_empty()
+        || host.len() > MAX_UPSTREAM_HOST_BYTES
+        || !host.is_ascii()
+        || host.trim() != host
+        || host.starts_with('.')
+        || host.contains("..")
+        || host.chars().any(|c| {
+            c.is_whitespace()
+                || c.is_control()
+                || is_bidi_override(c)
+                || matches!(c, '/' | '\\' | '@' | '?' | '#')
+        })
+    {
+        return Err(LlmError::TransportFailed {
+            detail: "invalid upstream_host".to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// Derives a W3C `traceparent` header preserving `TraceId` and generating a fresh child `SpanId`.
@@ -216,9 +249,22 @@ impl HyperLocalClient {
     ) -> Result<Self, LlmError> {
         if let Some(ref key) = api_key {
             reject_control_chars(key, "api_key")?;
+            if key.is_empty()
+                || key.len() > MAX_API_KEY_BYTES
+                || key.chars().any(char::is_whitespace)
+            {
+                return Err(LlmError::TransportFailed {
+                    detail: "invalid api_key".to_owned(),
+                });
+            }
         }
         if let Some(ref model) = active_model {
             reject_control_chars(model, "active_model")?;
+            if model.is_empty() || model.len() > MAX_ACTIVE_MODEL_BYTES || model.trim() != model {
+                return Err(LlmError::TransportFailed {
+                    detail: "invalid active_model".to_owned(),
+                });
+            }
             if model.chars().any(is_bidi_override) {
                 return Err(LlmError::TransportFailed {
                     detail: "active_model contains bidi override character".to_owned(),
@@ -645,18 +691,7 @@ impl HyperLocalClient {
             });
         }
         if let Some(h) = host_override {
-            reject_control_chars(h, "upstream_host")?;
-            if h.is_empty()
-                || h.chars().any(|c| {
-                    c.is_whitespace()
-                        || is_bidi_override(c)
-                        || matches!(c, '@' | '/' | '\\' | '?' | '#')
-                })
-            {
-                return Err(LlmError::TransportFailed {
-                    detail: "upstream_host contains invalid authority characters".to_owned(),
-                });
-            }
+            validate_upstream_host(h)?;
         }
         if let Some(r) = receipt_hdr {
             reject_control_chars(r, "declassification_receipt_b64")?;
@@ -945,22 +980,14 @@ impl HyperLocalClient {
                 detail: "missing upstream_host for proxy".to_owned(),
             });
         };
-        if host.trim().is_empty()
-            || host.chars().any(|c| {
-                c.is_whitespace()
-                    || c.is_control()
-                    || is_bidi_override(c)
-                    || matches!(c, '/' | '\\' | '@' | '?' | '#')
-            })
-        {
-            return Err(LlmError::TransportFailed {
-                detail: "invalid upstream_host for proxy".to_owned(),
-            });
-        }
+        validate_upstream_host(host)?;
         let Some(receipt) = req.declassification_receipt_b64.as_deref() else {
             return Err(LlmError::AirgapBlocked);
         };
         if receipt.trim().is_empty()
+            || receipt.len() > MAX_DECLASSIFICATION_RECEIPT_BYTES
+            || !receipt.is_ascii()
+            || receipt.trim() != receipt
             || receipt
                 .chars()
                 .any(|c| c.is_whitespace() || c.is_control() || is_bidi_override(c))

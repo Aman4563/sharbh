@@ -85,9 +85,7 @@ pub const MAX_WORKER_MODEL_PATH_BYTES: usize = 4_096;
 const MAX_WORKER_ERROR_CODE_BYTES: usize = 128;
 const MAX_WORKER_ERROR_MESSAGE_BYTES: usize = 4_096;
 
-use srx_proto::is_invisible_format as is_bidi_override;
-
-/// Validates a worker `model_path` against empty, oversized, traversal, control, and BiDi inputs.
+/// Validates a worker `model_path` against empty, oversized, untrimmed, backslash, traversal, control, and invisible inputs.
 pub fn validate_worker_model_path(model_path: &str) -> Result<(), LlmError> {
     if model_path.is_empty() {
         return Err(LlmError::TransportFailed {
@@ -102,12 +100,17 @@ pub fn validate_worker_model_path(model_path: &str) -> Result<(), LlmError> {
             ),
         });
     }
+    if model_path.trim() != model_path || model_path.contains('\\') {
+        return Err(LlmError::TransportFailed {
+            detail: "worker model_path must be trimmed and must not contain backslashes".to_owned(),
+        });
+    }
     if model_path
         .chars()
-        .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+        .any(|c| c == '\0' || c.is_control() || srx_proto::is_invisible_format(c))
     {
         return Err(LlmError::TransportFailed {
-            detail: "worker model_path contains control or BiDi override characters".to_owned(),
+            detail: "worker model_path contains control or invisible format characters".to_owned(),
         });
     }
     if std::path::Path::new(model_path)
@@ -123,8 +126,38 @@ pub fn validate_worker_model_path(model_path: &str) -> Result<(), LlmError> {
 
 fn sanitize_error_field(raw: &str, max_bytes: usize) -> String {
     let mut out = String::with_capacity(raw.len().min(max_bytes));
-    for c in raw.chars() {
-        if c.is_control() || is_bidi_override(c) {
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for esc in chars.by_ref() {
+                        if ('@'..='~').contains(&esc) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(esc) = chars.next() {
+                        if esc == '\x07' {
+                            break;
+                        }
+                        if esc == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    let _ = chars.next();
+                }
+                None => break,
+            }
+            continue;
+        }
+        if c.is_control() || srx_proto::is_invisible_format(c) {
             continue;
         }
         if out.len().saturating_add(c.len_utf8()) > max_bytes {

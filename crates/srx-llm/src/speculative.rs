@@ -368,16 +368,7 @@ const MAX_SPEC_PATH_BYTES: usize = 4_096;
 const MAX_VERIFIER_SPEC_BYTES: usize = 128;
 
 fn is_unsafe_spec_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    c.is_control() || srx_proto::is_invisible_format(c)
 }
 
 fn validate_verifier_fields(name: &str, device: &str) -> Result<(), String> {
