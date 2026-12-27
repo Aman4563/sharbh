@@ -389,6 +389,8 @@ pub fn write_theme_and_assets(
     core_css.push('\n');
     core_css.push_str(&emit_core_token_css(bt));
     studio_css.push_str(&emit_studio_token_css(bt));
+    studio_css.push('\n');
+    studio_css.push_str(STUDIO_ROUTE_CSS);
     let compacted = strip_css_comments_and_blank_lines(&core_css);
     fs::write(assets_dir.join("site.css"), compacted)?;
     fs::write(assets_dir.join("studio.css"), studio_css)?;
@@ -1139,20 +1141,76 @@ fn strip_css_comments_and_blank_lines(input: &str) -> String {
         stripped.push(ch);
     }
 
-    let mut out = String::with_capacity(stripped.len());
-    for line in stripped.split('\n') {
-        let trimmed = line.trim_matches(|c: char| c.is_ascii_whitespace());
-        if trimmed.is_empty() {
-            continue;
-        }
-        out.push_str(trimmed);
-        if trimmed.ends_with('}') {
-            out.push('\n');
-        } else {
-            out.push(' ');
+    let lines: Vec<&str> = stripped
+        .split('\n')
+        .map(|line| line.trim_matches(|c: char| c.is_ascii_whitespace()))
+        .filter(|trimmed| !trimmed.is_empty())
+        .collect();
+
+    let mut joined = String::with_capacity(stripped.len());
+    for (idx, trimmed) in lines.iter().enumerate() {
+        joined.push_str(trimmed);
+        if let Some(next) = lines.get(idx + 1) {
+            if trimmed.ends_with('}') {
+                if trimmed.starts_with("html {") || next.starts_with("html {") {
+                    joined.push('\n');
+                }
+            } else {
+                joined.push(' ');
+            }
         }
     }
-    if out.ends_with(' ') {
+
+    let mut out = String::with_capacity(joined.len());
+    let mut chars = joined.chars().peekable();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    while let Some(ch) = chars.next() {
+        if let Some(q) = quote {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            out.push(ch);
+            continue;
+        }
+        if ch == '\n' {
+            while out.ends_with(' ') {
+                out.pop();
+            }
+            out.push('\n');
+            continue;
+        }
+        if ch.is_ascii_whitespace() {
+            while chars
+                .peek()
+                .is_some_and(|c| c.is_ascii_whitespace() && *c != '\n')
+            {
+                let _ = chars.next();
+            }
+            if chars.peek() == Some(&';') {
+                continue;
+            }
+            if out.ends_with(';') && chars.peek() != Some(&'}') {
+                continue;
+            }
+            if !out.ends_with(' ') && !out.ends_with('\n') {
+                out.push(' ');
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+
+    while out.ends_with(' ') {
         out.pop();
     }
     if !out.is_empty() && !out.ends_with('\n') {
@@ -1160,6 +1218,103 @@ fn strip_css_comments_and_blank_lines(input: &str) -> String {
     }
     out
 }
+
+const STUDIO_ROUTE_CSS: &str = r#"/* --- Live Airlocked Policy Studio (/learn/studio/) --- */
+.srx-studio-grid { display: grid; gap: 0.75rem; grid-template-columns: 1fr; margin: 0.9rem 0; }
+@media (min-width: 680px) { .srx-studio-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.srx-studio-field { display: flex; flex-direction: column; gap: 0.3rem; font-family: var(--srx-font-mono); font-size: 0.74rem; color: var(--srx-muted); }
+.srx-studio-select {
+  width: 100%; padding: 0.48rem 0.65rem; border-radius: var(--srx-r-sm);
+  border: 1px solid var(--srx-border-strong); background: var(--srx-bg); color: var(--srx-ink);
+  font-family: var(--srx-font-mono); font-size: 0.8rem;
+}
+.srx-studio-checks { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin: 0.75rem 0; }
+.srx-studio-check {
+  display: inline-flex; align-items: center; gap: 0.42rem; padding: 0.34rem 0.62rem;
+  border-radius: var(--srx-r-pill); border: 1px solid var(--srx-border); background: var(--srx-elevated);
+  font-size: 0.78rem; color: var(--srx-prose); cursor: pointer;
+}
+.srx-studio-out {
+  margin: 0.75rem 0 0; padding: 0.95rem 1.05rem; border-radius: 12px;
+  border: 1px solid var(--srx-border); background: var(--srx-bg); color: var(--srx-ink);
+  font-family: var(--srx-font-mono); font-size: 0.8rem; line-height: 1.5; overflow-x: auto;
+}
+.srx-qr-wrap { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; margin: 0.85rem 0; }
+.srx-qr-plate {
+  width: min(260px, 100%); aspect-ratio: 1 / 1; padding: 0.5rem;
+  background: #ffffff; border: 1px solid var(--srx-border-strong); border-radius: 8px;
+}
+.srx-qr-bg { fill: #ffffff; }
+.srx-qr-fg { fill: #000000; }
+.srx-studio-area {
+  width: 100%; min-height: 5.5rem; padding: 0.55rem 0.65rem; border-radius: var(--srx-r-sm);
+  border: 1px solid var(--srx-border-strong); background: var(--srx-bg); color: var(--srx-ink);
+  font-family: var(--srx-font-mono); font-size: 0.76rem; resize: vertical;
+}
+
+/* --- Live 11-Family Mini-ADE Preview & Brand Lockups (/brand/) --- */
+.brand-ide-stage {
+  margin: 1.2rem 0 2rem; border: 1px solid var(--srx-border-strong); border-radius: var(--srx-r-lg);
+  overflow: hidden; background: var(--srx-bg); box-shadow: var(--srx-shadow-lg);
+}
+.brand-ide-chrome {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem;
+  padding: 0.55rem 0.9rem; background: var(--srx-elevated); border-bottom: 1px solid var(--srx-border);
+  font-family: var(--srx-font-mono); font-size: 0.74rem; color: var(--srx-muted);
+}
+.brand-ide-title { color: var(--srx-ink); font-weight: 700; }
+.brand-ide-body { display: grid; grid-template-columns: 1fr; min-height: 210px; }
+@media (min-width: 760px) { .brand-ide-body { grid-template-columns: 205px minmax(0, 1fr); } }
+.brand-ide-tree {
+  background: var(--srx-band); border-bottom: 1px solid var(--srx-border);
+  padding: 0.75rem 0.85rem; display: flex; flex-direction: column; gap: 0.25rem;
+  font-family: var(--srx-font-mono); font-size: 0.77rem; color: var(--srx-muted);
+}
+@media (min-width: 760px) { .brand-ide-tree { border-bottom: 0; border-right: 1px solid var(--srx-border); } }
+.brand-ide-tree-head { font-size: 0.67rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--srx-accent); margin-bottom: 0.25rem; font-weight: 700; }
+.brand-ide-file { display: flex; align-items: center; justify-content: space-between; padding: 0.3rem 0.5rem; border-radius: 6px; }
+.brand-ide-file--active { background: var(--srx-elevated); color: var(--srx-ink); border: 1px solid var(--srx-border); font-weight: 700; }
+.brand-ide-code {
+  margin: 0; padding: 0.9rem 1.05rem; overflow-x: auto; background: var(--srx-bg);
+  font-family: var(--srx-font-mono); font-size: 0.79rem; line-height: 1.58; color: var(--srx-prose);
+}
+.brand-ide-code code { background: transparent; border: 0; padding: 0; color: inherit; }
+.brand-ide-capsule {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem;
+  padding: 0.52rem 0.9rem; background: var(--srx-panel); border-top: 1px solid var(--srx-border);
+  font-family: var(--srx-font-mono); font-size: 0.73rem; color: var(--srx-prose);
+}
+.brand-ide-sealed { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--srx-ok); font-weight: 700; }
+.brand-ide-meta { display: inline-flex; flex-wrap: wrap; gap: 0.65rem; color: var(--srx-muted); }
+.brand-ide-accent { color: var(--srx-accent); font-weight: 700; }
+
+.lockup-grid { display: grid; gap: var(--srx-gap-grid); grid-template-columns: 1fr; margin-block: var(--srx-sp-5); }
+@media (min-width: 780px) { .lockup-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lockup-card--full { grid-column: 1 / -1; }
+.lockup-stage { display: flex; align-items: center; justify-content: center; padding: 1.8rem 1.4rem; min-height: 150px; }
+.lockup-stage img { display: block; width: 100%; max-width: 440px; height: auto; background: transparent; }
+.lockup-card--full .lockup-stage img { max-width: 820px; }
+.lockup-stage--dark { background: var(--srx-band); }
+.lockup-stage--light { background: var(--srx-band); }
+.guardrail-grid { display: grid; gap: var(--srx-gap-grid); grid-template-columns: 1fr; margin-block: var(--srx-sp-5); }
+@media (min-width: 780px) { .guardrail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.guardrail-card { background: var(--srx-panel); border: 1px solid var(--srx-border); border-radius: var(--srx-r-md); padding: var(--srx-pad-card); }
+.guardrail-card h3 { margin: 0 0 0.5rem; font-size: 0.9rem; font-family: var(--srx-font-mono); letter-spacing: 0.04em; text-transform: uppercase; }
+.guardrail-card ul { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.88rem; color: var(--srx-prose); }
+.guardrail-card--do { border-left: 3px solid var(--srx-ok); }
+.guardrail-card--do h3 { color: var(--srx-ok); }
+.guardrail-card--dont { border-left: 3px solid var(--srx-danger); }
+.guardrail-card--dont h3 { color: var(--srx-danger); }
+.press-strip {
+  display: grid; gap: var(--srx-gap-grid); grid-template-columns: 1fr; margin-block: var(--srx-sp-5);
+  padding: var(--srx-pad-card); border-radius: var(--srx-r-md);
+  border: 1px solid var(--srx-border-strong); background: var(--srx-panel);
+}
+@media (min-width: 780px) { .press-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; } }
+.press-item { display: flex; flex-direction: column; gap: 0.2rem; }
+.press-lbl { font-family: var(--srx-font-mono); font-size: 0.69rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--srx-muted); }
+.press-val { font-weight: 700; color: var(--srx-ink); font-size: 0.93rem; }
+"#;
 
 pub const ICON_NAMES: &[&str] = &[
     "check",
@@ -1195,13 +1350,13 @@ mod tests {
 
     #[test]
     fn strip_css_comments_preserves_quoted_strings_and_rules() {
-        let input = "/* banner comment\n   multiline */\n\n  html { color: red; }  \n/* inline */ .a { background: url(\"data:image/svg+xml,/*keep*/\"); }\n--srx-header-bg: #0D1117;\n.carousel-viewport { scroll-behavior: auto; }\n   \n";
+        let input = "/* banner comment\n   multiline */\n\n  html { color: red; }  \n/* inline */ .a { background: url(\"data:image/svg+xml,/*keep*/\");   color:   blue ;   padding: 0; }\n--srx-header-bg: #0D1117;\n.carousel-viewport { scroll-behavior: auto; }\n   \n";
         let out = strip_css_comments_and_blank_lines(input);
         assert!(!out.contains("banner comment"));
         assert!(!out.contains("multiline"));
         assert!(!out.contains("inline"));
-        assert!(out.contains("url(\"data:image/svg+xml,/*keep*/\")"));
-        assert!(out.contains("html { color: red; }"));
+        assert!(out.contains("url(\"data:image/svg+xml,/*keep*/\");color: blue;padding: 0; }"));
+        assert!(out.contains("html { color: red; }\n"));
         assert!(out.contains("--srx-header-bg: #0D1117;"));
         assert!(out.contains(".carousel-viewport { scroll-behavior: auto; }"));
         assert!(!out.contains("\n\n"));

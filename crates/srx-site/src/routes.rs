@@ -519,7 +519,7 @@ fn page_shell_with_meta(
     } else {
         String::new()
     };
-    let studio_css_link = if route == "/brand/" {
+    let studio_css_link = if matches!(route, "/brand/" | "/learn/studio/") {
         format!(
             "<link rel=\"stylesheet\" href=\"{}\">\n",
             html_escape(&resolver.asset("studio.css"))
