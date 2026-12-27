@@ -15,6 +15,7 @@ pub mod icons;
 pub mod ide;
 pub mod media;
 pub mod opencode_desk;
+pub mod optical;
 pub mod security;
 pub mod shell;
 pub mod shm;
@@ -68,6 +69,12 @@ pub use opencode_desk::{
     CANONICAL_PROVIDERS, CachedReviewSummary, CachedSessionSnapshot, DiffViewMode,
     OPEN_CODE_SLASH_COMMANDS, OpenCodeDeskState, OpenCodeSettingsPage, OpenCodeSettingsState,
     PermissionRuleSummary, ReasoningEffort, SESSION_DETAIL_LRU_CAPACITY,
+};
+pub use optical::{
+    MAX_OPTICAL_SCRATCH_BYTES, MAX_OPTICAL_WGSL_BYTES, OPTICAL_DOWNSAMPLE_WGSL,
+    OPTICAL_UPSAMPLE_WGSL, OpticalBlurPipeline, OpticalFaultKind, OpticalPassOutcome,
+    OpticalPassPlan, OpticalPipelineStats, OpticalRect, OpticalSkipReason, QuarterResFootprint,
+    compute_quarter_res_footprint, validate_optical_wgsl_contract,
 };
 pub use security::{
     DEEP_LINK_MIN_DWELL_MS, DeepLinkAction, DeepLinkGuard, DropPasteGuard, DropPastePayload,

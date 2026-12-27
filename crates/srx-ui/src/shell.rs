@@ -97,6 +97,8 @@ pub struct DesktopShell {
     pub host_snapshot: HostCapabilitySnapshot,
     pub shader_breaker: ShaderFaultBreaker,
     pub offscreen_targets: OffscreenTargetBudget,
+    pub phase_b_optical_enabled: bool,
+    pub optical_pipeline: crate::optical::OpticalBlurPipeline,
     pub last_ui_pressure: Option<UiPressurePush>,
     ui_pressure_dropped_total: u64,
     last_effect_intent: EffectIntent,
@@ -205,6 +207,8 @@ impl DesktopShell {
             host_snapshot,
             shader_breaker: ShaderFaultBreaker::new(),
             offscreen_targets: OffscreenTargetBudget::new(),
+            phase_b_optical_enabled: false,
+            optical_pipeline: crate::optical::OpticalBlurPipeline::new(),
             last_ui_pressure: None,
             ui_pressure_dropped_total: 0,
             last_effect_intent,
@@ -675,6 +679,24 @@ impl DesktopShell {
         self.last_effect_intent
     }
 
+    /// Computes the active theme's APCA-W3 `|Lc|` contrast (`0` for opaque-locked HC/OLED themes).
+    #[must_use]
+    pub fn active_theme_apca_lc(&self) -> u8 {
+        if self.theme_id.is_high_contrast() || self.theme_id.true_black_canvas() {
+            return 0;
+        }
+        let chrome = spec_for(self.theme_id, self.cvd_safe).chrome();
+        let fg = srx_icons::Rgb::new(
+            chrome.fg_primary.r,
+            chrome.fg_primary.g,
+            chrome.fg_primary.b,
+        );
+        let bg = srx_icons::Rgb::new(chrome.bg_canvas.r, chrome.bg_canvas.g, chrome.bg_canvas.b);
+        srx_icons::palette::apca_lc_abs(fg, bg)
+            .floor()
+            .clamp(0.0, 255.0) as u8
+    }
+
     /// Evaluates adaptive fidelity policy and drains new transitions into `SrxCapRing`.
     pub fn evaluate_morph(&mut self, now_ms: u64) -> EffectIntent {
         let pressure_event = self
@@ -687,11 +709,17 @@ impl DesktopShell {
                 llm_active: p.llm_active,
             });
         let pressure_slice = pressure_event.as_slice();
-        let intent = self.morph_engine.evaluate(
+        let mut intent = self.morph_engine.evaluate(
             &self.host_snapshot,
             &self.morph_slider,
             pressure_slice,
             now_ms,
+        );
+        intent.shader_pass = srx_kit::evaluate_phase_b_shader_pass(
+            &intent,
+            self.phase_b_optical_enabled,
+            self.active_theme_apca_lc(),
+            &self.shader_breaker,
         );
         self.morph_slider.active_profile = intent.profile;
         self.morph_slider.clamped_ceiling = self.morph_engine.last_clamped_ceiling();
@@ -701,6 +729,95 @@ impl DesktopShell {
             self.telemetry.record_morph_transition(rec);
         }
         intent
+    }
+
+    /// Enables or disables Phase-B `F5 Optical` shader execution (purging scratch when disabling).
+    pub fn set_phase_b_optical_enabled(&mut self, enabled: bool, now_ms: u64) -> EffectIntent {
+        self.phase_b_optical_enabled = enabled;
+        if !enabled {
+            let _ = self
+                .optical_pipeline
+                .purge_targets(&mut self.offscreen_targets);
+        }
+        self.evaluate_morph(now_ms)
+    }
+
+    /// Builds a pure-data optical modal blur and VRR tearing plan (`Zone 0` always excluded).
+    #[must_use]
+    pub fn plan_modal_optical_pass(
+        &self,
+        modal_rect: crate::optical::OpticalRect,
+        viewport_w: u32,
+        viewport_h: u32,
+        is_zone0: bool,
+        fullscreen: bool,
+        requested_tearing: srx_kit::VrrTearingMode,
+    ) -> crate::optical::OpticalPassPlan {
+        self.optical_pipeline.plan_modal_pass(
+            &self.last_effect_intent,
+            self.phase_b_optical_enabled,
+            modal_rect,
+            viewport_w,
+            viewport_h,
+            self.active_theme_apca_lc(),
+            is_zone0,
+            self.host_snapshot.display_refresh_mhz,
+            fullscreen,
+            requested_tearing,
+            &self.shader_breaker,
+        )
+    }
+
+    /// Trips the one-strike shader fault breaker, purges scratch buffers, and drops to `<= F4`.
+    pub fn record_optical_shader_fault(
+        &mut self,
+        fault: crate::optical::OpticalFaultKind,
+        now_ms: u64,
+    ) -> (EffectIntent, u64) {
+        let outcome = self.optical_pipeline.trip_fault(
+            fault,
+            &mut self.shader_breaker,
+            &mut self.offscreen_targets,
+            now_ms,
+        );
+        let reclaimed = match outcome {
+            crate::optical::OpticalPassOutcome::FaultFallback {
+                reclaimed_bytes, ..
+            } => reclaimed_bytes,
+            _ => 0,
+        };
+        self.morph_engine.apply_yield_signal(YieldSignal {
+            seq: u64::from(self.shader_breaker.fault_count()),
+            deadline_ms: 0,
+            target_ceiling: FidelityProfile::Layered,
+        });
+        let intent = self.evaluate_morph(now_ms);
+        self.telemetry.record(UiTelemetryEvent {
+            timestamp_sec: now_ms / 1_000,
+            category: "morph_optical".to_owned(),
+            detail: format!(
+                "fault={fault} reclaimed_bytes={reclaimed} fallback={}",
+                intent.profile.as_str()
+            ),
+            pinned_startup: false,
+        });
+        (intent, reclaimed)
+    }
+
+    /// Purges transient optical blur targets on `Dormant0Hz` entry to release VRAM.
+    pub fn enter_dormant_0hz(&mut self, now_ms: u64) -> u64 {
+        let reclaimed = self
+            .optical_pipeline
+            .on_dormant_0hz(&mut self.offscreen_targets);
+        if reclaimed > 0 {
+            self.telemetry.record(UiTelemetryEvent {
+                timestamp_sec: now_ms / 1_000,
+                category: "morph_dormant_purge".to_owned(),
+                detail: format!("reclaimed_bytes={reclaimed}"),
+                pinned_startup: false,
+            });
+        }
+        reclaimed
     }
 
     /// Records one active rendered frame duration in microseconds and re-evaluates morph policy.
@@ -758,7 +875,8 @@ impl DesktopShell {
         now_ms: u64,
     ) -> UiEffectsYieldAck {
         let reclaimed_bytes = if req.reclaim_offscreen_targets {
-            self.offscreen_targets.reclaim_all()
+            self.optical_pipeline
+                .purge_targets(&mut self.offscreen_targets)
         } else {
             0
         };
@@ -1538,11 +1656,7 @@ impl DesktopShell {
     pub fn apply_resolved_theme(&mut self, input: ResolveInput<'_>) -> ResolvedTheme {
         let resolved = ThemeResolver::resolve(input);
         self.set_theme(resolved.selection.id, resolved.selection.cvd_safe);
-        let fam = resolved
-            .selection
-            .id
-            .family()
-            .map_or("hc", |f| f.slug());
+        let fam = resolved.selection.id.family().map_or("hc", |f| f.slug());
         let alias_target = resolved.alias_resolved_from.unwrap_or("none");
         self.telemetry.record(UiTelemetryEvent {
             timestamp_sec: 0,
