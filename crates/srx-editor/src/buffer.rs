@@ -523,6 +523,634 @@ impl MultiCursorState {
         Ok((edits, after))
     }
 
+    /// Returns unique sorted 0-based line indices touched by any cursor or selection.
+    ///
+    /// Excludes the trailing line of a non-empty selection ending strictly at column 0.
+    pub fn touched_lines(&self, buf: &RopeBuffer) -> Result<Vec<u64>, BufferError> {
+        let mut lines = Vec::new();
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            let start_line = buf.byte_to_line(sb)?;
+            let mut end_line = buf.byte_to_line(eb)?;
+            if !sel.is_empty()
+                && end_line > start_line
+                && let Some(r) = buf.line_byte_range(end_line)
+                && eb == r.start
+            {
+                end_line -= 1;
+            }
+            for ln in start_line..=end_line {
+                lines.push(ln);
+            }
+        }
+        lines.sort_unstable();
+        lines.dedup();
+        Ok(lines)
+    }
+
+    /// Toggles line comments across all touched lines using `prefix` (e.g. `"//"`, `"#"`).
+    pub fn build_toggle_comment_edits(
+        &self,
+        buf: &RopeBuffer,
+        prefix: &str,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        if prefix.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let lines = self.touched_lines(buf)?;
+        if lines.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        struct LineInfo {
+            range_start: ByteOffset,
+            body_len: usize,
+            indent_bytes: usize,
+            is_blank: bool,
+            has_prefix: bool,
+            remove_bytes: usize,
+        }
+        let mut infos = Vec::with_capacity(lines.len());
+        let mut non_blank_count = 0usize;
+        let mut all_commented = true;
+        let mut min_indent = usize::MAX;
+        for &ln in &lines {
+            let Some(r) = buf.line_byte_range(ln) else {
+                continue;
+            };
+            let raw = buf.slice_utf8(r.clone())?;
+            let body = strip_eol(&raw);
+            let indent_bytes = body
+                .bytes()
+                .take_while(|b| *b == b' ' || *b == b'\t')
+                .count();
+            let rest = &body[indent_bytes..];
+            let is_blank = rest.is_empty();
+            let has_prefix = rest.starts_with(prefix);
+            let remove_bytes = if has_prefix {
+                let after = &rest[prefix.len()..];
+                prefix.len() + usize::from(after.starts_with(' '))
+            } else {
+                0
+            };
+            if !is_blank {
+                non_blank_count += 1;
+                if !has_prefix {
+                    all_commented = false;
+                }
+                if indent_bytes < min_indent {
+                    min_indent = indent_bytes;
+                }
+            }
+            infos.push(LineInfo {
+                range_start: r.start,
+                body_len: body.len(),
+                indent_bytes,
+                is_blank,
+                has_prefix,
+                remove_bytes,
+            });
+        }
+        let uncomment = non_blank_count > 0 && all_commented;
+        let target_col = if min_indent == usize::MAX {
+            0
+        } else {
+            min_indent
+        };
+        let comment_insert = format!("{prefix} ");
+        let mut edits = Vec::new();
+        let mut shifts: Vec<(u64, u64, i128)> = Vec::new();
+        for info in infos {
+            if uncomment {
+                if !info.has_prefix {
+                    continue;
+                }
+                let s = ByteOffset(info.range_start.0.saturating_add(info.indent_bytes as u64));
+                let e = ByteOffset(s.0.saturating_add(info.remove_bytes as u64));
+                let sc = buf.byte_to_char(s)?.0;
+                let ec = buf.byte_to_char(e)?.0;
+                edits.push(TextEdit {
+                    range: s..e,
+                    replacement: String::new(),
+                });
+                shifts.push((sc, ec, -((ec.saturating_sub(sc)) as i128)));
+            } else {
+                if non_blank_count > 0 && info.is_blank {
+                    continue;
+                }
+                let col = target_col.min(info.body_len);
+                let s = ByteOffset(info.range_start.0.saturating_add(col as u64));
+                let sc = buf.byte_to_char(s)?.0;
+                edits.push(TextEdit {
+                    range: s..s,
+                    replacement: comment_insert.clone(),
+                });
+                shifts.push((sc, sc, comment_insert.chars().count() as i128));
+            }
+        }
+        let after = self.shift_selections(&shifts);
+        Ok((edits, after))
+    }
+
+    /// Duplicates each non-empty selection in place, or each empty caret's full line below.
+    pub fn build_duplicate_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let eol = match buf.encoding().line_ending {
+            LineEnding::Lf => "\n",
+            LineEnding::Crlf => "\r\n",
+        };
+        let eol_chars = eol.chars().count() as u64;
+        let mut edits: Vec<TextEdit> = Vec::new();
+        let mut after_sels = Vec::with_capacity(norm.selections.len());
+        let mut seen_dup_lines = std::collections::BTreeSet::new();
+        let mut delta: i128 = 0;
+
+        for sel in &norm.selections {
+            let (sc, ec) = sel.ordered();
+            if sc < ec {
+                let sb = buf.char_to_byte(sc)?;
+                let eb = buf.char_to_byte(ec)?;
+                let slice = buf.slice_utf8(sb..eb)?;
+                let len_c = slice.chars().count() as u64;
+                if let Some(prev) = edits.last_mut()
+                    && prev.range.start == eb
+                    && prev.range.end == eb
+                {
+                    prev.replacement.push_str(&slice);
+                } else {
+                    edits.push(TextEdit {
+                        range: eb..eb,
+                        replacement: slice,
+                    });
+                }
+                let new_start = (ec.0 as i128 + delta).max(0) as u64;
+                let new_end = new_start.saturating_add(len_c);
+                after_sels.push(CursorSelection {
+                    anchor: CharOffset(new_start),
+                    head: CharOffset(new_end),
+                    preferred_col: None,
+                });
+                delta = delta.saturating_add(len_c as i128);
+            } else {
+                let sb = buf.char_to_byte(sc)?;
+                let ln = buf.byte_to_line(sb)?;
+                let Some(r) = buf.line_byte_range(ln) else {
+                    continue;
+                };
+                let raw = buf.slice_utf8(r.clone())?;
+                let body = strip_eol(&raw);
+                let body_end = ByteOffset(r.start.0.saturating_add(body.len() as u64));
+                let body_chars = body.chars().count() as u64;
+                let inserted_chars = body_chars.saturating_add(eol_chars);
+                let new_caret = (sc.0 as i128 + delta + inserted_chars as i128).max(0) as u64;
+                if seen_dup_lines.insert(ln) {
+                    let rep = format!("{eol}{body}");
+                    if let Some(prev) = edits.last_mut()
+                        && prev.range.start == body_end
+                        && prev.range.end == body_end
+                    {
+                        prev.replacement.push_str(&rep);
+                    } else {
+                        edits.push(TextEdit {
+                            range: body_end..body_end,
+                            replacement: rep,
+                        });
+                    }
+                    delta = delta.saturating_add(inserted_chars as i128);
+                }
+                after_sels.push(CursorSelection::caret(CharOffset(new_caret)));
+            }
+        }
+        let mut after = Self {
+            primary: norm.primary.min(after_sels.len().saturating_sub(1)),
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
+    /// Deletes all full lines touched by any cursor or selection.
+    pub fn build_delete_line_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let lines = self.touched_lines(buf)?;
+        if lines.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let line_count = buf.len_lines();
+        let runs = contiguous_runs(&lines);
+        let mut edits: Vec<TextEdit> = Vec::new();
+        let mut after_sels = Vec::with_capacity(runs.len());
+        let mut delta: i128 = 0;
+
+        for (run_start, run_end) in runs {
+            let Some(first_r) = buf.line_byte_range(run_start) else {
+                continue;
+            };
+            let Some(last_r) = buf.line_byte_range(run_end) else {
+                continue;
+            };
+            let mut s = first_r.start;
+            let e = last_r.end;
+            let last_raw = buf.slice_utf8(last_r)?;
+            if run_end + 1 == line_count
+                && run_start > 0
+                && !last_raw.ends_with('\n')
+                && let Some(prev_r) = buf.line_byte_range(run_start - 1)
+            {
+                let prev_raw = buf.slice_utf8(prev_r.clone())?;
+                let prev_body = strip_eol(&prev_raw);
+                s = ByteOffset(prev_r.start.0.saturating_add(prev_body.len() as u64));
+            }
+            let sc = buf.byte_to_char(s)?.0;
+            let ec = buf.byte_to_char(e)?.0;
+            let pos = (sc as i128 + delta).max(0) as u64;
+            if let Some(prev) = edits.last_mut()
+                && prev.range.end >= s
+            {
+                prev.range.end = prev.range.end.max(e);
+            } else {
+                edits.push(TextEdit {
+                    range: s..e,
+                    replacement: String::new(),
+                });
+            }
+            delta = delta.saturating_sub(ec.saturating_sub(sc) as i128);
+            after_sels.push(CursorSelection::caret(CharOffset(pos)));
+        }
+        let new_len = (buf.len_chars().0 as i128 + delta).max(0) as u64;
+        for sel in &mut after_sels {
+            if sel.anchor.0 > new_len {
+                sel.anchor = CharOffset(new_len);
+            }
+            if sel.head.0 > new_len {
+                sel.head = CharOffset(new_len);
+            }
+        }
+        let mut after = Self {
+            primary: 0,
+            selections: if after_sels.is_empty() {
+                vec![CursorSelection::caret(CharOffset(0))]
+            } else {
+                after_sels
+            },
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
+    /// Swaps each contiguous block of touched lines up or down by one line.
+    pub fn build_swap_lines_edits(
+        &self,
+        buf: &RopeBuffer,
+        move_up: bool,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let lines = self.touched_lines(buf)?;
+        if lines.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let line_count = buf.len_lines();
+        let eol = match buf.encoding().line_ending {
+            LineEnding::Lf => "\n",
+            LineEnding::Crlf => "\r\n",
+        };
+        let eol_chars = eol.chars().count() as i128;
+        let runs = contiguous_runs(&lines);
+        let mut edits: Vec<TextEdit> = Vec::new();
+        let mut line_shifts: Vec<(u64, u64, i128)> = Vec::new();
+        let mut last_end = ByteOffset(0);
+
+        for (b_start, b_end) in runs {
+            if move_up {
+                if b_start == 0 {
+                    continue;
+                }
+                let n_idx = b_start - 1;
+                let Some(n_r) = buf.line_byte_range(n_idx) else {
+                    continue;
+                };
+                if n_r.start < last_end {
+                    continue;
+                }
+                let Some(b_end_r) = buf.line_byte_range(b_end) else {
+                    continue;
+                };
+                let c_start = n_r.start;
+                let c_end = b_end_r.end;
+                let n_raw = buf.slice_utf8(n_r.clone())?;
+                let n_body = strip_eol(&n_raw);
+                let b_raw = buf.slice_utf8(n_r.end..c_end)?;
+                let has_trailing_eol = b_raw.ends_with('\n');
+                let b_body = strip_eol(&b_raw);
+                let mut rep =
+                    String::with_capacity(b_body.len() + eol.len() + n_body.len() + eol.len());
+                rep.push_str(b_body);
+                rep.push_str(eol);
+                rep.push_str(n_body);
+                if has_trailing_eol {
+                    rep.push_str(eol);
+                }
+                edits.push(TextEdit {
+                    range: c_start..c_end,
+                    replacement: rep,
+                });
+                let n_chars = n_body.chars().count() as i128 + eol_chars;
+                let b_start_c = buf.byte_to_char(n_r.end)?.0;
+                let b_end_c = buf.byte_to_char(c_end)?.0;
+                line_shifts.push((b_start_c, b_end_c, -n_chars));
+                last_end = c_end;
+            } else {
+                if b_end + 1 >= line_count {
+                    continue;
+                }
+                let n_idx = b_end + 1;
+                let Some(b_start_r) = buf.line_byte_range(b_start) else {
+                    continue;
+                };
+                if b_start_r.start < last_end {
+                    continue;
+                }
+                let Some(n_r) = buf.line_byte_range(n_idx) else {
+                    continue;
+                };
+                let c_start = b_start_r.start;
+                let c_end = n_r.end;
+                let b_raw = buf.slice_utf8(c_start..n_r.start)?;
+                let b_body = strip_eol(&b_raw);
+                let n_raw = buf.slice_utf8(n_r.clone())?;
+                let has_trailing_eol = n_raw.ends_with('\n');
+                let n_body = strip_eol(&n_raw);
+                let mut rep =
+                    String::with_capacity(n_body.len() + eol.len() + b_body.len() + eol.len());
+                rep.push_str(n_body);
+                rep.push_str(eol);
+                rep.push_str(b_body);
+                if has_trailing_eol {
+                    rep.push_str(eol);
+                }
+                edits.push(TextEdit {
+                    range: c_start..c_end,
+                    replacement: rep,
+                });
+                let n_chars = n_body.chars().count() as i128 + eol_chars;
+                let b_start_c = buf.byte_to_char(c_start)?.0;
+                let b_end_c = buf.byte_to_char(n_r.start)?.0;
+                line_shifts.push((b_start_c, b_end_c, n_chars));
+                last_end = c_end;
+            }
+        }
+        if edits.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let max_char = buf.len_chars().0 as i128;
+        let map_pos = |pos: CharOffset| -> CharOffset {
+            for &(s, e, d) in &line_shifts {
+                if pos.0 >= s && pos.0 <= e {
+                    return CharOffset((pos.0 as i128 + d).clamp(0, max_char) as u64);
+                }
+            }
+            pos
+        };
+        let after_sels = self
+            .selections
+            .iter()
+            .map(|sel| CursorSelection {
+                anchor: map_pos(sel.anchor),
+                head: map_pos(sel.head),
+                preferred_col: None,
+            })
+            .collect();
+        let mut after = Self {
+            primary: self.primary,
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
+    /// Inserts an indented blank line before (`Primary+Shift+Enter`) or after (`Primary+Enter`)
+    /// each touched line.
+    pub fn build_insert_line_edits(
+        &self,
+        buf: &RopeBuffer,
+        before: bool,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let lines = self.touched_lines(buf)?;
+        if lines.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let eol = match buf.encoding().line_ending {
+            LineEnding::Lf => "\n",
+            LineEnding::Crlf => "\r\n",
+        };
+        let mut edits = Vec::with_capacity(lines.len());
+        let mut after_sels = Vec::with_capacity(lines.len());
+        let mut delta: i128 = 0;
+
+        for &ln in &lines {
+            let Some(r) = buf.line_byte_range(ln) else {
+                continue;
+            };
+            let raw = buf.slice_utf8(r.clone())?;
+            let body = strip_eol(&raw);
+            let indent_bytes = body
+                .bytes()
+                .take_while(|b| *b == b' ' || *b == b'\t')
+                .count();
+            let indent = &body[..indent_bytes];
+            let indent_chars = indent.chars().count() as i128;
+            if before {
+                let rep = format!("{indent}{eol}");
+                let rep_chars = rep.chars().count() as i128;
+                let sc = buf.byte_to_char(r.start)?.0 as i128;
+                edits.push(TextEdit {
+                    range: r.start..r.start,
+                    replacement: rep,
+                });
+                after_sels.push(CursorSelection::caret(CharOffset(
+                    (sc + delta + indent_chars).max(0) as u64,
+                )));
+                delta = delta.saturating_add(rep_chars);
+            } else {
+                let end_b = ByteOffset(r.start.0.saturating_add(body.len() as u64));
+                let rep = format!("{eol}{indent}");
+                let rep_chars = rep.chars().count() as i128;
+                let ec = buf.byte_to_char(end_b)?.0 as i128;
+                edits.push(TextEdit {
+                    range: end_b..end_b,
+                    replacement: rep,
+                });
+                after_sels.push(CursorSelection::caret(CharOffset(
+                    (ec + delta + rep_chars).max(0) as u64,
+                )));
+                delta = delta.saturating_add(rep_chars);
+            }
+        }
+        let mut after = Self {
+            primary: 0,
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
+    /// Indents (`Primary+]`) or outdents (`Primary+[`) all touched lines by `indent_unit`.
+    pub fn build_indent_edits(
+        &self,
+        buf: &RopeBuffer,
+        indent: bool,
+        indent_unit: &str,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        if indent_unit.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let lines = self.touched_lines(buf)?;
+        if lines.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let multi_line = lines.len() > 1;
+        let mut edits = Vec::new();
+        let mut shifts: Vec<(u64, u64, i128)> = Vec::new();
+
+        for &ln in &lines {
+            let Some(r) = buf.line_byte_range(ln) else {
+                continue;
+            };
+            let raw = buf.slice_utf8(r.clone())?;
+            let body = strip_eol(&raw);
+            if indent {
+                if multi_line && body.is_empty() {
+                    continue;
+                }
+                let sc = buf.byte_to_char(r.start)?.0;
+                edits.push(TextEdit {
+                    range: r.start..r.start,
+                    replacement: indent_unit.to_owned(),
+                });
+                shifts.push((sc, sc, indent_unit.chars().count() as i128));
+            } else {
+                let mut remove = 0usize;
+                if body.starts_with('\t') {
+                    remove = 1;
+                } else {
+                    for b in body.bytes().take(indent_unit.len()) {
+                        if b == b' ' {
+                            remove += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                if remove == 0 {
+                    continue;
+                }
+                let e = ByteOffset(r.start.0.saturating_add(remove as u64));
+                let sc = buf.byte_to_char(r.start)?.0;
+                let ec = buf.byte_to_char(e)?.0;
+                edits.push(TextEdit {
+                    range: r.start..e,
+                    replacement: String::new(),
+                });
+                shifts.push((sc, ec, -(ec.saturating_sub(sc) as i128)));
+            }
+        }
+        let after = self.shift_selections(&shifts);
+        Ok((edits, after))
+    }
+
+    /// Joins each selection's lines (or the current line with the next line) with a single space.
+    pub fn build_join_lines_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let line_count = buf.len_lines();
+        if line_count <= 1 {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let mut boundaries = Vec::new();
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            let start_line = buf.byte_to_line(sb)?;
+            let mut end_line = buf.byte_to_line(eb)?;
+            if !sel.is_empty()
+                && end_line > start_line
+                && let Some(r) = buf.line_byte_range(end_line)
+                && eb == r.start
+            {
+                end_line -= 1;
+            }
+            if start_line == end_line {
+                if start_line + 1 < line_count {
+                    boundaries.push(start_line);
+                }
+            } else {
+                for ln in start_line..end_line {
+                    boundaries.push(ln);
+                }
+            }
+        }
+        boundaries.sort_unstable();
+        boundaries.dedup();
+        if boundaries.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let mut edits = Vec::with_capacity(boundaries.len());
+        let mut shifts: Vec<(u64, u64, i128)> = Vec::new();
+        for ln in boundaries {
+            let (Some(r0), Some(r1)) = (buf.line_byte_range(ln), buf.line_byte_range(ln + 1))
+            else {
+                continue;
+            };
+            let raw0 = buf.slice_utf8(r0.clone())?;
+            let body0 = strip_eol(&raw0);
+            let s = ByteOffset(r0.start.0.saturating_add(body0.len() as u64));
+            let raw1 = buf.slice_utf8(r1.clone())?;
+            let body1 = strip_eol(&raw1);
+            let ws1 = body1
+                .bytes()
+                .take_while(|b| *b == b' ' || *b == b'\t')
+                .count();
+            let e = ByteOffset(r1.start.0.saturating_add(ws1 as u64));
+            let is_blank1 = ws1 == body1.len();
+            let rep = if is_blank1 { "" } else { " " };
+            let sc = buf.byte_to_char(s)?.0;
+            let ec = buf.byte_to_char(e)?.0;
+            let rep_c = rep.chars().count() as i128;
+            edits.push(TextEdit {
+                range: s..e,
+                replacement: rep.to_owned(),
+            });
+            shifts.push((sc, ec, rep_c - ec.saturating_sub(sc) as i128));
+        }
+        let after = self.shift_selections(&shifts);
+        Ok((edits, after))
+    }
+
+    fn shift_selections(&self, shifts: &[(u64, u64, i128)]) -> Self {
+        let mut after_sels = Vec::with_capacity(self.selections.len());
+        for sel in &self.selections {
+            after_sels.push(CursorSelection {
+                anchor: shift_char_offset(sel.anchor, shifts),
+                head: shift_char_offset(sel.head, shifts),
+                preferred_col: None,
+            });
+        }
+        let mut after = Self {
+            primary: self.primary.min(after_sels.len().saturating_sub(1)),
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        after
+    }
+
     /// Builds paste edits across all cursors and computes post-paste carets.
     ///
     /// When clipboard line count equals cursor count (`> 1`), pastes one line per cursor;
@@ -1849,6 +2477,62 @@ pub fn reindent_edits(
     }])
 }
 
+/// Returns the single-line comment prefix for `rel_path` (default `"//"`).
+pub fn comment_prefix_for_path(rel_path: &str) -> &'static str {
+    let base = rel_path.rsplit(['/', '\\']).next().unwrap_or(rel_path);
+    if base == "Dockerfile" || base.eq_ignore_ascii_case("makefile") {
+        return "#";
+    }
+    let ext = base
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "py" | "sh" | "bash" | "zsh" | "rb" | "pl" | "yaml" | "yml" | "toml" | "r" | "mk"
+        | "conf" | "ini" | "env" => "#",
+        "sql" | "lua" | "hs" | "elm" | "ada" => "--",
+        "lisp" | "clj" | "cljs" | "el" | "scm" | "asm" | "s" => ";",
+        "tex" | "erl" => "%",
+        _ => "//",
+    }
+}
+
+fn strip_eol(raw: &str) -> &str {
+    raw.strip_suffix("\r\n")
+        .or_else(|| raw.strip_suffix('\n'))
+        .unwrap_or(raw)
+}
+
+fn contiguous_runs(sorted_unique_lines: &[u64]) -> Vec<(u64, u64)> {
+    let mut runs = Vec::new();
+    for &ln in sorted_unique_lines {
+        if let Some((_, end)) = runs.last_mut()
+            && ln == *end + 1
+        {
+            *end = ln;
+        } else {
+            runs.push((ln, ln));
+        }
+    }
+    runs
+}
+
+fn shift_char_offset(pos: CharOffset, shifts: &[(u64, u64, i128)]) -> CharOffset {
+    let mut delta: i128 = 0;
+    for &(s, e, d) in shifts {
+        if s == e {
+            if pos.0 >= s {
+                delta = delta.saturating_add(d);
+            }
+        } else if pos.0 >= e {
+            delta = delta.saturating_add(d);
+        } else if pos.0 > s {
+            return CharOffset((s as i128 + delta).max(0) as u64);
+        }
+    }
+    CharOffset((pos.0 as i128 + delta).max(0) as u64)
+}
+
 #[cfg(test)]
 mod wave5h_tests {
     use super::*;
@@ -1963,6 +2647,123 @@ mod wave5h_tests {
         buf.apply_batch(rev, &edits)?;
         assert_eq!(buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?, "cdf");
         assert_eq!(after.selections.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn comment_prefix_and_line_ops_roundtrip() -> Result<(), BufferError> {
+        assert_eq!(comment_prefix_for_path("src/main.rs"), "//");
+        assert_eq!(comment_prefix_for_path("scripts/run.py"), "#");
+        assert_eq!(comment_prefix_for_path("Makefile"), "#");
+        assert_eq!(comment_prefix_for_path("query.sql"), "--");
+        assert_eq!(comment_prefix_for_path("init.el"), ";");
+        assert_eq!(comment_prefix_for_path("paper.tex"), "%");
+
+        // Toggle line comment across two lines round-trips identically.
+        let mut buf = RopeBuffer::from_str("    alpha\n    beta\n");
+        let cursors = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(18),
+            preferred_col: None,
+        });
+        let (c_edits, c_after) = cursors.build_toggle_comment_edits(&buf, "//")?;
+        let rev = buf.rev();
+        buf.apply_batch(rev, &c_edits)?;
+        assert_eq!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?,
+            "    // alpha\n    // beta\n"
+        );
+        let (u_edits, _u_after) = c_after.build_toggle_comment_edits(&buf, "//")?;
+        let rev2 = buf.rev();
+        buf.apply_batch(rev2, &u_edits)?;
+        assert_eq!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?,
+            "    alpha\n    beta\n"
+        );
+
+        // Duplicate line and duplicate selection.
+        let mut d_buf = RopeBuffer::from_str("one\ntwo\n");
+        let d_cur = MultiCursorState::new(CursorSelection::caret(CharOffset(1)));
+        let (d_edits, d_after) = d_cur.build_duplicate_edits(&d_buf)?;
+        let d_rev = d_buf.rev();
+        d_buf.apply_batch(d_rev, &d_edits)?;
+        assert_eq!(
+            d_buf.slice_utf8(ByteOffset(0)..d_buf.len_bytes())?,
+            "one\none\ntwo\n"
+        );
+        assert_eq!(d_after.selections[0].head, CharOffset(5));
+
+        let mut ds_buf = RopeBuffer::from_str("abc def");
+        let ds_cur = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(3),
+            preferred_col: None,
+        });
+        let (ds_edits, ds_after) = ds_cur.build_duplicate_edits(&ds_buf)?;
+        let ds_rev = ds_buf.rev();
+        ds_buf.apply_batch(ds_rev, &ds_edits)?;
+        assert_eq!(
+            ds_buf.slice_utf8(ByteOffset(0)..ds_buf.len_bytes())?,
+            "abcabc def"
+        );
+        assert_eq!(
+            ds_after.selections[0].ordered(),
+            (CharOffset(3), CharOffset(6))
+        );
+
+        // Swap line down twice, then delete last line without trailing newline.
+        let mut s_buf = RopeBuffer::from_str("a\nb\nc");
+        let s_cur = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        let (s1, s1_after) = s_cur.build_swap_lines_edits(&s_buf, false)?;
+        let r1 = s_buf.rev();
+        s_buf.apply_batch(r1, &s1)?;
+        assert_eq!(
+            s_buf.slice_utf8(ByteOffset(0)..s_buf.len_bytes())?,
+            "b\na\nc"
+        );
+        let (s2, s2_after) = s1_after.build_swap_lines_edits(&s_buf, false)?;
+        let r2 = s_buf.rev();
+        s_buf.apply_batch(r2, &s2)?;
+        assert_eq!(
+            s_buf.slice_utf8(ByteOffset(0)..s_buf.len_bytes())?,
+            "b\nc\na"
+        );
+        let (del, _del_after) = s2_after.build_delete_line_edits(&s_buf)?;
+        let r3 = s_buf.rev();
+        s_buf.apply_batch(r3, &del)?;
+        assert_eq!(s_buf.slice_utf8(ByteOffset(0)..s_buf.len_bytes())?, "b\nc");
+
+        // Insert line after/before, indent/outdent, and join lines.
+        let mut j_buf = RopeBuffer::from_str("  x\n  y\n");
+        let j_cur = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        let (in_e, in_after) = j_cur.build_insert_line_edits(&j_buf, false)?;
+        let jr1 = j_buf.rev();
+        j_buf.apply_batch(jr1, &in_e)?;
+        assert_eq!(
+            j_buf.slice_utf8(ByteOffset(0)..j_buf.len_bytes())?,
+            "  x\n  \n  y\n"
+        );
+        let (ind_e, ind_after) = in_after.build_indent_edits(&j_buf, true, "    ")?;
+        let jr2 = j_buf.rev();
+        j_buf.apply_batch(jr2, &ind_e)?;
+        assert_eq!(
+            j_buf.slice_utf8(ByteOffset(0)..j_buf.len_bytes())?,
+            "  x\n      \n  y\n"
+        );
+        let (out_e, _out_after) = ind_after.build_indent_edits(&j_buf, false, "    ")?;
+        let jr3 = j_buf.rev();
+        j_buf.apply_batch(jr3, &out_e)?;
+        assert_eq!(
+            j_buf.slice_utf8(ByteOffset(0)..j_buf.len_bytes())?,
+            "  x\n  \n  y\n"
+        );
+
+        let mut j2 = RopeBuffer::from_str("foo\n    bar\n");
+        let j2_cur = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        let (je, _ja) = j2_cur.build_join_lines_edits(&j2)?;
+        let j2r = j2.rev();
+        j2.apply_batch(j2r, &je)?;
+        assert_eq!(j2.slice_utf8(ByteOffset(0)..j2.len_bytes())?, "foo bar\n");
         Ok(())
     }
 }
