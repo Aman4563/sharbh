@@ -563,21 +563,145 @@ impl DaemonRuntime {
             .map_err(|e| DaemonError::Store(e.to_string()))
     }
 
+    fn restrictive_roam_plugin_policy() -> srx_proto::RoamPluginDevicePolicyDto {
+        srx_proto::RoamPluginDevicePolicyDto {
+            own_folder: false,
+            allow_sources: Vec::new(),
+            required_plugins: Vec::new(),
+            denied_plugins: Vec::new(),
+        }
+    }
+
+    #[cfg(unix)]
+    const fn roam_unix_o_nofollow() -> i32 {
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly"
+        ))]
+        {
+            0x0100
+        }
+        #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+        {
+            0o100000
+        }
+        #[cfg(all(
+            target_os = "linux",
+            not(any(target_arch = "aarch64", target_arch = "arm"))
+        ))]
+        {
+            0o400000
+        }
+        #[cfg(not(any(
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly",
+            target_os = "linux"
+        )))]
+        {
+            0
+        }
+    }
+
+    #[cfg(unix)]
+    const fn roam_unix_o_nonblock() -> i32 {
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly"
+        ))]
+        {
+            0x0004
+        }
+        #[cfg(target_os = "linux")]
+        {
+            0x0800
+        }
+        #[cfg(not(any(
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd",
+            target_os = "dragonfly",
+            target_os = "linux"
+        )))]
+        {
+            0
+        }
+    }
+
+    fn read_roam_regular_file_bounded(
+        path: &std::path::Path,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, String> {
+        use std::io::Read as _;
+        let meta = match std::fs::symlink_metadata(path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err("non-regular or symlinked file refused".to_owned());
+        }
+        let mut opts = std::fs::OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.custom_flags(Self::roam_unix_o_nofollow() | Self::roam_unix_o_nonblock());
+        }
+        let file = opts.open(path).map_err(|e| e.to_string())?;
+        let opened_meta = file.metadata().map_err(|e| e.to_string())?;
+        if !opened_meta.file_type().is_file() {
+            return Err("non-regular file refused".to_owned());
+        }
+        if opened_meta.len() > max_bytes as u64 {
+            return Err(format!("file exceeds {max_bytes} byte limit"));
+        }
+        let mut buf = Vec::new();
+        file.take((max_bytes as u64).saturating_add(1))
+            .read_to_end(&mut buf)
+            .map_err(|e| e.to_string())?;
+        if buf.len() > max_bytes {
+            return Err(format!("file exceeds {max_bytes} byte limit"));
+        }
+        Ok(Some(buf))
+    }
+
+    fn is_non_symlink_dir(path: &std::path::Path) -> bool {
+        std::fs::symlink_metadata(path)
+            .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_dir())
+    }
+
+    fn is_valid_roam_subdoc_name(sub: &str) -> bool {
+        !sub.is_empty()
+            && sub.len() <= 128
+            && !sub.starts_with('.')
+            && !sub.contains("..")
+            && sub
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    }
+
     fn load_roam_plugin_device_policy(&self) -> srx_proto::RoamPluginDevicePolicyDto {
         let path = self.config.state_dir.join("device-policy.json");
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            return srx_proto::RoamPluginDevicePolicyDto::default();
-        };
-        if meta.file_type().is_symlink() || !meta.is_file() {
-            return srx_proto::RoamPluginDevicePolicyDto::default();
+        match Self::read_roam_regular_file_bounded(&path, srx_proto::ROAM_MANIFEST_MAX_BYTES) {
+            Ok(None) => srx_proto::RoamPluginDevicePolicyDto::default(),
+            Ok(Some(raw)) => serde_json::from_slice(&raw)
+                .unwrap_or_else(|_| Self::restrictive_roam_plugin_policy()),
+            Err(_) => Self::restrictive_roam_plugin_policy(),
         }
-        let Ok(raw) = std::fs::read(&path) else {
-            return srx_proto::RoamPluginDevicePolicyDto::default();
-        };
-        if raw.len() > srx_proto::ROAM_MANIFEST_MAX_BYTES {
-            return srx_proto::RoamPluginDevicePolicyDto::default();
-        }
-        serde_json::from_slice(&raw).unwrap_or_default()
     }
 
     fn scan_single_roam_plugin_folder(
@@ -595,56 +719,45 @@ impl DaemonRuntime {
     ) {
         let manifest_path = path.join("plugin.json");
         let disp = path.display().to_string();
-        let Ok(meta) = std::fs::symlink_metadata(&manifest_path) else {
-            refused.push(srx_proto::RoamPluginRowDto {
-                name: fallback_name.to_owned(),
-                title: fallback_name.to_owned(),
-                description: "Missing readable plugin.json.".to_owned(),
-                version: None,
-                source,
-                path: disp,
-                required: false,
-                enabled: false,
-                verdict: srx_proto::RoamPluginVerdict::Refused,
-                requires: Vec::new(),
-                warnings: Vec::new(),
-                reason: Some("missing plugin.json".to_owned()),
-            });
-            return;
-        };
-        if meta.file_type().is_symlink() || !meta.is_file() {
-            refused.push(srx_proto::RoamPluginRowDto {
-                name: fallback_name.to_owned(),
-                title: fallback_name.to_owned(),
-                description: "Symlinked plugin.json refused.".to_owned(),
-                version: None,
-                source,
-                path: disp,
-                required: false,
-                enabled: false,
-                verdict: srx_proto::RoamPluginVerdict::Refused,
-                requires: Vec::new(),
-                warnings: Vec::new(),
-                reason: Some("symlinked plugin.json".to_owned()),
-            });
-            return;
-        }
-        let Ok(raw) = std::fs::read(&manifest_path) else {
-            refused.push(srx_proto::RoamPluginRowDto {
-                name: fallback_name.to_owned(),
-                title: fallback_name.to_owned(),
-                description: "Unreadable plugin.json.".to_owned(),
-                version: None,
-                source,
-                path: disp,
-                required: false,
-                enabled: false,
-                verdict: srx_proto::RoamPluginVerdict::Refused,
-                requires: Vec::new(),
-                warnings: Vec::new(),
-                reason: Some("unreadable plugin.json".to_owned()),
-            });
-            return;
+        let raw = match Self::read_roam_regular_file_bounded(
+            &manifest_path,
+            srx_proto::ROAM_MANIFEST_MAX_BYTES,
+        ) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => {
+                refused.push(srx_proto::RoamPluginRowDto {
+                    name: fallback_name.to_owned(),
+                    title: fallback_name.to_owned(),
+                    description: "Missing readable plugin.json.".to_owned(),
+                    version: None,
+                    source,
+                    path: disp,
+                    required: false,
+                    enabled: false,
+                    verdict: srx_proto::RoamPluginVerdict::Refused,
+                    requires: Vec::new(),
+                    warnings: Vec::new(),
+                    reason: Some("missing plugin.json".to_owned()),
+                });
+                return;
+            }
+            Err(err) => {
+                refused.push(srx_proto::RoamPluginRowDto {
+                    name: fallback_name.to_owned(),
+                    title: fallback_name.to_owned(),
+                    description: "Refused plugin.json.".to_owned(),
+                    version: None,
+                    source,
+                    path: disp,
+                    required: false,
+                    enabled: false,
+                    verdict: srx_proto::RoamPluginVerdict::Refused,
+                    requires: Vec::new(),
+                    warnings: Vec::new(),
+                    reason: Some(err),
+                });
+                return;
+            }
         };
         match srx_policy::validate_roam_plugin_manifest(&raw, false, policy) {
             Ok((manifest, warnings)) => {
@@ -682,7 +795,8 @@ impl DaemonRuntime {
         warnings_by_path: &mut std::collections::BTreeMap<String, Vec<String>>,
         refused: &mut Vec<srx_proto::RoamPluginRowDto>,
     ) {
-        if !dir.is_dir() {
+        const MAX_ROAM_PLUGIN_SCAN_ENTRIES: usize = 256;
+        if !Self::is_non_symlink_dir(dir) {
             return;
         }
         // Layout A: single plugin folder with plugin.json directly inside `dir`.
@@ -708,10 +822,10 @@ impl DaemonRuntime {
         let mut children: Vec<std::path::PathBuf> = entries
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.is_dir())
+            .filter(|p| Self::is_non_symlink_dir(p))
             .collect();
         children.sort();
-        for path in children {
+        for path in children.into_iter().take(MAX_ROAM_PLUGIN_SCAN_ENTRIES) {
             let child_name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -735,10 +849,10 @@ impl DaemonRuntime {
                 let mut subs: Vec<std::path::PathBuf> = sub_entries
                     .flatten()
                     .map(|e| e.path())
-                    .filter(|p| p.is_dir())
+                    .filter(|p| Self::is_non_symlink_dir(p))
                     .collect();
                 subs.sort();
-                for sub in subs {
+                for sub in subs.into_iter().take(MAX_ROAM_PLUGIN_SCAN_ENTRIES) {
                     if std::fs::symlink_metadata(sub.join("plugin.json")).is_ok() {
                         nested_found = true;
                         let sub_name = sub
@@ -951,13 +1065,7 @@ impl DaemonRuntime {
             .plugins
             .iter()
             .filter(|p| p.verdict == srx_proto::RoamPluginVerdict::Refused)
-            .map(|p| {
-                format!(
-                    "{}: {}",
-                    p.name,
-                    p.reason.as_deref().unwrap_or("refused")
-                )
-            })
+            .map(|p| format!("{}: {}", p.name, p.reason.as_deref().unwrap_or("refused")))
             .collect();
         self.publish_daemon_event(
             "roam.plugin.apply",
@@ -997,7 +1105,8 @@ impl DaemonRuntime {
             let mut out = Vec::new();
             for line in markdown.lines() {
                 let hashes = line.bytes().take_while(|&b| b == b'#').count();
-                let is_heading = (1..=6).contains(&hashes) && line.as_bytes().get(hashes) == Some(&b' ');
+                let is_heading =
+                    (1..=6).contains(&hashes) && line.as_bytes().get(hashes) == Some(&b' ');
                 if is_heading {
                     let heading_text = line[hashes..].trim().to_ascii_lowercase();
                     if let Some(lvl) = active_level {
@@ -1026,40 +1135,63 @@ impl DaemonRuntime {
             let mut parts = doc_id.splitn(2, ':');
             let plugin_name = parts.next().unwrap_or(doc_id);
             let subdoc = parts.next();
-            let found = list.plugins.iter().find(|p| p.name == plugin_name);
+            let found = list
+                .plugins
+                .iter()
+                .find(|p| {
+                    p.name == plugin_name && p.verdict == srx_proto::RoamPluginVerdict::Active
+                })
+                .or_else(|| {
+                    list.plugins.iter().find(|p| {
+                        p.name == plugin_name && p.verdict != srx_proto::RoamPluginVerdict::Refused
+                    })
+                })
+                .or_else(|| list.plugins.iter().find(|p| p.name == plugin_name));
             if let Some(p) = found {
-                let raw_md = if !p.path.starts_with("builtin://") {
+                let raw_md = if !p.path.starts_with("builtin://")
+                    && p.verdict != srx_proto::RoamPluginVerdict::Refused
+                {
+                    let plugin_root = std::path::PathBuf::from(&p.path);
+                    if !Self::is_non_symlink_dir(&plugin_root) {
+                        return Err(DaemonError::BadRequest(
+                            "Symlinked plugin directory refused".to_owned(),
+                        ));
+                    }
                     let candidate = if let Some(sub) = subdoc {
-                        if sub.is_empty()
-                            || sub.contains("..")
-                            || sub.contains('/')
-                            || sub.contains('\\')
-                        {
+                        if !Self::is_valid_roam_subdoc_name(sub) {
                             return Err(DaemonError::BadRequest("Invalid subdoc name".to_owned()));
                         }
-                        std::path::PathBuf::from(&p.path)
-                            .join("docs")
-                            .join(format!("{sub}.md"))
+                        let docs_dir = plugin_root.join("docs");
+                        match std::fs::symlink_metadata(&docs_dir) {
+                            Ok(meta)
+                                if !meta.file_type().is_symlink() && meta.file_type().is_dir() => {}
+                            Ok(_) => {
+                                return Err(DaemonError::BadRequest(
+                                    "Symlinked docs directory refused".to_owned(),
+                                ));
+                            }
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                                return Err(DaemonError::BadRequest(format!(
+                                    "Unknown Roam doc '{doc_id}'"
+                                )));
+                            }
+                            Err(e) => return Err(DaemonError::Store(e.to_string())),
+                        }
+                        docs_dir.join(format!("{sub}.md"))
                     } else {
-                        std::path::PathBuf::from(&p.path).join("README.md")
+                        plugin_root.join("README.md")
                     };
-                    match std::fs::symlink_metadata(&candidate) {
-                        Ok(meta) if !meta.file_type().is_symlink() && meta.is_file() => {
-                            let bytes = std::fs::read(&candidate)
-                                .map_err(|e| DaemonError::Store(e.to_string()))?;
-                            let bounded = if bytes.len() > srx_proto::MAX_ROAM_INLINE_BYTES {
-                                &bytes[..srx_proto::MAX_ROAM_INLINE_BYTES]
-                            } else {
-                                &bytes[..]
-                            };
-                            Some(String::from_utf8_lossy(bounded).into_owned())
+                    match Self::read_roam_regular_file_bounded(
+                        &candidate,
+                        srx_proto::MAX_ROAM_INLINE_BYTES,
+                    ) {
+                        Ok(Some(bytes)) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+                        Ok(None) => None,
+                        Err(err) => {
+                            return Err(DaemonError::BadRequest(format!(
+                                "Documentation file refused: {err}"
+                            )));
                         }
-                        Ok(_) => {
-                            return Err(DaemonError::BadRequest(
-                                "Symlinked documentation file refused".to_owned(),
-                            ));
-                        }
-                        Err(_) => None,
                     }
                 } else {
                     None
@@ -1432,8 +1564,14 @@ mod roam_daemon_tests {
             .iter()
             .find(|p| p.name == "acme.hello" && p.verdict == srx_proto::RoamPluginVerdict::Active)
             .expect("active acme.hello");
-        assert!(hello_active.required, "policy required_plugins must mark required");
-        assert!(!hello_active.warnings.is_empty(), "unknown field warning preserved");
+        assert!(
+            hello_active.required,
+            "policy required_plugins must mark required"
+        );
+        assert!(
+            !hello_active.warnings.is_empty(),
+            "unknown field warning preserved"
+        );
         assert!(list.plugins.iter().any(|p| {
             p.name == "acme.hello"
                 && p.source == srx_proto::RoamPluginSourceKind::SharedFolder
@@ -1454,7 +1592,10 @@ mod roam_daemon_tests {
                 section: None,
             })
             .expect("docs outline");
-        assert_eq!(outline.headings, vec!["# Hello Plugin", "## Usage", "## Notes"]);
+        assert_eq!(
+            outline.headings,
+            vec!["# Hello Plugin", "## Usage", "## Notes"]
+        );
         let sec = rt
             .handle_roam_docs_read(&srx_proto::RoamDocsReq {
                 doc: Some("acme.hello".to_owned()),
@@ -1471,7 +1612,9 @@ mod roam_daemon_tests {
             r#"{"own_folder":false,"allow_sources":[],"required_plugins":[],"denied_plugins":[]}"#,
         )
         .expect("write policy off");
-        let list2 = rt.handle_roam_plugin_list().expect("list plugins own_folder=false");
+        let list2 = rt
+            .handle_roam_plugin_list()
+            .expect("list plugins own_folder=false");
         assert!(!list2.plugins.iter().any(|p| {
             p.name == "acme.hello" && p.source == srx_proto::RoamPluginSourceKind::InstanceFolder
         }));
@@ -1640,5 +1783,82 @@ mod roam_daemon_tests {
         assert_eq!(reset.current_step, 0);
 
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn roam_plugin_policy_fails_closed_and_refuses_symlinks_and_oversized_files()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("plugin-harden");
+        let state = rt.config.state_dir.clone();
+        let plugins_dir = state.join("plugins");
+        let hello_dir = plugins_dir.join("hello");
+        std::fs::create_dir_all(&hello_dir)?;
+        std::fs::write(
+            hello_dir.join("plugin.json"),
+            r#"{"name":"acme.hello","version":"1.0.0","title":"Hello","description":"Valid."}"#,
+        )?;
+
+        // Corrupt device-policy.json must fail closed (own_folder = false).
+        std::fs::write(state.join("device-policy.json"), "{corrupt")?;
+        let list_corrupt = rt.handle_roam_plugin_list()?;
+        assert!(!list_corrupt.plugins.iter().any(|p| p.name == "acme.hello"));
+
+        let _ = std::fs::remove_file(state.join("device-policy.json"));
+
+        // Oversized plugin.json must be refused cleanly.
+        let huge_dir = plugins_dir.join("huge");
+        std::fs::create_dir_all(&huge_dir)?;
+        std::fs::write(
+            huge_dir.join("plugin.json"),
+            vec![b' '; srx_proto::ROAM_MANIFEST_MAX_BYTES + 32],
+        )?;
+        let list_huge = rt.handle_roam_plugin_list()?;
+        assert!(
+            list_huge.plugins.iter().any(|p| {
+                p.name == "huge" && p.verdict == srx_proto::RoamPluginVerdict::Refused
+            })
+        );
+
+        // Invalid subdoc names rejected.
+        for bad in [".hidden", "a\0b", "a\u{202E}b", "../x"] {
+            assert!(
+                rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+                    doc: Some(format!("acme.hello:{bad}")),
+                    outline: false,
+                    section: None,
+                })
+                .is_err(),
+                "expected subdoc rejected: {bad:?}"
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            let outside = base.join("outside-plugin");
+            std::fs::create_dir_all(&outside)?;
+            std::fs::write(
+                outside.join("plugin.json"),
+                r#"{"name":"acme.escape","version":"1.0.0","title":"Escape","description":"Bad."}"#,
+            )?;
+            std::os::unix::fs::symlink(&outside, plugins_dir.join("escape"))?;
+            let list_sym = rt.handle_roam_plugin_list()?;
+            assert!(!list_sym.plugins.iter().any(|p| p.name == "acme.escape"));
+
+            let docs_outside = base.join("outside-docs");
+            std::fs::create_dir_all(&docs_outside)?;
+            std::fs::write(docs_outside.join("guide.md"), "# Escaped")?;
+            std::os::unix::fs::symlink(&docs_outside, hello_dir.join("docs"))?;
+            assert!(
+                rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+                    doc: Some("acme.hello:guide".to_owned()),
+                    outline: false,
+                    section: None,
+                })
+                .is_err()
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
     }
 }
