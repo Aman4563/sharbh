@@ -5122,7 +5122,19 @@ fn render_learn_katas(target: SiteTarget, data: &SiteData, resolver: &UrlResolve
             html_escape(&k.id),
         ));
     }
-    s.push_str("</tbody></table></div>\n<!--/email_off-->\n");
+    let (play_href, play_label) = match target {
+        SiteTarget::Website => (
+            html_escape(&resolver.href("/learn/play/")),
+            "Sharbh 3D Labs Hub",
+        ),
+        SiteTarget::GhPages => (
+            html_escape(&resolver.href("/games/")),
+            "Sharbh Interactive Games",
+        ),
+    };
+    s.push_str(&format!(
+        "</tbody></table></div>\n<p class=\"muted\">Practice concepts interactively in the <a href=\"{play_href}\">{play_label}</a>.</p>\n<!--/email_off-->\n"
+    ));
     s
 }
 

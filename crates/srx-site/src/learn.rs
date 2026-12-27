@@ -879,6 +879,17 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
     } else {
         "<span class=\"status-pill status-pill--accent\">0 B JS Preview</span> <span class=\"status-pill status-pill--info\">Build with --flagship-dir</span>"
     };
+    let (kata_id, kata_title) = match slug {
+        "vault" | "breaker" => ("02-ste100-lint", "Detect Contractions Outside Code Spans"),
+        "bastion" => ("03-fence-verify", "Validate Verify Fence Tags and Paths"),
+        _ => ("01-policy-tighten", "Enforce Tighten-Only Policy Merge"),
+    };
+    let uth_links = format!(
+        "<p class=\"muted\">Under the Hood: <a href=\"{}\">Five-Minute Quickstart</a> &middot; <a href=\"{}#kata-{kata_id}\">Kata: {kata_title}</a> (<code>cargo xtask learn start {kata_id}</code>) &middot; <a href=\"{}\">Reference</a>.</p>\n",
+        href("/learn/quickstart/"),
+        href("/learn/katas/"),
+        href("/reference/"),
+    );
     let body = if enabled {
         format!(
             "<div id=\"fs-root\" class=\"fs-root\">\n\
@@ -910,11 +921,12 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
 <div><dt>HDR Format</dt><dd id=\"fs-tel-fmt\">&mdash;</dd></div>\
 </dl>\n\
 <p class=\"muted\">Pure-Rust zero-dependency <code>srx-flagship</code> engine (<code>Apache-2.0</code>). Source: <a href=\"https://github.com/SharbhDev/sharbh\" rel=\"noopener noreferrer\">SharbhDev/sharbh</a>.</p>\n\
+{uth_links}\
 </details></div>\n"
         )
     } else {
         format!(
-            "<section class=\"card\"><p>{controls_note}</p><p class=\"muted\">Static zero-JS preview mode. Pass <code>--flagship-dir target/flagship</code> to <code>srx-site build</code> to enable the airlocked WebGL2 PBR runtime.</p></section>\n"
+            "<section class=\"card\"><p>{controls_note}</p><p class=\"muted\">Static zero-JS preview mode. Pass <code>--flagship-dir target/flagship</code> to <code>srx-site build</code> to enable the airlocked WebGL2 PBR runtime.</p>{uth_links}</section>\n"
         )
     };
     let tier_label = match slug {
