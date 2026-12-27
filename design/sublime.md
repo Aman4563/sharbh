@@ -9,6 +9,9 @@
 
 ---
 
+> [!NOTE]
+> **ADR-0034 and Workbench Alignment:** [Five-Layer Rings](./rings.md) ([ADR-0034](../adr/0034-rings.md)) places this parity surface inside the monotonic `L0`–`L4` architecture. [Desktop Workbench RFC](./workbench.md) unifies cross-surface pane layout.
+
 ## Overview
 
 This document specifies Sublime Text parity for Sharbh `v0.1.0`. The repository version stays at `0.0.1` until release readiness passes.

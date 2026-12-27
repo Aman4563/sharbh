@@ -4,7 +4,7 @@
 * **Version:** `0.0.1`
 * **Status:** Active Strategic Specification
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Enterprise Architecture](./enterprise.md) | [Containment Proof](./proof.md) | [Venture Readiness](./venture.md) | [Dedicated Platforms](./platforms.md) | [ADE Landscape Matrix](./landscape.md) | [Release Roadmap](./roadmap.md) | [Web Portal Design](./portal.md) | [Font Specification](./font.md) | [Brand Specification](./brand.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Dossier Catalog](../dossiers/README.md) | [Design Index](./README.md)
+* **References:** [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Enterprise Architecture](./enterprise.md) | [Containment Proof](./proof.md) | [Venture Readiness](./venture.md) | [Dedicated Platforms](./platforms.md) | [ADE Landscape Matrix](./landscape.md) | [Release Roadmap](./roadmap.md) | [Five-Layer Rings](./rings.md) | [ADR-0034](../adr/0034-rings.md) | [Web Portal Design](./portal.md) | [Font Specification](./font.md) | [Brand Specification](./brand.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Dossier Catalog](../dossiers/README.md) | [Design Index](./README.md)
 
 <!-- srx:sync:start:design_index_stats -->
 * **Total Tool Dossiers:** 972 (7 manual source-level audits + 965 track dossiers)
@@ -32,6 +32,8 @@ Competitors split the workflow across Electron editors, closed-source terminal m
 Sharbh replaces fragmented wrappers with one local-first control daemon (`srxd`, `<50 MB` idle RSS target), crash-surviving terminal shims (`srx-pty`, `<15 MB` base target), `cvc5`-checked `Cedar` policies (`ADR-0007`), blind `srx-oracle` verification, and native Git 3.0 copy-on-write worktrees.
 
 Sharbh ships with zero mandatory accounts, zero default telemetry, and `AirgapLocal` defaults.
+
+[ADR-0034](../adr/0034-rings.md) enforces a five-layer (`L0`–`L4`) monotonic dependency graph across all `44` workspace crates (`38 + 3 + 0 + 3 = 44`). It scopes the initial `v0.1.0` `CUJ 1` GA cut to the `21`-crate `L0+L1` core with live `ADEMark` receipts.
 
 ---
 

@@ -5,7 +5,7 @@
 * **Version:** `0.0.1`
 * **Status:** Approved
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Core Principles](../principles/README.md) | [Concept Brief](./sharbh.md) | [Specs Index](../specs/README.md) | [ADR Index](../adr/README.md) | [Wishlist](../features/wishlist.md) | [Design Index](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
+* **References:** [Core Principles](../principles/README.md) | [Concept Brief](./sharbh.md) | [Five-Layer Rings](./rings.md) | [ADR-0034](../adr/0034-rings.md) | [Specs Index](../specs/README.md) | [ADR Index](../adr/README.md) | [Wishlist](../features/wishlist.md) | [Design Index](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
 
 --------------------------------------------------------------------------------
 
@@ -13,7 +13,7 @@
 
 Sharbh is a modular, local-first, pure-Rust Agentic Development Environment (ADE) under the `Apache-2.0` license. It unifies terminal multiplexing, code editing, multi-agent orchestration, verification, version control, collaboration, and voice input in one runtime.
 
-One resident daemon (`srxd`) coordinates crash-isolated OS peers (`srx-pty`, `srx-oracle`) and lazy workers. It serves six client surfaces: `CLI`/`TUI`, desktop `GUI` (macOS, Windows, Linux), `Web`, `Mobile`, `Tablet`, and `TV`. Default startup needs no configuration, Docker, Kubernetes, or SaaS accounts.
+One resident daemon (`srxd`) coordinates crash-isolated OS peers (`srx-pty`, `srx-oracle`) and lazy workers. It serves six client surfaces: `CLI`/`TUI`, desktop `GUI` (macOS, Windows, Linux), `Web`, `Mobile`, `Tablet`, and `TV`. Default startup needs no configuration, Docker, Kubernetes, or SaaS accounts. [ADR-0034](../adr/0034-rings.md) enforces a five-layer (`L0`–`L4`) monotonic dependency graph across all `44` crates (`38 + 3 + 0 + 3 = 44`). It scopes the initial `v0.1.0` `CUJ 1` GA cut to the `21`-crate `L0+L1` core with live `ADEMark` receipts.
 
 ### Terminology and Acronyms
 

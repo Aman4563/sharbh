@@ -5,7 +5,7 @@
 * **Version:** `0.0.1`
 * **Status:** Active Specification
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Core Principles](../principles/README.md) | [Master Architecture](./architecture.md) | [Release Roadmap](./roadmap.md) | [Go-to-Market Strategy](./gtm.md) | [ADE Landscape Matrix](./landscape.md) | [Design Directory Index](../dossiers/README.md) | [Features Index](../features/README.md) | [Feature Matrix](../features/matrix.md) | [Internet Wishlist](../features/wishlist.md) | [Normative Specs](../specs/README.md) | [ADR Index](../adr/README.md) | [Iconography Standard](../brand/ICONOGRAPHY.md) | [arXiv Research Index](../research/README.md) | [Workspace Rules](../AGENTS.md)
+* **References:** [Core Principles](../principles/README.md) | [Master Architecture](./architecture.md) | [Release Roadmap](./roadmap.md) | [Five-Layer Rings](./rings.md) | [ADR-0034](../adr/0034-rings.md) | [Go-to-Market Strategy](./gtm.md) | [ADE Landscape Matrix](./landscape.md) | [Design Directory Index](../dossiers/README.md) | [Features Index](../features/README.md) | [Feature Matrix](../features/matrix.md) | [Internet Wishlist](../features/wishlist.md) | [Normative Specs](../specs/README.md) | [ADR Index](../adr/README.md) | [Iconography Standard](../brand/ICONOGRAPHY.md) | [arXiv Research Index](../research/README.md) | [Workspace Rules](../AGENTS.md)
 
 ---
 
@@ -31,6 +31,8 @@
 | `v0.1.0` Essentials Promotion (`0F`) + Stale Audit | `roadmap.md` + `specs/` + `scripts/` + `srx-docgen` | Complete | Re-sliced to `44` crates (`30 + 4 + 2 + 8`). Promoted `srx-index`, `srx-index-sys`, `srx-onnx`, `srx-verify`, and `srx-oracle` into `v0.1.0` Checkpoint `0F` (`14` desktop binaries; `16` in `v0.2.0`). Fixed `Q4` (`cvc5`), `Q6` (`0E`), SQLite freeze list, removed dead `ptc_checkpoints`, and aligned `srx-track` to `0.0.1`. |
 
 Note: `TRIZ` means Theory of Inventive Problem Solving. `IFR` means Ideal Final Result. `EGM` means Elephant-Goldfish Model (stateful builder plus fresh-context cold reviewers).
+
+**ADR-0034 Alignment:** [ADR-0034](../adr/0034-rings.md) enforces a five-layer (`L0`–`L4`) monotonic dependency graph across all `44` workspace crates (`38 + 3 + 0 + 3 = 44`). It scopes the initial `v0.1.0` `CUJ 1` GA cut to the `21`-crate `L0+L1` core with live `ADEMark` receipts.
 
 ---
 

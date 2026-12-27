@@ -4,7 +4,7 @@
 * **Version:** `0.0.1`
 * **Status:** Feature Freeze Reconciled (5-lens cold `/egm-review` resolved)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Features Index](./README.md) | [Feature Matrix](./matrix.md) | [Plan Spec](./plan.md) | [Unified Tracker](./unified.md) | [Normative Specs](../specs/README.md) | [Release Roadmap](../design/roadmap.md)
+* **References:** [Features Index](./README.md) | [Feature Matrix](./matrix.md) | [Plan Spec](./plan.md) | [Unified Tracker](./unified.md) | [Normative Specs](../specs/README.md) | [Release Roadmap](../design/roadmap.md) | [Five-Layer Rings](../design/rings.md) | [ADR-0034](../adr/0034-rings.md)
 
 This ledger locks the Sharbh feature scope across `ORCA`, `RSCode`, `OpenCode v2.6.4`, `Zed`, and `T3 Code v0.1.17`.
 All items map onto the `44`-crate roadmap without a `45`th crate.
@@ -14,7 +14,7 @@ The repository stays at the current `VERSION` until Checkpoint `0A` starts.
 
 ```mermaid
 flowchart LR
-    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-240)"]
+    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-254)"]
     R["RSCode (Apache-2.0, 1.151.0.4)"] --> F
     C["OpenCode v2.6.4 (MIT)"] --> F
     Z["Zed (Clean-Room Apache-2.0 Spec)"] --> F
@@ -453,6 +453,17 @@ Rows `FF-204`–`FF-207` cover Zed and Zed Delta parity. All rows below land cle
 | `FF-247` | Pi Roam CLI/DX (`srx list/paths/stop/restart/apply/config check/place/invite/roles/inbox/search-msg/handoff/onboard`, `--public-host`), `srx import-roam`, and `12` settings | [design/roam.md](../design/roam.md) | `srx`, `srx-kit`, `srx-policy`, `srxd` | `v0.1.0` | Supersede. Dry-run default on `srx import-roam`; block `npm:` install scripts and shell hooks. |
 | `FF-248` | Six-surface parity (`srx-ui`, `srx-web` `0 B JS`, `srx-mobile` frozen `8`-symbol C-ABI + Apple/Android, `srx-tui`, `TV`), `srx-site` `/roam/`, and `VER-SURF-98`–`105` | [design/roam.md](../design/roam.md) | `srx-ui`, `srx-web`, `srx-mobile`, `srx-tui`, `srx-site`, `srx-drive` | `v0.1.0` | Supersede. Preserve frozen `8`-symbol `srx_mobile.h` and zero browser storage (`INV-SURF-06`). |
 
+### 10.19 Five-Layer Monotonic Architecture and CUJ 1 Core (`ADR-0034`, `FF-249`–`FF-254`)
+
+| ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `FF-249` | Five-layer (`L0`–`L4`) strict monotonic dependency gate (`cargo xtask arch check --strict`, `0` upward edges) and `17`-crate `tools/*` isolation | [design/rings.md](../design/rings.md), [ADR-0034](../adr/0034-rings.md) | `srx-proto`, `srx-kernel`, `srxd`, `srx` | `v0.1.0` | Supersede. Enforce `L_i` to `L_j` (`j <= i`) in CI, `validate`, and `.githooks/pre-commit`. |
+| `FF-250` | `KERNEL_V13` `worktree_leases` `STRICT` table, OS CoW `.pre-v13.bak` backup (`>=24 h` hold), and startup orphan reaper | [design/rings.md](../design/rings.md), [ADR-0034](../adr/0034-rings.md) | `srx-store`, `srxd` | `v0.1.0` | Supersede. Record `pid`, `start_time_ns`, and `worktree_path`; keep `srx-audit.db` frozen at `user_version = 1`. |
+| `FF-251` | Frozen `v1.0` positional `postcard` `body_bytes` PTY handover across `srxd` restarts with `0` dropped `seq_id` bytes | [design/rings.md](../design/rings.md), [ADR-0034](../adr/0034-rings.md) | `srx-proto`, `srx-pty`, `srxd` | `v0.1.0` | Supersede. Reject `skip_serializing_if` on `Option` fields; verify with `handover` test. |
+| `FF-252` | Incremental `StreamEvent` / `AgentStreamHandle` streaming, 3-Zone append-only KV prefix, exact abort state machine, and deterministic `DecisionModel` (`<5 ms` P99) | [design/rings.md](../design/rings.md), [ADR-0034](../adr/0034-rings.md) | `srx-proto`, `srx-llm`, `srx-agent` | `v0.1.0` | Supersede. Zero `4 MiB` buffering; zero `srx-telemetry` edge in `srx-llm`. |
+| `FF-253` | Live `CUJ 1` `ADEMark` proof runner (`cargo xtask bench cuj1`), `10/10` static AST `srx-verify::antigaming`, and `srx-sandbox::byok_guard` (`0` leaked bytes) | [design/rings.md](../design/rings.md), [ADR-0034](../adr/0034-rings.md) | `srx-verify`, `srx-sandbox`, `srx` | `v0.1.0` | Supersede. Emit `cuj1-ademark-v<VERSION>-<triple>.json` in `.github/workflows/release.yml`. |
+| `FF-254` | Explicit `[1] Cloud API` vs. `[2] Offline Local` onboarding, FD key handoff, Two-Vocabulary UX, and `<4 MiB` metadata-only `srx doctor --bundle --redact` | [design/rings.md](../design/rings.md), [ADR-0034](../adr/0034-rings.md) | `srx`, `srx-sandbox` | `v0.1.0` | Supersede. Fail closed on `CI=true` and `SRX_AIRGAP=1`; strip raw keys before bundle write. |
+
 ---
 
 ## 11. Canonical 44-Crate Multi-Binary Mapping
@@ -464,7 +475,7 @@ Rows `FF-204`–`FF-207` cover Zed and Zed Delta parity. All rows below land cle
 | `srx-sys` | Core OS primitives (zero GUI/HTTP); optional `--features desktop` (`tray`, `notifications`, `power`, `clipboard`) | `v0.1.0` (`0A` / `0D`) |
 | `srx-collab` | Optional `--features collab-livekit` (isolated `livekit-webrtc`); optional `srx-mesh` (`--features compute-mesh`); optional `srx-proximity` (`--features proximity-ble`) | `v0.1.0` (`0H`) / `v0.3.0` / `v0.4.0` |
 
-Full `44`-crate partition (`38 + 3 + 0 + 3 = 44`) lives in [design/roadmap.md](../design/roadmap.md).
+Full `44`-crate partition (`38 + 3 + 0 + 3 = 44`) lives in [design/roadmap.md](../design/roadmap.md). [ADR-0034](../adr/0034-rings.md) narrows the initial `v0.1.0` GA cut to the `21`-crate `L0+L1` `CUJ 1` core while it preserves `44`-crate conservation across `v0.1.0`–`v0.4.0`.
 
 ---
 

@@ -5,7 +5,7 @@
 * **Version:** `0.0.1`
 * **Status:** Normative (Pre-Code Freeze)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [README](../README.md) | [Core Principles](../principles/README.md) | [Master Design](../design/architecture.md) | [Feature Specs](../features/README.md) | [ADR Index](../adr/README.md) | [Design Index](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
+* **References:** [README](../README.md) | [Core Principles](../principles/README.md) | [Master Design](../design/architecture.md) | [Five-Layer Rings](../design/rings.md) | [ADR-0034](../adr/0034-rings.md) | [Feature Specs](../features/README.md) | [ADR Index](../adr/README.md) | [Design Index](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
 
 <!-- srx:sync:start:specs_index_summary -->
 * **Version:** `0.0.1` | **Normative Specs:** 10 | **Planned Crates:** `44` (`38 + 3 + 0 + 3 = 44`) | **Workspace Members:** 44
@@ -19,15 +19,15 @@ This folder holds ten normative specifications (nine Track A pure-Rust crate spe
 
 | Spec | Owned Crates and Binaries | Frozen ADRs | Primary Scope |
 | :--- | :--- | :--- | :--- |
-| [proto.md](./proto.md) | `srx-proto`, `srx-proto-sys`, `srx-wit` | `ADR-0004`, `ADR-0006`, `ADR-0007`, `ADR-0035` | Framed `postcard` RPC, HMAC challenge-response, `SCM_RIGHTS` rings, typed `u64` offsets, `Oid`, `Sha384Digest`, `VerificationEnvelope`, `WASI 0.3` WIT. |
-| [kernel.md](./kernel.md) | `srxd`, `srx-kernel`, `srx-store`, `srx-sys` | `ADR-0002`, `ADR-0003`, `ADR-0006`, `ADR-0007` | `<50 MiB` kernel, Task DAG IR, `srx-kernel.db` + `srx-audit.db` DDL, `ConfigLayer`, leases, `HolisticCheckpoint`, 5 breakers, broker, inbox. |
-| [sandbox.md](./sandbox.md) | `srx-sandbox`, `srx-sandbox-sys`, `srx-policy`, `srx-wasm` (`v0.4.0`) | `ADR-0007` | Three control axes, `Cedar` (4 presets, 8 invariants), `srx-jail`, OS confinement, `ScopedReverseProxy`, flat `PreviewProxy`, deferred `WASI 0.3`. |
-| [pty.md](./pty.md) | `srx-pty`, `srx-pty-sys`, `srx-oracle` | `ADR-0005`, `ADR-0007` | Persistent mux, clean-room `srx-pty-sys`, `VtBackendFactory`, hardened `OSC`, two-stage `srx-oracle`. |
+| [proto.md](./proto.md) | `srx-proto`, `srx-proto-sys`, `srx-wit` | `ADR-0004`, `ADR-0006`, `ADR-0007`, `ADR-0034`, `ADR-0035` | Framed `postcard` RPC, HMAC challenge-response, `SCM_RIGHTS` rings, typed `u64` offsets, `Oid`, `Sha384Digest`, `VerificationEnvelope`, `WASI 0.3` WIT. |
+| [kernel.md](./kernel.md) | `srxd`, `srx-kernel`, `srx-store`, `srx-sys` | `ADR-0002`, `ADR-0003`, `ADR-0006`, `ADR-0007`, `ADR-0034` | `<50 MiB` kernel, Task DAG IR, `srx-kernel.db` + `srx-audit.db` DDL, `ConfigLayer`, leases, `HolisticCheckpoint`, 5 breakers, broker, inbox. |
+| [sandbox.md](./sandbox.md) | `srx-sandbox`, `srx-sandbox-sys`, `srx-policy`, `srx-wasm` (`v0.4.0`) | `ADR-0007`, `ADR-0034` | Three control axes, `Cedar` (4 presets, 8 invariants), `srx-jail`, OS confinement, `ScopedReverseProxy`, flat `PreviewProxy`, deferred `WASI 0.3`. |
+| [pty.md](./pty.md) | `srx-pty`, `srx-pty-sys`, `srx-oracle` | `ADR-0005`, `ADR-0007`, `ADR-0034` | Persistent mux, clean-room `srx-pty-sys`, `VtBackendFactory`, hardened `OSC`, two-stage `srx-oracle`. |
 | [compute.md](./compute.md) | `srx-remote`, `srx-cluster`, `srx-telemetry`, `srx-mcp` | `ADR-0006`, `ADR-0007`, `ADR-0035` | `russh` SSH pools, TTL VMs, slim `K8sJobTarget`, pure-Rust Two-Class telemetry, pure-Rust `srx-mcp` (`MCP 2025-11-25`). |
-| [agent.md](./agent.md) | `srx-agent`, `srx-llm`, `srx-index`, `srx-index-sys`, `srx-onnx`, `srx-dream`, `srx-debug`, `srx-bots` (`v0.2.0`) | `ADR-0003`, `ADR-0006`, `ADR-0007`, `ADR-0035` | Agent loop, 3-tier BYO CLI interop, `FencedSessionPivot`, two-tier `srx-proxy`, pure CQRS `srx-index.db`, `srx-onnx` (`ort = "=2.0.0-rc.15"`), staged `/taste`, opt-in `/debug`, pure-Rust `srx-bots`. |
+| [agent.md](./agent.md) | `srx-agent`, `srx-llm`, `srx-index`, `srx-index-sys`, `srx-onnx`, `srx-dream`, `srx-debug`, `srx-bots` (`v0.2.0`) | `ADR-0003`, `ADR-0006`, `ADR-0007`, `ADR-0034`, `ADR-0035` | Agent loop, 3-tier BYO CLI interop, `FencedSessionPivot`, two-tier `srx-proxy`, pure CQRS `srx-index.db`, `srx-onnx` (`ort = "=2.0.0-rc.15"`), staged `/taste`, opt-in `/debug`, pure-Rust `srx-bots`. |
 | [collab.md](./collab.md) | `srx-vcs`, `srx-collab`, `srx-voice` (`v0.4.0`), `srx-relay` (`v0.1.0` `0E`) | `ADR-0001`, `ADR-0002`, `ADR-0003`, `ADR-0016` | Git 3.0 (`gix 0.90/0.91` `default-features = false`), Windows ReFS CoW, lazy `srx-relay bridge` + push, `loro 1.20` (`MIT`), per-peer COBs, `iroh 1.7` + `iroh-blobs 0.105` + opt-in `blob-bt` (`BEP 52`), `srx-vad`/`srx-speech`, `loqui-g2p`. |
-| [surfaces.md](./surfaces.md) | `srx`, `srx-tui`, `srx-ui`, `srx-kit`, `srx-drive`, `srx-editor`, `srx-mobile` (`v0.1.0` `0E`), `srx-webview` (`v0.2.0`), `srx-design` (`v0.2.0`), `srx-web` (`v0.3.0`), `srx-computer` (`v0.4.0`), `srx-icons` | `ADR-0001`, `ADR-0002`, `ADR-0004`, `ADR-0005`, `ADR-0007` | Six surfaces via unified `srx-mobile` + `srx-kit::{breakpoints,tv}`, `v0.1.0` 3-OS Desktop + Mobile GA, audited RSCode `Apache-2.0` ports, lazy `srx-webview`, `srx-computer` AX/UIAutomation/AT-SPI, DOM+Canvas2D `srx-web`, `gpui`, `Ratatui`, `Apache-2.0` vector IR (`srx-icons`). |
-| [verify.md](./verify.md) | `srx-verify`, `srx-lint`, CI gates | `ADR-0003`, `ADR-0004`, `ADR-0007` | `VerifyLane 0/1/2`, `Bucket D`/`N`, `AssuranceRank`, `harper-core` STE-100 lint, `DEFERRED.md`, SBOM, `sigstore`. |
+| [surfaces.md](./surfaces.md) | `srx`, `srx-tui`, `srx-ui`, `srx-kit`, `srx-drive`, `srx-editor`, `srx-mobile` (`v0.1.0` `0E`), `srx-webview` (`v0.2.0`), `srx-design` (`v0.2.0`), `srx-web` (`v0.3.0`), `srx-computer` (`v0.4.0`), `srx-icons` | `ADR-0001`, `ADR-0002`, `ADR-0004`, `ADR-0005`, `ADR-0007`, `ADR-0034` | Six surfaces via unified `srx-mobile` + `srx-kit::{breakpoints,tv}`, `v0.1.0` 3-OS Desktop + Mobile GA, audited RSCode `Apache-2.0` ports, lazy `srx-webview`, `srx-computer` AX/UIAutomation/AT-SPI, DOM+Canvas2D `srx-web`, `gpui`, `Ratatui`, `Apache-2.0` vector IR (`srx-icons`). |
+| [verify.md](./verify.md) | `srx-verify`, `srx-lint`, CI gates | `ADR-0003`, `ADR-0004`, `ADR-0007`, `ADR-0034` | `VerifyLane 0/1/2`, `Bucket D`/`N`, `AssuranceRank`, `harper-core` STE-100 lint, `DEFERRED.md`, SBOM, `sigstore`. |
 | [sn.md](./sn.md) | `srx-sn` (excluded Track B) | `ADR-0009` | Wave 0 `.sn` grammar subset, typed SSA IR, strict ISO C11 lowering, `ModuleSeam`, harness-side `edit-CAS` YAML/JSONL, CLI contract, and `OQ-1`–`OQ-4` resolutions. |
 
 ---
@@ -114,6 +114,8 @@ flowchart TD
     Apps -.->|"IPC"| Daemon
     Apps -.->|"IPC"| Compute
 ```
+
+Note: `cargo xtask arch check --strict` enforces five monotonic layers (`L0`–`L4`, `0` upward edges) across all `44` workspace crates. It also isolates `17` excluded packages inside `tools/`.
 
 Note: `srxd` links only the `srx-sandbox` supervisor facade (`srx-proxy` and `srx-jail` deps stay behind `required-features` bin flags). `wasmtime`, `argon2`, `rustls`, and `Firecracker` never enter `cargo tree -p srxd --no-default-features`. `srx-webview` (`v0.2.0`) keeps `libwebkit*`, `libgtk*`, and `WebView2` completely outside `srx-ui`. `srx-bots` (`v0.2.0`) isolates webhooks and bridges. `srx-computer` (`v0.4.0`) isolates 3-OS accessibility APIs. Only opt-in `srx-editor` uses `srx-lint`; `srx-design` (`v0.2.0`) invokes `srx-webview` and `srx-debug` over `srx-proto` IPC. Dashed arrows denote IPC; solid arrows denote Cargo edges.
 

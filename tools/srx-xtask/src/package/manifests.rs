@@ -543,7 +543,9 @@ pub(super) fn classify_artifact(name: &str) -> (&'static str, &'static str) {
         "icons-archive"
     } else if name.starts_with("sharbh-relay-") {
         "relay-archive"
-    } else if name.starts_with("bench-hooks-") && name.ends_with(".json") {
+    } else if (name.starts_with("bench-hooks-") || name.starts_with("cuj1-ademark-"))
+        && name.ends_with(".json")
+    {
         "bench-receipt"
     } else if name.starts_with("Containerfile") {
         "containerfile"
@@ -1250,6 +1252,14 @@ mod tests {
         assert_eq!(
             classify_artifact("bench-hooks-v0.0.1.json"),
             ("bench-receipt", "all")
+        );
+        assert_eq!(
+            classify_artifact("cuj1-ademark-v0.0.1-aarch64-apple-darwin.json"),
+            ("bench-receipt", "aarch64-apple-darwin")
+        );
+        assert_eq!(
+            classify_artifact("cuj1-ademark-v0.0.1-x86_64-unknown-linux-gnu.json"),
+            ("bench-receipt", "x86_64-unknown-linux-gnu")
         );
     }
 

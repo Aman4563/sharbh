@@ -26,6 +26,9 @@ flowchart LR
 
 ---
 
+> [!NOTE]
+> **ADR-0034 and Workbench Alignment:** [Five-Layer Rings](./rings.md) ([ADR-0034](../adr/0034-rings.md)) places this parity surface inside the monotonic `L0`–`L4` architecture. [Desktop Workbench RFC](./workbench.md) unifies cross-surface pane layout.
+
 ## Single-Authority Shell Reconciliation
 
 [workbench.md](./workbench.md) Wave 3 is the single authority for the Sharbh `v0.1.0` default shell.

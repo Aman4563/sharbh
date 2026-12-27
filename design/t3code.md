@@ -9,6 +9,9 @@
 
 ---
 
+> [!NOTE]
+> **ADR-0034 and Workbench Alignment:** [Five-Layer Rings](./rings.md) ([ADR-0034](../adr/0034-rings.md)) places this parity surface inside the monotonic `L0`–`L4` architecture. [Desktop Workbench RFC](./workbench.md) unifies cross-surface pane layout.
+
 ## Overview
 
 This guide specifies T3 Code parity inside Sharbh `v0.1.0` Checkpoint `0J` (`FF-187`–`FF-194`). It also defines the minimal thread-first workbench delta and seven internal tools aligned to [workbench.md](./workbench.md) Wave 3. Repository `VERSION` stays at `0.0.1` until a usable multi-surface build passes the `cargo xtask` readiness gate for `0.1.0-alpha.N` and `0.1.0`. All work stays inside the frozen `38` `v0.1.0` crates (`44` total), with zero `v0.4.0` `srx-computer` dependency.
