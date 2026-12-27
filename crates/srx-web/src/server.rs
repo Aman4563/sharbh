@@ -7488,17 +7488,22 @@ fn dispatch(
                     "Missing Bearer session token.".to_owned(),
                 ));
             };
-            let active = auth
+            let Some(session) = auth
                 .lock()
                 .ok()
                 .and_then(|mut a| a.get_session(token, now_ns))
-                .is_some();
-            if !active {
+            else {
                 return HttpResponse::err_json(&WebError::Unauthorized(
                     "Invalid or revoked session token.".to_owned(),
                 ));
-            }
-            HttpResponse::json(200, json!(load_daemon(cfg)))
+            };
+            let snapshot = load_daemon(cfg);
+            let effective = if session.role == "KioskViewer" || session.role == "Kiosk" {
+                snapshot.for_kiosk()
+            } else {
+                snapshot
+            };
+            HttpResponse::json(200, json!(effective))
         }
         ("GET", "/api/v1/daemon/blobs") => {
             let Some(token) = bearer_token(&req.headers) else {

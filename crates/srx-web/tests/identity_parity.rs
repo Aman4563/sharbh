@@ -152,6 +152,13 @@ fn identity_endpoints_enforce_auth_defaults_and_kiosk_denial()
     assert_eq!(kval["federation_count"], 0);
     assert_eq!(kval["profile_count"], 0);
     assert!(kval["active_profile"].is_null());
+    let (s, sbody) = call_once(&srv, "GET", "/api/v1/daemon/snapshot", "", Some(&kiosk_tok))?;
+    assert_eq!(s, 200, "{sbody}");
+    let sval: serde_json::Value = serde_json::from_str(&sbody)?;
+    assert_eq!(sval["identity_detail"]["kiosk_filtered"], true);
+    assert_eq!(sval["identity_view"]["federation_count"], 0);
+    assert_eq!(sval["identity_view"]["profile_count"], 0);
+    assert!(sval["identity_view"]["active_profile"].is_null());
     let (s, _) = call_once(
         &srv,
         "GET",

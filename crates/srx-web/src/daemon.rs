@@ -509,6 +509,18 @@ pub struct DaemonSnapshot {
     pub identity_detail: IdentityDetailView,
 }
 
+impl DaemonSnapshot {
+    /// Filters sensitive Sharbh Identity fields for read-only `TV/Kiosk` sessions.
+    #[must_use]
+    pub fn for_kiosk(&self) -> Self {
+        Self {
+            identity_view: self.identity_view.for_kiosk(),
+            identity_detail: self.identity_detail.for_kiosk(),
+            ..self.clone()
+        }
+    }
+}
+
 fn is_forbidden_web_glob(glob: &str) -> bool {
     let trimmed = glob.trim();
     if trimmed.is_empty()

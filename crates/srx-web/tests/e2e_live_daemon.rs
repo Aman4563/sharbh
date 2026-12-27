@@ -5108,6 +5108,63 @@ done\n",
         assert_eq!(k_json["federation_count"], 0);
         assert_eq!(k_json["profile_count"], 0);
         assert!(k_json["active_profile"].is_null());
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let k_snap = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/snapshot",
+            &[("Authorization", &kiosk_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(k_snap.status, 200, "{}", k_snap.body);
+        let k_snap_json: Value = serde_json::from_str(&k_snap.body).unwrap_or_default();
+        assert_eq!(k_snap_json["identity_view"]["active"], true);
+        assert_eq!(k_snap_json["identity_view"]["federation_count"], 0);
+        assert_eq!(k_snap_json["identity_view"]["profile_count"], 0);
+        assert!(k_snap_json["identity_view"]["active_profile"].is_null());
+        assert_eq!(k_snap_json["identity_detail"]["kiosk_filtered"], true);
+        assert_eq!(
+            k_snap_json["identity_detail"]["devices"]
+                .as_array()
+                .map(Vec::len),
+            Some(0)
+        );
+        assert_eq!(
+            k_snap_json["identity_detail"]["federation"]
+                .as_array()
+                .map(Vec::len),
+            Some(0)
+        );
+        assert_eq!(
+            k_snap_json["identity_detail"]["profiles"]
+                .as_array()
+                .map(Vec::len),
+            Some(0)
+        );
+        if let Some(epochs) = k_snap_json["identity_detail"]["vault_epochs"].as_array() {
+            for row in epochs {
+                assert_eq!(
+                    row["vault_id"], 0,
+                    "expected Vault 0 only in kiosk snapshot"
+                );
+            }
+        }
+        let k_detail_text = k_snap_json["identity_detail"].to_string();
+        for forbidden in [
+            "workstation-e2e",
+            "tablet-e2e",
+            "mobile-form-e2e",
+            "carol-web-e2e",
+            "work-e2e",
+            "SRX-RK1-",
+        ] {
+            assert!(
+                !k_detail_text.contains(forbidden),
+                "leaked {forbidden} in kiosk snapshot identity_detail"
+            );
+        }
         for route in [
             "/api/v1/daemon/identity/devices",
             "/api/v1/daemon/identity/federation",
