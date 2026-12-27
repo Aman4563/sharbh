@@ -621,3 +621,85 @@ fn verification_envelope_hardening_guards() {
     );
     assert!(!inconsistent.may_override(&prior_pass));
 }
+
+#[test]
+fn pty_cursor_v1_and_session_read_v2_roundtrip_and_compat() {
+    assert_eq!(CapFlags::PTY_CURSOR_V1.bits(), 1u64 << 45);
+    assert!(!CapFlags::PTY_CURSOR_V1.intersects(CapFlags::PROTOCOL_WAVE1_V1));
+    assert!(!CapFlags::PTY_CURSOR_V1.intersects(CapFlags::PROTOCOL_WAVE2_V1));
+    assert_eq!(CMD_SESSION_READ_V2, 0x0046);
+    assert_eq!(rpc_kind::CMD_SESSION_READ_V2, 0x0046);
+    assert_eq!(CMD_SESSION_READ, 0x0043);
+
+    let req = SessionReadV2Req {
+        session_id: "sess-42".into(),
+        after_seq: 17,
+        expected_generation: Some(99),
+        max_bytes: Some(16_384),
+    };
+    let req_json = serde_json::to_vec(&req).unwrap_or_else(|e| panic!("req json enc: {e}"));
+    let req_dec: SessionReadV2Req =
+        serde_json::from_slice(&req_json).unwrap_or_else(|e| panic!("req json dec: {e}"));
+    assert_eq!(req_dec, req);
+    let req_pc = postcard::to_allocvec(&req).unwrap_or_else(|e| panic!("req postcard enc: {e}"));
+    let req_pc_dec: SessionReadV2Req =
+        postcard::from_bytes(&req_pc).unwrap_or_else(|e| panic!("req postcard dec: {e}"));
+    assert_eq!(req_pc_dec, req);
+    assert!(
+        serde_json::from_str::<SessionReadV2Req>(
+            r#"{"session_id":"s","after_seq":0,"expected_generation":null,"max_bytes":null,"extra":1}"#
+        )
+        .is_err()
+    );
+
+    let resp = SessionReadV2Resp {
+        session_id: "sess-42".into(),
+        generation: 99,
+        next_seq: 19,
+        oldest_available_seq: 4,
+        truncated: false,
+        data_utf8: "ok".into(),
+        alive: true,
+        exit_code: None,
+    };
+    let resp_json = serde_json::to_vec(&resp).unwrap_or_else(|e| panic!("resp json enc: {e}"));
+    let resp_dec: SessionReadV2Resp =
+        serde_json::from_slice(&resp_json).unwrap_or_else(|e| panic!("resp json dec: {e}"));
+    assert_eq!(resp_dec, resp);
+    let resp_pc = postcard::to_allocvec(&resp).unwrap_or_else(|e| panic!("resp postcard enc: {e}"));
+    let resp_pc_dec: SessionReadV2Resp =
+        postcard::from_bytes(&resp_pc).unwrap_or_else(|e| panic!("resp postcard dec: {e}"));
+    assert_eq!(resp_pc_dec, resp);
+    assert!(
+        serde_json::from_str::<SessionReadV2Resp>(
+            r#"{"session_id":"s","generation":1,"next_seq":1,"oldest_available_seq":0,"truncated":false,"data_utf8":"","alive":true,"exit_code":null,"extra":1}"#
+        )
+        .is_err()
+    );
+
+    // Legacy v1 SessionReadReq / SessionReadResp remain wire-compatible.
+    let v1_req = SessionReadReq {
+        session_id: "sess-42".into(),
+        after_seq: 0,
+        max_bytes: Some(4096),
+    };
+    let v1_resp = SessionReadResp {
+        session_id: "sess-42".into(),
+        next_seq: 1,
+        data_utf8: "hi".into(),
+        alive: true,
+        exit_code: None,
+    };
+    let v1_req_json = serde_json::to_vec(&v1_req).unwrap_or_else(|e| panic!("v1 req enc: {e}"));
+    let v1_resp_json = serde_json::to_vec(&v1_resp).unwrap_or_else(|e| panic!("v1 resp enc: {e}"));
+    assert_eq!(
+        serde_json::from_slice::<SessionReadReq>(&v1_req_json)
+            .unwrap_or_else(|e| panic!("v1 req dec: {e}")),
+        v1_req
+    );
+    assert_eq!(
+        serde_json::from_slice::<SessionReadResp>(&v1_resp_json)
+            .unwrap_or_else(|e| panic!("v1 resp dec: {e}")),
+        v1_resp
+    );
+}

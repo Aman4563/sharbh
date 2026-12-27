@@ -219,6 +219,7 @@ bitflags! {
         const ROAM_PARITY_V1        = 1 << 38;
         const PROTOCOL_WAVE1_V1     = 1 << 39;
         const PROTOCOL_WAVE2_V1     = 1 << 40;
+        const PTY_CURSOR_V1         = 1 << 45;
     }
 }
 
@@ -323,6 +324,7 @@ pub mod rpc_kind {
     pub const CMD_BROWSER_RESIZE: u16 = crate::daemon_rpc::CMD_BROWSER_RESIZE;
     pub const CMD_BROWSER_INPUT: u16 = crate::daemon_rpc::CMD_BROWSER_INPUT;
     pub const CMD_BROWSER_HISTORY: u16 = crate::daemon_rpc::CMD_BROWSER_HISTORY;
+    pub const CMD_SESSION_READ_V2: u16 = crate::daemon_rpc::CMD_SESSION_READ_V2;
     pub const CMD_BROWSER_CLOSE: u16 = crate::daemon_rpc::CMD_BROWSER_CLOSE;
     pub const CMD_MEDIA_STAT_RANGE: u16 = crate::daemon_rpc::CMD_MEDIA_STAT_RANGE;
     pub const CMD_BG_TASKS_SUMMARY: u16 = crate::daemon_rpc::CMD_BG_TASKS_SUMMARY;

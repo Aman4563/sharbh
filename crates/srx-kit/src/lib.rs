@@ -36,6 +36,7 @@ pub mod shell;
 #[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
 pub mod sublime;
 pub mod term_import;
+pub mod terminal_cursor;
 pub mod text;
 pub mod tv;
 pub mod types;
@@ -223,6 +224,9 @@ pub use sublime::{
 pub use term_import::{
     ImportedTerminalConfig, MAX_TERMINAL_CONFIG_BYTES, TerminalImportError, TerminalImportFormat,
     import_terminal_config,
+};
+pub use terminal_cursor::{
+    CursorResetReason, CursorUpdate, TerminalCursorTracker, pty_cursor_resync_total,
 };
 pub use text::{
     OverflowBarItem, OverflowBarResult, byte_to_utf16_offset, char_display_width,

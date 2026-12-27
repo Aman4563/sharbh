@@ -303,6 +303,7 @@ pub struct LocalRpcClient {
     send_seq: u64,
     recv_seq: crate::StreamSeqTracker,
     pub negotiated: crate::ProtoVersion,
+    session_caps: u64,
 }
 
 #[cfg(unix)]
@@ -442,10 +443,19 @@ fn sanitize_ipc_error(raw: &[u8]) -> String {
 
 #[cfg(unix)]
 impl LocalRpcClient {
-    /// Connects to `socket_path` and completes the framed `ClientHello` handshake.
+    /// Connects to `socket_path` with default client capabilities (`0`).
     pub fn connect(
         socket_path: &std::path::Path,
         plane: crate::SocketPlane,
+    ) -> Result<Self, ProtoError> {
+        Self::connect_with_caps(socket_path, plane, 0)
+    }
+
+    /// Connects to `socket_path` with explicit `client_caps` and completes the framed handshake.
+    pub fn connect_with_caps(
+        socket_path: &std::path::Path,
+        plane: crate::SocketPlane,
+        client_caps: u64,
     ) -> Result<Self, ProtoError> {
         use std::os::unix::fs::FileTypeExt;
         validate_ipc_socket_path(socket_path)?;
@@ -479,7 +489,7 @@ impl LocalRpcClient {
             max_ver: crate::ProtoVersion::CURRENT,
             plane,
             client_nonce: fresh_client_nonce(),
-            client_caps: 0,
+            client_caps,
             auth: crate::HandshakeAuth::OsPeerCredOnly,
         };
         let hello_bytes =
@@ -567,7 +577,13 @@ impl LocalRpcClient {
             send_seq: 2,
             recv_seq,
             negotiated: server_hello.negotiated,
+            session_caps: server_hello.session_caps,
         })
+    }
+
+    /// Returns the capability bitmask negotiated with the daemon in `ServerHello`.
+    pub const fn negotiated_caps(&self) -> u64 {
+        self.session_caps
     }
 
     /// Sends one raw RPC command and returns the response payload bytes.

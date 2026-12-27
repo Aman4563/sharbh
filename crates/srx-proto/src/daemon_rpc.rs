@@ -49,6 +49,7 @@ pub const CMD_SESSION_WRITE: u16 = 0x0042;
 pub const CMD_SESSION_READ: u16 = 0x0043;
 pub const CMD_SESSION_RESIZE: u16 = 0x0044;
 pub const CMD_SESSION_KILL: u16 = 0x0045;
+pub const CMD_SESSION_READ_V2: u16 = 0x0046;
 
 // Approval and pairing RPC opcodes (0x0050..=0x005F).
 pub const CMD_APPROVAL_LIST: u16 = 0x0050;
@@ -635,6 +636,30 @@ pub struct SessionReadReq {
 pub struct SessionReadResp {
     pub session_id: String,
     pub next_seq: u64,
+    pub data_utf8: String,
+    pub alive: bool,
+    pub exit_code: Option<i32>,
+}
+
+/// Cursor- and generation-aware PTY read request (`CMD_SESSION_READ_V2`, `CapFlags::PTY_CURSOR_V1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionReadV2Req {
+    pub session_id: String,
+    pub after_seq: u64,
+    pub expected_generation: Option<u64>,
+    pub max_bytes: Option<u32>,
+}
+
+/// Cursor- and generation-aware PTY read response (`CMD_SESSION_READ_V2`, `CapFlags::PTY_CURSOR_V1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionReadV2Resp {
+    pub session_id: String,
+    pub generation: u64,
+    pub next_seq: u64,
+    pub oldest_available_seq: u64,
+    pub truncated: bool,
     pub data_utf8: String,
     pub alive: bool,
     pub exit_code: Option<i32>,
