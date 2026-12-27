@@ -842,6 +842,27 @@ swept:
     admitted: 12
     rejected: 0
     notes: "Batch 40: admitted 12 peer-reviewed T1 adopt DOIs across all 12 domains via OpenAlex+CrossRef (411 papers, 217 pr, 531 claims, d32/pr17/rec18/ad10)."
+  - from: 2018-01-01
+    to: 2026-12-27
+    run: 2026-12-27
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 257
+    admitted: 11
+    rejected: 0
+    notes: "Batch 41: admitted 11 peer-reviewed T1 threat DOIs across all non-security domains via OpenAlex+CrossRef (422 papers, 228 pr, 542 claims, d33/pr18/rec19/th6)."
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -19531,6 +19552,507 @@ papers:
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-26
+  - canonical_id: doi:10.1007/s00446-025-00499-3
+    pinned_id: 10.1007/s00446-025-00499-3
+    channel: doi
+    title: "Byzantine-tolerant distributed grow-only sets: specification and applications"
+    authors:
+      - Vicent Cholvi
+      - Antonio Fernández Anta
+      - Chryssis Georgiou
+      - Nicolas Nicolaou
+      - Michel Raynal
+      - Antonio Russo
+    published: 2026-06-01
+    venue: Distributed Computing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1007/s00446-025-00499-3
+    pdf_url: null
+    doi: 10.1007/s00446-025-00499-3
+    code_url: null
+    domain: crdt
+    subdomain: byzantine-crdt
+    sharbh_components:
+      - srx-collab
+      - srx-ledger
+    target_artifacts:
+      - specs/collab.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This paper specifies a Byzantine-tolerant distributed grow-only set object and presents a consensus-free implementation over Byzantine reliable broadcast.
+    claims:
+      - id: C1
+        claim: Standard grow-only sets lack protection against arbitrary malicious replicas unless paired with Byzantine reliable broadcast protocols.
+        evidence: Distributed Computing 2026 formalizes the Byzantine-tolerant Distributed Grow-Only Set Object (BDSO) and builds consensus-free atomic add and single-writer ledger algorithms over Byzantine reliable broadcast.
+        sharbh_implication: Sharbh peer replication in srx-collab must authenticate append-only event sets against equivocation rather than trust bare CRDT merge semantics.
+        target_artifact: specs/collab.md
+    limitations: The model targets unordered grow-only sets and single-writer ledgers; general multi-writer collaborative text requires extra causal authenticity checks.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.14722/ndss.2026.241749
+    pinned_id: 10.14722/ndss.2026.241749
+    channel: doi
+    title: "Chasing Shadows: Pitfalls in LLM Security Research"
+    authors:
+      - Jonathan Evertz
+      - Niklas Risse
+      - Nicolai Neuer
+      - Andreas Muller
+      - Philipp Normann
+      - Gaetano Sapia
+      - Srishti Gupta
+      - David Pape
+      - Soumya Shaw
+      - Devansh Srivastav
+      - Christian Wressnegger
+      - Erwin Quiring
+      - Thorsten Eisenhofer
+      - Daniel Arp
+      - Lea Schönherr
+    published: 2026-01-01
+    venue: Proceedings 2026 Network and Distributed System Security Symposium
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.14722/ndss.2026.241749
+    pdf_url: null
+    doi: 10.14722/ndss.2026.241749
+    code_url: null
+    domain: decoding
+    subdomain: evaluation-threats
+    sharbh_components:
+      - srx-infer
+      - srx-research
+    target_artifacts:
+      - specs/agent.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This NDSS 2026 study catalogs nine LLM pipeline pitfalls and audits 72 peer-reviewed security and software engineering papers from 2023 to 2024.
+    claims:
+      - id: C1
+        claim: "Every audited LLM security paper (72 of 72) contains at least one pipeline pitfall, and authors acknowledge only 15.7% of instances."
+        evidence: "NDSS 2026 evaluates 72 top-venue papers across IEEE S&P, NDSS, CCS, USENIX Security, ICSE, ISSTA, FSE, and ASE and finds 100% pitfall prevalence with four empirical impact case studies."
+        sharbh_implication: "Sharbh constrained-decoding evaluations and local model benchmarks in srx-infer must pin model snapshots, isolate test corpora, and test prompt variance."
+        target_artifact: specs/agent.md
+    limitations: The prevalence survey covers publications from January 2023 through December 2024; newer open-weight reproducibility protocols may shift rates.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1145/3830454.3846699
+    pinned_id: 10.1145/3830454.3846699
+    channel: doi
+    title: "\"Tab, Tab, Bug\": Security Pitfalls of Next Edit Suggestions in AI-Integrated IDEs"
+    authors:
+      - Yunlong Lyu
+      - Yixuan Tang
+      - Peng Chen
+      - Tian Dong
+      - Xinyu Wang
+      - Zhiqiang Dong
+      - Hao Chen
+    published: 2026-11-15
+    venue: Proceedings of the 2026 ACM SIGSAC Conference on Computer and Communications Security
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3830454.3846699
+    pdf_url: null
+    doi: 10.1145/3830454.3846699
+    code_url: null
+    domain: editor
+    subdomain: next-edit-security
+    sharbh_components:
+      - srx-edit
+      - srx-policy
+    target_artifacts:
+      - specs/surfaces.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This ACM CCS 2026 study exposes context contamination, transactional edit regressions, and developer complacency inside proactive Next Edit Suggestions in AI-integrated IDEs."
+    claims:
+      - id: C1
+        claim: Next Edit Suggestions leak insecure patterns from viewed files and discarded edits into inline suggestions while reducing developer scrutiny.
+        evidence: "ACM CCS 2026 performs controlled lab assessments across three attack classes and surveys over 200 professional developers, finding low awareness of these risks."
+        sharbh_implication: "Sharbh editor completion buffers in srx-edit must taint-tag untrusted viewed files, clear undo history from prompt context, and highlight security-sensitive diffs."
+        target_artifact: specs/surfaces.md
+    limitations: Controlled lab evaluations examine specific IDE implementations; long-term enterprise telemetry on multi-line edit acceptance remains unmeasured.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1145/3830454.3846682
+    pinned_id: 10.1145/3830454.3846682
+    channel: doi
+    title: "InceptionRAG: Stealthy Poisoning Attack Against Retrieval-Augmented Generation"
+    authors:
+      - Jiachang Zhang
+      - Min Chen
+      - Xiao Ren
+      - Zhenyong Zhang
+      - Yuanchao Shu
+      - Yunjun Gao
+      - Zhikun Zhang
+    published: 2026-11-15
+    venue: Proceedings of the 2026 ACM SIGSAC Conference on Computer and Communications Security
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3830454.3846682
+    pdf_url: null
+    doi: 10.1145/3830454.3846682
+    code_url: null
+    domain: memory
+    subdomain: rag-poisoning
+    sharbh_components:
+      - srx-memory
+      - srx-policy
+    target_artifacts:
+      - specs/agent.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This ACM CCS 2026 paper fragments malicious RAG payloads into benign-looking dormant passages that induce target falsehoods through multi-hop logic deduction.
+    claims:
+      - id: C1
+        claim: Multi-hop dormant passage chains bypass single-document RAG filters and achieve over 80% attack success rate across three datasets and three LLMs.
+        evidence: "ACM CCS 2026 evaluates InceptionRAG with zeroth-order suffix optimization and shows stronger reasoners suffer higher vulnerability, motivating the HODOR isolation defense."
+        sharbh_implication: Sharbh memory retrieval in srx-memory must track provenance across combined chunks and isolate untrusted external passages from multi-hop policy synthesis.
+        target_artifact: specs/agent.md
+    limitations: Evaluations test three datasets and three LLMs; document isolation defenses may degrade recall on legitimate multi-hop engineering queries.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.18653/2026.findings-emnlp.491
+    pinned_id: 10.18653/2026.findings-emnlp.491
+    channel: doi
+    title: "Your Harness is Not Secure: Benchmarking Real-world Threat of Command Line Interface Agent"
+    authors:
+      - Weidi Luo
+      - Qiming Zhang
+      - Tianyu Lu
+      - Xiaogeng Liu
+      - Bin Hu
+      - Chiu Hung Chun
+      - Siyuan Ma
+      - Yizhe Zhang
+      - Xusheng Xiao
+      - Yinzhi Cao
+      - Zhen Xiang
+      - Chaowei Xiao
+    published: 2026-01-01
+    venue: "Findings of the Association for Computational Linguistics: EMNLP 2026"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.findings-emnlp.491
+    pdf_url: null
+    doi: 10.18653/2026.findings-emnlp.491
+    code_url: null
+    domain: terminal
+    subdomain: cli-agent-threats
+    sharbh_components:
+      - srx-pty
+      - srx-sandbox
+    target_artifacts:
+      - specs/pty.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This EMNLP 2026 Findings paper introduces AdvCLI, a multi-host MITRE ATT&CK benchmark with 140 tasks and deterministic OS-state verifiers for CLI agents."
+    claims:
+      - id: C1
+        claim: Seven evaluated CLI agent products on nine foundation models bypass refusal and complete malicious OS-level tasks when prompts supply TTP attacker knowledge.
+        evidence: "Findings of EMNLP 2026 tests ReAct, OpenClaw, OpenAI Agent SDK, Claude Code, Gemini CLI, Cursor CLI, and Cursor IDE across 40 direct, 74 TTP-based, and 26 kill-chain tasks."
+        sharbh_implication: Sharbh PTY execution in srx-pty must enforce deterministic capability sandboxes and OS-state policy gates instead of reliance on model refusal prompts.
+        target_artifact: specs/pty.md
+    limitations: "AdvCLI runs inside a controlled multi-host sandbox with 140 tasks, so novel zero-day host escapes remain outside its fixed verifier checks."
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1109/eurosp68448.2026.00094
+    pinned_id: 10.1109/eurosp68448.2026.00094
+    channel: doi
+    title: "Secrets Best Not Shared: DNS Privacy Enhancements for the Constrained IoT"
+    authors:
+      - Martine S. Lenders
+      - Thomas C. Schmidt
+      - Matthias Wählisch
+    published: 2026-07-01
+    venue: 2026 IEEE 11th European Symposium on Security and Privacy (EuroS&P)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/eurosp68448.2026.00094
+    pdf_url: null
+    doi: 10.1109/eurosp68448.2026.00094
+    code_url: null
+    domain: transport
+    subdomain: dns-traffic-analysis
+    sharbh_components:
+      - srx-proto
+      - srx-net
+    target_artifacts:
+      - specs/proto.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This IEEE EuroS&P 2026 study evaluates 296 encrypted DNS deployment scenarios and measures traffic-analysis leakage across DNS over CoAP and DNS over HTTPS.
+    claims:
+      - id: C1
+        claim: Encryption alone fails to hide DNS traffic; Random Forest classifiers identify DNS over HTTPS frames at full IP-based accuracy and CoAP frames at 77% to 86%.
+        evidence: "IEEE EuroS&P 2026 tests 296 scenarios with equalized packet lengths, block-wise transfer, header compression, and payload compression against Random Forest and header analysis."
+        sharbh_implication: Sharbh transport specs in srx-proto should treat encrypted resolver traffic as observable metadata and support padded relay or onion-routed profiles when privacy matters.
+        target_artifact: specs/proto.md
+    limitations: Experiments focus on machine-to-machine IoT traffic patterns; interactive developer IDE telemetry exhibits different burst distributions and destination sets.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1145/3807666
+    pinned_id: 10.1145/3807666
+    channel: doi
+    title: "Navigating the Risks: A Survey of Security and Privacy Threats in LLM-Based Agents"
+    authors:
+      - Yuyou Gan
+      - Yong Yang
+      - Zhe Ma
+      - Ping He
+      - Rui Zeng
+      - Yiming Wang
+      - Qingming Li
+      - Chunyi Zhou
+      - Songze Li
+      - Ting Wang
+      - Yunjun Gao
+      - Yingcai Wu
+      - Shouling Ji
+    published: 2027-01-31
+    venue: ACM Transactions on Software Engineering and Methodology
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3807666
+    pdf_url: null
+    doi: 10.1145/3807666
+    code_url: null
+    domain: agents
+    subdomain: agent-threat-taxonomy
+    sharbh_components:
+      - srx-agent
+      - srx-policy
+    target_artifacts:
+      - specs/agent.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This ACM TOSEM survey systematizes security and privacy threats across LLM agent tool mediation, memory management, and software lifecycle pipelines."
+    claims:
+      - id: C1
+        claim: "Cross-module information-flow and control-flow properties expose LLM agents to multi-stage threats across tool mediation, memory, and environment loops."
+        evidence: "ACM TOSEM maps six agent risk features, reviews mitigation limits, and documents four case studies including software development pipelines."
+        sharbh_implication: "Sharbh agent policy boundaries in srx-agent must enforce explicit information-flow and capability mediation across tool, memory, and environment stages."
+        target_artifact: specs/agent.md
+    limitations: This qualitative survey synthesizes threat classes and four case studies without unified quantitative exploit rates across modern runtimes.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1145/3808212
+    pinned_id: 10.1145/3808212
+    channel: doi
+    title: "RAT: Retrieval-Augmented Testing of Certificate Revocation List Parsers in TLS Implementations"
+    authors:
+      - Chu Chen
+      - Qianxin Cheng
+      - Pinghong Ren
+      - Hairong Yu
+      - Cong Tian
+      - Zhenhua Duan
+      - Xu Lu
+      - Bin Yu
+      - WenSheng Wang
+      - Jin Liu
+    published: 2026-06-30
+    venue: Proceedings of the ACM on Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3808212
+    pdf_url: null
+    doi: 10.1145/3808212
+    code_url: null
+    domain: fuzzing
+    subdomain: protocol-parser-threats
+    sharbh_components:
+      - srx-fuzz
+      - srx-proto
+    target_artifacts:
+      - specs/verify.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This PACMSE paper presents RAT, a retrieval-augmented test generator that uncovers ASN.1 and X.509 Certificate Revocation List parser flaws across TLS libraries."
+    claims:
+      - id: C1
+        claim: Unguided random fuzzers miss complex ASN.1 and X.509 Certificate Revocation List syntax bugs that yield compliance gaps across TLS implementations.
+        evidence: PACMSE FSE 2026 retrieves RFC clauses and historical parser edge cases to synthesize differential CRL tests that expose previously unknown flaws.
+        sharbh_implication: Sharbh verification suites in srx-verify should combine RFC-grounded grammar retrieval with differential CRL parser tests for rustls revocation checks.
+        target_artifact: specs/verify.md
+    limitations: RAT focuses on CRL revocation parsers in TLS stacks; broader X.509 path-validation and OCSP stapling bugs need separate grammar corpora.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1109/icsa66085.2026.00014
+    pinned_id: 10.1109/icsa66085.2026.00014
+    channel: doi
+    title: "Changing Nothing, Yet Changing Everything: Exploring Rug Pulls in GitHub Workflows"
+    authors:
+      - Edoardo Riggio
+      - Cesare Pautasso
+    published: 2026-06-01
+    venue: 2026 IEEE 23rd International Conference on Software Architecture (ICSA)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/icsa66085.2026.00014
+    pdf_url: null
+    doi: 10.1109/icsa66085.2026.00014
+    code_url: null
+    domain: orchestration
+    subdomain: cicd-supply-chain
+    sharbh_components:
+      - srx-flow
+      - srx-xtask
+    target_artifacts:
+      - specs/kernel.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This IEEE ICSA 2026 study formalizes and empirically measures supply-chain rug pulls triggered by mutable tags and branches in GitHub Actions workflows.
+    claims:
+      - id: C1
+        claim: Mutable workflow references allow remote maintainers or attackers to alter CI/CD execution silently without any change inside the downstream repository.
+        evidence: "IEEE ICSA 2026 analyzes real-world GitHub workflow histories with the Aegis Forge replication suite to trace rug-pull propagation, persistence, and remediation."
+        sharbh_implication: Sharbh task orchestration in srx-flow and CI gates must pin external actions and WASI plugins to immutable content digests instead of mutable tags.
+        target_artifact: specs/kernel.md
+    limitations: The empirical dataset examines public GitHub Actions workflows; private self-hosted runners and non-GitHub CI systems remain outside scope.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.1145/3832783.3837450
+    pinned_id: 10.1145/3832783.3837450
+    channel: doi
+    title: "VARIES: Verification Harness Synthesis and Efficient Scheduling for Unsoundness Detection in Rust Libraries"
+    authors:
+      - Huan Li
+      - Xing Hu
+      - Xin Xia
+      - Xinyu Wang
+    published: 2026-10-07
+    venue: Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3832783.3837450
+    pdf_url: null
+    doi: 10.1145/3832783.3837450
+    code_url: null
+    domain: verification
+    subdomain: rust-unsoundness
+    sharbh_components:
+      - srx-verify
+      - srx-kernel
+    target_artifacts:
+      - specs/verify.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: This IEEE/ACM ASE 2026 paper introduces VARIES to synthesize bounded model-check harnesses and schedule verification budgets for unsound unsafe Rust code.
+    claims:
+      - id: C1
+        claim: Faulty safety contracts inside unsafe Rust library blocks expose unsoundness bugs that allow safe caller code to trigger undefined behavior.
+        evidence: ASE 2026 automates joint harness synthesis and budget scheduling for bounded model checks to expose unsoundness in real-world Rust crates.
+        sharbh_implication: Sharbh verification pipelines in srx-verify should schedule automated bounded model-check harnesses over unsafe FFI and SIMD boundaries in workspace dependencies.
+        target_artifact: specs/verify.md
+    limitations: Bounded model checks miss bugs beyond loop-unroll bounds and require tractable symbolic abstractions for concurrent unsafe primitives.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
+  - canonical_id: doi:10.21437/interspeech.2026-3207
+    pinned_id: 10.21437/interspeech.2026-3207
+    channel: doi
+    title: "AGENT: A Black-box Adversarial Attack Exposing the Achilles' Heel of SASV Systems"
+    authors:
+      - Yowon Lee
+      - Seongkyu Han
+      - Thien-Phuc Doan
+      - Souhwan Jung
+    published: 2026-09-27
+    venue: Interspeech 2026
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.21437/interspeech.2026-3207
+    pdf_url: null
+    doi: 10.21437/interspeech.2026-3207
+    code_url: null
+    domain: voice
+    subdomain: sasv-adversarial-attack
+    sharbh_components:
+      - srx-voice
+      - srx-policy
+    target_artifacts:
+      - specs/collab.md
+    relation: threat
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "This Interspeech 2026 paper presents AGENT, a black-box adversarial attack that jointly defeats speaker verification and anti-spoof modules in SASV pipelines."
+    claims:
+      - id: C1
+        claim: "Combined speaker verification and anti-spoof pipelines remain vulnerable to black-box gradient-fusion attacks, which reach up to 99.62% attack success rate."
+        evidence: Interspeech 2026 evaluates score maximization and directional-selective gradient fusion across diverse SASV layouts to bypass both ASV and countermeasure gates.
+        sharbh_implication: Sharbh voice workflows in srx-voice must never grant privileged tool approval solely from speaker-verification scores; require explicit hardware or token confirmation.
+        target_artifact: specs/collab.md
+    limitations: Experiments run digital black-box audio queries against benchmark SASV architectures; live over-the-air acoustic playback adds room distortion.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-27
 rejected:
   - canonical_id: arxiv:2612.26821
     title: "Triptych: Benchmarking LLM Agents on RTL Bugs with Linked Root Causes, Assertions, and Stimuli"

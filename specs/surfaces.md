@@ -1456,3 +1456,4 @@ pub trait ComputerControl: Send + Sync {
 | [`10.1145/3732771.3742716`](https://doi.org/10.1145/3732771.3742716) | `validate` | [editor](../research/editor.md) | AnyText validates incremental left-recursive parse, format, and LSP services from one grammar in `srx-editor`. |
 | [`10.1145/3643757`](https://doi.org/10.1145/3643757) | `baseline` | [editor](../research/editor.md) | CodePlan sets a dependency-graph edit-plan baseline across 2 to 97 files inside `srx-editor` workflows. |
 | [`10.1145/3837062.3838881`](https://doi.org/10.1145/3837062.3838881) | `adopt` | [editor](../research/editor.md) | Langium derives ASTs, scopes, and LSP services from one grammar; adopt pure-Rust grammar-to-LSP flows in `srx-editor`. |
+| [`10.1145/3830454.3846699`](https://doi.org/10.1145/3830454.3846699) | `threat` | [editor](../research/editor.md) | Next Edit Suggestions leak viewed-file flaws and lower scrutiny; taint-tag viewed buffers and clear undo context in `srx-edit`. |

@@ -1,3 +1,35 @@
+- id: 10.1145/3807666
+  canonical_id: doi:10.1145/3807666
+  channel: doi
+  title: "Navigating the Risks: A Survey of Security and Privacy Threats in LLM-Based Agents"
+  authors:
+    - Yuyou Gan
+    - Yong Yang
+    - Zhe Ma
+    - Ping He
+    - Rui Zeng
+    - Yiming Wang
+    - Qingming Li
+    - Chunyi Zhou
+    - Songze Li
+    - Ting Wang
+    - Yunjun Gao
+    - Yingcai Wu
+    - Shouling Ji
+  published: 2027-01-31
+  venue: ACM Transactions on Software Engineering and Methodology
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3807666
+  pdf_url: null
+  doi: 10.1145/3807666
+  domain: agents
+  subdomain: agent-threat-taxonomy
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-agent, srx-policy"
+  summary: "This ACM TOSEM survey systematizes security and privacy threats across LLM agent tool mediation, memory management, and software lifecycle pipelines."
 - id: 2612.40537v1
   canonical_id: arxiv:2612.40537
   channel: arxiv
@@ -1374,6 +1406,27 @@
   relation: validate
   sharbh_components: "srx-kernel, Refinery"
   summary: WorkflowArena evaluates LLM-authored executable workflows that instantiate and coordinate worker agents at runtime.
+- id: 10.1109/icsa66085.2026.00014
+  canonical_id: doi:10.1109/icsa66085.2026.00014
+  channel: doi
+  title: "Changing Nothing, Yet Changing Everything: Exploring Rug Pulls in GitHub Workflows"
+  authors:
+    - Edoardo Riggio
+    - Cesare Pautasso
+  published: 2026-06-01
+  venue: 2026 IEEE 23rd International Conference on Software Architecture (ICSA)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/icsa66085.2026.00014
+  pdf_url: null
+  doi: 10.1109/icsa66085.2026.00014
+  domain: orchestration
+  subdomain: cicd-supply-chain
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-flow, srx-xtask"
+  summary: This IEEE ICSA 2026 study formalizes and empirically measures supply-chain rug pulls triggered by mutable tags and branches in GitHub Actions workflows.
 - id: 10.1109/tcc.2026.3685862
   canonical_id: doi:10.1109/tcc.2026.3685862
   channel: doi
@@ -3189,6 +3242,29 @@
   relation: baseline
   sharbh_components: srx-verify
   summary: "Kani compiles Rust MIR proof harnesses into CBMC bit-precise checks with function contracts, loop invariants, stubs, and CI scale."
+- id: 10.1145/3832783.3837450
+  canonical_id: doi:10.1145/3832783.3837450
+  channel: doi
+  title: "VARIES: Verification Harness Synthesis and Efficient Scheduling for Unsoundness Detection in Rust Libraries"
+  authors:
+    - Huan Li
+    - Xing Hu
+    - Xin Xia
+    - Xinyu Wang
+  published: 2026-10-07
+  venue: Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3832783.3837450
+  pdf_url: null
+  doi: 10.1145/3832783.3837450
+  domain: verification
+  subdomain: rust-unsoundness
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-verify, srx-kernel"
+  summary: This IEEE/ACM ASE 2026 paper introduces VARIES to synthesize bounded model-check harnesses and schedule verification budgets for unsound unsafe Rust code.
 - id: 10.1145/3832783.3837481
   canonical_id: doi:10.1145/3832783.3837481
   channel: doi
@@ -3835,6 +3911,32 @@
   relation: counterpoint
   sharbh_components: "srx-index, srx-agent"
   summary: "Introduces Repo-Premium across Python, JS, TS, Go, Rust, and Java PRs (2022-2026) to test whether dense code embeddings truly beat tuned BM25 and `grep`."
+- id: 10.1145/3830454.3846682
+  canonical_id: doi:10.1145/3830454.3846682
+  channel: doi
+  title: "InceptionRAG: Stealthy Poisoning Attack Against Retrieval-Augmented Generation"
+  authors:
+    - Jiachang Zhang
+    - Min Chen
+    - Xiao Ren
+    - Zhenyong Zhang
+    - Yuanchao Shu
+    - Yunjun Gao
+    - Zhikun Zhang
+  published: 2026-11-15
+  venue: Proceedings of the 2026 ACM SIGSAC Conference on Computer and Communications Security
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3830454.3846682
+  pdf_url: null
+  doi: 10.1145/3830454.3846682
+  domain: memory
+  subdomain: rag-poisoning
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-memory, srx-policy"
+  summary: This ACM CCS 2026 paper fragments malicious RAG payloads into benign-looking dormant passages that induce target falsehoods through multi-hop logic deduction.
 - id: 10.1145/3847352.3848090
   canonical_id: doi:10.1145/3847352.3848090
   channel: doi
@@ -4722,6 +4824,40 @@
   relation: validate
   sharbh_components: "srx-llm, llguidance"
   summary: XGrammar-2 accelerates dynamic structured generation when tool schemas change across and within agent requests.
+- id: 10.14722/ndss.2026.241749
+  canonical_id: doi:10.14722/ndss.2026.241749
+  channel: doi
+  title: "Chasing Shadows: Pitfalls in LLM Security Research"
+  authors:
+    - Jonathan Evertz
+    - Niklas Risse
+    - Nicolai Neuer
+    - Andreas Muller
+    - Philipp Normann
+    - Gaetano Sapia
+    - Srishti Gupta
+    - David Pape
+    - Soumya Shaw
+    - Devansh Srivastav
+    - Christian Wressnegger
+    - Erwin Quiring
+    - Thorsten Eisenhofer
+    - Daniel Arp
+    - Lea Schönherr
+  published: 2026-01-01
+  venue: Proceedings 2026 Network and Distributed System Security Symposium
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.14722/ndss.2026.241749
+  pdf_url: null
+  doi: 10.14722/ndss.2026.241749
+  domain: decoding
+  subdomain: evaluation-threats
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-infer, srx-research"
+  summary: This NDSS 2026 study catalogs nine LLM pipeline pitfalls and audits 72 peer-reviewed security and software engineering papers from 2023 to 2024.
 - id: 10.18653/2026.findings-emnlp.306
   canonical_id: doi:10.18653/2026.findings-emnlp.306
   channel: doi
@@ -5476,6 +5612,31 @@
   relation: threat
   sharbh_components: "srx-collab, srx-store"
   summary: "Analyzes Byzantine update injection, equivocation, and omission threats in JSON delta-state CRDTs and decouples propagation from deterministic reconstruction."
+- id: 10.1007/s00446-025-00499-3
+  canonical_id: doi:10.1007/s00446-025-00499-3
+  channel: doi
+  title: "Byzantine-tolerant distributed grow-only sets: specification and applications"
+  authors:
+    - Vicent Cholvi
+    - Antonio Fernández Anta
+    - Chryssis Georgiou
+    - Nicolas Nicolaou
+    - Michel Raynal
+    - Antonio Russo
+  published: 2026-06-01
+  venue: Distributed Computing
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1007/s00446-025-00499-3
+  pdf_url: null
+  doi: 10.1007/s00446-025-00499-3
+  domain: crdt
+  subdomain: byzantine-crdt
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-collab, srx-ledger"
+  summary: This paper specifies a Byzantine-tolerant distributed grow-only set object and presents a consensus-free implementation over Byzantine reliable broadcast.
 - id: 10.1145/3777470
   canonical_id: doi:10.1145/3777470
   channel: doi
@@ -6368,6 +6529,35 @@
   relation: baseline
   sharbh_components: "srx-verify, cargo-fuzz"
   summary: This PACMSE 2026 study baselines automated fuzz harness generation across pure and hybrid C-extension Python libraries.
+- id: 10.1145/3808212
+  canonical_id: doi:10.1145/3808212
+  channel: doi
+  title: "RAT: Retrieval-Augmented Testing of Certificate Revocation List Parsers in TLS Implementations"
+  authors:
+    - Chu Chen
+    - Qianxin Cheng
+    - Pinghong Ren
+    - Hairong Yu
+    - Cong Tian
+    - Zhenhua Duan
+    - Xu Lu
+    - Bin Yu
+    - WenSheng Wang
+    - Jin Liu
+  published: 2026-06-30
+  venue: Proceedings of the ACM on Software Engineering
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3808212
+  pdf_url: null
+  doi: 10.1145/3808212
+  domain: fuzzing
+  subdomain: protocol-parser-threats
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-fuzz, srx-proto"
+  summary: "This PACMSE paper presents RAT, a retrieval-augmented test generator that uncovers ASN.1 and X.509 Certificate Revocation List parser flaws across TLS libraries."
 - id: 10.1109/sp63933.2026.00060
   canonical_id: doi:10.1109/sp63933.2026.00060
   channel: doi
@@ -6982,6 +7172,32 @@
   relation: counterpoint
   sharbh_components: "srx-editor, srx-ui"
   summary: LLM-generated code reduces task completion time yet lowers developer comprehension and mutation-detection accuracy.
+- id: 10.1145/3830454.3846699
+  canonical_id: doi:10.1145/3830454.3846699
+  channel: doi
+  title: "\"Tab, Tab, Bug\": Security Pitfalls of Next Edit Suggestions in AI-Integrated IDEs"
+  authors:
+    - Yunlong Lyu
+    - Yixuan Tang
+    - Peng Chen
+    - Tian Dong
+    - Xinyu Wang
+    - Zhiqiang Dong
+    - Hao Chen
+  published: 2026-11-15
+  venue: Proceedings of the 2026 ACM SIGSAC Conference on Computer and Communications Security
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3830454.3846699
+  pdf_url: null
+  doi: 10.1145/3830454.3846699
+  domain: editor
+  subdomain: next-edit-security
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-edit, srx-policy"
+  summary: "This ACM CCS 2026 study exposes context contamination, transactional edit regressions, and developer complacency inside proactive Next Edit Suggestions in AI-integrated IDEs."
 - id: 2610.25834v1
   canonical_id: arxiv:2610.25834
   channel: arxiv
@@ -8173,6 +8389,37 @@
   relation: baseline
   sharbh_components: srx-pty
   summary: EMNLP 2026 survey classifies four skill-evolution strategies and six benchmark families for portable CLI and tool-use agent skill packs.
+- id: 10.18653/2026.findings-emnlp.491
+  canonical_id: doi:10.18653/2026.findings-emnlp.491
+  channel: doi
+  title: "Your Harness is Not Secure: Benchmarking Real-world Threat of Command Line Interface Agent"
+  authors:
+    - Weidi Luo
+    - Qiming Zhang
+    - Tianyu Lu
+    - Xiaogeng Liu
+    - Bin Hu
+    - Chiu Hung Chun
+    - Siyuan Ma
+    - Yizhe Zhang
+    - Xusheng Xiao
+    - Yinzhi Cao
+    - Zhen Xiang
+    - Chaowei Xiao
+  published: 2026-01-01
+  venue: "Findings of the Association for Computational Linguistics: EMNLP 2026"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/2026.findings-emnlp.491
+  pdf_url: null
+  doi: 10.18653/2026.findings-emnlp.491
+  domain: terminal
+  subdomain: cli-agent-threats
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-pty, srx-sandbox"
+  summary: "This EMNLP 2026 Findings paper introduces AdvCLI, a multi-host MITRE ATT&CK benchmark with 140 tasks and deterministic OS-state verifiers for CLI agents."
 - id: 10.52202/087202-0599
   canonical_id: doi:10.52202/087202-0599
   channel: doi
@@ -8795,6 +9042,28 @@
   relation: adopt
   sharbh_components: srx-relay
   summary: Cooperative multipath MASQUE uses RFC 9218 HTTP/3 urgency (u) and incremental (i) signals to pick per-flow schedulers with zero origin changes.
+- id: 10.1109/eurosp68448.2026.00094
+  canonical_id: doi:10.1109/eurosp68448.2026.00094
+  channel: doi
+  title: "Secrets Best Not Shared: DNS Privacy Enhancements for the Constrained IoT"
+  authors:
+    - Martine S. Lenders
+    - Thomas C. Schmidt
+    - Matthias Wählisch
+  published: 2026-07-01
+  venue: 2026 IEEE 11th European Symposium on Security and Privacy (EuroS&P)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/eurosp68448.2026.00094
+  pdf_url: null
+  doi: 10.1109/eurosp68448.2026.00094
+  domain: transport
+  subdomain: dns-traffic-analysis
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-proto, srx-net"
+  summary: This IEEE EuroS&P 2026 study evaluates 296 encrypted DNS deployment scenarios and measures traffic-analysis leakage across DNS over CoAP and DNS over HTTPS.
 - id: 2606.16924v3
   canonical_id: arxiv:2606.16924
   channel: arxiv
@@ -9522,6 +9791,29 @@
   relation: adopt
   sharbh_components: srx-voice
   summary: QuadVAD pairs lightweight conv blocks with one LSTM cell in 25 KB to detect speech onset at 4 ms resolution and 0.0014 RTF.
+- id: 10.21437/interspeech.2026-3207
+  canonical_id: doi:10.21437/interspeech.2026-3207
+  channel: doi
+  title: "AGENT: A Black-box Adversarial Attack Exposing the Achilles' Heel of SASV Systems"
+  authors:
+    - Yowon Lee
+    - Seongkyu Han
+    - Thien-Phuc Doan
+    - Souhwan Jung
+  published: 2026-09-27
+  venue: Interspeech 2026
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.21437/interspeech.2026-3207
+  pdf_url: null
+  doi: 10.21437/interspeech.2026-3207
+  domain: voice
+  subdomain: sasv-adversarial-attack
+  trust_tier: T1
+  grade_confidence: high
+  relation: threat
+  sharbh_components: "srx-voice, srx-policy"
+  summary: "This Interspeech 2026 paper presents AGENT, a black-box adversarial attack that jointly defeats speaker verification and anti-spoof modules in SASV pipelines."
 - id: 2608.10405v1
   canonical_id: arxiv:2608.10405
   channel: arxiv
