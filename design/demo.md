@@ -363,3 +363,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 31 — 44 Act-1 Anchors, Mandrh Airlock/QOI/Scene Proofs, and Vyuha Wave R Sync (Wave R)
 
 51. [x] Expand `proofs.rs` to `44` Act-1 build-verified anchors (`b312784f8`, `fb170e935`, `94a377c95`, `c46a20f30`), sync Mandrh airlock/QOI/scene/`10`-kata proofs, sync Shulni `sn-bridge`/`sn-lsp` hardening and GBNF guard proofs, sync Prangri `M3A` `PaintContext` and Billiards Quartet proofs, and verify all four live domains.
+
+### Phase 32 — 48 Act-1 Anchors, 972-Dossier Full Budget, and Vyuha Wave S Sync (Wave S)
+
+52. [x] Expand `proofs.rs` to `48` Act-1 build-verified anchors (`226d0236c`, `1629287b3`, `90c75ae80`, `e88f126a9`), bump `GH_PAGES_FULL_MAX_BYTES` to `96 MB` for `972` dossiers, fix Prangri `23`-gate ledger assertions, and sync all five live Tantrh domains.

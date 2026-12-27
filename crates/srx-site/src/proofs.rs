@@ -321,6 +321,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Adds non-D3cold VRAM probe guards and 3-OS CI headless baselines, Sharbh onboarding katas 04-05 and policy cookbook (9d3546e23), Wave 90 dossiers 956 -> 964 (623904341), and route-scoped studio.css compaction (1a0f423cb).",
         local_cmd: "cargo test -p srx-sys",
     },
+    Act1ProofAnchor {
+        title: "Waves 4 & 5 Architectural Decoupling: Zero L0+L1 Upward Edges",
+        commit_ref: "226d0236c",
+        anchor_rel: "crates/srx-xtask/src/arch.rs",
+        boundary: "Promotes pure headless srx-icons, srx-editor, and srx-kit to L1 (12 -> 10 -> 5 edges, zero L0+L1 upward edges; 1b62d5527, 05c805c4b, e3b77b588, 1997b72b0).",
+        local_cmd: "cargo xtask arch check",
+    },
+    Act1ProofAnchor {
+        title: "Hub WASI v2 Context Seeding & Structured JSON Outputs",
+        commit_ref: "1629287b3",
+        anchor_rel: "crates/srx-wasm/src/lib.rs",
+        boundary: "Adds cas_inputs and outliner_targets seeding plus structured cas_input_handles, events, ui_slot_patches, and outliner_proposals outputs (specs/sandbox.md §2.5).",
+        local_cmd: "cargo test -p srx-wasm",
+    },
+    Act1ProofAnchor {
+        title: "Sliding-Window KV Allocation & Hybrid SWA Memory Sizing",
+        commit_ref: "90c75ae80",
+        anchor_rel: "crates/srx-llm/src/fit.rs",
+        boundary: "Adds ring-buffered sliding-window KV allocation and hybrid SWA memory sizing (adr/0011-inference.md).",
+        local_cmd: "cargo test -p srx-llm --lib",
+    },
+    Act1ProofAnchor {
+        title: "srx-flow Hardening Wave, 972 Dossiers & Golden-Vector Spec",
+        commit_ref: "e88f126a9",
+        anchor_rel: "crates/srx-flow/src/lib.rs",
+        boundary: "Ships 4-commit srx-flow hardening (e88f126a9..ee40fb531: multi-commit landing, grandchild-pipe timeout, fail-closed cleanup/archive, changelog fragment lint), Wave 91 972 dossiers (956e64315), and Path 1 golden-vector parity spec (955e20ec7).",
+        local_cmd: "cargo test -p srx-flow",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -367,7 +395,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 44);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 48);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -418,6 +446,10 @@ mod tests {
             "roam_e2e",
             "P-384",
             "non-D3cold VRAM",
+            "zero L0+L1 upward edges",
+            "cas_inputs",
+            "sliding-window KV",
+            "972 dossiers",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
