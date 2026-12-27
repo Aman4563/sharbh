@@ -260,6 +260,7 @@
 | Fletch | [fletch](./fletch/README.md) | Open-source, **AGPL-3.0** *(beta; clean-room only)* | **Supersede** |
 | Spatial Canvas IDEs Cluster (5 repos) | [canvas-ides](./canvas-ides/README.md) | Mixed *(grouped cluster)* | **Supersede** |
 | JetBrains Air | [jetbrains-air](./jetbrains-air/README.md) | **Proprietary / Closed-Source** *(bundled with JetBrains 2026.3)* | **Supersede** |
+| Pi Roam | [pi-roam](./pi-roam/README.md) | Open-source, **MIT** | **Supersede** |
 
 ### 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
 

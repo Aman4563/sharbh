@@ -132,6 +132,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/reliability.md](./design/reliability.md) — Cross-surface UI reliability, bounded widgets, and `gpui_app.rs` split.\n\
              * [design/rings.md](./design/rings.md) — Sharbh five-layer ADE architecture and lean `v0.1.0` cut.\n\
              * [design/linkedin.md](./design/linkedin.md) — SharbhDev LinkedIn presence across Sharbh Vyuha (4 feeds, 8 entities, federated per-repo assets).\n\
+             * [design/roam.md](./design/roam.md) — Pi Roam multiplayer workspace parity across Places, Things, RBAC, Chat Mode, Canvas, Widgets, and A2A.\n\
              * [brand/DESIGN.md](./brand/DESIGN.md) — Visual design system, OKLCH themes, typography, and Safety Capsule rules.\n\
              * [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) — Brand rules, color tokens, first-party `Apache-2.0` vector IR icons, and TUI glyph fallbacks.\n\
              * [brand/VOICE.md](./brand/VOICE.md) — Verbal Identity Kit, locked surface copy, pronunciation, and Apache-2.0 copy guardrails.\n\
@@ -230,6 +231,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Cross-surface UI reliability:** [design/reliability.md](./design/reliability.md)\n\
              * **Five-layer ADE architecture:** [design/rings.md](./design/rings.md)\n\
              * **SharbhDev LinkedIn presence:** [design/linkedin.md](./design/linkedin.md)\n\
+             * **Pi Roam multiplayer workspace parity:** [design/roam.md](./design/roam.md)\n\
              * **Visual design system:** [brand/DESIGN.md](./brand/DESIGN.md)\n\
              * **Brand and UI iconography:** [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md)\n\
              * **Verbal identity kit:** [brand/VOICE.md](./brand/VOICE.md)\n\
