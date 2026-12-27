@@ -920,6 +920,94 @@ fn svg_preview_rejects_scripts_xxe_foreign_object_and_external_hrefs() {
 }
 
 #[test]
+fn svg_preview_blocks_entity_slash_event_protocol_relative_and_use_bombs() {
+    let billion_laughs_use = concat!(
+        r##"<svg width="32" height="32"><defs>"##,
+        r##"<rect id="u0" width="2" height="2" fill="#112233"/>"##,
+        r##"<g id="u1"><use href="#u0"/><use href="#u0"/></g>"##,
+        r##"<g id="u2"><use href="#u1"/><use href="#u1"/></g>"##,
+        r##"<g id="u3"><use href="#u2"/><use href="#u2"/></g>"##,
+        r##"<g id="u4"><use href="#u3"/><use href="#u3"/></g>"##,
+        r##"<g id="u5"><use href="#u4"/><use href="#u4"/></g>"##,
+        r##"<g id="u6"><use href="#u5"/><use href="#u5"/></g>"##,
+        r##"<g id="u7"><use href="#u6"/><use href="#u6"/></g>"##,
+        r##"<g id="u8"><use href="#u7"/><use href="#u7"/></g>"##,
+        r##"<g id="u9"><use href="#u8"/><use href="#u8"/></g>"##,
+        r##"<g id="u10"><use href="#u9"/><use href="#u9"/></g>"##,
+        r##"<g id="u11"><use href="#u10"/><use href="#u10"/></g>"##,
+        r##"<g id="u12"><use href="#u11"/><use href="#u11"/></g>"##,
+        r##"</defs><use href="#u12"/></svg>"##
+    );
+    let self_cycle_use = r##"<svg width="16" height="16"><defs><g id="loop"><use href="#loop"/></g></defs><use href="#loop"/></svg>"##;
+    let cases: &[(&str, &[u8])] = &[
+        (
+            "slash_onload",
+            br#"<svg/onload="alert(1)" width="4" height="4"></svg>"#,
+        ),
+        (
+            "quote_onload",
+            br#"<svg width="4" height="4"><rect width="2" height="2"onload="alert(1)"/></svg>"#,
+        ),
+        (
+            "entity_javascript",
+            br#"<svg width="4" height="4"><a href="j&#x61;vascript:alert(1)">x</a></svg>"#,
+        ),
+        (
+            "entity_nul",
+            br#"<svg width="4" height="4"><text>&#0;</text></svg>"#,
+        ),
+        (
+            "protocol_relative_href",
+            br#"<svg width="4" height="4"><image href="//evil.invalid/a.png"/></svg>"#,
+        ),
+        (
+            "single_quoted_url",
+            br#"<svg width="4" height="4"><rect width="4" height="4" style="fill:url('http://evil.invalid/a.png')"/></svg>"#,
+        ),
+        (
+            "xml_stylesheet_pi",
+            br#"<?xml-stylesheet type="text/xsl" href="a.xsl"?><svg width="4" height="4"></svg>"#,
+        ),
+        (
+            "animate",
+            br#"<svg width="4" height="4"><rect width="4" height="4"><animate attributeName="x" from="0" to="1"/></rect></svg>"#,
+        ),
+        (
+            "smil_set",
+            br#"<svg width="4" height="4"><rect width="4" height="4"><set attributeName="x" to="1"/></rect></svg>"#,
+        ),
+        (
+            "fe_image",
+            br##"<svg width="4" height="4"><filter id="f"><feImage href="#a"/></filter></svg>"##,
+        ),
+        ("use_billion_laughs", billion_laughs_use.as_bytes()),
+        ("use_self_cycle", self_cycle_use.as_bytes()),
+        (
+            "oversized_intrinsic_width",
+            br##"<svg width="100000" height="16"><rect width="16" height="16" fill="#000"/></svg>"##,
+        ),
+    ];
+    for &(label, bytes) in cases {
+        let res = srx_webview::render_svg_preview(bytes, 32, 32);
+        assert!(
+            matches!(res, Err(WebviewError::ImageRejected(_))),
+            "expected ImageRejected for {label}, got: {res:?}"
+        );
+    }
+
+    let valid_use = concat!(
+        r##"<?xml version="1.0" encoding="UTF-8"?>"##,
+        r##"<svg width="64" height="32" viewBox="0 0 64 32">"##,
+        r##"<defs><rect id="r" width="8" height="8" fill="#112233"/></defs>"##,
+        r##"<use href="#r"/></svg>"##
+    );
+    let out = srx_webview::render_svg_preview(valid_use.as_bytes(), 32, 16)
+        .unwrap_or_else(|e| panic!("valid <use> SVG should render: {e}"));
+    assert!(out.width >= 1 && out.width <= 32);
+    assert!(out.height >= 1 && out.height <= 16);
+}
+
+#[test]
 fn media_role_allows_svg_preview_and_still_blocks_browser_ops() {
     let engine = IsolatedWebviewEngine::default();
     let ok = srx_webview::dispatch_ipc_request_for_role(
