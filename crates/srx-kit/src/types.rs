@@ -1424,6 +1424,10 @@ pub struct ProjectSettingsOverride {
     pub t3_untrusted_hooks_blocked: Option<bool>,
     #[serde(default)]
     pub require_approval_for_new_devices: Option<bool>,
+    #[serde(default)]
+    pub roam_a2a_enabled: Option<bool>,
+    #[serde(default)]
+    pub roam_widgets_sandbox_only: Option<bool>,
 }
 
 fn default_thread_provider() -> String {
@@ -1448,6 +1452,26 @@ fn default_control_plane_port() -> u16 {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_roam_start_app() -> String {
+    "home".to_owned()
+}
+
+fn default_roam_chat_mode() -> String {
+    "auto".to_owned()
+}
+
+fn default_roam_detail_level() -> u8 {
+    2
+}
+
+fn default_roam_text_zoom() -> u16 {
+    100
+}
+
+fn default_roam_backup_target() -> String {
+    "disabled".to_owned()
 }
 
 /// Shared headless settings model across Desktop, TUI, Web, and Mobile.
@@ -1484,6 +1508,30 @@ pub struct WorkspaceSettingsModel {
     pub t3_untrusted_hooks_blocked: bool,
     #[serde(default = "default_true")]
     pub show_byo_quota_telemetry: bool,
+    #[serde(default = "default_roam_start_app")]
+    pub roam_start_app: String,
+    #[serde(default = "default_roam_chat_mode")]
+    pub roam_chat_mode_default: String,
+    #[serde(default = "default_roam_detail_level")]
+    pub roam_transcript_detail_level: u8,
+    #[serde(default = "default_roam_text_zoom")]
+    pub roam_text_zoom_pct: u16,
+    #[serde(default)]
+    pub roam_show_all_things: bool,
+    #[serde(default = "default_true")]
+    pub roam_place_inherit_default: bool,
+    #[serde(default)]
+    pub roam_public_hosts: Vec<String>,
+    #[serde(default)]
+    pub roam_a2a_enabled: bool,
+    #[serde(default = "default_true")]
+    pub roam_canvas_follow_enabled: bool,
+    #[serde(default = "default_true")]
+    pub roam_widgets_sandbox_only: bool,
+    #[serde(default = "default_roam_backup_target")]
+    pub roam_backup_target: String,
+    #[serde(default)]
+    pub roam_onboarding_completed: bool,
 }
 
 impl Default for WorkspaceSettingsModel {
@@ -1511,6 +1559,18 @@ impl Default for WorkspaceSettingsModel {
             control_plane_port_offset: 0,
             t3_untrusted_hooks_blocked: true,
             show_byo_quota_telemetry: true,
+            roam_start_app: default_roam_start_app(),
+            roam_chat_mode_default: default_roam_chat_mode(),
+            roam_transcript_detail_level: default_roam_detail_level(),
+            roam_text_zoom_pct: default_roam_text_zoom(),
+            roam_show_all_things: false,
+            roam_place_inherit_default: true,
+            roam_public_hosts: Vec::new(),
+            roam_a2a_enabled: false,
+            roam_canvas_follow_enabled: true,
+            roam_widgets_sandbox_only: true,
+            roam_backup_target: default_roam_backup_target(),
+            roam_onboarding_completed: false,
         }
     }
 }
@@ -1604,6 +1664,20 @@ impl WorkspaceSettingsModel {
                 req
             } else {
                 eff.require_approval_for_new_devices || req
+            };
+        }
+        if let Some(a2a) = ov.roam_a2a_enabled {
+            eff.roam_a2a_enabled = if trusted_repo_head {
+                a2a
+            } else {
+                eff.roam_a2a_enabled && a2a
+            };
+        }
+        if let Some(sandbox_only) = ov.roam_widgets_sandbox_only {
+            eff.roam_widgets_sandbox_only = if trusted_repo_head {
+                sandbox_only
+            } else {
+                eff.roam_widgets_sandbox_only || sandbox_only
             };
         }
         eff
@@ -1708,6 +1782,66 @@ impl WorkspaceSettingsModel {
                 SettingsSection::System,
                 "Control-Plane Port Offset",
                 self.control_plane_port_offset.to_string(),
+            ),
+            (
+                SettingsSection::Preferences,
+                "Roam Start App",
+                self.roam_start_app.clone(),
+            ),
+            (
+                SettingsSection::Agent,
+                "Roam Default Chat Mode",
+                self.roam_chat_mode_default.clone(),
+            ),
+            (
+                SettingsSection::Preferences,
+                "Roam Transcript Detail Level",
+                self.roam_transcript_detail_level.to_string(),
+            ),
+            (
+                SettingsSection::Preferences,
+                "Roam Text Zoom Percent",
+                self.roam_text_zoom_pct.to_string(),
+            ),
+            (
+                SettingsSection::Preferences,
+                "Roam Show All Things",
+                self.roam_show_all_things.to_string(),
+            ),
+            (
+                SettingsSection::Preferences,
+                "Roam Place Inherit Default",
+                self.roam_place_inherit_default.to_string(),
+            ),
+            (
+                SettingsSection::System,
+                "Roam Public Host Allowlist",
+                format!("{} hosts", self.roam_public_hosts.len()),
+            ),
+            (
+                SettingsSection::Agent,
+                "Roam Agent-to-Agent (A2A)",
+                self.roam_a2a_enabled.to_string(),
+            ),
+            (
+                SettingsSection::Preferences,
+                "Roam Canvas Follow Peer View",
+                self.roam_canvas_follow_enabled.to_string(),
+            ),
+            (
+                SettingsSection::Agent,
+                "Roam Widgets Sandbox Only",
+                self.roam_widgets_sandbox_only.to_string(),
+            ),
+            (
+                SettingsSection::System,
+                "Roam Backup Target",
+                self.roam_backup_target.clone(),
+            ),
+            (
+                SettingsSection::Preferences,
+                "Roam Onboarding Completed",
+                self.roam_onboarding_completed.to_string(),
             ),
         ];
         all.into_iter()

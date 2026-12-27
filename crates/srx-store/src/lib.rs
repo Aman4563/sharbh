@@ -8,6 +8,7 @@ mod ddl;
 mod identity_db;
 mod kernel_db;
 mod outbox;
+mod roam;
 
 pub use audit_db::{
     AUDIT_EXPORT_SCHEMA_VERSION, AuditExportQuery, AuditExportReport, AuditExportRow, AuditStore,
@@ -24,6 +25,7 @@ pub use ddl::{
     KERNEL_V8_TABLE_COUNT, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL, KERNEL_V9_TABLE_COUNT,
     KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_TABLE_COUNT, KERNEL_V10_USER_VERSION,
     KERNEL_V11_DDL, KERNEL_V11_TABLE_COUNT, KERNEL_V11_USER_VERSION,
+    KERNEL_V12_DDL, KERNEL_V12_TABLE_COUNT, KERNEL_V12_USER_VERSION,
 };
 pub use identity_db::{
     FederatedBindingRow, IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IDENTITY_V2_DDL,

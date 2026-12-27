@@ -284,8 +284,11 @@ pub const KERNEL_V10_USER_VERSION: u32 = 10;
 /// `srx-kernel.db` schema version for `v0.2.0` PTC suspend/resume checkpoints (`CapFlags::PTC_V2`).
 pub const KERNEL_V11_USER_VERSION: u32 = 11;
 
-/// Active `srx-kernel.db` schema version (`user_version = 11`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V11_USER_VERSION;
+/// `srx-kernel.db` schema version for Pi Roam parity tables (`CapFlags::ROAM_PARITY_V1`).
+pub const KERNEL_V12_USER_VERSION: u32 = 12;
+
+/// Active `srx-kernel.db` schema version (`user_version = 12`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V12_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -316,6 +319,9 @@ pub const KERNEL_V10_TABLE_COUNT: usize = 67;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 11` (`67 + 1`).
 pub const KERNEL_V11_TABLE_COUNT: usize = 68;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 12` (`68 + 9`).
+pub const KERNEL_V12_TABLE_COUNT: usize = 77;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -690,6 +696,108 @@ CREATE INDEX idx_ptc_checkpoints_session_active
 
 CREATE INDEX idx_ptc_checkpoints_expires
     ON ptc_checkpoints (expires_ns);
+"#;
+
+/// `v11 -> v12` Pi Roam multiplayer workspace `STRICT` tables (`CapFlags::ROAM_PARITY_V1`).
+pub const KERNEL_V12_DDL: &str = r#"
+CREATE TABLE roam_places (
+    place_id TEXT PRIMARY KEY,
+    parent_id TEXT NULL,
+    kind_u8 INTEGER NOT NULL CHECK (kind_u8 BETWEEN 0 AND 3),
+    title TEXT NOT NULL,
+    private_flag INTEGER NOT NULL DEFAULT 0 CHECK (private_flag IN (0, 1)),
+    inherit_things INTEGER NOT NULL DEFAULT 1 CHECK (inherit_things IN (0, 1)),
+    pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+    archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+    created_ns INTEGER NOT NULL,
+    updated_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE roam_things (
+    thing_id TEXT PRIMARY KEY,
+    place_id TEXT NOT NULL,
+    kind_u8 INTEGER NOT NULL CHECK (kind_u8 BETWEEN 0 AND 9),
+    is_config INTEGER NOT NULL DEFAULT 0 CHECK (is_config IN (0, 1)),
+    inherit_mode_u8 INTEGER NOT NULL DEFAULT 0 CHECK (inherit_mode_u8 BETWEEN 0 AND 2),
+    title TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    updated_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX idx_roam_things_place ON roam_things (place_id, is_config);
+
+CREATE TABLE roam_place_roles (
+    place_id TEXT NOT NULL,
+    principal_id TEXT NOT NULL,
+    principal_kind TEXT NOT NULL DEFAULT 'person',
+    role_u8 INTEGER NOT NULL CHECK (role_u8 BETWEEN 0 AND 4),
+    updated_ns INTEGER NOT NULL,
+    PRIMARY KEY (place_id, principal_id)
+) STRICT;
+
+CREATE TABLE roam_invites (
+    invite_id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    scope_place_id TEXT NOT NULL,
+    scope_thing_id TEXT NULL,
+    role_u8 INTEGER NOT NULL CHECK (role_u8 BETWEEN 0 AND 4),
+    max_uses INTEGER NOT NULL DEFAULT 0 CHECK (max_uses >= 0),
+    used_count INTEGER NOT NULL DEFAULT 0 CHECK (used_count >= 0),
+    expires_ns INTEGER NOT NULL,
+    revoked_ns INTEGER NULL,
+    created_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE roam_read_marks (
+    session_id TEXT NOT NULL,
+    principal_id TEXT NOT NULL,
+    last_answered_ns INTEGER NOT NULL,
+    updated_ns INTEGER NOT NULL,
+    PRIMARY KEY (session_id, principal_id)
+) STRICT;
+
+CREATE TABLE roam_inbox_requests (
+    request_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    place_id TEXT NOT NULL,
+    kind_u8 INTEGER NOT NULL CHECK (kind_u8 BETWEEN 0 AND 3),
+    title TEXT NOT NULL,
+    detail_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_ns INTEGER NOT NULL,
+    resolved_ns INTEGER NULL
+) STRICT;
+
+CREATE TABLE roam_canvas_ops (
+    op_id TEXT PRIMARY KEY,
+    place_id TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    tool_u8 INTEGER NOT NULL CHECK (tool_u8 BETWEEN 0 AND 6),
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    undone INTEGER NOT NULL DEFAULT 0 CHECK (undone IN (0, 1)),
+    created_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX idx_roam_canvas_ops_place ON roam_canvas_ops (place_id, created_ns);
+
+CREATE TABLE roam_message_search (
+    msg_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    place_id TEXT NOT NULL,
+    sender_label TEXT NOT NULL,
+    body_scrubbed TEXT NOT NULL,
+    committed_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX idx_roam_message_search_place ON roam_message_search (place_id, committed_ns);
+
+CREATE TABLE roam_onboarding_state (
+    profile_id TEXT PRIMARY KEY,
+    completed_mask INTEGER NOT NULL DEFAULT 0,
+    current_step INTEGER NOT NULL DEFAULT 0 CHECK (current_step BETWEEN 0 AND 11),
+    dismissed INTEGER NOT NULL DEFAULT 0 CHECK (dismissed IN (0, 1)),
+    updated_ns INTEGER NOT NULL
+) STRICT;
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

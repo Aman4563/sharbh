@@ -216,6 +216,7 @@ bitflags! {
         const MORPH_FIDELITY_V2     = 1 << 35;
         const OUTLINER_V4_EXT       = 1 << 36;
         const MANDRH_HOST_V1        = 1 << 37;
+        const ROAM_PARITY_V1        = 1 << 38;
     }
 }
 
@@ -267,6 +268,24 @@ pub mod rpc_kind {
     // Note: `daemon_rpc.rs` reserves `0x00CE..=0x00CF` for OpenCode push subscription and P-256 device-approval checks.
     // Note: `daemon_rpc.rs` reserves `0x00D0..=0x00D4` for live collaboration worker RPCs (`CapFlags::COLLAB_LIVE_V1 = 1 << 31`).
     // Note: `daemon_rpc.rs` reserves `0x00D5..=0x00D7` for Cedar-gated inline edit RPCs (`CapFlags::INLINE_EDIT_V1 = 1 << 34`).
+    // Note: `daemon_rpc.rs` reserves `0x00D8` for `CMD_MEDIA_RENDER_PREVIEW`.
+    // Note: `roam.rs` reserves `0x00D9..=0x00E8` for Pi Roam parity RPCs (`CapFlags::ROAM_PARITY_V1 = 1 << 38`).
+    pub const CMD_ROAM_PLACE_LIST: u16 = crate::roam::CMD_ROAM_PLACE_LIST;
+    pub const CMD_ROAM_PLACE_UPSERT: u16 = crate::roam::CMD_ROAM_PLACE_UPSERT;
+    pub const CMD_ROAM_THING_UPSERT: u16 = crate::roam::CMD_ROAM_THING_UPSERT;
+    pub const CMD_ROAM_ROLE_SET: u16 = crate::roam::CMD_ROAM_ROLE_SET;
+    pub const CMD_ROAM_INVITE_CREATE: u16 = crate::roam::CMD_ROAM_INVITE_CREATE;
+    pub const CMD_ROAM_INVITE_REVOKE: u16 = crate::roam::CMD_ROAM_INVITE_REVOKE;
+    pub const CMD_ROAM_INVITE_LIST: u16 = crate::roam::CMD_ROAM_INVITE_LIST;
+    pub const CMD_ROAM_PRESENCE_SYNC: u16 = crate::roam::CMD_ROAM_PRESENCE_SYNC;
+    pub const CMD_ROAM_READ_MARK: u16 = crate::roam::CMD_ROAM_READ_MARK;
+    pub const CMD_ROAM_INBOX_LIST: u16 = crate::roam::CMD_ROAM_INBOX_LIST;
+    pub const CMD_ROAM_INBOX_RESPOND: u16 = crate::roam::CMD_ROAM_INBOX_RESPOND;
+    pub const CMD_ROAM_STEPS_INFO: u16 = crate::roam::CMD_ROAM_STEPS_INFO;
+    pub const CMD_ROAM_CANVAS_OP: u16 = crate::roam::CMD_ROAM_CANVAS_OP;
+    pub const CMD_ROAM_HANDOFF_RESET: u16 = crate::roam::CMD_ROAM_HANDOFF_RESET;
+    pub const CMD_ROAM_SEARCH_MESSAGES: u16 = crate::roam::CMD_ROAM_SEARCH_MESSAGES;
+    pub const CMD_ROAM_ONBOARDING_SYNC: u16 = crate::roam::CMD_ROAM_ONBOARDING_SYNC;
     pub const CMD_EDITOR_OPEN: u16 = crate::daemon_rpc::CMD_EDITOR_OPEN;
     pub const CMD_EDITOR_WAIT_EVENT: u16 = crate::daemon_rpc::CMD_EDITOR_WAIT_EVENT;
     pub const CMD_EDITOR_AUDIT_SAVE: u16 = crate::daemon_rpc::CMD_EDITOR_AUDIT_SAVE;

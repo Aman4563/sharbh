@@ -28,6 +28,7 @@ pub mod part;
 pub mod plan;
 pub mod ptc_trace;
 pub mod ref_uri;
+pub mod roam;
 mod secret_compat;
 pub mod shell;
 #[cfg(all(not(target_arch = "wasm32"), feature = "editor"))]
@@ -171,6 +172,10 @@ pub use ptc_trace::{
 };
 pub use ref_uri::{
     MAX_SRX_REF_LINE_OR_COL, MAX_SRX_REF_URI_BYTES, SRX_REF_SCHEME, SrxRefUri, SrxRefUriError,
+};
+pub use roam::{
+    ROAM_ONBOARDING_STEPS, RoamFrameRequest, RoamFrameResponse, RoamReturnsDoc,
+    RoamSessionInfoTab, RoamWidgetSlot, RoamWorkspaceState,
 };
 pub use shell::{
     DEFAULT_DRAWER_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_TERMINAL_HEIGHT_PX,

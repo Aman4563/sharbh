@@ -3028,6 +3028,50 @@ pub struct AntigravitySettingsDto {
     pub two_phase_revert: bool,
     #[serde(default = "default_true")]
     pub voice_safety_gate: bool,
+    #[serde(default = "default_roam_start_app")]
+    pub roam_start_app: String,
+    #[serde(default = "default_roam_chat_mode")]
+    pub roam_chat_mode_default: String,
+    #[serde(default = "default_roam_detail_level")]
+    pub roam_transcript_detail_level: u8,
+    #[serde(default = "default_roam_text_zoom")]
+    pub roam_text_zoom_pct: u16,
+    #[serde(default)]
+    pub roam_show_all_things: bool,
+    #[serde(default = "default_true")]
+    pub roam_place_inherit_default: bool,
+    #[serde(default)]
+    pub roam_public_hosts: Vec<String>,
+    #[serde(default)]
+    pub roam_a2a_enabled: bool,
+    #[serde(default = "default_true")]
+    pub roam_canvas_follow_enabled: bool,
+    #[serde(default = "default_true")]
+    pub roam_widgets_sandbox_only: bool,
+    #[serde(default = "default_roam_backup_target")]
+    pub roam_backup_target: String,
+    #[serde(default)]
+    pub roam_onboarding_completed: bool,
+}
+
+fn default_roam_start_app() -> String {
+    String::from("home")
+}
+
+fn default_roam_chat_mode() -> String {
+    String::from("auto")
+}
+
+fn default_roam_detail_level() -> u8 {
+    2
+}
+
+fn default_roam_text_zoom() -> u16 {
+    100
+}
+
+fn default_roam_backup_target() -> String {
+    String::from("disabled")
 }
 
 impl Default for AntigravitySettingsDto {
@@ -3062,6 +3106,18 @@ impl Default for AntigravitySettingsDto {
             keymap_mode: default_keymap_mode(),
             two_phase_revert: true,
             voice_safety_gate: true,
+            roam_start_app: default_roam_start_app(),
+            roam_chat_mode_default: default_roam_chat_mode(),
+            roam_transcript_detail_level: default_roam_detail_level(),
+            roam_text_zoom_pct: default_roam_text_zoom(),
+            roam_show_all_things: false,
+            roam_place_inherit_default: true,
+            roam_public_hosts: Vec::new(),
+            roam_a2a_enabled: false,
+            roam_canvas_follow_enabled: true,
+            roam_widgets_sandbox_only: true,
+            roam_backup_target: default_roam_backup_target(),
+            roam_onboarding_completed: false,
         }
     }
 }
@@ -3128,6 +3184,30 @@ pub struct AntigravitySettingsUpdateReq {
     pub two_phase_revert: Option<bool>,
     #[serde(default)]
     pub voice_safety_gate: Option<bool>,
+    #[serde(default)]
+    pub roam_start_app: Option<String>,
+    #[serde(default)]
+    pub roam_chat_mode_default: Option<String>,
+    #[serde(default)]
+    pub roam_transcript_detail_level: Option<u8>,
+    #[serde(default)]
+    pub roam_text_zoom_pct: Option<u16>,
+    #[serde(default)]
+    pub roam_show_all_things: Option<bool>,
+    #[serde(default)]
+    pub roam_place_inherit_default: Option<bool>,
+    #[serde(default)]
+    pub roam_public_hosts: Option<Vec<String>>,
+    #[serde(default)]
+    pub roam_a2a_enabled: Option<bool>,
+    #[serde(default)]
+    pub roam_canvas_follow_enabled: Option<bool>,
+    #[serde(default)]
+    pub roam_widgets_sandbox_only: Option<bool>,
+    #[serde(default)]
+    pub roam_backup_target: Option<String>,
+    #[serde(default)]
+    pub roam_onboarding_completed: Option<bool>,
     #[serde(default)]
     pub project_scoped: bool,
     #[serde(default)]

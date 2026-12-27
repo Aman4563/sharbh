@@ -10,7 +10,8 @@ pub mod hub;
 mod paths;
 pub mod quorum;
 pub mod relay;
-mod report;
+pub mod report;
+pub mod roam;
 mod secrets;
 pub mod sigstore;
 
@@ -77,6 +78,10 @@ pub use relay::{
     RelayAuthorityError, ValidatedRelayUrl, is_forbidden_relay_ip, validate_relay_authority,
 };
 pub use report::{ReportPolicyError, authorize_report_submission, validate_report_draft};
+pub use roam::{
+    RoamPolicyError, check_roam_a2a_dispatch, check_roam_elevation, is_roam_host_allowed,
+    roam_role_allows_tick, sanitize_roam_handoff, scrub_roam_text, validate_public_host_entry,
+};
 pub use secrets::{
     LinearSecretMatcher, PolicySecretBytes, ScrubStatus, SecretMatcher,
     redact_json_leaves_in_place, redact_json_value, redact_json_with,

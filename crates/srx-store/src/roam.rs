@@ -1,0 +1,614 @@
+//! Persistence helpers for Pi Roam parity `KERNEL_V12` `STRICT` tables.
+
+use crate::KernelStore;
+use rusqlite::{OptionalExtension, params};
+use srx_kernel::KernelError;
+use srx_proto::{
+    RoamCanvasOpDto, RoamCanvasTool, RoamInboxItemDto, RoamInheritMode, RoamInviteDto,
+    RoamMessageHitDto, RoamOnboardingDto, RoamPlaceDto, RoamPlaceKind, RoamRequestKind, RoamRole,
+    RoamThingDto, RoamThingKind,
+};
+
+fn place_kind_from_u8(v: u8) -> RoamPlaceKind {
+    match v {
+        0 => RoamPlaceKind::Global,
+        2 => RoamPlaceKind::Session,
+        3 => RoamPlaceKind::Custom,
+        _ => RoamPlaceKind::Project,
+    }
+}
+
+fn thing_kind_from_u8(v: u8) -> RoamThingKind {
+    match v {
+        1 => RoamThingKind::Canvas,
+        2 => RoamThingKind::Widget,
+        3 => RoamThingKind::Instructions,
+        4 => RoamThingKind::SessionDefaults,
+        5 => RoamThingKind::CodingTools,
+        6 => RoamThingKind::Provider,
+        7 => RoamThingKind::SshHost,
+        8 => RoamThingKind::McpServer,
+        9 => RoamThingKind::A2aPolicy,
+        _ => RoamThingKind::Document,
+    }
+}
+
+fn inherit_mode_from_u8(v: u8) -> RoamInheritMode {
+    match v {
+        1 => RoamInheritMode::OverrideHere,
+        2 => RoamInheritMode::DisableHere,
+        _ => RoamInheritMode::Inherit,
+    }
+}
+
+fn role_from_u8(v: u8) -> RoamRole {
+    match v {
+        1 => RoamRole::Viewer,
+        2 => RoamRole::Participant,
+        3 => RoamRole::Editor,
+        4 => RoamRole::Admin,
+        _ => RoamRole::None,
+    }
+}
+
+fn request_kind_from_u8(v: u8) -> RoamRequestKind {
+    match v {
+        1 => RoamRequestKind::Elevation,
+        2 => RoamRequestKind::MakeThing,
+        3 => RoamRequestKind::SignIn,
+        _ => RoamRequestKind::Question,
+    }
+}
+
+fn canvas_tool_from_u8(v: u8) -> RoamCanvasTool {
+    match v {
+        1 => RoamCanvasTool::Box,
+        2 => RoamCanvasTool::Ellipse,
+        3 => RoamCanvasTool::Line,
+        4 => RoamCanvasTool::Arrow,
+        5 => RoamCanvasTool::Text,
+        6 => RoamCanvasTool::Eraser,
+        _ => RoamCanvasTool::Pen,
+    }
+}
+
+impl KernelStore {
+    pub fn upsert_roam_place(&self, p: &RoamPlaceDto, now_ns: i64) -> Result<(), KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.execute(
+            "INSERT INTO roam_places (place_id, parent_id, kind_u8, title, private_flag, inherit_things, pinned, archived, created_ns, updated_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+             ON CONFLICT(place_id) DO UPDATE SET
+               parent_id = excluded.parent_id,
+               kind_u8 = excluded.kind_u8,
+               title = excluded.title,
+               private_flag = excluded.private_flag,
+               inherit_things = excluded.inherit_things,
+               pinned = excluded.pinned,
+               archived = excluded.archived,
+               updated_ns = excluded.updated_ns",
+            params![
+                p.place_id,
+                p.parent_id,
+                p.kind as u8,
+                p.title,
+                i64::from(p.private_flag),
+                i64::from(p.inherit_things),
+                i64::from(p.pinned),
+                i64::from(p.archived),
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("upsert_roam_place: {e}")))?;
+        Ok(())
+    }
+
+    pub fn list_roam_places(
+        &self,
+        include_archived: bool,
+        limit: usize,
+    ) -> Result<Vec<RoamPlaceDto>, KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let lim = limit.clamp(1, 200) as i64;
+        let sql = if include_archived {
+            "SELECT place_id, parent_id, kind_u8, title, private_flag, inherit_things, pinned, archived, updated_ns
+             FROM roam_places ORDER BY pinned DESC, updated_ns DESC LIMIT ?1"
+        } else {
+            "SELECT place_id, parent_id, kind_u8, title, private_flag, inherit_things, pinned, archived, updated_ns
+             FROM roam_places WHERE archived = 0 ORDER BY pinned DESC, updated_ns DESC LIMIT ?1"
+        };
+        let mut stmt = conn
+            .prepare(sql)
+            .map_err(|e| KernelError::Storage(format!("list_roam_places prepare: {e}")))?;
+        let rows = stmt
+            .query_map(params![lim], |r| {
+                Ok(RoamPlaceDto {
+                    place_id: r.get(0)?,
+                    parent_id: r.get(1)?,
+                    kind: place_kind_from_u8(r.get::<_, u8>(2)?),
+                    title: r.get(3)?,
+                    private_flag: r.get::<_, i64>(4)? != 0,
+                    inherit_things: r.get::<_, i64>(5)? != 0,
+                    pinned: r.get::<_, i64>(6)? != 0,
+                    archived: r.get::<_, i64>(7)? != 0,
+                    updated_ns: r.get(8)?,
+                })
+            })
+            .map_err(|e| KernelError::Storage(format!("list_roam_places query: {e}")))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| KernelError::Storage(format!("list_roam_places row: {e}")))
+    }
+
+    pub fn upsert_roam_thing(&self, t: &RoamThingDto, now_ns: i64) -> Result<(), KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.execute(
+            "INSERT INTO roam_things (thing_id, place_id, kind_u8, is_config, inherit_mode_u8, title, payload_json, updated_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(thing_id) DO UPDATE SET
+               place_id = excluded.place_id,
+               kind_u8 = excluded.kind_u8,
+               is_config = excluded.is_config,
+               inherit_mode_u8 = excluded.inherit_mode_u8,
+               title = excluded.title,
+               payload_json = excluded.payload_json,
+               updated_ns = excluded.updated_ns",
+            params![
+                t.thing_id,
+                t.place_id,
+                t.kind as u8,
+                i64::from(t.kind.is_config()),
+                t.inherit_mode as u8,
+                t.title,
+                t.payload_json,
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("upsert_roam_thing: {e}")))?;
+        Ok(())
+    }
+
+    pub fn list_roam_things(
+        &self,
+        include_config: bool,
+        limit: usize,
+    ) -> Result<Vec<RoamThingDto>, KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let lim = limit.clamp(1, 200) as i64;
+        let sql = if include_config {
+            "SELECT thing_id, place_id, kind_u8, inherit_mode_u8, title, payload_json, updated_ns
+             FROM roam_things ORDER BY is_config ASC, updated_ns DESC LIMIT ?1"
+        } else {
+            "SELECT thing_id, place_id, kind_u8, inherit_mode_u8, title, payload_json, updated_ns
+             FROM roam_things WHERE is_config = 0 ORDER BY updated_ns DESC LIMIT ?1"
+        };
+        let mut stmt = conn
+            .prepare(sql)
+            .map_err(|e| KernelError::Storage(format!("list_roam_things prepare: {e}")))?;
+        let rows = stmt
+            .query_map(params![lim], |r| {
+                Ok(RoamThingDto {
+                    thing_id: r.get(0)?,
+                    place_id: r.get(1)?,
+                    kind: thing_kind_from_u8(r.get::<_, u8>(2)?),
+                    inherit_mode: inherit_mode_from_u8(r.get::<_, u8>(3)?),
+                    title: r.get(4)?,
+                    payload_json: r.get(5)?,
+                    updated_ns: r.get(6)?,
+                })
+            })
+            .map_err(|e| KernelError::Storage(format!("list_roam_things query: {e}")))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| KernelError::Storage(format!("list_roam_things row: {e}")))
+    }
+
+    pub fn set_roam_place_role(
+        &self,
+        place_id: &str,
+        principal_id: &str,
+        principal_kind: &str,
+        role: RoamRole,
+        now_ns: i64,
+    ) -> Result<(), KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.execute(
+            "INSERT INTO roam_place_roles (place_id, principal_id, principal_kind, role_u8, updated_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(place_id, principal_id) DO UPDATE SET
+               principal_kind = excluded.principal_kind,
+               role_u8 = excluded.role_u8,
+               updated_ns = excluded.updated_ns",
+            params![place_id, principal_id, principal_kind, role as u8, now_ns],
+        )
+        .map_err(|e| KernelError::Storage(format!("set_roam_place_role: {e}")))?;
+        Ok(())
+    }
+
+    pub fn get_roam_place_role(
+        &self,
+        place_id: &str,
+        principal_id: &str,
+    ) -> Result<RoamRole, KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let val: Option<u8> = conn
+            .query_row(
+                "SELECT role_u8 FROM roam_place_roles WHERE place_id = ?1 AND principal_id = ?2",
+                params![place_id, principal_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("get_roam_place_role: {e}")))?;
+        Ok(val.map_or(RoamRole::None, role_from_u8))
+    }
+
+    pub fn create_roam_invite(&self, inv: &RoamInviteDto, now_ns: i64) -> Result<(), KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.execute(
+            "INSERT INTO roam_invites (invite_id, slug, scope_place_id, scope_thing_id, role_u8, max_uses, used_count, expires_ns, revoked_ns, created_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)",
+            params![
+                inv.invite_id,
+                inv.slug,
+                inv.scope_place_id,
+                inv.scope_thing_id,
+                inv.role as u8,
+                inv.max_uses,
+                inv.used_count,
+                inv.expires_ns,
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("create_roam_invite: {e}")))?;
+        Ok(())
+    }
+
+    pub fn revoke_roam_invite(&self, invite_id: &str, now_ns: i64) -> Result<bool, KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let n = conn
+            .execute(
+                "UPDATE roam_invites SET revoked_ns = ?2 WHERE invite_id = ?1 AND revoked_ns IS NULL",
+                params![invite_id, now_ns],
+            )
+            .map_err(|e| KernelError::Storage(format!("revoke_roam_invite: {e}")))?;
+        Ok(n > 0)
+    }
+
+    pub fn list_roam_invites(&self, limit: usize) -> Result<Vec<RoamInviteDto>, KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let lim = limit.clamp(1, 200) as i64;
+        let mut stmt = conn
+            .prepare(
+                "SELECT invite_id, slug, scope_place_id, scope_thing_id, role_u8, max_uses, used_count, expires_ns, revoked_ns
+                 FROM roam_invites ORDER BY created_ns DESC LIMIT ?1",
+            )
+            .map_err(|e| KernelError::Storage(format!("list_roam_invites prepare: {e}")))?;
+        let rows = stmt
+            .query_map(params![lim], |r| {
+                Ok(RoamInviteDto {
+                    invite_id: r.get(0)?,
+                    slug: r.get(1)?,
+                    scope_place_id: r.get(2)?,
+                    scope_thing_id: r.get(3)?,
+                    role: role_from_u8(r.get::<_, u8>(4)?),
+                    max_uses: r.get(5)?,
+                    used_count: r.get(6)?,
+                    expires_ns: r.get(7)?,
+                    revoked_ns: r.get(8)?,
+                })
+            })
+            .map_err(|e| KernelError::Storage(format!("list_roam_invites query: {e}")))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| KernelError::Storage(format!("list_roam_invites row: {e}")))
+    }
+
+    pub fn set_roam_read_mark(
+        &self,
+        session_id: &str,
+        principal_id: &str,
+        last_answered_ns: i64,
+        now_ns: i64,
+    ) -> Result<(), KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.execute(
+            "INSERT INTO roam_read_marks (session_id, principal_id, last_answered_ns, updated_ns)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(session_id, principal_id) DO UPDATE SET
+               last_answered_ns = max(roam_read_marks.last_answered_ns, excluded.last_answered_ns),
+               updated_ns = excluded.updated_ns",
+            params![session_id, principal_id, last_answered_ns, now_ns],
+        )
+        .map_err(|e| KernelError::Storage(format!("set_roam_read_mark: {e}")))?;
+        Ok(())
+    }
+
+    pub fn insert_roam_inbox_request(
+        &self,
+        item: &RoamInboxItemDto,
+        now_ns: i64,
+    ) -> Result<(), KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.execute(
+            "INSERT OR REPLACE INTO roam_inbox_requests
+             (request_id, session_id, place_id, kind_u8, title, detail_json, status, created_ns, resolved_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                item.request_id,
+                item.session_id,
+                item.place_id,
+                item.kind as u8,
+                item.title,
+                item.detail_json,
+                item.status,
+                if item.created_ns == 0 { now_ns } else { item.created_ns },
+                item.resolved_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert_roam_inbox_request: {e}")))?;
+        Ok(())
+    }
+
+    pub fn list_roam_inbox_requests(&self, limit: usize) -> Result<Vec<RoamInboxItemDto>, KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let lim = limit.clamp(1, 200) as i64;
+        let mut stmt = conn
+            .prepare(
+                "SELECT request_id, session_id, place_id, kind_u8, title, detail_json, status, created_ns, resolved_ns
+                 FROM roam_inbox_requests ORDER BY created_ns DESC LIMIT ?1",
+            )
+            .map_err(|e| KernelError::Storage(format!("list_roam_inbox prepare: {e}")))?;
+        let rows = stmt
+            .query_map(params![lim], |r| {
+                Ok(RoamInboxItemDto {
+                    request_id: r.get(0)?,
+                    session_id: r.get(1)?,
+                    place_id: r.get(2)?,
+                    kind: request_kind_from_u8(r.get::<_, u8>(3)?),
+                    title: r.get(4)?,
+                    detail_json: r.get(5)?,
+                    status: r.get(6)?,
+                    created_ns: r.get(7)?,
+                    resolved_ns: r.get(8)?,
+                })
+            })
+            .map_err(|e| KernelError::Storage(format!("list_roam_inbox query: {e}")))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| KernelError::Storage(format!("list_roam_inbox row: {e}")))
+    }
+
+    pub fn resolve_roam_inbox_request(
+        &self,
+        request_id: &str,
+        status: &str,
+        now_ns: i64,
+    ) -> Result<Option<RoamInboxItemDto>, KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.execute(
+            "UPDATE roam_inbox_requests SET status = ?2, resolved_ns = ?3 WHERE request_id = ?1",
+            params![request_id, status, now_ns],
+        )
+        .map_err(|e| KernelError::Storage(format!("resolve_roam_inbox_request: {e}")))?;
+        conn.query_row(
+            "SELECT request_id, session_id, place_id, kind_u8, title, detail_json, status, created_ns, resolved_ns
+             FROM roam_inbox_requests WHERE request_id = ?1",
+            params![request_id],
+            |r| {
+                Ok(RoamInboxItemDto {
+                    request_id: r.get(0)?,
+                    session_id: r.get(1)?,
+                    place_id: r.get(2)?,
+                    kind: request_kind_from_u8(r.get::<_, u8>(3)?),
+                    title: r.get(4)?,
+                    detail_json: r.get(5)?,
+                    status: r.get(6)?,
+                    created_ns: r.get(7)?,
+                    resolved_ns: r.get(8)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| KernelError::Storage(format!("resolve_roam_inbox fetch: {e}")))
+    }
+
+    pub fn append_roam_canvas_op(&self, op: &RoamCanvasOpDto) -> Result<(), KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.execute(
+            "INSERT INTO roam_canvas_ops (op_id, place_id, author_id, tool_u8, payload_json, undone, created_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                op.op_id,
+                op.place_id,
+                op.author_id,
+                op.tool as u8,
+                op.payload_json,
+                i64::from(op.undone),
+                op.created_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("append_roam_canvas_op: {e}")))?;
+        Ok(())
+    }
+
+    pub fn undo_last_roam_canvas_op(
+        &self,
+        place_id: &str,
+        author_id: &str,
+    ) -> Result<bool, KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let target: Option<String> = conn
+            .query_row(
+                "SELECT op_id FROM roam_canvas_ops
+                 WHERE place_id = ?1 AND author_id = ?2 AND undone = 0
+                 ORDER BY created_ns DESC LIMIT 1",
+                params![place_id, author_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("undo_last_roam_canvas_op select: {e}")))?;
+        let Some(op_id) = target else {
+            return Ok(false);
+        };
+        conn.execute(
+            "UPDATE roam_canvas_ops SET undone = 1 WHERE op_id = ?1",
+            params![op_id],
+        )
+        .map_err(|e| KernelError::Storage(format!("undo_last_roam_canvas_op update: {e}")))?;
+        Ok(true)
+    }
+
+    pub fn list_roam_canvas_ops(
+        &self,
+        place_id: &str,
+        limit: usize,
+    ) -> Result<Vec<RoamCanvasOpDto>, KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let lim = limit.clamp(1, 200) as i64;
+        let mut stmt = conn
+            .prepare(
+                "SELECT op_id, place_id, author_id, tool_u8, payload_json, undone, created_ns
+                 FROM roam_canvas_ops WHERE place_id = ?1 AND undone = 0 ORDER BY created_ns ASC LIMIT ?2",
+            )
+            .map_err(|e| KernelError::Storage(format!("list_roam_canvas_ops prepare: {e}")))?;
+        let rows = stmt
+            .query_map(params![place_id, lim], |r| {
+                Ok(RoamCanvasOpDto {
+                    op_id: r.get(0)?,
+                    place_id: r.get(1)?,
+                    author_id: r.get(2)?,
+                    tool: canvas_tool_from_u8(r.get::<_, u8>(3)?),
+                    payload_json: r.get(4)?,
+                    undone: r.get::<_, i64>(5)? != 0,
+                    created_ns: r.get(6)?,
+                })
+            })
+            .map_err(|e| KernelError::Storage(format!("list_roam_canvas_ops query: {e}")))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| KernelError::Storage(format!("list_roam_canvas_ops row: {e}")))
+    }
+
+    pub fn index_roam_message(
+        &self,
+        msg_id: &str,
+        session_id: &str,
+        place_id: &str,
+        sender_label: &str,
+        body_scrubbed: &str,
+        committed_ns: i64,
+    ) -> Result<(), KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        conn.execute(
+            "INSERT OR REPLACE INTO roam_message_search
+             (msg_id, session_id, place_id, sender_label, body_scrubbed, committed_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                msg_id,
+                session_id,
+                place_id,
+                sender_label,
+                body_scrubbed,
+                committed_ns
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("index_roam_message: {e}")))?;
+        Ok(())
+    }
+
+    pub fn search_roam_messages(
+        &self,
+        query: &str,
+        place_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<RoamMessageHitDto>, KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let lim = limit.clamp(1, 200) as i64;
+        let pat = format!("%{}%", query.trim());
+        let (sql, use_place) = if place_id.is_some() {
+            (
+                "SELECT msg_id, session_id, place_id, sender_label, substr(body_scrubbed, 1, 240), committed_ns
+                 FROM roam_message_search
+                 WHERE place_id = ?2 AND body_scrubbed LIKE ?1
+                 ORDER BY committed_ns DESC LIMIT ?3",
+                true,
+            )
+        } else {
+            (
+                "SELECT msg_id, session_id, place_id, sender_label, substr(body_scrubbed, 1, 240), committed_ns
+                 FROM roam_message_search
+                 WHERE body_scrubbed LIKE ?1
+                 ORDER BY committed_ns DESC LIMIT ?2",
+                false,
+            )
+        };
+        let mut stmt = conn
+            .prepare(sql)
+            .map_err(|e| KernelError::Storage(format!("search_roam_messages prepare: {e}")))?;
+        let mapper = |r: &rusqlite::Row<'_>| {
+            Ok(RoamMessageHitDto {
+                msg_id: r.get(0)?,
+                session_id: r.get(1)?,
+                place_id: r.get(2)?,
+                sender_label: r.get(3)?,
+                snippet: r.get(4)?,
+                committed_ns: r.get(5)?,
+            })
+        };
+        let rows = if use_place {
+            stmt.query_map(params![pat, place_id.unwrap_or_default(), lim], mapper)
+        } else {
+            stmt.query_map(params![pat, lim], mapper)
+        }
+        .map_err(|e| KernelError::Storage(format!("search_roam_messages query: {e}")))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| KernelError::Storage(format!("search_roam_messages row: {e}")))
+    }
+
+    pub fn upsert_roam_onboarding(
+        &self,
+        state: &RoamOnboardingDto,
+        now_ns: i64,
+    ) -> Result<(), KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let step = state.current_step.min(11);
+        conn.execute(
+            "INSERT INTO roam_onboarding_state (profile_id, completed_mask, current_step, dismissed, updated_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(profile_id) DO UPDATE SET
+               completed_mask = excluded.completed_mask,
+               current_step = excluded.current_step,
+               dismissed = excluded.dismissed,
+               updated_ns = excluded.updated_ns",
+            params![
+                state.profile_id,
+                state.completed_mask,
+                step,
+                i64::from(state.dismissed),
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("upsert_roam_onboarding: {e}")))?;
+        Ok(())
+    }
+
+    pub fn get_roam_onboarding(&self, profile_id: &str) -> Result<RoamOnboardingDto, KernelError> {
+        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let found = conn
+            .query_row(
+                "SELECT profile_id, completed_mask, current_step, dismissed, updated_ns
+                 FROM roam_onboarding_state WHERE profile_id = ?1",
+                params![profile_id],
+                |r| {
+                    Ok(RoamOnboardingDto {
+                        profile_id: r.get(0)?,
+                        completed_mask: r.get(1)?,
+                        current_step: r.get(2)?,
+                        dismissed: r.get::<_, i64>(3)? != 0,
+                        updated_ns: r.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("get_roam_onboarding: {e}")))?;
+        Ok(found.unwrap_or_else(|| RoamOnboardingDto {
+            profile_id: profile_id.to_owned(),
+            ..RoamOnboardingDto::default()
+        }))
+    }
+}

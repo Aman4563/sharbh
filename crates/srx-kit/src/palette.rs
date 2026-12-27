@@ -171,6 +171,33 @@ pub fn builtin_actions() -> Vec<ActionEntry> {
             "LSP",
             Some("Cmd+Shift+D"),
         ),
+        act("roam: home", "Open Roam Home Launcher", "Roam", None),
+        act("roam: places", "Open Places and Things", "Roam", None),
+        act("roam: inbox", "Open Unified Request Inbox", "Roam", None),
+        act("roam: invites", "Share and Create Invite Link", "Roam", None),
+        act("roam: steps", "Show Agent Steps Timeline", "Roam", None),
+        act("roam: info", "Open 6-Tab Session Info", "Roam", None),
+        act("roam: canvas", "Open Collaborative Canvas", "Roam", None),
+        act("roam: widgets", "Open Declarative Widgets", "Roam", None),
+        act("roam: search", "Search Committed Messages", "Roam", None),
+        act(
+            "roam: chat mode",
+            "Toggle Multiplayer Chat Mode",
+            "Roam",
+            Some("Cmd+Shift+Enter"),
+        ),
+        act(
+            "roam: handoff",
+            "Create Transcript-Preserving Handoff",
+            "Roam",
+            None,
+        ),
+        act(
+            "roam: onboard",
+            "Open Craft Your Sharbh Onboarding",
+            "Roam",
+            None,
+        ),
     ]
 }
 

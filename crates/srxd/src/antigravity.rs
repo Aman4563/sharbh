@@ -578,6 +578,48 @@ fn serialize_settings_yaml(s: &AntigravitySettingsDto) -> String {
     out.push_str(&format!("keymap_mode: {}\n", s.keymap_mode));
     out.push_str(&format!("two_phase_revert: {}\n", s.two_phase_revert));
     out.push_str(&format!("voice_safety_gate: {}\n", s.voice_safety_gate));
+    out.push_str(&format!(
+        "roam_start_app: {}\n",
+        encode_yaml_scalar(&s.roam_start_app)
+    ));
+    out.push_str(&format!(
+        "roam_chat_mode_default: {}\n",
+        encode_yaml_scalar(&s.roam_chat_mode_default)
+    ));
+    out.push_str(&format!(
+        "roam_transcript_detail_level: {}\n",
+        s.roam_transcript_detail_level
+    ));
+    out.push_str(&format!("roam_text_zoom_pct: {}\n", s.roam_text_zoom_pct));
+    out.push_str(&format!(
+        "roam_show_all_things: {}\n",
+        s.roam_show_all_things
+    ));
+    out.push_str(&format!(
+        "roam_place_inherit_default: {}\n",
+        s.roam_place_inherit_default
+    ));
+    out.push_str(&format!(
+        "roam_public_hosts: {}\n",
+        encode_yaml_scalar(&s.roam_public_hosts.join(","))
+    ));
+    out.push_str(&format!("roam_a2a_enabled: {}\n", s.roam_a2a_enabled));
+    out.push_str(&format!(
+        "roam_canvas_follow_enabled: {}\n",
+        s.roam_canvas_follow_enabled
+    ));
+    out.push_str(&format!(
+        "roam_widgets_sandbox_only: {}\n",
+        s.roam_widgets_sandbox_only
+    ));
+    out.push_str(&format!(
+        "roam_backup_target: {}\n",
+        encode_yaml_scalar(&s.roam_backup_target)
+    ));
+    out.push_str(&format!(
+        "roam_onboarding_completed: {}\n",
+        s.roam_onboarding_completed
+    ));
     for (key, list) in [
         ("command_allowlist", &s.command_allowlist),
         ("command_denylist", &s.command_denylist),
@@ -720,6 +762,71 @@ fn parse_settings_yaml(raw: &str) -> AntigravitySettingsDto {
             "show_byo_quota_telemetry" => {
                 if let Ok(b) = val.parse::<bool>() {
                     dto.show_byo_quota_telemetry = b;
+                }
+            }
+            "roam_start_app" => {
+                if matches!(val, "home" | "coding") {
+                    dto.roam_start_app = val.to_owned();
+                }
+            }
+            "roam_chat_mode_default" => {
+                if matches!(val, "auto" | "people" | "agent") {
+                    dto.roam_chat_mode_default = val.to_owned();
+                }
+            }
+            "roam_transcript_detail_level" => {
+                if let Ok(v) = val.parse::<u8>()
+                    && (1..=4).contains(&v)
+                {
+                    dto.roam_transcript_detail_level = v;
+                }
+            }
+            "roam_text_zoom_pct" => {
+                if let Ok(v) = val.parse::<u16>()
+                    && (75..=175).contains(&v)
+                {
+                    dto.roam_text_zoom_pct = v;
+                }
+            }
+            "roam_show_all_things" => {
+                if let Ok(b) = val.parse::<bool>() {
+                    dto.roam_show_all_things = b;
+                }
+            }
+            "roam_place_inherit_default" => {
+                if let Ok(b) = val.parse::<bool>() {
+                    dto.roam_place_inherit_default = b;
+                }
+            }
+            "roam_public_hosts" => {
+                dto.roam_public_hosts = val
+                    .split(',')
+                    .filter_map(|h| srx_policy::validate_public_host_entry(h).ok())
+                    .collect();
+            }
+            "roam_a2a_enabled" => {
+                if let Ok(b) = val.parse::<bool>() {
+                    dto.roam_a2a_enabled = b;
+                }
+            }
+            "roam_canvas_follow_enabled" => {
+                if let Ok(b) = val.parse::<bool>() {
+                    dto.roam_canvas_follow_enabled = b;
+                }
+            }
+            "roam_widgets_sandbox_only" => {
+                if let Ok(b) = val.parse::<bool>() {
+                    dto.roam_widgets_sandbox_only = b;
+                }
+            }
+            "roam_backup_target" => {
+                if matches!(val, "disabled" | "local_dir" | "relay_encrypted") {
+                    dto.roam_backup_target = val.to_owned();
+                }
+            }
+            "roam_onboarding_completed" => {
+                if let Ok(b) = val.parse::<bool>() {
+                    dto.roam_onboarding_completed = b;
                 }
             }
             "default_agent_mode" => {
@@ -2319,6 +2426,84 @@ impl DaemonRuntime {
             && !tighten_only
         {
             next.show_byo_quota_telemetry = show_quota;
+        }
+        if let Some(ref app) = req.roam_start_app {
+            let norm = app.trim().to_ascii_lowercase();
+            if !matches!(norm.as_str(), "home" | "coding") {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid roam_start_app '{app}'; expected home or coding."
+                )));
+            }
+            next.roam_start_app = norm;
+        }
+        if let Some(ref mode) = req.roam_chat_mode_default {
+            let norm = mode.trim().to_ascii_lowercase();
+            if !matches!(norm.as_str(), "auto" | "people" | "agent") {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid roam_chat_mode_default '{mode}'; expected auto, people, or agent."
+                )));
+            }
+            next.roam_chat_mode_default = norm;
+        }
+        if let Some(lvl) = req.roam_transcript_detail_level {
+            if !(1..=4).contains(&lvl) {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid roam_transcript_detail_level {lvl}; expected 1..=4."
+                )));
+            }
+            next.roam_transcript_detail_level = lvl;
+        }
+        if let Some(zoom) = req.roam_text_zoom_pct {
+            if !(75..=175).contains(&zoom) {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid roam_text_zoom_pct {zoom}; expected 75..=175."
+                )));
+            }
+            next.roam_text_zoom_pct = zoom;
+        }
+        if let Some(b) = req.roam_show_all_things {
+            next.roam_show_all_things = b;
+        }
+        if let Some(b) = req.roam_place_inherit_default {
+            next.roam_place_inherit_default = b;
+        }
+        if let Some(ref hosts) = req.roam_public_hosts
+            && !tighten_only
+        {
+            let mut validated = Vec::with_capacity(hosts.len());
+            for h in hosts {
+                let norm = srx_policy::validate_public_host_entry(h)
+                    .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+                validated.push(norm);
+            }
+            next.roam_public_hosts = validated;
+        }
+        if let Some(b) = req.roam_a2a_enabled
+            && (!tighten_only || !b)
+        {
+            next.roam_a2a_enabled = b;
+        }
+        if let Some(b) = req.roam_canvas_follow_enabled {
+            next.roam_canvas_follow_enabled = b;
+        }
+        if let Some(b) = req.roam_widgets_sandbox_only
+            && (!tighten_only || b)
+        {
+            next.roam_widgets_sandbox_only = b;
+        }
+        if let Some(ref target) = req.roam_backup_target {
+            let norm = target.trim().to_ascii_lowercase();
+            if !matches!(norm.as_str(), "disabled" | "local_dir" | "relay_encrypted") {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid roam_backup_target '{target}'; expected disabled, local_dir, or relay_encrypted."
+                )));
+            }
+            if !tighten_only {
+                next.roam_backup_target = norm;
+            }
+        }
+        if let Some(b) = req.roam_onboarding_completed {
+            next.roam_onboarding_completed = b;
         }
         if let Some(ref mode) = req.default_agent_mode {
             let Some(norm) = normalize_agent_mode(mode) else {
