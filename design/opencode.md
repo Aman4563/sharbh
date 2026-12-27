@@ -15,7 +15,7 @@
 
 ## Overview
 
-This document is an additive refinement on top of [shell.md](./shell.md). It does not create a second shell or a second layout file. It adopts `shell.md` rules for unconditional `srx-kit::tools`, `shell-layout.v2.json`, opcodes `0x00C2..=0x00C5`, and the `60 s` lazy `srx-webview` reap TTL. It also adopts the centered `MainStage` (`StageMode::Editor` and `StageMode::Split`) for `Open File`, plus `Cmd+K` and `KeymapPreset::Sublime` precedence.
+This document is an additive refinement on top of [shell.md](./shell.md). It does not create a second shell or a second layout file. It adopts `shell.md` rules for unconditional `srx-kit::tools`, `workbench-layout.v2.json`, opcodes `0x00C2..=0x00C5`, and the `60 s` lazy `srx-webview` reap TTL. It also adopts the centered `MainStage` (`StageMode::Editor` and `StageMode::Split`) for `Open File`, plus `Cmd+K` and `KeymapPreset::Sublime` precedence.
 
 `OpenCode` refers to both the upstream rival product analyzed in [opencode-desktop](../dossiers/opencode-desktop/README.md) and Sharbh's clean-room backend module (`srxd/src/opencode.rs`). Sharbh ships `21` `v0.1.0` runtime crates (`44` total through `v0.4.0`). Seven crates form the surface stack: `srxd` (local daemon), `srx` (CLI), `srx-tui` (SSH client), `srx-ui` (Desktop GUI), `srx-web` (Web client), `srx-relay` (HTTP/SSE/WS gateway), and `srx-mobile` (shared mobile library).
 
@@ -56,7 +56,7 @@ Key Sharbh terms used in this document:
   * `Media`: single `srxd`-owned `MediaStreamRegistry` (`512 MiB` range cap via `0x00C5`). Desktop renders inline `PNG`/`JPEG`/`WebP` (`<= 10 MiB` file, `<= 16 MiB` RGBA) and routes SVG/PDF/audio/video to `ExternalLauncher`. Mobile fetches `GET /api/v1/media/blob` (`<= 10 MiB`) into `0600` temp files for native viewers.
   * `Open File`: Desktop opens in centered `MainStage` (`StageMode::Editor` or `Split`, `Cmd+P`, `BufferRev` CAS). Mobile renders confined read-only syntax pages via `0x00C7` (`<= 48 KiB`, zero `srx-editor`).
 * **Incremental Mobile sync on the frozen C-ABI:** Ship opt-in `/api/v1/events/sse?protocol=v2` with one push broker in `srx-relay`, `Authorization: Bearer` headers, and a non-droppable Approval lane in `libsrx_mobile`.
-* **Rollback safety and correlation:** Reuse `EXT_TAG_TRACE_CTX` (`0x0001`) and `EXT_TAG_REQ_ID` (`0x0002`). Reuse `shell-layout.v2.json` and gate new RPCs behind `CapFlags::OPENCODE_SYNC_V1 = 1 << 30`.
+* **Rollback safety and correlation:** Reuse `EXT_TAG_TRACE_CTX` (`0x0001`) and `EXT_TAG_REQ_ID` (`0x0002`). Reuse `workbench-layout.v2.json` and gate new RPCs behind `CapFlags::OPENCODE_SYNC_V1 = 1 << 30`.
 
 ---
 
@@ -156,7 +156,7 @@ flowchart LR
 * **Sequential `DaemonWorker` plus `cx.background_executor()`:** `crates/srx-ui/src/daemon.rs` stays `gpui`-free, `tokio`-free, and `crossbeam`-free. It reuses `DesktopDaemonClient::spawn_worker()` with `std::sync::mpsc::sync_channel` and an injected `Box<dyn Fn() + Send + Sync>` wakeup callback. One persistent sequential `DaemonWorker` thread handles latency-sensitive interactive RPCs (PTY I/O, composer turns, approvals). Infrequent bulk reads (files, diffs, workspace rescans) run on GPUI's `cx.background_executor()`. `gpui_app.rs` invokes `WeakEntity::update` strictly under `#[cfg(any(feature = "gpui-native", feature = "gpui-headless"))]`.
 * **Batched terminal `Element` and scrollback cap:** `gpui/pty.rs` paints each terminal grid in one custom GPUI `Element` keyed by `TerminalScreen::generation()`. Duplicate `session_output` and `session_scrollbacks` mirrors disappear. Active scrollback caps at `2,000` lines in `crates/srx-ui/src/terminal.rs`; background PTYs keep `0 B` in `srx-ui`. `CMD_SESSION_RESIZE` debounces by `50-75 ms`.
 * **Bounded `4`-entry LRU cache and `Dormant0Hz`:** `IdeWorkbenchController` keeps a plain `<= 4`-entry in-memory LRU of `ChatNode` and `ReviewSummary` structs (zero `PackedViewportFrameV1` cache, zero `UiEffects` lease). Clicking a cached session paints under `4 ms`. Mutating actions stay locked until async hydration returns the fresh session `ChangeId`. `Window::observe_window_activation`, occlusion, and minimize callbacks call `set_window_dormant()` so idle windows stop at `0 Hz` (`PacingTier::Dormant0Hz`, [morph.md](./morph.md)).
-* **Layout persistence and launchers:** `srx-ui` leaves `ui-state.v1.json` and `workbench-layout.v1.json` untouched because `#[serde(deny_unknown_fields)]` triggers `.bak` rotation on unknown fields during rollback. It stores geometry in `shell-layout.v2.json` (`0600`, `O_NOFOLLOW`, `<= 16 KiB`) per [shell.md](./shell.md). `v1 -> v2` migration maps `inspector_tab` slugs (`"approvals"|"diff"|"browser"|"media"`) into `ToolId` while forcing `tool_drawer = Closed` on cold boot. User-global `[desktop.launchers]` allowlists live in `~/.config/srx/config.toml`; `srx-kernel` rejects repo-local launcher overrides under `INV-SURF-02`.
+* **Layout persistence and launchers:** `srx-ui` leaves `ui-state.v1.json` and `workbench-layout.v1.json` untouched because `#[serde(deny_unknown_fields)]` triggers `.bak` rotation on unknown fields during rollback. It stores geometry in `workbench-layout.v2.json` (`0600`, `O_NOFOLLOW`, `<= 16 KiB`) per [workbench.md](./workbench.md). `v1 -> v2` migration maps `inspector_tab` slugs (`"approvals"|"diff"|"browser"|"media"`) into `ToolId` while forcing `tool_drawer = Closed` on cold boot. User-global `[desktop.launchers]` allowlists live in `~/.config/srx/config.toml`; `srx-kernel` rejects repo-local launcher overrides under `INV-SURF-02`.
 
 ---
 
@@ -279,7 +279,7 @@ Deterministic `gpui-headless` CI tests live inside `crates/srx-drive/src/gates.r
 
 * **Pros:** Isolates this RFC from `design/shell.md` changes.
 * **Cons:** Creates four competing layout files, hard opcode collisions on `0x00C2..=0x00C5`, and conflicting `postcard` tail enum discriminants in `srx-mobile`.
-* **Reason for Rejection:** Converging on `shell.md` (`shell-layout.v2.json`, `srx-kit::tools`, `0x00C2..=0x00C5` kept by `shell.md`, `0x00C6..=0x00CA` for `opencode.md`) enforces single-authority architecture.
+* **Reason for Rejection:** Converging on [workbench.md](./workbench.md) (`workbench-layout.v2.json`, `srx-kit::tools`, `0x00C2..=0x00C5` kept by `shell.md`, `0x00C6..=0x00CA` for `opencode.md`) enforces single-authority architecture.
 
 ---
 
@@ -316,7 +316,7 @@ Deterministic `gpui-headless` CI tests live inside `crates/srx-drive/src/gates.r
 
 ### Rollout and Rollback
 
-* **Additive schema and layout:** `KERNEL_V10_DDL` adds nullable columns and one index without mutating existing rows. `shell-layout.v2.json` leaves `ui-state.v1.json` and `workbench-layout.v1.json` untouched on disk for lossless rollback.
+* **Additive schema and layout:** `KERNEL_V10_DDL` adds nullable columns and one index without mutating existing rows. `workbench-layout.v2.json` leaves `ui-state.v1.json` and `workbench-layout.v1.json` untouched on disk for lossless rollback.
 * **Capability-gated wire changes:** `CapFlags::OPENCODE_SYNC_V1 = 1 << 30` gates `0x00C6..=0x00CA` and optional DTO fields. Old clients receive zero unknown JSON fields.
 * **Opt-in SSE v2:** `/api/v1/events/sse?protocol=v2` activates incremental deltas only on opt-in; legacy clients keep receiving `event: snapshot` from the shared push-broker cache.
 * **C-ABI stability:** `srx_mobile.h` keeps its eight frozen symbols (`SRX_MOBILE_ABI_VERSION = 1`). All new `postcard` variants append strictly at enum tails after `shell.md`.
@@ -325,7 +325,7 @@ Deterministic `gpui-headless` CI tests live inside `crates/srx-drive/src/gates.r
 
 ## Additional Resources
 
-* [Minimal 2-Zone Shell](./shell.md) — Canonical `srx-kit::tools`, `shell-layout.v2.json`, `0x00C2..=0x00C5`, and `60 s` worker reap TTL.
+* [Minimal 2-Zone Shell](./shell.md) — Canonical `srx-kit::tools`, `workbench-layout.v2.json`, `0x00C2..=0x00C5`, and `60 s` worker reap TTL.
 * [Desktop Workbench RFC](./workbench.md) — Six-region `PartRegion` model, `WorkspaceMode`, and `alacritty_terminal` adapter.
 * [Sublime Parity](./sublime.md) — `FF-176` boot budget, `FirstFrameBootState`, and `KeymapPreset::Sublime` two-stroke chords.
 * [Adaptive Fidelity Spec](./morph.md) — `PacingTier::Dormant0Hz`, `Zone 0` `SafetyCapsule`, and optical rules.
@@ -401,7 +401,7 @@ Deterministic `gpui-headless` CI tests live inside `crates/srx-drive/src/gates.r
 **Changes:**
 1. Keep `srx-ui/src/daemon.rs` `gpui`-free. Reuse `DesktopDaemonClient::spawn_worker()` with `std::sync::mpsc::sync_channel` and a `Box<dyn Fn() + Send + Sync>` wakeup callback.
 2. Dispatch bulk file, diff, and rescan RPCs via `cx.background_executor()`. Wire `WeakEntity::update` strictly inside `gpui_app.rs` under `#[cfg(any(feature = "gpui-native", feature = "gpui-headless"))]`.
-3. Reuse `shell-layout.v2.json` in `state.rs`. Persist Frame-0 session headers at `$XDG_STATE_HOME/srx/session-headers.v1.json` (`0600`, `<= 64 KiB`, scrubbed).
+3. Reuse `workbench-layout.v2.json` in `state.rs`. Persist Frame-0 session headers at `$XDG_STATE_HOME/srx/session-headers.v1.json` (`0600`, `<= 64 KiB`, scrubbed).
 4. Split `SharbhDesktopView` into six `Entity<T>` views owned by `IdeWorkbenchController` (`shell.rs`). Share state via `Entity<DesktopModel>`.
 5. Retire `15` legacy `DesktopTab` renderers, `self.ag` mock cards, and the duplicate `self.zed_agent` chat panel. Route Zed Delta actions through `self.oc` and `CMD_DELTA_*`.
 6. Convert `gpui/pty.rs` to one batched GPUI `Element`. Set `MAX_TERM_SCROLLBACK_LINES = 2_000` in `terminal.rs`. Delete `session_output` and `session_scrollbacks`.
@@ -489,7 +489,7 @@ Deterministic `gpui-headless` CI tests live inside `crates/srx-drive/src/gates.r
 * **Named Unit & Property Tests:**
   * `srxd`: Test `0x00C7` symlink (`O_NOFOLLOW`), FIFO (`O_NONBLOCK`), `> 48 KiB` paging, sensitive-path denial, and `LinearSecretMatcher`. Test `RevertPhaseDto::Commit` drift abort. Test `AirgapLocal` empty-allowlist deny with zero DNS lookup. Test `60 s` reap and `3`-crash breaker. Test `0x00CA` atomic nonce replay denial.
   * `srx-webview`: Test `PNG`/`JPEG`/`WebP` `<= 10 MiB` file cap, `<= 16 MiB` RGBA cap, and `pdf.rs` metadata-only output.
-  * `srx-ui`: Test `shell-layout.v2.json` upgrade and lossless v1 rollback. Test `Board`-default migration in `gpui/tests.rs`. Test `Esc` LIFO preserving `Zone 0` `SafetyCapsule`. Test `ExternalLauncher` rejecting `.env`, `.ssh`, and `*.pem`.
+  * `srx-ui`: Test `workbench-layout.v2.json` upgrade and lossless v1 rollback. Test `Board`-default migration in `gpui/tests.rs`. Test `Esc` LIFO preserving `Zone 0` `SafetyCapsule`. Test `ExternalLauncher` rejecting `.env`, `.ssh`, and `*.pem`.
   * `srx-relay`: Test `/api/v1/events/sse?protocol=v2` `Last-Event-ID` replay, `256`-event ring `resync_required`, priority Control framing, `FF-065` drop limit, legacy v1 broker-cache `event: snapshot`, `Authorization: Bearer`, and `GET /api/v1/media/blob` (`413` above `10 MiB`, `nosniff`).
   * `srx-mobile`: Run golden `postcard` wire-compatibility tests proving `shell.md` and pre-existing discriminants stay intact. Test `ApprovalReady` retention under `10,000`-chunk delta bursts. Test `OSC 52` drop. Test `0600` temp-file wipe on `SuspendNow`/`DeviceRevoked` and PTY WS pause on `BackgroundGrace`.
 * **Static Analysis, License & Isolation Gates:**

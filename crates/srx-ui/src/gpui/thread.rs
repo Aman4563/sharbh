@@ -4,8 +4,7 @@
 use crate::antigravity::{ThreadCard, format_short_change_id};
 use crate::gpui::assets::icon;
 use crate::gpui::tokens::{
-    chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg_palette,
-    pane_border_ref, rgba8, zone1_accent_border_ref,
+    chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, pane_border_ref, rgba8,
 };
 use crate::gpui::widgets::SrxTextInput;
 use crate::gpui_app::{InputTarget, SharbhDesktopView};
@@ -14,7 +13,7 @@ use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
-use srx_kit::{ChatMode, ThreadCardKind, WorkspaceMode};
+use srx_kit::{ChatMode, ThreadCardKind};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -171,7 +170,7 @@ fn render_oc_transcript_section(
     section
 }
 
-/// Renders the calm `ThreadFirst` Mission-Control stage backed by live `srxd` state.
+/// Renders the calm, OpenCode-quiet `ThreadFirst` stage backed by live `srxd` state.
 pub fn render_thread_stage(
     view: &SharbhDesktopView,
     cx: &mut Context<'_, SharbhDesktopView>,
@@ -195,187 +194,6 @@ pub fn render_thread_stage(
     let pending = live
         .pending_approval_count
         .saturating_add(live.open_gate_count);
-    let branch = view
-        .selected_worktree
-        .as_deref()
-        .and_then(|id| live.worktrees.iter().find(|w| w.id == id))
-        .map(|w| w.branch.as_str())
-        .unwrap_or("main");
-    let hunks_count = view.shell.diff_review.hunks.len();
-    let runs_count = live.runs.len();
-    let open_tabs_count = view.open_tabs.len();
-    let active_session = view.selected_session.is_some();
-
-    let header = div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .p(px(pad))
-        .rounded(px(card_r))
-        .bg(rgba8(chrome.bg_elevated))
-        .border_1()
-        .border_color(rgba8(border))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .child(icon("sharbh-mono", 16.0, chrome.accent_primary))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgba8(chrome.fg_primary))
-                        .child("Mission Control"),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .px_2()
-                        .py_1()
-                        .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_recessed))
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgba8(chrome.fg_secondary))
-                        .child(icon("git-branch", 12.0, chrome.fg_muted))
-                        .child(branch.to_owned()),
-                )
-                .when_some(
-                    live.quota_summary.as_ref().and_then(|q| {
-                        q.active_account_fp.as_deref().map(|fp| {
-                            let prov = q.active_provider.as_deref().unwrap_or("llm");
-                            format!("{prov} · {fp}")
-                        })
-                    }),
-                    |el, anchor_label| {
-                        el.child(
-                            div()
-                                .id("thread-active-account-chip")
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_1()
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .bg(rgba8(chrome.bg_recessed))
-                                .border_1()
-                                .border_color(rgba8(border))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgba8(chrome.fg_secondary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.open_quota_popover();
-                                    cx.notify();
-                                }))
-                                .child(anchor_label),
-                        )
-                    },
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgba8(chrome.fg_muted))
-                        .child(format!(
-                            "{runs_count} runs · {hunks_count} hunks · {pending} pending"
-                        )),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(item_gap))
-                .child(
-                    div()
-                        .id("thread-btn-refresh-diff")
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .px(px(row_px))
-                        .py(px(row_py))
-                        .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_recessed))
-                        .border_1()
-                        .border_color(rgba8(border))
-                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                        .text_xs()
-                        .text_color(rgba8(chrome.fg_secondary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let res = this
-                                .load_selected_worktree_diff_via_daemon(false)
-                                .map(|_| ());
-                            this.apply_action_status(res);
-                            cx.notify();
-                        }))
-                        .child(icon("diff", 12.0, chrome.fg_muted))
-                        .child("Refresh Diff"),
-                )
-                .when(!kiosk, |el| {
-                    el.child(
-                        div()
-                            .id("thread-btn-new-run")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.accent_primary))
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgba8(chrome.accent_on_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.start_run(None).map(|_| ());
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child(icon("play", 11.0, chrome.accent_on_primary))
-                            .child("New Run"),
-                    )
-                })
-                .when(!kiosk, |el| {
-                    el.child(
-                        div()
-                            .id("thread-btn-ide-view")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_recessed))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgba8(chrome.accent_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_workspace_mode(WorkspaceMode::IdeFull);
-                                cx.notify();
-                            }))
-                            .child(icon("code", 12.0, chrome.accent_primary))
-                            .child("IDE View"),
-                    )
-                }),
-        );
 
     let mut feed = div().flex().flex_col().gap(px(gap));
     const MAX_VISIBLE_THREAD_CARDS: usize = 80;
@@ -401,91 +219,6 @@ pub fn render_thread_stage(
             view, pad, card_r, chip_r, border,
         ));
     }
-
-    let artifacts_strip = div()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .id("thread-art-tabs")
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .px_2()
-                .py_1()
-                .rounded(px(chip_r))
-                .bg(rgba8(chrome.bg_elevated))
-                .border_1()
-                .border_color(rgba8(border))
-                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                .text_xs()
-                .text_color(rgba8(chrome.fg_secondary))
-                .when(!kiosk, |el| {
-                    el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                        this.set_workspace_mode(WorkspaceMode::IdeFull);
-                        cx.notify();
-                    }))
-                })
-                .child(icon("code", 12.0, chrome.fg_muted))
-                .child(format!("{open_tabs_count} open tabs")),
-        )
-        .child(
-            div()
-                .id("thread-art-diff")
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .px_2()
-                .py_1()
-                .rounded(px(chip_r))
-                .bg(rgba8(chrome.bg_elevated))
-                .border_1()
-                .border_color(rgba8(border))
-                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                .text_xs()
-                .text_color(rgba8(chrome.fg_secondary))
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle_inspector(Some(srx_kit::ToolId::Review));
-                    cx.notify();
-                }))
-                .child(icon("diff", 12.0, chrome.fg_muted))
-                .child(format!("{hunks_count} diff hunks")),
-        )
-        .child(
-            div()
-                .id("thread-art-pty")
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .px_2()
-                .py_1()
-                .rounded(px(chip_r))
-                .bg(rgba8(chrome.bg_elevated))
-                .border_1()
-                .border_color(rgba8(border))
-                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                .text_xs()
-                .text_color(rgba8(chrome.fg_secondary))
-                .when(!kiosk, |el| {
-                    el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                        this.set_workspace_mode(WorkspaceMode::IdeFull);
-                        cx.notify();
-                    }))
-                })
-                .child(icon("terminal", 12.0, chrome.fg_muted))
-                .child(if active_session {
-                    "Terminal active"
-                } else {
-                    "No terminal"
-                }),
-        );
 
     let mode_label = match view.oc.chat_composer.active_mode {
         ChatMode::Agent => "Agent",
@@ -541,149 +274,6 @@ pub fn render_thread_stage(
                 }),
         );
     }
-
-    let delta_bar = div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .px_2()
-        .py_1()
-        .rounded(px(chip_r))
-        .bg(morph_chrome_bg_palette(spec, intent))
-        .border_1()
-        .border_color(rgba8(zone1_accent_border_ref(theme_id, chrome, intent)))
-        .text_xs()
-        .child(
-            div()
-                .text_color(rgba8(chrome.fg_secondary))
-                .child(thread_header_badge(
-                    view.zed_collab.peers().len(),
-                    view.zed_collab.in_call,
-                    view.zed_collab.active_room_id.as_deref(),
-                    &view.zed_delta.active_worktree_id,
-                    view.zed_delta.ops().len(),
-                    open_comments.len(),
-                )),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .when(!kiosk, |el| {
-                    el.child(
-                        div()
-                            .id("delta-btn-fork")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.execute_palette_action("delta: fork worktree");
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child("Fork Worktree"),
-                    )
-                    .child(
-                        div()
-                            .id("delta-btn-switch")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.execute_palette_action("delta: switch worktree");
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child("Switch"),
-                    )
-                    .child(
-                        div()
-                            .id("delta-btn-rewind")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.execute_palette_action("delta: rewind worktree");
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child("Rewind"),
-                    )
-                })
-                .child(
-                    div()
-                        .id("delta-btn-blame")
-                        .px_2()
-                        .py_1()
-                        .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_elevated))
-                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                        .text_color(rgba8(chrome.fg_secondary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let res = this.execute_palette_action("delta: inspect blame");
-                            this.apply_action_status(res);
-                            cx.notify();
-                        }))
-                        .child("Agent Blame"),
-                )
-                .when(!kiosk, |el| {
-                    el.child(
-                        div()
-                            .id("delta-btn-share")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.execute_palette_action("delta: share thread link");
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child("Share Link"),
-                    )
-                    .child(
-                        div()
-                            .id("delta-btn-preview")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(if view.zed_delta.embedded_preview_open {
-                                chrome.accent_primary
-                            } else {
-                                chrome.fg_secondary
-                            }))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.execute_palette_action("delta: toggle preview");
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child("Preview"),
-                    )
-                }),
-        );
 
     let blocked_banner = (pending > 0).then(|| {
         let cap = crate::gpui::tokens::cedar_capsule_palette(spec);
@@ -1055,12 +645,9 @@ pub fn render_thread_stage(
         .min_w_0()
         .min_h_0()
         .gap(px(gap))
-        .child(header)
         .when_some(blocked_banner, |el, banner| el.child(banner))
         .when_some(active_thread_hub_bar, |el, bar| el.child(bar))
-        .child(delta_bar)
         .when(!open_comments.is_empty(), |el| el.child(delta_comments_box))
-        .child(artifacts_strip)
         .when_some(
             view.rotation_notice.as_ref().filter(|n| !n.dismissed),
             |el, notice| {
@@ -1675,6 +1262,7 @@ fn render_thread_card(
 }
 
 /// Formats the thread header label, promoting to `Multiplayer Thread` when joined or peered.
+#[cfg(test)]
 pub(crate) fn thread_header_badge(
     peer_count: usize,
     in_call: bool,

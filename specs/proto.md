@@ -2149,9 +2149,23 @@ CI executes every gate below before any commit lands on `main`.
 
 ### 5.6 PTY Cursor Capability (`PTY-25`)
 
-* **Capability gate:** `CapFlags::PTY_CURSOR_V1 = 1u64 << 45` gates `CMD_SESSION_READ_V2` (`0x0046`). Bits `1 << 39..=40` belong to `PROTOCOL_WAVE1_V1` and `PROTOCOL_WAVE2_V1`. Bits `1 << 41..=44` stay reserved.
+* **Capability gate:** `CapFlags::PTY_CURSOR_V1 = 1u64 << 45` gates `CMD_SESSION_READ_V2` (`0x0046`). Bits `1 << 39..=40` belong to `PROTOCOL_WAVE1_V1` and `PROTOCOL_WAVE2_V1`. Bit `1 << 41` belongs to `CHAT_STREAM_V1`. Bits `1 << 42..=44` stay reserved.
 * **Client handshake:** `LocalRpcClient::connect_with_caps` negotiates `session_caps`. Legacy `N-1` to `N-4` peers call `connect` (`client_caps = 0`) and keep `CMD_SESSION_READ` (`0x0043`).
 * **Request and response:** `SessionReadV2Req` carries `session_id`, `after_seq`, `expected_generation: Option<u64>`, and `max_bytes: Option<u32>`. `SessionReadV2Resp` returns `generation`, `next_seq`, `oldest_available_seq`, `truncated`, `data_utf8`, `alive`, and `exit_code`.
+
+### 5.7 Desktop Workbench Chat Stream Wire Contracts ([workbench.md](../design/workbench.md))
+
+* **Capability and worker ID:** `CapFlags::CHAT_STREAM_V1 = 1 << 41` (after `PROTOCOL_WAVE2_V1 = 1 << 40`); `WORKER_ID_CHAT_AGENT_BYTES = 0x0194_0000_0000_7000_8000_0000_0000_0009`.
+* **Reuse rule:** Reuse `0x0087` (prompt), `0x0089` (interrupt), `0x0094` (auth ref), and `0x00CE` (push subscribe). Add one client opcode (`0x00F1`) and four worker opcodes (`0x0350..=0x0353`).
+* **Bounds and error contract:** `TOOL_OUTPUT_CAS_SPILL_BYTES = 4_096`, `CHAT_EVENT_REPLAY_RING_CAP = 256`, and `CHAT_INLINE_PROMPT_MAX_BYTES = 48 * 1024`. `EXT_TAG_TRACE_CTX` stays solely in `RpcEnvelope::ext_bytes`.
+
+| Opcode | Name | Direction | Notes |
+| :--- | :--- | :--- | :--- |
+| `0x00F1` | `CMD_CHAT_BACKEND_LIST` | `client -> srxd` | Lists loopback models, `keychain://` profiles, and allowlisted `ACP` binaries (`<= 150 ms`, zero HTTP/exec). |
+| `0x0350` | `CMD_CHAT_WORKER_REGISTER` | `srx-agent -> srxd` | Registers `WORKER_ID_CHAT_AGENT` capabilities and session scope (`Lane::Relay`). |
+| `0x0351` | `CMD_CHAT_WORKER_TURN_START` | `srxd -> srx-agent` | Starts one confined turn against `srx-llm`, `srx-proxy`, or `ACP`. |
+| `0x0352` | `CMD_CHAT_WORKER_TURN_STOP` | `srxd -> srx-agent` | Interrupts an active turn and reaps child process groups. |
+| `0x0353` | `CMD_CHAT_WORKER_EVENT` | `srx-agent -> srxd` | Emits typed `ChatStreamEvent` frames onto the `"chat"` push topic (`Lane::Relay`). |
 
 ---
 

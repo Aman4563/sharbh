@@ -1,0 +1,404 @@
+//! Integrated `40 px` top bar, auto-hide edge hot-zone, and 2-finger swipe tab controller.
+//!
+//! All geometry math delegates to `srx_kit::tabs` (`ChromeLayoutSolver`, `TabStripState`,
+//! `evaluate_two_finger_swipe`) so desktop, web, mobile, and TUI share one source of truth.
+
+use crate::gpui::tokens::{chrome_border_ref, morph_chrome_bg_palette, rgba8};
+use crate::gpui_app::SharbhDesktopView;
+use gpui::{
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, WindowControlArea, div, prelude::FluentBuilder, px,
+};
+use srx_kit::{
+    APPROVAL_BEACON_SLOT_PX, BASE_TOP_BAR_HEIGHT_PX, ChromeLayoutInput, ChromeLayoutSolver,
+    EDGE_HOT_ZONE_PX, HOVER_CLOSE_DELAY_MS, HOVER_OPEN_DELAY_MS, SwipeDecision,
+    TabStripOrientation, TabStripRevealTrigger, TabStripState, TabStripVisibility,
+    evaluate_two_finger_swipe,
+};
+
+/// Tracks horizontal 2-finger scroll gestures with hysteresis for reveal/dismiss of the strip.
+#[derive(Debug, Default, Clone)]
+pub struct TwoFingerSwipeTracker {
+    accum_dx_px: f32,
+}
+
+impl TwoFingerSwipeTracker {
+    /// Resets accumulated horizontal scroll delta.
+    pub fn reset(&mut self) {
+        self.accum_dx_px = 0.0;
+    }
+
+    /// Feeds one horizontal/vertical scroll sample and applies any thresholded decision.
+    pub fn on_scroll(
+        &mut self,
+        dx_px: f32,
+        dy_px: f32,
+        gestures_enabled: bool,
+        strip: &mut TabStripState,
+    ) -> SwipeDecision {
+        if !gestures_enabled {
+            self.reset();
+            return SwipeDecision::Ignore;
+        }
+        self.accum_dx_px += dx_px;
+        let decision = evaluate_two_finger_swipe(
+            0.0,
+            self.accum_dx_px,
+            dy_px,
+            false,
+            false,
+            strip.safety_capsule_open,
+            strip.kiosk_tv,
+            strip.revealed,
+        );
+        match decision {
+            SwipeDecision::Reveal if !strip.revealed => {
+                let _ = strip.toggle_reveal(TabStripRevealTrigger::TwoFingerSwipe);
+                self.reset();
+            }
+            SwipeDecision::Dismiss if strip.revealed => {
+                let _ = strip.dismiss_reveal();
+                self.reset();
+            }
+            SwipeDecision::Reveal | SwipeDecision::Dismiss => {
+                self.reset();
+            }
+            SwipeDecision::Ignore => {}
+        }
+        decision
+    }
+}
+
+/// Edge hover hot-zone state machine (`8 px`, `150 ms` open, `300 ms` close; off in macOS FS).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct EdgeHotZoneState {
+    pub pointer_in_zone: bool,
+    pub enter_at_ms: Option<u64>,
+    pub exit_at_ms: Option<u64>,
+}
+
+impl EdgeHotZoneState {
+    /// Updates pointer proximity inside the `8 px` top/left hot-zone.
+    ///
+    /// Returns `true` when visibility changed on `strip`.
+    pub fn update_pointer(
+        &mut self,
+        pointer_pos_px: f32,
+        now_ms: u64,
+        is_macos: bool,
+        is_fullscreen: bool,
+        strip: &mut TabStripState,
+    ) -> bool {
+        if (is_macos && is_fullscreen) || strip.visibility != TabStripVisibility::AutoHide {
+            self.pointer_in_zone = false;
+            self.enter_at_ms = None;
+            self.exit_at_ms = None;
+            return false;
+        }
+        let in_zone = pointer_pos_px <= EDGE_HOT_ZONE_PX;
+        if in_zone {
+            self.pointer_in_zone = true;
+            self.exit_at_ms = None;
+            let enter = *self.enter_at_ms.get_or_insert(now_ms);
+            if !strip.revealed && now_ms.saturating_sub(enter) >= HOVER_OPEN_DELAY_MS {
+                return strip.toggle_reveal(TabStripRevealTrigger::EdgeHover);
+            }
+        } else {
+            self.pointer_in_zone = false;
+            self.enter_at_ms = None;
+            if strip.revealed {
+                let exit = *self.exit_at_ms.get_or_insert(now_ms);
+                if now_ms.saturating_sub(exit) >= HOVER_CLOSE_DELAY_MS {
+                    return strip.dismiss_reveal();
+                }
+            } else {
+                self.exit_at_ms = None;
+            }
+        }
+        false
+    }
+}
+
+/// Applies `Cmd+B` / `Ctrl+B` session-strip toggle through `TabStripState`.
+pub fn toggle_strip_shortcut(strip: &mut TabStripState) -> bool {
+    match strip.visibility {
+        TabStripVisibility::AutoHide => strip.toggle_reveal(TabStripRevealTrigger::Keyboard),
+        TabStripVisibility::Pinned => strip.toggle_reveal(TabStripRevealTrigger::Keyboard),
+    }
+}
+
+/// Renders the quiet integrated `40 px` top bar with drag corridor, pill collapse,
+/// width-isolated Approval Beacon slot, and `Files`/`Diff`/`Terminal` drawer toggles.
+pub fn render_integrated_top_bar(
+    view: &SharbhDesktopView,
+    viewport_width_px: f32,
+    is_fullscreen: bool,
+    orientation: TabStripOrientation,
+    tab_labels: &[String],
+    active_idx: usize,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let chrome = spec.chrome();
+    let border = chrome_border_ref(theme_id, chrome);
+    let live = view.shell.live_state();
+    let pending = live
+        .pending_approval_count
+        .saturating_add(live.open_gate_count);
+    let layout = ChromeLayoutSolver::solve(ChromeLayoutInput {
+        viewport_width_px,
+        rail_width_px: view.rail_width_px,
+        fixed_right_chrome_px: APPROVAL_BEACON_SLOT_PX + 180.0,
+        dynamic_type_scale: 1.0,
+        is_macos: cfg!(target_os = "macos"),
+        is_fullscreen,
+        main_stage_is_split: false,
+        tab_count: tab_labels.len(),
+        orientation,
+        visibility: TabStripVisibility::Pinned,
+    });
+    let kiosk = view.shell.is_kiosk_tv();
+
+    let mut tabs_row = div().flex().flex_row().items_center().gap_1().min_w_0();
+    if layout.collapsed_to_pill {
+        let active_label = tab_labels
+            .get(active_idx)
+            .map(String::as_str)
+            .unwrap_or("Session");
+        tabs_row = tabs_row.child(
+            div()
+                .id("top-bar-pill-tab")
+                .px_2()
+                .py_1()
+                .rounded(px(6.0))
+                .bg(rgba8(chrome.bg_elevated))
+                .border_1()
+                .border_color(rgba8(border))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgba8(chrome.fg_primary))
+                .child(SharedString::from(format!(
+                    "{active_label} ({})",
+                    tab_labels.len()
+                ))),
+        );
+    } else {
+        for (idx, label) in tab_labels.iter().take(layout.visible_tabs).enumerate() {
+            let is_active = idx == active_idx;
+            tabs_row = tabs_row.child(
+                div()
+                    .id(SharedString::from(format!("top-bar-tab-{idx}")))
+                    .px_2()
+                    .py_1()
+                    .rounded(px(6.0))
+                    .when(is_active, |el| {
+                        el.bg(rgba8(chrome.bg_elevated))
+                            .border_1()
+                            .border_color(rgba8(border))
+                    })
+                    .text_xs()
+                    .font_weight(if is_active {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(rgba8(if is_active {
+                        chrome.fg_primary
+                    } else {
+                        chrome.fg_secondary
+                    }))
+                    .child(SharedString::from(label.clone())),
+            );
+        }
+        if layout.overflow_tabs > 0 {
+            tabs_row = tabs_row.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child(format!("+{}", layout.overflow_tabs)),
+            );
+        }
+    }
+
+    let beacon_slot = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_end()
+        .w(px(APPROVAL_BEACON_SLOT_PX))
+        .flex_shrink_0()
+        .when(pending > 0, |el| {
+            el.child(
+                div()
+                    .id("top-bar-approval-beacon")
+                    .px_2()
+                    .py_1()
+                    .rounded(px(6.0))
+                    .bg(rgba8(chrome.status_warn))
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba8(chrome.bg_canvas))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_approval_capsule();
+                        cx.notify();
+                    }))
+                    .child(format!("{pending} pending")),
+            )
+        });
+
+    let drawer_toggles = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .flex_shrink_0()
+        .child(
+            div()
+                .id("top-bar-toggle-files")
+                .px_2()
+                .py_1()
+                .rounded(px(6.0))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                .text_xs()
+                .text_color(rgba8(chrome.fg_secondary))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.sidebar_collapsed = !this.sidebar_collapsed;
+                    this.persist_workbench_layout();
+                    cx.notify();
+                }))
+                .child("Files"),
+        )
+        .child(
+            div()
+                .id("top-bar-toggle-diff")
+                .px_2()
+                .py_1()
+                .rounded(px(6.0))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                .text_xs()
+                .text_color(rgba8(chrome.fg_secondary))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_inspector(Some(srx_kit::ToolId::Review));
+                    cx.notify();
+                }))
+                .child("Diff"),
+        )
+        .when(!kiosk, |el| {
+            el.child(
+                div()
+                    .id("top-bar-toggle-terminal")
+                    .px_2()
+                    .py_1()
+                    .rounded(px(6.0))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_terminal_drawer();
+                        cx.notify();
+                    }))
+                    .child("Terminal"),
+            )
+        });
+
+    div()
+        .id("integrated-top-bar")
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .h(px(layout.top_bar_height_px.max(BASE_TOP_BAR_HEIGHT_PX)))
+        .w_full()
+        .pl(px(layout.left_inset_px))
+        .pr_3()
+        .bg(morph_chrome_bg_palette(
+            &spec,
+            view.shell.active_effect_intent(),
+        ))
+        .border_b_1()
+        .border_color(rgba8(border))
+        .child(tabs_row)
+        // Dedicated draggable titlebar spacer corridor (`>= 80 px`).
+        .child(
+            div()
+                .id("top-bar-drag-corridor")
+                .flex_1()
+                .min_w(px(layout.drag_corridor_px))
+                .h_full()
+                .window_control_area(WindowControlArea::Drag),
+        )
+        .child(beacon_slot)
+        .child(drawer_toggles)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swipe_tracker_respects_gestures_flag_kiosk_and_capsule() {
+        let mut tracker = TwoFingerSwipeTracker::default();
+        let mut strip = TabStripState {
+            visibility: TabStripVisibility::AutoHide,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            tracker.on_scroll(32.0, 2.0, false, &mut strip),
+            SwipeDecision::Ignore
+        );
+        assert!(!strip.revealed);
+
+        assert_eq!(
+            tracker.on_scroll(32.0, 2.0, true, &mut strip),
+            SwipeDecision::Reveal
+        );
+        assert!(strip.revealed);
+
+        // Capsule lock prevents dismiss.
+        strip.safety_capsule_open = true;
+        assert_eq!(
+            tracker.on_scroll(-40.0, 2.0, true, &mut strip),
+            SwipeDecision::Ignore
+        );
+        assert!(strip.revealed);
+
+        strip.safety_capsule_open = false;
+        assert_eq!(
+            tracker.on_scroll(-40.0, 2.0, true, &mut strip),
+            SwipeDecision::Dismiss
+        );
+        assert!(!strip.revealed);
+    }
+
+    #[test]
+    fn edge_hot_zone_applies_open_close_delays_and_disables_in_macos_fullscreen() {
+        let mut zone = EdgeHotZoneState::default();
+        let mut strip = TabStripState {
+            visibility: TabStripVisibility::AutoHide,
+            ..Default::default()
+        };
+
+        // Disabled in macOS fullscreen.
+        assert!(!zone.update_pointer(2.0, 0, true, true, &mut strip));
+        assert!(!zone.update_pointer(2.0, 500, true, true, &mut strip));
+        assert!(!strip.revealed);
+
+        // Opens after 150 ms inside 8 px hot-zone.
+        assert!(!zone.update_pointer(4.0, 100, true, false, &mut strip));
+        assert!(!zone.update_pointer(4.0, 200, true, false, &mut strip));
+        assert!(zone.update_pointer(4.0, 250, true, false, &mut strip));
+        assert!(strip.revealed);
+
+        // Closes after 300 ms outside hot-zone.
+        assert!(!zone.update_pointer(50.0, 300, true, false, &mut strip));
+        assert!(!zone.update_pointer(50.0, 599, true, false, &mut strip));
+        assert!(zone.update_pointer(50.0, 600, true, false, &mut strip));
+        assert!(!strip.revealed);
+    }
+}

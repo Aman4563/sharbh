@@ -6,10 +6,11 @@ mod preferences;
 
 use crate::gpui_app::SharbhDesktopView;
 use crate::state::{
-    DEFAULT_INSPECTOR_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_SPLIT_RATIO, MAX_INSPECTOR_WIDTH_PX,
-    MAX_RAIL_WIDTH_PX, MAX_SPLIT_RATIO, MIN_INSPECTOR_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO,
-    QUOTA_PANEL_FILENAME, WORKBENCH_LAYOUT_V2_FILENAME, WorkbenchLayoutV1, WorkbenchLayoutV2,
-    save_quota_panel_file, save_workbench_layout_v2,
+    DEFAULT_INSPECTOR_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_SPLIT_RATIO,
+    DEFAULT_TERMINAL_HEIGHT_PX, MAX_INSPECTOR_WIDTH_PX, MAX_RAIL_WIDTH_PX, MAX_SPLIT_RATIO,
+    MAX_TERMINAL_HEIGHT_PX, MIN_INSPECTOR_WIDTH_PX, MIN_RAIL_WIDTH_PX, MIN_SPLIT_RATIO,
+    MIN_TERMINAL_HEIGHT_PX, QUOTA_PANEL_FILENAME, WORKBENCH_LAYOUT_V2_FILENAME, WorkbenchLayoutV1,
+    WorkbenchLayoutV2, save_quota_panel_file, save_workbench_layout_v2,
 };
 use gpui::{Pixels, Rgba};
 use sha2::{Digest, Sha256};
@@ -759,6 +760,7 @@ impl SharbhDesktopView {
             crate::gpui::splits::ResizeHandle::Rail => 1,
             crate::gpui::splits::ResizeHandle::Inspector => 2,
             crate::gpui::splits::ResizeHandle::CenterSplit => 3,
+            crate::gpui::splits::ResizeHandle::TerminalDock => 4,
         }
     }
 
@@ -791,6 +793,10 @@ impl SharbhDesktopView {
                     self.resize_origin_px = f32::from(pos.x);
                 }
                 self.resize_start_val = self.split_ratio;
+            }
+            ResizeHandle::TerminalDock => {
+                self.resize_origin_px = f32::from(pos.y);
+                self.resize_start_val = self.terminal_height_px;
             }
         }
     }
@@ -833,6 +839,11 @@ impl SharbhDesktopView {
                 self.split_ratio =
                     (self.resize_start_val + delta / span).clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
             }
+            ResizeHandle::TerminalDock => {
+                let dy = self.resize_origin_px - f32::from(pos.y);
+                self.terminal_height_px = (self.resize_start_val + dy)
+                    .clamp(MIN_TERMINAL_HEIGHT_PX, MAX_TERMINAL_HEIGHT_PX);
+            }
         }
         true
     }
@@ -852,6 +863,7 @@ impl SharbhDesktopView {
             ResizeHandle::Rail => self.rail_width_px = DEFAULT_RAIL_WIDTH_PX,
             ResizeHandle::Inspector => self.inspector_width_px = DEFAULT_INSPECTOR_WIDTH_PX,
             ResizeHandle::CenterSplit => self.split_ratio = DEFAULT_SPLIT_RATIO,
+            ResizeHandle::TerminalDock => self.terminal_height_px = DEFAULT_TERMINAL_HEIGHT_PX,
         }
         self.active_resize = None;
         self.shell.pointer_capture.end_capture();
@@ -874,6 +886,10 @@ impl SharbhDesktopView {
             ResizeHandle::CenterSplit => {
                 self.split_ratio =
                     (self.split_ratio + delta).clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
+            }
+            ResizeHandle::TerminalDock => {
+                self.terminal_height_px = (self.terminal_height_px + delta)
+                    .clamp(MIN_TERMINAL_HEIGHT_PX, MAX_TERMINAL_HEIGHT_PX);
             }
         }
         self.persist_workbench_layout();

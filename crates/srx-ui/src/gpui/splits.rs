@@ -14,6 +14,7 @@ pub enum ResizeHandle {
     Rail,
     Inspector,
     CenterSplit,
+    TerminalDock,
 }
 
 /// Renders a 4 px vertical drag-resize sash between horizontal sibling panes.
