@@ -5,14 +5,15 @@ mod unix_tests {
         CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
         CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
         CMD_SHUTDOWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_WORKER_DONE, CMD_WORKER_START,
-        ClientHello, DispatchRecord, FrameFlags, GateCreateReq, GateRecord, GateResolveReq,
-        GateResolveResp, HandshakeAuth, KIND_CLIENT_HELLO, LiveSessionInfo, LocalRpcClient,
-        MailboxCheckReq, MailboxMessage, MailboxSendReq, OrchTaskStatus, PairCreateReq,
-        PairRevokeReq, PairedDeviceRecord, ProtoVersion, RpcEnvelope, RunCreateReq, RunRecord,
-        RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq,
-        SessionWriteReq, SocketPlane, StreamSeqTracker, TaskCreateReq, TaskListReq, TaskRecord,
-        WorkerDoneReq, WorkerStartReq, WorktreeCreateReq, WorktreeRemoveReq, read_wire_frame,
-        write_wire_frame,
+        CMD_WORKTREE_CREATE, CMD_WORKTREE_STATUS, ClientHello, DispatchRecord, FrameFlags,
+        GateCreateReq, GateRecord, GateResolveReq, GateResolveResp, HandshakeAuth,
+        KIND_CLIENT_HELLO, LiveSessionInfo, LocalRpcClient, MailboxCheckReq, MailboxMessage,
+        MailboxSendReq, OrchTaskStatus, PairCreateReq, PairRevokeReq, PairedDeviceRecord,
+        ProtoVersion, RpcEnvelope, RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq,
+        SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SocketPlane,
+        StreamSeqTracker, TaskCreateReq, TaskListReq, TaskRecord, WorkerDoneReq, WorkerStartReq,
+        WorktreeCreateReq, WorktreeRecord, WorktreeRemoveReq, WorktreeStatusReq,
+        WorktreeStatusResp, read_wire_frame, write_wire_frame,
     };
     use srxd::{DaemonConfig, DaemonRuntime, DaemonStatus, server::serve_daemon};
     use std::sync::Arc;
@@ -47,12 +48,20 @@ mod unix_tests {
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
         // Wait briefly for socket bind.
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let client_sock_t = client_sock.clone();
         let admin_sock_t = admin_sock.clone();
@@ -502,12 +511,20 @@ mod unix_tests {
         let shutdown = Arc::new(Notify::new());
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let client_sock_t = client_sock.clone();
         let admin_sock_t = admin_sock.clone();
@@ -779,12 +796,20 @@ mod unix_tests {
         let shutdown = Arc::new(Notify::new());
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let client_sock_t = client_sock.clone();
         let admin_sock_t = admin_sock.clone();
@@ -958,12 +983,20 @@ mod unix_tests {
         let shutdown = Arc::new(Notify::new());
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let client_sock_t = client_sock.clone();
         let admin_sock_t = admin_sock.clone();
@@ -1110,12 +1143,20 @@ mod unix_tests {
         let shutdown = Arc::new(Notify::new());
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let client_sock_t = client_sock.clone();
         let admin_sock_t = admin_sock.clone();
@@ -1310,12 +1351,20 @@ mod unix_tests {
         let shutdown = Arc::new(Notify::new());
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let client_sock_t = client_sock.clone();
         let admin_sock_t = admin_sock.clone();
@@ -1598,12 +1647,20 @@ mod unix_tests {
         let shutdown = Arc::new(Notify::new());
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let client_sock_t = client_sock.clone();
         let admin_sock_t = admin_sock.clone();
@@ -1734,12 +1791,20 @@ mod unix_tests {
         let shutdown = Arc::new(Notify::new());
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let work_dir_t = work_dir.clone();
         tokio::task::spawn_blocking(move || {
@@ -1943,12 +2008,20 @@ mod unix_tests {
         let shutdown = Arc::new(Notify::new());
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let state_dir_t = state_dir.clone();
         let work_dir_t = work_dir.clone();
@@ -2072,12 +2145,20 @@ mod unix_tests {
         let shutdown = Arc::new(Notify::new());
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         tokio::task::spawn_blocking(move || {
             let mut sub_client = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
@@ -2246,12 +2327,20 @@ mod unix_tests {
         let shutdown = Arc::new(Notify::new());
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let work_dir_t = work_dir.clone();
         tokio::task::spawn_blocking(move || {
@@ -2515,12 +2604,20 @@ done\n"
         let shutdown = Arc::new(Notify::new());
         let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
 
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let state_dir_check = state_dir.clone();
         tokio::task::spawn_blocking(move || {
@@ -2871,12 +2968,20 @@ done\n",
         let rt_lan_t = Arc::clone(&rt_lan);
         let lan_shutdown = Arc::new(Notify::new());
         let lan_task = tokio::spawn(serve_daemon(Arc::clone(&rt_lan), Arc::clone(&lan_shutdown)));
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
         let drift_flag_t = drift_flag.clone();
         tokio::task::spawn_blocking(move || {
             let mut client = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
@@ -3357,12 +3462,20 @@ done\n",
         let admin_sock = rt.admin_sock.clone();
         let shutdown = Arc::new(Notify::new());
         let task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
-        for _ in 0..40 {
+        let mut ready = false;
+        for _ in 0..80 {
             if client_sock.exists() && admin_sock.exists() {
+                ready = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
 
         let dup_flag_t = dup_flag.clone();
         let evil_desc_flag_t = evil_desc_flag.clone();
@@ -3745,6 +3858,293 @@ done\n",
 
         shutdown.notify_waiters();
         let _ = task.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+    }
+
+    #[tokio::test]
+    async fn live_uds_orca_cow_worker_inject_mailbox_gate_conflict_and_done() {
+        let state_dir = temp_dir("oe-s");
+        let work_dir = temp_dir("oe-r");
+        std::fs::create_dir_all(work_dir.join("sub")).unwrap_or_else(|e| panic!("mkdir sub: {e}"));
+        std::fs::write(work_dir.join("README.md"), "orca e2e\n")
+            .unwrap_or_else(|e| panic!("write readme: {e}"));
+        std::fs::write(work_dir.join("sub/data.txt"), "cow\n")
+            .unwrap_or_else(|e| panic!("write data: {e}"));
+
+        let run_git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&work_dir)
+                .output()
+                .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.name", "Test"]);
+        run_git(&["config", "user.email", "test@example.com"]);
+        run_git(&["add", "."]);
+        run_git(&["-c", "commit.gpgsign=false", "commit", "-m", "init"]);
+
+        let rt = Arc::new(
+            DaemonRuntime::open(DaemonConfig::zero_config(
+                state_dir.clone(),
+                work_dir.clone(),
+            ))
+            .unwrap_or_else(|e| panic!("open runtime: {e}")),
+        );
+        let client_sock = rt.client_sock.clone();
+        let admin_sock = rt.admin_sock.clone();
+        let shutdown = Arc::new(Notify::new());
+        let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+        let mut ready = false;
+        for _ in 0..80 {
+            if client_sock.exists() && admin_sock.exists() {
+                ready = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            ready,
+            "srxd sockets did not bind: client={} admin={}",
+            client_sock.display(),
+            admin_sock.display()
+        );
+
+        let client_sock_t = client_sock.clone();
+        let admin_sock_t = admin_sock.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut client = LocalRpcClient::connect(&client_sock_t, SocketPlane::Client)
+                .unwrap_or_else(|e| panic!("connect client: {e}"));
+
+            // 1. CoW Git worktree create -> clean status (dirty_files == 0).
+            let wt: WorktreeRecord = serde_json::from_slice(
+                &client
+                    .call_raw(
+                        CMD_WORKTREE_CREATE,
+                        serde_json::to_vec(&WorktreeCreateReq {
+                            slug: "orca-cow-e2e".to_owned(),
+                            branch: Some("task/orca-cow-e2e".to_owned()),
+                            base_ref: Some("HEAD".to_owned()),
+                            cow_seed: true,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("worktree_create: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode worktree: {e}"));
+            let wt_status: WorktreeStatusResp = serde_json::from_slice(
+                &client
+                    .call_raw(
+                        CMD_WORKTREE_STATUS,
+                        serde_json::to_vec(&WorktreeStatusReq { id: wt.id.clone() })
+                            .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("worktree_status: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode worktree status: {e}"));
+            assert!(wt_status.exists);
+            assert_eq!(wt_status.dirty_files, 0);
+
+            // 2. Run + Task create.
+            let run: RunRecord = serde_json::from_slice(
+                &client
+                    .call_raw(
+                        CMD_RUN_CREATE,
+                        serde_json::to_vec(&RunCreateReq {
+                            name: "orca-e2e".to_owned(),
+                            worktree_id: Some(wt.id.clone()),
+                            max_depth: Some(4),
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("run_create: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode run: {e}"));
+            let task: TaskRecord = serde_json::from_slice(
+                &client
+                    .call_raw(
+                        CMD_TASK_CREATE,
+                        serde_json::to_vec(&TaskCreateReq {
+                            run_id: run.id.clone(),
+                            title: "Verify CoW E2E".to_owned(),
+                            spec: "spec".to_owned(),
+                            depends_on: Vec::new(),
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("task_create: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode task: {e}"));
+
+            // 3. Worker start with target_server="local" and secret-bearing inject_prompt.
+            let secret = "sk-1234567890abcdefghijklmnop";
+            let disp: DispatchRecord = serde_json::from_slice(
+                &client
+                    .call_raw(
+                        CMD_WORKER_START,
+                        serde_json::to_vec(&WorkerStartReq {
+                            run_id: run.id.clone(),
+                            task_id: task.id.clone(),
+                            worktree_id: Some(wt.id.clone()),
+                            agent: "claude".to_owned(),
+                            command: Vec::new(),
+                            parent_depth: 0,
+                            target_server: Some("local".to_owned()),
+                            inject_prompt: Some(format!("check with {secret}")),
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("worker_start: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode dispatch: {e}"));
+            let injected: Vec<MailboxMessage> = serde_json::from_slice(
+                &client
+                    .call_raw(
+                        CMD_MAILBOX_CHECK,
+                        serde_json::to_vec(&MailboxCheckReq {
+                            run_id: run.id.clone(),
+                            recipient: format!("@dispatch:{}", disp.dispatch_id),
+                            mark_read: false,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("mailbox_check dispatch: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode dispatch mailbox: {e}"));
+            assert_eq!(injected.len(), 1);
+            assert!(
+                !injected[0].body.contains(secret),
+                "expected secret redacted from injected prompt: {}",
+                injected[0].body
+            );
+
+            // 4. Mailbox @all and @worktree:<id> selector routing.
+            let _ = client
+                .call_raw(
+                    CMD_MAILBOX_SEND,
+                    serde_json::to_vec(&MailboxSendReq {
+                        run_id: run.id.clone(),
+                        sender: "coord".to_owned(),
+                        recipient: "@all".to_owned(),
+                        body: "broadcast-msg".to_owned(),
+                    })
+                    .unwrap_or_default(),
+                )
+                .unwrap_or_else(|e| panic!("send @all: {e}"));
+            let wt_recipient = format!("@worktree:{}", wt.id);
+            let _ = client
+                .call_raw(
+                    CMD_MAILBOX_SEND,
+                    serde_json::to_vec(&MailboxSendReq {
+                        run_id: run.id.clone(),
+                        sender: "coord".to_owned(),
+                        recipient: wt_recipient.clone(),
+                        body: "wt-msg".to_owned(),
+                    })
+                    .unwrap_or_default(),
+                )
+                .unwrap_or_else(|e| panic!("send @worktree: {e}"));
+            let wt_msgs: Vec<MailboxMessage> = serde_json::from_slice(
+                &client
+                    .call_raw(
+                        CMD_MAILBOX_CHECK,
+                        serde_json::to_vec(&MailboxCheckReq {
+                            run_id: run.id.clone(),
+                            recipient: wt_recipient.clone(),
+                            mark_read: false,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("check @worktree: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode wt_msgs: {e}"));
+            assert!(wt_msgs.iter().any(|m| m.body == "broadcast-msg"));
+            assert!(wt_msgs.iter().any(|m| m.body == "wt-msg"));
+
+            // 5. Gate first-wins + conflict detection.
+            let gate: GateRecord = serde_json::from_slice(
+                &client
+                    .call_raw(
+                        CMD_GATE_CREATE,
+                        serde_json::to_vec(&GateCreateReq {
+                            run_id: run.id.clone(),
+                            task_id: Some(task.id.clone()),
+                            question: "Merge Orca E2E?".to_owned(),
+                            options: vec!["approve".to_owned(), "reject".to_owned()],
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("gate_create: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode gate: {e}"));
+            let r1: GateResolveResp = serde_json::from_slice(
+                &client
+                    .call_raw(
+                        CMD_GATE_RESOLVE,
+                        serde_json::to_vec(&GateResolveReq {
+                            gate_id: gate.id.clone(),
+                            actor: "op-1".to_owned(),
+                            decision: "approve".to_owned(),
+                            note: None,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("gate_resolve 1: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode r1: {e}"));
+            assert!(!r1.conflict);
+            let r2: GateResolveResp = serde_json::from_slice(
+                &client
+                    .call_raw(
+                        CMD_GATE_RESOLVE,
+                        serde_json::to_vec(&GateResolveReq {
+                            gate_id: gate.id,
+                            actor: "op-2".to_owned(),
+                            decision: "reject".to_owned(),
+                            note: None,
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("gate_resolve 2: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode r2: {e}"));
+            assert!(r2.conflict);
+            assert_eq!(r2.gate.decision.as_deref(), Some("approve"));
+
+            // 6. Settle worker_done with both task_id and dispatch_id.
+            let settled: DispatchRecord = serde_json::from_slice(
+                &client
+                    .call_raw(
+                        CMD_WORKER_DONE,
+                        serde_json::to_vec(&WorkerDoneReq {
+                            task_id: task.id,
+                            dispatch_id: disp.dispatch_id,
+                            outcome: OrchTaskStatus::Completed,
+                            summary: "orca e2e ok".to_owned(),
+                        })
+                        .unwrap_or_default(),
+                    )
+                    .unwrap_or_else(|e| panic!("worker_done: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("decode settled: {e}"));
+            assert_eq!(settled.status, "settled");
+
+            let mut admin = LocalRpcClient::connect(&admin_sock_t, SocketPlane::Admin)
+                .unwrap_or_else(|e| panic!("connect admin: {e}"));
+            let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
+        })
+        .await
+        .unwrap_or_else(|e| panic!("join: {e}"));
+
+        shutdown.notify_waiters();
+        let _ = server_task.await;
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
     }

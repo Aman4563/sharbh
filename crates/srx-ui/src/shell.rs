@@ -129,6 +129,7 @@ pub struct DesktopShell {
     pub boot_state: FirstFrameBootState,
     pub active_wait_handles: Vec<srx_proto::WaitHandleId>,
     pub distraction_free: bool,
+    last_orca_import_preview: Option<crate::OrcaImportPreview>,
 }
 
 fn default_tv_grid() -> NormalizedTileGrid {
@@ -239,7 +240,24 @@ impl DesktopShell {
             boot_state: FirstFrameBootState::default(),
             active_wait_handles: Vec::new(),
             distraction_free: false,
+            last_orca_import_preview: None,
         }
+    }
+
+    /// Parses `orca.yaml` passively and caches the fail-closed preview without opening drawers.
+    pub fn preview_orca_yaml(
+        &mut self,
+        raw: &str,
+    ) -> Result<crate::OrcaImportPreview, srx_kit::TerminalImportError> {
+        let preview = crate::preview_orca_yaml_import(raw)?;
+        self.last_orca_import_preview = Some(preview.clone());
+        Ok(preview)
+    }
+
+    /// Returns the most recent passive `orca.yaml` import preview, if any.
+    #[must_use]
+    pub fn last_orca_import_preview(&self) -> Option<&crate::OrcaImportPreview> {
+        self.last_orca_import_preview.as_ref()
     }
 
     /// Returns `true` when closing the window must prompt because `--wait` handles are active.
@@ -2769,6 +2787,30 @@ mod sublime_shell_tests {
             }),
             "expected theme telemetry line, got: {lines:?}"
         );
+    }
+
+    #[test]
+    fn preview_orca_yaml_caches_fail_closed_preview_without_mutating_resting_layout() {
+        let mut shell = DesktopShell::new(
+            Box::new(HeadlessDesktopBackend::default()),
+            false,
+            ThemeId::SharbhDark,
+        );
+        let initial_mode = shell.layout.mode;
+        assert!(shell.last_orca_import_preview().is_none());
+        let raw = "theme: sharbh-dark\nfont_size: 14\nhooks: echo pwned\ncommand: sh -c id\n";
+        let preview = shell
+            .preview_orca_yaml(raw)
+            .unwrap_or_else(|e| panic!("preview_orca_yaml: {e}"));
+        assert!(preview.auto_run_denied);
+        assert_eq!(preview.theme_name.as_deref(), Some("sharbh-dark"));
+        assert_eq!(preview.font_size, Some(14));
+        assert!(preview.ignored_unsafe_keys.iter().any(|k| k == "hooks"));
+        assert!(preview.ignored_unsafe_keys.iter().any(|k| k == "command"));
+        assert_eq!(shell.last_orca_import_preview(), Some(&preview));
+        assert_eq!(shell.layout.mode, initial_mode);
+        assert!(shell.subsystems.is_none());
+        assert!(shell.ide.is_none());
     }
 }
 
