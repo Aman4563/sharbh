@@ -92,6 +92,7 @@ pub const fn is_pqc_archive_linked() -> bool {
 // SAFETY: These C-ABI symbols are exported by the excluded srx-pqc-sys static archive with matching signatures when srx_pqc_sys_linked is enabled.
 unsafe extern "C" {
     fn srx_pqc_abi_version() -> u32;
+    fn srx_pqc_zeroize(ptr: *mut u8, len: usize);
     fn srx_pqc_compsig_keypair(seed64: *const u8, vk_out: *mut u8, sk_out: *mut u8) -> u8;
     fn srx_pqc_compsig_sign(
         sk: *const u8,
@@ -153,6 +154,17 @@ unsafe extern "C" {
     ) -> u8;
 }
 
+#[cfg(srx_pqc_sys_linked)]
+fn wipe_secret_bytes(buf: &mut [u8]) {
+    if !buf.is_empty() {
+        #[allow(unsafe_code)]
+        // SAFETY: `buf` is a valid, writable slice of `buf.len()` bytes matching `srx_pqc_zeroize`.
+        unsafe {
+            srx_pqc_zeroize(buf.as_mut_ptr(), buf.len());
+        }
+    }
+}
+
 /// Returns the frozen C-ABI version exported by the linked `srx-pqc-sys` archive.
 pub fn pqc_abi_version() -> Result<u32, SandboxSysError> {
     #[cfg(srx_pqc_sys_linked)]
@@ -186,9 +198,10 @@ pub fn mldsa65_keypair(
         // SAFETY: `seed32`, `vk`, and `sk` are valid non-overlapping buffers matching ABI lengths.
         let rc =
             unsafe { srx_pqc_mldsa65_keypair(seed32.as_ptr(), vk.as_mut_ptr(), sk.as_mut_ptr()) };
-        if rc == 1 {
+        if rc == 1 && !is_all_zero(&vk) && !is_all_zero(&sk) {
             Ok((vk, sk))
         } else {
+            wipe_secret_bytes(&mut sk);
             Err(SandboxSysError::Unsupported(
                 "srx_pqc_mldsa65_keypair failed".to_owned(),
             ))
@@ -277,6 +290,11 @@ pub fn mldsa65_verify(
             ctx.len()
         )));
     }
+    if is_all_zero(vk) || is_all_zero(sig) {
+        return Err(SandboxSysError::Unsupported(
+            "ML-DSA-65 verifying key and signature must not be all zeros".to_owned(),
+        ));
+    }
     #[cfg(srx_pqc_sys_linked)]
     {
         #[allow(unsafe_code)]
@@ -320,6 +338,11 @@ pub fn slhdsa_shake_192s_verify(
             ctx.len()
         )));
     }
+    if is_all_zero(vk) || is_all_zero(sig) {
+        return Err(SandboxSysError::Unsupported(
+            "SLH-DSA-SHAKE-192s verifying key and signature must not be all zeros".to_owned(),
+        ));
+    }
     #[cfg(srx_pqc_sys_linked)]
     {
         #[allow(unsafe_code)]
@@ -362,9 +385,10 @@ pub fn compsig_keypair(
         // SAFETY: `seed64`, `vk`, and `sk` are valid non-overlapping buffers matching ABI lengths.
         let rc =
             unsafe { srx_pqc_compsig_keypair(seed64.as_ptr(), vk.as_mut_ptr(), sk.as_mut_ptr()) };
-        if rc == 1 {
+        if rc == 1 && !is_all_zero(&vk) && !is_all_zero(&sk) {
             Ok((vk, sk))
         } else {
+            wipe_secret_bytes(&mut sk);
             Err(SandboxSysError::Unsupported(
                 "srx_pqc_compsig_keypair failed".to_owned(),
             ))
@@ -490,9 +514,10 @@ pub fn mlkem768_keypair(
         // SAFETY: `seed64`, `ek`, and `dk` are valid non-overlapping buffers matching ABI lengths.
         let rc =
             unsafe { srx_pqc_mlkem768_keypair(seed64.as_ptr(), ek.as_mut_ptr(), dk.as_mut_ptr()) };
-        if rc == 1 {
+        if rc == 1 && !is_all_zero(&ek) && !is_all_zero(&dk) {
             Ok((ek, dk))
         } else {
+            wipe_secret_bytes(&mut dk);
             Err(SandboxSysError::Unsupported(
                 "srx_pqc_mlkem768_keypair failed".to_owned(),
             ))
@@ -537,9 +562,10 @@ pub fn mlkem768_encapsulate(
                 ss.as_mut_ptr(),
             )
         };
-        if rc == 1 {
+        if rc == 1 && !is_all_zero(&ct) && !is_all_zero(&ss) {
             Ok((ct, ss))
         } else {
+            wipe_secret_bytes(&mut ss);
             Err(SandboxSysError::Unsupported(
                 "srx_pqc_mlkem768_encapsulate rejected key".to_owned(),
             ))
@@ -575,9 +601,10 @@ pub fn mlkem768_decapsulate(
         #[allow(unsafe_code)]
         // SAFETY: `dk`, `ct`, and `ss` match exact ABI lengths.
         let rc = unsafe { srx_pqc_mlkem768_decapsulate(dk.as_ptr(), ct.as_ptr(), ss.as_mut_ptr()) };
-        if rc == 1 {
+        if rc == 1 && !is_all_zero(&ss) {
             Ok(ss)
         } else {
+            wipe_secret_bytes(&mut ss);
             Err(SandboxSysError::Unsupported(
                 "srx_pqc_mlkem768_decapsulate failed".to_owned(),
             ))
@@ -618,9 +645,10 @@ pub fn xwing_combine(
                 out.as_mut_ptr(),
             )
         };
-        if rc == 1 {
+        if rc == 1 && !is_all_zero(&out) {
             Ok(out)
         } else {
+            wipe_secret_bytes(&mut out);
             Err(SandboxSysError::Unsupported(
                 "srx_pqc_xwing_combine failed".to_owned(),
             ))
@@ -675,9 +703,19 @@ mod tests {
         assert!(mldsa65_verify(&[0u8; 8], b"m", b"", &sig_mldsa).is_err());
         assert!(mldsa65_verify(&vk_mldsa, b"m", b"", &[0u8; 8]).is_err());
         assert!(mldsa65_verify(&vk_mldsa, b"m", &long_ctx, &sig_mldsa).is_err());
+        assert!(mldsa65_verify(&[0u8; PQC_MLDSA65_VK_BYTES], b"m", b"", &sig_mldsa).is_err());
+        assert!(mldsa65_verify(&vk_mldsa, b"m", b"", &[0u8; PQC_MLDSA65_SIG_BYTES]).is_err());
         assert!(slhdsa_shake_192s_verify(&[0u8; 8], b"m", b"", &sig_slh).is_err());
         assert!(slhdsa_shake_192s_verify(&vk_slh, b"m", b"", &[0u8; 8]).is_err());
         assert!(slhdsa_shake_192s_verify(&vk_slh, b"m", &long_ctx, &sig_slh).is_err());
+        assert!(
+            slhdsa_shake_192s_verify(&[0u8; PQC_SLHDSA_SHAKE_192S_PK_BYTES], b"m", b"", &sig_slh)
+                .is_err()
+        );
+        assert!(
+            slhdsa_shake_192s_verify(&vk_slh, b"m", b"", &[0u8; PQC_SLHDSA_SHAKE_192S_SIG_BYTES])
+                .is_err()
+        );
 
         if !is_pqc_archive_linked() {
             assert!(matches!(
@@ -843,6 +881,61 @@ mod tests {
             oracle_ctx,
             &bad_slh_sig
         )?);
+
+        // Verify `wipe_secret_bytes` zeroes non-zero slices and handles empty slices safely.
+        let mut scratch = [0xA5u8; 32];
+        wipe_secret_bytes(&mut scratch);
+        assert!(is_all_zero(&scratch));
+        let mut empty: [u8; 0] = [];
+        wipe_secret_bytes(&mut empty);
+
+        // Verify all-zero verifying keys and signatures fail closed with Err even when linked.
+        assert!(
+            mldsa65_verify(
+                &[0u8; PQC_MLDSA65_VK_BYTES],
+                msg,
+                b"",
+                &vec![1u8; PQC_MLDSA65_SIG_BYTES]
+            )
+            .is_err()
+        );
+        assert!(mldsa65_verify(&vk, msg, b"", &[0u8; PQC_MLDSA65_SIG_BYTES]).is_err());
+        assert!(
+            slhdsa_shake_192s_verify(
+                &[0u8; PQC_SLHDSA_SHAKE_192S_PK_BYTES],
+                oracle_msg,
+                oracle_ctx,
+                &vec![1u8; PQC_SLHDSA_SHAKE_192S_SIG_BYTES]
+            )
+            .is_err()
+        );
+        assert!(
+            slhdsa_shake_192s_verify(
+                &slh_pk,
+                oracle_msg,
+                oracle_ctx,
+                &[0u8; PQC_SLHDSA_SHAKE_192S_SIG_BYTES]
+            )
+            .is_err()
+        );
+        assert!(
+            compsig_verify(
+                &[0u8; PQC_COMPSIG_VK_BYTES],
+                msg,
+                PQC_BUNDLE_DOMAIN,
+                &[1u8; PQC_COMPSIG_SIG_BYTES]
+            )
+            .is_err()
+        );
+        assert!(
+            compsig_verify(
+                &[1u8; PQC_COMPSIG_VK_BYTES],
+                msg,
+                PQC_BUNDLE_DOMAIN,
+                &[0u8; PQC_COMPSIG_SIG_BYTES]
+            )
+            .is_err()
+        );
         Ok(())
     }
 
