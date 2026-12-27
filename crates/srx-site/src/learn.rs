@@ -889,9 +889,14 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
             "<section class=\"card\"><p>{controls_note}</p><p class=\"muted\">Static zero-JS preview mode. Pass <code>--flagship-dir target/flagship</code> to <code>srx-site build</code> to enable the airlocked WebGL2 PBR runtime.</p></section>\n"
         )
     };
+    let tier_label = match slug {
+        "bastion" => "TRIKA TD TRIAD",
+        "pinball" => "TRIKA PINBALL TRIAD",
+        _ => "3D LAB",
+    };
     format!(
         "<p class=\"breadcrumb\"><a href=\"{}\">Home</a> / <a href=\"{}\">Drills</a> / {title}</p>\n\
-<div class=\"eyebrow\">{} TIER-2 FLAGSHIP &middot; {genre_tag}</div>\n\
+<div class=\"eyebrow\">{} {tier_label} &middot; {genre_tag}</div>\n\
 <h1>{title}</h1>\n\
 <p class=\"lead\">{lead}</p>\n\
 <div class=\"game-meta\">{pills}</div>\n\

@@ -6245,6 +6245,8 @@ fn benchmarks_cagebench_v003_and_receipt_panel() {
         "resvg",
         "srx-wasm",
         "Devanagari",
+        "MANDRH_HOST_V1",
+        "daemon_bridge",
         "cagebench_signers",
     ] {
         assert!(

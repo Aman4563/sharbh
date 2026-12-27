@@ -125,6 +125,20 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Wave 9 Phase 3 Devanagari, Box Drawing, Powerline, Greek/Math crispness plus unified delta relay/secret hardening (f615ce80).",
         local_cmd: "cargo test -p srx-font",
     },
+    Act1ProofAnchor {
+        title: "Mandrh ADR-0033 Wire Hooks",
+        commit_ref: "518db02b",
+        anchor_rel: "crates/srx-proto/src/version.rs",
+        boundary: "Reserved CapFlags::MANDRH_HOST_V1, EXT_TAG_MANDRH_ATTEST, and MN-0..MN-3 rpc_kind opcodes (0x0D90..=0x0D9F) with zero Track A dependency on mandrh.",
+        local_cmd: "cargo test -p srx-proto",
+    },
+    Act1ProofAnchor {
+        title: "Modular GPUI Window & Bridge",
+        commit_ref: "01f49aa6",
+        anchor_rel: "crates/srx-ui/src/gpui/daemon_bridge.rs",
+        boundary: "Extracted gpui/state, keybindings, daemon_bridge MCP scrubbing, and native window bootstrap (d8f14323, d3ba2a1f, aa91e408).",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -188,6 +202,8 @@ mod tests {
             "resvg",
             "srx-wasm",
             "Devanagari",
+            "MANDRH_HOST_V1",
+            "daemon_bridge",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-25
 * **Version:** `0.0.1`
-* **Status:** Implemented (Phases 3-22 merged; Wave I complete)
+* **Status:** Implemented (Phases 3-23 merged; Wave J complete)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Live Showcase](./showcase.md) | [Replay RFC](./replay.md) | [Proof Design](./proof.md) | [Morph Design](./morph.md) | [Portal Design](./portal.md) | [Arcade Design](./arcade.md) | [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [Go-to-Market](./gtm.md) | [Security Research](../research/security.md) | [ADR-0019](../adr/0019-licensing.md) | [Workspace Rules](../AGENTS.md)
 
@@ -327,3 +327,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 22 — Trika README Parity and 16-Anchor Proof Milestone (Wave I)
 
 42. [x] Sync `shulni/README.md` and `prangri/README.md` with Waves F–I milestones, cite `ed5a300c` on `shulni.dev` and `2e856298` on `prangri.dev`, expand `proofs.rs` to `16` Act-1 build-verified anchors (`9d25e2df`, `fca0c4be`), sync `README.md`, and run the live Wave I browser audit.
+
+### Phase 23 — Mandrh Labs Card, F5 Optical Dual Kawase Proofs, and Zero Flagship Labels (Wave J)
+
+43. [x] Surface `Mandrh` (`ADR-0033`, `Sharbh Vyuha` Zone-2) on `/labs/` with `MN-0..MN-3`, expand `proofs.rs` to `18` Act-1 build-verified anchors (`518db02b`, `01f49aa6`), cite Prangri `d5b67345` and `a9e1a76e`, retire all remaining `TIER-2 FLAGSHIP` eyebrows across Trika sites, and run the live Wave J browser audit.

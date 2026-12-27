@@ -4261,19 +4261,21 @@ srx acp --state-dir ~/.srx</code></pre>\n\
         .unwrap_or("Shulni compiles explicit effects and lexical arenas to strict ISO C11 and WASI 0.3. It powers Prangri UIs, constrained boards, MCUs, and local AI workflows.");
     let labs_body = format!(
         "<h1>Sharbh Labs (Act-2 R&amp;D)</h1>\n\
-<p class=\"lead\">Sharbh follows a 90/10 Trika boundary: Act-1 <code>Sharbh</code> owns primary delivery, while gated Act-2 submodules stay isolated behind strict stop-loss gates.</p>\n\
+<p class=\"lead\">Sharbh follows a 90/10 <code>Sharbh Vyuha</code> boundary (Zone-2 taxonomy; Zone-1 <code>/</code> stays plain English): Act-1 <code>Sharbh</code> owns primary delivery, while gated Act-2 submodules stay isolated behind strict stop-loss gates.</p>\n\
 <h2>Act-1 Permanent Pure-Rust Core (<code>Sharbh</code>)</h2>\n\
 <p class=\"prose\">The <code>{ws_crates}</code>-crate <code>SharbhDev/sharbh</code> workspace stays permanently in stable Rust (<code>ADR-0009</code>, <code>P-11</code>). Host security crates (<code>srxd</code>, <code>srx-kernel</code>, <code>srx-sandbox</code>, <code>srx-pty</code>, and <code>srx-mobile</code>) keep zero Cargo edges to Track B, enforced by the blocking CI <code>K-INV-15</code> check.</p>\n\
 <h2>Gated Act-2 Submodules</h2>\n\
-<div class=\"grid grid-2\">\n\
+<div class=\"grid grid-3\">\n\
 <article class=\"card\"><h3>Prangri (<code>pn</code>)</h3><p class=\"muted\"><code>SharbhDev/prangri</code> &mdash; {prangri_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev {}</a></p></article>\n\
 <article class=\"card\"><h3>Shulni (<code>sn</code> / <code>.sn</code>)</h3><p class=\"muted\"><code>SharbhDev/shulni</code> &mdash; {shulni_esc} Zero Track A Cargo edges.</p><p><a class=\"btn\" href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev {}</a></p></article>\n\
+<article class=\"card\"><h3>Mandrh (<code>mn</code>)</h3><p class=\"muted\"><code>SharbhDev/mandrh</code> &mdash; Optional capability-isolated Agentic OS substrate (<code>ADR-0033</code>), one-way <code>mandrh -&gt; sharbh</code> consumption, Two-Ring ABI (<code>mn-abi-v1</code>), two-tier <code>fork_world()</code>, and hardened zero-SSH Linux <code>UKI</code>. Zero Track A Cargo edges.</p><p class=\"btn-row\"><a class=\"btn\" href=\"https://github.com/SharbhDev/mandrh\" rel=\"noopener noreferrer\">GitHub: SharbhDev/mandrh {}</a> <a class=\"btn\" href=\"{}\">ADR-0033 {}</a></p></article>\n\
 </div>\n\
 <h2>Wave 0 Stop-Loss and Tri-State Gates</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Gate</th><th>Scope</th><th>Strict Runner Command</th><th>Tri-State Output</th></tr></thead><tbody>\
 <tr><td><code>G0</code></td><td><code>Blood</code> ARM64 / Cortex-M33 overhead</td><td><code>cargo xtask sn probe --require-hardware</code></td><td><code>Measured | Blocked_MissingPrereq | Failed</code></td></tr>\
 <tr><td><code>G2</code></td><td>3-arm <code>7B</code>/<code>14B</code> quarterly eval (<code>N &gt;= 3</code>)</td><td><code>cargo xtask sn bench --require-models</code></td><td><code>Measured | Blocked_MissingPrereq | Failed</code></td></tr>\
 <tr><td><code>G14</code></td><td><code>512 MiB</code> Pi Zero 2 W (<code>&lt;= 32 MiB</code> RSS)</td><td><code>cargo xtask sn probe --require-hardware</code></td><td><code>Measured | Blocked_MissingPrereq | Failed</code></td></tr>\
+<tr><td><code>MN-0..MN-3</code></td><td><code>Mandrh</code> Two-Ring ABI (<code>mn-abi-v1</code>), <code>fork_world()</code>, and zero-SSH <code>UKI</code></td><td><code>git submodule update --init mandrh</code></td><td><code>Reserved Wire Hooks &middot; Zero Track A Edge</code></td></tr>\
 </tbody></table></div>\n\
 <p class=\"prose\">Two missed quarterly cycles or a failed Wave 0 gate trigger public archival per <code>ADR-0009</code> without affecting Act-1 <code>Sharbh</code>.</p>\n\
 <p class=\"prose\">Enterprise pilot inquiries: <!--email_off--><code>pilots@sharbh.dev</code><!--/email_off--> (plain text; zero trackers, zero forms).</p>\n\
@@ -4284,6 +4286,9 @@ srx acp --state-dir ~/.srx</code></pre>\n\
 </aside>\n",
         icon("external-link"),
         icon("external-link"),
+        icon("external-link"),
+        resolver.href("/docs/adr/0033-mandrh/"),
+        icon("arrow-right"),
         resolver.href("/benchmarks/"),
         icon("arrow-right"),
         resolver.href("/downloads/"),
