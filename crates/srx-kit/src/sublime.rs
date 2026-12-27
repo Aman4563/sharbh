@@ -105,6 +105,88 @@ fn normalize_sublime_chord(raw: &str) -> String {
         .replace("escape", "Esc")
 }
 
+fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
+    matches!(
+        cmd_id,
+        "editor.add_next_match"
+            | "editor.skip_next_match"
+            | "editor.select_all_matches"
+            | "editor.soft_undo"
+            | "editor.soft_redo"
+            | "editor.split_selection_into_lines"
+            | "goto.anything"
+            | "find.in_files"
+            | "editor.toggle_bookmark"
+            | "editor.next_bookmark"
+            | "editor.prev_bookmark"
+            | "editor.reindent"
+            | "editor.wrap_paragraph"
+            | "editor.permute_lines"
+            | "view.distraction_free"
+    )
+}
+
+fn contains_reserved_safety_chord(chord: &str) -> bool {
+    SafetyCapsuleLock::is_reserved_safety_chord(chord)
+        || chord
+            .split_whitespace()
+            .any(SafetyCapsuleLock::is_reserved_safety_chord)
+}
+
+fn check_toml_nesting_depth(raw: &str, max_depth: usize) -> Result<(), SublimeImportError> {
+    let bytes = raw.as_bytes();
+    let mut i = 0usize;
+    let mut depth = 0usize;
+    let mut in_basic_str = false;
+    let mut in_literal_str = false;
+    let mut in_comment = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_comment {
+            if b == b'\n' {
+                in_comment = false;
+            }
+            i += 1;
+            continue;
+        }
+        if in_basic_str {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == b'"' {
+                in_basic_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        if in_literal_str {
+            if b == b'\'' {
+                in_literal_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'#' => in_comment = true,
+            b'"' => in_basic_str = true,
+            b'\'' => in_literal_str = true,
+            b'[' | b'{' => {
+                depth = depth.saturating_add(1);
+                if depth > max_depth {
+                    return Err(SublimeImportError::DepthExceeded { limit: max_depth });
+                }
+            }
+            b']' | b'}' => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
 /// Passively imports allowlisted `.sublime-keymap` JSONC entries.
 pub fn import_sublime_keymap_jsonc(
     raw: &str,
@@ -134,7 +216,7 @@ pub fn import_sublime_keymap_jsonc(
         if chord.is_empty() {
             continue;
         }
-        if SafetyCapsuleLock::is_reserved_safety_chord(&chord) {
+        if contains_reserved_safety_chord(&raw_chord) || contains_reserved_safety_chord(&chord) {
             report.blocked_safety_chords.push(chord);
             continue;
         }
@@ -422,6 +504,9 @@ impl SublimeColorScheme {
             .globals
             .get("background")
             .and_then(|s| parse_rgb_triplet(s))?;
+        if srx_icons::palette::contrast_ratio(fg, bg) < 4.5 {
+            return None;
+        }
         Some(([fg.r, fg.g, fg.b], [bg.r, bg.g, bg.b]))
     }
 }
@@ -443,7 +528,9 @@ fn toml_scalar_to_json(val: &toml_edit::Value) -> Option<Value> {
     } else if let Some(f) = val.as_float() {
         serde_json::Number::from_f64(f).map(Value::Number)
     } else {
-        val.as_str().map(|s| Value::String(s.to_owned()))
+        val.as_str()
+            .filter(|s| s.len() <= 256 && !s.chars().any(is_forbidden_control_or_bidi))
+            .map(|s| Value::String(s.to_owned()))
     }
 }
 
@@ -456,6 +543,12 @@ pub fn parse_imported_sublime_bundle_toml(
             limit: MAX_SUBLIME_IMPORT_BYTES,
         });
     }
+    if raw.contains('\0') {
+        return Err(SublimeImportError::Parse(
+            "sublime.toml contains embedded NUL byte".to_owned(),
+        ));
+    }
+    check_toml_nesting_depth(raw, MAX_SUBLIME_JSON_DEPTH)?;
     let doc = raw
         .parse::<toml_edit::DocumentMut>()
         .map_err(|e| SublimeImportError::Parse(e.to_string()))?;
@@ -465,7 +558,7 @@ pub fn parse_imported_sublime_bundle_toml(
     if let Some(settings_tbl) = doc.get("settings").and_then(toml_edit::Item::as_table) {
         for (k, item) in settings_tbl.iter().take(MAX_SUBLIME_ENTRIES) {
             let key = sanitize_metadata_line(k, 128);
-            if key.is_empty() {
+            if key.is_empty() || is_security_sensitive_setting(&key) {
                 continue;
             }
             let Some(val) = item.as_value() else {
@@ -483,6 +576,9 @@ pub fn parse_imported_sublime_bundle_toml(
             } else {
                 continue;
             };
+            if !is_valid_sublime_setting(&key, &json_val) {
+                continue;
+            }
             bundle.settings.insert(key, json_val);
         }
     }
@@ -503,9 +599,10 @@ pub fn parse_imported_sublime_bundle_toml(
             if chord.is_empty() || command_id.is_empty() {
                 continue;
             }
-            if SafetyCapsuleLock::is_reserved_safety_chord(raw_chord)
-                || SafetyCapsuleLock::is_reserved_safety_chord(&chord)
-            {
+            if !is_allowed_sublime_command_id(&command_id) {
+                continue;
+            }
+            if contains_reserved_safety_chord(raw_chord) || contains_reserved_safety_chord(&chord) {
                 continue;
             }
             bundle.keybindings.push(KeybindingRule {
@@ -1679,5 +1776,89 @@ foreground = "#F0F0F0"
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn batch_az_hardens_sublime_bundle_loader_and_wcag_verification() {
+        let hostile = r##"
+[settings]
+sandbox_disable = true
+exec_shell = "/bin/sh"
+tab_size = 999
+rulers = [9999]
+word_wrap = "auto"
+tab_size_bad = "x"
+
+[[keybindings]]
+chord = "Primary+K Alt+A"
+command = "editor.add_next_match"
+
+[[keybindings]]
+chord = "Esc Primary+D"
+command = "editor.add_next_match"
+
+[[keybindings]]
+chord = "Primary+D"
+command = "shell.exec"
+
+[[keybindings]]
+chord = "Primary+D"
+command = "editor.add_next_match"
+"##;
+        let parsed = parse_imported_sublime_bundle_toml(hostile)
+            .unwrap_or_else(|e| panic!("hostile bundle parse: {e}"));
+        assert_eq!(parsed.settings.len(), 1);
+        assert_eq!(
+            parsed.settings.get("word_wrap"),
+            Some(&Value::String("auto".to_owned()))
+        );
+        assert_eq!(parsed.keybindings.len(), 1);
+        assert_eq!(parsed.keybindings[0].chord, "Primary+D");
+        assert_eq!(parsed.keybindings[0].command_id, "editor.add_next_match");
+
+        let valid_settings = "[settings]\ntab_size = 4\nrulers = [80]\n";
+        let ok_settings = parse_imported_sublime_bundle_toml(valid_settings)
+            .unwrap_or_else(|e| panic!("valid settings parse: {e}"));
+        assert_eq!(ok_settings.settings.get("tab_size"), Some(&Value::from(4)));
+        assert_eq!(
+            ok_settings.settings.get("rulers"),
+            Some(&serde_json::json!([80]))
+        );
+
+        let deep_toml = format!(
+            "[settings]\nrulers = {}{}\n",
+            "[".repeat(MAX_SUBLIME_JSON_DEPTH + 2),
+            "]".repeat(MAX_SUBLIME_JSON_DEPTH + 2)
+        );
+        assert!(matches!(
+            parse_imported_sublime_bundle_toml(&deep_toml),
+            Err(SublimeImportError::DepthExceeded { .. })
+        ));
+        assert!(matches!(
+            parse_imported_sublime_bundle_toml("[settings]\nword_wrap = \"auto\"\0"),
+            Err(SublimeImportError::Parse(_))
+        ));
+
+        let km = r#"[
+            { "keys": ["super+k", "alt+a"], "command": "find_under_expand" },
+            { "keys": ["escape", "super+d"], "command": "find_under_expand" },
+            { "keys": ["super+d"], "command": "find_under_expand" }
+        ]"#;
+        let (km_rules, km_report) =
+            import_sublime_keymap_jsonc(km).unwrap_or_else(|e| panic!("keymap: {e}"));
+        assert_eq!(km_rules.len(), 1);
+        assert_eq!(km_report.blocked_safety_chords.len(), 2);
+
+        let mut globals = BTreeMap::new();
+        globals.insert("background".to_owned(), "#222222".to_owned());
+        globals.insert("foreground".to_owned(), "#333333".to_owned());
+        let forged = SublimeColorScheme {
+            name: "Forged".to_owned(),
+            variables: BTreeMap::new(),
+            globals,
+            rules: Vec::new(),
+            wcag_aa_globals_ok: Some(true),
+        };
+        assert_eq!(forged.verified_canvas_rgb(), None);
     }
 }
