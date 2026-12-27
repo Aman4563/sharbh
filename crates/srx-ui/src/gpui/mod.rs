@@ -21,6 +21,7 @@ pub mod plugins;
 pub mod pty;
 pub mod rail;
 pub mod rpc;
+pub mod session;
 pub mod splits;
 pub mod state;
 pub mod subview;
