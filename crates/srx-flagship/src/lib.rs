@@ -729,4 +729,54 @@ mod tests {
         assert!(!frame.refractive.is_empty());
         assert!(emit_boot_js().contains("gid===9"));
     }
+
+    #[test]
+    fn bowl_aim_roll_pin_knock_and_render() {
+        use crate::core::bowl::BowlGame;
+        use crate::core::protocol::{GAME_ID_BOWL, IN_BOARD, IN_LEFT, IN_SWAP};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_BOWL, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("bowl init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok());
+        assert!(eng.last_draw_calls() <= 40);
+        for _ in 0..120 {
+            assert_eq!(eng.tick(16_667), RC_OK);
+            assert!(eng.render().is_ok());
+        }
+
+        let mut g = BowlGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_LEFT | IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.aim_x() < 0.0);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                options: OPT_REDUCED_MOTION,
+                actions: IN_SWAP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        let z0 = g.ball_z();
+        for _ in 0..70 {
+            g.tick(1.0 / 60.0, InputState::default(), &mut aud);
+        }
+        assert!(g.ball_z() < z0 - 10.0);
+        assert!(g.standing_pins() < 10);
+
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(!frame.refractive.is_empty());
+        assert!(emit_boot_js().contains("gid===10"));
+    }
 }

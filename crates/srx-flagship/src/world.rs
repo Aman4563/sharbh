@@ -1,8 +1,8 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
 use crate::core::sim::{
-    BreakerMutator, DriftMutator, GolfMutator, Match3Mutator, PinballMutator, PoolMutator,
-    RunnerMutator, StarMutator, TowerMutator, WorldPack,
+    BowlMutator, BreakerMutator, DriftMutator, GolfMutator, Match3Mutator, PinballMutator,
+    PoolMutator, RunnerMutator, StarMutator, TowerMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -46,6 +46,10 @@ impl WorldPack for SharbhWorld {
         "CYBER CUE"
     }
 
+    fn bowl_title(self) -> &'static str {
+        "CYBER BOWL"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -80,6 +84,10 @@ impl WorldPack for SharbhWorld {
 
     fn pool_mutator(self) -> PoolMutator {
         PoolMutator::LaserSight
+    }
+
+    fn bowl_mutator(self) -> BowlMutator {
+        BowlMutator::LaserPin
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -187,6 +195,10 @@ impl WorldPack for SharbhWorld {
 
     fn pool_caption_start(self) -> &'static str {
         "Arrows/pointer aim, Up/Down power, Space/click shoots, B toggles Laser Sight."
+    }
+
+    fn bowl_caption_start(self) -> &'static str {
+        "Arrows/pointer aim and spin, Up/Down power, Space/click bowls, B toggles Laser Pin."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

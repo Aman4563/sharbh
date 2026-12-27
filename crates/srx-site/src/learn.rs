@@ -551,9 +551,9 @@ pub fn render_learn_hub(
     html.push_str(&format!(
         "<section class=\"card\" aria-label=\"3D Containment Labs\">\n\
 <div class=\"eyebrow\">{} TIER-2 WEBGL2 PBR &middot; ROUTE-SCOPED CSP AIRLOCK</div>\n\
-<h2>3D Containment Labs (Runner, Match-3, Brick-Breaker, Tower Defense, Pinball, Drift, Star, Golf &amp; Pool)</h2>\n\
+<h2>3D Containment Labs (Runner, Match-3, Brick-Breaker, Tower Defense, Pinball, Drift, Star, Golf, Pool &amp; Bowling)</h2>\n\
 <p class=\"muted\">Clean-room WebGL2 PBR originals built on <code>srx-flagship</code> with GPU-baked textures, PCF shadows, and SHA-256 SRI isolation.</p>\n\
-<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a></p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bowl (Bowling) {}</a></p>\n\
 </section>\n",
         icon("zap"),
         href("/learn/play/metro/"),
@@ -573,6 +573,8 @@ pub fn render_learn_hub(
         href("/learn/play/green/"),
         icon("arrow-right"),
         href("/learn/play/billiards/"),
+        icon("arrow-right"),
+        href("/learn/play/bowling/"),
         icon("arrow-right"),
     ));
     html.push_str(&format!(
@@ -738,9 +740,9 @@ pub fn render_play_hub(
     let flagship_callout = format!(
         "<section class=\"card\" aria-label=\"3D Containment Labs\">\n\
 <div class=\"eyebrow\">{} TIER-2 WEBGL2 PBR &middot; ZERO ASSETS IN GIT</div>\n\
-<h2>3D Containment Labs (Runner, Match-3, Brick-Breaker, Tower Defense, Pinball, Drift, Star, Golf &amp; Pool)</h2>\n\
+<h2>3D Containment Labs (Runner, Match-3, Brick-Breaker, Tower Defense, Pinball, Drift, Star, Golf, Pool &amp; Bowling)</h2>\n\
 <p class=\"muted\">Clean-room 60 FPS WebGL2 PBR games with GPU-baked textures, PCF shadows, RGBM fallback, and SHA-256 SRI isolation.</p>\n\
-<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a></p>\n\
+<p class=\"btn-row\"><a class=\"btn btn-primary\" href=\"{}\">Play Metro Rail (Runner) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Obsidian Vault (Match-3) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Vault Breaker (Brick-Breaker) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bastion (Tower Defense) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Pinball (Pinball) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Drift (Drift) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Vanguard (Star) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Green (Golf) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Cue (Pool) {}</a> <a class=\"btn btn-primary\" href=\"{}\">Play Cyber Bowl (Bowling) {}</a></p>\n\
 </section>\n",
         icon("zap"),
         href("/learn/play/metro/"),
@@ -761,12 +763,14 @@ pub fn render_play_hub(
         icon("arrow-right"),
         href("/learn/play/billiards/"),
         icon("arrow-right"),
+        href("/learn/play/bowling/"),
+        icon("arrow-right"),
     );
     let trika_td_triad = format!(
         "<section class=\"card\" aria-label=\"Vyuha 3D Tower Defense Quartet\">\n\
 <div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Interactive Concept Trainer &middot; Not a Runtime Benchmark</span> &middot; Act-2 &lt;= 10% Footer</div>\n\
 <h2>Vyuha 3D Tower Defense Quartet</h2>\n\
-<p class=\"muted\">Explore the eight clean-room WebGL2 game genres across Sharbh, Shulni, Prangri, and Mandrh. Each game runs behind its own route-scoped CSP airlock.</p>\n\
+<p class=\"muted\">Explore ten clean-room WebGL2 game genres (40 games) across Sharbh, Shulni, Prangri, and Mandrh. Each game runs behind its own route-scoped CSP airlock.</p>\n\
 <div class=\"eyebrow\">VYUHA 3D RUNNER QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Metro Rail (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/forge/\" rel=\"noopener noreferrer\">Forge Runner (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/skyrail/\" rel=\"noopener noreferrer\">Skyrail (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/ridge/\" rel=\"noopener noreferrer\">Summit Ridge (Mandrh) {}</a></p>\n\
 <div class=\"eyebrow\">VYUHA 3D MATCH-3 QUARTET</div>\n\
@@ -784,7 +788,9 @@ pub fn render_play_hub(
 <div class=\"eyebrow\">VYUHA 3D MINI-GOLF QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Green (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagputt/\" rel=\"noopener noreferrer\">Forge Putt (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismputt/\" rel=\"noopener noreferrer\">Prism Putt (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/green/\" rel=\"noopener noreferrer\">Summit Green (Mandrh) {}</a></p>\n\
 <div class=\"eyebrow\">VYUHA 3D BILLIARDS QUARTET</div>\n\
-<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Cue (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagcue/\" rel=\"noopener noreferrer\">Forge Cue (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismcue/\" rel=\"noopener noreferrer\">Prism Cue (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/cue/\" rel=\"noopener noreferrer\">Summit Cue (Mandrh) {}</a></p>\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Cue (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagcue/\" rel=\"noopener noreferrer\">Forge Cue (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismcue/\" rel=\"noopener noreferrer\">Prism Cue (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/cue/\" rel=\"noopener noreferrer\">Summit Cue (Mandrh) {}</a></p>\n\
+<div class=\"eyebrow\">VYUHA 3D BOWLING QUARTET</div>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Bowl (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagbowl/\" rel=\"noopener noreferrer\">Forge Bowl (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismbowl/\" rel=\"noopener noreferrer\">Prism Bowl (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/bowl/\" rel=\"noopener noreferrer\">Summit Bowl (Mandrh) {}</a></p>\
 </section>\n",
         href("/learn/play/metro/"),
         icon("arrow-right"),
@@ -827,6 +833,11 @@ pub fn render_play_hub(
         icon("arrow-right"),
         icon("arrow-right"),
         href("/learn/play/billiards/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        href("/learn/play/bowling/"),
         icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
@@ -857,6 +868,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("vanguard", "Cyber Vanguard"),
                 ("green", "Cyber Green"),
                 ("billiards", "Cyber Cue"),
+                ("bowling", "Cyber Bowl"),
             ],
         ),
         "breaker" => (
@@ -876,6 +888,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("vanguard", "Cyber Vanguard"),
                 ("green", "Cyber Green"),
                 ("billiards", "Cyber Cue"),
+                ("bowling", "Cyber Bowl"),
             ],
         ),
         "bastion" => (
@@ -895,6 +908,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("vanguard", "Cyber Vanguard"),
                 ("green", "Cyber Green"),
                 ("billiards", "Cyber Cue"),
+                ("bowling", "Cyber Bowl"),
             ],
         ),
         "pinball" => (
@@ -914,6 +928,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("vanguard", "Cyber Vanguard"),
                 ("green", "Cyber Green"),
                 ("billiards", "Cyber Cue"),
+                ("bowling", "Cyber Bowl"),
             ],
         ),
         "drift" => (
@@ -933,6 +948,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("vanguard", "Cyber Vanguard"),
                 ("green", "Cyber Green"),
                 ("billiards", "Cyber Cue"),
+                ("bowling", "Cyber Bowl"),
             ],
         ),
         "vanguard" => (
@@ -952,6 +968,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("drift", "Cyber Drift"),
                 ("green", "Cyber Green"),
                 ("billiards", "Cyber Cue"),
+                ("bowling", "Cyber Bowl"),
             ],
         ),
         "green" => (
@@ -971,6 +988,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("drift", "Cyber Drift"),
                 ("vanguard", "Cyber Vanguard"),
                 ("billiards", "Cyber Cue"),
+                ("bowling", "Cyber Bowl"),
             ],
         ),
         "billiards" => (
@@ -990,6 +1008,27 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("drift", "Cyber Drift"),
                 ("vanguard", "Cyber Vanguard"),
                 ("green", "Cyber Green"),
+                ("bowling", "Cyber Bowl"),
+            ],
+        ),
+        "bowling" => (
+            "Cyber Bowl",
+            "3D ten-pin bowling with hook curve physics, domino pin scatter, and Laser Pin lane guidance.",
+            "Bowling (3D)",
+            "Roll Frame",
+            "Arrows/A/D aim and spin, Up/Down power, Space bowls (or aim/click canvas). B toggles Laser Pin.",
+            "Frame",
+            "Pins",
+            [
+                ("metro", "Metro Rail"),
+                ("vault", "Obsidian Vault"),
+                ("breaker", "Vault Breaker"),
+                ("bastion", "Cyber Bastion"),
+                ("pinball", "Cyber Pinball"),
+                ("drift", "Cyber Drift"),
+                ("vanguard", "Cyber Vanguard"),
+                ("green", "Cyber Green"),
+                ("billiards", "Cyber Cue"),
             ],
         ),
         _ => (
@@ -1009,6 +1048,7 @@ pub fn render_flagship_page(slug: &str, href: &dyn Fn(&str) -> String, enabled: 
                 ("vanguard", "Cyber Vanguard"),
                 ("green", "Cyber Green"),
                 ("billiards", "Cyber Cue"),
+                ("bowling", "Cyber Bowl"),
             ],
         ),
     };
