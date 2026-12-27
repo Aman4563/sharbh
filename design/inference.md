@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Accepted
+* **Status:** Implemented
 * **Date:** 2026-12-20
 * **Standard:** ASD-STE100 Issue 9
 
@@ -968,6 +968,23 @@ Verification follows `VerifyLane` and `Bucket D` / `Bucket N` rules in [specs/ve
     * Tool accuracy (`Quick` / `LocalPrivate`): valid tool-call JSON `>= 99.5%` (`< 2%` `GrammarRejected`, pre-retry), semantic accuracy `>= 95%` on the Sharbh holdout corpus.
     * Residency (30-minute soak): `0` OOM/Jetsam kills and `< 10 MiB/s` sustained swap-in (`1-minute` mean window). Limit `soft_unload` p95 latency to `<= 2 s` (`2 s` grace). Reap `100%` of workers in `<= 5 s`.
     * *(Phase 2 gate)* `srx-llm-local` must meet all criteria above. It must also reach `>= 85%` decode tok/s and `<= 105%` peak RSS against `llama-server` (and `mlx-lm` on Apple Silicon).
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** Phase 1 and Phase 2 local-first hybrid inference are live in Track A. Phase 3 custom DSL stays excluded as a non-goal.
+* **Delivered scope:**
+  * Phase 1 delivers `srxd` worker supervision, the `16 GiB` `ResourceLeaseBroker`, `AirgapLocal` (`inv-5a`), `WeightCasStore`, `fit.rs`, and CLI commands.
+  * Phase 2 delivers `srx-llm-local` on pure-Rust `candle` GGUF with `gqa.rs`, `kv.rs`, Metal support, and Qwen, Llama, Phi3, and Gemma3 models.
+  * Formal 30-minute active-build Metal soak parity (`f883480c9`) records `112.88 tok/s` versus `109.09 tok/s`, `0.63x` RSS, `100%` accuracy, and `0` OOMs.
+* **Key commits:** `973fa8b2b`, `16961bea8`, `5992f8b05`, `c03e33ce7`, `348809805`, `1f7df2aab`, `b40a56e82`, `f883480c9`, `257c5384e`, `b5e632716`, and `06acdd64a`.
+* **Live verification:**
+  * `srx-proto --test llm_proto` passes `4/4`.
+  * `srx-llm --test llm` passes `37/37`.
+  * `srxd --test llm_relay_backpressure` passes `3/3`.
+  * `srxd --test llm_sup_dst` passes `7/7`.
+  * `cargo tree` walls stay clean for `srx-llm` and `srx-agent`.
 
 ---
 

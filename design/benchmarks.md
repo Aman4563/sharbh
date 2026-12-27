@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Accepted
+* **Status:** Implemented (Phase 0 and Phase 1A; Phase 1B and Phase 2 Gated on OQ-B3)
 * **Date:** `2026-12-25`
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Containment Proof](./proof.md) | [Architecture Design](./architecture.md) | [Venture Readiness](./venture.md) | [Platforms Design](./platforms.md) | [Portal Design](./portal.md) | [Sovereignty Design](./sovereignty.md) | [ADR-0019: Licensing](../adr/0019-licensing.md) | [Verification Spec](../specs/verify.md) | [ADEMark Dossier](../dossiers/ademark/README.md) | [ADE-bench Dossier](../dossiers/ade-bench/README.md) | [adebench Dossier](../dossiers/adebench-memory/README.md)
@@ -396,3 +396,17 @@ Because `crates/srx-site` and `crates/srx-xtask` are excluded standalone workspa
 * **End-to-End Hook and Static Site Verification:**
   * `cargo xtask bench hooks --json --out /tmp/bench-hooks.json`
   * `cargo xtask site check --verify-target website --bench-receipt /tmp/bench-hooks.json` (verifies `0 B` JS, `script-src 'none'`, `<= 150 KiB` gzip hard cap, `/docs/guides/benchmarks/`, and receipt parsing)
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** Phase 0 in `sharbh` and Phase 1A in `SharbhDev/cagebench` are live.
+* **Delivered scope:**
+  * Phase 0 delivers `EvidenceTier::DynamicTest`, zero-stub `bench-interop.yml`, `Blocked_MissingPrereq`, `cargo xtask bench cagebench`, and zero-crypto `srx-site` routes `/benchmarks/` and `/docs/guides/benchmarks/`.
+  * Phase 1A delivers `SharbhDev/cagebench` `v0.0.3` (`d4ff2df`) with 24 rules, 16 adapters, and 12 live CLIs (`4e1dbbf51`).
+* **Key commits:** `dd3ca9d15`, `0728e83ea`, `cfd62f9f7`, `3bad92363`, `8fb51fce4`, `ad7d44181`, `95b0dcfb2`, `4e1dbbf51`, and `87ccd37e2`.
+* **Live verification:**
+  * `cargo test -p srx-verify --test bench` passes `9/9`.
+  * `cargo test --manifest-path crates/srx-xtask/Cargo.toml --test bench` passes `21/21`.
+* **External gate:** Phase 1B and Phase 2 stay gated on external academic co-authors and compute grant (`OQ-B3`).

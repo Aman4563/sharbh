@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Implemented (Phase A and Phase B Software Pipeline; ADR-0021 Proposed Until Linux and Windows Hardware Measurements Complete)
 * **Date:** 2026-12-23
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Target Release:** Phase 0 (Measure and Unblock) / Phase A `v0.1.0` (Lean Core `F0`–`F4`, uncapped VRR, native `gpui` `F4`, `MorphSliderState`, `sharbh.dev` WebGL2 showcase) / Phase B `v0.2.0+` (closed `ShaderPass` catalog, reclaimable `OffscreenTargets`, `shulni.dev` and `prangri.dev` parity, and Track B `Prangri` migration)
@@ -742,3 +742,17 @@ Do not edit these items during Phase 0 or Phase A:
 * **Phase-B live UDS and diagnostics (Batches 30, 33–35):** `srx-proto` adds `CMD_UI_EFFECTS_YIELD` (`0x032B`), `UiEffectsYieldRequest`, and `UiEffectsYieldAck`. `srx-kit::morph` adds `DualKawaseModalBlurQuarterRes` (`APCA Lc >= 75`), `ShaderFaultBreaker`, `OffscreenTargetBudget`, and `VrrTearingMode`. `srxd` enforces `Client`/`Admin` plane checks and monotonic `seq` caching (`78227ec8`). `srx-ui` dispatches async UDS yield acks from GPUI (`feaebeb4`) and shows breaker/offscreen telemetry in `MorphPopover` (`cf65b94b`). `srx doctor --json` emits all seven `ProbeHealthMap` signals.
 * **Stage-2 `Prangri` unification (Batch 31 and `Prangri ADR-0011`):** `SharbhDev/prangri` `ADR-0009` (`fe7f419`) ported `pn-core::morph` with `18`-vector parity, `InteractiveNative` pacing, `UiIntent::SetMorphLevel`, and `#[repr(C)]` pods. `SharbhDev/prangri` [`ADR-0011`](https://github.com/SharbhDev/prangri/blob/main/adr/0011-adaptive-fidelity-unification.md) (`PN-F-037`, `c0d0b465`) owns allocation-free `TumblingHistogram` (zero `VecDeque`), `28` vectors, `SealedSafety`, and the `22`-theme APCA scrim LUT. It also owns `FidelityControlWidget`, `G17`/`G18` (`22` live gates), Wave 3 `.sn` parity (`356/356` `@no_trap`, `575` obligations), and `pn-site` proofs (`11` specimens, `0 B` JS). `srx-kit::morph` mirrors `TumblingHistogram`, `FidelityPolicyKernel`, and `crates/srx-kit/tests/fixtures/morph_vectors_v1.txt`. Track A keeps zero Cargo dependency on `./prangri/`.
 * **Verification runner (`srx-xtask`):** `morph.rs` enforces bounded probe timeouts and gates `VER-SURF-72` through `VER-SURF-77`, including live UDS `CMD_UI_EFFECTS_YIELD` tests and headless GPUI tests.
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** Phase A (`F0`–`F4`) and Phase B (`F5 Optical`) software pipelines are live across all surfaces.
+* **Delivered scope:**
+  * `srx-kit::morph`, `srx-ui`, `srx-tui`, `srx-cli`, and four-site Vyuha web parity deliver adaptive `F0`–`F4` profiles.
+  * Phase B adds the `F5 Optical` software pipeline, Apple M2 Max Metal `1440p` and `4K` measurements, Windows non-D3cold probes, and `MicaBackdrop` (`b15e9b299`).
+* **Live verification:**
+  * `cargo test -p srx-kit --lib morph` passes `16/16`.
+  * `cargo test -p srx --test morph_cli` passes `3/3`.
+  * `cargo xtask morph bench --frames 120 --json` verifies the morph frame loop.
+* **Open ADR gate:** [ADR-0021](../adr/0021-morph.md) remains `Proposed` until physical Linux Vulkan and Windows DX11/Mica (`144 Hz` versus `240 Hz`) hardware benchmarks complete.

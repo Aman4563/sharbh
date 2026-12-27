@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
 * **Version:** `0.0.1`
-* **Status:** Accepted (`ADR-0019`, `0.0.1` Minimal Viable Defense Set + Centralized CI Hub)
+* **Status:** Implemented (`ADR-0019`, `0.0.1` Minimal Viable Defense Set + Centralized CI Hub; OQ-S3 Legal Counsel External)
 * **Snapshot:** `origin/main` at `5c92a449`
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [GTM Strategy](./gtm.md) | [Dedicated Platforms](./platforms.md) | [Icon System](./icons.md) | [Two-Track Architecture](./shulini.md) | [Core Principles](../principles/README.md) | [P-01 Clean-Room](../principles/cleanroom.md) | [P-05 Provenance](../principles/provenance.md) | [ADR Index](../adr/README.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Governance](../GOVERNANCE.md) | [Workspace Rules](../AGENTS.md)
@@ -481,10 +481,24 @@ Execute edits inside a dedicated worktree under `~/Knowledge/worktrees/sharbh-so
   * `sbom.rs` rejects `CC-BY-4.0` on executable crates and allows it on doc/weight artifacts.
   * `vendor/` manifests set `publish = false` and patched files contain Section 4(b) notices; package outputs emit `Apache-2.0`.
 * **License, Docs, and Agent Checks:**
-  * `cargo deny check --all-features` at root and via `--manifest-path` across all 14 excluded crates (no banned licenses or crates such as `MPL-2.0`, `GPL`, or `openssl-sys`).
+  * `cargo deny --all-features check` at root and via `--manifest-path` across all 14 excluded crates (no banned licenses or crates such as `MPL-2.0`, `GPL`, or `openssl-sys`).
   * `reuse lint` passes against root `REUSE.toml` with zero uncovered files and no `**` catch-all glob.
   * `cargo xtask docs check`, `cargo xtask track check`, `cargo xtask validate`, and `cargo xtask flow agents check`.
 * **Workflow Checks:** Verify zero mutable action tags, zero `sarvex.jatasra@gmail.com` in bot commits, `watch.yml` permissions compile cleanly, and `release.yml` fails closed on missing `SHARBH_RELEASE_SSH_KEY` (validated via actionlint / static check without pushing a `v*` tag).
+
+---
+
+## Delivery Ledger
+
+* **Status summary:** All `0.0.1` Minimal Viable Defense Set engineering controls are live across the ten `SharbhDev` repositories.
+* **Delivered scope:**
+  * Closed controls `OQ-S1`, `OQ-S2`, `OQ-S4`, `OQ-S5`, `OQ-S6`, and `OQ-S7` cover sole `Apache-2.0` (`sn-base` under `Apache-2.0 WITH LLVM-exception`) and DCO 1.1 (`Signed-off-by:`).
+  * Repository enforcement covers `REUSE.toml`, `deny.toml` (`all-features = true`), SHA-pinned CI workflows, and `vendor/` `publish = false` with Section 4(b) notices.
+* **Key commits:** `3d4b555d1`, `64282c85b`, `83c099b5a`, `1ab55407d`, `b08b7d310`, `b53ef3e0e`, `9071cad20`, `4e901e46c`, and `1ce2d019b`.
+* **Live verification:**
+  * `cargo deny --all-features check bans licenses sources` reports `bans ok, licenses ok, sources ok`.
+  * `srx-xtask` `sovereignty_guards_enforce_apache2_retired_key_and_codeowners` passes `1/1`.
+* **External track:** `OQ-S3` remains an external legal counsel track outside repository code.
 
 ---
 
