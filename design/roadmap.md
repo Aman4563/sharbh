@@ -5,7 +5,7 @@
 * **Version:** `0.0.1`
 * **Status:** Approved (ORCA-core Desktop + TUI + Mobile re-slice)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **Cross-References:** [architecture.md](./architecture.md) | [sharbh.md](./sharbh.md) | [INDEX.md](../dossiers/README.md) | [features/freeze.md](../features/freeze.md) | [features/plan.md](../features/plan.md) | [orca/README.md](../dossiers/orca/README.md) | [rscode/README.md](../dossiers/rscode/README.md) | [specs/README.md](../specs/README.md) | [adr/README.md](../adr/README.md) | [AGENTS.md](../AGENTS.md)
+* **Cross-References:** [architecture.md](./architecture.md) | [sharbh.md](./sharbh.md) | [rings.md](./rings.md) | [ADR-0034](../adr/0034-rings.md) | [INDEX.md](../dossiers/README.md) | [features/freeze.md](../features/freeze.md) | [features/plan.md](../features/plan.md) | [orca/README.md](../dossiers/orca/README.md) | [rscode/README.md](../dossiers/rscode/README.md) | [specs/README.md](../specs/README.md) | [adr/README.md](../adr/README.md) | [AGENTS.md](../AGENTS.md)
 
 ---
 
@@ -17,6 +17,7 @@
 * **All twenty-nine ADRs accepted:** Keep `srxd`/`srx-pty` split, `gpui`, `loro`, SQLite FTS5, `ropey`, `alacritty_terminal`, `opencode-ai`, `0G` pure-Rust `srx-wasm`/`srx-wit` + `srx-ptc` `Code Mode` (`FF-039`, [ADR-0029](../adr/0029-ptc.md)) + `v0.4.0` `wasmtime` AOT (`ADR-0007`, `ADR-0015`), optional `nvx` microVM `Interop` (`ADR-0008`), `Sharbh Hub` (`ADR-0014`), blobs/airgap/proximity (`ADR-0016`–`ADR-0018`), sole `Apache-2.0` licensing (`ADR-0019`), and zero-entitlement commercial boundary (`ADR-0020`).
 * **No premature runtime scaffolding:** `9` standalone repository-tooling packages (`crates/srx-xtask`, `crates/srx-docgen`, `crates/srx-font`, `crates/srx-track`, `crates/srx-flow`, `crates/srx-research`, `crates/srx-dossier`, `crates/srx-site`, `crates/srx-pitch`) and `3` non-tool excluded crates (`srx-pqc-sys`, `srx-arcade`, `srx-arcade-sys`) run outside the runtime Cargo workspace (`12` excluded first-party crates total, `--manifest-path crates/<name>/Cargo.toml`). Runtime `v0.1.0` crates (`srx-proto`..`srx-mobile`) start at Checkpoint `0A`.
 * **Exact crate conservation:** All `44` crates and binaries from [architecture.md](./architecture.md) map across four minor releases (`38 + 3 + 0 + 3 = 44`).
+* **ADR-0034 `v0.1.0` `CUJ 1` reslice:** [ADR-0034](../adr/0034-rings.md) narrows the initial `v0.1.0` GA cut to the `21`-crate `L0+L1` core with live `ADEMark` receipts. The `44`-crate workspace (`38 + 3 + 0 + 3 = 44`) and `L2`–`L4` checkpoints remain intact across `v0.2.0`–`v0.4.0`.
 * **Fail-closed safety floor:** `v0.1.0` ships zero silent downgrades, zero default Full Access, zero plaintext secrets, and zero auto-trusted repository configs.
 
 ---

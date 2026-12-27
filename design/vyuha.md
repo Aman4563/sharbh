@@ -13,7 +13,7 @@
 
 `Tantrh` maintains eight active public repositories: four pillar repositories (`sharbh`, `shulni`, `prangri`, `mandrh`) and four platform or org repositories (`hub`, `catalog`, `gateway`, `.github`). Each pillar repository builds standalone, owns its domain crates, and deploys its static portal (`sharbh.dev`, `shulni.dev`, `prangri.dev`, `mandrh.dev`). All eight repositories use `Apache-2.0` and pure-Rust automation where code exists.
 
-Recent architecture records moved faster than validators, brand tokens, GitHub descriptions, and websites. Specifically, [ADR-0033](../adr/0033-mandrh.md) defines the four-pillar `Sharbh Vyuha`, `11` theme families, `24` built-in themes, and `48` base plus colorblind-safe states. [ADR-0034](../adr/0034-rings.md) defines five monotonic layers (`L0`–`L4`) and the lean `18`-crate `v0.1.0` core.
+Recent architecture records moved faster than validators, brand tokens, GitHub descriptions, and websites. Specifically, [ADR-0033](../adr/0033-mandrh.md) defines the four-pillar `Sharbh Vyuha`, `11` theme families, `24` built-in themes, and `48` base plus colorblind-safe states. [ADR-0034](../adr/0034-rings.md) defines five monotonic layers (`L0`–`L4`) and the lean `21`-crate `v0.1.0` core.
 
 This design fixes concrete codegen and validator defects in `sharbh`. It removes duplicate `sharbh` internals from sibling repositories, updates the four static portals and org metadata, and deploys one read-only GraphQL parity audit. It adds zero new manifest formats and delegates `ADR-0034` internal roadmap reslice work to [design/rings.md](./rings.md) Track H.
 
@@ -158,7 +158,7 @@ flowchart LR
 | Visual tokens (`11` families, `24` themes, `48` states) | `sharbh/brand/tokens.toml` + `sharbh/brand/themes/*.toml` | Byte-identical `<pillar>.toml` in `shulni`, `prangri`, `mandrh`; `brand/generated/tokens.rs` | `palette:` hexes in `mandrh/brand/narrative.yaml`; `shared_trinity_families` in `prangri/brand/tokens.toml` |
 | Pillar quantization (`RGB565`, `C8`, SBC fonts) | `<pillar>/brand/tokens.toml` | Local `*-site` and `*-xtask` checks | Restating `sharbh` theme hexes |
 | Repo-local copy and Zone-1/2 framing | `<pillar>/brand/narrative.yaml` (`schema_version: 1`) | Static portal HTML, OG cards, `llms.txt` | Stale `44-state` or `v0.1.0` Desktop/Mobile promises |
-| Version and topology (`0.0.1`, `L0`–`L4`, `18`-crate `v0.1.0`) | `sharbh/VERSION`, `sharbh/Cargo.toml`, `arch.rs` (Track H) | `<!-- srx:sync -->` blocks in `sharbh` | Hardcoded `sharbh` crate counts or `0B–0J` in siblings |
+| Version and topology (`0.0.1`, `L0`–`L4`, `21`-crate `v0.1.0`) | `sharbh/VERSION`, `sharbh/Cargo.toml`, `arch.rs` (Track H) | `<!-- srx:sync -->` blocks in `sharbh` | Hardcoded `sharbh` crate counts or `0B–0J` in siblings |
 | Agent rules (`AGENTS.md`, `GEMINI.md`) | `<pillar>/.agents/rules/*.md` | Rendered by `agents render` | Hand-edited `AGENTS.md` |
 | Org sovereignty and theme parity | `.github/workflows/org-parity-audit.yml` + `validate.rs` | `parity-report.json` + `$GITHUB_STEP_SUMMARY` | Write PATs in public workflows |
 
@@ -363,4 +363,4 @@ All edits run in dedicated worktrees under `~/Knowledge/worktrees/<repo>-vyuha` 
 | :--- | :--- | :--- | :--- |
 | [`10.1109/proc.1975.9939`](https://doi.org/10.1109/proc.1975.9939) | `baseline` | [security](../research/security.md) | Fail-safe defaults ground fail-closed `srx-site` narrative checks, `validate --strict`, and read-only GraphQL audit permissions. |
 | [`W2967772953`](https://openalex.org/W2967772953) | `adopt` | [security](../research/security.md) | Supply-chain provenance grounds byte-identical theme TOML verification and human SSH-signed DCO commits. |
-| [`10.1145/224056.224075`](https://doi.org/10.1145/224056.224075) | `adopt` | [orchestration](../research/orchestration.md) | Minimal core isolation grounds delegating `ADR-0034` `18`-crate `L0`–`L1` reslice work to Track H. |
+| [`10.1145/224056.224075`](https://doi.org/10.1145/224056.224075) | `adopt` | [orchestration](../research/orchestration.md) | Minimal core isolation grounds delegating `ADR-0034` `21`-crate `L0`–`L1` reslice work to Track H. |
