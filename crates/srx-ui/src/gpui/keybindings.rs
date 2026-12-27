@@ -8,6 +8,79 @@ use gpui::ScrollStrategy;
 use srx_editor::{KeymapMode, ModalEngine, ModalKey};
 use srx_kit::DpadDir;
 
+fn event_matches_sublime_rule(
+    rule_chord: &str,
+    lower_key: &str,
+    ctrl: bool,
+    platform: bool,
+    shift: bool,
+    alt: bool,
+) -> bool {
+    if srx_kit::SafetyCapsuleLock::is_reserved_safety_chord(rule_chord) {
+        return false;
+    }
+    let event_key = if lower_key == "escape" {
+        "esc"
+    } else {
+        lower_key
+    };
+    let mut need_primary = false;
+    let mut need_ctrl = false;
+    let mut need_alt = false;
+    let mut need_shift = false;
+    let mut rule_key: Option<&str> = None;
+    for raw_part in rule_chord.split('+') {
+        let part = raw_part.trim();
+        if part.is_empty() {
+            return false;
+        }
+        let lower = part.to_ascii_lowercase();
+        match lower.as_str() {
+            "primary" | "super" | "cmd" | "meta" => need_primary = true,
+            "ctrl" | "control" => need_ctrl = true,
+            "alt" | "option" => need_alt = true,
+            "shift" => need_shift = true,
+            _ => {
+                if rule_key.is_some() {
+                    return false;
+                }
+                rule_key = Some(if lower == "escape" { "esc" } else { part });
+            }
+        }
+    }
+    let Some(rk) = rule_key else {
+        return false;
+    };
+    if !rk.eq_ignore_ascii_case(event_key) {
+        return false;
+    }
+    if need_primary && !(ctrl || platform) {
+        return false;
+    }
+    if need_ctrl && !ctrl {
+        return false;
+    }
+    if need_alt && !alt {
+        return false;
+    }
+    if need_shift && !shift {
+        return false;
+    }
+    if alt && !need_alt {
+        return false;
+    }
+    if shift && !need_shift {
+        return false;
+    }
+    if ctrl && !(need_ctrl || need_primary) {
+        return false;
+    }
+    if platform && !need_primary {
+        return false;
+    }
+    true
+}
+
 impl SharbhDesktopView {
     /// Processes a single normalized keystroke for interactive tabs and shortcuts.
     ///
@@ -421,6 +494,33 @@ impl SharbhDesktopView {
 
         let mod_primary = ctrl || platform;
 
+        if self.active_stage_overlay.is_none()
+            && !self.imported_sublime_rules.is_empty()
+            && matches!(
+                self.active_input,
+                InputTarget::EditorCanvas | InputTarget::None
+            )
+        {
+            let matched_cmd = self
+                .imported_sublime_rules
+                .iter()
+                .rev()
+                .find(|rule| {
+                    event_matches_sublime_rule(&rule.chord, &lower_key, ctrl, platform, shift, alt)
+                })
+                .map(|rule| rule.command_id.clone());
+            if let Some(cmd_id) = matched_cmd {
+                match self.dispatch_sublime_command_id(&cmd_id) {
+                    Ok(true) => return true,
+                    Ok(false) => {}
+                    Err(err) => {
+                        self.apply_action_status(Err(err));
+                        return true;
+                    }
+                }
+            }
+        }
+
         if shift && !mod_primary && lower_key == "f11" {
             let res = self.toggle_distraction_free().map(|_| ());
             self.apply_action_status(res);
@@ -471,7 +571,13 @@ impl SharbhDesktopView {
             && self.active_stage_overlay.is_none()
             && self.active_input != InputTarget::TerminalLive
         {
-            self.open_inline_command_prompt();
+            if self.keymap_preset == srx_kit::KeymapPreset::Sublime {
+                self.active_input = InputTarget::EditorFind;
+                self.status_message =
+                    "Incremental find active. Type query and press Enter.".to_owned();
+            } else {
+                self.open_inline_command_prompt();
+            }
             return true;
         }
         if self.active_stage_overlay.is_none()

@@ -5091,3 +5091,83 @@ fn orca_gpui_methods_enforce_tv_kiosk_readonly_and_preview_import_fail_closed() 
     assert_eq!(desk.execute_palette_action("orca: check inbox"), Ok(()));
     assert!(desk.status_message.contains("Select a run"));
 }
+
+#[test]
+fn gpui_sublime_wave5g_live_imported_keymap_dispatch_and_primary_i_incremental_find() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-sublime-w5g-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(dir.join("main.rs"), "alpha\nbeta\nalpha\n").is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    // Tampered Alt+A rule is rejected and never overrides SafetyCapsuleLock.
+    let rep = view
+        .import_sublime_keymap_text(
+            r#"[
+                {"keys":["alt+a"],"command":"find_under_expand"},
+                {"keys":["super+shift+l"],"command":"toggle_bookmark"},
+                {"keys":["super+d"],"command":"find_under_expand"}
+            ]"#,
+        )
+        .unwrap_or_else(|e| panic!("import keymap: {e}"));
+    assert_eq!(rep.imported_count, 2);
+    assert_eq!(rep.blocked_safety_chords.len(), 1);
+
+    // Push a tampered reserved rule directly to verify dispatch-time defense in depth.
+    view.imported_sublime_rules.push(srx_kit::KeybindingRule {
+        chord: "Alt+a".to_owned(),
+        mode: None,
+        when: None,
+        command_id: "editor.toggle_bookmark".to_owned(),
+    });
+    view.active_input = InputTarget::EditorCanvas;
+    let capsule_before = view.approval_capsule_open;
+    assert!(view.handle_key_input_full("a", None, false, false, false, true));
+    assert_ne!(view.approval_capsule_open, capsule_before);
+    // Close the approval capsule so focus returns to EditorCanvas.
+    assert!(view.handle_key_input_full("a", None, false, false, false, true));
+    assert_eq!(view.approval_capsule_open, capsule_before);
+
+    // Custom imported super+shift+l dispatches live bookmark toggle.
+    assert!(view.handle_key_input_full("l", None, false, true, true, false));
+    assert!(view.status_message.contains("Bookmark added on line 1."));
+
+    // Custom imported super+d selects the next match of `alpha`.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(0),
+            head: srx_proto::CharOffset(5),
+            preferred_col: None,
+        });
+    }
+    assert!(view.handle_key_input_full("d", None, false, true, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections.len()),
+        Some(2)
+    );
+
+    // Primary+I opens inline command in CUA mode, and Incremental Find in Sublime preset.
+    view.set_keymap_preset(srx_kit::KeymapPreset::Cua);
+    view.active_input = InputTarget::EditorCanvas;
+    assert!(view.handle_key_input_full("i", None, false, true, false, false));
+    assert_ne!(view.active_input, InputTarget::EditorFind);
+
+    view.set_keymap_preset(srx_kit::KeymapPreset::Sublime);
+    view.active_input = InputTarget::EditorCanvas;
+    assert!(view.handle_key_input_full("i", None, false, true, false, false));
+    assert_eq!(view.active_input, InputTarget::EditorFind);
+    assert!(view.status_message.contains("Incremental find"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

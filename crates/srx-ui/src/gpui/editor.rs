@@ -517,6 +517,193 @@ impl SharbhDesktopView {
         };
     }
 
+    /// Dispatches one allowlisted imported Sublime command ID against the active editor.
+    ///
+    /// Returns `Ok(true)` when handled, `Ok(false)` when unknown, or an error on failure.
+    pub fn dispatch_sublime_command_id(&mut self, command_id: &str) -> Result<bool, SurfaceError> {
+        match command_id {
+            "editor.add_next_match" => {
+                let Some(doc) = self.workspace.active_doc.as_mut() else {
+                    return Ok(false);
+                };
+                doc.push_soft_undo();
+                let added = doc
+                    .cursors
+                    .add_next_match(&doc.buffer, srx_editor::MAX_MULTI_CURSOR_LIMIT)
+                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                doc.sync_cursor_line_col_from_state();
+                let count = doc.cursors.selections.len();
+                self.workspace.sync_active_doc_into_map();
+                self.status_message = if added {
+                    format!("Added next match ({count} cursors).")
+                } else {
+                    format!("No further match ({count} cursors).")
+                };
+                Ok(true)
+            }
+            "editor.skip_next_match" => {
+                let Some(doc) = self.workspace.active_doc.as_mut() else {
+                    return Ok(false);
+                };
+                doc.push_soft_undo();
+                let skipped = doc
+                    .cursors
+                    .skip_next_match(&doc.buffer)
+                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                doc.sync_cursor_line_col_from_state();
+                self.workspace.sync_active_doc_into_map();
+                self.status_message = if skipped {
+                    "Skipped to next match.".to_owned()
+                } else {
+                    "No further match to skip.".to_owned()
+                };
+                Ok(true)
+            }
+            "editor.select_all_matches" => {
+                let Some(doc) = self.workspace.active_doc.as_mut() else {
+                    return Ok(false);
+                };
+                doc.push_soft_undo();
+                let count = doc
+                    .cursors
+                    .select_all_matches(&doc.buffer, srx_editor::MAX_MULTI_CURSOR_LIMIT)
+                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                doc.sync_cursor_line_col_from_state();
+                self.workspace.sync_active_doc_into_map();
+                self.status_message = format!("Selected {count} matches.");
+                Ok(true)
+            }
+            "editor.split_selection_into_lines" => {
+                let Some(doc) = self.workspace.active_doc.as_mut() else {
+                    return Ok(false);
+                };
+                doc.push_soft_undo();
+                doc.cursors
+                    .split_selection_into_lines(&doc.buffer, srx_editor::MAX_MULTI_CURSOR_LIMIT)
+                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                doc.sync_cursor_line_col_from_state();
+                let count = doc.cursors.selections.len();
+                self.workspace.sync_active_doc_into_map();
+                self.status_message = format!("Split selection into {count} lines.");
+                Ok(true)
+            }
+            "editor.soft_undo" => {
+                let _ = self.soft_undo()?;
+                Ok(true)
+            }
+            "editor.soft_redo" => {
+                let _ = self.soft_redo()?;
+                Ok(true)
+            }
+            "goto.anything" => {
+                self.active_stage_overlay = None;
+                self.active_input = InputTarget::QuickOpen;
+                self.status_message =
+                    "Jump Anywhere active. Type to filter, Enter to open.".to_owned();
+                Ok(true)
+            }
+            "find.in_files" => {
+                self.active_stage_overlay = None;
+                self.active_input = InputTarget::WorkspaceSearch;
+                self.status_message =
+                    "Workspace search active. Type query and press Enter.".to_owned();
+                Ok(true)
+            }
+            "editor.toggle_bookmark" => {
+                let _ = self.toggle_bookmark()?;
+                Ok(true)
+            }
+            "editor.next_bookmark" => {
+                let _ = self.next_bookmark()?;
+                Ok(true)
+            }
+            "editor.prev_bookmark" => {
+                let _ = self.prev_bookmark()?;
+                Ok(true)
+            }
+            "view.distraction_free" => {
+                let _ = self.toggle_distraction_free()?;
+                Ok(true)
+            }
+            "editor.reindent" => self.apply_sublime_buffer_transform("reindent"),
+            "editor.wrap_paragraph" => self.apply_sublime_buffer_transform("wrap_paragraph"),
+            "editor.permute_lines" => self.apply_sublime_buffer_transform("permute_lines"),
+            _ => Ok(false),
+        }
+    }
+
+    fn apply_sublime_buffer_transform(&mut self, op: &str) -> Result<bool, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(false);
+        };
+        let range = doc
+            .cursors
+            .selections
+            .get(doc.cursors.primary)
+            .filter(|sel| !sel.is_empty())
+            .and_then(|sel| {
+                let (s, e) = sel.ordered();
+                let sb = doc.buffer.char_to_byte(s).ok()?;
+                let eb = doc.buffer.char_to_byte(e).ok()?;
+                Some(sb..eb)
+            })
+            .unwrap_or_else(|| srx_editor::ByteOffset(0)..doc.buffer.len_bytes());
+        let edits = match op {
+            "reindent" => srx_editor::reindent_edits(&doc.buffer, range, "    "),
+            "wrap_paragraph" => srx_editor::wrap_paragraph_edits(&doc.buffer, range, 80),
+            "permute_lines" => srx_editor::permute_lines_edits(
+                &doc.buffer,
+                range,
+                srx_editor::LinePermuteOp::SortAsc,
+            ),
+            _ => return Ok(false),
+        }
+        .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let changed = edits.iter().any(|edit| {
+            doc.buffer.slice_utf8(edit.range.clone()).ok().as_deref()
+                != Some(edit.replacement.as_str())
+        });
+        if changed {
+            let before = doc.cursors.clone();
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+            doc.undo_tree
+                .apply_and_record(
+                    &mut doc.buffer,
+                    format!("editor.{op}"),
+                    edits.clone(),
+                    before.clone(),
+                    before,
+                    ts,
+                    false,
+                )
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            doc.session.bookmarks.adjust_for_edits(&edits);
+            let max_char = doc.buffer.len_chars();
+            for sel in &mut doc.cursors.selections {
+                if sel.anchor > max_char {
+                    sel.anchor = max_char;
+                }
+                if sel.head > max_char {
+                    sel.head = max_char;
+                }
+            }
+            doc.sync_cursor_line_col_from_state();
+            doc.dirty = !doc.undo_tree.is_at_saved_checkpoint();
+            doc.refresh_derived();
+            self.workspace.sync_active_doc_into_map();
+            self.refresh_active_code_lenses();
+            self.status_message = format!("Applied editor.{op}.");
+        } else {
+            self.status_message = format!("No changes from editor.{op}.");
+        }
+        Ok(true)
+    }
+
     /// Hydrates `self.zed_delta` from a live `srxd` daemon snapshot when connected (`CMD_DELTA_SNAPSHOT`).
     pub fn sync_delta_from_daemon(&mut self) -> Result<usize, SurfaceError> {
         #[cfg(unix)]

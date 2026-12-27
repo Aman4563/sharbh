@@ -13,10 +13,11 @@ use srx_editor::{
 };
 use srx_kit::{
     HOT_EXIT_MAX_BUFFER_COMPACT_BYTES, HOT_EXIT_SCHEMA_VERSION, HotExitDeltaEntry, HotExitManifest,
-    ImportReport, ImportedSublimeBundle, KeymapPreset, SublimeColorScheme, SublimeSnippet,
-    import_sublime_color_scheme_jsonc, import_sublime_keymap_jsonc, import_sublime_snippet_xml,
-    load_sublime_bundle_file, parse_imported_sublime_bundle_toml, profile_hash_8hex,
-    read_manifest_or_quarantine, write_manifest_atomic,
+    ImportReport, ImportedSublimeBundle, KeybindingRule, KeymapPreset, SafetyCapsuleLock,
+    SublimeColorScheme, SublimeSnippet, import_sublime_color_scheme_jsonc,
+    import_sublime_keymap_jsonc, import_sublime_snippet_xml, load_sublime_bundle_file,
+    parse_imported_sublime_bundle_toml, profile_hash_8hex, read_manifest_or_quarantine,
+    write_manifest_atomic,
 };
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::CharOffset;
@@ -42,6 +43,7 @@ pub struct TuiEditorState {
     pub recorded_macro: Option<DeclarativeMacro>,
     pub distraction_free: bool,
     pub keymap_preset: KeymapPreset,
+    pub imported_sublime_rules: Vec<KeybindingRule>,
     pub imported_sublime_snippets: Vec<SublimeSnippet>,
     pub imported_sublime_color_scheme: Option<SublimeColorScheme>,
     pub status_message: String,
@@ -87,6 +89,7 @@ impl TuiEditorState {
             recorded_macro: None,
             distraction_free: false,
             keymap_preset: KeymapPreset::Cua,
+            imported_sublime_rules: Vec::new(),
             imported_sublime_snippets: Vec::new(),
             imported_sublime_color_scheme: None,
             status_message,
@@ -630,10 +633,11 @@ impl TuiEditorState {
 
     /// Passively imports a `.sublime-keymap` JSONC document and reports skipped/blocked items.
     pub fn import_sublime_keymap(&mut self, raw_jsonc: &str) -> Result<ImportReport, TuiError> {
-        let (_rules, report) =
+        let (rules, report) =
             import_sublime_keymap_jsonc(raw_jsonc).map_err(|e| TuiError::EditorError {
                 detail: format!("sublime import failed: {e}"),
             })?;
+        self.imported_sublime_rules = rules;
         self.status_message = format!(
             "Sublime import: {} ok, {} skipped, {} blocked",
             report.imported_count,
@@ -705,6 +709,7 @@ impl TuiEditorState {
     }
 
     fn apply_imported_sublime_bundle(&mut self, bundle: ImportedSublimeBundle) -> usize {
+        self.imported_sublime_rules = bundle.keybindings;
         for snippet in bundle.snippets {
             self.imported_sublime_snippets
                 .retain(|s| s.tab_trigger != snippet.tab_trigger);
@@ -714,10 +719,167 @@ impl TuiEditorState {
             self.imported_sublime_snippets.push(snippet);
         }
         self.imported_sublime_color_scheme = bundle.color_schemes.into_iter().last();
-        let total = self.imported_sublime_snippets.len()
+        let total = self.imported_sublime_rules.len()
+            + self.imported_sublime_snippets.len()
             + usize::from(self.imported_sublime_color_scheme.is_some());
         self.status_message = format!("Loaded Sublime bundle ({total} entries).");
         total
+    }
+
+    /// Dispatches an imported `.sublime-keymap` chord while preserving `SafetyCapsuleLock`.
+    pub fn dispatch_imported_sublime_chord(
+        &mut self,
+        chord: &str,
+    ) -> Result<Option<String>, TuiError> {
+        if SafetyCapsuleLock::is_reserved_safety_chord(chord) {
+            return Ok(None);
+        }
+        let target = canonicalize_tui_chord(chord);
+        let Some(cmd_id) = self
+            .imported_sublime_rules
+            .iter()
+            .rev()
+            .find(|rule| {
+                !SafetyCapsuleLock::is_reserved_safety_chord(&rule.chord)
+                    && canonicalize_tui_chord(&rule.chord) == target
+            })
+            .map(|rule| rule.command_id.clone())
+        else {
+            return Ok(None);
+        };
+        match cmd_id.as_str() {
+            "editor.add_next_match" => {
+                let _ = self.add_next_occurrence()?;
+            }
+            "editor.skip_next_match" => {
+                let _ = self
+                    .session
+                    .cursors
+                    .skip_next_match(&self.session.buffer)
+                    .map_err(|e| TuiError::EditorError {
+                        detail: e.to_string(),
+                    })?;
+            }
+            "editor.select_all_matches" => {
+                let count = self
+                    .session
+                    .cursors
+                    .select_all_matches(&self.session.buffer, MAX_MULTI_CURSOR_LIMIT)
+                    .map_err(|e| TuiError::EditorError {
+                        detail: e.to_string(),
+                    })?;
+                self.status_message = format!("Selected {count} matches.");
+            }
+            "editor.split_selection_into_lines" => {
+                self.session
+                    .cursors
+                    .split_selection_into_lines(&self.session.buffer, MAX_MULTI_CURSOR_LIMIT)
+                    .map_err(|e| TuiError::EditorError {
+                        detail: e.to_string(),
+                    })?;
+                let count = self.session.cursors.selections.len();
+                self.status_message = format!("Split into {count} lines.");
+            }
+            "editor.soft_undo" => {
+                let _ = self.soft_undo();
+            }
+            "editor.soft_redo" => {
+                let _ = self.soft_redo();
+            }
+            "editor.toggle_bookmark" => {
+                let line = self.current_line();
+                let added = self.toggle_bookmark(line);
+                self.status_message = if added {
+                    format!("Bookmark added on line {}.", line + 1)
+                } else {
+                    format!("Bookmark removed from line {}.", line + 1)
+                };
+            }
+            "editor.next_bookmark" => {
+                let cur = self.current_line();
+                if let Some(ln) = self.next_bookmark(cur) {
+                    let _ = self.goto_compound(&format!(":{}:1", ln + 1))?;
+                }
+            }
+            "editor.prev_bookmark" => {
+                let cur = self.current_line();
+                if let Some(ln) = self.prev_bookmark(cur) {
+                    let _ = self.goto_compound(&format!(":{}:1", ln + 1))?;
+                }
+            }
+            "view.distraction_free" => {
+                self.distraction_free = !self.distraction_free;
+                self.status_message = if self.distraction_free {
+                    "Distraction-free enabled.".to_owned()
+                } else {
+                    "Distraction-free disabled.".to_owned()
+                };
+            }
+            "goto.anything" => {
+                self.status_message = "Goto Anything requested.".to_owned();
+            }
+            "find.in_files" => {
+                self.status_message = "Workspace find requested.".to_owned();
+            }
+            "editor.reindent" | "editor.wrap_paragraph" | "editor.permute_lines" => {
+                if self.is_large_file_mode() {
+                    return Err(TuiError::EditorError {
+                        detail: "Buffer transform blocked in read-only LargeFileMode.".to_owned(),
+                    });
+                }
+                let range = self
+                    .session
+                    .cursors
+                    .selections
+                    .get(self.session.cursors.primary)
+                    .filter(|sel| !sel.is_empty())
+                    .and_then(|sel| {
+                        let (s, e) = sel.ordered();
+                        let sb = self.session.buffer.char_to_byte(s).ok()?;
+                        let eb = self.session.buffer.char_to_byte(e).ok()?;
+                        Some(sb..eb)
+                    })
+                    .unwrap_or_else(|| ByteOffset(0)..self.session.buffer.len_bytes());
+                let edits = match cmd_id.as_str() {
+                    "editor.reindent" => {
+                        srx_editor::reindent_edits(&self.session.buffer, range, "    ")
+                    }
+                    "editor.wrap_paragraph" => {
+                        srx_editor::wrap_paragraph_edits(&self.session.buffer, range, 80)
+                    }
+                    _ => srx_editor::permute_lines_edits(
+                        &self.session.buffer,
+                        range,
+                        srx_editor::LinePermuteOp::SortAsc,
+                    ),
+                }
+                .map_err(|e| TuiError::EditorError {
+                    detail: e.to_string(),
+                })?;
+                let ts = self.edit_ts_seq;
+                self.edit_ts_seq = self.edit_ts_seq.saturating_add(1);
+                let after = self.session.cursors.clone();
+                let _ = self
+                    .session
+                    .apply_edits(&cmd_id, edits, after, ts, false)
+                    .map_err(|e| TuiError::EditorError {
+                        detail: e.to_string(),
+                    })?;
+                let max_char = self.session.buffer.len_chars();
+                for sel in &mut self.session.cursors.selections {
+                    if sel.anchor > max_char {
+                        sel.anchor = max_char;
+                    }
+                    if sel.head > max_char {
+                        sel.head = max_char;
+                    }
+                }
+                self.dirty = true;
+                self.status_message = format!("Applied {cmd_id}.");
+            }
+            _ => return Ok(None),
+        }
+        Ok(Some(cmd_id))
     }
 
     /// Loads a persisted `sublime.toml` bundle with re-validated safety and WCAG AA guards.
@@ -763,6 +925,24 @@ impl TuiEditorState {
             .char_to_byte(head)
             .unwrap_or_else(|_| self.session.buffer.len_bytes())
     }
+}
+
+fn canonicalize_tui_chord(raw: &str) -> String {
+    let mut parts: Vec<String> = raw
+        .split('+')
+        .map(|part| match part.trim().to_ascii_lowercase().as_str() {
+            "super" | "cmd" | "meta" | "primary" => "primary".to_owned(),
+            "escape" => "esc".to_owned(),
+            other => other.to_owned(),
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.len() > 1 {
+        let key = parts.pop().unwrap_or_default();
+        parts.sort();
+        parts.push(key);
+    }
+    parts.join("+")
 }
 
 #[cfg(test)]
@@ -971,5 +1151,62 @@ foreground = "#333333"
             .load_sublime_bundle_toml(low_contrast)
             .unwrap_or_else(|e| panic!("low contrast load: {e}"));
         assert_eq!(ed.active_sublime_color_rgb(), None);
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5g_imported_keymap_rule_dispatch() {
+        let mut ed = TuiEditorState::open_text("lib.rs", "alpha\nbeta\nalpha\n");
+        let rep = ed
+            .import_sublime_keymap(
+                r#"[
+                    {"keys":["alt+a"],"command":"find_under_expand"},
+                    {"keys":["super+shift+b"],"command":"toggle_bookmark"},
+                    {"keys":["super+d"],"command":"find_under_expand"},
+                    {"keys":["super+alt+s"],"command":"permute_lines"}
+                ]"#,
+            )
+            .unwrap_or_else(|e| panic!("import keymap: {e}"));
+        assert_eq!(rep.imported_count, 3);
+        assert_eq!(rep.blocked_safety_chords.len(), 1);
+
+        // Safety chord stays un-overridable even if inserted manually.
+        ed.imported_sublime_rules.push(KeybindingRule {
+            chord: "Alt+a".to_owned(),
+            mode: None,
+            when: None,
+            command_id: "editor.toggle_bookmark".to_owned(),
+        });
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+a")
+                .unwrap_or_else(|e| panic!("alt+a dispatch: {e}")),
+            None
+        );
+
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("super+shift+b")
+                .unwrap_or_else(|e| panic!("bookmark dispatch: {e}")),
+            Some("editor.toggle_bookmark".to_owned())
+        );
+        assert_eq!(ed.bookmarked_lines(), vec![0]);
+
+        ed.session.cursors = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(5),
+            preferred_col: None,
+        });
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("Primary+d")
+                .unwrap_or_else(|e| panic!("add_next_match dispatch: {e}")),
+            Some("editor.add_next_match".to_owned())
+        );
+        assert_eq!(ed.session.cursors.selections.len(), 2);
+
+        ed.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+super+s")
+                .unwrap_or_else(|e| panic!("permute dispatch: {e}")),
+            Some("editor.permute_lines".to_owned())
+        );
+        assert_eq!(ed.text(), "alpha\nalpha\nbeta\n");
     }
 }
