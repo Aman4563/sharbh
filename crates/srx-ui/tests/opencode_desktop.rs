@@ -514,6 +514,115 @@ mod unix_ui_opencode_tests {
         let _ = fs::remove_dir_all(&state_dir);
         let _ = fs::remove_dir_all(&work_dir);
     }
+
+    #[cfg(any(feature = "gpui-headless", feature = "gpui-native"))]
+    #[test]
+    fn wave10_live_diff_comment_add_resolve_reopen_roundtrip() {
+        use srx_icons::theme::ThemeId;
+        use srx_ui::gpui_app::SharbhDesktopView;
+
+        let srxd_bin = find_srxd();
+        let state_dir = temp_dir("ui-w10-s");
+        let work_dir = temp_dir("ui-w10-w");
+
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args(["--state-dir"])
+                .arg(&state_dir)
+                .args(["--workspace"])
+                .arg(&work_dir)
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+
+        let sock = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !sock.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(sock.exists(), "srxd client.sock did not appear");
+
+        let mut view = SharbhDesktopView::with_workspace_deferred(
+            Some(state_dir.clone()),
+            Some(work_dir.clone()),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+        view.oc_open_diff_comment_composer(Some("src/wave10.rs".to_owned()), Some(17))
+            .unwrap_or_else(|e| panic!("oc_open_diff_comment_composer: {e}"));
+        view.oc.diff_comment_draft =
+            "Check ghp_123456789012345678901234567890123456 lock".to_owned();
+        let optimistic = view
+            .oc_submit_diff_comment()
+            .unwrap_or_else(|e| panic!("oc_submit_diff_comment: {e}"));
+        assert!(optimistic.annotation_id.starts_with("local-comment-"));
+
+        // Poll background IPC until optimistic record is replaced by persisted daemon record.
+        let poll_deadline = Instant::now() + Duration::from_secs(5);
+        let mut persisted_id = None;
+        while Instant::now() < poll_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if let Some(first) = view.oc.diff_comments.first()
+                && !first.annotation_id.starts_with("local-comment-")
+            {
+                persisted_id = Some(first.annotation_id.clone());
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        let aid =
+            persisted_id.unwrap_or_else(|| panic!("timed out waiting for srxd add_diff_comment"));
+
+        let client = DesktopDaemonClient::new(state_dir.clone());
+        let rows = client
+            .list_diff_comments(Some("src/wave10.rs".to_owned()))
+            .unwrap_or_else(|e| panic!("list_diff_comments: {e}"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].annotation_id, aid);
+        assert_eq!(rows[0].line_start, 17);
+        assert!(!rows[0].resolved);
+        assert!(
+            !rows[0]
+                .body
+                .contains("ghp_123456789012345678901234567890123456")
+        );
+
+        // Resolve via SharbhDesktopView and wait for daemon persistence.
+        assert!(view.oc_toggle_resolve_diff_comment(aid.clone()));
+        let resolve_deadline = Instant::now() + Duration::from_secs(5);
+        let mut daemon_resolved = false;
+        while Instant::now() < resolve_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if let Ok(r) = client.list_diff_comments(Some("src/wave10.rs".to_owned()))
+                && r.first().is_some_and(|c| c.resolved)
+            {
+                daemon_resolved = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(daemon_resolved, "srxd did not persist resolved=true");
+
+        // Reopen via SharbhDesktopView and wait for daemon persistence.
+        assert!(!view.oc_toggle_resolve_diff_comment(aid));
+        let reopen_deadline = Instant::now() + Duration::from_secs(5);
+        let mut daemon_reopened = false;
+        while Instant::now() < reopen_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if let Ok(r) = client.list_diff_comments(Some("src/wave10.rs".to_owned()))
+                && r.first().is_some_and(|c| !c.resolved)
+            {
+                daemon_reopened = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(daemon_reopened, "srxd did not persist resolved=false");
+
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+    }
 }
 
 #[test]

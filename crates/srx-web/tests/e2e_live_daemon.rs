@@ -3848,6 +3848,89 @@ done\n",
         assert_eq!(dc_reopen_ssr.status, 200, "{}", dc_reopen_ssr.body);
         assert!(dc_reopen_ssr.body.contains("Reopened diff comment"));
 
+        // Wave 10: SSR diff-comments/add RBAC, path sanitization, secret scrubbing, and SHA-256 content_hash.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let dc_add_deny = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/diff-comments/add",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={obs_tok}&dir=&file_path=src/web_wave10.rs&line_start=23&body=nope"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(dc_add_deny.status, 403, "{}", dc_add_deny.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let dc_add_bad = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/diff-comments/add",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={op_tok}&dir=&file_path=/etc/passwd&line_start=1&body=nope"),
+        );
+        let _ = h.join();
+        assert_eq!(dc_add_bad.status, 200, "{}", dc_add_bad.body);
+        assert!(
+            dc_add_bad.body.contains("Invalid relative file path."),
+            "{}",
+            dc_add_bad.body
+        );
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let dc_add_ok = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/diff-comments/add",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={op_tok}&dir=&file_path=src/web_wave10.rs&line_start=23&body=Check+ghp_123456789012345678901234567890123456+lock"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(dc_add_ok.status, 200, "{}", dc_add_ok.body);
+        assert!(
+            dc_add_ok.body.contains("Added diff comment"),
+            "{}",
+            dc_add_ok.body
+        );
+        assert!(
+            !dc_add_ok
+                .body
+                .contains("ghp_123456789012345678901234567890123456"),
+            "{}",
+            dc_add_ok.body
+        );
+        assert!(!dc_add_ok.body.contains("localStorage"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let dc_w10_list = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/diffs/comments",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(dc_w10_list.status, 200, "{}", dc_w10_list.body);
+        let dc_w10_v: Value =
+            serde_json::from_str(&dc_w10_list.body).unwrap_or_else(|e| panic!("w10 json: {e}"));
+        let w10_row = dc_w10_v
+            .as_array()
+            .and_then(|arr| arr.iter().find(|r| r["file_path"] == "src/web_wave10.rs"))
+            .unwrap_or_else(|| panic!("missing src/web_wave10.rs row: {}", dc_w10_list.body));
+        assert_eq!(w10_row["line_start"], 23);
+        let w10_body = w10_row["body"].as_str().unwrap_or_default();
+        assert!(!w10_body.contains("ghp_123456789012345678901234567890123456"));
+        let w10_oid = w10_row["base_oid_hex"].as_str().unwrap_or_default();
+        assert_eq!(w10_oid.len(), 64);
+        assert!(w10_oid.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_ne!(
+            w10_oid,
+            srx_policy::hub::sha256_hex_lower("0".repeat(64).as_bytes())
+        );
+
         // Wave 12: session update (Observer 403 / Operator 200), include_archived, SSR rename + restore.
         let h = spawn_one_shot(Arc::clone(&server));
         let upd_deny = send_http(

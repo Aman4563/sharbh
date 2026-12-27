@@ -15933,34 +15933,65 @@ fn dispatch(
                         }
                     }
                     "/workspace/daemon/diff-comments/add" => {
-                        let file_path = form.get("file_path").cloned().unwrap_or_default();
-                        let line_start = form
-                            .get("line_start")
-                            .and_then(|s| s.parse::<u32>().ok())
-                            .unwrap_or(1);
-                        let line_end = form
-                            .get("line_end")
-                            .and_then(|s| s.parse::<u32>().ok())
-                            .unwrap_or(line_start);
-                        let body = form.get("body").cloned().unwrap_or_default();
-                        match add_daemon_diff_comment(
-                            sd,
-                            &DiffCommentAddReq {
-                                worktree_id: None,
-                                file_path,
-                                content_hash: "0".repeat(64),
-                                line_start,
-                                line_end,
-                                author: session.sas_code.clone(),
-                                body,
-                                session_id: None,
-                            },
-                        ) {
-                            Ok(c) => (
-                                "alert-ok",
-                                format!("Added diff comment {}.", c.annotation_id),
-                            ),
-                            Err(e) => ("alert-bad", e.to_string()),
+                        fn sanitize_web_diff_comment_path(raw: &str) -> Option<String> {
+                            use std::path::{Component, Path};
+                            let mut trimmed = raw.trim();
+                            while let Some(rest) = trimmed.strip_prefix("./") {
+                                trimmed = rest;
+                            }
+                            if trimmed.is_empty()
+                                || trimmed.starts_with('/')
+                                || trimmed.contains('\0')
+                            {
+                                return None;
+                            }
+                            let path = Path::new(trimmed);
+                            if path.is_absolute()
+                                || path
+                                    .components()
+                                    .any(|c| matches!(c, Component::ParentDir | Component::RootDir))
+                            {
+                                return None;
+                            }
+                            Some(trimmed.to_owned())
+                        }
+                        let raw_path = form.get("file_path").map(String::as_str).unwrap_or("");
+                        if let Some(file_path) = sanitize_web_diff_comment_path(raw_path) {
+                            let line_start = form
+                                .get("line_start")
+                                .and_then(|s| s.parse::<u32>().ok())
+                                .unwrap_or(1)
+                                .max(1);
+                            let line_end = form
+                                .get("line_end")
+                                .and_then(|s| s.parse::<u32>().ok())
+                                .unwrap_or(line_start)
+                                .max(line_start);
+                            let body = form.get("body").cloned().unwrap_or_default();
+                            let content_hash = srx_policy::hub::sha256_hex_lower(
+                                format!("{file_path}:{line_start}:{body}").as_bytes(),
+                            );
+                            match add_daemon_diff_comment(
+                                sd,
+                                &DiffCommentAddReq {
+                                    worktree_id: None,
+                                    file_path,
+                                    content_hash,
+                                    line_start,
+                                    line_end,
+                                    author: session.sas_code.clone(),
+                                    body,
+                                    session_id: None,
+                                },
+                            ) {
+                                Ok(c) => (
+                                    "alert-ok",
+                                    format!("Added diff comment {}.", c.annotation_id),
+                                ),
+                                Err(e) => ("alert-bad", e.to_string()),
+                            }
+                        } else {
+                            ("alert-bad", "Invalid relative file path.".to_owned())
                         }
                     }
                     "/workspace/daemon/diff-comments/resolve" => {
