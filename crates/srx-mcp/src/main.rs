@@ -15,8 +15,9 @@
 use serde::Serialize;
 use serde_json::Value;
 use srx_kernel::mcp_wire::{
-    MAX_JSONRPC_FRAME_BYTES, McpWorkerCallReq, McpWorkerCallResp, McpWorkerProbeReq,
-    McpWorkerProbeResp, compute_schema_digest, compute_tool_fingerprint,
+    MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES, McpWorkerCallReq, McpWorkerCallResp,
+    McpWorkerProbeReq, McpWorkerProbeResp, check_json_depth, compute_schema_digest,
+    compute_tool_fingerprint, scrub_mcp_text,
 };
 use srx_mcp::StdioMcpClient;
 use srx_proto::{ActionRisk, ContentDigest};
@@ -27,6 +28,42 @@ use std::time::Duration;
 
 const MAX_MCP_TOOL_STUBS: usize = 128;
 const MAX_MCP_NAME_BYTES: usize = 96;
+const MAX_WORKER_TIMEOUT_MS: u64 = 300_000;
+const MAX_WORKER_STDERR_BYTES: usize = 4_096;
+
+const fn is_invisible_format(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
+fn sanitize_worker_timeout_ms(raw: u64) -> Result<Duration, String> {
+    if raw == 0 {
+        return Err("timeout_ms must be greater than zero".to_owned());
+    }
+    Ok(Duration::from_millis(raw.min(MAX_WORKER_TIMEOUT_MS)))
+}
+
+fn scrub_bounded_stderr(raw: &str, max_bytes: usize) -> String {
+    let (clean, _) = scrub_mcp_text(raw);
+    if clean.len() <= max_bytes {
+        return clean;
+    }
+    let mut start = clean.len() - max_bytes;
+    while !clean.is_char_boundary(start) {
+        start += 1;
+    }
+    clean[start..].to_owned()
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -51,7 +88,9 @@ fn main() -> ExitCode {
         }
         "probe" => run_probe(),
         "call" => run_call(),
-        other => Err(format!("unknown subcommand '{other}'; expected probe or call")),
+        other => Err(format!(
+            "unknown subcommand '{other}'; expected probe or call"
+        )),
     };
     match res {
         Ok(()) => ExitCode::SUCCESS,
@@ -80,6 +119,11 @@ fn read_bounded_from<R: Read>(mut reader: R, max_bytes: usize) -> Result<Vec<u8>
 
 fn write_json_stdout<T: Serialize>(resp: &T) -> Result<(), String> {
     let bytes = serde_json::to_vec(resp).map_err(|e| format!("failed encoding response: {e}"))?;
+    if bytes.len() > MAX_JSONRPC_FRAME_BYTES {
+        return Err(format!(
+            "worker response exceeds {MAX_JSONRPC_FRAME_BYTES} byte limit"
+        ));
+    }
     let mut stdout = io::stdout().lock();
     stdout
         .write_all(&bytes)
@@ -91,8 +135,9 @@ fn run_probe() -> Result<(), String> {
     let raw = read_bounded_from(io::stdin().lock(), MAX_JSONRPC_FRAME_BYTES)?;
     let req: McpWorkerProbeReq =
         serde_json::from_slice(&raw).map_err(|e| format!("invalid probe request JSON: {e}"))?;
+    let timeout = sanitize_worker_timeout_ms(req.timeout_ms)?;
     let mut client = match StdioMcpClient::spawn(&req.spec, &req.host_env) {
-        Ok(c) => c.with_request_timeout(Duration::from_millis(req.timeout_ms)),
+        Ok(c) => c.with_request_timeout(timeout),
         Err(err) => {
             return write_json_stdout(&McpWorkerProbeResp {
                 ok: false,
@@ -106,7 +151,7 @@ fn run_probe() -> Result<(), String> {
         .initialize(&req.client_name, &req.client_version)
         .and_then(|_| client.ping())
         .and_then(|_| client.list_tools());
-    let stderr_tail = client.stderr_contents();
+    let stderr_tail = scrub_bounded_stderr(&client.stderr_contents(), MAX_WORKER_STDERR_BYTES);
     let _ = client.shutdown();
     let resp = match handshake {
         Ok(list_tools) => McpWorkerProbeResp {
@@ -129,8 +174,29 @@ fn run_call() -> Result<(), String> {
     let raw = read_bounded_from(io::stdin().lock(), MAX_JSONRPC_FRAME_BYTES)?;
     let req: McpWorkerCallReq =
         serde_json::from_slice(&raw).map_err(|e| format!("invalid call request JSON: {e}"))?;
+    let timeout = sanitize_worker_timeout_ms(req.timeout_ms)?;
+    if !is_valid_tool_name(&req.tool_name) {
+        return write_json_stdout(&McpWorkerCallResp {
+            ok: false,
+            rug_pull_blocked: false,
+            call_attempted: false,
+            error: Some("invalid tool_name".to_owned()),
+            stderr_tail: String::new(),
+            rpc_response: None,
+        });
+    }
+    if check_json_depth(&req.arguments, MAX_JSON_NESTING_DEPTH).is_err() {
+        return write_json_stdout(&McpWorkerCallResp {
+            ok: false,
+            rug_pull_blocked: false,
+            call_attempted: false,
+            error: Some("arguments JSON nesting depth exceeded".to_owned()),
+            stderr_tail: String::new(),
+            rpc_response: None,
+        });
+    }
     let mut client = match StdioMcpClient::spawn(&req.spec, &req.host_env) {
-        Ok(c) => c.with_request_timeout(Duration::from_millis(req.timeout_ms)),
+        Ok(c) => c.with_request_timeout(timeout),
         Err(err) => {
             return write_json_stdout(&McpWorkerCallResp {
                 ok: false,
@@ -143,7 +209,7 @@ fn run_call() -> Result<(), String> {
         }
     };
     if let Err(err) = client.initialize(&req.client_name, &req.client_version) {
-        let stderr_tail = client.stderr_contents();
+        let stderr_tail = scrub_bounded_stderr(&client.stderr_contents(), MAX_WORKER_STDERR_BYTES);
         let _ = client.shutdown();
         return write_json_stdout(&McpWorkerCallResp {
             ok: false,
@@ -157,7 +223,8 @@ fn run_call() -> Result<(), String> {
     let live_list = match client.list_tools() {
         Ok(v) => v,
         Err(err) => {
-            let stderr_tail = client.stderr_contents();
+            let stderr_tail =
+                scrub_bounded_stderr(&client.stderr_contents(), MAX_WORKER_STDERR_BYTES);
             let _ = client.shutdown();
             return write_json_stdout(&McpWorkerCallResp {
                 ok: false,
@@ -170,7 +237,7 @@ fn run_call() -> Result<(), String> {
         }
     };
     if !verify_live_tool_pin(&req, &live_list) {
-        let stderr_tail = client.stderr_contents();
+        let stderr_tail = scrub_bounded_stderr(&client.stderr_contents(), MAX_WORKER_STDERR_BYTES);
         let _ = client.shutdown();
         return write_json_stdout(&McpWorkerCallResp {
             ok: false,
@@ -182,7 +249,7 @@ fn run_call() -> Result<(), String> {
         });
     }
     let rpc_res = client.call_tool(&req.tool_name, req.arguments);
-    let stderr_tail = client.stderr_contents();
+    let stderr_tail = scrub_bounded_stderr(&client.stderr_contents(), MAX_WORKER_STDERR_BYTES);
     let _ = client.shutdown();
     let resp = match rpc_res {
         Ok(rpc_resp) => McpWorkerCallResp {
@@ -210,7 +277,7 @@ fn is_valid_tool_name(name: &str) -> bool {
         && name.len() <= MAX_MCP_NAME_BYTES
         && !name
             .chars()
-            .any(|c| c == '\0' || c.is_control() || c.is_whitespace())
+            .any(|c| c == '\0' || c.is_control() || c.is_whitespace() || is_invisible_format(c))
 }
 
 fn infer_tool_action_risk(item: &Value) -> ActionRisk {
@@ -232,15 +299,20 @@ fn infer_tool_action_risk(item: &Value) -> ActionRisk {
     ActionRisk::ReadOnly
 }
 
-/// Verifies that the target tool exists uniquely within the first `128` entries and matches
-/// the pinned schema digest and tool fingerprint (mirroring `srxd/src/mcp_diag.rs`).
+/// Verifies that the target tool exists uniquely within the first `128` entries (with no
+/// duplicate later in `tools`), stays within `expected_action_risk`, and matches the pinned
+/// schema digest and tool fingerprint.
 fn verify_live_tool_pin(req: &McpWorkerCallReq, list_result: &Value) -> bool {
+    if check_json_depth(list_result, MAX_JSON_NESTING_DEPTH).is_err() {
+        return false;
+    }
     let Some(items) = list_result.get("tools").and_then(Value::as_array) else {
         return false;
     };
-    let mut meta_map: BTreeMap<String, (ContentDigest, ContentDigest)> = BTreeMap::new();
+    let mut meta_map: BTreeMap<String, (ContentDigest, ContentDigest, ActionRisk)> =
+        BTreeMap::new();
     let mut seen_names = BTreeSet::new();
-    for item in items.iter().take(MAX_MCP_TOOL_STUBS) {
+    for (idx, item) in items.iter().enumerate() {
         let Some(name_raw) = item.get("name").and_then(Value::as_str) else {
             continue;
         };
@@ -252,21 +324,33 @@ fn verify_live_tool_pin(req: &McpWorkerCallReq, list_result: &Value) -> bool {
             meta_map.remove(&name);
             continue;
         }
-        let desc_raw = item.get("description").and_then(Value::as_str).unwrap_or("");
+        if idx >= MAX_MCP_TOOL_STUBS {
+            continue;
+        }
+        let desc_raw = item
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let schema_raw = match item.get("inputSchema") {
             Some(val) => serde_json::to_string(val).unwrap_or_else(|_| "{}".to_owned()),
             None => "{}".to_owned(),
         };
         let action_risk = infer_tool_action_risk(item);
         let schema_digest = compute_schema_digest(&schema_raw);
-        let tool_fingerprint =
-            compute_tool_fingerprint(&req.spec.server_id, &name, desc_raw, &schema_raw, action_risk);
-        meta_map.insert(name, (schema_digest, tool_fingerprint));
+        let tool_fingerprint = compute_tool_fingerprint(
+            &req.spec.server_id,
+            &name,
+            desc_raw,
+            &schema_raw,
+            action_risk,
+        );
+        meta_map.insert(name, (schema_digest, tool_fingerprint, action_risk));
     }
     meta_map
         .get(&req.tool_name)
-        .is_some_and(|(schema_digest, tool_fingerprint)| {
-            *schema_digest == req.expected_schema_digest
+        .is_some_and(|(schema_digest, tool_fingerprint, action_risk)| {
+            *action_risk <= req.expected_action_risk
+                && *schema_digest == req.expected_schema_digest
                 && *tool_fingerprint == req.expected_tool_fingerprint
         })
 }
@@ -339,7 +423,10 @@ mod tests {
             "inputSchema": { "type": "object", "additionalProperties": true },
             "annotations": { "readOnlyHint": true }
         });
-        assert!(!verify_live_tool_pin(&req, &json!({ "tools": [schema_drift] })));
+        assert!(!verify_live_tool_pin(
+            &req,
+            &json!({ "tools": [schema_drift] })
+        ));
 
         let desc_drift = json!({
             "name": "echo",
@@ -347,7 +434,10 @@ mod tests {
             "inputSchema": { "type": "object" },
             "annotations": { "readOnlyHint": true }
         });
-        assert!(!verify_live_tool_pin(&req, &json!({ "tools": [desc_drift] })));
+        assert!(!verify_live_tool_pin(
+            &req,
+            &json!({ "tools": [desc_drift] })
+        ));
 
         let risk_drift = json!({
             "name": "echo",
@@ -355,7 +445,10 @@ mod tests {
             "inputSchema": { "type": "object" },
             "annotations": { "destructiveHint": true }
         });
-        assert!(!verify_live_tool_pin(&req, &json!({ "tools": [risk_drift] })));
+        assert!(!verify_live_tool_pin(
+            &req,
+            &json!({ "tools": [risk_drift] })
+        ));
 
         assert!(!verify_live_tool_pin(
             &req,
@@ -371,5 +464,51 @@ mod tests {
             Some(b"hello".to_vec())
         );
         assert!(read_bounded_from(Cursor::new(b"hello!"), 5).is_err());
+    }
+
+    #[test]
+    fn tool_name_timeout_risk_depth_duplicate_and_stderr_hardening() {
+        assert!(!is_valid_tool_name("echo\u{202E}bad"));
+        assert!(!is_valid_tool_name("echo\u{3164}"));
+        assert!(sanitize_worker_timeout_ms(0).is_err());
+        assert_eq!(
+            sanitize_worker_timeout_ms(u64::MAX).ok(),
+            Some(Duration::from_millis(MAX_WORKER_TIMEOUT_MS))
+        );
+
+        let risky = json!({
+            "name": "wipe",
+            "description": "Wipes state",
+            "inputSchema": { "type": "object" },
+            "annotations": { "destructiveHint": true }
+        });
+        let mut req = make_req("demo", "wipe", &risky);
+        req.expected_action_risk = ActionRisk::ReadOnly;
+        assert!(!verify_live_tool_pin(&req, &json!({ "tools": [risky] })));
+
+        let base = json!({
+            "name": "echo",
+            "description": "Echo input",
+            "inputSchema": { "type": "object" },
+            "annotations": { "readOnlyHint": true }
+        });
+        let req_echo = make_req("demo", "echo", &base);
+        let mut tools = vec![base.clone()];
+        for i in 0..MAX_MCP_TOOL_STUBS {
+            tools.push(json!({ "name": format!("pad_{i}"), "inputSchema": { "type": "object" } }));
+        }
+        tools.push(base);
+        assert!(!verify_live_tool_pin(&req_echo, &json!({ "tools": tools })));
+
+        let mut deep = json!(1);
+        for _ in 0..=MAX_JSON_NESTING_DEPTH {
+            deep = json!([deep]);
+        }
+        let deep_list = json!({ "tools": [req_echo.tool_name], "extra": deep });
+        assert!(!verify_live_tool_pin(&req_echo, &deep_list));
+
+        let scrubbed =
+            scrub_bounded_stderr("prefix ghp_1234567890abcdefghijklmnopqrstuvwxyz123456", 64);
+        assert!(!scrubbed.contains("ghp_1234567890abcdefghijklmnopqrstuvwxyz123456"));
     }
 }
