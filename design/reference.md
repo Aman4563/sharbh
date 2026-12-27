@@ -446,6 +446,16 @@ Work inside a portable worktree: `${SRX_WORKTREE_ROOT:-../worktrees}/<repo>-<slu
 23. **Cross-portal link pass (`sn-site`, `pn-site`, `srx-site` `routes.rs`)** (Modify after Batches 1–3 deploy)
     * Link other Trika `/docs/search/` and `/reference/` pages only after each target URL returns HTTP `200`.
 
+### Batch 5 — Mandrh Substrate Parity and Vyuha Cross-Links
+
+24. **`SharbhDev/mandrh` reference catalog and `refcheck_core.rs`** (Completed at `5db3160f`, synced to `MN-1..MN-3` at `1e7bfa9`)
+    * `crates/mn-cli/src/ref_catalog.rs` generates `.srx/reference-facts.yaml` with `21` `cmd:` rows (including `attest-sim`, `ring0-sim`, `xtask mn2`, and `xtask mn3`) and `measured` status for `MN-1.1..MN-3.1`.
+    * `crates/mn-xtask/src/refcheck_core.rs` locks SHA-256 `533d49e90763fc4ccf0848960baece4e1e7dbd25246d1a2980f828894b449dd8`. That file is byte-identical across `shulni`, `prangri`, and `mandrh`.
+    * `crates/mn-site` emits `mandrh.dev/reference/` and `mandrh.dev/docs/search/` with `<!--email_off-->` wrappers and `0 B` WASM.
+25. **Bidirectional 4-repo Vyuha cross-portal links** (Completed)
+    * `shulni` (`a8ddf8fd`), `prangri` (`08482657`), and `sharbh` (`7bd9a3bb`) link `mandrh.dev/learn/`, `mandrh.dev/reference/`, and `mandrh.dev/docs/search/`.
+    * `mandrh` links `sharbh.dev`, `shulni.dev`, and `prangri.dev` across its learn and reference portals.
+
 ### Verification Plan
 
 * **Format and lint:**

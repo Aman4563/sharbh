@@ -320,6 +320,15 @@ Each Trika repository (`sharbh`, standalone submodule `prangri/` at [SharbhDev/p
     * **Type / Scope:** CI verification.
     * **Proposed Changes:** Add an `external-fork-smoke` job. Verify standalone clone, `cargo xtask install-hooks`, and a DCO commit without SSH signing.
 
+### Vyuha Expansion: Mandrh (4-Repo Parity)
+
+`SharbhDev/mandrh` (`mn`, `ADR-0033`) now matches the Trika onboarding layout across all four Vyuha repositories.
+
+* **Onboarding hub and front-doors:** `learn/` holds `README.md`, `quickstart.md`, `intern.md`, `developer.md`, `architect.md`, `manager.md`, `cookbook-mn0.md`, and `troubleshooting.md`. Canonical doors sit in `.agents/doors/{onboard,start,land}.md`.
+* **Practice katas (`rustc_test`):** `learn/katas.yaml` registers four offline exercises (`01-pcr11-ratchet`, `02-quote-binding`, `03-branch-budget`, and `04-ring0-iommu`). `cargo xtask learn` runs edits inside gitignored `.srx/learn-scratch/` (not an OS security sandbox).
+* **Shared parity core:** `crates/mn-xtask/src/learn_core.rs` locks SHA-256 `d26521a09ca92ff3bce95ab47763eb96cb3d9a6948c0510a1dcec9252380300c`. That file is byte-identical across `shulni`, `prangri`, `sharbh`, and `mandrh`.
+* **Static portal routes:** `crates/mn-site` publishes `mandrh.dev/learn/`, `mandrh.dev/learn/<slug>/`, and `mandrh.dev/learn/katas/` under `script-src 'self'` (`assets/prefs.js`, `0 B` WASM).
+
 ---
 
 ### Verification Plan
