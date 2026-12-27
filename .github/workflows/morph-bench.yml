@@ -1,0 +1,104 @@
+name: morph-bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Benchmark mode (headless, native-1440p, or native-4k)'
+        required: true
+        default: 'headless'
+        type: choice
+        options:
+          - headless
+          - native-1440p
+          - native-4k
+      frames:
+        description: 'Frames per tier (1..=10000)'
+        required: true
+        default: '120'
+        type: string
+
+concurrency:
+  group: morph-bench-${{ github.run_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  morph-bench:
+    name: morph-bench (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Run srx-sys hardware probe unit tests
+        shell: bash
+        run: cargo test -p srx-sys hardware
+
+      - name: Run Adaptive Fidelity probe and benchmark
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+          FRAMES: ${{ inputs.frames }}
+          MATRIX_OS: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          case "$FRAMES" in
+            ''|*[!0-9]*)
+              echo "ERROR: frames must be an integer between 1 and 10000"
+              exit 1
+              ;;
+          esac
+          if [ "$FRAMES" -lt 1 ] || [ "$FRAMES" -gt 10000 ]; then
+            echo "ERROR: frames must be between 1 and 10000 (got $FRAMES)"
+            exit 1
+          fi
+          BENCH_ARGS=(--frames "$FRAMES")
+          case "$MODE" in
+            headless)
+              ;;
+            native-1440p)
+              BENCH_ARGS+=(--native --width 1280 --height 720)
+              ;;
+            native-4k)
+              BENCH_ARGS+=(--native --width 1920 --height 1080)
+              ;;
+            *)
+              echo "ERROR: unknown mode '$MODE'"
+              exit 1
+              ;;
+          esac
+          cargo xtask morph probe --json > "morph-probe-${MATRIX_OS}.json"
+          cargo xtask morph bench "${BENCH_ARGS[@]}" --json > "morph-bench-${MATRIX_OS}.json"
+          {
+            echo "### Morph Benchmark (${MATRIX_OS}, mode=${MODE}, frames=${FRAMES})"
+            echo '```text'
+            cargo xtask morph bench "${BENCH_ARGS[@]}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload morph benchmark JSON artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: morph-bench-${{ matrix.os }}
+          path: |
+            morph-probe-${{ matrix.os }}.json
+            morph-bench-${{ matrix.os }}.json
+          retention-days: 30
+          if-no-files-found: warn
