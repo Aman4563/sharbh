@@ -1173,3 +1173,205 @@ fn oidc_jwks_rs256_fails_closed_without_identity_sync() {
         ))
     ));
 }
+
+#[test]
+fn oidc_batch_az_rejects_embedded_key_headers_bad_typ_private_jwk_and_bad_claims() {
+    let sk = SigningKey::from_bytes(&[0x77u8; 32]);
+    let pk = sk.verifying_key().to_bytes();
+    let jwks = jwks_for(&sk, "k1");
+    let now = 1_700_000_000i64;
+    let base_claims = || {
+        serde_json::json!({
+            "iss": "https://idp.example.com",
+            "sub": "alice",
+            "aud": "sharbh-cli",
+            "iat": now - 10,
+            "nbf": now - 10,
+            "exp": now + 600,
+        })
+    };
+    let sign_raw_hdr = |hdr: serde_json::Value, body: serde_json::Value| -> String {
+        let h = base64url_nopad(hdr.to_string().as_bytes());
+        let p = base64url_nopad(body.to_string().as_bytes());
+        let si = format!("{h}.{p}");
+        let sig = sk.sign(si.as_bytes()).to_bytes();
+        format!("{si}.{}", base64url_nopad(&sig))
+    };
+
+    for field in ["jwk", "jku", "x5u", "x5c"] {
+        let mut hdr = serde_json::json!({ "alg": "EdDSA", "typ": "JWT", "kid": "k1" });
+        hdr[field] = serde_json::json!("https://evil.invalid/jwks");
+        let jwt = sign_raw_hdr(hdr, base_claims());
+        assert!(
+            verify_oidc_jwt_with_jwks(
+                &jwt,
+                &jwks,
+                "https://idp.example.com",
+                "sharbh-cli",
+                None,
+                now
+            )
+            .is_err(),
+            "expected embedded header {field} rejected"
+        );
+    }
+
+    let bad_typ = sign_raw_hdr(
+        serde_json::json!({ "alg": "EdDSA", "typ": "evil+jwt", "kid": "k1" }),
+        base_claims(),
+    );
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &bad_typ,
+            &jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    let valid_jwt = sign_jwt(&sk, "EdDSA", "k1", &base_claims());
+    let priv_jwks = serde_json::json!({
+        "keys": [{
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "use": "sig",
+            "kid": "k1",
+            "x": base64url_nopad(&pk),
+            "d": base64url_nopad(&[0x11u8; 32]),
+        }]
+    })
+    .to_string();
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &valid_jwt,
+            &priv_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    let bad_ops_jwks = serde_json::json!({
+        "keys": [{
+            "kty": "OKP",
+            "crv": "Ed25519",
+            "use": "sig",
+            "key_ops": ["encrypt"],
+            "kid": "k1",
+            "x": base64url_nopad(&pk),
+        }]
+    })
+    .to_string();
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &valid_jwt,
+            &bad_ops_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    let mut bad_aud = base_claims();
+    bad_aud["aud"] = serde_json::json!(["sharbh-cli", 42]);
+    let bad_aud_jwt = sign_jwt(&sk, "EdDSA", "k1", &bad_aud);
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &bad_aud_jwt,
+            &jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    let mut long_ttl = base_claims();
+    long_ttl["exp"] = serde_json::json!(now + 31 * 86_400);
+    let long_ttl_jwt = sign_jwt(&sk, "EdDSA", "k1", &long_ttl);
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &long_ttl_jwt,
+            &jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    let mut nbf_eq_exp = base_claims();
+    nbf_eq_exp["nbf"] = serde_json::json!(now + 10);
+    nbf_eq_exp["exp"] = serde_json::json!(now + 10);
+    let nbf_eq_exp_jwt = sign_jwt(&sk, "EdDSA", "k1", &nbf_eq_exp);
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &nbf_eq_exp_jwt,
+            &jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    #[cfg(feature = "identity-sync")]
+    {
+        use ring::rand::SystemRandom;
+        use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng)
+            .unwrap_or_else(|e| panic!("gen p256: {e}"));
+        let kp = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+            .unwrap_or_else(|e| panic!("from_pkcs8: {e}"));
+        let pub_bytes = kp.public_key().as_ref();
+        let p256_p: [u8; 32] = [
+            0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+            0xff, 0xff, 0xff, 0xff,
+        ];
+        let oob_jwks = serde_json::json!({
+            "keys": [{
+                "kty": "EC",
+                "crv": "P-256",
+                "use": "sig",
+                "kid": "es-k1",
+                "x": base64url_nopad(&p256_p),
+                "y": base64url_nopad(&pub_bytes[33..65]),
+            }]
+        })
+        .to_string();
+        let h = base64url_nopad(
+            serde_json::json!({ "alg": "ES256", "typ": "JWT", "kid": "es-k1" })
+                .to_string()
+                .as_bytes(),
+        );
+        let p = base64url_nopad(base_claims().to_string().as_bytes());
+        let si = format!("{h}.{p}");
+        let sig = kp
+            .sign(&rng, si.as_bytes())
+            .unwrap_or_else(|e| panic!("sign es256: {e}"));
+        let es_jwt = format!("{si}.{}", base64url_nopad(sig.as_ref()));
+        assert!(
+            verify_oidc_jwt_with_jwks(
+                &es_jwt,
+                &oob_jwks,
+                "https://idp.example.com",
+                "sharbh-cli",
+                None,
+                now
+            )
+            .is_err()
+        );
+    }
+}

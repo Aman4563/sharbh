@@ -1946,13 +1946,32 @@ fn decode_base64url_nopad(input: &str) -> Result<Vec<u8>, IdentityError> {
     Ok(out)
 }
 
+const MAX_OIDC_JWKS_KEYS: usize = 128;
+const MAX_OIDC_AUD_ENTRIES: usize = 64;
+const MAX_OIDC_TOKEN_TTL_SECS: i64 = 30 * 86_400;
+#[cfg(feature = "identity-sync")]
+const P256_FIELD_P: [u8; 32] = [
+    0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+];
+
 #[derive(Deserialize)]
 struct JwtHeaderView {
     alg: String,
     #[serde(default)]
     kid: Option<String>,
     #[serde(default)]
+    typ: Option<String>,
+    #[serde(default)]
     crit: Option<serde_json::Value>,
+    #[serde(default)]
+    jwk: Option<serde_json::Value>,
+    #[serde(default)]
+    jku: Option<serde_json::Value>,
+    #[serde(default)]
+    x5u: Option<serde_json::Value>,
+    #[serde(default)]
+    x5c: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -1971,6 +1990,20 @@ struct JwkEntry {
     kid: Option<String>,
     #[serde(default, rename = "use")]
     key_use: Option<String>,
+    #[serde(default)]
+    key_ops: Option<Vec<String>>,
+    #[serde(default)]
+    d: Option<serde_json::Value>,
+    #[serde(default)]
+    p: Option<serde_json::Value>,
+    #[serde(default)]
+    q: Option<serde_json::Value>,
+    #[serde(default)]
+    dp: Option<serde_json::Value>,
+    #[serde(default)]
+    dq: Option<serde_json::Value>,
+    #[serde(default)]
+    qi: Option<serde_json::Value>,
     #[serde(default)]
     x: Option<String>,
     #[cfg_attr(not(feature = "identity-sync"), allow(dead_code))]
@@ -2040,6 +2073,18 @@ pub fn verify_oidc_jwt_with_jwks(
     if header.crit.is_some() {
         return Err(invalid("JWT header crit extensions are not supported"));
     }
+    if header.jwk.is_some() || header.jku.is_some() || header.x5u.is_some() || header.x5c.is_some()
+    {
+        return Err(invalid("JWT header embedded key references are forbidden"));
+    }
+    if let Some(typ) = header.typ.as_deref()
+        && !(typ.eq_ignore_ascii_case("jwt")
+            || typ.eq_ignore_ascii_case("at+jwt")
+            || typ.eq_ignore_ascii_case("id+jwt")
+            || typ.eq_ignore_ascii_case("application/jwt"))
+    {
+        return Err(invalid("JWT header typ is unsupported"));
+    }
     let Some(kid) = header.kid.filter(|k| {
         !k.trim().is_empty()
             && k.trim() == k
@@ -2050,6 +2095,9 @@ pub fn verify_oidc_jwt_with_jwks(
     };
     let jwks: JwksDoc =
         serde_json::from_str(jwks_json).map_err(|_| invalid("malformed JWKS JSON"))?;
+    if jwks.keys.len() > MAX_OIDC_JWKS_KEYS {
+        return Err(invalid("JWKS exceeds maximum key count"));
+    }
     let matching_kids: Vec<&JwkEntry> = jwks
         .keys
         .iter()
@@ -2061,6 +2109,22 @@ pub fn verify_oidc_jwt_with_jwks(
         ));
     }
     let jwk = matching_kids[0];
+    if jwk.d.is_some()
+        || jwk.p.is_some()
+        || jwk.q.is_some()
+        || jwk.dp.is_some()
+        || jwk.dq.is_some()
+        || jwk.qi.is_some()
+    {
+        return Err(invalid("JWKS entry must not contain private key fields"));
+    }
+    if jwk
+        .key_ops
+        .as_deref()
+        .is_some_and(|ops| !ops.iter().any(|op| op == "verify"))
+    {
+        return Err(invalid("JWKS entry key_ops does not permit verify"));
+    }
     let signing_input = format!("{}.{}", parts[0], parts[1]);
 
     match header.alg.as_str() {
@@ -2131,6 +2195,9 @@ pub fn verify_oidc_jwt_with_jwks(
                 if x_arr.iter().all(|&b| b == 0) || y_arr.iter().all(|&b| b == 0) {
                     return Err(invalid("P-256 JWK contains zero x or y coordinate"));
                 }
+                if x_arr >= P256_FIELD_P || y_arr >= P256_FIELD_P {
+                    return Err(invalid("P-256 JWK coordinate is outside field modulus"));
+                }
                 let mut uncompressed = [0u8; 65];
                 uncompressed[0] = 0x04;
                 uncompressed[1..33].copy_from_slice(&x_arr);
@@ -2151,16 +2218,12 @@ pub fn verify_oidc_jwt_with_jwks(
         "RS256" => {
             #[cfg(feature = "identity-sync")]
             {
-                let jwk = jwks
-                    .keys
-                    .iter()
-                    .find(|k| {
-                        k.kid.as_deref() == Some(kid.as_str())
-                            && k.kty == "RSA"
-                            && k.key_use.as_deref().is_none_or(|u| u == "sig")
-                            && k.alg.as_deref().is_none_or(|a| a == "RS256")
-                    })
-                    .ok_or_else(|| invalid("no matching RSA signing key found in JWKS"))?;
+                if jwk.kty != "RSA"
+                    || !jwk.key_use.as_deref().is_none_or(|u| u == "sig")
+                    || !jwk.alg.as_deref().is_none_or(|a| a == "RS256")
+                {
+                    return Err(invalid("no matching RSA signing key found in JWKS"));
+                }
                 let n_b64 = jwk
                     .n
                     .as_deref()
@@ -2215,6 +2278,9 @@ pub fn verify_oidc_jwt_with_jwks(
 
     let claims: serde_json::Value = serde_json::from_slice(&payload_bytes)
         .map_err(|_| invalid("malformed JWT payload JSON"))?;
+    if !claims.is_object() {
+        return Err(invalid("JWT payload must be a JSON object"));
+    }
     let iss = claims
         .get("iss")
         .and_then(serde_json::Value::as_str)
@@ -2235,7 +2301,10 @@ pub fn verify_oidc_jwt_with_jwks(
     let aud_ok = match claims.get("aud") {
         Some(serde_json::Value::String(s)) => s == expected_audience,
         Some(serde_json::Value::Array(arr)) => {
-            arr.iter().any(|v| v.as_str() == Some(expected_audience))
+            !arr.is_empty()
+                && arr.len() <= MAX_OIDC_AUD_ENTRIES
+                && arr.iter().all(serde_json::Value::is_string)
+                && arr.iter().any(|v| v.as_str() == Some(expected_audience))
         }
         _ => false,
     };
@@ -2259,6 +2328,9 @@ pub fn verify_oidc_jwt_with_jwks(
     if exp <= iat {
         return Err(invalid("JWT exp must be greater than iat"));
     }
+    if exp.saturating_sub(iat) > MAX_OIDC_TOKEN_TTL_SECS {
+        return Err(invalid("JWT lifetime exceeds maximum 30 day TTL"));
+    }
     let (Some(issued_ns), Some(expires_ns)) = (
         iat.checked_mul(1_000_000_000),
         exp.checked_mul(1_000_000_000),
@@ -2269,7 +2341,7 @@ pub fn verify_oidc_jwt_with_jwks(
         let nbf = raw_nbf
             .as_i64()
             .ok_or_else(|| invalid("JWT nbf claim must be an integer"))?;
-        if nbf <= 0 || nbf > exp || nbf > now_secs.saturating_add(MAX_OIDC_CLOCK_SKEW_SECS) {
+        if nbf <= 0 || nbf >= exp || nbf > now_secs.saturating_add(MAX_OIDC_CLOCK_SKEW_SECS) {
             return Err(invalid("JWT nbf is invalid or not yet valid"));
         }
     }
