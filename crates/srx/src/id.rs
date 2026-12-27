@@ -39,16 +39,7 @@ const MAX_DEVICE_LABEL_BYTES: usize = 128;
 const MAX_REVOKE_REASON_BYTES: usize = 256;
 
 fn is_unsafe_identity_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn validate_id_state_dir(dir: &Path) -> Result<(), String> {
@@ -117,6 +108,13 @@ fn validate_label(raw: &str) -> Result<String, String> {
             "Remove hidden or control characters from --label",
         ));
     }
+    if trimmed.to_ascii_lowercase().contains("srx-rk1-") {
+        return Err(ste_err(
+            "Invalid device label",
+            "The device label contains SRX-RK1- recovery kit material",
+            "Use a plain device name without recovery kit text",
+        ));
+    }
     Ok(trimmed.to_owned())
 }
 
@@ -136,6 +134,13 @@ fn validate_reason(raw: Option<String>) -> Result<Option<String>, String> {
             "Invalid revocation reason",
             "The reason contains forbidden control or BiDi characters",
             "Remove hidden or control characters from --reason",
+        ));
+    }
+    if reason.to_ascii_lowercase().contains("srx-rk1-") {
+        return Err(ste_err(
+            "Invalid revocation reason",
+            "The reason contains SRX-RK1- recovery kit material",
+            "Use a plain revocation note without recovery kit text",
         ));
     }
     Ok(Some(reason))

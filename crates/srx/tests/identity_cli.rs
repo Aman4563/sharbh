@@ -1387,6 +1387,51 @@ fn identity_cli_offline_revoke_rotates_v030_vaults_without_pqc_downgrade()
     assert_eq!(doc["max_envelope_ver"], serde_json::json!(2));
     assert_eq!(doc["pqc_xwing_active"], serde_json::json!(true));
 
+    for bad_label in ["sRx-Rk1-LEAK", "Bad\u{00AD}Label", "Bad\u{E0001}Label"] {
+        let out = Command::new(SRX_BIN)
+            .args([
+                "id",
+                "device",
+                "add",
+                "--offline",
+                "--node-id",
+                &"cc".repeat(32),
+                "--label",
+                bad_label,
+                "--surface",
+                "desktop",
+                "--state-dir",
+                sdir,
+                "--json",
+            ])
+            .output()?;
+        assert!(
+            !out.status.success(),
+            "expected device add rejection for {bad_label:?}"
+        );
+    }
+    for bad_reason in ["sRx-Rk1-LEAK", "Bad\u{00AD}Why", "Bad\u{E0001}Why"] {
+        let out = Command::new(SRX_BIN)
+            .args([
+                "id",
+                "device",
+                "revoke",
+                "--offline",
+                "--node-id",
+                &dev_hex,
+                "--reason",
+                bad_reason,
+                "--state-dir",
+                sdir,
+                "--json",
+            ])
+            .output()?;
+        assert!(
+            !out.status.success(),
+            "expected device revoke rejection for {bad_reason:?}"
+        );
+    }
+
     let _ = fs::remove_dir_all(&state);
     Ok(())
 }

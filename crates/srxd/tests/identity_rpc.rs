@@ -1650,3 +1650,152 @@ fn identity_vault_sync_scopes_kiosk_to_vault0_and_rejects_zero_node_ids()
     let _ = fs::remove_dir_all(&workspace);
     Ok(())
 }
+
+#[test]
+fn identity_post_init_rpcs_fail_closed_uninitialized_and_reject_rk_and_unicode_tags()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state_dir = temp_dir("uninit-guard");
+    let workspace = temp_dir("uninit-guard-ws");
+    let mut rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+    rt.axes.egress = EgressTier::LanVpnMesh;
+
+    let hex_aa = "aa".repeat(32);
+    let hex_bb = "bb".repeat(32);
+    for (op, body) in [
+        (
+            CMD_ID_DEVICE_ADD,
+            serde_json::to_vec(&IdDeviceAddReq {
+                node_id_hex: hex_aa.clone(),
+                device_label: "Laptop".to_owned(),
+                surface_kind: SurfaceKind::DesktopGui,
+                vault_mask: None,
+            })?,
+        ),
+        (
+            CMD_ID_DEVICE_REVOKE,
+            serde_json::to_vec(&IdDeviceRevokeReq {
+                node_id_hex: hex_aa.clone(),
+                reason: Some("lost".to_owned()),
+            })?,
+        ),
+        (
+            CMD_ID_LINK_TV,
+            serde_json::to_vec(&IdLinkTvReq {
+                pairing_code: "ABCD-1234".to_owned(),
+                device_label: "TV".to_owned(),
+                tv_node_id_hex: Some(hex_bb.clone()),
+            })?,
+        ),
+        (CMD_ID_RECOVERY_EXPORT, vec![]),
+        (
+            CMD_ID_VAULT_SYNC,
+            serde_json::to_vec(&IdVaultSyncReq {
+                vault_id: Some(srx_proto::VaultId::AppearanceWallboard),
+                actor_surface: Some(SurfaceKind::DesktopGui),
+                write_intent: false,
+            })?,
+        ),
+        (
+            CMD_ID_RECOVERY_ROTATE,
+            serde_json::to_vec(&IdRecoveryRotateReq {
+                new_pk_rec_x25519_hex: hex_bb.clone(),
+                min_envelope_ver: 2,
+                active_secret_providers: vec![],
+            })?,
+        ),
+        (
+            CMD_ID_VAULT_PURGE_CHUNK,
+            serde_json::to_vec(&IdVaultPurgeChunkReq {
+                vault_epoch: 1,
+                chunk_hash_hex: hex_bb.clone(),
+            })?,
+        ),
+        (
+            CMD_ID_POLICY_APPLY,
+            serde_json::to_vec(&PolicyVaultApplyReq {
+                vault_epoch: 1,
+                policy_digest_hex: hex_bb.clone(),
+                approval_receipt: None,
+            })?,
+        ),
+        (
+            CMD_ID_FEDERATION_BIND,
+            serde_json::to_vec(&IdFederationBindReq {
+                jwt: "a.b.c".to_owned(),
+                jwks_json: "{}".to_owned(),
+                expected_issuer: "https://idp.example.com".to_owned(),
+                expected_audience: "sharbh-cli".to_owned(),
+                expected_did_web: None,
+                actor_surface: Some(SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            })?,
+        ),
+        (
+            CMD_ID_FEDERATION_REVOKE,
+            serde_json::to_vec(&IdFederationRevokeReq {
+                attestation_id_hex: hex_aa.clone(),
+            })?,
+        ),
+    ] {
+        assert!(
+            rt.handle_rpc(SocketPlane::Client, &rpc_env(op, body))
+                .is_err(),
+            "expected opcode 0x{op:04X} to fail closed when uninitialized"
+        );
+    }
+    assert!(
+        !state_dir.join("srx-identity.db").exists(),
+        "uninitialized post-init RPCs must not create srx-identity.db"
+    );
+
+    // CMD_ID_INIT rejects SRX-RK1- in device_label without initializing.
+    let bad_init = serde_json::to_vec(&IdInitReq {
+        device_label: "Host SRX-RK1-LEAK".to_owned(),
+        export_recovery_kit: false,
+        source_trust_rank: 4,
+    })?;
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_INIT, bad_init))
+            .is_err()
+    );
+    assert!(!state_dir.join("srx-identity.db").exists());
+
+    let ok_init = serde_json::to_vec(&IdInitReq {
+        device_label: "Primary".to_owned(),
+        export_recovery_kit: false,
+        source_trust_rank: 4,
+    })?;
+    let _ = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_INIT, ok_init))?;
+
+    for bad_label in ["Tag\u{E0001}Host", "Shy\u{00AD}Host", "sRx-Rk1-SECRET"] {
+        let req = serde_json::to_vec(&IdDeviceAddReq {
+            node_id_hex: hex_aa.clone(),
+            device_label: bad_label.to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: None,
+        })?;
+        assert!(
+            rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_ADD, req))
+                .is_err(),
+            "expected device_label rejection for {bad_label:?}"
+        );
+    }
+    for bad_reason in ["Tag\u{E0001}Why", "Shy\u{00AD}Why", "sRx-Rk1-SECRET"] {
+        let req = serde_json::to_vec(&IdDeviceRevokeReq {
+            node_id_hex: hex_aa.clone(),
+            reason: Some(bad_reason.to_owned()),
+        })?;
+        assert!(
+            rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_REVOKE, req))
+                .is_err(),
+            "expected reason rejection for {bad_reason:?}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&workspace);
+    Ok(())
+}

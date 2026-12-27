@@ -38,15 +38,11 @@ const MAX_DEVICE_LABEL_BYTES: usize = 128;
 const MAX_REVOKE_REASON_BYTES: usize = 256;
 
 fn is_unsafe_identity_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-        )
+    srx_proto::is_invisible_or_control(c)
+}
+
+fn contains_recovery_kit_prefix(raw: &str) -> bool {
+    raw.to_ascii_lowercase().contains("srx-rk1-")
 }
 
 fn validate_device_label(raw: &str, default_if_empty: Option<&str>) -> Result<String, DaemonError> {
@@ -69,6 +65,11 @@ fn validate_device_label(raw: &str, default_if_empty: Option<&str>) -> Result<St
             "device_label contains forbidden control or BiDi characters".to_owned(),
         ));
     }
+    if contains_recovery_kit_prefix(trimmed) {
+        return Err(DaemonError::BadRequest(
+            "device_label must not contain recovery kit material".to_owned(),
+        ));
+    }
     Ok(trimmed.to_owned())
 }
 
@@ -86,7 +87,30 @@ fn validate_revoke_reason(raw: Option<String>) -> Result<Option<String>, DaemonE
             "reason contains forbidden control or BiDi characters".to_owned(),
         ));
     }
+    if contains_recovery_kit_prefix(&reason) {
+        return Err(DaemonError::BadRequest(
+            "reason must not contain recovery kit material".to_owned(),
+        ));
+    }
     Ok(Some(reason))
+}
+
+fn open_initialized_identity_store(
+    state_dir: &Path,
+) -> Result<(IdentityStore, IdentityRootRow), DaemonError> {
+    reject_dir_symlink(state_dir)?;
+    let db_path = identity_db_path(state_dir);
+    if !reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)? {
+        return Err(DaemonError::BadRequest(
+            "local SrxId is not initialized".to_owned(),
+        ));
+    }
+    let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
+    let root = store
+        .root()
+        .map_err(|e| DaemonError::Store(e.to_string()))?
+        .ok_or_else(|| DaemonError::BadRequest("local SrxId is not initialized".to_owned()))?;
+    Ok((store, root))
 }
 
 fn reject_dir_symlink(dir: &Path) -> Result<(), DaemonError> {
@@ -713,10 +737,7 @@ impl DaemonRuntime {
             ));
         }
         let device_label = validate_device_label(&req.device_label, None)?;
-        reject_dir_symlink(&self.config.state_dir)?;
-        let db_path = identity_db_path(&self.config.state_dir);
-        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
-        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
+        let (store, _root) = open_initialized_identity_store(&self.config.state_dir)?;
         let entries = store
             .list_id_log()
             .map_err(|e| DaemonError::Store(e.to_string()))?;
@@ -780,10 +801,7 @@ impl DaemonRuntime {
             ));
         }
         let reason = validate_revoke_reason(req.reason)?;
-        reject_dir_symlink(&self.config.state_dir)?;
-        let db_path = identity_db_path(&self.config.state_dir);
-        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
-        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
+        let (store, root) = open_initialized_identity_store(&self.config.state_dir)?;
         let entries = store
             .list_id_log()
             .map_err(|e| DaemonError::Store(e.to_string()))?;
@@ -805,10 +823,7 @@ impl DaemonRuntime {
             .append_id_log(&entry)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
 
-        let min_ver = store
-            .root()
-            .map_err(|e| DaemonError::Store(e.to_string()))?
-            .map_or(1, |r| r.min_envelope_ver.max(1));
+        let min_ver = root.min_envelope_ver.max(1);
         let mut rotated_vaults = Vec::new();
         for vault_id in [
             VaultId::AppearanceWallboard,
@@ -900,14 +915,7 @@ impl DaemonRuntime {
     /// Handles `CMD_ID_RECOVERY_EXPORT` (`0x0D77`) without leaking raw seeds to audit logs.
     pub fn handle_id_recovery_export(&self) -> Result<IdRecoveryExportResp, DaemonError> {
         let now_ns = OsClock::now_ns(&SystemClock);
-        reject_dir_symlink(&self.config.state_dir)?;
-        let db_path = identity_db_path(&self.config.state_dir);
-        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
-        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
-        let root = store
-            .root()
-            .map_err(|e| DaemonError::Store(e.to_string()))?
-            .ok_or_else(|| DaemonError::BadRequest("local SrxId is not initialized".to_owned()))?;
+        let (_store, root) = open_initialized_identity_store(&self.config.state_dir)?;
         self.append_identity_audit(
             "srx-id",
             serde_json::json!({ "op": "recovery_export", "ok": true }).to_string(),
@@ -982,10 +990,7 @@ impl DaemonRuntime {
                 });
             }
         }
-        reject_dir_symlink(&self.config.state_dir)?;
-        let db_path = identity_db_path(&self.config.state_dir);
-        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
-        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
+        let (store, _root) = open_initialized_identity_store(&self.config.state_dir)?;
         let mut synced_vaults = Self::collect_vault_epochs(&store)?;
         synced_vaults.retain(|v| {
             vaults.contains(&v.vault_id)
@@ -1045,14 +1050,7 @@ impl DaemonRuntime {
                 "new_pk_rec_x25519_hex must not be all-zero".to_owned(),
             ));
         }
-        reject_dir_symlink(&self.config.state_dir)?;
-        let db_path = identity_db_path(&self.config.state_dir);
-        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
-        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
-        let root = store
-            .root()
-            .map_err(|e| DaemonError::Store(e.to_string()))?
-            .ok_or_else(|| DaemonError::BadRequest("local SrxId is not initialized".to_owned()))?;
+        let (store, root) = open_initialized_identity_store(&self.config.state_dir)?;
         store
             .update_recovery_key(new_pk, req.min_envelope_ver)
             .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
@@ -1099,19 +1097,7 @@ impl DaemonRuntime {
                 "chunk_hash_hex must not be all-zero".to_owned(),
             ));
         }
-        reject_dir_symlink(&self.config.state_dir)?;
-        let db_path = identity_db_path(&self.config.state_dir);
-        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
-        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
-        if store
-            .root()
-            .map_err(|e| DaemonError::Store(e.to_string()))?
-            .is_none()
-        {
-            return Err(DaemonError::BadRequest(
-                "local SrxId is not initialized".to_owned(),
-            ));
-        }
+        let (store, _root) = open_initialized_identity_store(&self.config.state_dir)?;
         store
             .record_purge_tombstone(chunk_hash, req.vault_epoch, now_ns)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
@@ -1146,19 +1132,7 @@ impl DaemonRuntime {
             ));
         }
         let expected_digest = decode_hex_32(&req.policy_digest_hex)?;
-        reject_dir_symlink(&self.config.state_dir)?;
-        let db_path = identity_db_path(&self.config.state_dir);
-        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
-        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
-        if store
-            .root()
-            .map_err(|e| DaemonError::Store(e.to_string()))?
-            .is_none()
-        {
-            return Err(DaemonError::BadRequest(
-                "local SrxId is not initialized".to_owned(),
-            ));
-        }
+        let (_store, _root) = open_initialized_identity_store(&self.config.state_dir)?;
         let allowed = self.eval_identity_cedar(
             "Peer",
             "actor-peer",
@@ -1246,19 +1220,7 @@ impl DaemonRuntime {
         req: IdFederationBindReq,
     ) -> Result<IdFederationBindResp, DaemonError> {
         let now_ns = OsClock::now_ns(&SystemClock);
-        reject_dir_symlink(&self.config.state_dir)?;
-        let db_path = identity_db_path(&self.config.state_dir);
-        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
-        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
-        if store
-            .root()
-            .map_err(|e| DaemonError::Store(e.to_string()))?
-            .is_none()
-        {
-            return Err(DaemonError::BadRequest(
-                "local SrxId is not initialized".to_owned(),
-            ));
-        }
+        let (store, _root) = open_initialized_identity_store(&self.config.state_dir)?;
         let actor_surface = req.actor_surface.unwrap_or(SurfaceKind::DesktopGui);
         let trust_rank = trust_rank_from_u8(req.source_trust_rank);
         let allowed = self.eval_identity_cedar(
@@ -1400,10 +1362,7 @@ impl DaemonRuntime {
                 "attestation_id_hex must not be all-zero".to_owned(),
             ));
         }
-        reject_dir_symlink(&self.config.state_dir)?;
-        let db_path = identity_db_path(&self.config.state_dir);
-        let _ = reject_symlink_if_exists(&db_path, IDENTITY_DB_FILENAME)?;
-        let store = IdentityStore::open(&db_path).map_err(|e| DaemonError::Store(e.to_string()))?;
+        let (store, _root) = open_initialized_identity_store(&self.config.state_dir)?;
         let revoked = store
             .revoke_federated_binding(id)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
