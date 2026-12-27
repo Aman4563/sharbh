@@ -746,21 +746,60 @@ impl SharbhDesktopView {
                 self.refresh_active_code_lenses();
                 return true;
             }
+            if mod_primary && !shift && !alt && lower_key == "d" {
+                let res = self.dispatch_sublime_command_id("editor.add_next_match");
+                self.apply_action_status(res.map(|_| ()));
+                return true;
+            }
+            if mod_primary && shift && !alt && lower_key == "l" {
+                let res = self.dispatch_sublime_command_id("editor.split_selection_into_lines");
+                self.apply_action_status(res.map(|_| ()));
+                return true;
+            }
+            if (ctrl && platform && !alt && lower_key == "g")
+                || (alt && !ctrl && !platform && !shift && lower_key == "f3")
+            {
+                let res = self.dispatch_sublime_command_id("editor.select_all_matches");
+                self.apply_action_status(res.map(|_| ()));
+                return true;
+            }
+            if !mod_primary && !shift && !alt && lower_key == "tab" {
+                match self.try_expand_sublime_snippet_at_cursor() {
+                    Ok(true) => {
+                        let _ = self.zed_collab.on_local_edit();
+                        return true;
+                    }
+                    Ok(false) => {}
+                    Err(err) => {
+                        self.apply_action_status(Err(err));
+                        return true;
+                    }
+                }
+            }
+            let Some(doc) = self.workspace.active_doc.as_mut() else {
+                self.active_input = InputTarget::None;
+                return false;
+            };
             match lower_key.as_str() {
                 "escape" => {
-                    self.active_input = InputTarget::None;
+                    if doc.collapse_selections_to_primary() {
+                        self.workspace.sync_active_doc_into_map();
+                        self.status_message = "Collapsed to single cursor.".to_owned();
+                    } else {
+                        self.active_input = InputTarget::None;
+                    }
                     return true;
                 }
                 "left" if !mod_primary => {
-                    doc.move_cursor_col(-1);
+                    doc.move_cursor_col_with_extend(-1, shift);
                     return true;
                 }
                 "right" if !mod_primary => {
-                    doc.move_cursor_col(1);
+                    doc.move_cursor_col_with_extend(1, shift);
                     return true;
                 }
                 "up" if !mod_primary => {
-                    doc.move_cursor_line(-1);
+                    doc.move_cursor_line_with_extend(-1, shift);
                     if let Some(vis) = doc.folds.buffer_to_visible_line(doc.cursor_line as u64) {
                         self.code_scroll
                             .scroll_to_item(vis as usize, ScrollStrategy::Nearest);
@@ -768,7 +807,7 @@ impl SharbhDesktopView {
                     return true;
                 }
                 "down" if !mod_primary => {
-                    doc.move_cursor_line(1);
+                    doc.move_cursor_line_with_extend(1, shift);
                     if let Some(vis) = doc.folds.buffer_to_visible_line(doc.cursor_line as u64) {
                         self.code_scroll
                             .scroll_to_item(vis as usize, ScrollStrategy::Nearest);
@@ -776,22 +815,17 @@ impl SharbhDesktopView {
                     return true;
                 }
                 "home" if !mod_primary => {
-                    doc.cursor_col = 0;
+                    doc.move_cursor_line_boundary(false, shift);
                     return true;
                 }
                 "end" if !mod_primary => {
-                    let eol = doc
-                        .visible_lines(doc.cursor_line, 1)
-                        .into_iter()
-                        .next()
-                        .map_or(0, |(_, t)| t.trim_end_matches(['\r', '\n']).chars().count());
-                    doc.cursor_col = eol;
+                    doc.move_cursor_line_boundary(true, shift);
                     return true;
                 }
                 "a" if mod_primary && !shift => {
-                    doc.cursor_line = 0;
-                    doc.cursor_col = 0;
-                    self.code_scroll.scroll_to_item(0, ScrollStrategy::Nearest);
+                    doc.select_all();
+                    self.workspace.sync_active_doc_into_map();
+                    self.status_message = "Selected all text.".to_owned();
                     return true;
                 }
                 "delete" => {

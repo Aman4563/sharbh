@@ -204,26 +204,17 @@ impl TuiEditorState {
     }
 
     fn insert_str(&mut self, text: &str) -> Result<(), TuiError> {
-        let pos = self.primary_byte_offset();
-        let next_char = self
+        let (edits, after) = self
             .session
-            .buffer
-            .byte_to_char(pos)
-            .map(|c| CharOffset(c.0.saturating_add(text.chars().count() as u64)))
-            .unwrap_or(CharOffset(0));
+            .cursors
+            .build_insert_edits(&self.session.buffer, text, text.chars().count())
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
         let ts = self.edit_ts_seq;
         self.edit_ts_seq = self.edit_ts_seq.saturating_add(1);
         self.session
-            .apply_edits(
-                "insert",
-                vec![TextEdit {
-                    range: pos..pos,
-                    replacement: text.to_owned(),
-                }],
-                MultiCursorState::new(CursorSelection::caret(next_char)),
-                ts,
-                true,
-            )
+            .apply_edits("insert", edits, after, ts, true)
             .map_err(|e| TuiError::EditorError {
                 detail: e.to_string(),
             })?;
@@ -240,39 +231,169 @@ impl TuiEditorState {
         Ok(())
     }
 
-    /// Deletes one UTF-8 scalar before the primary caret through `EditorSession`.
+    /// Deletes active selections or one UTF-8 scalar before each cursor.
     pub fn backspace(&mut self) -> Result<bool, TuiError> {
-        let pos = self.primary_byte_offset();
-        if pos.0 == 0 {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_backspace_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
             return Ok(false);
         }
-        let Ok(cur_char) = self.session.buffer.byte_to_char(pos) else {
-            return Ok(false);
-        };
-        if cur_char.0 == 0 {
+        let ts = self.edit_ts_seq;
+        self.edit_ts_seq = self.edit_ts_seq.saturating_add(1);
+        self.session
+            .apply_edits("backspace", edits, after, ts, true)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.dirty = true;
+        Ok(true)
+    }
+
+    /// Deletes active selections or one UTF-8 scalar after each cursor.
+    pub fn delete_forward(&mut self) -> Result<bool, TuiError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_delete_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
             return Ok(false);
         }
-        let prev_char = CharOffset(cur_char.0 - 1);
-        let Ok(prev_byte) = self.session.buffer.char_to_byte(prev_char) else {
+        let ts = self.edit_ts_seq;
+        self.edit_ts_seq = self.edit_ts_seq.saturating_add(1);
+        self.session
+            .apply_edits("delete", edits, after, ts, false)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.dirty = true;
+        Ok(true)
+    }
+
+    /// Selects the entire buffer contents.
+    pub fn select_all(&mut self) {
+        self.session.cursors = MultiCursorState::select_all(&self.session.buffer);
+        self.status_message = "Selected all text".to_owned();
+    }
+
+    /// Collapses multi-cursor or non-empty selections down to a single caret.
+    pub fn collapse_selections_to_primary(&mut self) -> bool {
+        let collapsed = self.session.cursors.collapse_to_primary();
+        if collapsed {
+            self.status_message = "Collapsed to single cursor".to_owned();
+        }
+        collapsed
+    }
+
+    /// Pastes `clipboard` across all active cursors (line-per-cursor when counts match).
+    pub fn paste_at_cursors(&mut self, clipboard: &str) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Paste blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_paste_edits_with_cursors(&self.session.buffer, clipboard)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        let ts = self.edit_ts_seq;
+        self.edit_ts_seq = self.edit_ts_seq.saturating_add(1);
+        self.session
+            .apply_edits("paste", edits, after, ts, false)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Expands a matching imported `.sublime-snippet` `tab_trigger` immediately before the caret.
+    pub fn try_expand_snippet_at_cursor(&mut self) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() || self.imported_sublime_snippets.is_empty() {
+            return Ok(false);
+        }
+        if self.session.cursors.selections.len() != 1
+            || !self.session.cursors.selections[0].is_empty()
+        {
+            return Ok(false);
+        }
+        let end_b = self.primary_byte_offset();
+        let Ok(line_idx) = self.session.buffer.byte_to_line(end_b) else {
             return Ok(false);
         };
+        let Some(line_range) = self.session.buffer.line_byte_range(line_idx) else {
+            return Ok(false);
+        };
+        if end_b.0 <= line_range.start.0 {
+            return Ok(false);
+        }
+        let Ok(prefix) = self.session.buffer.slice_utf8(line_range.start..end_b) else {
+            return Ok(false);
+        };
+        let is_trigger = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+        let Some(start_rel) = prefix
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| is_trigger(*c))
+            .last()
+            .map(|(i, _)| i)
+        else {
+            return Ok(false);
+        };
+        let token = &prefix[start_rel..];
+        let Some(snippet) = self
+            .imported_sublime_snippets
+            .iter()
+            .find(|s| s.tab_trigger == token)
+            .cloned()
+        else {
+            return Ok(false);
+        };
+        let ctx = srx_editor::SnippetContext {
+            filename: Some(self.rel_path.clone()),
+            clipboard: None,
+            selected_text: None,
+        };
+        let expanded = srx_editor::expand_snippet(&snippet.content, ByteOffset(0), &ctx);
+        let start_b = ByteOffset(line_range.start.0.saturating_add(start_rel as u64));
+        let start_char = self
+            .session
+            .buffer
+            .byte_to_char(start_b)
+            .unwrap_or(CharOffset(0));
+        let end_char = CharOffset(
+            start_char
+                .0
+                .saturating_add(expanded.text.chars().count() as u64),
+        );
         let ts = self.edit_ts_seq;
         self.edit_ts_seq = self.edit_ts_seq.saturating_add(1);
         self.session
             .apply_edits(
-                "backspace",
+                "snippet",
                 vec![TextEdit {
-                    range: prev_byte..pos,
-                    replacement: String::new(),
+                    range: start_b..end_b,
+                    replacement: expanded.text,
                 }],
-                MultiCursorState::new(CursorSelection::caret(prev_char)),
+                MultiCursorState::new(CursorSelection::caret(end_char)),
                 ts,
-                true,
+                false,
             )
             .map_err(|e| TuiError::EditorError {
                 detail: e.to_string(),
             })?;
         self.dirty = true;
+        self.status_message = format!("Expanded snippet '{token}'.");
         Ok(true)
     }
 
@@ -397,6 +518,58 @@ impl TuiEditorState {
                 }
                 EditorMacroOp::AddNextMatch => {
                     let _ = self.add_next_occurrence()?;
+                    played += 1;
+                }
+                EditorMacroOp::DeleteRange {
+                    direction: srx_editor::DeleteDir::Backward,
+                    ..
+                } => {
+                    let _ = self.backspace()?;
+                    played += 1;
+                }
+                EditorMacroOp::DeleteRange {
+                    direction: srx_editor::DeleteDir::Forward,
+                    ..
+                } => {
+                    let _ = self.delete_forward()?;
+                    played += 1;
+                }
+                EditorMacroOp::SkipNextMatch => {
+                    let _ = self
+                        .session
+                        .cursors
+                        .skip_next_match(&self.session.buffer)
+                        .map_err(|e| TuiError::EditorError {
+                            detail: e.to_string(),
+                        })?;
+                    played += 1;
+                }
+                EditorMacroOp::SelectAllMatches => {
+                    let _ = self
+                        .session
+                        .cursors
+                        .select_all_matches(&self.session.buffer, MAX_MULTI_CURSOR_LIMIT)
+                        .map_err(|e| TuiError::EditorError {
+                            detail: e.to_string(),
+                        })?;
+                    played += 1;
+                }
+                EditorMacroOp::Reindent if !self.is_large_file_mode() => {
+                    let range = ByteOffset(0)..self.session.buffer.len_bytes();
+                    let edits = srx_editor::reindent_edits(&self.session.buffer, range, "    ")
+                        .map_err(|e| TuiError::EditorError {
+                            detail: e.to_string(),
+                        })?;
+                    let ts = self.edit_ts_seq;
+                    self.edit_ts_seq = self.edit_ts_seq.saturating_add(1);
+                    let after = self.session.cursors.clone();
+                    let _ = self
+                        .session
+                        .apply_edits("editor.reindent", edits, after, ts, false)
+                        .map_err(|e| TuiError::EditorError {
+                            detail: e.to_string(),
+                        })?;
+                    self.dirty = true;
                     played += 1;
                 }
                 _ => {}
@@ -1208,5 +1381,49 @@ foreground = "#333333"
             Some("editor.permute_lines".to_owned())
         );
         assert_eq!(ed.text(), "alpha\nalpha\nbeta\n");
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5h_multicursor_typing_backspace_delete_paste_and_snippet_tab()
+    -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("lib.rs", "alpha beta alpha\ngamma\n");
+        ed.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        assert_eq!(ed.add_next_occurrence()?, 1);
+        assert_eq!(
+            ed.session.cursors.selections[0].ordered(),
+            (CharOffset(0), CharOffset(5))
+        );
+        assert_eq!(ed.add_next_occurrence()?, 2);
+
+        ed.insert_char('X')?;
+        assert_eq!(ed.text(), "X beta X\ngamma\n");
+        ed.insert_char('1')?;
+        assert_eq!(ed.text(), "X1 beta X1\ngamma\n");
+        assert!(ed.backspace()?);
+        assert_eq!(ed.text(), "X beta X\ngamma\n");
+        assert!(ed.undo()?);
+        assert_eq!(ed.text(), "X1 beta X1\ngamma\n");
+        assert!(ed.delete_forward()?);
+        assert_eq!(ed.text(), "X1beta X1gamma\n");
+
+        ed.paste_at_cursors("p1\np2")?;
+        assert_eq!(ed.text(), "X1p1beta X1p2gamma\n");
+
+        assert!(ed.collapse_selections_to_primary());
+        assert_eq!(ed.session.cursors.selections.len(), 1);
+
+        ed.select_all();
+        assert!(ed.delete_forward()?);
+        assert_eq!(ed.text(), "");
+
+        let _ = ed.import_sublime_snippet(
+            r#"<snippet><content><![CDATA[fn ${1:go}() {}]]></content><tabTrigger>fng</tabTrigger></snippet>"#,
+        )?;
+        ed.insert_char('f')?;
+        ed.insert_char('n')?;
+        ed.insert_char('g')?;
+        assert!(ed.try_expand_snippet_at_cursor()?);
+        assert_eq!(ed.text(), "fn go() {}");
+        Ok(())
     }
 }

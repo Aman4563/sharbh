@@ -151,6 +151,13 @@ impl SharbhDesktopView {
             ("Editor: Show Sublime Color Scheme", "Sublime", "eye"),
             ("Editor: Clear Sublime Color Scheme", "Sublime", "x"),
             ("Editor: Reload Sublime Bundle", "Sublime", "refresh"),
+            ("Editor: Add Next Match", "Cmd+D", "plus"),
+            ("Editor: Skip Next Match", "Cmd+K Cmd+D", "chevron-right"),
+            ("Editor: Select All Matches", "Cmd+Ctrl+G", "layers"),
+            ("Editor: Split Selection into Lines", "Cmd+Shift+L", "list"),
+            ("Editor: Reindent", "Sublime", "code"),
+            ("Editor: Wrap Paragraph", "Sublime", "code"),
+            ("Editor: Permute Lines (Sort)", "Sublime", "list"),
             ("Editor: Keymap Vim", "Keymap", "code"),
             ("Editor: Keymap Helix", "Keymap", "code"),
             (
@@ -659,6 +666,34 @@ impl SharbhDesktopView {
             }
             "Editor: Reload Sublime Bundle" => {
                 let res = self.execute_palette_action("editor: reload sublime bundle");
+                self.apply_action_status(res);
+            }
+            "Editor: Add Next Match" => {
+                let res = self.execute_palette_action("editor: add next match");
+                self.apply_action_status(res);
+            }
+            "Editor: Skip Next Match" => {
+                let res = self.execute_palette_action("editor: skip next match");
+                self.apply_action_status(res);
+            }
+            "Editor: Select All Matches" => {
+                let res = self.execute_palette_action("editor: select all matches");
+                self.apply_action_status(res);
+            }
+            "Editor: Split Selection into Lines" => {
+                let res = self.execute_palette_action("editor: split selection into lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Reindent" => {
+                let res = self.execute_palette_action("editor: reindent");
+                self.apply_action_status(res);
+            }
+            "Editor: Wrap Paragraph" => {
+                let res = self.execute_palette_action("editor: wrap paragraph");
+                self.apply_action_status(res);
+            }
+            "Editor: Permute Lines (Sort)" => {
+                let res = self.execute_palette_action("editor: permute lines");
                 self.apply_action_status(res);
             }
             "Tools: Open File" => {
@@ -1222,6 +1257,27 @@ impl SharbhDesktopView {
                     |r| r.join(".srx").join("sublime.toml"),
                 );
                 let _ = self.reload_sublime_bundle_from_path(&path)?;
+            }
+            "editor: add next match" => {
+                let _ = self.dispatch_sublime_command_id("editor.add_next_match")?;
+            }
+            "editor: skip next match" => {
+                let _ = self.dispatch_sublime_command_id("editor.skip_next_match")?;
+            }
+            "editor: select all matches" => {
+                let _ = self.dispatch_sublime_command_id("editor.select_all_matches")?;
+            }
+            "editor: split selection into lines" => {
+                let _ = self.dispatch_sublime_command_id("editor.split_selection_into_lines")?;
+            }
+            "editor: reindent" => {
+                let _ = self.dispatch_sublime_command_id("editor.reindent")?;
+            }
+            "editor: wrap paragraph" => {
+                let _ = self.dispatch_sublime_command_id("editor.wrap_paragraph")?;
+            }
+            "editor: permute lines" => {
+                let _ = self.dispatch_sublime_command_id("editor.permute_lines")?;
             }
             "tools: open file" => {
                 self.open_tool(srx_kit::ToolId::OpenFile)?;

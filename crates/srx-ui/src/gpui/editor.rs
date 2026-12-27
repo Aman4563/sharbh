@@ -391,6 +391,47 @@ impl SharbhDesktopView {
         Ok(expanded.text)
     }
 
+    /// Expands an imported `.sublime-snippet` when its `tab_trigger` immediately precedes the caret.
+    pub fn try_expand_sublime_snippet_at_cursor(&mut self) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if self.imported_sublime_snippets.is_empty() {
+            return Ok(false);
+        }
+        let Some((rel_path, start_b, end_b, token)) =
+            self.workspace.active_doc.as_ref().and_then(|doc| {
+                let (s, e, tok) = doc.word_prefix_before_caret()?;
+                Some((doc.rel_path.clone(), s, e, tok))
+            })
+        else {
+            return Ok(false);
+        };
+        let Some(snippet) = self
+            .imported_sublime_snippets
+            .iter()
+            .find(|s| s.tab_trigger == token)
+            .cloned()
+        else {
+            return Ok(false);
+        };
+        let ctx = srx_editor::SnippetContext {
+            filename: Some(rel_path),
+            clipboard: None,
+            selected_text: None,
+        };
+        let expanded =
+            srx_editor::expand_snippet(&snippet.content, srx_editor::ByteOffset(0), &ctx);
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.replace_byte_range(start_b..end_b, &expanded.text, kiosk)?;
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Expanded snippet '{token}'.");
+        Ok(true)
+    }
+
     /// Passively imports a `.sublime-color-scheme` JSONC document with WCAG AA verification.
     pub fn import_sublime_color_scheme_text(
         &mut self,

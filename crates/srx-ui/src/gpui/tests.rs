@@ -5376,3 +5376,148 @@ fn decoded_raster_to_render_image_swaps_rgba_to_bgra_for_gpui_canvas() {
         )
     );
 }
+
+#[test]
+fn gpui_sublime_wave5h_multicursor_edit_selection_tab_snippet_and_palette() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-sublime-w5h-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(dir.join("main.rs"), "alpha beta alpha\ngamma alpha\n").is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+    view.active_input = InputTarget::EditorCanvas;
+
+    let buf_text = |v: &SharbhDesktopView| {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default()
+    };
+
+    // Place bare caret inside first `alpha`, press Primary+D twice -> selects 2 occurrences.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(2),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("d", None, false, true, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections.len()),
+        Some(1)
+    );
+    assert!(view.handle_key_input_full("d", None, false, true, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections.len()),
+        Some(2)
+    );
+
+    // Typing replaces BOTH matches simultaneously, keeping 2 active cursors.
+    assert!(view.handle_key_input_full("z", Some("z"), false, false, false, false));
+    assert_eq!(buf_text(&view), "z beta z\ngamma alpha\n");
+    assert!(view.handle_key_input_full("9", Some("9"), false, false, false, false));
+    assert_eq!(buf_text(&view), "z9 beta z9\ngamma alpha\n");
+    assert!(view.handle_key_input_full("backspace", None, false, false, false, false));
+    assert_eq!(buf_text(&view), "z beta z\ngamma alpha\n");
+
+    // First Escape collapses to 1 cursor while staying inside EditorCanvas; second exits.
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert_eq!(view.active_input, InputTarget::EditorCanvas);
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections.len()),
+        Some(1)
+    );
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert_eq!(view.active_input, InputTarget::None);
+
+    // Re-enter EditorCanvas, Primary+A selects all, Primary+Shift+L splits lines, Backspace clears, Undo restores.
+    view.active_input = InputTarget::EditorCanvas;
+    assert!(view.handle_key_input_full("a", None, false, true, false, false));
+    assert!(view.handle_key_input_full("l", None, false, true, true, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections.len()),
+        Some(3)
+    );
+    assert!(view.handle_key_input_full("backspace", None, false, false, false, false));
+    assert_eq!(buf_text(&view), "\n\n");
+    assert!(view.handle_key_input_full("z", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "z beta z\ngamma alpha\n");
+
+    // Shift+Right extends selection and typing replaces selected chars.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(0),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("right", None, false, false, true, false));
+    assert!(view.handle_key_input_full("right", None, false, false, true, false));
+    assert!(view.handle_key_input_full("X", Some("X"), false, false, true, false));
+    assert!(buf_text(&view).starts_with("Xbeta z"));
+
+    // Tab snippet expansion replaces trigger in place.
+    assert!(
+        view.import_sublime_snippet_text(
+            r#"<snippet><content><![CDATA[fn ${1:run}() {}]]></content><tabTrigger>fnr</tabTrigger></snippet>"#
+        )
+        .is_ok()
+    );
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.select_all();
+    }
+    assert!(view.handle_key_input_full("f", Some("f"), false, false, false, false));
+    assert!(view.handle_key_input_full("n", Some("n"), false, false, false, false));
+    assert!(view.handle_key_input_full("r", Some("r"), false, false, false, false));
+    assert!(view.handle_key_input_full("tab", None, false, false, false, false));
+    assert_eq!(buf_text(&view), "fn run() {}");
+
+    // Palette transforms permute lines and reindent live.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.select_all();
+    }
+    assert!(view.handle_key_input_full("b", Some("b"), false, false, false, false));
+    assert!(view.handle_key_input_full("enter", None, false, false, false, false));
+    assert!(view.handle_key_input_full("a", Some("a"), false, false, false, false));
+    assert!(view.execute_palette_action("editor: permute lines").is_ok());
+    assert_eq!(buf_text(&view), "a\nb");
+
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.select_all();
+        assert!(
+            doc.replace_byte_range(
+                srx_editor::ByteOffset(0)..doc.buffer.len_bytes(),
+                "fn f() {\nlet x = 1;\n}\n",
+                false,
+            )
+            .is_ok()
+        );
+    }
+    assert!(view.execute_palette_action("editor: reindent").is_ok());
+    assert_eq!(buf_text(&view), "fn f() {\n    let x = 1;\n}\n");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

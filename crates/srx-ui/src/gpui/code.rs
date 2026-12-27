@@ -902,6 +902,7 @@ pub fn render_code_pane(
                                                 if let Some(d) = this.workspace.active_doc.as_mut()
                                                 {
                                                     d.cursor_line = line_idx;
+                                                    d.sync_cursor_state_from_line_col();
                                                     let _ = d.toggle_fold_at_cursor();
                                                 }
                                                 cx.notify();

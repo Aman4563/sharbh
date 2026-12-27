@@ -2453,13 +2453,14 @@ impl TuiApp {
                 let trimmed = rest.trim();
                 let msg = if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("status") {
                     format!(
-                        "[editor] sublime keymap={:?} snippets={} color_scheme={}",
+                        "[editor] sublime keymap={:?} snippets={} color_scheme={} rules={}",
                         self.editor.keymap_preset,
                         self.editor.imported_sublime_snippets.len(),
                         self.editor
                             .imported_sublime_color_scheme
                             .as_ref()
-                            .map_or("none", |s| s.name.as_str())
+                            .map_or("none", |s| s.name.as_str()),
+                        self.editor.imported_sublime_rules.len()
                     )
                 } else if trimmed.eq_ignore_ascii_case("reload") || trimmed.starts_with("reload ") {
                     let raw_path = trimmed

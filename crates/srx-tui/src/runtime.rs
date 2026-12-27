@@ -604,10 +604,24 @@ pub fn handle_key_event(
         && app.composer.buffer.is_empty()
         && !app.leader_hud.active
     {
+        if !app.editor.imported_sublime_rules.is_empty()
+            && let Some(chord) = crossterm_key_to_sublime_chord(key)
+            && let Ok(Some(_)) = app.editor.dispatch_imported_sublime_chord(&chord)
+        {
+            app.zen_mode = app.editor.distraction_free;
+            return TuiLoopAction::Continue;
+        }
         match (key.code, key.modifiers) {
-            // Isolate Tab (0x09) inside Editor pane so it inserts a literal tab instead of FF-139 cycling.
+            (KeyCode::Esc, KeyModifiers::NONE) => {
+                if app.editor.collapse_selections_to_primary() {
+                    return TuiLoopAction::Continue;
+                }
+            }
+            // Isolate Tab (0x09) inside Editor pane: expand matching Sublime snippet or insert literal tab.
             (KeyCode::Tab, KeyModifiers::NONE) => {
-                let _ = app.editor.insert_tab();
+                if !matches!(app.editor.try_expand_snippet_at_cursor(), Ok(true)) {
+                    let _ = app.editor.insert_tab();
+                }
                 return TuiLoopAction::Continue;
             }
             (KeyCode::BackTab, _) => {
@@ -618,6 +632,27 @@ pub fn handle_key_event(
                 let _ = app.editor.backspace();
                 return TuiLoopAction::Continue;
             }
+            (KeyCode::Delete, KeyModifiers::NONE) => {
+                let _ = app.editor.delete_forward();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('a'), mods)
+                if mods.contains(KeyModifiers::CONTROL) && !mods.contains(KeyModifiers::SHIFT) =>
+            {
+                app.editor.select_all();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('l' | 'L'), mods)
+                if mods.contains(KeyModifiers::CONTROL) && mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let _ = app.editor.session.cursors.split_selection_into_lines(
+                    &app.editor.session.buffer,
+                    srx_editor::MAX_MULTI_CURSOR_LIMIT,
+                );
+                let count = app.editor.session.cursors.selections.len();
+                app.editor.status_message = format!("Cursors: {count}");
+                return TuiLoopAction::Continue;
+            }
             (KeyCode::Char('z'), mods) if mods.contains(KeyModifiers::CONTROL) => {
                 let _ = app.editor.undo();
                 return TuiLoopAction::Continue;
@@ -626,13 +661,35 @@ pub fn handle_key_event(
                 let _ = app.editor.redo();
                 return TuiLoopAction::Continue;
             }
+            (KeyCode::Char('u' | 'U'), mods)
+                if mods.contains(KeyModifiers::CONTROL) && mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let _ = app.editor.soft_redo();
+                return TuiLoopAction::Continue;
+            }
             (KeyCode::Char('u'), mods) if mods.contains(KeyModifiers::CONTROL) => {
                 let _ = app.editor.soft_undo();
                 return TuiLoopAction::Continue;
             }
-            (KeyCode::F(2), _) => {
+            (KeyCode::F(2), mods) if mods.contains(KeyModifiers::CONTROL) => {
                 let line = app.editor.current_line();
                 let _ = app.editor.toggle_bookmark(line);
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::F(2), mods) if mods.contains(KeyModifiers::SHIFT) => {
+                let cur = app.editor.current_line();
+                if let Some(ln) = app.editor.prev_bookmark(cur) {
+                    let _ = app.editor.goto_compound(&format!(":{}:1", ln + 1));
+                }
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::F(2), _) => {
+                let cur = app.editor.current_line();
+                if let Some(ln) = app.editor.next_bookmark(cur) {
+                    let _ = app.editor.goto_compound(&format!(":{}:1", ln + 1));
+                } else {
+                    app.editor.status_message = "No bookmarks in active document.".to_owned();
+                }
                 return TuiLoopAction::Continue;
             }
             (KeyCode::Char('d'), mods) if mods.contains(KeyModifiers::CONTROL) => {
@@ -5702,6 +5759,39 @@ pub(crate) fn handle_identity_slash_cmd(
     }
 }
 
+fn crossterm_key_to_sublime_chord(key: KeyEvent) -> Option<String> {
+    let key_name = match key.code {
+        KeyCode::Char(c) if !c.is_control() => c.to_ascii_lowercase().to_string(),
+        KeyCode::F(n) => format!("f{n}"),
+        _ => return None,
+    };
+    let has_mod = key.modifiers.contains(KeyModifiers::CONTROL)
+        || key.modifiers.contains(KeyModifiers::ALT)
+        || key.modifiers.contains(KeyModifiers::SUPER);
+    if !has_mod && !matches!(key.code, KeyCode::F(_)) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if key.modifiers.contains(KeyModifiers::SUPER) {
+        parts.push("primary");
+    }
+    if key.modifiers.contains(KeyModifiers::CONTROL) {
+        parts.push("ctrl");
+    }
+    if key.modifiers.contains(KeyModifiers::ALT) {
+        parts.push("alt");
+    }
+    if key.modifiers.contains(KeyModifiers::SHIFT) {
+        parts.push("shift");
+    }
+    parts.push(&key_name);
+    let chord = parts.join("+");
+    if srx_kit::SafetyCapsuleLock::is_reserved_safety_chord(&chord) {
+        return None;
+    }
+    Some(chord)
+}
+
 #[cfg(test)]
 mod sublime_runtime_tests {
     use super::*;
@@ -6250,5 +6340,136 @@ mod sublime_runtime_tests {
                 .last()
                 .is_some_and(|l| l.contains("rollback handle kept"))
         );
+    }
+
+    #[test]
+    fn tui_runtime_sublime_wave5h_live_key_dispatch_multicursor_and_snippet_tab() {
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+        app.active_pane = crate::app::TuiPane::Editor;
+        app.editor =
+            crate::editor::TuiEditorState::open_text("lib.rs", "alpha beta alpha\ngamma\n");
+        assert!(
+            app.editor
+                .import_sublime_keymap(r#"[{"keys":["alt+b"],"command":"toggle_bookmark"}]"#)
+                .is_ok()
+        );
+        assert!(
+            app.editor
+                .import_sublime_snippet(
+                    r#"<snippet><content><![CDATA[fn ${1:hi}() {}]]></content><tabTrigger>fnh</tabTrigger></snippet>"#,
+                )
+                .is_ok()
+        );
+
+        // Imported alt+b dispatches live bookmark toggle in TuiPane::Editor.
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('b'), KeyModifiers::ALT),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.bookmarked_lines(), vec![0]);
+
+        // Ctrl+D twice from bare caret selects both `alpha` words; typing replaces both.
+        app.editor.session.cursors = srx_editor::MultiCursorState::new(
+            srx_editor::CursorSelection::caret(srx_proto::CharOffset(2)),
+        );
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('Z'), KeyModifiers::NONE),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "Z beta Z\ngamma\n");
+
+        // Escape collapses to 1 cursor.
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.session.cursors.selections.len(), 1);
+
+        // Ctrl+A, Ctrl+Shift+L splits lines, Delete clears all, Ctrl+Z restores.
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(
+                KeyCode::Char('L'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            ),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.session.cursors.selections.len(), 3);
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "\n\n");
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "Z beta Z\ngamma\n");
+
+        // Typing snippet trigger + Tab expands in place.
+        app.editor.select_all();
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),
+            &ctx,
+            None,
+            None,
+        );
+        for ch in ['f', 'n', 'h'] {
+            let _ = handle_key_event(
+                &mut app,
+                KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE),
+                &ctx,
+                None,
+                None,
+            );
+        }
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "fn hi() {}");
     }
 }

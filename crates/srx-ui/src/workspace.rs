@@ -915,7 +915,29 @@ impl EditorDocument {
         self.buffer.char_to_byte(ch).unwrap_or(ByteOffset(0))
     }
 
-    /// Inserts UTF-8 text at the primary cursor (auto-closing pairs for single delimiters).
+    fn sync_single_caret_if_line_col_moved(&mut self) {
+        if self.cursors.selections.len() != 1 || !self.cursors.selections[0].is_empty() {
+            return;
+        }
+        let head = self.cursors.selections[0].head;
+        let clamped = CharOffset(head.0.min(self.buffer.len_chars().0));
+        if let Ok(byte_off) = self.buffer.char_to_byte(clamped)
+            && let Ok((line, col_b)) = self.buffer.byte_to_line_byte_col(byte_off)
+        {
+            let col_start = byte_off.0.saturating_sub(col_b.0);
+            let cur_col = self
+                .buffer
+                .slice_utf8(ByteOffset(col_start)..byte_off)
+                .map(|s| s.chars().count())
+                .unwrap_or(0);
+            if line as usize == self.cursor_line && cur_col == self.cursor_col {
+                return;
+            }
+        }
+        self.sync_cursor_state_from_line_col();
+    }
+
+    /// Inserts UTF-8 text across all active cursors (auto-closing pairs for single delimiters).
     pub fn insert_text_at_cursor(
         &mut self,
         text: &str,
@@ -929,7 +951,7 @@ impl EditorDocument {
                 "BiDi override character rejected in editor input".to_owned(),
             ));
         }
-        let pos = self.cursor_byte_offset();
+        self.sync_single_caret_if_line_col_moved();
         self.push_soft_undo();
         let before = self.cursors.clone();
         let (payload, advance_chars) = if text.chars().count() == 1
@@ -941,20 +963,15 @@ impl EditorDocument {
         } else {
             (text.to_owned(), text.chars().count())
         };
-        let head_char = before
-            .selections
-            .get(before.primary)
-            .map(|s| s.head.0)
-            .unwrap_or(0);
-        let after = MultiCursorState::new(CursorSelection::caret(CharOffset(
-            head_char.saturating_add(advance_chars as u64),
-        )));
+        let (edits, after) = self
+            .cursors
+            .build_insert_edits(&self.buffer, &payload, advance_chars)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
         let ts = self.next_edit_ts();
-        let coalesce = advance_chars == 1 && !payload.contains('\n');
-        let edits = vec![TextEdit {
-            range: pos..pos,
-            replacement: payload,
-        }];
+        let coalesce = advance_chars == 1
+            && !payload.contains('\n')
+            && edits.len() == 1
+            && before.selections[0].is_empty();
         self.undo_tree
             .apply_and_record(
                 &mut self.buffer,
@@ -979,12 +996,12 @@ impl EditorDocument {
         Ok(())
     }
 
-    /// Inserts a newline with automatic indentation matching the current line.
+    /// Inserts a newline with automatic indentation across all active cursors.
     pub fn newline_with_auto_indent(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
         if kiosk_tv {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let pos = self.cursor_byte_offset();
+        self.sync_single_caret_if_line_col_moved();
         self.push_soft_undo();
         let line_text = self
             .buffer
@@ -1001,19 +1018,11 @@ impl EditorDocument {
         let indent = compute_auto_indent(trimmed, 4, true);
         let payload = format!("{eol}{indent}");
         let before = self.cursors.clone();
-        let head_char = before
-            .selections
-            .get(before.primary)
-            .map(|s| s.head.0)
-            .unwrap_or(0);
-        let after = MultiCursorState::new(CursorSelection::caret(CharOffset(
-            head_char.saturating_add(payload.chars().count() as u64),
-        )));
+        let (edits, after) = self
+            .cursors
+            .build_insert_edits(&self.buffer, &payload, payload.chars().count())
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
         let ts = self.next_edit_ts();
-        let edits = vec![TextEdit {
-            range: pos..pos,
-            replacement: payload,
-        }];
         self.undo_tree
             .apply_and_record(
                 &mut self.buffer,
@@ -1038,34 +1047,24 @@ impl EditorDocument {
         Ok(())
     }
 
-    /// Deletes the character immediately before the primary cursor.
+    /// Deletes active selections or the character immediately before each cursor.
     pub fn backspace_at_cursor(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
         if kiosk_tv {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let end_b = self.cursor_byte_offset();
+        self.sync_single_caret_if_line_col_moved();
         self.push_soft_undo();
-        let head_c = self
+        let before = self.cursors.clone();
+        let (edits, after) = self
             .cursors
-            .selections
-            .get(self.cursors.primary)
-            .map(|s| s.head.0)
-            .unwrap_or(0);
-        if head_c == 0 {
+            .build_backspace_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
             return Ok(());
         }
-        let start_c = CharOffset(head_c - 1);
-        let start_b = self
-            .buffer
-            .char_to_byte(start_c)
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let before = self.cursors.clone();
-        let after = MultiCursorState::new(CursorSelection::caret(start_c));
         let ts = self.next_edit_ts();
-        let edits = vec![TextEdit {
-            range: start_b..end_b,
-            replacement: String::new(),
-        }];
+        let coalesce =
+            edits.len() == 1 && before.selections.len() == 1 && before.selections[0].is_empty();
         self.undo_tree
             .apply_and_record(
                 &mut self.buffer,
@@ -1074,7 +1073,7 @@ impl EditorDocument {
                 before,
                 after.clone(),
                 ts,
-                true,
+                coalesce,
             )
             .map_err(|e| SurfaceError::Platform(e.to_string()))?;
         self.session.bookmarks.adjust_for_edits(&edits);
@@ -1091,40 +1090,29 @@ impl EditorDocument {
         Ok(())
     }
 
-    /// Deletes the character immediately after the primary cursor.
+    /// Deletes active selections or the character immediately after each cursor.
     pub fn delete_at_cursor(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
         if kiosk_tv {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let start_b = self.cursor_byte_offset();
+        self.sync_single_caret_if_line_col_moved();
         self.push_soft_undo();
-        let head_c = self
+        let before = self.cursors.clone();
+        let (edits, after) = self
             .cursors
-            .selections
-            .get(self.cursors.primary)
-            .map(|s| s.head.0)
-            .unwrap_or(0);
-        if head_c >= self.buffer.len_chars().0 {
+            .build_delete_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
             return Ok(());
         }
-        let end_b = self
-            .buffer
-            .char_to_byte(CharOffset(head_c + 1))
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        let before = self.cursors.clone();
-        let after = before.clone();
         let ts = self.next_edit_ts();
-        let edits = vec![TextEdit {
-            range: start_b..end_b,
-            replacement: String::new(),
-        }];
         self.undo_tree
             .apply_and_record(
                 &mut self.buffer,
                 "editor.delete",
                 edits.clone(),
                 before,
-                after,
+                after.clone(),
                 ts,
                 false,
             )
@@ -1136,6 +1124,257 @@ impl EditorDocument {
                 unit: MotionUnit::Char,
             });
         }
+        self.cursors = after;
+        self.sync_cursor_line_col_from_state();
+        self.dirty = !self.undo_tree.is_at_saved_checkpoint();
+        self.refresh_derived();
+        Ok(())
+    }
+
+    /// Selects the entire buffer contents.
+    pub fn select_all(&mut self) {
+        self.push_soft_undo();
+        self.cursors = MultiCursorState::select_all(&self.buffer);
+        self.sync_cursor_line_col_from_state();
+    }
+
+    /// Collapses multi-cursor or non-empty selections down to a single caret at the primary head.
+    pub fn collapse_selections_to_primary(&mut self) -> bool {
+        let collapsed = self.cursors.collapse_to_primary();
+        if collapsed {
+            self.sync_cursor_line_col_from_state();
+        }
+        collapsed
+    }
+
+    /// Moves the primary cursor horizontally, optionally extending the selection anchor.
+    pub fn move_cursor_col_with_extend(&mut self, delta: isize, extend: bool) {
+        self.sync_single_caret_if_line_col_moved();
+        if !extend {
+            self.cursors.collapse_to_primary();
+            self.move_cursor_col(delta);
+            return;
+        }
+        let anchor = self
+            .cursors
+            .selections
+            .get(self.cursors.primary)
+            .map(|s| s.anchor)
+            .unwrap_or(CharOffset(0));
+        let Some(range) = self.buffer.line_byte_range(self.cursor_line as u64) else {
+            return;
+        };
+        let line_text = self.buffer.slice_utf8(range.clone()).unwrap_or_default();
+        let trimmed = line_text
+            .strip_suffix("\r\n")
+            .or_else(|| line_text.strip_suffix('\n'))
+            .unwrap_or(&line_text);
+        let max_col = trimmed.chars().count();
+        let next_col = (self.cursor_col as isize)
+            .saturating_add(delta)
+            .clamp(0, max_col as isize) as usize;
+        let line_start_char = self
+            .buffer
+            .byte_to_char(range.start)
+            .unwrap_or(CharOffset(0));
+        let head = CharOffset(line_start_char.0.saturating_add(next_col as u64));
+        self.cursors = MultiCursorState::new(CursorSelection {
+            anchor,
+            head,
+            preferred_col: None,
+        });
+        self.sync_cursor_line_col_from_state();
+    }
+
+    /// Moves the primary cursor vertically, optionally extending the selection anchor.
+    pub fn move_cursor_line_with_extend(&mut self, delta: isize, extend: bool) {
+        self.sync_single_caret_if_line_col_moved();
+        if !extend {
+            self.cursors.collapse_to_primary();
+            self.move_cursor_line(delta);
+            return;
+        }
+        let anchor = self
+            .cursors
+            .selections
+            .get(self.cursors.primary)
+            .map(|s| s.anchor)
+            .unwrap_or(CharOffset(0));
+        let max_line = self.line_count().saturating_sub(1);
+        let next_line = (self.cursor_line as isize)
+            .saturating_add(delta)
+            .clamp(0, max_line as isize) as usize;
+        let Some(range) = self.buffer.line_byte_range(next_line as u64) else {
+            return;
+        };
+        let line_text = self.buffer.slice_utf8(range.clone()).unwrap_or_default();
+        let trimmed = line_text
+            .strip_suffix("\r\n")
+            .or_else(|| line_text.strip_suffix('\n'))
+            .unwrap_or(&line_text);
+        let target_col = self.cursor_col.min(trimmed.chars().count());
+        let line_start_char = self
+            .buffer
+            .byte_to_char(range.start)
+            .unwrap_or(CharOffset(0));
+        let head = CharOffset(line_start_char.0.saturating_add(target_col as u64));
+        self.cursors = MultiCursorState::new(CursorSelection {
+            anchor,
+            head,
+            preferred_col: None,
+        });
+        self.sync_cursor_line_col_from_state();
+    }
+
+    /// Moves the primary cursor to the start or end of the current line, optionally extending.
+    pub fn move_cursor_line_boundary(&mut self, to_end: bool, extend: bool) {
+        self.sync_single_caret_if_line_col_moved();
+        let anchor = self
+            .cursors
+            .selections
+            .get(self.cursors.primary)
+            .map(|s| s.anchor)
+            .unwrap_or(CharOffset(0));
+        let Some(range) = self.buffer.line_byte_range(self.cursor_line as u64) else {
+            return;
+        };
+        let line_text = self.buffer.slice_utf8(range.clone()).unwrap_or_default();
+        let trimmed = line_text
+            .strip_suffix("\r\n")
+            .or_else(|| line_text.strip_suffix('\n'))
+            .unwrap_or(&line_text);
+        let target_col = if to_end { trimmed.chars().count() } else { 0 };
+        let line_start_char = self
+            .buffer
+            .byte_to_char(range.start)
+            .unwrap_or(CharOffset(0));
+        let head = CharOffset(line_start_char.0.saturating_add(target_col as u64));
+        self.cursors = MultiCursorState::new(CursorSelection {
+            anchor: if extend { anchor } else { head },
+            head,
+            preferred_col: None,
+        });
+        self.sync_cursor_line_col_from_state();
+    }
+
+    /// Pastes `clipboard` across all active cursors (line-per-cursor when line counts match).
+    pub fn paste_at_cursors(
+        &mut self,
+        clipboard: &str,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if clipboard.chars().any(is_bidi_override) {
+            return Err(SurfaceError::Platform(
+                "BiDi override character rejected in paste input".to_owned(),
+            ));
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let before = self.cursors.clone();
+        let (edits, after) = self
+            .cursors
+            .build_paste_edits_with_cursors(&self.buffer, clipboard)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let ts = self.next_edit_ts();
+        self.undo_tree
+            .apply_and_record(
+                &mut self.buffer,
+                "editor.paste",
+                edits.clone(),
+                before,
+                after.clone(),
+                ts,
+                false,
+            )
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.session.bookmarks.adjust_for_edits(&edits);
+        self.cursors = after;
+        self.sync_cursor_line_col_from_state();
+        self.dirty = !self.undo_tree.is_at_saved_checkpoint();
+        self.refresh_derived();
+        Ok(())
+    }
+
+    /// Returns `(start_byte, end_byte, token)` for the identifier immediately before a single caret.
+    pub fn word_prefix_before_caret(&self) -> Option<(ByteOffset, ByteOffset, String)> {
+        if self.cursors.selections.len() != 1 || !self.cursors.selections[0].is_empty() {
+            return None;
+        }
+        let end_b = self
+            .buffer
+            .char_to_byte(self.cursors.selections[0].head)
+            .ok()?;
+        let line_idx = self.buffer.byte_to_line(end_b).ok()?;
+        let line_range = self.buffer.line_byte_range(line_idx)?;
+        if end_b.0 <= line_range.start.0 {
+            return None;
+        }
+        let prefix = self.buffer.slice_utf8(line_range.start..end_b).ok()?;
+        let is_trigger_char = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+        let start_rel = prefix
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| is_trigger_char(*c))
+            .last()
+            .map(|(i, _)| i)?;
+        let token = &prefix[start_rel..];
+        if token.is_empty() {
+            return None;
+        }
+        Some((
+            ByteOffset(line_range.start.0.saturating_add(start_rel as u64)),
+            end_b,
+            token.to_owned(),
+        ))
+    }
+
+    /// Replaces `range` with `replacement` atomically through `UndoTree`.
+    pub fn replace_byte_range(
+        &mut self,
+        range: std::ops::Range<ByteOffset>,
+        replacement: &str,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if replacement.chars().any(is_bidi_override) {
+            return Err(SurfaceError::Platform(
+                "BiDi override character rejected in editor input".to_owned(),
+            ));
+        }
+        let start_char = self
+            .buffer
+            .byte_to_char(range.start)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let end_char = CharOffset(
+            start_char
+                .0
+                .saturating_add(replacement.chars().count() as u64),
+        );
+        let before = self.cursors.clone();
+        let after = MultiCursorState::new(CursorSelection::caret(end_char));
+        let edits = vec![TextEdit {
+            range,
+            replacement: replacement.to_owned(),
+        }];
+        let ts = self.next_edit_ts();
+        self.undo_tree
+            .apply_and_record(
+                &mut self.buffer,
+                "editor.replace_range",
+                edits.clone(),
+                before,
+                after.clone(),
+                ts,
+                false,
+            )
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.session.bookmarks.adjust_for_edits(&edits);
+        self.cursors = after;
         self.sync_cursor_line_col_from_state();
         self.dirty = !self.undo_tree.is_at_saved_checkpoint();
         self.refresh_derived();
@@ -1318,12 +1557,69 @@ impl EditorDocument {
                 }
                 Ok(())
             }
-            EditorMacroOp::AddNextMatch
-            | EditorMacroOp::SkipNextMatch
-            | EditorMacroOp::SelectAllMatches
-            | EditorMacroOp::FindNext
-            | EditorMacroOp::FindPrev
-            | EditorMacroOp::Reindent => Ok(()),
+            EditorMacroOp::AddNextMatch => {
+                let _ = self
+                    .cursors
+                    .add_next_match(&self.buffer, srx_editor::MAX_MULTI_CURSOR_LIMIT)
+                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                self.sync_cursor_line_col_from_state();
+                Ok(())
+            }
+            EditorMacroOp::SkipNextMatch => {
+                let _ = self
+                    .cursors
+                    .skip_next_match(&self.buffer)
+                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                self.sync_cursor_line_col_from_state();
+                Ok(())
+            }
+            EditorMacroOp::SelectAllMatches => {
+                let _ = self
+                    .cursors
+                    .select_all_matches(&self.buffer, srx_editor::MAX_MULTI_CURSOR_LIMIT)
+                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                self.sync_cursor_line_col_from_state();
+                Ok(())
+            }
+            EditorMacroOp::Reindent => {
+                let range = ByteOffset(0)..self.buffer.len_bytes();
+                let edits = srx_editor::reindent_edits(&self.buffer, range, "    ")
+                    .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                let changed = edits.iter().any(|edit| {
+                    self.buffer.slice_utf8(edit.range.clone()).ok().as_deref()
+                        != Some(edit.replacement.as_str())
+                });
+                if changed {
+                    let before = self.cursors.clone();
+                    let ts = self.next_edit_ts();
+                    self.undo_tree
+                        .apply_and_record(
+                            &mut self.buffer,
+                            "editor.reindent",
+                            edits.clone(),
+                            before.clone(),
+                            before,
+                            ts,
+                            false,
+                        )
+                        .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+                    self.session.bookmarks.adjust_for_edits(&edits);
+                    let max_char = self.buffer.len_chars();
+                    for sel in &mut self.cursors.selections {
+                        if sel.anchor > max_char {
+                            sel.anchor = max_char;
+                        }
+                        if sel.head > max_char {
+                            sel.head = max_char;
+                        }
+                    }
+                    self.sync_cursor_line_col_from_state();
+                    self.dirty = !self.undo_tree.is_at_saved_checkpoint();
+                    self.refresh_derived();
+                }
+                Ok(())
+            }
+            EditorMacroOp::FindNext | EditorMacroOp::FindPrev => Ok(()),
         });
         self.replaying_macro = prev_replaying;
         match res {
