@@ -847,6 +847,8 @@ pub struct VerSurf73Report {
     pub snippet_xxe_rejected: bool,
     #[serde(default)]
     pub color_scheme_guards_ok: bool,
+    #[serde(default)]
+    pub bundle_disk_guards_ok: bool,
     pub passed: bool,
 }
 
@@ -6214,13 +6216,83 @@ impl DriveRunner {
                     .any(|s| s == "rule:0:foreground")
         });
 
+        let bundle_disk_guards_ok = {
+            let dir = std::env::temp_dir().join(format!("srx-drive-ver73-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let mk_ok = std::fs::create_dir_all(&dir).is_ok();
+            let missing_ok = mk_ok
+                && matches!(
+                    srx_kit::load_sublime_bundle_file(&dir.join("missing.toml")),
+                    Ok(None)
+                );
+            let valid_path = dir.join("sublime.toml");
+            let valid_toml = r##"
+[[keybindings]]
+chord = "Primary+D"
+command = "editor.add_next_match"
+
+[[color_schemes]]
+name = "VerifyDisk"
+[color_schemes.globals]
+background = "#101018"
+foreground = "#f0f0f8"
+"##;
+            let valid_ok = mk_ok
+                && std::fs::write(&valid_path, valid_toml).is_ok()
+                && srx_kit::load_sublime_bundle_file(&valid_path).is_ok_and(|opt| {
+                    opt.is_some_and(|b| {
+                        b.keybindings.len() == 1
+                            && b.color_schemes
+                                .first()
+                                .and_then(srx_kit::SublimeColorScheme::verified_canvas_rgb)
+                                .is_some()
+                    })
+                });
+            let tampered_path = dir.join("tampered.toml");
+            let tampered_toml = r##"
+[[keybindings]]
+chord = "Alt+A"
+command = "editor.add_next_match"
+
+[[color_schemes]]
+name = "TamperedDisk"
+wcag_aa_globals_ok = true
+[color_schemes.globals]
+background = "#222222"
+foreground = "#333333"
+"##;
+            let tampered_ok = mk_ok
+                && std::fs::write(&tampered_path, tampered_toml).is_ok()
+                && srx_kit::load_sublime_bundle_file(&tampered_path).is_ok_and(|opt| {
+                    opt.is_some_and(|b| {
+                        b.keybindings.is_empty()
+                            && b.color_schemes
+                                .first()
+                                .and_then(srx_kit::SublimeColorScheme::verified_canvas_rgb)
+                                .is_none()
+                    })
+                });
+            #[cfg(unix)]
+            let symlink_ok = {
+                let link_path = dir.join("link.toml");
+                mk_ok
+                    && std::os::unix::fs::symlink(&valid_path, &link_path).is_ok()
+                    && srx_kit::load_sublime_bundle_file(&link_path).is_err()
+            };
+            #[cfg(not(unix))]
+            let symlink_ok = true;
+            let _ = std::fs::remove_dir_all(&dir);
+            missing_ok && valid_ok && tampered_ok && symlink_ok
+        };
+
         let passed = oversized_rejected
             && deep_json_rejected
             && project_guards_ok
             && safety_chords_blocked
             && macro_bounded_ok
             && snippet_xxe_rejected
-            && color_scheme_guards_ok;
+            && color_scheme_guards_ok
+            && bundle_disk_guards_ok;
         Ok(VerSurf73Report {
             oversized_rejected,
             deep_json_rejected,
@@ -6229,6 +6301,7 @@ impl DriveRunner {
             macro_bounded_ok,
             snippet_xxe_rejected,
             color_scheme_guards_ok,
+            bundle_disk_guards_ok,
             passed,
         })
     }

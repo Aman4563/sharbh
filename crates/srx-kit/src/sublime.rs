@@ -603,6 +603,83 @@ pub fn parse_imported_sublime_bundle_toml(
     Ok(bundle)
 }
 
+/// Safely loads `<config_dir>/sublime.toml`, rejecting symlinks, non-regular files, and oversized inputs.
+pub fn load_sublime_bundle_file(
+    path: &Path,
+) -> Result<Option<ImportedSublimeBundle>, SublimeImportError> {
+    use std::io::Read;
+
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+        && let Ok(meta) = std::fs::symlink_metadata(parent)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(SublimeImportError::Io(
+            "refusing symlink or non-directory config parent".to_owned(),
+        ));
+    }
+
+    let pre_meta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(SublimeImportError::Io(e.to_string())),
+    };
+    if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
+        return Err(SublimeImportError::Io(format!(
+            "refusing symlink or non-regular sublime bundle: {}",
+            path.display()
+        )));
+    }
+
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(crate::hotexit::unix_o_nofollow() | crate::hotexit::unix_o_nonblock());
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| SublimeImportError::Io(e.to_string()))?;
+    let opened_meta = file
+        .metadata()
+        .map_err(|e| SublimeImportError::Io(e.to_string()))?;
+    if !opened_meta.file_type().is_file() {
+        return Err(SublimeImportError::Io(format!(
+            "opened sublime bundle is not a regular file: {}",
+            path.display()
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (opened_meta.dev(), opened_meta.ino()) != (pre_meta.dev(), pre_meta.ino()) {
+            return Err(SublimeImportError::Io(format!(
+                "sublime bundle changed between stat and open: {}",
+                path.display()
+            )));
+        }
+    }
+    if opened_meta.len() > MAX_SUBLIME_IMPORT_BYTES as u64 {
+        return Err(SublimeImportError::TooLarge {
+            limit: MAX_SUBLIME_IMPORT_BYTES,
+        });
+    }
+
+    let mut bytes = Vec::new();
+    file.take((MAX_SUBLIME_IMPORT_BYTES as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| SublimeImportError::Io(e.to_string()))?;
+    if bytes.len() > MAX_SUBLIME_IMPORT_BYTES {
+        return Err(SublimeImportError::TooLarge {
+            limit: MAX_SUBLIME_IMPORT_BYTES,
+        });
+    }
+    let raw = String::from_utf8(bytes)
+        .map_err(|e| SublimeImportError::Parse(format!("sublime bundle is not UTF-8: {e}")))?;
+    parse_imported_sublime_bundle_toml(&raw).map(Some)
+}
+
 fn is_forbidden_control_or_bidi(ch: char) -> bool {
     ch.is_control()
         || matches!(
@@ -1552,5 +1629,55 @@ foreground = "#333333"
         assert_eq!(reparsed.color_schemes.len(), 1);
         assert_eq!(reparsed.color_schemes[0].wcag_aa_globals_ok, Some(false));
         assert_eq!(reparsed.color_schemes[0].verified_canvas_rgb(), None);
+    }
+
+    #[test]
+    fn load_sublime_bundle_file_enforces_missing_symlink_and_size_caps() {
+        let dir = std::env::temp_dir().join(format!("srx-kit-sublime-w5e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+        let missing = dir.join("missing.toml");
+        assert!(matches!(load_sublime_bundle_file(&missing), Ok(None)));
+
+        let valid = dir.join("sublime.toml");
+        let valid_toml = r##"
+[[snippets]]
+tab_trigger = "w5e"
+content = "fn main() {}"
+
+[[color_schemes]]
+name = "Wave5EDark"
+[color_schemes.globals]
+background = "#101010"
+foreground = "#F0F0F0"
+"##;
+        std::fs::write(&valid, valid_toml).unwrap_or_else(|e| panic!("write valid: {e}"));
+        let loaded = load_sublime_bundle_file(&valid)
+            .unwrap_or_else(|e| panic!("load valid: {e}"))
+            .unwrap_or_else(|| panic!("expected Some(bundle)"));
+        assert_eq!(loaded.snippets.len(), 1);
+        assert_eq!(loaded.color_schemes.len(), 1);
+        assert!(loaded.color_schemes[0].verified_canvas_rgb().is_some());
+
+        let oversized = dir.join("oversized.toml");
+        std::fs::write(&oversized, vec![b' '; MAX_SUBLIME_IMPORT_BYTES + 1])
+            .unwrap_or_else(|e| panic!("write oversized: {e}"));
+        assert!(matches!(
+            load_sublime_bundle_file(&oversized),
+            Err(SublimeImportError::TooLarge { .. })
+        ));
+
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.toml");
+            std::os::unix::fs::symlink(&valid, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+            assert!(matches!(
+                load_sublime_bundle_file(&link),
+                Err(SublimeImportError::Io(_))
+            ));
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

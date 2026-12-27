@@ -2435,6 +2435,37 @@ impl TuiApp {
                 self.push_chat_line(&msg);
                 SlashCommandResult::EditorCmd(msg)
             }
+            "/sublime" => {
+                let trimmed = rest.trim();
+                let msg = if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("status") {
+                    format!(
+                        "[editor] sublime keymap={:?} snippets={} color_scheme={}",
+                        self.editor.keymap_preset,
+                        self.editor.imported_sublime_snippets.len(),
+                        self.editor
+                            .imported_sublime_color_scheme
+                            .as_ref()
+                            .map_or("none", |s| s.name.as_str())
+                    )
+                } else if trimmed.eq_ignore_ascii_case("reload") || trimmed.starts_with("reload ") {
+                    let raw_path = trimmed
+                        .strip_prefix("reload")
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(".srx/sublime.toml");
+                    match self
+                        .editor
+                        .reload_sublime_bundle_from_path(std::path::Path::new(raw_path))
+                    {
+                        Ok(n) => format!("[editor] reloaded sublime bundle entries={n}"),
+                        Err(err) => format!("[editor] sublime reload error: {err}"),
+                    }
+                } else {
+                    "[editor] usage: /sublime [status|reload [path]]".to_owned()
+                };
+                self.push_chat_line(&msg);
+                SlashCommandResult::EditorCmd(msg)
+            }
             "/clear" | "/new" => {
                 self.chat_lines.clear();
                 self.push_chat_line("[session] Started fresh conversation.");
@@ -2974,5 +3005,84 @@ mod ide_dx_tests {
             app.handle_slash_command("/ptc undo", PathRedactionContext::default()),
             SlashCommandResult::PtcCmd("undo".to_owned())
         );
+    }
+
+    #[test]
+    fn tui_slash_sublime_reload_from_disk_and_reject_symlink() {
+        let dir = std::env::temp_dir().join(format!("srx-tui-sublime-w5e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+        let ctx = PathRedactionContext::default();
+        let mut app = TuiApp::new();
+
+        let status = app.handle_slash_command("/sublime status", ctx.clone());
+        assert!(matches!(
+            status,
+            SlashCommandResult::EditorCmd(ref msg)
+                if msg.contains("[editor] sublime keymap=") && msg.contains("snippets=0") && msg.contains("color_scheme=none")
+        ));
+
+        let missing = dir.join("missing.toml");
+        let missing_res = app.handle_slash_command(
+            &format!("/sublime reload {}", missing.display()),
+            ctx.clone(),
+        );
+        assert!(matches!(
+            missing_res,
+            SlashCommandResult::EditorCmd(ref msg)
+                if msg == "[editor] reloaded sublime bundle entries=0"
+        ));
+
+        let valid = dir.join("sublime.toml");
+        let valid_toml = r##"
+[[snippets]]
+tab_trigger = "t5e"
+content = "fn t5e() {}"
+
+[[color_schemes]]
+name = "TuiWave5E"
+[color_schemes.globals]
+background = "#101018"
+foreground = "#f0f0f8"
+"##;
+        std::fs::write(&valid, valid_toml).unwrap_or_else(|e| panic!("write valid: {e}"));
+        let reload_res =
+            app.handle_slash_command(&format!("/sublime reload {}", valid.display()), ctx.clone());
+        assert!(matches!(
+            reload_res,
+            SlashCommandResult::EditorCmd(ref msg)
+                if msg == "[editor] reloaded sublime bundle entries=2"
+        ));
+        assert_eq!(app.editor.imported_sublime_snippets.len(), 1);
+        assert_eq!(
+            app.editor
+                .imported_sublime_color_scheme
+                .as_ref()
+                .map(|s| s.name.as_str()),
+            Some("TuiWave5E")
+        );
+
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.toml");
+            std::os::unix::fs::symlink(&valid, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+            let link_res = app
+                .handle_slash_command(&format!("/sublime reload {}", link.display()), ctx.clone());
+            assert!(matches!(
+                link_res,
+                SlashCommandResult::EditorCmd(ref msg)
+                    if msg.contains("[editor] sublime reload error:")
+            ));
+        }
+
+        let bad = app.handle_slash_command("/sublime unknown", ctx);
+        assert!(matches!(
+            bad,
+            SlashCommandResult::EditorCmd(ref msg)
+                if msg == "[editor] usage: /sublime [status|reload [path]]"
+        ));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

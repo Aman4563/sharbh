@@ -4729,6 +4729,55 @@ foreground = "#333333"
 }
 
 #[test]
+fn gpui_sublime_wave5e_reload_bundle_from_disk_and_reject_symlink() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-sublime-w5e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let srx_dir = dir.join(".srx");
+    std::fs::create_dir_all(&srx_dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.workspace.root = Some(dir.clone());
+
+    view.execute_palette_action("editor: reload sublime bundle")
+        .unwrap_or_else(|e| panic!("missing reload: {e}"));
+    assert_eq!(view.status_message, "No sublime.toml bundle found.");
+
+    let bundle_path = srx_dir.join("sublime.toml");
+    let valid_toml = r##"
+[[snippets]]
+tab_trigger = "w5e"
+content = "fn wave5e() {}"
+
+[[color_schemes]]
+name = "Wave5E"
+[color_schemes.globals]
+background = "#101010"
+foreground = "#F0F0F0"
+"##;
+    std::fs::write(&bundle_path, valid_toml).unwrap_or_else(|e| panic!("write bundle: {e}"));
+    view.execute_palette_action("editor: reload sublime bundle")
+        .unwrap_or_else(|e| panic!("reload valid: {e}"));
+    assert_eq!(view.imported_sublime_snippets.len(), 1);
+    assert!(view.active_sublime_code_colors().is_some());
+
+    #[cfg(unix)]
+    {
+        let link_path = dir.join("link-sublime.toml");
+        std::os::unix::fs::symlink(&bundle_path, &link_path)
+            .unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert!(view.reload_sublime_bundle_from_path(&link_path).is_err());
+    }
+
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.reload_sublime_bundle_from_path(&bundle_path),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn desktop_ptc_actions_block_tv_kiosk_and_preserve_offline_state() {
     let sid = srx_proto::SessionId([0xab; 16]);
     let rep = srx_proto::PtcRunRep {

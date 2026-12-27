@@ -13,10 +13,10 @@ use srx_editor::{
 };
 use srx_kit::{
     HOT_EXIT_MAX_BUFFER_COMPACT_BYTES, HOT_EXIT_SCHEMA_VERSION, HotExitDeltaEntry, HotExitManifest,
-    ImportReport, KeymapPreset, SublimeColorScheme, SublimeSnippet,
+    ImportReport, ImportedSublimeBundle, KeymapPreset, SublimeColorScheme, SublimeSnippet,
     import_sublime_color_scheme_jsonc, import_sublime_keymap_jsonc, import_sublime_snippet_xml,
-    parse_imported_sublime_bundle_toml, profile_hash_8hex, read_manifest_or_quarantine,
-    write_manifest_atomic,
+    load_sublime_bundle_file, parse_imported_sublime_bundle_toml, profile_hash_8hex,
+    read_manifest_or_quarantine, write_manifest_atomic,
 };
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::CharOffset;
@@ -704,12 +704,7 @@ impl TuiEditorState {
         Ok(report)
     }
 
-    /// Loads a persisted `sublime.toml` bundle with re-validated safety and WCAG AA guards.
-    pub fn load_sublime_bundle_toml(&mut self, raw_toml: &str) -> Result<usize, TuiError> {
-        let bundle =
-            parse_imported_sublime_bundle_toml(raw_toml).map_err(|e| TuiError::EditorError {
-                detail: format!("sublime bundle load failed: {e}"),
-            })?;
+    fn apply_imported_sublime_bundle(&mut self, bundle: ImportedSublimeBundle) -> usize {
         for snippet in bundle.snippets {
             self.imported_sublime_snippets
                 .retain(|s| s.tab_trigger != snippet.tab_trigger);
@@ -722,7 +717,29 @@ impl TuiEditorState {
         let total = self.imported_sublime_snippets.len()
             + usize::from(self.imported_sublime_color_scheme.is_some());
         self.status_message = format!("Loaded Sublime bundle ({total} entries).");
-        Ok(total)
+        total
+    }
+
+    /// Loads a persisted `sublime.toml` bundle with re-validated safety and WCAG AA guards.
+    pub fn load_sublime_bundle_toml(&mut self, raw_toml: &str) -> Result<usize, TuiError> {
+        let bundle =
+            parse_imported_sublime_bundle_toml(raw_toml).map_err(|e| TuiError::EditorError {
+                detail: format!("sublime bundle load failed: {e}"),
+            })?;
+        Ok(self.apply_imported_sublime_bundle(bundle))
+    }
+
+    /// Safely reloads `<config_dir>/sublime.toml` from disk with symlink and size checks.
+    pub fn reload_sublime_bundle_from_path(&mut self, path: &Path) -> Result<usize, TuiError> {
+        match load_sublime_bundle_file(path).map_err(|e| TuiError::EditorError {
+            detail: format!("sublime bundle reload failed: {e}"),
+        })? {
+            None => {
+                self.status_message = "No sublime.toml bundle found.".to_owned();
+                Ok(0)
+            }
+            Some(bundle) => Ok(self.apply_imported_sublime_bundle(bundle)),
+        }
     }
 
     /// Returns WCAG AA-verified `(foreground_rgb, background_rgb)` for TrueColor TUI rendering.

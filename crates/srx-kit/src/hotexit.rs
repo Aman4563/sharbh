@@ -41,7 +41,7 @@ static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
     target_os = "netbsd",
     target_os = "dragonfly"
 ))]
-const fn unix_o_nofollow() -> i32 {
+pub(crate) const fn unix_o_nofollow() -> i32 {
     0x0100
 }
 
@@ -57,7 +57,7 @@ const fn unix_o_nofollow() -> i32 {
     )),
     any(target_arch = "aarch64", target_arch = "arm")
 ))]
-const fn unix_o_nofollow() -> i32 {
+pub(crate) const fn unix_o_nofollow() -> i32 {
     0o100000
 }
 
@@ -73,7 +73,7 @@ const fn unix_o_nofollow() -> i32 {
     )),
     not(any(target_arch = "aarch64", target_arch = "arm"))
 ))]
-const fn unix_o_nofollow() -> i32 {
+pub(crate) const fn unix_o_nofollow() -> i32 {
     0o400000
 }
 
@@ -85,12 +85,12 @@ const fn unix_o_nofollow() -> i32 {
     target_os = "netbsd",
     target_os = "dragonfly"
 ))]
-const fn unix_o_nonblock() -> i32 {
+pub(crate) const fn unix_o_nonblock() -> i32 {
     0x0004
 }
 
 #[cfg(target_os = "linux")]
-const fn unix_o_nonblock() -> i32 {
+pub(crate) const fn unix_o_nonblock() -> i32 {
     0o4000
 }
 
@@ -106,7 +106,7 @@ const fn unix_o_nonblock() -> i32 {
         target_os = "linux"
     ))
 ))]
-const fn unix_o_nonblock() -> i32 {
+pub(crate) const fn unix_o_nonblock() -> i32 {
     0
 }
 

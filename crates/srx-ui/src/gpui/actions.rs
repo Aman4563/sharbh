@@ -148,6 +148,7 @@ impl SharbhDesktopView {
             ("Editor: Show Sublime Snippets", "Sublime", "code"),
             ("Editor: Show Sublime Color Scheme", "Sublime", "eye"),
             ("Editor: Clear Sublime Color Scheme", "Sublime", "x"),
+            ("Editor: Reload Sublime Bundle", "Sublime", "refresh"),
             ("Editor: Keymap Vim", "Keymap", "code"),
             ("Editor: Keymap Helix", "Keymap", "code"),
             (
@@ -641,6 +642,10 @@ impl SharbhDesktopView {
             }
             "Editor: Clear Sublime Color Scheme" => {
                 let res = self.execute_palette_action("editor: clear sublime color scheme");
+                self.apply_action_status(res);
+            }
+            "Editor: Reload Sublime Bundle" => {
+                let res = self.execute_palette_action("editor: reload sublime bundle");
                 self.apply_action_status(res);
             }
             "Tools: Open File" => {
@@ -1162,6 +1167,13 @@ impl SharbhDesktopView {
                 }
                 self.imported_sublime_color_scheme = None;
                 self.status_message = "Cleared imported Sublime color scheme.".to_owned();
+            }
+            "editor: reload sublime bundle" => {
+                let path = self.workspace.root.as_deref().map_or_else(
+                    || std::path::PathBuf::from(".srx").join("sublime.toml"),
+                    |r| r.join(".srx").join("sublime.toml"),
+                );
+                let _ = self.reload_sublime_bundle_from_path(&path)?;
             }
             "tools: open file" => {
                 self.open_tool(srx_kit::ToolId::OpenFile)?;
