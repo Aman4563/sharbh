@@ -36,3 +36,7 @@ thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 proptest.workspace = true
+srx-sandbox = { workspace = true, features = ["pqc-tls"] }
+srx-sandbox-sys = { workspace = true, features = ["pqc-compsig"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "crypto", "pem"] }

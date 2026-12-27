@@ -1013,8 +1013,33 @@ fn run_linked_e2e(repo_root: &Path) -> Result<(), String> {
         &["skipping live"],
     )?;
 
+    let (pqc_relay_out, pqc_relay_err) = run_linked_cargo_test(
+        repo_root,
+        &lib_dir,
+        &target_dir,
+        "srx-relay live X25519MLKEM768 BlindTlsRelayServer E2E suite",
+        &[
+            "-p",
+            "srx-relay",
+            "--test",
+            "pqc_relay_e2e",
+            "--",
+            "--nocapture",
+        ],
+    )?;
+    verify_linked_e2e_output(
+        "srx-relay live X25519MLKEM768 BlindTlsRelayServer E2E suite",
+        &pqc_relay_out,
+        &pqc_relay_err,
+        &[
+            "live_blind_tls_relay_routes_real_x25519mlkem768_tls13_handshake_and_app_data ... ok",
+            "pqc-relay-e2e: live X25519MLKEM768 handshake verified",
+        ],
+        &["skipping live"],
+    )?;
+
     println!(
-        "OK: ADR-0010/ADR-0017 live-linked srx-pqc-sys E2E verified (srx-sandbox-sys FFI seam, srx-collab X-Wing DTN mailbox, srx airgap_cli G17.5 suite, srx-verify hybrid release manifest, srx-sandbox X25519MLKEM768 TLS 1.3, xtask release attest --pqc smoke, srx-collab X-Wing v2 identity, srx identity_cli --pqc, two-host srxd X-Wing v2 relay, srx CLI --pqc-strict-tls -> linked srx-proxy)."
+        "OK: ADR-0010/ADR-0017 live-linked srx-pqc-sys E2E verified (srx-sandbox-sys FFI seam, srx-collab X-Wing DTN mailbox, srx airgap_cli G17.5 suite, srx-verify hybrid release manifest, srx-sandbox X25519MLKEM768 TLS 1.3, xtask release attest --pqc smoke, srx-collab X-Wing v2 identity, srx identity_cli --pqc, two-host srxd X-Wing v2 relay, srx CLI --pqc-strict-tls -> linked srx-proxy, srx-relay BlindTlsRelayServer X25519MLKEM768 TLS 1.3)."
     );
     Ok(())
 }
