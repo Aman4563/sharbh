@@ -264,6 +264,7 @@ fn validate_audit_issue_url(url: &str) -> Result<(), KernelError> {
                 true
             } else if let Some(p) = tail.strip_prefix(':') {
                 !p.is_empty()
+                    && !p.starts_with('0')
                     && p.bytes().all(|b| b.is_ascii_digit())
                     && matches!(p.parse::<u16>(), Ok(1..=u16::MAX))
             } else {
@@ -275,17 +276,24 @@ fn validate_audit_issue_url(url: &str) -> Result<(), KernelError> {
         }
     } else if let Some((h, p)) = authority.split_once(':') {
         !h.is_empty()
-            && h != "."
-            && h != ".."
+            && !h.starts_with('.')
+            && !h.ends_with('.')
+            && !h.contains("..")
             && !p.contains(':')
             && !p.is_empty()
+            && !p.starts_with('0')
             && p.bytes().all(|b| b.is_ascii_digit())
             && matches!(p.parse::<u16>(), Ok(1..=u16::MAX))
     } else {
-        !authority.is_empty() && authority != "." && authority != ".."
+        !authority.is_empty()
+            && !authority.starts_with('.')
+            && !authority.ends_with('.')
+            && !authority.contains("..")
     };
     let lower = url.to_ascii_lowercase();
+    let path_has_dotdot = rest[host_end..].split('/').any(|seg| seg == "..");
     if !host_ok
+        || path_has_dotdot
         || url.len() > 512
         || url
             .bytes()
@@ -293,6 +301,7 @@ fn validate_audit_issue_url(url: &str) -> Result<(), KernelError> {
         || lower.contains("%40")
         || lower.contains("%3f")
         || lower.contains("%23")
+        || lower.contains("%2e")
         || lower.contains("%00")
         || lower.contains("%0a")
         || lower.contains("%0d")

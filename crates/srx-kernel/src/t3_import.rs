@@ -125,6 +125,12 @@ fn check_no_secret(field: &'static str, value: &str) -> Result<(), TaskError> {
 }
 
 fn validate_icon_path(raw: &str) -> Result<String, TaskError> {
+    if has_bad_text(raw) {
+        return Err(TaskError::InvalidField {
+            field: "iconPath",
+            reason: "control or BiDi character rejected".to_owned(),
+        });
+    }
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.len() > 512 {
         return Err(TaskError::InvalidField {
@@ -132,7 +138,7 @@ fn validate_icon_path(raw: &str) -> Result<String, TaskError> {
             reason: "length must be in 1..=512".to_owned(),
         });
     }
-    if trimmed.contains('\\') || trimmed.contains(':') || has_bad_text(trimmed) {
+    if trimmed.contains('\\') || trimmed.contains(':') {
         return Err(TaskError::InvalidField {
             field: "iconPath",
             reason: "backslash, colon, or control/BiDi character rejected".to_owned(),
@@ -189,15 +195,26 @@ fn validate_icon_path(raw: &str) -> Result<String, TaskError> {
 
 /// Validates that `previewUrl` targets only loopback HTTP origins (`127.0.0.1`, `localhost`, `[::1]`).
 pub fn validate_loopback_preview_url(raw: &str) -> Result<String, TaskError> {
+    if has_bad_text(raw) {
+        return Err(TaskError::InvalidField {
+            field: "previewUrl",
+            reason: "control or BiDi character rejected".to_owned(),
+        });
+    }
     let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
     if trimmed.is_empty()
         || trimmed.len() > MAX_T3_URL_BYTES
-        || has_bad_text(trimmed)
         || trimmed.chars().any(|c| c.is_whitespace() || c == '\\')
+        || lower.contains("%00")
+        || lower.contains("%0a")
+        || lower.contains("%0d")
+        || lower.contains("%5c")
+        || lower.contains("%2e")
     {
         return Err(TaskError::InvalidField {
             field: "previewUrl",
-            reason: "empty, oversized, or contains whitespace/backslash/control/BiDi characters"
+            reason: "empty, oversized, or contains whitespace/backslash/encoded control/traversal characters"
                 .to_owned(),
         });
     }
@@ -245,7 +262,10 @@ pub fn validate_loopback_preview_url(raw: &str) -> Result<String, TaskError> {
         });
     }
     if let Some(port_str) = port_opt {
-        if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+        if port_str.is_empty()
+            || port_str.starts_with('0')
+            || !port_str.bytes().all(|b| b.is_ascii_digit())
+        {
             return Err(TaskError::InvalidField {
                 field: "previewUrl",
                 reason: format!("invalid port '{port_str}'"),
@@ -318,17 +338,17 @@ fn is_shell_or_eval_program(program: &str) -> bool {
 
 /// Splits a simple command string into `(program, args, requires_shell_review)` without running a shell.
 fn split_command_argv(cmd: &str) -> Result<(String, Vec<String>, bool), TaskError> {
+    if has_bad_text(cmd) {
+        return Err(TaskError::InvalidField {
+            field: "command",
+            reason: "control or invisible/BiDi character rejected".to_owned(),
+        });
+    }
     let trimmed = cmd.trim();
     if trimmed.is_empty() || trimmed.len() > MAX_T3_COMMAND_BYTES {
         return Err(TaskError::InvalidField {
             field: "command",
             reason: format!("length must be in 1..={MAX_T3_COMMAND_BYTES}"),
-        });
-    }
-    if has_bad_text(trimmed) {
-        return Err(TaskError::InvalidField {
-            field: "command",
-            reason: "control or invisible/BiDi character rejected".to_owned(),
         });
     }
     check_no_secret("command", trimmed)?;
@@ -474,8 +494,14 @@ pub fn import_t3_json(
     };
 
     for raw_script in parsed.scripts {
+        if has_bad_text(&raw_script.name) {
+            return Err(TaskError::InvalidField {
+                field: "scripts[].name",
+                reason: "control/BiDi character rejected".to_owned(),
+            });
+        }
         let name = raw_script.name.trim().to_owned();
-        if name.is_empty() || name.len() > 128 || has_bad_text(&name) {
+        if name.is_empty() || name.len() > 128 {
             return Err(TaskError::InvalidField {
                 field: "scripts[].name",
                 reason: "invalid script name or control/BiDi character".to_owned(),
@@ -491,8 +517,14 @@ pub fn import_t3_json(
 
         let icon = match raw_script.icon.as_deref() {
             Some(ic) => {
+                if has_bad_text(ic) {
+                    return Err(TaskError::InvalidField {
+                        field: "scripts[].icon",
+                        reason: "control/BiDi character rejected".to_owned(),
+                    });
+                }
                 let t = ic.trim();
-                if t.len() > 64 || has_bad_text(t) {
+                if t.len() > 64 {
                     return Err(TaskError::InvalidField {
                         field: "scripts[].icon",
                         reason: "invalid icon name".to_owned(),

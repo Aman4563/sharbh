@@ -180,6 +180,11 @@ fn validate_mdm_path(path: &Path, label: &str) -> Result<(), KernelError> {
         )));
     }
     let raw = path.to_string_lossy();
+    if raw.trim() != raw {
+        return Err(KernelError::PolicyDenied(format!(
+            "{label} path must not have leading or trailing whitespace"
+        )));
+    }
     if path
         .components()
         .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
@@ -419,6 +424,14 @@ fn parse_ed25519_signature(raw: &[u8]) -> Result<Signature, KernelError> {
         let text = std::str::from_utf8(raw).map_err(|_| {
             KernelError::PolicyDenied("org mdm signature must be 64 raw bytes or hex".to_owned())
         })?;
+        if text
+            .chars()
+            .any(|c| (c.is_control() && !matches!(c, '\r' | '\n')) || crate::is_invisible_format(c))
+        {
+            return Err(KernelError::PolicyDenied(
+                "org mdm signature contains control or invisible characters".to_owned(),
+            ));
+        }
         decode_hex_64(text.trim())?
     };
     Ok(Signature::from_bytes(&sig_bytes))
@@ -467,6 +480,12 @@ impl MdmPolicyLoader for FsMdmPolicyLoader {
             let vk = VerifyingKey::from_bytes(pk_bytes).map_err(|e| {
                 KernelError::PolicyDenied(format!("invalid pinned org mdm verifying key: {e}"))
             })?;
+            if vk.is_weak() {
+                return Err(KernelError::PolicyDenied(
+                    "invalid pinned org mdm verifying key: weak small-order key rejected"
+                        .to_owned(),
+                ));
+            }
             let mut msg = Vec::with_capacity(MDM_SIGNATURE_DOMAIN.len() + bytes.len());
             msg.extend_from_slice(MDM_SIGNATURE_DOMAIN);
             msg.extend_from_slice(&bytes);

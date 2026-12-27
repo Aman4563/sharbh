@@ -148,18 +148,18 @@ pub fn validate_user_global_swarm_config(cfg: &UserGlobalSwarmConfig) -> Result<
                 "alias `{name}` shadows reserved command"
             )));
         }
-        let trimmed = expansion.trim();
-        if trimmed.len() > MAX_ALIAS_EXPANSION_BYTES {
-            return Err(KernelError::ConfigWeakenDenied(format!(
-                "alias `{name}` expansion exceeds {MAX_ALIAS_EXPANSION_BYTES} bytes"
-            )));
-        }
-        if trimmed
+        if expansion
             .chars()
             .any(|c| c.is_control() || crate::is_invisible_format(c))
         {
             return Err(KernelError::ConfigWeakenDenied(format!(
                 "alias `{name}` contains control or invisible character"
+            )));
+        }
+        let trimmed = expansion.trim();
+        if trimmed.len() > MAX_ALIAS_EXPANSION_BYTES {
+            return Err(KernelError::ConfigWeakenDenied(format!(
+                "alias `{name}` expansion exceeds {MAX_ALIAS_EXPANSION_BYTES} bytes"
             )));
         }
         if !trimmed.starts_with('/') {
@@ -508,10 +508,34 @@ fn is_non_global_gateway_ip(ip: std::net::IpAddr) -> bool {
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
+                || seg[..6] == [0; 6]
+                || (seg[0] == 0x2001 && (seg[1] == 0x0db8 || seg[1] == 0))
+                || seg[0] == 0x2002
                 || ((seg[0] & 0xfe00) == 0xfc00)
                 || ((seg[0] & 0xffc0) == 0xfe80)
         }
     }
+}
+
+fn is_valid_gateway_port(port_str: &str) -> bool {
+    !port_str.is_empty()
+        && !port_str.starts_with('0')
+        && port_str.bytes().all(|b| b.is_ascii_digit())
+        && matches!(port_str.parse::<u16>(), Ok(1..=u16::MAX))
+}
+
+fn is_numeric_ipv4_obfuscation(host: &str) -> bool {
+    !host.is_empty()
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && (label.bytes().all(|b| b.is_ascii_digit())
+                    || label
+                        .strip_prefix("0x")
+                        .or_else(|| label.strip_prefix("0X"))
+                        .is_some_and(|hex| {
+                            !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                        }))
+        })
 }
 
 fn validate_gateway_base_url(url: &str) -> Result<(), KernelError> {
@@ -547,19 +571,14 @@ fn validate_gateway_base_url(url: &str) -> Result<(), KernelError> {
             let Some(port_str) = tail.strip_prefix(':') else {
                 return Err(deny());
             };
-            let port: u16 = port_str.parse().map_err(|_| deny())?;
-            if port == 0 {
+            if !is_valid_gateway_port(port_str) {
                 return Err(deny());
             }
         }
     } else {
         let host = match authority.split_once(':') {
             Some((h, port_str)) => {
-                if port_str.contains(':') {
-                    return Err(deny());
-                }
-                let port: u16 = port_str.parse().map_err(|_| deny())?;
-                if port == 0 {
+                if port_str.contains(':') || !is_valid_gateway_port(port_str) {
                     return Err(deny());
                 }
                 h
@@ -574,6 +593,9 @@ fn validate_gateway_base_url(url: &str) -> Result<(), KernelError> {
                 return Err(deny());
             }
         } else {
+            if is_numeric_ipv4_obfuscation(host) {
+                return Err(deny());
+            }
             let lower = host.to_ascii_lowercase();
             if lower == "localhost"
                 || lower.ends_with(".localhost")
@@ -710,6 +732,8 @@ fn apply_llm_layer(
     if let Some(path) = parsed.llama_server_path {
         let p = Path::new(&path);
         if path.trim().is_empty()
+            || path.trim() != path
+            || path.contains('\\')
             || path.len() > MAX_LLAMA_SERVER_PATH_BYTES
             || path
                 .chars()

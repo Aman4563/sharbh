@@ -93,18 +93,63 @@ pub enum SyncQueueEnqueueOutcome {
     IdempotentReplay,
 }
 
+fn json_value_has_secret(
+    val: &serde_json::Value,
+    matcher: &LinearSecretMatcher,
+    depth: usize,
+) -> bool {
+    if depth > crate::MAX_JCS_DEPTH {
+        return true;
+    }
+    match val {
+        serde_json::Value::String(s) => {
+            let clean: String = s
+                .chars()
+                .filter(|c| !crate::is_invisible_format(*c))
+                .collect();
+            let (_, hits) = matcher.redact(s);
+            let (_, clean_hits) = matcher.redact(&clean);
+            hits > 0 || clean_hits > 0
+        }
+        serde_json::Value::Array(items) => items
+            .iter()
+            .any(|item| json_value_has_secret(item, matcher, depth + 1)),
+        serde_json::Value::Object(map) => map.iter().any(|(k, v)| {
+            let clean_k: String = k
+                .chars()
+                .filter(|c| !crate::is_invisible_format(*c))
+                .collect();
+            let (_, khits) = matcher.redact(k);
+            let (_, kclean_hits) = matcher.redact(&clean_k);
+            khits > 0 || kclean_hits > 0 || json_value_has_secret(v, matcher, depth + 1)
+        }),
+        _ => false,
+    }
+}
+
 /// Validates boundedness, JSON syntax, secret hygiene, and state consistency for `entry`.
 pub fn validate_sync_queue_entry(entry: &SyncQueueEntry) -> Result<(), KernelError> {
+    if entry.queue_id.is_nil() {
+        return Err(KernelError::Storage(
+            "sync_queue queue_id must not be nil".to_owned(),
+        ));
+    }
     if entry.target_kind.trim().is_empty()
+        || entry.target_kind.trim() != entry.target_kind
         || entry.target_kind.len() > MAX_SYNC_QUEUE_TARGET_KIND_BYTES
         || entry
             .target_kind
             .chars()
-            .any(|c| c.is_control() || crate::is_invisible_format(c))
+            .any(|c| c.is_whitespace() || c.is_control() || crate::is_invisible_format(c))
     {
         return Err(KernelError::Storage(
-            "sync_queue target_kind must be non-empty, <= 64 bytes, and free of control or invisible chars"
+            "sync_queue target_kind must be trimmed, non-empty, <= 64 bytes, and free of whitespace, control, or invisible chars"
                 .to_owned(),
+        ));
+    }
+    if entry.created_ns < 0 || entry.synced_ns.is_some_and(|s| s < entry.created_ns) {
+        return Err(KernelError::Storage(
+            "sync_queue timestamps must be non-negative with synced_ns >= created_ns".to_owned(),
         ));
     }
     if entry.payload_json.len() > MAX_SYNC_QUEUE_PAYLOAD_BYTES {
@@ -142,7 +187,8 @@ pub fn validate_sync_queue_entry(entry: &SyncQueueEntry) -> Result<(), KernelErr
         .collect();
     let (_, payload_hits) = matcher.redact(&entry.payload_json);
     let (_, payload_clean_hits) = matcher.redact(&payload_clean);
-    if payload_hits > 0 || payload_clean_hits > 0 {
+    if payload_hits > 0 || payload_clean_hits > 0 || json_value_has_secret(&parsed_val, &matcher, 0)
+    {
         return Err(KernelError::Storage(
             "sync_queue payload_json rejected by secret matcher".to_owned(),
         ));

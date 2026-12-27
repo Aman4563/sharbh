@@ -98,7 +98,34 @@ pub fn apply_plugin_fault(rec: &mut PluginFaultRecord, now_ns: i64, reason: &str
     }
     rec.last_fault_ns = now_ns;
     let mut sanitized = String::new();
-    for ch in reason.chars() {
+    let mut chars = reason.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for esc in chars.by_ref() {
+                        if ('@'..='~').contains(&esc) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(esc) = chars.next() {
+                        if esc == '\x07' {
+                            break;
+                        }
+                        if esc == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
         let mapped = match ch {
             '\r' | '\n' | '\t' => ' ',
             c if c.is_control() || crate::is_invisible_format(c) => continue,
@@ -192,12 +219,20 @@ pub fn resolve_plugin_mirror_url(
 }
 
 fn validate_plugin_url(url: &str, label: &str) -> Result<(), KernelError> {
+    let lower = url.to_ascii_lowercase();
     if url.is_empty()
         || url.len() > MAX_PLUGIN_URL_BYTES
         || url
             .chars()
             .any(|c| c.is_whitespace() || c.is_control() || crate::is_invisible_format(c))
         || url.contains('\\')
+        || lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains("%00")
+        || lower.contains("%0a")
+        || lower.contains("%0d")
+        || lower.contains("%40")
     {
         return Err(KernelError::ConfigWeakenDenied(format!(
             "{label} contains empty, oversized, or forbidden characters"
@@ -213,8 +248,48 @@ fn validate_plugin_url(url: &str, label: &str) -> Result<(), KernelError> {
                 "{label} has empty host or embedded credentials"
             )));
         }
+        let authority_ok = if let Some(after_open) = authority.strip_prefix('[') {
+            if let Some((v6, port_tail)) = after_open.split_once(']') {
+                let v6_ok = !v6.contains('%') && v6.parse::<std::net::Ipv6Addr>().is_ok();
+                let port_ok = if port_tail.is_empty() {
+                    true
+                } else if let Some(p) = port_tail.strip_prefix(':') {
+                    !p.is_empty()
+                        && !p.starts_with('0')
+                        && p.bytes().all(|b| b.is_ascii_digit())
+                        && matches!(p.parse::<u16>(), Ok(1..=u16::MAX))
+                } else {
+                    false
+                };
+                v6_ok && port_ok
+            } else {
+                false
+            }
+        } else if let Some((h, p)) = authority.split_once(':') {
+            !h.is_empty()
+                && !h.starts_with('.')
+                && !h.ends_with('.')
+                && !h.contains("..")
+                && !p.contains(':')
+                && !p.is_empty()
+                && !p.starts_with('0')
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && matches!(p.parse::<u16>(), Ok(1..=u16::MAX))
+        } else {
+            !authority.starts_with('.') && !authority.ends_with('.') && !authority.contains("..")
+        };
+        if !authority_ok {
+            return Err(KernelError::ConfigWeakenDenied(format!(
+                "{label} has invalid host or port"
+            )));
+        }
         tail
     } else if let Some(rest) = url.strip_prefix("file://") {
+        if !rest.starts_with('/') {
+            return Err(KernelError::ConfigWeakenDenied(format!(
+                "{label} file:// URL must not specify a remote host"
+            )));
+        }
         rest
     } else {
         return Err(KernelError::ConfigWeakenDenied(format!(

@@ -191,7 +191,7 @@ fn precheck_json_depth(bytes: &[u8], max_depth: usize) -> Result<(), TaskError> 
 }
 
 fn is_forbidden_env_key(key: &str) -> bool {
-    let upper = key.to_ascii_uppercase();
+    let upper = key.trim().to_ascii_uppercase();
     upper.starts_with("DYLD_")
         || upper.starts_with("LD_")
         || (upper.starts_with("CARGO_TARGET_") && upper.ends_with("_RUNNER"))
@@ -201,10 +201,10 @@ fn is_forbidden_env_key(key: &str) -> bool {
 }
 
 fn validate_relative_or_clean_path(field: &'static str, raw: &str) -> Result<(), TaskError> {
-    if raw.trim().is_empty() || raw.len() > 1_024 {
+    if raw.trim().is_empty() || raw.trim() != raw || raw.len() > 1_024 {
         return Err(TaskError::InvalidField {
             field,
-            reason: "path must be 1..=1024 bytes".to_owned(),
+            reason: "path must be trimmed and 1..=1024 bytes".to_owned(),
         });
     }
     if raw.contains('\\') || has_bad_text(raw) {
@@ -494,6 +494,12 @@ impl TaskSpec {
     pub fn validate(&self) -> Result<(), TaskError> {
         validate_label("label", &self.label, 128)?;
         validate_label("command", &self.command, 512)?;
+        if self.command.trim() != self.command {
+            return Err(TaskError::InvalidField {
+                field: "command",
+                reason: "command must not have leading or trailing whitespace".to_owned(),
+            });
+        }
         if is_shell_wrapper_command(&self.command) {
             return Err(TaskError::InvalidField {
                 field: "command",
@@ -527,6 +533,12 @@ impl TaskSpec {
         }
         for (k, v) in &self.env {
             validate_label("env_key", k, 128)?;
+            if k.trim() != k || k.chars().any(char::is_whitespace) || k.contains('=') {
+                return Err(TaskError::InvalidField {
+                    field: "env_key",
+                    reason: "env key must not contain whitespace or '='".to_owned(),
+                });
+            }
             if is_forbidden_env_key(k) {
                 return Err(TaskError::ForbiddenEnvKey(k.clone()));
             }
@@ -881,17 +893,33 @@ pub fn import_vscode_tasks_jsonc(raw: &str) -> Result<TasksManifest, TaskError> 
             .and_then(Value::as_str)
             .ok_or_else(|| TaskError::Parse(format!("task `{label}` missing `command`")))?
             .to_owned();
-        let args = obj
-            .get("args")
-            .and_then(Value::as_array)
-            .map(|items| {
+        let args = match obj.get("args") {
+            Some(Value::Array(items)) => {
+                if items.len() > MAX_TASK_ARGS {
+                    return Err(TaskError::CapExceeded {
+                        kind: "task_args",
+                        cap: MAX_TASK_ARGS,
+                    });
+                }
                 items
                     .iter()
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default();
+            }
+            _ => Vec::new(),
+        };
+        if obj
+            .get("options")
+            .and_then(Value::as_object)
+            .and_then(|o| o.get("shell"))
+            .is_some_and(|v| !v.is_null())
+        {
+            return Err(TaskError::InvalidField {
+                field: "options.shell",
+                reason: "shell override rejected for VS Code task".to_owned(),
+            });
+        }
         let cwd = obj
             .get("options")
             .and_then(Value::as_object)
@@ -905,6 +933,12 @@ pub fn import_vscode_tasks_jsonc(raw: &str) -> Result<TasksManifest, TaskError> 
             .and_then(|o| o.get("env"))
             .and_then(Value::as_object)
         {
+            if env_obj.len() > MAX_TASK_ENV_ENTRIES {
+                return Err(TaskError::CapExceeded {
+                    kind: "task_env",
+                    cap: MAX_TASK_ENV_ENTRIES,
+                });
+            }
             for (k, v) in env_obj {
                 if let Some(val) = v.as_str() {
                     env.insert(k.clone(), val.to_owned());
@@ -1203,6 +1237,15 @@ impl ProfileRegistry {
         validate_label("profile_id", &id, 64)?;
         validate_label("display_name", &display_name, 128)?;
         validate_label("layout_name", &layout_name, 64)?;
+        if enabled_panels.len() > 32 {
+            return Err(TaskError::CapExceeded {
+                kind: "enabled_panels",
+                cap: 32,
+            });
+        }
+        for panel in &enabled_panels {
+            validate_label("enabled_panels", panel, 64)?;
+        }
         if self.profiles.contains_key(&id) {
             return Err(TaskError::InvalidField {
                 field: "profile_id",
@@ -1445,10 +1488,11 @@ pub fn parse_srx_tasks_toml(raw: &str) -> Result<TasksManifest, TaskError> {
 }
 
 fn is_shell_wrapper_command(cmd: &str) -> bool {
-    let base = cmd
+    let trimmed = cmd.trim();
+    let base = trimmed
         .rsplit(['/', '\\'])
         .next()
-        .unwrap_or(cmd)
+        .unwrap_or(trimmed)
         .to_ascii_lowercase();
     if matches!(
         base.as_str(),
@@ -1475,6 +1519,20 @@ fn is_shell_wrapper_command(cmd: &str) -> bool {
             | "doas"
             | "su"
             | "osascript"
+            | "xargs"
+            | "xargs.exe"
+            | "eval"
+            | "eval.exe"
+            | "exec"
+            | "exec.exe"
+            | "nohup"
+            | "nohup.exe"
+            | "timeout"
+            | "timeout.exe"
+            | "nice"
+            | "nice.exe"
+            | "stdbuf"
+            | "stdbuf.exe"
             | "cmd"
             | "cmd.exe"
             | "powershell"

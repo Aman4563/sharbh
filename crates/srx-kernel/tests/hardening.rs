@@ -348,3 +348,376 @@ fn deep_kernel_config_sync_dag_report_mdm_and_swarm_hardening() {
     ];
     assert!(QuorumSensor::evaluate(&too_many_signals, 6_700, 2, true).is_err());
 }
+
+#[test]
+fn hardening_unicode_tasks_t3_plugin_mdm_config_sync_and_report() {
+    use srx_kernel::{
+        ConfigResolver, ConflictPolicy, ContentDigest, DefaultConfigResolver, FsMdmPolicyLoader,
+        IdempotencyKey, MdmPolicyLoader, OutboxSeq, PluginFaultRecord, ProfileRegistry,
+        ReportDraft, ReportEngine, ReportKind, ReportReceipt, ReportSymptomKind,
+        ReportValidationResult, SurfaceKind, SyncQueueEntry, SyncQueueState, TaskGroup,
+        TaskPresentation, TaskSpec, UserGlobalSwarmConfig, WorkDagPlanner, WorkspaceTrustDecision,
+        apply_plugin_fault, import_t3_json, import_vscode_tasks_jsonc, resolve_plugin_mirror_url,
+        validate_loopback_preview_url, validate_sync_queue_entry,
+        validate_user_global_swarm_config, validate_workspace_env_ref,
+    };
+    use srx_proto::{ScrubStatus, WorkDispatchManifest, WorkTaskSpec};
+    use std::collections::BTreeMap;
+    use uuid::Uuid;
+
+    // 1. Canonical invisible chars (U+3164, U+FFF9) blocked via srx_proto::is_invisible_format.
+    for inv in ["\u{3164}", "\u{FFF9}"] {
+        assert!(validate_workspace_env_ref("keychain", &format!("ref{inv}1")).is_err());
+
+        let mut cfg = UserGlobalSwarmConfig::default();
+        cfg.aliases
+            .insert("a".to_owned(), format!("/work{inv}--help"));
+        assert!(validate_user_global_swarm_config(&cfg).is_err());
+
+        let manifest = WorkDispatchManifest {
+            epic_key: "e-inv".to_owned(),
+            tasks: vec![WorkTaskSpec {
+                key: "t-1".to_owned(),
+                depends_on: Vec::new(),
+                owned_globs: vec![format!("crates/a{inv}/**")],
+                verify_cmd: "true".to_owned(),
+            }],
+            max_concurrency: 1,
+            budget_micro_usd: 1_000,
+        };
+        assert!(WorkDagPlanner::validate_manifest(&manifest).is_err());
+
+        assert!(
+            import_t3_json(
+                &format!(r#"{{"scripts":[{{"name":"S{inv}","command":"echo hi"}}]}}"#),
+                WorkspaceTrustDecision::Trusted
+            )
+            .is_err()
+        );
+
+        let mirrors = BTreeMap::new();
+        assert!(
+            resolve_plugin_mirror_url(&format!("https://example.com/{inv}x"), &mirrors).is_err()
+        );
+
+        let sq = SyncQueueEntry {
+            queue_id: Uuid::now_v7(),
+            idempotency_key: IdempotencyKey([1u8; 16]),
+            target_kind: format!("Kind{inv}"),
+            payload_digest: ContentDigest([2u8; 32]),
+            payload_json: "{}".to_owned(),
+            conflict_policy: ConflictPolicy::PromptHuman,
+            state: SyncQueueState::Pending,
+            created_ns: 100,
+            synced_ns: None,
+        };
+        assert!(validate_sync_queue_entry(&sq).is_err());
+    }
+
+    // 2. TaskSpec, VS Code importer, and ProfileRegistry hardening.
+    let base_task = |command: &str, cwd: Option<&str>, env: BTreeMap<String, String>| TaskSpec {
+        label: "build".to_owned(),
+        command: command.to_owned(),
+        args: Vec::new(),
+        cwd: cwd.map(ToOwned::to_owned),
+        env,
+        group: TaskGroup::Build,
+        depends_on: Vec::new(),
+        problem_matchers: Vec::new(),
+        presentation: TaskPresentation::default(),
+        is_background: false,
+        auto_run_denied: true,
+    };
+    assert!(base_task(" sh ", None, BTreeMap::new()).validate().is_err());
+    assert!(
+        base_task("xargs", None, BTreeMap::new())
+            .validate()
+            .is_err()
+    );
+    assert!(
+        base_task("cargo", Some(" /repo "), BTreeMap::new())
+            .validate()
+            .is_err()
+    );
+
+    let mut pad_env = BTreeMap::new();
+    pad_env.insert(" LD_PRELOAD ".to_owned(), "/x.so".to_owned());
+    assert!(base_task("cargo", None, pad_env).validate().is_err());
+
+    let mut eq_env = BTreeMap::new();
+    eq_env.insert("KEY=VAL".to_owned(), "1".to_owned());
+    assert!(base_task("cargo", None, eq_env).validate().is_err());
+
+    let shell_vscode =
+        r#"{"tasks":[{"label":"b","command":"cargo","options":{"shell":{"executable":"sh"}}}]}"#;
+    assert!(import_vscode_tasks_jsonc(shell_vscode).is_err());
+
+    let many_args: Vec<String> = (0..129).map(|i| format!("a{i}")).collect();
+    let args_json =
+        serde_json::json!({"tasks":[{"label":"b","command":"cargo","args":many_args}]}).to_string();
+    assert!(import_vscode_tasks_jsonc(&args_json).is_err());
+
+    let mut env_map = serde_json::Map::new();
+    for i in 0..65 {
+        env_map.insert(format!("K{i}"), serde_json::json!("v"));
+    }
+    let env_json =
+        serde_json::json!({"tasks":[{"label":"b","command":"cargo","options":{"env":env_map}}]})
+            .to_string();
+    assert!(import_vscode_tasks_jsonc(&env_json).is_err());
+
+    let mut profiles = ProfileRegistry::default();
+    let too_many_panels: Vec<String> = (0..33).map(|i| format!("p{i}")).collect();
+    assert!(
+        profiles
+            .create("custom", "Custom", "default", too_many_panels)
+            .is_err()
+    );
+    assert!(
+        profiles
+            .create(
+                "custom",
+                "Custom",
+                "default",
+                vec!["bad\u{3164}panel".to_owned()]
+            )
+            .is_err()
+    );
+
+    // 3. t3_import rejects control chars before trim, encoded chars, and leading-zero port.
+    assert!(
+        import_t3_json(
+            r#"{"scripts":[{"name":"Dev\n","command":"echo hi"}]}"#,
+            WorkspaceTrustDecision::Trusted
+        )
+        .is_err()
+    );
+    assert!(
+        import_t3_json(
+            r#"{"scripts":[{"name":"Dev","command":"echo hi\r"}]}"#,
+            WorkspaceTrustDecision::Trusted
+        )
+        .is_err()
+    );
+    assert!(
+        import_t3_json(
+            r#"{"iconPath":"assets/logo.svg\n","scripts":[]}"#,
+            WorkspaceTrustDecision::Trusted
+        )
+        .is_err()
+    );
+    for bad_url in [
+        "http://localhost:3000/app\n",
+        "http://localhost:3000/%0a",
+        "http://localhost:3000/%2e%2e",
+        "http://localhost:03000/app",
+    ] {
+        assert!(
+            validate_loopback_preview_url(bad_url).is_err(),
+            "expected previewUrl reject for {bad_url:?}"
+        );
+    }
+
+    // 4. Plugin URL validation and full ANSI CSI/OSC fault sanitization.
+    let mirrors = BTreeMap::new();
+    for bad_mirror in [
+        "https://example.com/%2e%2e/x",
+        "https://example.com/a%2fb",
+        "file://attacker.com/evil",
+        "https://example.com:0/x",
+        "https://example.com:0443/x",
+        "https://.example.com/x",
+    ] {
+        assert!(
+            resolve_plugin_mirror_url(bad_mirror, &mirrors).is_err(),
+            "expected plugin URL reject for {bad_mirror:?}"
+        );
+    }
+    let mut fault_rec = PluginFaultRecord {
+        plugin_id: "acme/lint".to_owned(),
+        bundle_cas_digest: "blake3:dd".to_owned(),
+        crash_count: 0,
+        window_start_ns: 0,
+        last_fault_ns: 0,
+        quarantined_ns: None,
+        last_reason: None,
+    };
+    let _ = apply_plugin_fault(
+        &mut fault_rec,
+        1_000,
+        "\x1b]0;title\x07\x1b[31mboom\x1b[0m\u{3164}",
+    );
+    assert_eq!(fault_rec.last_reason.as_deref(), Some("boom"));
+
+    // 5. MDM loader rejects untrimmed path and weak small-order Ed25519 key.
+    let mdm_dir = std::env::temp_dir().join(format!("srx-kmdm-weak-{}", Uuid::now_v7()));
+    std::fs::create_dir_all(&mdm_dir).unwrap_or_else(|e| panic!("mkdir mdm_dir: {e}"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&mdm_dir, std::fs::Permissions::from_mode(0o700))
+            .unwrap_or_else(|e| panic!("chmod mdm_dir: {e}"));
+    }
+    assert!(
+        FsMdmPolicyLoader::new(format!(" {}/pol.json", mdm_dir.display()))
+            .load_org_policy()
+            .is_err()
+    );
+    let pol_path = mdm_dir.join("pol.json");
+    let sig_path = mdm_dir.join("pol.sig");
+    std::fs::write(&pol_path, "{}").unwrap_or_else(|e| panic!("write pol: {e}"));
+    std::fs::write(&sig_path, [0u8; 64]).unwrap_or_else(|e| panic!("write sig: {e}"));
+    let mut weak_pk = [0u8; 32];
+    weak_pk[0] = 1; // Ed25519 identity point (order 1, weak)
+    #[cfg(unix)]
+    let weak_loader = {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        std::fs::set_permissions(&pol_path, std::fs::Permissions::from_mode(0o600))
+            .unwrap_or_else(|e| panic!("chmod pol: {e}"));
+        std::fs::set_permissions(&sig_path, std::fs::Permissions::from_mode(0o600))
+            .unwrap_or_else(|e| panic!("chmod sig: {e}"));
+        let uid = std::fs::metadata(&pol_path)
+            .unwrap_or_else(|e| panic!("meta pol: {e}"))
+            .uid();
+        FsMdmPolicyLoader::new(&pol_path)
+            .with_required_uid(uid)
+            .with_ed25519_pin(&sig_path, weak_pk)
+    };
+    #[cfg(not(unix))]
+    let weak_loader = FsMdmPolicyLoader::new(&pol_path).with_ed25519_pin(&sig_path, weak_pk);
+    assert!(weak_loader.load_org_policy().is_err());
+    let _ = std::fs::remove_dir_all(&mdm_dir);
+
+    // 6. Gateway URL/port/SSRF, llama_server_path, and swarm alias pre-trim control checks.
+    let mut bad_alias = UserGlobalSwarmConfig::default();
+    bad_alias
+        .aliases
+        .insert("ok".to_owned(), "/work --help\n".to_owned());
+    assert!(validate_user_global_swarm_config(&bad_alias).is_err());
+
+    let resolver = DefaultConfigResolver;
+    for bad_gw in [
+        "https://gw.example.com:+443",
+        "https://gw.example.com:0443",
+        "https://2130706433",
+        "https://0x7f000001",
+        "https://0177.0.0.1",
+        "https://127.1",
+        "https://[2001:db8::1]",
+        "https://[2002:7f00:1::1]",
+    ] {
+        let layer = serde_json::json!({ "llm.gateway": { "base_url": bad_gw } }).to_string();
+        let res = resolver.resolve_llm(None, None, None, Some(layer.as_str()), false);
+        assert!(res.is_err(), "expected gateway URL reject for {bad_gw:?}");
+    }
+    for bad_llama in [" /usr/bin/llama-server", "/usr/bin/llama\\server"] {
+        let layer = serde_json::json!({ "llm.llama_server_path": bad_llama }).to_string();
+        let res = resolver.resolve_llm(None, None, None, Some(layer.as_str()), false);
+        assert!(
+            res.is_err(),
+            "expected llama_server_path reject for {bad_llama:?}"
+        );
+    }
+
+    // 7. sync_queue rejects nil queue_id, whitespace/untrimmed target_kind, bad timestamps, and JSON-escaped secrets.
+    let valid_sq = SyncQueueEntry {
+        queue_id: Uuid::now_v7(),
+        idempotency_key: IdempotencyKey([1u8; 16]),
+        target_kind: "IssueComment".to_owned(),
+        payload_digest: ContentDigest([2u8; 32]),
+        payload_json: "{\"ok\":true}".to_owned(),
+        conflict_policy: ConflictPolicy::PromptHuman,
+        state: SyncQueueState::Pending,
+        created_ns: 100,
+        synced_ns: None,
+    };
+    assert!(
+        validate_sync_queue_entry(&SyncQueueEntry {
+            queue_id: Uuid::nil(),
+            ..valid_sq.clone()
+        })
+        .is_err()
+    );
+    assert!(
+        validate_sync_queue_entry(&SyncQueueEntry {
+            target_kind: " IssueComment".to_owned(),
+            ..valid_sq.clone()
+        })
+        .is_err()
+    );
+    assert!(
+        validate_sync_queue_entry(&SyncQueueEntry {
+            target_kind: "Issue Comment".to_owned(),
+            ..valid_sq.clone()
+        })
+        .is_err()
+    );
+    assert!(
+        validate_sync_queue_entry(&SyncQueueEntry {
+            created_ns: -1,
+            ..valid_sq.clone()
+        })
+        .is_err()
+    );
+    assert!(
+        validate_sync_queue_entry(&SyncQueueEntry {
+            state: SyncQueueState::Synced,
+            synced_ns: Some(50),
+            ..valid_sq.clone()
+        })
+        .is_err()
+    );
+    assert!(
+        validate_sync_queue_entry(&SyncQueueEntry {
+            payload_json: "{\"tok\":\"\\u0067hp_abcdefghijklmnopqrstuvwxyz0123456789\"}".to_owned(),
+            ..valid_sq
+        })
+        .is_err()
+    );
+
+    // 8. ReportEngine::build_audit_entry rejects traversal, leading-zero port, and bad hosts in issue_url.
+    let draft = ReportDraft {
+        schema_version: srx_proto::ProtoVersion::CURRENT,
+        kind: ReportKind::Bug,
+        surface: SurfaceKind::Cli,
+        symptom_kind: Some(ReportSymptomKind::WrongResult),
+        title: "Demo bug".to_owned(),
+        rendered_body: "body text".to_owned(),
+        crate_scope: Some("srx-kernel".to_owned()),
+        labels: Vec::new(),
+    };
+    let digest = draft.body_sha256();
+    let validation = ReportValidationResult {
+        scrub_status: ScrubStatus::Clean,
+        body_sha256: digest,
+        redaction_count: 0,
+        warnings: Vec::new(),
+    };
+    for bad_url in [
+        "https://github.com/org/%2e%2e/issues/1",
+        "https://github.com/org/../issues/1",
+        "https://github.com:0443/org/repo/issues/1",
+        "https://.github.com/org/repo/issues/1",
+        "https://a..b.com/org/repo/issues/1",
+    ] {
+        let receipt = ReportReceipt {
+            kind: ReportKind::Bug,
+            confirmed_body_sha256: digest,
+            issue_url: Some(bad_url.to_owned()),
+            offline_bundle_path: None,
+        };
+        assert!(
+            ReportEngine::build_audit_entry(
+                OutboxSeq(1),
+                Uuid::now_v7(),
+                "tester",
+                &draft,
+                &validation,
+                &receipt,
+                100
+            )
+            .is_err(),
+            "expected issue_url reject for {bad_url}"
+        );
+    }
+}
