@@ -202,6 +202,11 @@ impl TransactionalSshActivator {
         }
         let vk = VerifyingKey::from_bytes(&self.verifying_key)
             .map_err(|_| RemoteError::SignatureInvalid("invalid verifying key".to_owned()))?;
+        if vk.is_weak() {
+            return Err(RemoteError::SignatureInvalid(
+                "weak Ed25519 verifying key rejected".to_owned(),
+            ));
+        }
         let sig = Signature::from_bytes(&plan.ed25519_sig);
         vk.verify_strict(&plan_signing_bytes(plan), &sig)
             .map_err(|_| {

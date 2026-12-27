@@ -694,3 +694,51 @@ fn remote_pass2_unicode_escape_layout_oauth_dns_ssh_cloud_wsl_hardening() {
         );
     }
 }
+
+#[test]
+fn weak_ed25519_key_and_adr0034_invisibles_rejected_in_remote() {
+    use srx_remote::{
+        parse_devcontainer_jsonc, parse_environment_recipes, sanitize_and_validate_layout,
+    };
+
+    let mut weak_pk = [0u8; 32];
+    weak_pk[0] = 1;
+    let weak_vk = match ed25519_dalek::VerifyingKey::from_bytes(&weak_pk) {
+        Ok(k) => k,
+        Err(e) => panic!("identity point must decode: {e}"),
+    };
+    assert!(weak_vk.is_weak());
+
+    let sk = SigningKey::from_bytes(&[0x51u8; 32]);
+    let host_ver = ProtoVersion { major: 1, minor: 2 };
+    let plan = sign_remote_server_plan(
+        &sk,
+        RemoteServerPlan {
+            target_id: "host-weak".to_owned(),
+            binary_sha256: Sha256Digest([7u8; 32]),
+            ed25519_sig: [0u8; 64],
+            min_protocol_ver: ProtoVersion { major: 1, minor: 0 },
+            release_epoch_ns: 2_000,
+            health_timeout_ms: 5_000,
+        },
+    );
+    let weak_act = TransactionalSshActivator::new(weak_pk, host_ver, "releases/v1", 1_000);
+    assert!(matches!(
+        poll_ready(weak_act.stage_and_verify(&plan)),
+        Err(RemoteError::SignatureInvalid(ref msg)) if msg.contains("weak Ed25519")
+    ));
+
+    let matcher = LinearSecretMatcher::default();
+    for ch in ['\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+        let devc = format!("{{\"name\":\"dev{ch}c\",\"image\":\"rust:1.92\"}}");
+        assert!(parse_devcontainer_jsonc(&devc).is_err());
+
+        let cloud = format!(
+            "[[environments]]\nname = \"env{ch}\"\nprovider = \"aws\"\nregion = \"us-east-1\"\nimage = \"ami-1\"\ncpu_cores = 2\nmemory_mib = 2048\ndefault_ttl_secs = 60\n"
+        );
+        assert!(parse_environment_recipes(&cloud, ConfigLayer::TrustedRepoHead).is_err());
+
+        let layout = format!("{{\"snapshot_id\":\"snap{ch}\",\"panes\":[],\"captured_ns\":100}}");
+        assert!(sanitize_and_validate_layout(&layout, &matcher).is_err());
+    }
+}

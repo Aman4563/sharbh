@@ -1,6 +1,6 @@
 //! Declarative remote pane layout sanitization (`FF-113`, `TC-34`, `specs/compute.md` §6.3).
 
-use crate::{RemoteError, is_bidi_or_invisible, validate_short_id};
+use crate::{RemoteError, validate_short_id};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
@@ -76,20 +76,7 @@ pub struct RemoteLayoutSnapshot {
     pub captured_ns: i64,
 }
 
-fn is_extended_invisible(ch: char) -> bool {
-    is_bidi_or_invisible(ch)
-        || matches!(
-            ch,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{3164}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
+use srx_proto::is_invisible_format as is_extended_invisible;
 
 fn check_decoded_string(
     raw: &str,

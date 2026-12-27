@@ -58,27 +58,8 @@ pub struct DevContainerSessionPlan {
     pub approved_hooks: Vec<Vec<String>>,
 }
 
-const fn is_invisible_format(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
 fn has_bad_text(s: &str) -> bool {
-    s.chars().any(|c| c.is_control() || is_invisible_format(c))
+    s.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn precheck_json_depth(bytes: &[u8], max_depth: usize) -> Result<(), RemoteError> {

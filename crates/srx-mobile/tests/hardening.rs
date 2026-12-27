@@ -759,3 +759,71 @@ fn draft_queue_rejects_zero_idempotency_key_and_replayed_store_import()
     );
     Ok(())
 }
+
+#[test]
+fn weak_ed25519_keys_and_adr0034_invisibles_are_rejected_in_mobile() {
+    use srx_mobile::{MobilePostureState, PairingTicket, PeerRole, StaticX25519Key};
+
+    let mut weak_pk = [0u8; 32];
+    weak_pk[0] = 1;
+    let weak_vk = match ed25519_dalek::VerifyingKey::from_bytes(&weak_pk) {
+        Ok(k) => k,
+        Err(e) => panic!("identity point must decode: {e}"),
+    };
+    assert!(weak_vk.is_weak());
+
+    // PairingGuard::accept_ticket rejects weak small-order Ed25519 host key.
+    let mut guard = PairingGuard::new();
+    let ticket = PairingTicket {
+        ticket_id: [1u8; 16],
+        host_node_id: weak_pk,
+        nonce: [2u8; 32],
+        expires_ns: 20_000,
+        intended_surface: SurfaceKind::Mobile,
+        max_role: PeerRole::Observer,
+        lan_hint: None,
+        relay_hint: None,
+        host_sig: [1u8; 64],
+    };
+    assert_eq!(
+        guard.accept_ticket(&ticket, 1_000),
+        Err(MobileError::InvalidSignature)
+    );
+
+    // PushBoxDecryptor rejects weak small-order Ed25519 sender key on v1, v2, and clear events.
+    let mut dec = PushBoxDecryptor::new();
+    let weak_box = EncryptedPushBox {
+        version: 1,
+        box_id: [1u8; 16],
+        device_id: [2u8; 16],
+        sender_node_id: weak_pk,
+        sender_ephemeral_x25519: [0u8; 32],
+        nonce: [4u8; 12],
+        expires_ns: 5_000,
+        ciphertext: Vec::new(),
+        ed25519_sig: [1u8; 64],
+    };
+    assert_eq!(
+        dec.decrypt(&weak_box, &[3u8; 32]),
+        Err(MobileError::InvalidSignature)
+    );
+    let dev_x = StaticX25519Key::from_secret_bytes([9u8; 32]);
+    let mut weak_box_v2 = weak_box;
+    weak_box_v2.version = 2;
+    weak_box_v2.sender_ephemeral_x25519 = [7u8; 32];
+    assert_eq!(
+        dec.decrypt_x25519(&weak_box_v2, &dev_x, &weak_pk, [2u8; 16], 1_000),
+        Err(MobileError::InvalidSignature)
+    );
+    assert_eq!(
+        dec.apply_signed_clear([1u8; 16], &weak_pk, &weak_pk, 5_000, &[1u8; 64], 1_000),
+        Err(MobileError::InvalidSignature)
+    );
+
+    // ADR-0034 invisible format chars stripped from lane-B preview text.
+    for ch in ['\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+        let cleaned = MobilePostureState::sanitize_lane_b_preview(&format!("ok{ch}end"));
+        assert!(!cleaned.contains(ch), "expected {ch:?} stripped");
+        assert_eq!(cleaned, "okend");
+    }
+}

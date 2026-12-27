@@ -27,18 +27,7 @@ const MAX_CARD_OPTION_BYTES: usize = 256;
 const MAX_CARD_RISK_BADGE_BYTES: usize = 64;
 const MAX_PAIRING_HINT_BYTES: usize = 512;
 
-pub(crate) fn is_bidi_or_invisible_control(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}'
-    )
-}
+pub(crate) use srx_proto::is_invisible_format as is_bidi_or_invisible_control;
 
 fn hash_len_prefixed(hasher: &mut Sha256, value: &str) {
     let bytes = value.as_bytes();
@@ -257,6 +246,9 @@ impl PairingGuard {
         }
         let pk = EdVerifyingKey::from_bytes(&ticket.host_node_id)
             .map_err(|_| MobileError::InvalidSignature)?;
+        if pk.is_weak() {
+            return Err(MobileError::InvalidSignature);
+        }
         let sig = EdSignature::from_bytes(&ticket.host_sig);
         let msg = pairing_ticket_signing_bytes(ticket);
         pk.verify_strict(&msg, &sig)

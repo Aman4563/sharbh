@@ -228,6 +228,9 @@ impl PushBoxDecryptor {
 
         let pk = VerifyingKey::from_bytes(&push_box.sender_node_id)
             .map_err(|_| MobileError::InvalidSignature)?;
+        if pk.is_weak() {
+            return Err(MobileError::InvalidSignature);
+        }
         let sig = Signature::from_bytes(&push_box.ed25519_sig);
         pk.verify_strict(&signed, &sig)
             .map_err(|_| MobileError::InvalidSignature)?;
@@ -303,6 +306,9 @@ impl PushBoxDecryptor {
         let signed = push_box_signing_bytes(push_box);
         let pk = VerifyingKey::from_bytes(&push_box.sender_node_id)
             .map_err(|_| MobileError::InvalidSignature)?;
+        if pk.is_weak() {
+            return Err(MobileError::InvalidSignature);
+        }
         let sig = Signature::from_bytes(&push_box.ed25519_sig);
         pk.verify_strict(&signed, &sig)
             .map_err(|_| MobileError::InvalidSignature)?;
@@ -379,6 +385,9 @@ impl PushBoxDecryptor {
         }
         let pk =
             VerifyingKey::from_bytes(sender_node_id).map_err(|_| MobileError::InvalidSignature)?;
+        if pk.is_weak() {
+            return Err(MobileError::InvalidSignature);
+        }
         let sig = Signature::from_bytes(sender_sig);
         let msg = clear_event_signing_bytes_v2(&box_id, sender_node_id, expires_ns);
         pk.verify_strict(&msg, &sig)
@@ -551,13 +560,10 @@ fn strip_obfuscation(input: &str) -> String {
             }
             continue;
         }
-        if ('\u{0080}'..='\u{009F}').contains(&ch)
-            || ('\u{200B}'..='\u{200F}').contains(&ch)
-            || ('\u{202A}'..='\u{202E}').contains(&ch)
-            || ('\u{2060}'..='\u{206F}').contains(&ch)
+        if srx_proto::is_invisible_format(ch)
+            || ('\u{0080}'..='\u{009F}').contains(&ch)
             || ('\u{FE00}'..='\u{FE0F}').contains(&ch)
-            || ('\u{E0000}'..='\u{E007F}').contains(&ch)
-            || matches!(ch, '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{FEFF}' | '\0')
+            || ch == '\0'
             || ((ch.is_control() || ch.is_whitespace()) && !matches!(ch, ' ' | '\t' | '\n'))
         {
             continue;
