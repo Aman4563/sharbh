@@ -667,3 +667,161 @@ fn srx_wasm_cli_check_plugin_accepts_portable_and_rejects_native_and_symlink()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn srx_wasm_cli_verify_hub_plugin_enforces_gate_crl_and_symlink_blocks()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-wasm");
+    let dir = std::env::temp_dir().join(format!("srx-wasm-verify-hub-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+
+    let sk = SigningKey::from_bytes(&[0x71u8; 32]);
+    let pk_bytes = sk.verifying_key().to_bytes();
+    let mut pk_hex = String::with_capacity(64);
+    for b in pk_bytes {
+        pk_hex.push_str(&format!("{b:02x}"));
+    }
+
+    let wasm = asm_fixture::add_module();
+    let wasm_digest = sha256(&wasm);
+    let wasm_hex = srx_policy::sha256_hex_lower(&wasm);
+    let world = "sharbh:core/tool-provider@2.0.0";
+    let cedar_src = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"forbidden.tool"
+);"#;
+    let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
+
+    let mut plugin_manifest = PluginManifest {
+        plugin_id: "cli-hub-add".to_owned(),
+        version: "2.0.0".to_owned(),
+        wit_world: world.to_owned(),
+        wasm_sha256: wasm_digest,
+        declared_capabilities: vec![WitCapability::BlobRead],
+        limits: ExtensionLimits::default(),
+        sigstore_pin: SigstorePin {
+            oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+            subject: "repo:SharbhDev/plugins".to_owned(),
+            repo_uri: "https://github.com/SharbhDev/plugins".to_owned(),
+            expected_sha256: wasm_digest,
+        },
+        signer_public_key: [0u8; 32],
+        signature: Vec::new(),
+    };
+    sign_plugin_manifest(&mut plugin_manifest, &sk)?;
+
+    let hub_manifest = srx_proto::HubManifest {
+        schema_version: 1,
+        id: "cli-hub-add".to_owned(),
+        class: srx_proto::HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: wasm_hex.clone(),
+        byte_size: wasm.len() as u64,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![wasm_hex.clone()],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: proof_caps.clone(),
+            cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+            max_fuel_budget: ExtensionLimits::default().fuel_budget,
+            max_linear_memory_bytes: ExtensionLimits::default().max_linear_memory_bytes,
+            max_wall_timeout_ms: ExtensionLimits::default().wall_timeout_ms,
+            max_table_elements: ExtensionLimits::default().max_table_elements,
+        }),
+    };
+
+    let revocation = srx_proto::TufRevocationMetadata {
+        epoch: 7,
+        expires_utc_secs: 4_000_000_000,
+        revoked_key_ids: Vec::new(),
+        revoked_manifest_sha256s: vec![wasm_hex.clone()],
+    };
+
+    let wasm_path = dir.join("add.wasm");
+    let hub_path = dir.join("hub.json");
+    let plugin_path = dir.join("plugin.json");
+    let cedar_path = dir.join("overlay.cedar");
+    let rev_path = dir.join("revocation.json");
+    let spec_path = dir.join("spec.json");
+    std::fs::write(&wasm_path, &wasm)?;
+    std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
+    std::fs::write(&plugin_path, serde_json::to_vec(&plugin_manifest)?)?;
+    std::fs::write(&cedar_path, cedar_src)?;
+    std::fs::write(&rev_path, serde_json::to_vec(&revocation)?)?;
+
+    let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
+    let write_spec = |allow: bool, rev: Option<&std::path::Path>, cedar: &std::path::Path| {
+        let obj = json!({
+            "hub_manifest_path": hub_path,
+            "plugin_manifest_path": plugin_path,
+            "wasm_path": wasm_path,
+            "cedar_policy_path": cedar,
+            "revocation_path": rev,
+            "trusted_signers_hex": [pk_hex],
+            "allowed_capabilities": proof_caps,
+            "allow_wasi_plugins": allow,
+            "repo_id": "SharbhDev/plugins",
+        });
+        std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+
+    // 1. Default fail-closed gate rejects when allow_wasi_plugins is false.
+    write_spec(false, None, &cedar_path)?;
+    let disabled_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(!disabled_out.status.success());
+
+    // 2. Revoked manifest digest fails closed even when allow_wasi_plugins is true.
+    write_spec(true, Some(&rev_path), &cedar_path)?;
+    let rev_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(!rev_out.status.success());
+
+    // 3. Symlinked Cedar overlay is rejected.
+    #[cfg(unix)]
+    {
+        let link_cedar = dir.join("link.cedar");
+        std::os::unix::fs::symlink(&cedar_path, &link_cedar)?;
+        write_spec(true, None, &link_cedar)?;
+        let sym_out = Command::new(bin)
+            .args(["--verify-hub-plugin", spec_str, "--json"])
+            .output()?;
+        assert!(!sym_out.status.success());
+        let sym_err = String::from_utf8_lossy(&sym_out.stderr).to_ascii_lowercase();
+        assert!(
+            sym_err.contains("symlink"),
+            "unexpected stderr for symlinked cedar: {sym_err}"
+        );
+    }
+
+    // 4. Valid spec succeeds with verified JSON metadata.
+    write_spec(true, None, &cedar_path)?;
+    let ok_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(
+        ok_out.status.success(),
+        "expected valid hub plugin spec to pass: {}",
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&ok_out.stdout)?;
+    assert_eq!(parsed["verified"], true);
+    assert_eq!(parsed["plugin_id"], "cli-hub-add");
+    assert_eq!(parsed["world"], world);
+    assert_eq!(parsed["sha256"], wasm_hex);
+    assert_eq!(parsed["aot_enabled"], cfg!(feature = "aot-wasmtime"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

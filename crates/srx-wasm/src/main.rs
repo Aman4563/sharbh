@@ -33,6 +33,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const MAX_WASM_PLUGIN_BYTES: u64 = 100 * 1024 * 1024;
+const MAX_HUB_JSON_BYTES: u64 = 1024 * 1024;
+const MAX_HUB_SIGNERS: usize = 16;
+const MAX_HUB_ALLOWED_CAPS: usize = 64;
+const MAX_HUB_REPO_ID_BYTES: usize = 256;
 
 #[cfg(unix)]
 const fn unix_o_nofollow() -> i32 {
@@ -334,6 +338,91 @@ return { tool: res.tool, len: res.tool.length };
         }
     }
 
+    let v2_engine = Arc::new(
+        srx_policy::CedarPolicyEngine::new([0x21u8; 32]).map_err(|e| e.to_string())?,
+    );
+    let v2_attrs = srx_policy::PluginEntityAttrs {
+        plugin_id: "selftest-v2".to_owned(),
+        cas_digest: "aa".repeat(32),
+        signed: true,
+        revoked: false,
+        quarantined: false,
+        trust_origin: "hub_verified".to_owned(),
+        repo_id: "SharbhDev/plugins".to_owned(),
+        granted_caps: std::collections::BTreeSet::new(),
+    };
+    let v2_gate = srx_wasm::CedarWasiV2PolicyGate::new(
+        Arc::clone(&v2_engine),
+        v2_attrs.clone(),
+        SessionId([1u8; 16]),
+        srx_policy::PluginCrlState::Fresh,
+        0,
+    );
+    if srx_wasm::WasiV2PolicyGate::check_action(&v2_gate, "tool_invoke", "docs.find")
+        != Ok(srx_wit::WitPolicyGateVerdict::Permit)
+    {
+        return Err("expected Cedar v2 gate Permit on Fresh tool_invoke".to_owned());
+    }
+    let stale_gate = v2_gate.with_crl_state(srx_policy::PluginCrlState::Stale);
+    if srx_wasm::WasiV2PolicyGate::check_action(&stale_gate, "tool_invoke", "docs.find")
+        != Ok(srx_wit::WitPolicyGateVerdict::Forbid)
+    {
+        return Err("expected Cedar v2 gate Forbid on Stale tool_invoke".to_owned());
+    }
+    if srx_wasm::WasiV2PolicyGate::check_action(&stale_gate, "read_cas", "blob-1")
+        != Ok(srx_wit::WitPolicyGateVerdict::Permit)
+    {
+        return Err("expected Cedar v2 gate Permit on Stale read_cas".to_owned());
+    }
+    let revoked_gate = srx_wasm::CedarWasiV2PolicyGate::new(
+        v2_engine,
+        srx_policy::PluginEntityAttrs {
+            revoked: true,
+            ..v2_attrs
+        },
+        SessionId([1u8; 16]),
+        srx_policy::PluginCrlState::Fresh,
+        0,
+    );
+    if srx_wasm::WasiV2PolicyGate::check_action(&revoked_gate, "read_cas", "blob-1")
+        != Ok(srx_wit::WitPolicyGateVerdict::Forbid)
+    {
+        return Err("expected Cedar v2 gate Forbid on revoked plugin".to_owned());
+    }
+
+    let mut ev_log = srx_wasm::InvocationEventLog::new();
+    ev_log
+        .emit(
+            "audit.selftest",
+            "{\"tok\":\"ghp_\u{202E}abcdefghijklmnopqrstuvwxyz1234567890\"}",
+        )
+        .map_err(|e| e.to_string())?;
+    let ev = ev_log
+        .events()
+        .first()
+        .ok_or_else(|| "expected one self-test event".to_owned())?;
+    if ev.redacted_hits == 0 || ev.payload_json.contains("ghp_") || ev.payload_json.contains('\u{202E}')
+    {
+        return Err("expected InvocationEventLog sanitize-before-redact scrub".to_owned());
+    }
+
+    let mut ui_slots = srx_wasm::InvocationUiSlotHost::new();
+    let ui_allow = srx_wasm::AllowlistPolicyGate::new(
+        ["ui_slot_patch".to_owned()],
+        std::iter::empty(),
+        std::iter::empty(),
+    );
+    if ui_slots
+        .patch_slot(
+            "panel.selftest",
+            r#"{"html":"<script>alert(1)</script>"}"#,
+            &ui_allow,
+        )
+        .is_ok()
+    {
+        return Err("expected InvocationUiSlotHost to reject <script> markup".to_owned());
+    }
+
     Ok(())
 }
 
@@ -432,6 +521,209 @@ fn sha256_hex_lower(bytes: &[u8]) -> String {
         out.push_str(&format!("{b:02x}"));
     }
     out
+}
+
+fn read_regular_file_nofollow(path: &Path, max_bytes: u64, label: &str) -> Result<Vec<u8>, String> {
+    if is_unsafe_path_str(&path.to_string_lossy()) {
+        return Err(format!("unsafe or empty {label} path rejected"));
+    }
+    let meta =
+        fs::symlink_metadata(path).map_err(|e| format!("cannot stat {label} '{}': {e}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("symlink rejected for {label}: '{}'", path.display()));
+    }
+    if !meta.file_type().is_file() {
+        return Err(format!(
+            "non-regular file rejected for {label}: '{}'",
+            path.display()
+        ));
+    }
+    if meta.len() > max_bytes {
+        return Err(format!("{label} exceeds max size ({max_bytes} bytes)"));
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| format!("cannot open {label} '{}': {e}", path.display()))?;
+    let opened_meta = file
+        .metadata()
+        .map_err(|e| format!("cannot stat opened {label} '{}': {e}", path.display()))?;
+    if !opened_meta.file_type().is_file() {
+        return Err(format!(
+            "non-regular file rejected for {label}: '{}'",
+            path.display()
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if (meta.dev(), meta.ino()) != (opened_meta.dev(), opened_meta.ino()) {
+            return Err(format!(
+                "{label} changed between stat and open: '{}'",
+                path.display()
+            ));
+        }
+    }
+    let mut bytes = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("cannot read {label} '{}': {e}", path.display()))?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(format!("{label} exceeds max size ({max_bytes} bytes)"));
+    }
+    Ok(bytes)
+}
+
+fn decode_hex_32(raw: &str) -> Result<[u8; 32], String> {
+    let s = raw.trim();
+    if s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("trusted signer key must be 64 hexadecimal characters".to_owned());
+    }
+    let mut out = [0u8; 32];
+    for (idx, slot) in out.iter_mut().enumerate() {
+        let start = idx * 2;
+        *slot = u8::from_str_radix(&s[start..start + 2], 16)
+            .map_err(|e| format!("invalid hex byte in trusted signer key: {e}"))?;
+    }
+    if out == [0u8; 32] {
+        return Err("trusted signer key must not be all-zero".to_owned());
+    }
+    Ok(out)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HubPluginVerifySpec {
+    hub_manifest_path: String,
+    plugin_manifest_path: String,
+    wasm_path: String,
+    cedar_policy_path: String,
+    #[serde(default)]
+    revocation_path: Option<String>,
+    trusted_signers_hex: Vec<String>,
+    allowed_capabilities: Vec<String>,
+    #[serde(default)]
+    allow_wasi_plugins: bool,
+    #[serde(default)]
+    repo_id: String,
+}
+
+fn run_verify_hub_plugin(spec_path: &str, json_output: bool) -> Result<(), String> {
+    let spec_bytes =
+        read_regular_file_nofollow(Path::new(spec_path), MAX_HUB_JSON_BYTES, "hub verify spec")?;
+    let spec: HubPluginVerifySpec =
+        serde_json::from_slice(&spec_bytes).map_err(|e| format!("invalid hub verify spec: {e}"))?;
+    if spec.trusted_signers_hex.is_empty() || spec.trusted_signers_hex.len() > MAX_HUB_SIGNERS {
+        return Err(format!(
+            "trusted_signers_hex count must be in 1..={MAX_HUB_SIGNERS}"
+        ));
+    }
+    let mut trusted_signers = Vec::with_capacity(spec.trusted_signers_hex.len());
+    for raw in &spec.trusted_signers_hex {
+        trusted_signers.push(decode_hex_32(raw)?);
+    }
+    if spec.allowed_capabilities.len() > MAX_HUB_ALLOWED_CAPS {
+        return Err(format!(
+            "allowed_capabilities count exceeds {MAX_HUB_ALLOWED_CAPS}"
+        ));
+    }
+    if spec.repo_id.len() > MAX_HUB_REPO_ID_BYTES
+        || (!spec.repo_id.is_empty() && is_unsafe_path_str(&spec.repo_id))
+    {
+        return Err("invalid or unsafe repo_id".to_owned());
+    }
+
+    let hub_bytes = read_regular_file_nofollow(
+        Path::new(&spec.hub_manifest_path),
+        MAX_HUB_JSON_BYTES,
+        "hub manifest",
+    )?;
+    let hub_manifest: srx_proto::HubManifest =
+        serde_json::from_slice(&hub_bytes).map_err(|e| format!("invalid hub manifest: {e}"))?;
+
+    let plugin_bytes = read_regular_file_nofollow(
+        Path::new(&spec.plugin_manifest_path),
+        MAX_HUB_JSON_BYTES,
+        "plugin manifest",
+    )?;
+    let plugin_manifest: PluginManifest = serde_json::from_slice(&plugin_bytes)
+        .map_err(|e| format!("invalid plugin manifest: {e}"))?;
+
+    let cedar_bytes = read_regular_file_nofollow(
+        Path::new(&spec.cedar_policy_path),
+        MAX_HUB_JSON_BYTES,
+        "cedar policy",
+    )?;
+    let cedar_src = core::str::from_utf8(&cedar_bytes)
+        .map_err(|_| "cedar policy must be valid UTF-8".to_owned())?;
+
+    let revocation = match spec.revocation_path.as_deref() {
+        Some(rev_path) => {
+            let rev_bytes = read_regular_file_nofollow(
+                Path::new(rev_path),
+                MAX_HUB_JSON_BYTES,
+                "revocation metadata",
+            )?;
+            let parsed: srx_proto::TufRevocationMetadata = serde_json::from_slice(&rev_bytes)
+                .map_err(|e| format!("invalid revocation metadata: {e}"))?;
+            Some(parsed)
+        }
+        None => None,
+    };
+
+    let wasm_bytes = read_portable_wasm_nofollow(Path::new(&spec.wasm_path))?;
+    let sha256 = sha256_hex_lower(&wasm_bytes);
+    let allowed_caps: std::collections::BTreeSet<String> =
+        spec.allowed_capabilities.iter().cloned().collect();
+    let receipt_key = trusted_signers[0];
+
+    let host = SandboxedWasmHost::new(trusted_signers);
+    let act = srx_wasm::activate_hub_wasi_plugin(
+        &host,
+        &srx_wasm::HubWasiActivationRequest {
+            hub_manifest: &hub_manifest,
+            plugin_manifest: &plugin_manifest,
+            wasm_bytes: &wasm_bytes,
+            cedar_policy_src: cedar_src,
+            allowed_capabilities: &allowed_caps,
+            allow_wasi_plugins: spec.allow_wasi_plugins,
+            revocation: revocation.as_ref(),
+            crl_state: srx_policy::PluginCrlState::Fresh,
+            receipt_verifying_key: receipt_key,
+            session_id: SessionId([0u8; 16]),
+            now_ns: 0,
+            repo_id: &spec.repo_id,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+
+    if json_output {
+        let payload = json!({
+            "verified": true,
+            "plugin_id": act.plugin_id,
+            "world": act.world.as_str(),
+            "sha256": sha256,
+            "aot_enabled": host.aot_enabled(),
+            "fuel_budget": act.effective_limits.fuel_budget,
+            "max_linear_memory_bytes": act.effective_limits.max_linear_memory_bytes,
+        });
+        let rendered = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+        println!("{rendered}");
+    } else {
+        println!(
+            "OK: hub wasi plugin verified id={} world={} sha256={sha256} aot_enabled={}",
+            act.plugin_id,
+            act.world.as_str(),
+            host.aot_enabled()
+        );
+    }
+    Ok(())
 }
 
 fn run_check_plugin(path: &str, json_output: bool) -> Result<(), String> {
@@ -1019,6 +1311,18 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        ["--verify-hub-plugin", path] => {
+            if let Err(err) = run_verify_hub_plugin(path, false) {
+                eprintln!("ERROR: {err}");
+                std::process::exit(1);
+            }
+        }
+        ["--verify-hub-plugin", path, "--json"] | ["--json", "--verify-hub-plugin", path] => {
+            if let Err(err) = run_verify_hub_plugin(path, true) {
+                eprintln!("ERROR: {err}");
+                std::process::exit(1);
+            }
+        }
         ["--worker-ptc", "--worker-fd", fd] | ["--worker-fd", fd, "--worker-ptc"] => {
             match run_worker_ptc(fd, false) {
                 Ok(code) => std::process::exit(code),
@@ -1039,7 +1343,7 @@ fn main() {
         },
         _ => {
             eprintln!(
-                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
+                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
             );
             std::process::exit(2);
         }
