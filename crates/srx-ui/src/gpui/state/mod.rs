@@ -559,6 +559,8 @@ impl DesktopSettingsDeskState {
         self.model.roam_widgets_sandbox_only = dto.roam_widgets_sandbox_only;
         self.model.roam_backup_target = dto.roam_backup_target.clone();
         self.model.roam_onboarding_completed = dto.roam_onboarding_completed;
+        self.model.work_mode = dto.work_mode.clone();
+        self.model.browser_tab_muted = dto.browser_tab_muted;
     }
 
     /// Serializes current UI settings into an `AntigravitySettingsUpdateReq` for `srxd`.
@@ -614,6 +616,8 @@ impl DesktopSettingsDeskState {
             roam_widgets_sandbox_only: Some(self.model.roam_widgets_sandbox_only),
             roam_backup_target: Some(self.model.roam_backup_target.clone()),
             roam_onboarding_completed: Some(self.model.roam_onboarding_completed),
+            work_mode: Some(self.model.work_mode.clone()),
+            browser_tab_muted: Some(self.model.browser_tab_muted),
             project_scoped: self.project_scoped,
             trusted_workspace: workspace_trusted,
             ..srx_proto::AntigravitySettingsUpdateReq::default()

@@ -1636,6 +1636,78 @@ pub struct BrowserAddToChatReq {
     pub frame_epoch: u64,
 }
 
+/// Request payload for `CMD_BROWSER_RESIZE` (`0x00C6`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserResizeReq {
+    pub profile: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Response payload for `CMD_BROWSER_RESIZE` (`0x00C6`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserViewportResp {
+    pub profile: String,
+    pub width: u32,
+    pub height: u32,
+    pub frame_epoch: u64,
+}
+
+/// Request payload for `CMD_BROWSER_INPUT` (`0x00C7`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserInputReq {
+    pub profile: String,
+    pub frame_epoch: u64,
+    pub kind: String,
+    pub payload_json: String,
+}
+
+/// Response payload for `CMD_BROWSER_INPUT` (`0x00C7`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserInputResp {
+    pub profile: String,
+    pub frame_epoch: u64,
+    pub accepted: bool,
+    pub detail: String,
+}
+
+/// Request payload for `CMD_BROWSER_HISTORY` (`0x00C8`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserHistoryReq {
+    pub profile: String,
+    pub action: String,
+}
+
+/// Response payload for `CMD_BROWSER_HISTORY` (`0x00C8`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserHistoryResp {
+    pub profile: String,
+    pub index: usize,
+    pub entries: Vec<String>,
+    pub frame_epoch: u64,
+}
+
+/// Request payload for `CMD_BROWSER_CLOSE` (`0x00C9`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserCloseReq {
+    pub profile: String,
+}
+
+/// Response payload for `CMD_BROWSER_CLOSE` (`0x00C9`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserCloseResp {
+    pub profile: String,
+    pub closed: bool,
+}
+
 /// Secret-scrubbed browser element context attached to chat (`CMD_BROWSER_ADD_TO_CHAT`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2977,6 +3049,10 @@ fn default_keymap_mode() -> String {
     String::from("cua")
 }
 
+fn default_work_mode() -> String {
+    String::from("software_engineering")
+}
+
 /// Persisted Antigravity ADE settings returned by `CMD_SETTINGS_GET` (`0x0078`) / `CMD_SETTINGS_UPDATE` (`0x0079`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -3052,6 +3128,10 @@ pub struct AntigravitySettingsDto {
     pub roam_backup_target: String,
     #[serde(default)]
     pub roam_onboarding_completed: bool,
+    #[serde(default = "default_work_mode")]
+    pub work_mode: String,
+    #[serde(default)]
+    pub browser_tab_muted: bool,
 }
 
 fn default_roam_start_app() -> String {
@@ -3118,6 +3198,8 @@ impl Default for AntigravitySettingsDto {
             roam_widgets_sandbox_only: true,
             roam_backup_target: default_roam_backup_target(),
             roam_onboarding_completed: false,
+            work_mode: default_work_mode(),
+            browser_tab_muted: false,
         }
     }
 }
@@ -3208,6 +3290,10 @@ pub struct AntigravitySettingsUpdateReq {
     pub roam_backup_target: Option<String>,
     #[serde(default)]
     pub roam_onboarding_completed: Option<bool>,
+    #[serde(default)]
+    pub work_mode: Option<String>,
+    #[serde(default)]
+    pub browser_tab_muted: Option<bool>,
     #[serde(default)]
     pub project_scoped: bool,
     #[serde(default)]
@@ -3417,8 +3503,149 @@ mod editor_tests {
         assert_eq!(dto.keymap_mode, "cua");
         assert!(dto.two_phase_revert);
         assert!(dto.voice_safety_gate);
+        assert_eq!(dto.work_mode, "software_engineering");
+        assert!(!dto.browser_tab_muted);
         assert!(dto.require_approval_for_new_devices);
         assert!(dto.show_byo_quota_telemetry);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn browser_viewport_dtos_roundtrip_and_deny_unknown_fields() -> Result<(), serde_json::Error> {
+        let resize = BrowserResizeReq {
+            profile: "main".into(),
+            width: 1440,
+            height: 900,
+        };
+        let encoded = serde_json::to_string(&resize)?;
+        let decoded: BrowserResizeReq = serde_json::from_str(&encoded)?;
+        assert_eq!(decoded, resize);
+        assert!(
+            serde_json::from_str::<BrowserResizeReq>(
+                r#"{"profile":"main","width":1,"height":1,"extra":true}"#
+            )
+            .is_err()
+        );
+
+        let vp = BrowserViewportResp {
+            profile: "main".into(),
+            width: 1440,
+            height: 900,
+            frame_epoch: 3,
+        };
+        assert_eq!(
+            serde_json::from_str::<BrowserViewportResp>(&serde_json::to_string(&vp)?)?,
+            vp
+        );
+        assert!(
+            serde_json::from_str::<BrowserViewportResp>(
+                r#"{"profile":"main","width":1,"height":1,"frame_epoch":1,"extra":1}"#
+            )
+            .is_err()
+        );
+
+        let input = BrowserInputReq {
+            profile: "main".into(),
+            frame_epoch: 3,
+            kind: "click".into(),
+            payload_json: r#"{"x":10,"y":20}"#.into(),
+        };
+        assert_eq!(
+            serde_json::from_str::<BrowserInputReq>(&serde_json::to_string(&input)?)?,
+            input
+        );
+        assert!(
+            serde_json::from_str::<BrowserInputReq>(
+                r#"{"profile":"main","frame_epoch":3,"kind":"click","payload_json":"{}","x":1}"#
+            )
+            .is_err()
+        );
+
+        let input_resp = BrowserInputResp {
+            profile: "main".into(),
+            frame_epoch: 3,
+            accepted: true,
+            detail: "dispatched click".into(),
+        };
+        assert_eq!(
+            serde_json::from_str::<BrowserInputResp>(&serde_json::to_string(&input_resp)?)?,
+            input_resp
+        );
+        assert!(
+            serde_json::from_str::<BrowserInputResp>(
+                r#"{"profile":"main","frame_epoch":3,"accepted":true,"detail":"ok","extra":1}"#
+            )
+            .is_err()
+        );
+
+        let hist = BrowserHistoryReq {
+            profile: "main".into(),
+            action: "back".into(),
+        };
+        assert_eq!(
+            serde_json::from_str::<BrowserHistoryReq>(&serde_json::to_string(&hist)?)?,
+            hist
+        );
+        assert!(
+            serde_json::from_str::<BrowserHistoryReq>(
+                r#"{"profile":"main","action":"back","extra":1}"#
+            )
+            .is_err()
+        );
+
+        let hist_resp = BrowserHistoryResp {
+            profile: "main".into(),
+            index: 0,
+            entries: vec!["https://example.org".into()],
+            frame_epoch: 4,
+        };
+        assert_eq!(
+            serde_json::from_str::<BrowserHistoryResp>(&serde_json::to_string(&hist_resp)?)?,
+            hist_resp
+        );
+        assert!(
+            serde_json::from_str::<BrowserHistoryResp>(
+                r#"{"profile":"main","index":0,"entries":[],"frame_epoch":1,"extra":1}"#
+            )
+            .is_err()
+        );
+
+        let close = BrowserCloseReq {
+            profile: "main".into(),
+        };
+        assert_eq!(
+            serde_json::from_str::<BrowserCloseReq>(&serde_json::to_string(&close)?)?,
+            close
+        );
+        assert!(
+            serde_json::from_str::<BrowserCloseReq>(r#"{"profile":"main","extra":1}"#).is_err()
+        );
+
+        let close_resp = BrowserCloseResp {
+            profile: "main".into(),
+            closed: true,
+        };
+        assert_eq!(
+            serde_json::from_str::<BrowserCloseResp>(&serde_json::to_string(&close_resp)?)?,
+            close_resp
+        );
+        assert!(
+            serde_json::from_str::<BrowserCloseResp>(
+                r#"{"profile":"main","closed":true,"extra":1}"#
+            )
+            .is_err()
+        );
+
+        let mut settings = AntigravitySettingsDto::default();
+        assert_eq!(settings.work_mode, "software_engineering");
+        assert!(!settings.browser_tab_muted);
+        settings.work_mode = "knowledge_work".into();
+        settings.browser_tab_muted = true;
+        assert_eq!(
+            serde_json::from_str::<AntigravitySettingsDto>(&serde_json::to_string(&settings)?)?,
+            settings
+        );
+        Ok(())
     }
 
     #[cfg(feature = "std")]

@@ -8,13 +8,15 @@ use srx_policy::hub::sha256_hex_lower;
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
     AntigravitySettingsDto, AntigravitySettingsUpdateReq, BrowserActReq, BrowserAddToChatReq,
-    BrowserConsoleLogDto, BrowserElementRefDto, BrowserLogsPayload, BrowserLogsReq,
-    BrowserNavigateReq, BrowserNetworkEventDto, BrowserOpenReq, BrowserSelectionPayload,
-    BrowserSnapshotPayload, BrowserSnapshotReq, CustomizationEntryDto, CustomizationListResp,
-    LearnApplyReq, LearnApplyResp, LearnDraftReq, LearnDraftResp, LlmEngineMode, ScheduleCreateReq,
-    ScheduleIdReq, ScheduleRecord, ScheduleToggleReq, SessionForkReq, SessionForkResp, SubagentDto,
-    SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq,
-    TrustRank, UsageSummaryResp, WorktreeCreateReq,
+    BrowserCloseReq, BrowserCloseResp, BrowserConsoleLogDto, BrowserElementRefDto,
+    BrowserHistoryReq, BrowserHistoryResp, BrowserInputReq, BrowserInputResp, BrowserLogsPayload,
+    BrowserLogsReq, BrowserNavigateReq, BrowserNetworkEventDto, BrowserOpenReq, BrowserResizeReq,
+    BrowserSelectionPayload, BrowserSnapshotPayload, BrowserSnapshotReq, BrowserViewportResp,
+    CustomizationEntryDto, CustomizationListResp, LearnApplyReq, LearnApplyResp, LearnDraftReq,
+    LearnDraftResp, LlmEngineMode, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord,
+    ScheduleToggleReq, SessionForkReq, SessionForkResp, SubagentDto, SubagentKillReq,
+    SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq, TrustRank,
+    UsageSummaryResp, WorktreeCreateReq,
 };
 use srx_store::LocalAutomationRecord;
 use srx_sys::{OsClock, SystemClock};
@@ -620,6 +622,8 @@ fn serialize_settings_yaml(s: &AntigravitySettingsDto) -> String {
         "roam_onboarding_completed: {}\n",
         s.roam_onboarding_completed
     ));
+    out.push_str(&format!("work_mode: {}\n", s.work_mode));
+    out.push_str(&format!("browser_tab_muted: {}\n", s.browser_tab_muted));
     for (key, list) in [
         ("command_allowlist", &s.command_allowlist),
         ("command_denylist", &s.command_denylist),
@@ -866,6 +870,14 @@ fn parse_settings_yaml(raw: &str) -> AntigravitySettingsDto {
             "voice_safety_gate" => {
                 if let Ok(b) = val.parse::<bool>() {
                     dto.voice_safety_gate = b;
+                }
+            }
+            "work_mode" if matches!(val, "software_engineering" | "knowledge_work") => {
+                dto.work_mode = val.to_owned();
+            }
+            "browser_tab_muted" => {
+                if let Ok(b) = val.parse::<bool>() {
+                    dto.browser_tab_muted = b;
                 }
             }
             "command_allowlist" if val.is_empty() => active_list = Some("command_allowlist"),
@@ -2127,6 +2139,188 @@ impl DaemonRuntime {
         ))
     }
 
+    /// Handles `CMD_BROWSER_RESIZE` (`0x00C6`).
+    pub fn handle_browser_resize(
+        &self,
+        req: &BrowserResizeReq,
+    ) -> Result<BrowserViewportResp, DaemonError> {
+        let profile = validate_printable_field(&req.profile, 64, "profile")?;
+        if !(1..=4096).contains(&req.width) || !(1..=4096).contains(&req.height) {
+            return Err(DaemonError::BadRequest(format!(
+                "Browser viewport {}x{} outside 1..=4096.",
+                req.width, req.height
+            )));
+        }
+        let ipc = serde_json::json!({
+            "op": "ResizeViewport",
+            "profile": profile,
+            "width": req.width,
+            "height": req.height,
+        });
+        if let Some(payload) = self.forward_webview_json(&ipc)? {
+            return Ok(BrowserViewportResp {
+                profile: payload
+                    .get("profile")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(&profile)
+                    .to_owned(),
+                width: payload
+                    .get("width")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(req.width),
+                height: payload
+                    .get("height")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(req.height),
+                frame_epoch: payload
+                    .get("frame_epoch")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(1),
+            });
+        }
+        Ok(BrowserViewportResp {
+            profile,
+            width: req.width,
+            height: req.height,
+            frame_epoch: 1,
+        })
+    }
+
+    /// Handles `CMD_BROWSER_INPUT` (`0x00C7`).
+    pub fn handle_browser_input(
+        &self,
+        req: &BrowserInputReq,
+    ) -> Result<BrowserInputResp, DaemonError> {
+        let profile = validate_printable_field(&req.profile, 64, "profile")?;
+        let kind = req.kind.trim().to_ascii_lowercase();
+        if !matches!(kind.as_str(), "click" | "type" | "key" | "scroll" | "pinch") {
+            return Err(DaemonError::BadRequest(format!(
+                "Unsupported browser input kind '{kind}'."
+            )));
+        }
+        if req.payload_json.len() > 4096 || req.payload_json.chars().any(char::is_control) {
+            return Err(DaemonError::BadRequest(
+                "Browser input payload exceeds 4 KiB or contains control characters.".to_owned(),
+            ));
+        }
+        let ipc = serde_json::json!({
+            "op": "DispatchInput",
+            "profile": profile,
+            "frame_epoch": req.frame_epoch,
+            "kind": kind,
+            "payload_json": req.payload_json,
+        });
+        if let Some(payload) = self.forward_webview_json(&ipc)? {
+            return Ok(BrowserInputResp {
+                profile: payload
+                    .get("profile")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(&profile)
+                    .to_owned(),
+                frame_epoch: payload
+                    .get("frame_epoch")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(req.frame_epoch),
+                accepted: payload
+                    .get("accepted")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(true),
+                detail: payload
+                    .get("detail")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("dispatched")
+                    .to_owned(),
+            });
+        }
+        Ok(BrowserInputResp {
+            profile,
+            frame_epoch: req.frame_epoch,
+            accepted: false,
+            detail: "offline-fallback".to_owned(),
+        })
+    }
+
+    /// Handles `CMD_BROWSER_HISTORY` (`0x00C8`).
+    pub fn handle_browser_history(
+        &self,
+        req: &BrowserHistoryReq,
+    ) -> Result<BrowserHistoryResp, DaemonError> {
+        let profile = validate_printable_field(&req.profile, 64, "profile")?;
+        let action = req.action.trim().to_ascii_lowercase();
+        if !matches!(action.as_str(), "list" | "back" | "forward" | "reload") {
+            return Err(DaemonError::BadRequest(format!(
+                "Unsupported browser history action '{action}'."
+            )));
+        }
+        let ipc = serde_json::json!({
+            "op": "BrowserHistory",
+            "profile": profile,
+            "action": action,
+        });
+        if let Some(payload) = self.forward_webview_json(&ipc)? {
+            let entries: Vec<String> = payload
+                .get("entries")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            let index = payload
+                .get("index")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|v| usize::try_from(v).ok())
+                .unwrap_or(0);
+            return Ok(BrowserHistoryResp {
+                profile: payload
+                    .get("profile")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(&profile)
+                    .to_owned(),
+                index,
+                entries,
+                frame_epoch: payload
+                    .get("frame_epoch")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(1),
+            });
+        }
+        Ok(BrowserHistoryResp {
+            profile,
+            index: 0,
+            entries: Vec::new(),
+            frame_epoch: 1,
+        })
+    }
+
+    /// Handles `CMD_BROWSER_CLOSE` (`0x00C9`).
+    pub fn handle_browser_close(
+        &self,
+        req: &BrowserCloseReq,
+    ) -> Result<BrowserCloseResp, DaemonError> {
+        let profile = validate_printable_field(&req.profile, 64, "profile")?;
+        let ipc = serde_json::json!({
+            "op": "CloseProfile",
+            "profile": profile,
+        });
+        if let Some(payload) = self.forward_webview_json(&ipc)? {
+            return Ok(BrowserCloseResp {
+                profile: payload
+                    .get("profile")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(&profile)
+                    .to_owned(),
+                closed: payload
+                    .get("closed")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+            });
+        }
+        Ok(BrowserCloseResp {
+            profile,
+            closed: false,
+        })
+    }
+
     /// Handles `CMD_USAGE_SUMMARY` (`0x006D`).
     pub fn handle_usage_summary(&self) -> Result<UsageSummaryResp, DaemonError> {
         let active_sessions = self
@@ -2563,6 +2757,18 @@ impl DaemonRuntime {
             && (!tighten_only || voice_gate)
         {
             next.voice_safety_gate = voice_gate;
+        }
+        if let Some(ref work_mode) = req.work_mode {
+            let norm = work_mode.trim().to_ascii_lowercase();
+            if !matches!(norm.as_str(), "software_engineering" | "knowledge_work") {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid work_mode '{norm}'; expected software_engineering or knowledge_work."
+                )));
+            }
+            next.work_mode = norm;
+        }
+        if let Some(muted) = req.browser_tab_muted {
+            next.browser_tab_muted = muted;
         }
 
         save_persisted_settings(&self.config.state_dir, &next)?;
@@ -4524,6 +4730,74 @@ mod tests {
             })
             .is_err()
         );
+
+        let wm = rt.handle_settings_update(&AntigravitySettingsUpdateReq {
+            work_mode: Some("knowledge_work".to_owned()),
+            browser_tab_muted: Some(true),
+            ..AntigravitySettingsUpdateReq::default()
+        })?;
+        assert_eq!(wm.work_mode, "knowledge_work");
+        assert!(wm.browser_tab_muted);
+        assert_eq!(load_persisted_settings(&state), wm);
+        assert!(
+            rt.handle_settings_update(&AntigravitySettingsUpdateReq {
+                work_mode: Some("invalid_mode".to_owned()),
+                ..AntigravitySettingsUpdateReq::default()
+            })
+            .is_err()
+        );
+
+        // Browser viewport RPC handlers validate bounds and fall back cleanly when offline.
+        assert!(
+            rt.handle_browser_resize(&BrowserResizeReq {
+                profile: "main".to_owned(),
+                width: 0,
+                height: 720,
+            })
+            .is_err()
+        );
+        let vp = rt.handle_browser_resize(&BrowserResizeReq {
+            profile: "main".to_owned(),
+            width: 1280,
+            height: 720,
+        })?;
+        assert_eq!((vp.width, vp.height), (1280, 720));
+
+        assert!(
+            rt.handle_browser_input(&BrowserInputReq {
+                profile: "main".to_owned(),
+                frame_epoch: 1,
+                kind: "teleport".to_owned(),
+                payload_json: "{}".to_owned(),
+            })
+            .is_err()
+        );
+        let inp = rt.handle_browser_input(&BrowserInputReq {
+            profile: "main".to_owned(),
+            frame_epoch: 1,
+            kind: "pinch".to_owned(),
+            payload_json: r#"{"scale":1.25}"#.to_owned(),
+        })?;
+        assert!(!inp.accepted);
+        assert_eq!(inp.detail, "offline-fallback");
+
+        assert!(
+            rt.handle_browser_history(&BrowserHistoryReq {
+                profile: "main".to_owned(),
+                action: "clear_all".to_owned(),
+            })
+            .is_err()
+        );
+        let hist = rt.handle_browser_history(&BrowserHistoryReq {
+            profile: "main".to_owned(),
+            action: "list".to_owned(),
+        })?;
+        assert!(hist.entries.is_empty());
+
+        let closed = rt.handle_browser_close(&BrowserCloseReq {
+            profile: "main".to_owned(),
+        })?;
+        assert!(!closed.closed);
 
         let _ = std::fs::remove_dir_all(&base);
         Ok(())

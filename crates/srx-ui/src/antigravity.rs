@@ -768,6 +768,8 @@ impl AntigravityDeskState {
         self.settings_model.roam_widgets_sandbox_only = dto.roam_widgets_sandbox_only;
         self.settings_model.roam_backup_target = dto.roam_backup_target.clone();
         self.settings_model.roam_onboarding_completed = dto.roam_onboarding_completed;
+        self.settings_model.work_mode = dto.work_mode.clone();
+        self.settings_model.browser_tab_muted = dto.browser_tab_muted;
     }
 
     /// Serializes current UI settings into an [`AntigravitySettingsUpdateReq`] for `srxd`.
@@ -822,6 +824,8 @@ impl AntigravityDeskState {
             roam_widgets_sandbox_only: Some(self.settings_model.roam_widgets_sandbox_only),
             roam_backup_target: Some(self.settings_model.roam_backup_target.clone()),
             roam_onboarding_completed: Some(self.settings_model.roam_onboarding_completed),
+            work_mode: Some(self.settings_model.work_mode.clone()),
+            browser_tab_muted: Some(self.settings_model.browser_tab_muted),
             project_scoped: self.settings_project_scoped,
             trusted_workspace: workspace_trusted,
             ..AntigravitySettingsUpdateReq::default()

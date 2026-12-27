@@ -205,6 +205,10 @@ struct ProfileState {
     last_nav_ns: Option<i64>,
     active_url: Option<String>,
     active_origin: Option<String>,
+    viewport_width: u32,
+    viewport_height: u32,
+    history: Vec<String>,
+    history_index: usize,
     cookies: BTreeMap<String, String>,
     storage: BTreeMap<String, String>,
     elements: Vec<ElementRef>,
@@ -351,6 +355,10 @@ impl IsolatedWebviewEngine {
                     last_nav_ns: None,
                     active_url: None,
                     active_origin: None,
+                    viewport_width: 1280,
+                    viewport_height: 720,
+                    history: Vec::new(),
+                    history_index: 0,
                     cookies: BTreeMap::new(),
                     storage: BTreeMap::new(),
                     elements: Vec::new(),
@@ -382,6 +390,15 @@ impl IsolatedWebviewEngine {
         state.last_nav_ns = Some(now_ns);
         state.active_url = Some(url.to_owned());
         state.active_origin = Some(origin);
+        if !state.history.is_empty() && state.history_index + 1 < state.history.len() {
+            state.history.truncate(state.history_index + 1);
+        }
+        state.history.push(url.to_owned());
+        if state.history.len() > 64 {
+            let overflow = state.history.len() - 64;
+            state.history.drain(..overflow);
+        }
+        state.history_index = state.history.len().saturating_sub(1);
         state.elements = elements
             .iter()
             .take(MAX_SNAPSHOT_REFS)
@@ -617,6 +634,117 @@ impl IsolatedWebviewEngine {
         let budget = usize::try_from(max_tokens).unwrap_or(MAX_SNAPSHOT_REFS);
         let max_items = (budget / 8).clamp(1, MAX_SNAPSHOT_REFS);
         Ok(state.elements.iter().take(max_items).cloned().collect())
+    }
+
+    /// Updates bounded viewport dimensions (`1..=4096`) for `profile`.
+    pub fn resize_viewport(
+        &self,
+        profile: &BrowserProfileId,
+        width: u32,
+        height: u32,
+    ) -> Result<(u32, u32, u64), WebviewError> {
+        if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
+            return Err(WebviewError::Ipc(format!(
+                "viewport dimensions {width}x{height} outside 1..=4096"
+            )));
+        }
+        let mut profiles = self.lock_profiles()?;
+        let state = profiles
+            .get_mut(profile.as_str())
+            .ok_or_else(|| WebviewError::ProfileNotFound(profile.as_str().to_owned()))?;
+        state.viewport_width = width;
+        state.viewport_height = height;
+        Ok((width, height, state.frame_epoch))
+    }
+
+    /// Validates and records a synthetic viewport input event (`click`, `type`, `key`, `scroll`, `pinch`).
+    pub fn dispatch_input(
+        &self,
+        profile: &BrowserProfileId,
+        frame_epoch: u64,
+        kind: &str,
+        payload_json: &str,
+    ) -> Result<(u64, String), WebviewError> {
+        let kind_norm = kind.trim().to_ascii_lowercase();
+        if !matches!(
+            kind_norm.as_str(),
+            "click" | "type" | "key" | "scroll" | "pinch"
+        ) {
+            return Err(WebviewError::Ipc(format!(
+                "unsupported browser input kind: {kind}"
+            )));
+        }
+        if payload_json.len() > 4096
+            || payload_json
+                .chars()
+                .any(|c| c.is_control() || crate::is_invisible_format(c))
+        {
+            return Err(WebviewError::Ipc(
+                "browser input payload exceeds 4 KiB or contains control/invisible chars"
+                    .to_owned(),
+            ));
+        }
+        let profiles = self.lock_profiles()?;
+        let state = profiles
+            .get(profile.as_str())
+            .ok_or_else(|| WebviewError::ProfileNotFound(profile.as_str().to_owned()))?;
+        if frame_epoch != state.frame_epoch {
+            return Err(WebviewError::StaleElementEpoch {
+                expected: state.frame_epoch,
+                got: frame_epoch,
+            });
+        }
+        Ok((state.frame_epoch, format!("dispatched {kind_norm}")))
+    }
+
+    /// Queries or navigates bounded browser history (`list`, `back`, `forward`, `reload`).
+    pub fn browser_history(
+        &self,
+        profile: &BrowserProfileId,
+        action: &str,
+    ) -> Result<(usize, Vec<String>, u64), WebviewError> {
+        let mut profiles = self.lock_profiles()?;
+        let state = profiles
+            .get_mut(profile.as_str())
+            .ok_or_else(|| WebviewError::ProfileNotFound(profile.as_str().to_owned()))?;
+        match action.trim().to_ascii_lowercase().as_str() {
+            "list" => {}
+            "back" => {
+                if state.history_index > 0 {
+                    state.history_index -= 1;
+                    state.active_url = state.history.get(state.history_index).cloned();
+                    state.frame_epoch = state.frame_epoch.saturating_add(1);
+                }
+            }
+            "forward" => {
+                if state.history_index + 1 < state.history.len() {
+                    state.history_index += 1;
+                    state.active_url = state.history.get(state.history_index).cloned();
+                    state.frame_epoch = state.frame_epoch.saturating_add(1);
+                }
+            }
+            "reload" => {
+                if !state.history.is_empty() {
+                    state.frame_epoch = state.frame_epoch.saturating_add(1);
+                }
+            }
+            other => {
+                return Err(WebviewError::Ipc(format!(
+                    "unsupported browser history action: {other}"
+                )));
+            }
+        }
+        Ok((
+            state.history_index,
+            state.history.clone(),
+            state.frame_epoch,
+        ))
+    }
+
+    /// Removes `profile` and all in-memory state associated with it.
+    pub fn close_profile(&self, profile: &BrowserProfileId) -> Result<bool, WebviewError> {
+        let mut profiles = self.lock_profiles()?;
+        Ok(profiles.remove(profile.as_str()).is_some())
     }
 
     /// Validates `frame_epoch`, `@eN` handle, and cross-origin/upload approval gates before acting.

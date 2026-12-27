@@ -1128,3 +1128,160 @@ fn uds_tagged_0x01_0x02_binary_png_roundtrip_and_ndjson_compat() {
 
     handle.join().unwrap_or_else(|_| panic!("server panicked"));
 }
+
+#[test]
+fn browser_viewport_input_history_and_close_enforce_role_and_bounds() {
+    use srx_webview::{WebviewIpcRequest, WebviewRole, dispatch_ipc_request_for_role};
+
+    let engine = IsolatedWebviewEngine::new(None, EgressTier::InternetRelay, false);
+    let profile = BrowserProfileId::parse("vp-test").unwrap_or_else(|e| panic!("profile: {e}"));
+    let open = dispatch_ipc_request_for_role(
+        &engine,
+        WebviewRole::Browser,
+        WebviewIpcRequest::OpenProfile {
+            policy: WebviewPolicy {
+                profile: profile.clone(),
+                user_agent_override: None,
+                allow_downloads: false,
+                preview_proxy_only: false,
+            },
+        },
+    );
+    assert!(open.ok, "open failed: {:?}", open.error);
+
+    let bad_resize = dispatch_ipc_request_for_role(
+        &engine,
+        WebviewRole::Browser,
+        WebviewIpcRequest::ResizeViewport {
+            profile: profile.clone(),
+            width: 0,
+            height: 720,
+        },
+    );
+    assert!(!bad_resize.ok);
+
+    let resize = dispatch_ipc_request_for_role(
+        &engine,
+        WebviewRole::Browser,
+        WebviewIpcRequest::ResizeViewport {
+            profile: profile.clone(),
+            width: 1440,
+            height: 900,
+        },
+    );
+    assert!(resize.ok, "resize failed: {:?}", resize.error);
+    let rp = resize.payload.unwrap_or_default();
+    assert_eq!(rp["width"], 1440);
+    assert_eq!(rp["height"], 900);
+
+    let nav1 = dispatch_ipc_request_for_role(
+        &engine,
+        WebviewRole::Browser,
+        WebviewIpcRequest::Navigate {
+            profile: profile.clone(),
+            url: "https://example.org/one".to_owned(),
+            resolved_ips: vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))],
+            elements: Vec::new(),
+        },
+    );
+    assert!(nav1.ok, "nav1 failed: {:?}", nav1.error);
+    let nav2 = dispatch_ipc_request_for_role(
+        &engine,
+        WebviewRole::Browser,
+        WebviewIpcRequest::Navigate {
+            profile: profile.clone(),
+            url: "https://example.org/two".to_owned(),
+            resolved_ips: vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))],
+            elements: Vec::new(),
+        },
+    );
+    assert!(nav2.ok, "nav2 failed: {:?}", nav2.error);
+    let epoch = nav2.payload.unwrap_or_default()["frame_epoch"]
+        .as_u64()
+        .unwrap_or(0);
+
+    let input_ok = dispatch_ipc_request_for_role(
+        &engine,
+        WebviewRole::Browser,
+        WebviewIpcRequest::DispatchInput {
+            profile: profile.clone(),
+            frame_epoch: epoch,
+            kind: "pinch".to_owned(),
+            payload_json: "{\"scale\":1.25}".to_owned(),
+        },
+    );
+    assert!(input_ok.ok, "input failed: {:?}", input_ok.error);
+
+    let input_stale = dispatch_ipc_request_for_role(
+        &engine,
+        WebviewRole::Browser,
+        WebviewIpcRequest::DispatchInput {
+            profile: profile.clone(),
+            frame_epoch: epoch.saturating_sub(1),
+            kind: "click".to_owned(),
+            payload_json: "{}".to_owned(),
+        },
+    );
+    assert!(!input_stale.ok);
+
+    let back = dispatch_ipc_request_for_role(
+        &engine,
+        WebviewRole::Browser,
+        WebviewIpcRequest::BrowserHistory {
+            profile: profile.clone(),
+            action: "back".to_owned(),
+        },
+    );
+    assert!(back.ok);
+    assert_eq!(back.payload.unwrap_or_default()["index"], 0);
+
+    let fwd = dispatch_ipc_request_for_role(
+        &engine,
+        WebviewRole::Browser,
+        WebviewIpcRequest::BrowserHistory {
+            profile: profile.clone(),
+            action: "forward".to_owned(),
+        },
+    );
+    assert!(fwd.ok);
+    assert_eq!(fwd.payload.unwrap_or_default()["index"], 1);
+
+    // Media role denies all 4 browser viewport/input/history/close ops.
+    for req in [
+        WebviewIpcRequest::ResizeViewport {
+            profile: profile.clone(),
+            width: 800,
+            height: 600,
+        },
+        WebviewIpcRequest::DispatchInput {
+            profile: profile.clone(),
+            frame_epoch: epoch,
+            kind: "click".to_owned(),
+            payload_json: "{}".to_owned(),
+        },
+        WebviewIpcRequest::BrowserHistory {
+            profile: profile.clone(),
+            action: "list".to_owned(),
+        },
+        WebviewIpcRequest::CloseProfile {
+            profile: profile.clone(),
+        },
+    ] {
+        let denied = dispatch_ipc_request_for_role(&engine, WebviewRole::Media, req);
+        assert!(!denied.ok);
+        assert!(
+            denied
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("denied in srx-webview 'media' role"))
+        );
+    }
+
+    let closed = dispatch_ipc_request_for_role(
+        &engine,
+        WebviewRole::Browser,
+        WebviewIpcRequest::CloseProfile { profile },
+    );
+    assert!(closed.ok);
+    assert_eq!(closed.payload.unwrap_or_default()["closed"], true);
+}

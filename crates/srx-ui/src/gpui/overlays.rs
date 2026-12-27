@@ -191,53 +191,293 @@ impl SharbhDesktopView {
                 width,
                 height,
                 format,
-            } => div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_3()
-                .rounded_sm()
-                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                .border_1()
-                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgba8_to_gpui(chrome.fg_primary))
-                        .child(format!("Image Preview ({format})")),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.fg_secondary))
-                        .child(format!(
-                            "Dimensions: {width}x{height} | Size: {} B",
-                            payload.size_bytes
-                        )),
-                ),
-            PreviewRenderOutput::PdfHeader { version, bytes_len } => div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_3()
-                .rounded_sm()
-                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                .border_1()
-                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgba8_to_gpui(chrome.fg_primary))
-                        .child(format!("PDF Metadata (%PDF-{version})")),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.fg_secondary))
-                        .child(format!(
-                            "Size: {bytes_len} B | Pure-Rust header inspection (no mupdf). Use system viewer for full page rendering."
-                        )),
-                ),
+            } => {
+                let render_rel = payload.rel_path.clone();
+                let zoom_pct = (self.media_preview_zoom * 100.0).round() as u32;
+                let cached_key = format!("media::{}", payload.rel_path);
+                let cache_hit = self.raster_cache.peek(&cached_key).is_some();
+                let worker_summary = self
+                    .last_media_preview
+                    .as_ref()
+                    .filter(|p| p.rel_path == payload.rel_path)
+                    .map(|p| {
+                        let short_hash: String = p.blake3_hex.chars().take(12).collect();
+                        format!(
+                            "Worker: {} {}x{} | {} B | blake3:{} | cache:{} | zoom:{}%",
+                            p.format,
+                            p.width,
+                            p.height,
+                            p.png_bytes,
+                            short_hash,
+                            if cache_hit { "hit" } else { "miss" },
+                            zoom_pct
+                        )
+                    });
+                let mut panel = div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .child(format!("Image Preview ({format})")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                            .child(format!(
+                                "Dimensions: {width}x{height} | Size: {} B | Zoom: {zoom_pct}%",
+                                payload.size_bytes
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("btn-media-render-worker-img")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.accent_primary))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.accent_on_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let _ = this.render_workspace_media_async(
+                                            "",
+                                            render_rel.clone(),
+                                            512,
+                                            512,
+                                        );
+                                        cx.notify();
+                                    }))
+                                    .child("Render via Worker"),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-media-zoom-out-img")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let _ = this.zoom_media_preview(0.8);
+                                        cx.notify();
+                                    }))
+                                    .child("-"),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-media-zoom-reset-img")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let _ = this.reset_media_preview_zoom();
+                                        cx.notify();
+                                    }))
+                                    .child(format!("{zoom_pct}%")),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-media-zoom-in-img")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let _ = this.zoom_media_preview(1.25);
+                                        cx.notify();
+                                    }))
+                                    .child("+"),
+                            ),
+                    );
+                if let Some(summary) = worker_summary {
+                    panel = panel.child(
+                        div()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.status_pass))
+                            .child(summary),
+                    );
+                }
+                panel
+            }
+            PreviewRenderOutput::PdfHeader { version, bytes_len } => {
+                let render_rel = payload.rel_path.clone();
+                let zoom_pct = (self.media_preview_zoom * 100.0).round() as u32;
+                let cached_key = format!("media::{}", payload.rel_path);
+                let cache_hit = self.raster_cache.peek(&cached_key).is_some();
+                let worker_summary = self
+                    .last_media_preview
+                    .as_ref()
+                    .filter(|p| p.rel_path == payload.rel_path)
+                    .map(|p| {
+                        let short_hash: String = p.blake3_hex.chars().take(12).collect();
+                        format!(
+                            "Worker: {} {}x{} | {} B | blake3:{} | cache:{} | zoom:{}%",
+                            p.format,
+                            p.width,
+                            p.height,
+                            p.png_bytes,
+                            short_hash,
+                            if cache_hit { "hit" } else { "miss" },
+                            zoom_pct
+                        )
+                    });
+                let mut panel = div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .rounded_sm()
+                    .bg(rgba8_to_gpui(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .child(format!("PDF Metadata (%PDF-{version})")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                            .child(format!(
+                                "Size: {bytes_len} B | Pure-Rust header inspection (no mupdf). Zoom: {zoom_pct}%"
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("btn-media-render-worker-pdf")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.accent_primary))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.accent_on_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let _ = this.render_workspace_media_async(
+                                            "",
+                                            render_rel.clone(),
+                                            512,
+                                            512,
+                                        );
+                                        cx.notify();
+                                    }))
+                                    .child("Render via Worker"),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-media-zoom-out-pdf")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let _ = this.zoom_media_preview(0.8);
+                                        cx.notify();
+                                    }))
+                                    .child("-"),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-media-zoom-reset-pdf")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let _ = this.reset_media_preview_zoom();
+                                        cx.notify();
+                                    }))
+                                    .child(format!("{zoom_pct}%")),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-media-zoom-in-pdf")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let _ = this.zoom_media_preview(1.25);
+                                        cx.notify();
+                                    }))
+                                    .child("+"),
+                            ),
+                    );
+                if let Some(summary) = worker_summary {
+                    panel = panel.child(
+                        div()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                            .border_1()
+                            .border_color(rgba8_to_gpui(chrome.border_subtle))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.status_pass))
+                            .child(summary),
+                    );
+                }
+                panel
+            }
             PreviewRenderOutput::RawFallback { reason, bytes_len } => div()
                 .flex()
                 .flex_col()

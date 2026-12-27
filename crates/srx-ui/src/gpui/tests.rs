@@ -4969,3 +4969,18 @@ fn gpui_sublime_wave5f_syntax_rule_roundtrip_and_wcag_token_resolution() {
         None
     );
 }
+
+#[test]
+fn media_preview_zoom_clamps_and_guards_non_finite() {
+    let mut desk = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert!((desk.media_preview_zoom - 1.0).abs() < f32::EPSILON);
+    assert!((desk.set_media_preview_zoom(10.0) - 4.0).abs() < f32::EPSILON);
+    assert!((desk.set_media_preview_zoom(0.05) - 0.25).abs() < f32::EPSILON);
+    assert!((desk.set_media_preview_zoom(f32::NAN) - 1.0).abs() < f32::EPSILON);
+    assert!((desk.set_media_preview_zoom(f32::INFINITY) - 1.0).abs() < f32::EPSILON);
+    assert!((desk.zoom_media_preview(2.0) - 2.0).abs() < f32::EPSILON);
+    assert!((desk.zoom_media_preview(-1.0) - 2.0).abs() < f32::EPSILON);
+    assert!((desk.zoom_media_preview(f32::NAN) - 2.0).abs() < f32::EPSILON);
+    assert!((desk.zoom_media_preview(10.0) - 4.0).abs() < f32::EPSILON);
+    assert!((desk.reset_media_preview_zoom() - 1.0).abs() < f32::EPSILON);
+}

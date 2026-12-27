@@ -226,6 +226,24 @@ pub enum WebviewIpcRequest {
         handle: String,
         frame_epoch: u64,
     },
+    ResizeViewport {
+        profile: BrowserProfileId,
+        width: u32,
+        height: u32,
+    },
+    DispatchInput {
+        profile: BrowserProfileId,
+        frame_epoch: u64,
+        kind: String,
+        payload_json: String,
+    },
+    BrowserHistory {
+        profile: BrowserProfileId,
+        action: String,
+    },
+    CloseProfile {
+        profile: BrowserProfileId,
+    },
     InspectLogs {
         profile: BrowserProfileId,
     },
@@ -292,6 +310,10 @@ impl WebviewIpcRequest {
             Self::RenderSvgPreview { .. } => "render_svg_preview",
             Self::ValidateLinkPreview { .. } => "validate_link_preview",
             Self::AddToChat { .. } => "add_to_chat",
+            Self::ResizeViewport { .. } => "resize_viewport",
+            Self::DispatchInput { .. } => "dispatch_input",
+            Self::BrowserHistory { .. } => "browser_history",
+            Self::CloseProfile { .. } => "close_profile",
             Self::InspectLogs { .. } => "inspect_logs",
             Self::ValidatePluginUiFrame { .. } => "validate_plugin_ui_frame",
         }
@@ -524,6 +546,53 @@ pub fn dispatch_ipc_request_for_role(
                 Err(e) => WebviewIpcResponse::failure(e),
             }
         }
+        WebviewIpcRequest::ResizeViewport {
+            profile,
+            width,
+            height,
+        } => match engine.resize_viewport(&profile, width, height) {
+            Ok((w, h, frame_epoch)) => WebviewIpcResponse::success(serde_json::json!({
+                "profile": profile.as_str(),
+                "width": w,
+                "height": h,
+                "frame_epoch": frame_epoch,
+            })),
+            Err(e) => WebviewIpcResponse::failure(e),
+        },
+        WebviewIpcRequest::DispatchInput {
+            profile,
+            frame_epoch,
+            kind,
+            payload_json,
+        } => match engine.dispatch_input(&profile, frame_epoch, &kind, &payload_json) {
+            Ok((epoch, detail)) => WebviewIpcResponse::success(serde_json::json!({
+                "profile": profile.as_str(),
+                "frame_epoch": epoch,
+                "accepted": true,
+                "detail": detail,
+            })),
+            Err(e) => WebviewIpcResponse::failure(e),
+        },
+        WebviewIpcRequest::BrowserHistory { profile, action } => {
+            match engine.browser_history(&profile, &action) {
+                Ok((index, entries, frame_epoch)) => {
+                    WebviewIpcResponse::success(serde_json::json!({
+                        "profile": profile.as_str(),
+                        "index": index,
+                        "entries": entries,
+                        "frame_epoch": frame_epoch,
+                    }))
+                }
+                Err(e) => WebviewIpcResponse::failure(e),
+            }
+        }
+        WebviewIpcRequest::CloseProfile { profile } => match engine.close_profile(&profile) {
+            Ok(closed) => WebviewIpcResponse::success(serde_json::json!({
+                "profile": profile.as_str(),
+                "closed": closed,
+            })),
+            Err(e) => WebviewIpcResponse::failure(e),
+        },
         WebviewIpcRequest::InspectLogs { profile } => match engine.inspect_logs(&profile) {
             Ok(snapshot) => match serde_json::to_value(snapshot) {
                 Ok(val) => WebviewIpcResponse::success(val),

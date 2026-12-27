@@ -231,6 +231,33 @@ impl SharbhDesktopView {
         })
     }
 
+    /// Sets the media preview zoom scale, clamping finite values to `0.25..=4.0` (`1.0` on non-finite).
+    pub fn set_media_preview_zoom(&mut self, zoom: f32) -> f32 {
+        let clamped = if zoom.is_finite() {
+            zoom.clamp(0.25, 4.0)
+        } else {
+            1.0
+        };
+        self.media_preview_zoom = clamped;
+        self.mark_region_dirty(PartRegion::MainStage);
+        clamped
+    }
+
+    /// Multiplies the current media preview zoom by `factor` (clamped to `0.25..=4.0`).
+    pub fn zoom_media_preview(&mut self, factor: f32) -> f32 {
+        let next = if factor.is_finite() && factor > 0.0 {
+            self.media_preview_zoom * factor
+        } else {
+            self.media_preview_zoom
+        };
+        self.set_media_preview_zoom(next)
+    }
+
+    /// Resets the media preview zoom back to `1.0` (`100%`).
+    pub fn reset_media_preview_zoom(&mut self) -> f32 {
+        self.set_media_preview_zoom(1.0)
+    }
+
     /// Opens a canonical Wave 3 [`srx_kit::ToolId`] in its orthogonal mount region.
     pub fn open_tool(&mut self, tool: srx_kit::ToolId) -> Result<(), SurfaceError> {
         if self.shell.is_kiosk_tv() {

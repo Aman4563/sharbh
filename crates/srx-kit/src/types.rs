@@ -1474,6 +1474,10 @@ fn default_roam_backup_target() -> String {
     "disabled".to_owned()
 }
 
+fn default_work_mode() -> String {
+    "software_engineering".to_owned()
+}
+
 /// Shared headless settings model across Desktop, TUI, Web, and Mobile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceSettingsModel {
@@ -1532,6 +1536,10 @@ pub struct WorkspaceSettingsModel {
     pub roam_backup_target: String,
     #[serde(default)]
     pub roam_onboarding_completed: bool,
+    #[serde(default = "default_work_mode")]
+    pub work_mode: String,
+    #[serde(default)]
+    pub browser_tab_muted: bool,
 }
 
 impl Default for WorkspaceSettingsModel {
@@ -1571,6 +1579,8 @@ impl Default for WorkspaceSettingsModel {
             roam_widgets_sandbox_only: true,
             roam_backup_target: default_roam_backup_target(),
             roam_onboarding_completed: false,
+            work_mode: default_work_mode(),
+            browser_tab_muted: false,
         }
     }
 }
@@ -1696,6 +1706,16 @@ impl WorkspaceSettingsModel {
                 SettingsSection::Preferences,
                 "Notifications",
                 self.notifications_enabled.to_string(),
+            ),
+            (
+                SettingsSection::Preferences,
+                "Work Mode",
+                self.work_mode.clone(),
+            ),
+            (
+                SettingsSection::Preferences,
+                "Browser Tab Muted",
+                self.browser_tab_muted.to_string(),
             ),
             (SettingsSection::Agent, "Model", self.active_model.clone()),
             (

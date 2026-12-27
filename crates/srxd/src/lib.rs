@@ -86,8 +86,9 @@ pub use srx_proto::{
     AuditExportReq, AuditExportResp, AuditExportRowDto, AuditTableSummaryDto, BgTaskRollupEntry,
     BgTaskRollupKind, BgTasksSummaryReq, BgTasksSummaryResp, CMD_APPROVAL_DECIDE,
     CMD_APPROVAL_DECIDE_SIGNED, CMD_APPROVAL_LIST, CMD_AUDIT_EXPORT, CMD_AUTH_PROVIDER,
-    CMD_BG_TASKS_SUMMARY, CMD_BROWSER_ACT, CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_LOGS,
-    CMD_BROWSER_NAVIGATE, CMD_BROWSER_OPEN, CMD_BROWSER_SNAPSHOT, CMD_CHAT_COMPACT,
+    CMD_BG_TASKS_SUMMARY, CMD_BROWSER_ACT, CMD_BROWSER_ADD_TO_CHAT, CMD_BROWSER_CLOSE,
+    CMD_BROWSER_HISTORY, CMD_BROWSER_INPUT, CMD_BROWSER_LOGS, CMD_BROWSER_NAVIGATE,
+    CMD_BROWSER_OPEN, CMD_BROWSER_RESIZE, CMD_BROWSER_SNAPSHOT, CMD_CHAT_COMPACT,
     CMD_CHAT_INBOX_CANCEL, CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT, CMD_CHAT_REVERT,
     CMD_CHAT_SESSION_CREATE, CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT,
     CMD_CHAT_SESSION_GET, CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE,
@@ -2978,6 +2979,34 @@ impl DaemonRuntime {
             CMD_BROWSER_LOGS => {
                 let req: srx_proto::BrowserLogsReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_browser_logs(&req)?)
+            }
+            CMD_BROWSER_RESIZE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_BROWSER_RESIZE));
+                }
+                let req: srx_proto::BrowserResizeReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_browser_resize(&req)?)
+            }
+            CMD_BROWSER_INPUT => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_BROWSER_INPUT));
+                }
+                let req: srx_proto::BrowserInputReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_browser_input(&req)?)
+            }
+            CMD_BROWSER_HISTORY => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_BROWSER_HISTORY));
+                }
+                let req: srx_proto::BrowserHistoryReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_browser_history(&req)?)
+            }
+            CMD_BROWSER_CLOSE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_BROWSER_CLOSE));
+                }
+                let req: srx_proto::BrowserCloseReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_browser_close(&req)?)
             }
             CMD_USAGE_SUMMARY => encode_json(&self.handle_usage_summary()?),
             CMD_CUSTOMIZATION_LIST => encode_json(&self.handle_customization_list()?),
