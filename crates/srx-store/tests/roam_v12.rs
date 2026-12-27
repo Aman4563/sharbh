@@ -75,7 +75,10 @@ fn migrates_v11_to_v12_and_roundtrips_roam_tables() -> Result<(), Box<dyn std::e
     assert_eq!(store.list_roam_things(true, 20)?.len(), 2);
 
     store.set_roam_place_role("global", "mira", "person", RoamRole::Admin, 100)?;
-    assert_eq!(store.get_roam_place_role("global", "mira")?, RoamRole::Admin);
+    assert_eq!(
+        store.get_roam_place_role("global", "mira")?,
+        RoamRole::Admin
+    );
 
     store.create_roam_invite(
         &RoamInviteDto {

@@ -47,10 +47,9 @@ pub fn validate_public_host_entry(raw: &str) -> Result<String, RoamPolicyError> 
             "public host entry length out of bounds (1..=259)".to_owned(),
         ));
     }
-    if trimmed
-        .chars()
-        .any(|c| c.is_control() || c.is_whitespace() || is_bidi_override(c) || is_invisible_format(c))
-    {
+    if trimmed.chars().any(|c| {
+        c.is_control() || c.is_whitespace() || is_bidi_override(c) || is_invisible_format(c)
+    }) {
         return Err(RoamPolicyError::InvalidInput(
             "public host entry contains forbidden control or whitespace characters".to_owned(),
         ));
@@ -198,7 +197,10 @@ mod roam_policy_tests {
     #[test]
     fn role_matrix_elevation_host_guard_and_scrub() {
         assert!(roam_role_allows_tick(RoamRole::Viewer, RoamThingTick::Read));
-        assert!(!roam_role_allows_tick(RoamRole::Viewer, RoamThingTick::Send));
+        assert!(!roam_role_allows_tick(
+            RoamRole::Viewer,
+            RoamThingTick::Send
+        ));
         assert!(roam_role_allows_tick(
             RoamRole::Participant,
             RoamThingTick::Send
@@ -207,7 +209,10 @@ mod roam_policy_tests {
             RoamRole::Participant,
             RoamThingTick::Write
         ));
-        assert!(roam_role_allows_tick(RoamRole::Editor, RoamThingTick::Spawn));
+        assert!(roam_role_allows_tick(
+            RoamRole::Editor,
+            RoamThingTick::Spawn
+        ));
         assert!(!roam_role_allows_tick(
             RoamRole::Editor,
             RoamThingTick::Admin

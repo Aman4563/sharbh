@@ -174,8 +174,8 @@ pub use ref_uri::{
     MAX_SRX_REF_LINE_OR_COL, MAX_SRX_REF_URI_BYTES, SRX_REF_SCHEME, SrxRefUri, SrxRefUriError,
 };
 pub use roam::{
-    ROAM_ONBOARDING_STEPS, RoamFrameRequest, RoamFrameResponse, RoamReturnsDoc,
-    RoamSessionInfoTab, RoamWidgetSlot, RoamWorkspaceState,
+    ROAM_ONBOARDING_STEPS, RoamFrameRequest, RoamFrameResponse, RoamReturnsDoc, RoamSessionInfoTab,
+    RoamWidgetSlot, RoamWorkspaceState,
 };
 pub use shell::{
     DEFAULT_DRAWER_WIDTH_PX, DEFAULT_RAIL_WIDTH_PX, DEFAULT_TERMINAL_HEIGHT_PX,

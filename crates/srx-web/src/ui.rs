@@ -55,12 +55,7 @@ pub const TRINITY_FAMILIES: &[(&str, &str, ThemeId, ThemeId)] = &[
         ThemeId::AranyaDark,
         ThemeId::AranyaLight,
     ),
-    (
-        "loha",
-        "Loha",
-        ThemeId::LohaDark,
-        ThemeId::LohaLight,
-    ),
+    ("loha", "Loha", ThemeId::LohaDark, ThemeId::LohaLight),
     (
         "yantra",
         "Yantra",

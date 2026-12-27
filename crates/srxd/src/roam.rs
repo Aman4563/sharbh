@@ -28,7 +28,9 @@ fn now_ns() -> i64 {
 }
 
 impl DaemonRuntime {
-    fn lock_roam_kernel(&self) -> Result<std::sync::MutexGuard<'_, srx_store::KernelStore>, DaemonError> {
+    fn lock_roam_kernel(
+        &self,
+    ) -> Result<std::sync::MutexGuard<'_, srx_store::KernelStore>, DaemonError> {
         self.kernel_db
             .lock()
             .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))
@@ -490,7 +492,8 @@ mod roam_daemon_tests {
     use crate::DaemonConfig;
 
     fn temp_runtime(tag: &str) -> (DaemonRuntime, std::path::PathBuf) {
-        let base = std::env::temp_dir().join(format!("srxd-roam-{tag}-{}", Uuid::now_v7().simple()));
+        let base =
+            std::env::temp_dir().join(format!("srxd-roam-{tag}-{}", Uuid::now_v7().simple()));
         let state = base.join("state");
         let ws = base.join("ws");
         std::fs::create_dir_all(&state).expect("create state dir");
@@ -509,7 +512,11 @@ mod roam_daemon_tests {
                 limit: 0,
             })
             .expect("list places");
-        assert!(resp.places.iter().any(|p| p.place_id == "global" && p.kind == RoamPlaceKind::Global));
+        assert!(
+            resp.places
+                .iter()
+                .any(|p| p.place_id == "global" && p.kind == RoamPlaceKind::Global)
+        );
         let _ = std::fs::remove_dir_all(base);
     }
 

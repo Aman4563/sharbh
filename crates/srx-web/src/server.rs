@@ -1729,7 +1729,10 @@ fn dispatch(
             body: crate::roam::render_roam_home(0, "home").into_bytes(),
         },
         ("GET", "/places") => {
-            let show_all = req.query.get("all").is_some_and(|v| v == "1" || v == "true");
+            let show_all = req
+                .query
+                .get("all")
+                .is_some_and(|v| v == "1" || v == "true");
             HttpResponse {
                 status: 200,
                 reason: "OK",

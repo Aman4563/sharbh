@@ -4427,7 +4427,9 @@ impl DaemonRuntime {
             }
             srx_proto::CMD_ROAM_PLACE_LIST => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLACE_LIST));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_PLACE_LIST,
+                    ));
                 }
                 let req: srx_proto::RoamPlaceListReq = if env.body_bytes.is_empty() {
                     srx_proto::RoamPlaceListReq::default()
@@ -4438,14 +4440,18 @@ impl DaemonRuntime {
             }
             srx_proto::CMD_ROAM_PLACE_UPSERT => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PLACE_UPSERT));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_PLACE_UPSERT,
+                    ));
                 }
                 let req: srx_proto::RoamPlaceDto = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_place_upsert(&req)?)
             }
             srx_proto::CMD_ROAM_THING_UPSERT => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_THING_UPSERT));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_THING_UPSERT,
+                    ));
                 }
                 let req: srx_proto::RoamThingDto = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_thing_upsert(&req)?)
@@ -4459,34 +4465,44 @@ impl DaemonRuntime {
             }
             srx_proto::CMD_ROAM_INVITE_CREATE => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_INVITE_CREATE));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_INVITE_CREATE,
+                    ));
                 }
                 let req: srx_proto::RoamInviteCreateReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_invite_create(&req)?)
             }
             srx_proto::CMD_ROAM_INVITE_REVOKE => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_INVITE_REVOKE));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_INVITE_REVOKE,
+                    ));
                 }
                 let req: srx_proto::RoamInviteRevokeReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_invite_revoke(&req)?)
             }
             srx_proto::CMD_ROAM_INVITE_LIST => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_INVITE_LIST));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_INVITE_LIST,
+                    ));
                 }
                 encode_json(&self.handle_roam_invite_list()?)
             }
             srx_proto::CMD_ROAM_PRESENCE_SYNC => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_PRESENCE_SYNC));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_PRESENCE_SYNC,
+                    ));
                 }
                 let req: srx_proto::RoamPresenceSyncReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_presence_sync(&req)?)
             }
             srx_proto::CMD_ROAM_READ_MARK => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_READ_MARK));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_READ_MARK,
+                    ));
                 }
                 let req: srx_proto::RoamReadMarkReq = decode_json(&env.body_bytes)?;
                 self.handle_roam_read_mark(&req)?;
@@ -4494,48 +4510,62 @@ impl DaemonRuntime {
             }
             srx_proto::CMD_ROAM_INBOX_LIST => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_INBOX_LIST));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_INBOX_LIST,
+                    ));
                 }
                 encode_json(&self.handle_roam_inbox_list()?)
             }
             srx_proto::CMD_ROAM_INBOX_RESPOND => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_INBOX_RESPOND));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_INBOX_RESPOND,
+                    ));
                 }
                 let req: srx_proto::RoamInboxRespondReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_inbox_respond(&req)?)
             }
             srx_proto::CMD_ROAM_STEPS_INFO => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_STEPS_INFO));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_STEPS_INFO,
+                    ));
                 }
                 let req: srx_proto::RoamStepsInfoReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_steps_info(&req)?)
             }
             srx_proto::CMD_ROAM_CANVAS_OP => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_CANVAS_OP));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_CANVAS_OP,
+                    ));
                 }
                 let req: srx_proto::RoamCanvasOpReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_canvas_op(&req)?)
             }
             srx_proto::CMD_ROAM_HANDOFF_RESET => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_HANDOFF_RESET));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_HANDOFF_RESET,
+                    ));
                 }
                 let req: srx_proto::RoamHandoffResetReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_handoff_reset(&req)?)
             }
             srx_proto::CMD_ROAM_SEARCH_MESSAGES => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_SEARCH_MESSAGES));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_SEARCH_MESSAGES,
+                    ));
                 }
                 let req: srx_proto::RoamSearchMessagesReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_search_messages(&req)?)
             }
             srx_proto::CMD_ROAM_ONBOARDING_SYNC => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_ROAM_ONBOARDING_SYNC));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_ROAM_ONBOARDING_SYNC,
+                    ));
                 }
                 let req: srx_proto::RoamOnboardingDto = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_roam_onboarding_sync(&req)?)

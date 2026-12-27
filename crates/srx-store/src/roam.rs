@@ -74,7 +74,10 @@ fn canvas_tool_from_u8(v: u8) -> RoamCanvasTool {
 
 impl KernelStore {
     pub fn upsert_roam_place(&self, p: &RoamPlaceDto, now_ns: i64) -> Result<(), KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         conn.execute(
             "INSERT INTO roam_places (place_id, parent_id, kind_u8, title, private_flag, inherit_things, pinned, archived, created_ns, updated_ns)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
@@ -108,7 +111,10 @@ impl KernelStore {
         include_archived: bool,
         limit: usize,
     ) -> Result<Vec<RoamPlaceDto>, KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let lim = limit.clamp(1, 200) as i64;
         let sql = if include_archived {
             "SELECT place_id, parent_id, kind_u8, title, private_flag, inherit_things, pinned, archived, updated_ns
@@ -140,7 +146,10 @@ impl KernelStore {
     }
 
     pub fn upsert_roam_thing(&self, t: &RoamThingDto, now_ns: i64) -> Result<(), KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         conn.execute(
             "INSERT INTO roam_things (thing_id, place_id, kind_u8, is_config, inherit_mode_u8, title, payload_json, updated_ns)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -172,7 +181,10 @@ impl KernelStore {
         include_config: bool,
         limit: usize,
     ) -> Result<Vec<RoamThingDto>, KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let lim = limit.clamp(1, 200) as i64;
         let sql = if include_config {
             "SELECT thing_id, place_id, kind_u8, inherit_mode_u8, title, payload_json, updated_ns
@@ -209,7 +221,10 @@ impl KernelStore {
         role: RoamRole,
         now_ns: i64,
     ) -> Result<(), KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         conn.execute(
             "INSERT INTO roam_place_roles (place_id, principal_id, principal_kind, role_u8, updated_ns)
              VALUES (?1, ?2, ?3, ?4, ?5)
@@ -228,7 +243,10 @@ impl KernelStore {
         place_id: &str,
         principal_id: &str,
     ) -> Result<RoamRole, KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let val: Option<u8> = conn
             .query_row(
                 "SELECT role_u8 FROM roam_place_roles WHERE place_id = ?1 AND principal_id = ?2",
@@ -241,7 +259,10 @@ impl KernelStore {
     }
 
     pub fn create_roam_invite(&self, inv: &RoamInviteDto, now_ns: i64) -> Result<(), KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         conn.execute(
             "INSERT INTO roam_invites (invite_id, slug, scope_place_id, scope_thing_id, role_u8, max_uses, used_count, expires_ns, revoked_ns, created_ns)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)",
@@ -262,7 +283,10 @@ impl KernelStore {
     }
 
     pub fn revoke_roam_invite(&self, invite_id: &str, now_ns: i64) -> Result<bool, KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let n = conn
             .execute(
                 "UPDATE roam_invites SET revoked_ns = ?2 WHERE invite_id = ?1 AND revoked_ns IS NULL",
@@ -273,7 +297,10 @@ impl KernelStore {
     }
 
     pub fn list_roam_invites(&self, limit: usize) -> Result<Vec<RoamInviteDto>, KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let lim = limit.clamp(1, 200) as i64;
         let mut stmt = conn
             .prepare(
@@ -307,7 +334,10 @@ impl KernelStore {
         last_answered_ns: i64,
         now_ns: i64,
     ) -> Result<(), KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         conn.execute(
             "INSERT INTO roam_read_marks (session_id, principal_id, last_answered_ns, updated_ns)
              VALUES (?1, ?2, ?3, ?4)
@@ -325,7 +355,10 @@ impl KernelStore {
         item: &RoamInboxItemDto,
         now_ns: i64,
     ) -> Result<(), KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         conn.execute(
             "INSERT OR REPLACE INTO roam_inbox_requests
              (request_id, session_id, place_id, kind_u8, title, detail_json, status, created_ns, resolved_ns)
@@ -346,8 +379,14 @@ impl KernelStore {
         Ok(())
     }
 
-    pub fn list_roam_inbox_requests(&self, limit: usize) -> Result<Vec<RoamInboxItemDto>, KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+    pub fn list_roam_inbox_requests(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<RoamInboxItemDto>, KernelError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let lim = limit.clamp(1, 200) as i64;
         let mut stmt = conn
             .prepare(
@@ -380,7 +419,10 @@ impl KernelStore {
         status: &str,
         now_ns: i64,
     ) -> Result<Option<RoamInboxItemDto>, KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         conn.execute(
             "UPDATE roam_inbox_requests SET status = ?2, resolved_ns = ?3 WHERE request_id = ?1",
             params![request_id, status, now_ns],
@@ -409,7 +451,10 @@ impl KernelStore {
     }
 
     pub fn append_roam_canvas_op(&self, op: &RoamCanvasOpDto) -> Result<(), KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         conn.execute(
             "INSERT INTO roam_canvas_ops (op_id, place_id, author_id, tool_u8, payload_json, undone, created_ns)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -432,7 +477,10 @@ impl KernelStore {
         place_id: &str,
         author_id: &str,
     ) -> Result<bool, KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let target: Option<String> = conn
             .query_row(
                 "SELECT op_id FROM roam_canvas_ops
@@ -459,7 +507,10 @@ impl KernelStore {
         place_id: &str,
         limit: usize,
     ) -> Result<Vec<RoamCanvasOpDto>, KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let lim = limit.clamp(1, 200) as i64;
         let mut stmt = conn
             .prepare(
@@ -493,7 +544,10 @@ impl KernelStore {
         body_scrubbed: &str,
         committed_ns: i64,
     ) -> Result<(), KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         conn.execute(
             "INSERT OR REPLACE INTO roam_message_search
              (msg_id, session_id, place_id, sender_label, body_scrubbed, committed_ns)
@@ -517,7 +571,10 @@ impl KernelStore {
         place_id: Option<&str>,
         limit: usize,
     ) -> Result<Vec<RoamMessageHitDto>, KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let lim = limit.clamp(1, 200) as i64;
         let pat = format!("%{}%", query.trim());
         let (sql, use_place) = if place_id.is_some() {
@@ -565,7 +622,10 @@ impl KernelStore {
         state: &RoamOnboardingDto,
         now_ns: i64,
     ) -> Result<(), KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let step = state.current_step.min(11);
         conn.execute(
             "INSERT INTO roam_onboarding_state (profile_id, completed_mask, current_step, dismissed, updated_ns)
@@ -588,7 +648,10 @@ impl KernelStore {
     }
 
     pub fn get_roam_onboarding(&self, profile_id: &str) -> Result<RoamOnboardingDto, KernelError> {
-        let conn = self.conn.lock().map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let found = conn
             .query_row(
                 "SELECT profile_id, completed_mask, current_step, dismissed, updated_ns

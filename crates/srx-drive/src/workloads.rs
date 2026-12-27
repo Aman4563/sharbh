@@ -8259,13 +8259,9 @@ foreground = "#333333"
             srx_policy::check_roam_elevation(srx_proto::RoamRole::Admin, false, false).is_err();
         let mut desk = srx_ui::RoamDesktopState::default();
         desk.kiosk_tv = true;
-        let tv_kiosk_denied = srx_policy::check_roam_elevation(
-            srx_proto::RoamRole::Viewer,
-            true,
-            true,
-        )
-        .is_err()
-            && desk.resolve_inbox_item("missing", "submitted").is_err();
+        let tv_kiosk_denied =
+            srx_policy::check_roam_elevation(srx_proto::RoamRole::Viewer, true, true).is_err()
+                && desk.resolve_inbox_item("missing", "submitted").is_err();
         let passed = role_ticks_ok && admin_elevation_denied_without_receipt && tv_kiosk_denied;
         Ok(VerSurf99Report {
             role_ticks_ok,
@@ -8320,7 +8316,8 @@ foreground = "#333333"
         let hits = srx_kit::WorkspaceSettingsModel::default().search_settings("roam");
         let twelve_settings_indexed_ok = hits.len() >= 12;
         let desk = srx_ui::RoamDesktopState::default();
-        let desktop_six_region_state_ok = desk.presence_count() == 0 && desk.pending_inbox_count() == 0;
+        let desktop_six_region_state_ok =
+            desk.presence_count() == 0 && desk.pending_inbox_count() == 0;
         let passed =
             onboarding_twelve_steps_ok && twelve_settings_indexed_ok && desktop_six_region_state_ok;
         Ok(VerSurf102Report {
@@ -8352,9 +8349,10 @@ foreground = "#333333"
                 && !h.contains("serviceWorker")
         });
         let allow = vec!["roam.sharbh.example".to_owned()];
-        let dns_rebinding_host_guard_ok = srx_policy::is_roam_host_allowed("localhost:3773", &allow)
-            && srx_policy::is_roam_host_allowed("roam.sharbh.example", &allow)
-            && !srx_policy::is_roam_host_allowed("evil.example", &allow);
+        let dns_rebinding_host_guard_ok =
+            srx_policy::is_roam_host_allowed("localhost:3773", &allow)
+                && srx_policy::is_roam_host_allowed("roam.sharbh.example", &allow)
+                && !srx_policy::is_roam_host_allowed("evil.example", &allow);
         let passed = web_nine_routes_zero_js_ok && dns_rebinding_host_guard_ok;
         Ok(VerSurf103Report {
             web_nine_routes_zero_js_ok,

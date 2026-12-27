@@ -1786,7 +1786,11 @@ fn run() -> Result<(), String> {
                     } else {
                         println!("srx-drive ver-surf-98: passed={}", r.passed);
                     }
-                    if r.passed { Ok(()) } else { Err("workload ver-surf-98 failed".to_owned()) }
+                    if r.passed {
+                        Ok(())
+                    } else {
+                        Err("workload ver-surf-98 failed".to_owned())
+                    }
                 }
                 "ver-surf-99" => {
                     let r = runner.run_ver_surf_99().map_err(|e| e.to_string())?;
@@ -1795,7 +1799,11 @@ fn run() -> Result<(), String> {
                     } else {
                         println!("srx-drive ver-surf-99: passed={}", r.passed);
                     }
-                    if r.passed { Ok(()) } else { Err("workload ver-surf-99 failed".to_owned()) }
+                    if r.passed {
+                        Ok(())
+                    } else {
+                        Err("workload ver-surf-99 failed".to_owned())
+                    }
                 }
                 "ver-surf-100" => {
                     let r = runner.run_ver_surf_100().map_err(|e| e.to_string())?;
@@ -1804,7 +1812,11 @@ fn run() -> Result<(), String> {
                     } else {
                         println!("srx-drive ver-surf-100: passed={}", r.passed);
                     }
-                    if r.passed { Ok(()) } else { Err("workload ver-surf-100 failed".to_owned()) }
+                    if r.passed {
+                        Ok(())
+                    } else {
+                        Err("workload ver-surf-100 failed".to_owned())
+                    }
                 }
                 "ver-surf-101" => {
                     let r = runner.run_ver_surf_101().map_err(|e| e.to_string())?;
@@ -1813,7 +1825,11 @@ fn run() -> Result<(), String> {
                     } else {
                         println!("srx-drive ver-surf-101: passed={}", r.passed);
                     }
-                    if r.passed { Ok(()) } else { Err("workload ver-surf-101 failed".to_owned()) }
+                    if r.passed {
+                        Ok(())
+                    } else {
+                        Err("workload ver-surf-101 failed".to_owned())
+                    }
                 }
                 "ver-surf-102" => {
                     let r = runner.run_ver_surf_102().map_err(|e| e.to_string())?;
@@ -1822,7 +1838,11 @@ fn run() -> Result<(), String> {
                     } else {
                         println!("srx-drive ver-surf-102: passed={}", r.passed);
                     }
-                    if r.passed { Ok(()) } else { Err("workload ver-surf-102 failed".to_owned()) }
+                    if r.passed {
+                        Ok(())
+                    } else {
+                        Err("workload ver-surf-102 failed".to_owned())
+                    }
                 }
                 "ver-surf-103" => {
                     let r = runner.run_ver_surf_103().map_err(|e| e.to_string())?;
@@ -1831,7 +1851,11 @@ fn run() -> Result<(), String> {
                     } else {
                         println!("srx-drive ver-surf-103: passed={}", r.passed);
                     }
-                    if r.passed { Ok(()) } else { Err("workload ver-surf-103 failed".to_owned()) }
+                    if r.passed {
+                        Ok(())
+                    } else {
+                        Err("workload ver-surf-103 failed".to_owned())
+                    }
                 }
                 "ver-surf-104" => {
                     let r = runner.run_ver_surf_104().map_err(|e| e.to_string())?;
@@ -1840,7 +1864,11 @@ fn run() -> Result<(), String> {
                     } else {
                         println!("srx-drive ver-surf-104: passed={}", r.passed);
                     }
-                    if r.passed { Ok(()) } else { Err("workload ver-surf-104 failed".to_owned()) }
+                    if r.passed {
+                        Ok(())
+                    } else {
+                        Err("workload ver-surf-104 failed".to_owned())
+                    }
                 }
                 "ver-surf-105" => {
                     let r = runner.run_ver_surf_105().map_err(|e| e.to_string())?;
@@ -1849,7 +1877,11 @@ fn run() -> Result<(), String> {
                     } else {
                         println!("srx-drive ver-surf-105: passed={}", r.passed);
                     }
-                    if r.passed { Ok(()) } else { Err("workload ver-surf-105 failed".to_owned()) }
+                    if r.passed {
+                        Ok(())
+                    } else {
+                        Err("workload ver-surf-105 failed".to_owned())
+                    }
                 }
                 "ver-surf-18" => {
                     let r = runner.run_ver_surf_18().map_err(|e| e.to_string())?;

@@ -1482,13 +1482,18 @@ fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned() {
         .expect("read apple srx_mobile.h");
     assert_eq!(h1, h2, "srx_mobile.h copies must remain byte-identical");
 
-    let swift_gw = std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Gateway.swift"))
-        .expect("read Gateway.swift");
+    let swift_gw =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Gateway.swift"))
+            .expect("read Gateway.swift");
     let kt_gw = std::fs::read_to_string(
         root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/GatewayClient.kt"),
     )
     .expect("read GatewayClient.kt");
-    for needle in ["/api/v1/roam/places", "/api/v1/roam/inbox", "/api/v1/roam/invites"] {
+    for needle in [
+        "/api/v1/roam/places",
+        "/api/v1/roam/inbox",
+        "/api/v1/roam/invites",
+    ] {
         assert!(swift_gw.contains(needle), "Gateway.swift missing {needle}");
         assert!(kt_gw.contains(needle), "GatewayClient.kt missing {needle}");
     }

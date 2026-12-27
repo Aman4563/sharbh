@@ -1681,7 +1681,12 @@ fn is_allowed_roam_host(host_header: &str, config: &GatewayConfig) -> bool {
     if bare == "localhost" || bare == "127.0.0.1" || bare == "[::1]" || bare == "::1" {
         return true;
     }
-    let listen_bare = match config.listen_addr.trim().to_ascii_lowercase().rsplit_once(':') {
+    let listen_bare = match config
+        .listen_addr
+        .trim()
+        .to_ascii_lowercase()
+        .rsplit_once(':')
+    {
         Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.is_empty() => h.to_owned(),
         _ => config.listen_addr.trim().to_ascii_lowercase(),
     };
@@ -4094,25 +4099,73 @@ mod opencode_tests {
     fn route_rest_maps_roam_routes_and_rejects_dns_rebinding_hosts() {
         let cases = [
             ("GET", "/api/v1/roam/places", rpc_kind::CMD_ROAM_PLACE_LIST),
-            ("POST", "/api/v1/roam/places", rpc_kind::CMD_ROAM_PLACE_UPSERT),
-            ("POST", "/api/v1/roam/things", rpc_kind::CMD_ROAM_THING_UPSERT),
+            (
+                "POST",
+                "/api/v1/roam/places",
+                rpc_kind::CMD_ROAM_PLACE_UPSERT,
+            ),
+            (
+                "POST",
+                "/api/v1/roam/things",
+                rpc_kind::CMD_ROAM_THING_UPSERT,
+            ),
             ("POST", "/api/v1/roam/roles", rpc_kind::CMD_ROAM_ROLE_SET),
-            ("GET", "/api/v1/roam/invites", rpc_kind::CMD_ROAM_INVITE_LIST),
-            ("POST", "/api/v1/roam/invites", rpc_kind::CMD_ROAM_INVITE_CREATE),
-            ("POST", "/api/v1/roam/invites/revoke", rpc_kind::CMD_ROAM_INVITE_REVOKE),
-            ("POST", "/api/v1/roam/presence", rpc_kind::CMD_ROAM_PRESENCE_SYNC),
-            ("POST", "/api/v1/roam/read-mark", rpc_kind::CMD_ROAM_READ_MARK),
+            (
+                "GET",
+                "/api/v1/roam/invites",
+                rpc_kind::CMD_ROAM_INVITE_LIST,
+            ),
+            (
+                "POST",
+                "/api/v1/roam/invites",
+                rpc_kind::CMD_ROAM_INVITE_CREATE,
+            ),
+            (
+                "POST",
+                "/api/v1/roam/invites/revoke",
+                rpc_kind::CMD_ROAM_INVITE_REVOKE,
+            ),
+            (
+                "POST",
+                "/api/v1/roam/presence",
+                rpc_kind::CMD_ROAM_PRESENCE_SYNC,
+            ),
+            (
+                "POST",
+                "/api/v1/roam/read-mark",
+                rpc_kind::CMD_ROAM_READ_MARK,
+            ),
             ("GET", "/api/v1/roam/inbox", rpc_kind::CMD_ROAM_INBOX_LIST),
-            ("POST", "/api/v1/roam/inbox/respond", rpc_kind::CMD_ROAM_INBOX_RESPOND),
+            (
+                "POST",
+                "/api/v1/roam/inbox/respond",
+                rpc_kind::CMD_ROAM_INBOX_RESPOND,
+            ),
             ("POST", "/api/v1/roam/steps", rpc_kind::CMD_ROAM_STEPS_INFO),
             ("POST", "/api/v1/roam/canvas", rpc_kind::CMD_ROAM_CANVAS_OP),
-            ("POST", "/api/v1/roam/handoff", rpc_kind::CMD_ROAM_HANDOFF_RESET),
-            ("POST", "/api/v1/roam/search", rpc_kind::CMD_ROAM_SEARCH_MESSAGES),
-            ("POST", "/api/v1/roam/onboarding", rpc_kind::CMD_ROAM_ONBOARDING_SYNC),
+            (
+                "POST",
+                "/api/v1/roam/handoff",
+                rpc_kind::CMD_ROAM_HANDOFF_RESET,
+            ),
+            (
+                "POST",
+                "/api/v1/roam/search",
+                rpc_kind::CMD_ROAM_SEARCH_MESSAGES,
+            ),
+            (
+                "POST",
+                "/api/v1/roam/onboarding",
+                rpc_kind::CMD_ROAM_ONBOARDING_SYNC,
+            ),
         ];
         for (method, path, expected_cmd) in cases {
             let mapped = route_rest(&make_req(method, path, Vec::new()));
-            assert_eq!(mapped.map(|(cmd, _)| cmd), Some(expected_cmd), "{method} {path}");
+            assert_eq!(
+                mapped.map(|(cmd, _)| cmd),
+                Some(expected_cmd),
+                "{method} {path}"
+            );
         }
         let mut cfg = GatewayConfig::loopback(PathBuf::from("/tmp/unused"));
         assert!(is_allowed_roam_host("localhost:7840", &cfg));

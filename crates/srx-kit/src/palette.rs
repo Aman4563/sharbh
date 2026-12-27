@@ -174,7 +174,12 @@ pub fn builtin_actions() -> Vec<ActionEntry> {
         act("roam: home", "Open Roam Home Launcher", "Roam", None),
         act("roam: places", "Open Places and Things", "Roam", None),
         act("roam: inbox", "Open Unified Request Inbox", "Roam", None),
-        act("roam: invites", "Share and Create Invite Link", "Roam", None),
+        act(
+            "roam: invites",
+            "Share and Create Invite Link",
+            "Roam",
+            None,
+        ),
         act("roam: steps", "Show Agent Steps Timeline", "Roam", None),
         act("roam: info", "Open 6-Tab Session Info", "Roam", None),
         act("roam: canvas", "Open Collaborative Canvas", "Roam", None),

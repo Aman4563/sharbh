@@ -3156,7 +3156,9 @@ pub fn dispatch_submitted_line(
                     "roam_transcript_detail_level" => match val.parse::<u8>() {
                         Ok(v) if v <= 2 => req.roam_transcript_detail_level = Some(v),
                         _ => {
-                            app.push_chat_line("[settings] roam_transcript_detail_level must be 0..=2.");
+                            app.push_chat_line(
+                                "[settings] roam_transcript_detail_level must be 0..=2.",
+                            );
                             return TuiLoopAction::Continue;
                         }
                     },
@@ -3174,13 +3176,15 @@ pub fn dispatch_submitted_line(
                             return TuiLoopAction::Continue;
                         }
                     },
-                    "roam_place_inherit_default" => match parse_bool("roam_place_inherit_default", val) {
-                        Ok(b) => req.roam_place_inherit_default = Some(b),
-                        Err(msg) => {
-                            app.push_chat_line(&msg);
-                            return TuiLoopAction::Continue;
+                    "roam_place_inherit_default" => {
+                        match parse_bool("roam_place_inherit_default", val) {
+                            Ok(b) => req.roam_place_inherit_default = Some(b),
+                            Err(msg) => {
+                                app.push_chat_line(&msg);
+                                return TuiLoopAction::Continue;
+                            }
                         }
-                    },
+                    }
                     "roam_public_hosts" => {
                         let hosts: Vec<String> = val
                             .split(',')
@@ -3196,28 +3200,34 @@ pub fn dispatch_submitted_line(
                             return TuiLoopAction::Continue;
                         }
                     },
-                    "roam_canvas_follow_enabled" => match parse_bool("roam_canvas_follow_enabled", val) {
-                        Ok(b) => req.roam_canvas_follow_enabled = Some(b),
-                        Err(msg) => {
-                            app.push_chat_line(&msg);
-                            return TuiLoopAction::Continue;
+                    "roam_canvas_follow_enabled" => {
+                        match parse_bool("roam_canvas_follow_enabled", val) {
+                            Ok(b) => req.roam_canvas_follow_enabled = Some(b),
+                            Err(msg) => {
+                                app.push_chat_line(&msg);
+                                return TuiLoopAction::Continue;
+                            }
                         }
-                    },
-                    "roam_widgets_sandbox_only" => match parse_bool("roam_widgets_sandbox_only", val) {
-                        Ok(b) => req.roam_widgets_sandbox_only = Some(b),
-                        Err(msg) => {
-                            app.push_chat_line(&msg);
-                            return TuiLoopAction::Continue;
+                    }
+                    "roam_widgets_sandbox_only" => {
+                        match parse_bool("roam_widgets_sandbox_only", val) {
+                            Ok(b) => req.roam_widgets_sandbox_only = Some(b),
+                            Err(msg) => {
+                                app.push_chat_line(&msg);
+                                return TuiLoopAction::Continue;
+                            }
                         }
-                    },
+                    }
                     "roam_backup_target" => req.roam_backup_target = Some(val.to_owned()),
-                    "roam_onboarding_completed" => match parse_bool("roam_onboarding_completed", val) {
-                        Ok(b) => req.roam_onboarding_completed = Some(b),
-                        Err(msg) => {
-                            app.push_chat_line(&msg);
-                            return TuiLoopAction::Continue;
+                    "roam_onboarding_completed" => {
+                        match parse_bool("roam_onboarding_completed", val) {
+                            Ok(b) => req.roam_onboarding_completed = Some(b),
+                            Err(msg) => {
+                                app.push_chat_line(&msg);
+                                return TuiLoopAction::Continue;
+                            }
                         }
-                    },
+                    }
                     other => {
                         app.push_chat_line(&format!("[settings] unknown key '{other}'."));
                         return TuiLoopAction::Continue;

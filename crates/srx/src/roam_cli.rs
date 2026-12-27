@@ -6,13 +6,12 @@ use clap::Subcommand;
 use srx_policy::{scrub_roam_text, validate_public_host_entry};
 use srx_proto::{
     CMD_PING, CMD_ROAM_HANDOFF_RESET, CMD_ROAM_INBOX_LIST, CMD_ROAM_INBOX_RESPOND,
-    CMD_ROAM_INVITE_CREATE, CMD_ROAM_INVITE_LIST, CMD_ROAM_INVITE_REVOKE,
-    CMD_ROAM_ONBOARDING_SYNC, CMD_ROAM_PLACE_LIST, CMD_ROAM_PLACE_UPSERT, CMD_ROAM_ROLE_SET,
-    CMD_ROAM_SEARCH_MESSAGES, RoamHandoffResetReq, RoamHandoffResetResp, RoamInboxItemDto,
-    RoamInboxRespondReq, RoamInviteCreateReq, RoamInviteDto, RoamInviteListResp,
-    RoamInviteRevokeReq, RoamOnboardingDto, RoamPlaceDto, RoamPlaceKind, RoamPlaceListReq,
-    RoamPlaceListResp, RoamRole, RoamRoleSetReq, RoamRoleSetResp, RoamSearchMessagesReq,
-    RoamSearchMessagesResp, SocketPlane,
+    CMD_ROAM_INVITE_CREATE, CMD_ROAM_INVITE_LIST, CMD_ROAM_INVITE_REVOKE, CMD_ROAM_ONBOARDING_SYNC,
+    CMD_ROAM_PLACE_LIST, CMD_ROAM_PLACE_UPSERT, CMD_ROAM_ROLE_SET, CMD_ROAM_SEARCH_MESSAGES,
+    RoamHandoffResetReq, RoamHandoffResetResp, RoamInboxItemDto, RoamInboxRespondReq,
+    RoamInviteCreateReq, RoamInviteDto, RoamInviteListResp, RoamInviteRevokeReq, RoamOnboardingDto,
+    RoamPlaceDto, RoamPlaceKind, RoamPlaceListReq, RoamPlaceListResp, RoamRole, RoamRoleSetReq,
+    RoamRoleSetResp, RoamSearchMessagesReq, RoamSearchMessagesResp, SocketPlane,
 };
 use std::path::{Path, PathBuf};
 
@@ -410,11 +409,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                         limit: 100,
                     },
                 )?;
-                let txt = format!(
-                    "{} places, {} things",
-                    resp.places.len(),
-                    resp.things.len()
-                );
+                let txt = format!("{} places, {} things", resp.places.len(), resp.things.len());
                 emit_roam(json || global_json, &resp, &txt)?;
             }
             Ok(())
@@ -453,7 +448,8 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     )?;
                 }
                 "revoke" => {
-                    let target = id.ok_or_else(|| "--id is required for invite revoke".to_owned())?;
+                    let target =
+                        id.ok_or_else(|| "--id is required for invite revoke".to_owned())?;
                     let ok: bool = rpc_call(
                         &sd,
                         SocketPlane::Client,
