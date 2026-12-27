@@ -730,6 +730,8 @@ impl DesktopShell {
                 psi_some_avg10_bps: p.psi_some_avg10_bps,
                 available_bytes: p.available_bytes,
                 llm_active: p.llm_active,
+                vram_budget_bytes: p.vram_budget_bytes,
+                vram_usage_bytes: p.vram_usage_bytes,
             });
         let pressure_slice = pressure_event.as_slice();
         let mut intent = self.morph_engine.evaluate(
@@ -2786,6 +2788,8 @@ mod sublime_shell_tests {
             psi_some_avg10_bps: 0,
             available_bytes: 16 * 1024 * 1024 * 1024,
             llm_active: false,
+            vram_budget_bytes: None,
+            vram_usage_bytes: None,
         };
         assert!(shell.apply_ui_pressure_push(first.clone(), 200).is_some());
         assert!(shell.apply_ui_pressure_push(first, 250).is_none());
@@ -2793,6 +2797,28 @@ mod sublime_shell_tests {
         assert!(diag.os_reduced_motion);
         assert!(diag.os_reduced_transparency);
         assert_eq!(diag.ui_pressure_dropped_total, 1);
+
+        shell.host_snapshot.os_reduced_motion = false;
+        shell.host_snapshot.os_reduced_transparency = false;
+        shell.host_snapshot.gpu_kind = srx_kit::GpuAdapterKind::Discrete;
+        let vram_crit = UiPressurePush {
+            seq: 6,
+            pressure: srx_proto::PressureLevel::Nominal,
+            psi_some_avg10_bps: 0,
+            available_bytes: 16 * 1024 * 1024 * 1024,
+            llm_active: false,
+            vram_budget_bytes: Some(8 * 1024 * 1024 * 1024),
+            vram_usage_bytes: Some(7_900 * 1024 * 1024),
+        };
+        let vram_intent = shell.apply_ui_pressure_push(vram_crit, 300);
+        assert_eq!(
+            vram_intent.map(|i| i.profile),
+            Some(srx_proto::FidelityProfile::Flat)
+        );
+        assert_eq!(
+            shell.morph_diagnostics_snapshot().clamp_reason,
+            Some(srx_kit::ClampReason::VramPressure)
+        );
     }
 
     #[test]

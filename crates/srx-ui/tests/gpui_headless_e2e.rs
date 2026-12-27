@@ -574,6 +574,8 @@ fn live_critical_pressure_push_triggers_gpui_yield_reclaim_and_flat_render() {
         psi_some_avg10_bps: 3_000,
         available_bytes: 512 * 1024 * 1024,
         llm_active: true,
+        vram_budget_bytes: None,
+        vram_usage_bytes: None,
     };
     let (applied, ack_opt) = view.update(vcx, |v, cx| {
         v.shell.offscreen_targets.allocate(8 * 1024 * 1024);

@@ -35,6 +35,14 @@ pub const NON_CRITICAL_RATE_LIMIT_MS: u64 = 350;
 pub const CRITICAL_AVAILABLE_RAM_BYTES: u64 = 1_536 * 1024 * 1024;
 /// Elevated RAM pressure threshold (`< 3,072 MiB`) triggering soft drop.
 pub const ELEVATED_AVAILABLE_RAM_BYTES: u64 = 3_072 * 1024 * 1024;
+/// Critical VRAM headroom threshold (`< 512 MiB` free) triggering immediate drop.
+pub const CRITICAL_VRAM_FREE_BYTES: u64 = 512 * 1024 * 1024;
+/// Elevated VRAM headroom threshold (`< 1,024 MiB` free) triggering soft drop.
+pub const ELEVATED_VRAM_FREE_BYTES: u64 = 1_024 * 1024 * 1024;
+/// Critical VRAM utilization ratio (`>= 90% = 9_000 bps`) triggering immediate drop.
+pub const CRITICAL_VRAM_USAGE_BPS: u16 = 9_000;
+/// Elevated VRAM utilization ratio (`>= 80% = 8_000 bps`) triggering soft drop.
+pub const ELEVATED_VRAM_USAGE_BPS: u16 = 8_000;
 /// Critical Linux PSI threshold (`25% = 2_500 bps`).
 pub const CRITICAL_PSI_BPS: u16 = 2_500;
 /// Elevated Linux PSI threshold (`5% = 500 bps`).
@@ -490,6 +498,7 @@ pub const fn evaluate_phase_b_shader_pass(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ClampReason {
     MemoryCritical,
+    VramPressure,
     ThermalSerious,
     BatterySaver,
     LlmYield,
@@ -511,6 +520,7 @@ impl ClampReason {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::MemoryCritical => "memory_critical",
+            Self::VramPressure => "vram_pressure",
             Self::ThermalSerious => "thermal_serious",
             Self::BatterySaver => "battery_saver",
             Self::LlmYield => "llm_yield",
@@ -563,6 +573,28 @@ pub struct ExternalPressureEvent {
     pub psi_some_avg10_bps: u16,
     pub available_bytes: u64,
     pub llm_active: bool,
+    #[serde(default)]
+    pub vram_budget_bytes: Option<u64>,
+    #[serde(default)]
+    pub vram_usage_bytes: Option<u64>,
+}
+
+fn vram_pressure_cap(
+    budget_bytes: Option<u64>,
+    usage_bytes: Option<u64>,
+) -> Option<(FidelityProfile, bool)> {
+    let budget = budget_bytes.filter(|&b| b > 0)?;
+    let usage = usage_bytes?;
+    let free = budget.saturating_sub(usage);
+    let used_bps =
+        ((u128::from(usage.min(budget)).saturating_mul(10_000)) / u128::from(budget)) as u16;
+    if free < CRITICAL_VRAM_FREE_BYTES || used_bps >= CRITICAL_VRAM_USAGE_BPS {
+        Some((FidelityProfile::Flat, true))
+    } else if free < ELEVATED_VRAM_FREE_BYTES || used_bps >= ELEVATED_VRAM_USAGE_BPS {
+        Some((FidelityProfile::Balanced, false))
+    } else {
+        None
+    }
 }
 
 /// Generic Phase-B yield signal consumed by future reclaimable effect targets.
@@ -1070,6 +1102,12 @@ impl MorphPolicyEngine {
             .map(|p| p.psi_some_avg10_bps)
             .unwrap_or(snapshot.psi_some_avg10_bps);
         let llm_active = latest_pressure.is_some_and(|p| p.llm_active);
+        let vram_budget = latest_pressure
+            .and_then(|p| p.vram_budget_bytes)
+            .or(snapshot.vram_budget_bytes);
+        let vram_usage = latest_pressure
+            .and_then(|p| p.vram_usage_bytes)
+            .or(snapshot.vram_usage_bytes);
 
         let mut ceiling = self.tier_range.max;
         let mut reason: Option<ClampReason> = None;
@@ -1128,6 +1166,10 @@ impl MorphPolicyEngine {
                 ClampReason::MemoryCritical,
                 false,
             );
+        }
+
+        if let Some((cap, imm)) = vram_pressure_cap(vram_budget, vram_usage) {
+            apply_cap(cap, ClampReason::VramPressure, imm);
         }
 
         if matches!(
@@ -1409,6 +1451,8 @@ pub fn canonical_golden_vectors_yaml() -> String {
         psi_some_avg10_bps: 0,
         available_bytes: 24 * 1024 * 1024 * 1024,
         llm_active: true,
+        vram_budget_bytes: None,
+        vram_usage_bytes: None,
     }];
 
     let mut hz480 = base.clone();
@@ -3753,12 +3797,16 @@ mod fidelity_kernel_tests {
                 psi_some_avg10_bps: 9_000,
                 available_bytes: 1_000,
                 llm_active: true,
+                vram_budget_bytes: None,
+                vram_usage_bytes: None,
             },
             ExternalPressureEvent {
                 seq: 2,
                 psi_some_avg10_bps: 0,
                 available_bytes: 64 * 1024 * 1024 * 1024,
                 llm_active: false,
+                vram_budget_bytes: None,
+                vram_usage_bytes: None,
             },
         ];
         let mut eval_engine = MorphPolicyEngine::new(full);
@@ -3771,5 +3819,103 @@ mod fidelity_kernel_tests {
                 "expected has_control_or_bidi to reject {bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn vram_pressure_clamp_elevated_critical_none_and_override() {
+        let gib = 1_073_741_824u64;
+        let full = TierRange::new(FidelityProfile::Plain, FidelityProfile::Optical);
+        let healthy = HostCapabilitySnapshot {
+            display_refresh_mhz: 144_000,
+            vrr_capable: Some(true),
+            oled_panel_hint: Some(false),
+            gpu_kind: GpuAdapterKind::Discrete,
+            supports_verified_backdrop_blur: true,
+            total_ram_bytes: Some(32 * gib),
+            available_ram_bytes: Some(24 * gib),
+            vram_budget_bytes: Some(12 * gib),
+            vram_usage_bytes: Some(2 * gib),
+            power_source: PowerSource::Ac,
+            thermal_state: ThermalLevel::Nominal,
+            psi_some_avg10_bps: 0,
+            remote_session: RemoteKind::Local,
+            os_reduced_motion: false,
+            os_reduced_transparency: false,
+            high_contrast: false,
+            true_black_oled: false,
+            backdrop_mode: BackdropMode::Auto,
+            display_color_space: DisplayColorSpace::Srgb,
+            max_refresh_hz: None,
+            org_mdm_max_fidelity: None,
+            health: ProbeHealthMap::all_live(),
+        };
+        let slider = MorphSliderState {
+            auto: false,
+            level_pct: FidelityProfile::Optical.default_level_pct(),
+            preferred_profile: Some(FidelityProfile::Optical),
+            ..MorphSliderState::default()
+        };
+
+        // 1. Unknown usage does not clamp.
+        let mut no_usage = healthy.clone();
+        no_usage.vram_usage_bytes = None;
+        let mut eng = MorphPolicyEngine::new(full);
+        assert_eq!(
+            eng.evaluate(&no_usage, &slider, &[], 0).profile,
+            FidelityProfile::Balanced
+        );
+        eng.evaluate(&no_usage, &slider, &[], 5_500);
+        eng.evaluate(&no_usage, &slider, &[], 11_500);
+        assert_eq!(
+            eng.last_clamp_reason(),
+            None,
+            "missing VRAM usage must not clamp"
+        );
+
+        // 2. Elevated (85% used) caps to Balanced with VramPressure (rate-limited).
+        let mut elevated = healthy.clone();
+        elevated.vram_usage_bytes = Some((12 * gib * 85) / 100);
+        let mut eng_elev = MorphPolicyEngine::new(full);
+        // Step up to Optical first when healthy (Balanced -> Layered -> Optical).
+        for t in [0u64, 5_500, 6_000, 11_500] {
+            eng_elev.evaluate(&healthy, &slider, &[], t);
+        }
+        assert_eq!(eng_elev.active_profile(), FidelityProfile::Optical);
+        // Immediate non-critical tick within 350 ms stays Optical (rate-limited).
+        assert_eq!(
+            eng_elev.evaluate(&elevated, &slider, &[], 11_600).profile,
+            FidelityProfile::Optical
+        );
+        // After 350 ms, soft drop clamps to Balanced with VramPressure.
+        assert_eq!(
+            eng_elev.evaluate(&elevated, &slider, &[], 12_000).profile,
+            FidelityProfile::Balanced
+        );
+        assert_eq!(eng_elev.last_clamp_reason(), Some(ClampReason::VramPressure));
+
+        // 3. Critical (92% used or < 512 MiB free) drops immediately to Flat.
+        let mut crit = healthy.clone();
+        crit.vram_usage_bytes = Some((12 * gib * 92) / 100);
+        assert_eq!(
+            eng_elev.evaluate(&crit, &slider, &[], 12_050).profile,
+            FidelityProfile::Flat
+        );
+        assert_eq!(eng_elev.last_clamp_reason(), Some(ClampReason::VramPressure));
+
+        // 4. ExternalPressureEvent VRAM overrides healthy HostCapabilitySnapshot VRAM.
+        let mut eng_ov = MorphPolicyEngine::new(full);
+        let ev = [ExternalPressureEvent {
+            seq: 1,
+            psi_some_avg10_bps: 0,
+            available_bytes: 24 * gib,
+            llm_active: false,
+            vram_budget_bytes: Some(8 * gib),
+            vram_usage_bytes: Some(8 * gib - 256 * 1024 * 1024),
+        }];
+        assert_eq!(
+            eng_ov.evaluate(&healthy, &slider, &ev, 0).profile,
+            FidelityProfile::Flat
+        );
+        assert_eq!(eng_ov.last_clamp_reason(), Some(ClampReason::VramPressure));
     }
 }

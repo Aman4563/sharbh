@@ -450,6 +450,10 @@ pub struct UiPressurePush {
     pub psi_some_avg10_bps: u16,
     pub available_bytes: u64,
     pub llm_active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vram_budget_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vram_usage_bytes: Option<u64>,
 }
 
 /// Phase-B cooperative yield request sent from `srxd` to `srx-ui` (`CMD_UI_EFFECTS_YIELD = 0x032B`).
@@ -1673,5 +1677,31 @@ mod plugin_tests {
             FidelityProfile::Optical.clamp_for_caps(crate::CapFlags::MORPH_FIDELITY_V2.bits()),
             FidelityProfile::Optical
         );
+    }
+
+    #[test]
+    fn ui_pressure_push_roundtrips_vram_and_accepts_legacy_json() {
+        let legacy = format!(
+            r#"{{"seq":3,"pressure":{},"psi_some_avg10_bps":650,"available_bytes":2048,"llm_active":true}}"#,
+            crate::llm::PressureLevel::Elevated as u8
+        );
+        let parsed: UiPressurePush = serde_json::from_str(&legacy).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(parsed.seq, 3);
+        assert_eq!(parsed.vram_budget_bytes, None);
+        assert_eq!(parsed.vram_usage_bytes, None);
+
+        let full = UiPressurePush {
+            seq: 4,
+            pressure: crate::llm::PressureLevel::Critical,
+            psi_some_avg10_bps: 1_200,
+            available_bytes: 1_024,
+            llm_active: true,
+            vram_budget_bytes: Some(8 * 1024 * 1024 * 1024),
+            vram_usage_bytes: Some(7_600 * 1024 * 1024),
+        };
+        let encoded = serde_json::to_string(&full).unwrap_or_else(|e| panic!("{e}"));
+        let decoded: UiPressurePush =
+            serde_json::from_str(&encoded).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(decoded, full);
     }
 }

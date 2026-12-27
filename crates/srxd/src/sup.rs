@@ -462,6 +462,7 @@ struct Supervisor {
     ui_pressure_last: Arc<Mutex<Option<srx_proto::UiPressurePush>>>,
     last_ui_pressure: Option<PressureLevel>,
     last_ui_llm_active: Option<bool>,
+    last_ui_vram_pressured: Option<bool>,
     blob_runtime: Option<Arc<crate::blob::BlobRuntime>>,
 }
 
@@ -505,6 +506,7 @@ async fn run_supervisor(init: SupInit, mut rx: mpsc::Receiver<SupCmd>) {
         ui_pressure_last: init.ui_pressure_last,
         last_ui_pressure: None,
         last_ui_llm_active: None,
+        last_ui_vram_pressured: None,
         blob_runtime: init.blob_runtime,
     };
 
@@ -659,9 +661,21 @@ impl Supervisor {
 
         let llm_active = self.children.contains_key(&WORKER_ID_LLM_LOCAL)
             || self.children.contains_key(&WORKER_ID_LLAMA_SERVER);
-        if self.last_ui_pressure != Some(level) || self.last_ui_llm_active != Some(llm_active) {
+        let (vram_budget_bytes, vram_usage_bytes) = srx_sys::detect_host_vram_fast();
+        let vram_pressured = matches!(
+            (vram_budget_bytes, vram_usage_bytes),
+            (Some(b), Some(u))
+                if b > 0
+                    && (b.saturating_sub(u) < 1_024 * 1024 * 1024
+                        || u128::from(u.min(b)).saturating_mul(10_000) / u128::from(b) >= 8_000)
+        );
+        if self.last_ui_pressure != Some(level)
+            || self.last_ui_llm_active != Some(llm_active)
+            || self.last_ui_vram_pressured != Some(vram_pressured)
+        {
             self.last_ui_pressure = Some(level);
             self.last_ui_llm_active = Some(llm_active);
+            self.last_ui_vram_pressured = Some(vram_pressured);
             let seq = self
                 .ui_pressure_seq
                 .fetch_add(1, Ordering::AcqRel)
@@ -672,6 +686,8 @@ impl Supervisor {
                 psi_some_avg10_bps: sample.psi_some_avg10_bps,
                 available_bytes: sample.available_bytes,
                 llm_active,
+                vram_budget_bytes,
+                vram_usage_bytes,
             };
             if let Ok(mut last) = self.ui_pressure_last.lock() {
                 *last = Some(push.clone());

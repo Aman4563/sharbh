@@ -111,9 +111,11 @@ pub use mcp_host::{
 pub use mesh::{MeshBannerState, MeshPeerBadge, MeshUiIntent};
 pub use morph::{
     BACKDROP_VIBRANCY_MAX_HZ, BACKOFF_WINDOW_MS, BASE_COOLDOWN_MS, BackdropMode, Bps,
-    CRITICAL_AVAILABLE_RAM_BYTES, CRITICAL_PSI_BPS, ClampReason, DEFAULT_REFRESH_MHZ,
-    DisplayColorSpace, EFFECT_MIX_FULL_BPS, ELEVATED_AVAILABLE_RAM_BYTES, ELEVATED_PSI_BPS,
-    EWMA_WEIGHT_BPS, EffectIntent, EffectiveBackdropPresentation, ExternalPressureEvent,
+    CRITICAL_AVAILABLE_RAM_BYTES, CRITICAL_PSI_BPS, CRITICAL_VRAM_FREE_BYTES,
+    CRITICAL_VRAM_USAGE_BPS, ClampReason, DEFAULT_REFRESH_MHZ, DisplayColorSpace,
+    EFFECT_MIX_FULL_BPS, ELEVATED_AVAILABLE_RAM_BYTES, ELEVATED_PSI_BPS, ELEVATED_VRAM_FREE_BYTES,
+    ELEVATED_VRAM_USAGE_BPS, EWMA_WEIGHT_BPS, EffectIntent, EffectiveBackdropPresentation,
+    ExternalPressureEvent,
     FidelityAdapterKind, FidelityBackdropMode, FidelityClampMask, FidelityControlState,
     FidelityEffectIntent, FidelityHostSnapshot, FidelityMode, FidelityPolicyKernel,
     FidelityPowerSource, FidelityPressureEvent, FidelityProbeHealth, FidelityProbeHealthMap,

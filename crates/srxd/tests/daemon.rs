@@ -412,6 +412,8 @@ fn ui_pressure_publish_assigns_monotonic_seq_and_caches_last()
         psi_some_avg10_bps: 750,
         available_bytes: 2 * 1024 * 1024 * 1024,
         llm_active: true,
+        vram_budget_bytes: None,
+        vram_usage_bytes: None,
     });
     let ev1 = rx.try_recv()?;
     assert_eq!(ev1.seq, 1);
@@ -424,6 +426,8 @@ fn ui_pressure_publish_assigns_monotonic_seq_and_caches_last()
         psi_some_avg10_bps: 10,
         available_bytes: 10 * 1024 * 1024 * 1024,
         llm_active: false,
+        vram_budget_bytes: None,
+        vram_usage_bytes: None,
     });
     let ev2 = rx.try_recv()?;
     assert_eq!(ev2.seq, 2);

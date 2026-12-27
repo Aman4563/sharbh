@@ -3715,6 +3715,8 @@ done\n",
                 psi_some_avg10_bps: 600,
                 available_bytes: 2 * 1024 * 1024 * 1024,
                 llm_active: true,
+                vram_budget_bytes: None,
+                vram_usage_bytes: None,
             });
 
             let mut received = None;

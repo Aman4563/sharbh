@@ -1709,6 +1709,8 @@ fn desktop_shell_morph_policy_slider_pressure_and_status_chip() {
         psi_some_avg10_bps: 0,
         available_bytes: 16 * 1024 * 1024 * 1024,
         llm_active: false,
+        vram_budget_bytes: None,
+        vram_usage_bytes: None,
     };
     assert!(
         shell
@@ -1727,6 +1729,8 @@ fn desktop_shell_morph_policy_slider_pressure_and_status_chip() {
         psi_some_avg10_bps: 3_000,
         available_bytes: 512 * 1024 * 1024,
         llm_active: true,
+        vram_budget_bytes: None,
+        vram_usage_bytes: None,
     };
     let crit_intent = shell
         .apply_ui_pressure_push(crit_push, 3_000)

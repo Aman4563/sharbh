@@ -634,6 +634,18 @@ pub fn detect_self_pss_kib() -> Option<u64> {
     detect_pid_pss_kib(std::process::id())
 }
 
+/// Samples host VRAM `(budget_bytes, usage_bytes)` without spawning subprocesses or waking `D3cold`.
+pub fn detect_host_vram_fast() -> (Option<u64>, Option<u64>) {
+    #[cfg(target_os = "linux")]
+    {
+        probe_linux_drm_vram()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        (None, None)
+    }
+}
+
 /// Samples available safe OS probes without `unsafe` or GPU crate dependencies.
 /// Collects in-process host probes without spawning OS subprocesses for fast frame-0 startup.
 pub fn detect_host_probes_fast() -> RawHostProbes {

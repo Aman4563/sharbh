@@ -1063,6 +1063,8 @@ mod unix_desktop_tests {
                                     psi_some_avg10_bps: 3_000,
                                     available_bytes: 512 * 1024 * 1024,
                                     llm_active: true,
+                                    vram_budget_bytes: None,
+                                    vram_usage_bytes: None,
                                 };
                                 let push = RpcEnvelope {
                                     proto_version: ProtoVersion::CURRENT,
