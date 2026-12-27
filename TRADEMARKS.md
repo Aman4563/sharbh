@@ -11,7 +11,7 @@ This policy states how third parties may use Sharbh project marks. It is policy 
 
 Section 6 of `LICENSE` (`Apache-2.0`) grants no permission to use trade names, trademarks, service marks, or product names of the Licensor. Forks and redistributions retain full copyright and patent rights under `Apache-2.0`, but they must remove confusing branding.
 
-Sibling Trinity repositories enforce matching `Apache-2.0` Section 6 policies:
+Sibling Sharbh ecosystem repositories enforce matching `Apache-2.0` Section 6 policies:
 
 * [Shulni Trademark Policy](https://github.com/SharbhDev/shulni/blob/main/TRADEMARKS.md) (`crates/sn-base` adds `Apache-2.0 WITH LLVM-exception` with zero `NOTICE` redistribution duty for compiled binaries).
 * [Prangri Trademark Policy](https://github.com/SharbhDev/prangri/blob/main/TRADEMARKS.md) (covers `Prangri`, `pn-*`, and `srx-sbc` distributions).
@@ -19,7 +19,7 @@ Sibling Trinity repositories enforce matching `Apache-2.0` Section 6 policies:
 
 ## 2. Covered Marks
 
-The project anchors brand identity on three coined names and human-authored geometric vector sources:
+The project anchors brand identity on four coined names and human-authored geometric vector sources:
 
 * **Sharbh** (product and organization name)
 * **Shulni** (programming language name)

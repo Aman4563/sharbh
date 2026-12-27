@@ -8,7 +8,7 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Concept Brief](./sharbh.md) | [Business Model](./business.md) | [GTM Strategy](./gtm.md) | [Dedicated Platforms](./platforms.md) | [Icon System](./icons.md) | [Two-Track Architecture](./shulini.md) | [Core Principles](../principles/README.md) | [P-01 Clean-Room](../principles/cleanroom.md) | [P-05 Provenance](../principles/provenance.md) | [ADR Index](../adr/README.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0014](../adr/0014-platforms.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md) | [Governance](../GOVERNANCE.md) | [Workspace Rules](../AGENTS.md)
 
-> **Adoption Notice:** Sole `Apache-2.0` (`shulni/crates/sn-base` under `Apache-2.0 WITH LLVM-exception`) and DCO-only (`Signed-off-by:`) governance are accepted via [ADR-0019](../adr/0019-licensing.md). All ten `SharbhDev` public repositories (`sharbh`, `shulni`, `prangri`, `gateway`, `hub`, `catalog`, `cagebench`, `.github`, `homebrew-tap`, `scoop-bucket`) enforce sole `Apache-2.0` and run `SharbhDev/.github` `reusable-provenance.yml` plus daily `org-parity-audit.yml`. `SharbhDev/cagebench` keeps `LICENSE-CODE` (`Apache-2.0`) plus `LICENSE-DATA` (`CC-BY-4.0`) with zero submodule or build link to `sharbh` (`DISCLOSURE.md`). Trinity `website` environments allow `main` and `v*` refs only, and `release` environments allow `v*` tags only. `deny.toml` enforces `all-features = true` across all five Rust repositories.
+> **Adoption Notice:** Sole `Apache-2.0` (`shulni/crates/sn-base` under `Apache-2.0 WITH LLVM-exception`) and DCO-only (`Signed-off-by:`) governance are accepted via [ADR-0019](../adr/0019-licensing.md). All eleven `SharbhDev` public repositories (`sharbh`, `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, `catalog`, `cagebench`, `.github`, `homebrew-tap`, `scoop-bucket`) enforce sole `Apache-2.0` and run `SharbhDev/.github` `reusable-provenance.yml` plus daily `org-parity-audit.yml`. `SharbhDev/cagebench` keeps `LICENSE-CODE` (`Apache-2.0`) plus `LICENSE-DATA` (`CC-BY-4.0`) with zero submodule or build link to `sharbh` (`DISCLOSURE.md`). Trinity `website` environments allow `main` and `v*` refs only, and `release` environments allow `v*` tags only. `deny.toml` enforces `all-features = true` across all six Rust repositories.
 
 ---
 
@@ -18,7 +18,7 @@ This document defines a phased defense against hostile takeovers, license disput
 
 To match solo-founder execution at `0.0.1`, the architecture splits into two tiers:
 
-* **Minimal Viable Defense Set (`0.0.1`):** Evict `zed` (`GPL-3.0`) and permissive rival submodules (`opencode`, `orca`, `rscode`). Keep `{shulni, prangri, gateway, hub, catalog}` over HTTPS. Standardize all ten public repositories on sole `Apache-2.0` (`sn-base` `LLVM-exception`) and `DCO` 1.1. Fix live fail-open bugs in hooks, `Refinery` promotion, and CI workflows. Adopt one declarative `REUSE.toml`, standalone `cargo-deny --all-features`, and the `SharbhDev/.github` reusable CI hub (`reusable-provenance.yml` and daily `org-parity-audit.yml`). Add `Apache-2.0` Section 4(b) modification notices on vendored and adapted files. Protect accounts with two FIDO2 hardware keys, DNSSEC, registrar lock, and offline `git bundle` backups.
+* **Minimal Viable Defense Set (`0.0.1`):** Evict `zed` (`GPL-3.0`) and permissive rival submodules (`opencode`, `orca`, `rscode`). Keep `{shulni, prangri, mandrh, gateway, hub, catalog}` over HTTPS (with `mandrh` added per [ADR-0033](../adr/0033-mandrh.md)). Standardize all eleven public repositories on sole `Apache-2.0` (`sn-base` `LLVM-exception`) and `DCO` 1.1. Fix live fail-open bugs in hooks, `Refinery` promotion, and CI workflows. Adopt one declarative `REUSE.toml`, standalone `cargo-deny --all-features`, and the `SharbhDev/.github` reusable CI hub (`reusable-provenance.yml` and daily `org-parity-audit.yml`). Add `Apache-2.0` Section 4(b) modification notices on vendored and adapted files. Protect accounts with two FIDO2 hardware keys, DNSSEC, registrar lock, and offline `git bundle` backups.
 * **Deferred Controls (`v0.1.0+`):** `crates.io` OIDC Trusted Publishing, short-lived GitHub App tap tokens, `cleanroom.rs` negative-hash scanning, multi-party custody, Steward-Owned Purpose Trust formation, and global trademark filings.
 
 ### Document Scope Split
@@ -60,7 +60,7 @@ Audit snapshot of `origin/main` at `5c92a449` (plus earlier history audit at `c7
 
 ## Goals
 
-* **Clean submodule wall (`0.0.1`):** Evict `zed` (`GPL-3.0`) immediately and remove `opencode`, `orca`, and `rscode` for hygiene. Retain `{shulni, prangri, gateway, hub, catalog}` over HTTPS and enforce a five-repository allowlist.
+* **Clean submodule wall (`0.0.1`):** Evict `zed` (`GPL-3.0`) immediately and remove `opencode`, `orca`, and `rscode` for hygiene. Retain `{shulni, prangri, mandrh, gateway, hub, catalog}` over HTTPS and enforce a six-repository allowlist.
 * **Accurate attribution and `vendor/` safety (`0.0.1`):** Add `Apache-2.0` Section 4(b) modification notices to patched `vendor/` and adapted `srx-editor` files. Set `publish = false` on both vendored manifests. Trim `NOTICE` to legal attributions only.
 * **Unified license cutover (`0.0.1`):** Reconcile all workspace docs, ADRs, and crates onto sole `Apache-2.0` (`sn-base` under `Apache-2.0 WITH LLVM-exception`) or record explicit `MIT` exceptions before any external contributor lands (`OQ-S6`).
 * **Two authoritative license gates (`0.0.1`):** Use one declarative root `REUSE.toml` (explicit globs, no `**` catch-all) with `reuse lint` for files and assets, plus `cargo-deny --all-features` (root and excluded crates) in a standalone blocking job. Keep `track-b-sn` non-blocking per [ADR-0009](../adr/0009-shulini.md).
@@ -213,7 +213,7 @@ GitHub Organizations, DNS registrars, and `crates.io` lack native cryptographic 
 
 * **Urgent copyleft eviction:** Remove `zed` (`GPL-3.0`) immediately from `.gitmodules`, `.git/config`, `.git/modules/zed`, and the working directory.
 * **Permissive hygiene eviction:** Remove `rscode`, `opencode`, and `orca` from `.gitmodules`, `.git/config`, and `.git/modules/` so external trees stay outside `SharbhDev` workspaces.
-* **Five-repo allowlist:** Convert `shulni`, `prangri`, `gateway`, `hub`, and `catalog` in `.gitmodules` to public HTTPS URLs (`https://github.com/SharbhDev/{shulni,prangri,gateway,hub,catalog}.git`). Fail CI and `validate.rs` on any other submodule URL, path, or unlisted nested `.git` directory.
+* **Six-repo allowlist:** Convert `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, and `catalog` in `.gitmodules` to public HTTPS URLs (`https://github.com/SharbhDev/{shulni,prangri,mandrh,gateway,hub,catalog}.git`, with `mandrh` added per [ADR-0033](../adr/0033-mandrh.md)). Fail CI and `validate.rs` on any other submodule URL, path, or unlisted nested `.git` directory.
 * **Founding identity remediation:** After confirming a clean working tree (`git status --short`), discard unpushed local `ff8a9fa7` via `git fetch origin && git reset --hard origin/main`. Keep pushed `25aefaa0` and `adb75978` intact to avoid evidence spoliation. Record one public provenance note referencing the offline `OQ-S3` waiver item. Keep personal development air-gapped from employer hardware, networks, and paid AI accounts.
 
 ### 4. Hooks, `Refinery` Isolation, and Workflow Hardening
@@ -433,7 +433,7 @@ Execute edits inside a dedicated worktree under `~/Knowledge/worktrees/sharbh-so
 14. **`crates/srx-xtask/src/validate.rs`, `hook.rs`, `main.rs`, and `.githooks/commit-msg`** (Modify / Create)
     * Update `check_workspace_hygiene` (`validate.rs:139`) to expect `license = "Apache-2.0"` on root `Cargo.toml` (and add check for `license.workspace = true` on members or literal `Apache-2.0` on excluded crates).
     * Remove rival directories from `SKIP_DIRS` (`validate.rs:252-268`; keep `shulni`, `prangri`, `gateway`, `hub`, `node_modules`).
-    * Add `check_gitmodules_allowlist` allowing only `https://github.com/SharbhDev/{shulni,prangri,gateway,hub}.git` and rejecting unlisted nested `.git` directories.
+    * Add `check_gitmodules_allowlist` allowing only `https://github.com/SharbhDev/{shulni,prangri,mandrh,gateway,hub,catalog}.git` and rejecting unlisted nested `.git` directories.
     * Make `check_allowed_signers` (`validate.rs:641-645`) push an error when `.srx/allowed_signers` is missing or malformed.
     * Share one `HOOK_NAMES` constant (`["pre-commit", "commit-msg", "pre-push", "reference-transaction"]`) across `validate.rs` and `hook.rs` (`install_hooks()` and dispatch). Update `hook.rs` usage strings and `main.rs:45`.
     * Create `.githooks/commit-msg` matching `.githooks/pre-commit` (`exec cargo xtask hook commit-msg "$@"`). Strip `#` comment lines, respect merge/revert/fixup settings, and require at least one `Signed-off-by: Name <email>` trailer.
@@ -476,7 +476,7 @@ Execute edits inside a dedicated worktree under `~/Knowledge/worktrees/sharbh-so
   * External email passes `guard.rs`; empty email and founder key with non-founder email fail closed.
   * Missing `.srx/allowed_signers` fails `validate.rs` (tested inside a temporary directory, never deleting the real file).
   * Missing `Signed-off-by:` fails `.githooks/commit-msg`; `users.noreply.github.com` passes.
-  * Unlisted submodule URL fails `check_gitmodules_allowlist`; `{shulni, prangri, gateway, hub}` HTTPS URLs pass.
+  * Unlisted submodule URL fails `check_gitmodules_allowlist`; `{shulni, prangri, mandrh, gateway, hub, catalog}` HTTPS URLs pass.
   * `queue.rs` `promote_manifest` omits `-s` on `git commit-tree`, preserves `Signed-off-by:` trailers, and contains no `{VERIFIED_REF}:main` push.
   * `sbom.rs` rejects `CC-BY-4.0` on executable crates and allows it on doc/weight artifacts.
   * `vendor/` manifests set `publish = false` and patched files contain Section 4(b) notices; package outputs emit `Apache-2.0`.

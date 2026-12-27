@@ -27,3 +27,4 @@
 	path = mandrh
 	url = https://github.com/SharbhDev/mandrh.git
 	branch = main
+	update = merge
