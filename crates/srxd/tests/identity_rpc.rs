@@ -1271,6 +1271,186 @@ fn identity_v040_rs256_rsa_federation_rpc_roundtrip() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn identity_v040_es384_and_ps256_federation_rpc_roundtrip() -> Result<(), Box<dyn std::error::Error>>
+{
+    use ring::rand::SystemRandom;
+    use ring::rsa::{KeyPair as RsaKeyPair, PublicKeyComponents};
+    use ring::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair, RSA_PSS_SHA256};
+
+    let state_dir = temp_dir("v040-es384-ps256");
+    let workspace = temp_dir("v040-es384-ps256-ws");
+    let mut rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+    let init_req = serde_json::to_vec(&IdInitReq {
+        device_label: "Primary".to_owned(),
+        export_recovery_kit: false,
+        source_trust_rank: 4,
+    })?;
+    let _ = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_INIT, init_req))?;
+    rt.axes.egress = EgressTier::LanVpnMesh;
+
+    let rng = SystemRandom::new();
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs() as i64;
+
+    let p384_pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &rng)
+        .map_err(|_| "generate p384 keypair")?;
+    let p384_kp =
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, p384_pkcs8.as_ref(), &rng)
+            .map_err(|_| "load p384 keypair")?;
+    let p384_pub = p384_kp.public_key().as_ref();
+    let es384_hdr = b64url_nopad(
+        serde_json::json!({ "alg": "ES384", "typ": "JWT", "kid": "p384-k1" })
+            .to_string()
+            .as_bytes(),
+    );
+    let es384_pay = b64url_nopad(
+        serde_json::json!({
+            "iss": "https://idp.example.com",
+            "sub": "dana-es384",
+            "aud": "sharbh-cli",
+            "iat": now_secs - 5,
+            "exp": now_secs + 600,
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let es384_si = format!("{es384_hdr}.{es384_pay}");
+    let es384_sig = p384_kp
+        .sign(&rng, es384_si.as_bytes())
+        .map_err(|_| "sign es384")?;
+    let es384_jwt = format!("{es384_si}.{}", b64url_nopad(es384_sig.as_ref()));
+    let es384_jwks = serde_json::json!({
+        "keys": [{
+            "kty": "EC",
+            "crv": "P-384",
+            "use": "sig",
+            "alg": "ES384",
+            "kid": "p384-k1",
+            "x": b64url_nopad(&p384_pub[1..49]),
+            "y": b64url_nopad(&p384_pub[49..97]),
+        }]
+    })
+    .to_string();
+
+    let (es_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(
+            CMD_ID_FEDERATION_BIND,
+            serde_json::to_vec(&IdFederationBindReq {
+                jwt: es384_jwt.clone(),
+                jwks_json: es384_jwks,
+                expected_issuer: "https://idp.example.com".to_owned(),
+                expected_audience: "sharbh-cli".to_owned(),
+                expected_did_web: None,
+                actor_surface: Some(SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            })?,
+        ),
+    )?;
+    let es_resp: IdFederationBindResp = serde_json::from_slice(&es_bytes)?;
+    assert!(es_resp.bound);
+    let es_rec = es_resp.record.ok_or("missing ES384 federation record")?;
+    assert_eq!(es_rec.subject, "dana-es384");
+
+    let mut der = Vec::with_capacity(TEST_RSA_2048_PKCS1_DER_HEX.len() / 2);
+    for pair in TEST_RSA_2048_PKCS1_DER_HEX.as_bytes().as_chunks::<2>().0 {
+        let s = std::str::from_utf8(pair)?;
+        der.push(u8::from_str_radix(s, 16)?);
+    }
+    let rsa_kp = RsaKeyPair::from_der(&der).map_err(|_| "load rsa keypair")?;
+    let comps = PublicKeyComponents::<Vec<u8>>::from(rsa_kp.public());
+    let ps_hdr = b64url_nopad(
+        serde_json::json!({ "alg": "PS256", "typ": "JWT", "kid": "ps-k1" })
+            .to_string()
+            .as_bytes(),
+    );
+    let ps_pay = b64url_nopad(
+        serde_json::json!({
+            "iss": "https://idp.example.com",
+            "sub": "erin-ps256",
+            "aud": "sharbh-cli",
+            "iat": now_secs - 5,
+            "exp": now_secs + 600,
+        })
+        .to_string()
+        .as_bytes(),
+    );
+    let ps_si = format!("{ps_hdr}.{ps_pay}");
+    let mut ps_sig = vec![0u8; rsa_kp.public().modulus_len()];
+    rsa_kp
+        .sign(&RSA_PSS_SHA256, &rng, ps_si.as_bytes(), &mut ps_sig)
+        .map_err(|_| "sign ps256")?;
+    let ps_jwt = format!("{ps_si}.{}", b64url_nopad(&ps_sig));
+    let ps_jwks = serde_json::json!({
+        "keys": [{
+            "kty": "RSA",
+            "use": "sig",
+            "alg": "PS256",
+            "kid": "ps-k1",
+            "n": b64url_nopad(&comps.n),
+            "e": b64url_nopad(&comps.e),
+        }]
+    })
+    .to_string();
+
+    let (ps_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(
+            CMD_ID_FEDERATION_BIND,
+            serde_json::to_vec(&IdFederationBindReq {
+                jwt: ps_jwt.clone(),
+                jwks_json: ps_jwks,
+                expected_issuer: "https://idp.example.com".to_owned(),
+                expected_audience: "sharbh-cli".to_owned(),
+                expected_did_web: None,
+                actor_surface: Some(SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            })?,
+        ),
+    )?;
+    let ps_resp: IdFederationBindResp = serde_json::from_slice(&ps_bytes)?;
+    assert!(ps_resp.bound);
+    let ps_rec = ps_resp.record.ok_or("missing PS256 federation record")?;
+    assert_eq!(ps_rec.subject, "erin-ps256");
+
+    let (list_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &rpc_env(CMD_ID_FEDERATION_LIST, vec![]),
+    )?;
+    let list_resp: IdFederationListResp = serde_json::from_slice(&list_bytes)?;
+    assert_eq!(list_resp.bindings.len(), 2);
+
+    for att_hex in [es_rec.attestation_id_hex, ps_rec.attestation_id_hex] {
+        let (rev_bytes, _) = rt.handle_rpc(
+            SocketPlane::Client,
+            &rpc_env(
+                CMD_ID_FEDERATION_REVOKE,
+                serde_json::to_vec(&IdFederationRevokeReq {
+                    attestation_id_hex: att_hex,
+                })?,
+            ),
+        )?;
+        let rev_resp: IdFederationRevokeResp = serde_json::from_slice(&rev_bytes)?;
+        assert!(rev_resp.revoked);
+    }
+
+    // Audit log never stores raw JWTs.
+    let audit = AuditStore::open(&state_dir.join("srx-audit.db"), BreakerConfig::default())?;
+    for ev in audit.recent_events(50, Some(AuditCategory::IdentityEvent))? {
+        assert!(!ev.payload_jcs.contains(&es384_jwt));
+        assert!(!ev.payload_jcs.contains(&ps_jwt));
+    }
+
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&workspace);
+    Ok(())
+}
+
+#[test]
 fn identity_device_revoke_rotates_all_active_vaults_and_preserves_min_envelope_ver()
 -> Result<(), Box<dyn std::error::Error>> {
     let state_dir = temp_dir("revoke-5v");

@@ -1172,6 +1172,332 @@ fn oidc_jwks_rs256_fails_closed_without_identity_sync() {
             _
         ))
     ));
+
+    let ps_header = base64url_nopad(
+        serde_json::json!({ "alg": "PS256", "typ": "JWT", "kid": "rsa-k1" })
+            .to_string()
+            .as_bytes(),
+    );
+    let ps_jwt = format!("{ps_header}.{payload}.{sig}");
+    let ps_jwks = serde_json::json!({
+        "keys": [{
+            "kty": "RSA",
+            "use": "sig",
+            "alg": "PS256",
+            "kid": "rsa-k1",
+            "n": base64url_nopad(&[0x80u8; 256]),
+            "e": base64url_nopad(&[0x01, 0x00, 0x01]),
+        }]
+    })
+    .to_string();
+    assert!(matches!(
+        verify_oidc_jwt_with_jwks(
+            &ps_jwt,
+            &ps_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            1_700_000_000,
+        ),
+        Err(IdentityError::Failure(
+            IdentityFailureCode::FederationTokenInvalid,
+            _
+        ))
+    ));
+
+    let es384_header = base64url_nopad(
+        serde_json::json!({ "alg": "ES384", "typ": "JWT", "kid": "ec-k1" })
+            .to_string()
+            .as_bytes(),
+    );
+    let es384_sig = base64url_nopad(&[1u8; 96]);
+    let es384_jwt = format!("{es384_header}.{payload}.{es384_sig}");
+    let es384_jwks = serde_json::json!({
+        "keys": [{
+            "kty": "EC",
+            "crv": "P-384",
+            "use": "sig",
+            "alg": "ES384",
+            "kid": "ec-k1",
+            "x": base64url_nopad(&[2u8; 48]),
+            "y": base64url_nopad(&[3u8; 48]),
+        }]
+    })
+    .to_string();
+    assert!(matches!(
+        verify_oidc_jwt_with_jwks(
+            &es384_jwt,
+            &es384_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            1_700_000_000,
+        ),
+        Err(IdentityError::Failure(
+            IdentityFailureCode::FederationTokenInvalid,
+            _
+        ))
+    ));
+}
+
+#[cfg(feature = "identity-sync")]
+#[test]
+fn oidc_jwks_es384_and_ps256_verification_and_rejections() {
+    use ring::rand::SystemRandom;
+    use ring::rsa::{KeyPair as RsaKeyPair, PublicKeyComponents};
+    use ring::signature::{
+        ECDSA_P256_SHA256_FIXED_SIGNING, ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPair,
+        RSA_PKCS1_SHA256, RSA_PSS_SHA256,
+    };
+
+    let rng = SystemRandom::new();
+    let now = 1_700_000_000i64;
+    let claims = serde_json::json!({
+        "iss": "https://idp.example.com",
+        "sub": "dana-fapi",
+        "aud": "sharbh-cli",
+        "iat": now - 10,
+        "nbf": now - 10,
+        "exp": now + 600,
+    });
+
+    // ES384 (P-384) valid verification and cross-curve/tamper rejections.
+    let p384_pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, &rng)
+        .unwrap_or_else(|e| panic!("generate p384 keypair: {e}"));
+    let p384_kp =
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P384_SHA384_FIXED_SIGNING, p384_pkcs8.as_ref(), &rng)
+            .unwrap_or_else(|e| panic!("load p384 keypair: {e}"));
+    let p384_pub = p384_kp.public_key().as_ref();
+    assert_eq!(p384_pub.len(), 97);
+    let p384_x = base64url_nopad(&p384_pub[1..49]);
+    let p384_y = base64url_nopad(&p384_pub[49..97]);
+    let es384_jwks = serde_json::json!({
+        "keys": [{
+            "kty": "EC",
+            "crv": "P-384",
+            "use": "sig",
+            "alg": "ES384",
+            "kid": "es384-k1",
+            "x": p384_x,
+            "y": p384_y,
+        }]
+    })
+    .to_string();
+    let sign_es384 = |alg: &str, kid: &str| -> String {
+        let h = base64url_nopad(
+            serde_json::json!({ "alg": alg, "typ": "JWT", "kid": kid })
+                .to_string()
+                .as_bytes(),
+        );
+        let p = base64url_nopad(claims.to_string().as_bytes());
+        let si = format!("{h}.{p}");
+        let sig = p384_kp
+            .sign(&rng, si.as_bytes())
+            .unwrap_or_else(|e| panic!("sign es384: {e}"));
+        format!("{si}.{}", base64url_nopad(sig.as_ref()))
+    };
+    let es384_jwt = sign_es384("ES384", "es384-k1");
+    let es384_rec = verify_oidc_jwt_with_jwks(
+        &es384_jwt,
+        &es384_jwks,
+        "https://idp.example.com",
+        "sharbh-cli",
+        Some("did:web:idp.example.com"),
+        now,
+    )
+    .unwrap_or_else(|e| panic!("expected valid es384 jwt: {e}"));
+    assert_eq!(es384_rec.subject, "dana-fapi");
+    assert_eq!(es384_rec.jwks_kid, "es384-k1");
+
+    // Cross-curve confusion: P-256 JWK against ES384 JWT, and ES256 header against P-384 JWK.
+    let p256_pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng)
+        .unwrap_or_else(|e| panic!("generate p256 keypair: {e}"));
+    let p256_kp =
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, p256_pkcs8.as_ref(), &rng)
+            .unwrap_or_else(|e| panic!("load p256 keypair: {e}"));
+    let p256_pub = p256_kp.public_key().as_ref();
+    let p256_jwks = serde_json::json!({
+        "keys": [{
+            "kty": "EC",
+            "crv": "P-256",
+            "use": "sig",
+            "alg": "ES256",
+            "kid": "es384-k1",
+            "x": base64url_nopad(&p256_pub[1..33]),
+            "y": base64url_nopad(&p256_pub[33..65]),
+        }]
+    })
+    .to_string();
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &es384_jwt,
+            &p256_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+    let es256_on_p384 = sign_es384("ES256", "es384-k1");
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &es256_on_p384,
+            &es384_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+    let parts: Vec<&str> = es384_jwt.split('.').collect();
+    let zero_sig_jwt = format!("{}.{}.{}", parts[0], parts[1], base64url_nopad(&[0u8; 96]));
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &zero_sig_jwt,
+            &es384_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+    let wrong_es384_alg_jwks = serde_json::json!({
+        "keys": [{
+            "kty": "EC",
+            "crv": "P-384",
+            "use": "sig",
+            "alg": "ES256",
+            "kid": "es384-k1",
+            "x": p384_x,
+            "y": p384_y,
+        }]
+    })
+    .to_string();
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &es384_jwt,
+            &wrong_es384_alg_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    // PS256 (RSA-PSS) valid verification and cross-padding/tamper rejections.
+    let der = decode_hex_bytes(TEST_RSA_2048_PKCS1_DER_HEX);
+    let rsa_kp = RsaKeyPair::from_der(&der).unwrap_or_else(|e| panic!("load rsa keypair: {e}"));
+    let comps = PublicKeyComponents::<Vec<u8>>::from(rsa_kp.public());
+    let n_b64 = base64url_nopad(&comps.n);
+    let e_b64 = base64url_nopad(&comps.e);
+    let ps256_jwks = serde_json::json!({
+        "keys": [{
+            "kty": "RSA",
+            "use": "sig",
+            "alg": "PS256",
+            "kid": "ps-k1",
+            "n": n_b64,
+            "e": e_b64,
+        }]
+    })
+    .to_string();
+    let sign_rsa = |hdr_alg: &str, enc: &'static dyn ring::signature::RsaEncoding| -> String {
+        let h = base64url_nopad(
+            serde_json::json!({ "alg": hdr_alg, "typ": "JWT", "kid": "ps-k1" })
+                .to_string()
+                .as_bytes(),
+        );
+        let p = base64url_nopad(claims.to_string().as_bytes());
+        let si = format!("{h}.{p}");
+        let mut sig = vec![0u8; rsa_kp.public().modulus_len()];
+        rsa_kp
+            .sign(enc, &rng, si.as_bytes(), &mut sig)
+            .unwrap_or_else(|e| panic!("sign rsa: {e}"));
+        format!("{si}.{}", base64url_nopad(&sig))
+    };
+
+    let ps256_jwt = sign_rsa("PS256", &RSA_PSS_SHA256);
+    let ps_rec = verify_oidc_jwt_with_jwks(
+        &ps256_jwt,
+        &ps256_jwks,
+        "https://idp.example.com",
+        "sharbh-cli",
+        Some("did:web:idp.example.com"),
+        now,
+    )
+    .unwrap_or_else(|e| panic!("expected valid ps256 jwt: {e}"));
+    assert_eq!(ps_rec.subject, "dana-fapi");
+    assert_eq!(ps_rec.jwks_kid, "ps-k1");
+
+    // Cross-padding confusion: PSS signature claimed as RS256 and PKCS1 signature claimed as PS256.
+    let rs256_jwks_same_kid = serde_json::json!({
+        "keys": [{
+            "kty": "RSA",
+            "use": "sig",
+            "alg": "RS256",
+            "kid": "ps-k1",
+            "n": n_b64,
+            "e": e_b64,
+        }]
+    })
+    .to_string();
+    let pss_as_rs256 = sign_rsa("RS256", &RSA_PSS_SHA256);
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &pss_as_rs256,
+            &rs256_jwks_same_kid,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+    let pkcs1_as_ps256 = sign_rsa("PS256", &RSA_PKCS1_SHA256);
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &pkcs1_as_ps256,
+            &ps256_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &ps256_jwt,
+            &rs256_jwks_same_kid,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+    let ps_parts: Vec<&str> = ps256_jwt.split('.').collect();
+    let tampered_ps = format!(
+        "{}.{}.{}",
+        ps_parts[0],
+        ps_parts[1],
+        base64url_nopad(&vec![0u8; rsa_kp.public().modulus_len()])
+    );
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &tampered_ps,
+            &ps256_jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
 }
 
 #[test]
