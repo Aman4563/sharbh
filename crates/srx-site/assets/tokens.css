@@ -698,6 +698,7 @@ strong { color: var(--srx-ink); }
   background: color-mix(in srgb, var(--srx-ink) 4%, var(--srx-panel));
   font-size: 0.84rem; line-height: 1.6; text-align: center;
 }
+.hero-lanes a code { text-decoration: none; display: inline-block; }
 @media (max-width: 520px) {
   .apple-hero .btn-row { width: 100%; flex-direction: column; align-items: stretch; }
   .apple-hero .btn-row .btn { justify-content: center; white-space: normal; text-align: center; }
@@ -1785,7 +1786,7 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 .showcase-auto-row { max-width: 620px; margin-top: 1.25rem; }
 .morph-auto-pill {
   display: inline-flex; align-items: center; justify-content: center;
-  min-height: 32px; padding: 0 0.85rem; border-radius: var(--srx-r-pill);
+  min-height: 32px; padding: 0 0.85rem; border-radius: var(--srx-r-ctrl);
   border: 1px solid var(--srx-border); background: var(--srx-band);
   font-family: var(--srx-font-mono); font-size: 0.72rem; font-weight: 700; color: var(--srx-muted);
   cursor: pointer; transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -1798,11 +1799,11 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 .morph-slider {
   position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
   align-items: center; height: 40px; padding: 4px;
-  border-radius: var(--srx-r-pill); border: 1px solid var(--srx-border); background: var(--srx-band);
+  border-radius: var(--srx-r-ctrl); border: 1px solid var(--srx-border); background: var(--srx-band);
 }
 .morph-thumb {
   position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 6);
-  border-radius: var(--srx-r-pill); background: var(--srx-cta-bg); pointer-events: none;
+  border-radius: calc(var(--srx-r-ctrl) - 3px); background: var(--srx-cta-bg); pointer-events: none;
   transition: transform 180ms var(--srx-ease), opacity 140ms ease;
 }
 :root:has(#morph-auto:checked) .morph-thumb { opacity: 0; }
@@ -1814,7 +1815,7 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 :root:has(#morph-f5:checked) .morph-thumb { transform: translateX(500%); }
 .morph-opt {
   position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center;
-  height: 30px; border-radius: var(--srx-r-pill); background: transparent;
+  height: 30px; border-radius: calc(var(--srx-r-ctrl) - 3px); background: transparent;
   font-family: var(--srx-font-mono); font-size: 0.72rem; font-weight: 700; color: var(--srx-muted);
   cursor: pointer; white-space: nowrap; transition: color 140ms ease;
 }
@@ -2155,7 +2156,7 @@ main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 .showcase-bar {
   position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
   align-items: center; max-width: 620px; height: 48px; padding: 4px; margin-top: 0.5rem;
-  border-radius: var(--srx-r-pill); border: 1px solid var(--srx-border-strong); background: var(--srx-band);
+  border-radius: var(--srx-r-ctrl); border: 1px solid var(--srx-border-strong); background: var(--srx-band);
 }
 .showcase-stage { padding: 1rem; border-radius: var(--srx-r-lg); }
 .showcase-zones { display: grid; gap: 1rem; grid-template-columns: 1fr; }
@@ -2232,10 +2233,10 @@ main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 .journey-media::after { display: none; }
 .journey-media img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 0; background: transparent; padding: 0; }
 .carousel-actions { display: inline-flex; flex-wrap: nowrap; flex-shrink: 0; align-items: center; gap: 0.35rem; }
-.carousel-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 1.8rem; padding: 0.2rem 0.6rem; border-radius: var(--srx-r-pill); border: 1px solid var(--srx-border); background: var(--srx-elevated); color: var(--srx-prose); text-decoration: none; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+.carousel-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 1.8rem; padding: 0.2rem 0.6rem; border-radius: var(--srx-r-ctrl); border: 1px solid var(--srx-border); background: var(--srx-elevated); color: var(--srx-prose); text-decoration: none; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
 .carousel-btn:hover { border-color: var(--srx-border-strong); color: var(--srx-ink); }
 .carousel-dots { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.carousel-dot { display: inline-flex; align-items: center; padding: 0.26rem 0.65rem; border-radius: var(--srx-r-pill); border: 1px solid var(--srx-border); background: var(--srx-band); color: var(--srx-prose); text-decoration: none; font-size: 0.76rem; }
+.carousel-dot { display: inline-flex; align-items: center; padding: 0.26rem 0.65rem; border-radius: var(--srx-r-ctrl); border: 1px solid var(--srx-border); background: var(--srx-band); color: var(--srx-prose); text-decoration: none; font-size: 0.76rem; }
 .carousel-dot:hover { border-color: var(--srx-border-strong); color: var(--srx-accent-hi); }
 .carousel-radio { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
@@ -2251,7 +2252,7 @@ main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 .brand-carousel:has(> .carousel-radio:checked) .carousel-toggle { border-color: var(--srx-accent); color: var(--srx-ink); }
 .wp-stage { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 .wp-filter-bar { display: flex; flex-wrap: wrap; gap: 0.45rem; }
-.wp-filter-pill { display: inline-flex; align-items: center; padding: 0.34rem 0.8rem; border-radius: var(--srx-r-pill); border: 1px solid var(--srx-border); background: var(--srx-panel); color: var(--srx-prose); font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+.wp-filter-pill { display: inline-flex; align-items: center; padding: 0.34rem 0.8rem; border-radius: var(--srx-r-ctrl); border: 1px solid var(--srx-border); background: var(--srx-panel); color: var(--srx-prose); font-size: 0.8rem; font-weight: 600; cursor: pointer; }
 .wp-filter-pill:hover { border-color: var(--srx-border-strong); color: var(--srx-ink); }
 #wp-all:checked ~ .wp-filter-bar label[for="wp-all"],
 #wp-desktop:checked ~ .wp-filter-bar label[for="wp-desktop"],
@@ -2294,7 +2295,7 @@ main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 }
 .diff-fold-btn {
   display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.28rem 0.72rem;
-  border-radius: var(--srx-r-pill); border: 1px solid var(--srx-border-strong);
+  border-radius: var(--srx-r-ctrl); border: 1px solid var(--srx-border-strong);
   background: var(--srx-elevated); color: var(--srx-ink); font-size: 0.74rem; font-weight: 680;
   cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease;
 }
@@ -2386,7 +2387,7 @@ main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 .topo-radio { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .topo-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; margin-bottom: 0.85rem; }
 .topo-pill {
-  display: inline-flex; align-items: center; padding: 0.28rem 0.72rem; border-radius: var(--srx-r-pill);
+  display: inline-flex; align-items: center; padding: 0.28rem 0.72rem; border-radius: var(--srx-r-ctrl);
   border: 1px solid var(--srx-border); background: var(--srx-elevated); color: var(--srx-prose);
   font-family: var(--srx-font-mono); font-size: 0.73rem; font-weight: 700; cursor: pointer;
 }
@@ -2528,4 +2529,4 @@ main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 .home-brand-showcase .media-frame { margin: 0; display: flex; flex-direction: column; }
 .home-brand-showcase .media-frame--lockup > a { display: flex; flex: 1; align-items: center; justify-content: center; padding: 1.4rem 1.2rem; background: var(--srx-band); border-radius: 12px; }
 .home-brand-showcase .media-caption a { color: var(--srx-accent-hi); font-weight: 700; text-decoration: none; }
-@media (max-width: 600px) { .nx-flow-svg { min-width: 0; } }
+@media (max-width: 600px) { .nx-flow-wrap .nx-flow-svg { min-width: 0; } }
