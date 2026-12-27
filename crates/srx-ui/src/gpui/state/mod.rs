@@ -546,6 +546,18 @@ impl DesktopSettingsDeskState {
         self.model.t3_untrusted_hooks_blocked = dto.t3_untrusted_hooks_blocked;
         self.model.require_approval_for_new_devices = dto.require_approval_for_new_devices;
         self.model.show_byo_quota_telemetry = dto.show_byo_quota_telemetry;
+        self.model.roam_start_app = dto.roam_start_app.clone();
+        self.model.roam_chat_mode_default = dto.roam_chat_mode_default.clone();
+        self.model.roam_transcript_detail_level = dto.roam_transcript_detail_level;
+        self.model.roam_text_zoom_pct = dto.roam_text_zoom_pct;
+        self.model.roam_show_all_things = dto.roam_show_all_things;
+        self.model.roam_place_inherit_default = dto.roam_place_inherit_default;
+        self.model.roam_public_hosts = dto.roam_public_hosts.clone();
+        self.model.roam_a2a_enabled = dto.roam_a2a_enabled;
+        self.model.roam_canvas_follow_enabled = dto.roam_canvas_follow_enabled;
+        self.model.roam_widgets_sandbox_only = dto.roam_widgets_sandbox_only;
+        self.model.roam_backup_target = dto.roam_backup_target.clone();
+        self.model.roam_onboarding_completed = dto.roam_onboarding_completed;
     }
 
     /// Serializes current UI settings into an `AntigravitySettingsUpdateReq` for `srxd`.
@@ -589,6 +601,18 @@ impl DesktopSettingsDeskState {
             t3_untrusted_hooks_blocked: Some(self.model.t3_untrusted_hooks_blocked),
             require_approval_for_new_devices: Some(self.model.require_approval_for_new_devices),
             show_byo_quota_telemetry: Some(self.model.show_byo_quota_telemetry),
+            roam_start_app: Some(self.model.roam_start_app.clone()),
+            roam_chat_mode_default: Some(self.model.roam_chat_mode_default.clone()),
+            roam_transcript_detail_level: Some(self.model.roam_transcript_detail_level),
+            roam_text_zoom_pct: Some(self.model.roam_text_zoom_pct),
+            roam_show_all_things: Some(self.model.roam_show_all_things),
+            roam_place_inherit_default: Some(self.model.roam_place_inherit_default),
+            roam_public_hosts: Some(self.model.roam_public_hosts.clone()),
+            roam_a2a_enabled: Some(self.model.roam_a2a_enabled),
+            roam_canvas_follow_enabled: Some(self.model.roam_canvas_follow_enabled),
+            roam_widgets_sandbox_only: Some(self.model.roam_widgets_sandbox_only),
+            roam_backup_target: Some(self.model.roam_backup_target.clone()),
+            roam_onboarding_completed: Some(self.model.roam_onboarding_completed),
             project_scoped: self.project_scoped,
             trusted_workspace: workspace_trusted,
             ..srx_proto::AntigravitySettingsUpdateReq::default()

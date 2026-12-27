@@ -2757,6 +2757,7 @@ object QuickCommandPalette {
         CommandItem("files", "Open Files", "Browse confined worktree files", "files"),
         CommandItem("diff", "Review Diff", "Inspect unified diffs and apply patches", "diff"),
         CommandItem("terminal", "Open Terminal", "Attach to live PTY sessions", "terminal"),
+        CommandItem("roam", "Roam Places & Inbox", "Places, Invites, Canvas, Steps, Info", "roam"),
         CommandItem("quota", "Subscription Quota", "Inspect rolling windows and account pool", "quota"),
         CommandItem("approvals", "Pending Approvals", "Triage gated agent actions", "approvals"),
         CommandItem("refresh", "Refresh Daemon", "Sync latest worktrees and status", "refresh"),
@@ -2770,3 +2771,86 @@ object QuickCommandPalette {
         }
     }
 }
+
+val ROAM_MOBILE_CHIP_STRIP: List<String> = listOf(
+    "Chat", "Steps", "Files", "Diff", "Canvas", "Info", "Terminal",
+)
+
+data class RoamPlaceDto(
+    val placeId: String,
+    val parentId: String?,
+    val title: String,
+    val privateFlag: Boolean,
+    val inheritThings: Boolean,
+    val pinned: Boolean,
+    val archived: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = RoamPlaceDto(
+            placeId = json.optString("place_id"),
+            parentId = json.optString("parent_id").ifEmpty { null },
+            title = json.optString("title"),
+            privateFlag = json.optBoolean("private_flag", false),
+            inheritThings = json.optBoolean("inherit_things", true),
+            pinned = json.optBoolean("pinned", false),
+            archived = json.optBoolean("archived", false),
+        )
+    }
+}
+
+data class RoamInviteDto(
+    val inviteId: String,
+    val slug: String,
+    val scopePlaceId: String,
+    val maxUses: Int,
+    val usedCount: Int,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = RoamInviteDto(
+            inviteId = json.optString("invite_id"),
+            slug = json.optString("slug"),
+            scopePlaceId = json.optString("scope_place_id"),
+            maxUses = json.optInt("max_uses", 0),
+            usedCount = json.optInt("used_count", 0),
+        )
+    }
+}
+
+data class RoamInboxItemDto(
+    val requestId: String,
+    val placeId: String,
+    val sessionId: String,
+    val title: String,
+    val detailJson: String,
+    val status: String,
+    val createdNs: Long,
+    val resolvedNs: Long?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = RoamInboxItemDto(
+            requestId = json.optString("request_id"),
+            placeId = json.optString("place_id"),
+            sessionId = json.optString("session_id"),
+            title = json.optString("title"),
+            detailJson = json.optString("detail_json", "{}"),
+            status = json.optString("status", "pending"),
+            createdNs = json.optLong("created_ns", 0L),
+            resolvedNs = if (json.isNull("resolved_ns")) null else json.optLong("resolved_ns"),
+        )
+    }
+}
+
+data class RoamSettingsDto(
+    val startApp: String = "home",
+    val chatModeDefault: String = "normal",
+    val transcriptDetailLevel: Int = 1,
+    val textZoomPct: Int = 100,
+    val showAllThings: Boolean = false,
+    val placeInheritDefault: Boolean = true,
+    val publicHosts: List<String> = emptyList(),
+    val a2aEnabled: Boolean = false,
+    val canvasFollowEnabled: Boolean = true,
+    val widgetsSandboxOnly: Boolean = true,
+    val backupTarget: String = "local-only",
+    val onboardingCompleted: Boolean = false,
+)

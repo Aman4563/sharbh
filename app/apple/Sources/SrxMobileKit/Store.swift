@@ -1546,4 +1546,23 @@ public final class SharbhStore: ObservableObject {
             lastErrorMessage = error.localizedDescription
         }
     }
+
+    public func refreshRoam() async {
+        do {
+            let _ = try await client.fetchRoamPlaces()
+            let _ = try await client.fetchRoamInbox()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func createRoamInvite(scopePlaceId: String = "global", role: UInt8 = 2) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let inv = try await client.createRoamInvite(scopePlaceId: scopePlaceId, role: role)
+            orcaNotice = "Created invite /r/\(inv.slug)"
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
 }

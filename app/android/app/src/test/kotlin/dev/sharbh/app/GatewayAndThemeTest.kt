@@ -1181,4 +1181,22 @@ class GatewayAndThemeTest {
             legacy.bindingSummary,
         )
     }
+
+    @Test
+    fun roamPlaceInviteAndInboxDecodeCleanly() {
+        val place = RoamPlaceDto.fromJson(
+            JSONObject("""{"place_id":"global","title":"Global","private_flag":false,"inherit_things":true,"pinned":true,"archived":false}""")
+        )
+        assertEquals("global", place.placeId)
+        assertTrue(place.inheritThings)
+        val inv = RoamInviteDto.fromJson(
+            JSONObject("""{"invite_id":"inv-1","slug":"r-abc","scope_place_id":"global","max_uses":2,"used_count":0}""")
+        )
+        assertEquals("r-abc", inv.slug)
+        val inbox = RoamInboxItemDto.fromJson(
+            JSONObject("""{"request_id":"req-1","place_id":"global","session_id":"s-1","title":"Approve","detail_json":"{}","status":"pending","created_ns":1}""")
+        )
+        assertEquals("pending", inbox.status)
+        assertNull(inbox.resolvedNs)
+    }
 }

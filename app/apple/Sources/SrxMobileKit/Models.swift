@@ -3038,6 +3038,7 @@ public enum QuickCommandPalette {
         CommandItem(id: "files", title: "Open Files", subtitle: "Browse confined worktree files", destination: "files"),
         CommandItem(id: "diff", title: "Review Diff", subtitle: "Inspect unified diffs and apply patches", destination: "diff"),
         CommandItem(id: "terminal", title: "Open Terminal", subtitle: "Attach to live PTY sessions", destination: "terminal"),
+        CommandItem(id: "roam", title: "Roam Places & Inbox", subtitle: "Places, Invites, Canvas, Steps, Info", destination: "roam"),
         CommandItem(id: "quota", title: "Subscription Quota", subtitle: "Inspect rolling windows and account pool", destination: "quota"),
         CommandItem(id: "approvals", title: "Pending Approvals", subtitle: "Triage gated agent actions", destination: "approvals"),
         CommandItem(id: "refresh", title: "Refresh Daemon", subtitle: "Sync latest worktrees and status", destination: "refresh"),
@@ -3053,3 +3054,87 @@ public enum QuickCommandPalette {
         }
     }
 }
+
+/// Pi Roam Place summary synced via `/api/v1/roam/places`.
+public struct RoamPlaceDto: Identifiable, Codable, Equatable, Sendable {
+    public let placeId: String
+    public let parentId: String?
+    public let title: String
+    public let privateFlag: Bool
+    public let inheritThings: Bool
+    public let pinned: Bool
+    public let archived: Bool
+    public var id: String { placeId }
+
+    enum CodingKeys: String, CodingKey {
+        case placeId = "place_id"
+        case parentId = "parent_id"
+        case title
+        case privateFlag = "private_flag"
+        case inheritThings = "inherit_things"
+        case pinned, archived
+    }
+}
+
+/// Pi Roam Invite summary synced via `/api/v1/roam/invites`.
+public struct RoamInviteDto: Identifiable, Codable, Equatable, Sendable {
+    public let inviteId: String
+    public let slug: String
+    public let scopePlaceId: String
+    public let maxUses: UInt32
+    public let usedCount: UInt32
+    public var id: String { inviteId }
+
+    enum CodingKeys: String, CodingKey {
+        case inviteId = "invite_id"
+        case slug
+        case scopePlaceId = "scope_place_id"
+        case maxUses = "max_uses"
+        case usedCount = "used_count"
+    }
+}
+
+/// Pi Roam Unified Inbox item synced via `/api/v1/roam/inbox`.
+public struct RoamInboxItemDto: Identifiable, Codable, Equatable, Sendable {
+    public let requestId: String
+    public let placeId: String
+    public let sessionId: String
+    public let title: String
+    public let detailJson: String
+    public let status: String
+    public let createdNs: Int64
+    public let resolvedNs: Int64?
+    public var id: String { requestId }
+
+    enum CodingKeys: String, CodingKey {
+        case requestId = "request_id"
+        case placeId = "place_id"
+        case sessionId = "session_id"
+        case title
+        case detailJson = "detail_json"
+        case status
+        case createdNs = "created_ns"
+        case resolvedNs = "resolved_ns"
+    }
+}
+
+/// 12 Roam parity settings mirrored from `AntigravitySettingsDto`.
+public struct RoamSettingsDto: Codable, Equatable, Sendable {
+    public var startApp: String = "home"
+    public var chatModeDefault: String = "normal"
+    public var transcriptDetailLevel: UInt8 = 1
+    public var textZoomPct: UInt16 = 100
+    public var showAllThings: Bool = false
+    public var placeInheritDefault: Bool = true
+    public var publicHosts: [String] = []
+    public var a2aEnabled: Bool = false
+    public var canvasFollowEnabled: Bool = true
+    public var widgetsSandboxOnly: Bool = true
+    public var backupTarget: String = "local-only"
+    public var onboardingCompleted: Bool = false
+}
+
+/// Canonical segmented chip strip for Pi Roam mobile views.
+public let ROAM_MOBILE_CHIP_STRIP: [String] = [
+    "Chat", "Steps", "Files", "Diff", "Canvas", "Info", "Terminal",
+]

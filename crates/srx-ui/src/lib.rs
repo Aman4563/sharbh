@@ -16,6 +16,7 @@ pub mod ide;
 pub mod media;
 pub mod opencode_desk;
 pub mod optical;
+pub mod roam;
 pub mod security;
 pub mod shell;
 pub mod shm;
@@ -77,6 +78,7 @@ pub use optical::{
     OpticalPassPlan, OpticalPipelineStats, OpticalRect, OpticalSkipReason, QuarterResFootprint,
     compute_quarter_res_footprint, validate_optical_wgsl_contract,
 };
+pub use roam::{RoamDesktopState, RoamMainApp, RoamOverlay};
 pub use security::{
     DEEP_LINK_MIN_DWELL_MS, DeepLinkAction, DeepLinkGuard, DropPasteGuard, DropPastePayload,
     MAX_DEEP_LINK_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_DIM, MAX_MARKDOWN_PREVIEW_BYTES, Osc8LinkGuard,

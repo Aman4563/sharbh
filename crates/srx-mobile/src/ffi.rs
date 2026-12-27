@@ -92,7 +92,8 @@ fn is_control_event(ev: &MobileEvent) -> bool {
         MobileEvent::LifecycleChanged { .. }
         | MobileEvent::ApprovalReady { .. }
         | MobileEvent::NetworkResetRequired
-        | MobileEvent::SuspendedCleanly => true,
+        | MobileEvent::SuspendedCleanly
+        | MobileEvent::RoamInboxRequestReady { .. } => true,
         MobileEvent::QuotaRevisionChanged { alert_active, .. } => *alert_active,
         MobileEvent::EditorViewportUpdated { .. }
         | MobileEvent::SessionDeltaBatch { .. }
@@ -100,7 +101,8 @@ fn is_control_event(ev: &MobileEvent) -> bool {
         | MobileEvent::OutlinerUpdated { .. }
         | MobileEvent::BgTasksUpdated { .. }
         | MobileEvent::WorkerHealthChanged { .. }
-        | MobileEvent::SrsDueUpdated { .. } => false,
+        | MobileEvent::SrsDueUpdated { .. }
+        | MobileEvent::RoamUpdated { .. } => false,
     }
 }
 
@@ -1175,6 +1177,41 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                     shown_count,
                     lapsed_count,
                 })
+            }
+            MobileRequest::RoamFrame { op, payload_json } => {
+                if payload_json.len() > 65_536 {
+                    Err(MobileError::Codec(
+                        "RoamFrame payload exceeds 64 KiB cap".to_owned(),
+                    ))
+                } else if let Ok(text) = std::str::from_utf8(&payload_json) {
+                    if op == srx_proto::rpc_kind::CMD_ROAM_INBOX_RESPOND
+                        && text.contains("tv_kiosk")
+                    {
+                        Err(MobileError::Codec(
+                            "TV kiosk cannot respond to Roam inbox requests".to_owned(),
+                        ))
+                    } else {
+                        if op == srx_proto::rpc_kind::CMD_ROAM_INBOX_LIST {
+                            session.push_event(MobileEvent::RoamInboxRequestReady {
+                                request_id: "pending".to_owned(),
+                                kind: 0,
+                            });
+                        } else {
+                            session.push_event(MobileEvent::RoamUpdated {
+                                place_count: 1,
+                                pending_inbox: 0,
+                            });
+                        }
+                        Ok(MobileResponse::RoamFrameReply {
+                            op,
+                            payload_json: br#"{"ok":true}"#.to_vec(),
+                        })
+                    }
+                } else {
+                    Err(MobileError::Codec(
+                        "RoamFrame payload must be valid UTF-8".to_owned(),
+                    ))
+                }
             }
         };
 

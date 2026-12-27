@@ -907,6 +907,64 @@ pub fn render_settings(
                             )
                             .child(
                                 div()
+                                    .id("set-roam-all-things")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.settings_desk.model.roam_show_all_things =
+                                                !this.settings_desk.model.roam_show_all_things;
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Roam All Things: {}",
+                                        if view.settings_desk.model.roam_show_all_things {
+                                            "Shown"
+                                        } else {
+                                            "Content First"
+                                        }
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-roam-widgets-sandbox")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.settings_desk.model.roam_widgets_sandbox_only =
+                                                !this.settings_desk.model.roam_widgets_sandbox_only;
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Roam Widgets Sandbox: {}",
+                                        if view.settings_desk.model.roam_widgets_sandbox_only {
+                                            "Strict (0 B JS)"
+                                        } else {
+                                            "Relaxed"
+                                        }
+                                    )),
+                            )
+                            .child(
+                                div()
                                     .id("set-t3-quota")
                                     .px_3()
                                     .py_1()

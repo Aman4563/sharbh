@@ -756,6 +756,18 @@ impl AntigravityDeskState {
         self.settings_model.t3_untrusted_hooks_blocked = dto.t3_untrusted_hooks_blocked;
         self.settings_model.require_approval_for_new_devices = dto.require_approval_for_new_devices;
         self.settings_model.show_byo_quota_telemetry = dto.show_byo_quota_telemetry;
+        self.settings_model.roam_start_app = dto.roam_start_app.clone();
+        self.settings_model.roam_chat_mode_default = dto.roam_chat_mode_default.clone();
+        self.settings_model.roam_transcript_detail_level = dto.roam_transcript_detail_level;
+        self.settings_model.roam_text_zoom_pct = dto.roam_text_zoom_pct;
+        self.settings_model.roam_show_all_things = dto.roam_show_all_things;
+        self.settings_model.roam_place_inherit_default = dto.roam_place_inherit_default;
+        self.settings_model.roam_public_hosts = dto.roam_public_hosts.clone();
+        self.settings_model.roam_a2a_enabled = dto.roam_a2a_enabled;
+        self.settings_model.roam_canvas_follow_enabled = dto.roam_canvas_follow_enabled;
+        self.settings_model.roam_widgets_sandbox_only = dto.roam_widgets_sandbox_only;
+        self.settings_model.roam_backup_target = dto.roam_backup_target.clone();
+        self.settings_model.roam_onboarding_completed = dto.roam_onboarding_completed;
     }
 
     /// Serializes current UI settings into an [`AntigravitySettingsUpdateReq`] for `srxd`.
@@ -798,6 +810,18 @@ impl AntigravityDeskState {
                 self.settings_model.require_approval_for_new_devices,
             ),
             show_byo_quota_telemetry: Some(self.settings_model.show_byo_quota_telemetry),
+            roam_start_app: Some(self.settings_model.roam_start_app.clone()),
+            roam_chat_mode_default: Some(self.settings_model.roam_chat_mode_default.clone()),
+            roam_transcript_detail_level: Some(self.settings_model.roam_transcript_detail_level),
+            roam_text_zoom_pct: Some(self.settings_model.roam_text_zoom_pct),
+            roam_show_all_things: Some(self.settings_model.roam_show_all_things),
+            roam_place_inherit_default: Some(self.settings_model.roam_place_inherit_default),
+            roam_public_hosts: Some(self.settings_model.roam_public_hosts.clone()),
+            roam_a2a_enabled: Some(self.settings_model.roam_a2a_enabled),
+            roam_canvas_follow_enabled: Some(self.settings_model.roam_canvas_follow_enabled),
+            roam_widgets_sandbox_only: Some(self.settings_model.roam_widgets_sandbox_only),
+            roam_backup_target: Some(self.settings_model.roam_backup_target.clone()),
+            roam_onboarding_completed: Some(self.settings_model.roam_onboarding_completed),
             project_scoped: self.settings_project_scoped,
             trusted_workspace: workspace_trusted,
             ..AntigravitySettingsUpdateReq::default()

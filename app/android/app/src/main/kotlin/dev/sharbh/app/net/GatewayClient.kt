@@ -1743,6 +1743,36 @@ class GatewayClient(
         return PluginUiSlotActionRespDto.fromJson(JSONObject(postRaw("/api/v1/plugins/slot-action", body)))
     }
 
+    fun fetchRoamPlaces(): String = getRaw("/api/v1/roam/places")
+
+    fun fetchRoamInbox(): String = getRaw("/api/v1/roam/inbox")
+
+    fun createRoamInvite(
+        scopePlaceId: String = "global",
+        role: Int = 2,
+        ttlSecs: Long = 3600L,
+        maxUses: Int = 0,
+    ): RoamInviteDto {
+        ensureWritable()
+        val body = JSONObject()
+            .put("scope_place_id", scopePlaceId)
+            .put("role", role)
+            .put("ttl_secs", ttlSecs)
+            .put("max_uses", maxUses)
+            .put("is_tv_kiosk", false)
+        return RoamInviteDto.fromJson(JSONObject(postRaw("/api/v1/roam/invites", body)))
+    }
+
+    fun respondRoamInbox(requestId: String, decision: String, responseText: String = ""): String {
+        ensureWritable()
+        val body = JSONObject()
+            .put("request_id", requestId)
+            .put("decision", decision)
+            .put("response_text", responseText)
+            .put("is_tv_kiosk", false)
+        return postRaw("/api/v1/roam/inbox/respond", body)
+    }
+
     companion object {
         const val MAX_MEDIA_BLOB_BYTES: Int = 10 * 1024 * 1024
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")

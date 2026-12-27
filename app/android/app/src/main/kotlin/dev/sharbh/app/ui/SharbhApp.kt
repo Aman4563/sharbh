@@ -4924,3 +4924,33 @@ private fun QuotaScreen(
         }
     }
 }
+
+@Composable
+fun RoamParitySheetScreen(client: GatewayClient) {
+    var selectedChip by remember { mutableStateOf("Chat") }
+    var notice by remember { mutableStateOf<String?>(null) }
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Sharbh Roam", style = MaterialTheme.typography.titleLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ROAM_MOBILE_CHIP_STRIP.take(4).forEach { chip ->
+                OutlinedButton(onClick = { selectedChip = chip }) { Text(chip) }
+            }
+        }
+        Text("Active view: $selectedChip · Global Place")
+        if (!client.tvKiosk) {
+            Button(
+                onClick = {
+                    runCatching { client.createRoamInvite() }
+                        .onSuccess { notice = "Invite /r/${it.slug}" }
+                        .onFailure { notice = it.message }
+                },
+            ) { Text("Create Participant Invite") }
+        } else {
+            Text("TV kiosk mode is read-only", style = MaterialTheme.typography.bodySmall)
+        }
+        notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
+}

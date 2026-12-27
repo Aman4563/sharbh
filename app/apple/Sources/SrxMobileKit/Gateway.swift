@@ -2098,4 +2098,49 @@ public final class GatewayClient: @unchecked Sendable {
         let data = try await postData("/api/v1/plugins/slot-action", body: body)
         return try decoder.decode(PluginUiSlotActionRespDto.self, from: data)
     }
+
+    /// Lists Roam Places & Things (`GET /api/v1/roam/places`).
+    public func fetchRoamPlaces() async throws -> Data {
+        try await getData("/api/v1/roam/places")
+    }
+
+    /// Lists Roam Unified Inbox requests (`GET /api/v1/roam/inbox`).
+    public func fetchRoamInbox() async throws -> [RoamInboxItemDto] {
+        try decoder.decode([RoamInboxItemDto].self, from: await getData("/api/v1/roam/inbox"))
+    }
+
+    /// Creates a scoped Roam Invite link (`POST /api/v1/roam/invites`, blocked in TV kiosk mode).
+    public func createRoamInvite(
+        scopePlaceId: String = "global",
+        role: UInt8 = 2,
+        ttlSecs: UInt64 = 3600,
+        maxUses: UInt32 = 0
+    ) async throws -> RoamInviteDto {
+        try ensureWritable()
+        let data = try await postData(
+            "/api/v1/roam/invites",
+            body: [
+                "scope_place_id": scopePlaceId,
+                "role": role,
+                "ttl_secs": ttlSecs,
+                "max_uses": maxUses,
+                "is_tv_kiosk": false,
+            ]
+        )
+        return try decoder.decode(RoamInviteDto.self, from: data)
+    }
+
+    /// Resolves a Roam Inbox request (`POST /api/v1/roam/inbox/respond`, blocked in TV kiosk mode).
+    public func respondRoamInbox(requestId: String, decision: String, responseText: String = "") async throws -> Data {
+        try ensureWritable()
+        return try await postData(
+            "/api/v1/roam/inbox/respond",
+            body: [
+                "request_id": requestId,
+                "decision": decision,
+                "response_text": responseText,
+                "is_tv_kiosk": false,
+            ]
+        )
+    }
 }

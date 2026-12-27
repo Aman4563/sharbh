@@ -1446,3 +1446,50 @@ fn mobile_appearance_dto_decodes_radius_fields_in_rust_postcard_order() {
         "AppearanceBridge.kt must decode radius fields in exact Rust postcard order"
     );
 }
+
+#[test]
+fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned() {
+    use srx_mobile::{MobileEvent, MobileRequest, MobileResponse};
+    let req_bytes = postcard::to_allocvec(&MobileRequest::RoamFrame {
+        op: srx_proto::rpc_kind::CMD_ROAM_PLACE_LIST,
+        payload_json: br#"{}"#.to_vec(),
+    })
+    .expect("encode RoamFrame");
+    let resp_bytes = postcard::to_allocvec(&MobileResponse::RoamFrameReply {
+        op: srx_proto::rpc_kind::CMD_ROAM_PLACE_LIST,
+        payload_json: br#"{"ok":true}"#.to_vec(),
+    })
+    .expect("encode RoamFrameReply");
+    let ev_delta = postcard::to_allocvec(&MobileEvent::RoamUpdated {
+        place_count: 1,
+        pending_inbox: 0,
+    })
+    .expect("encode RoamUpdated");
+    let ev_ctrl = postcard::to_allocvec(&MobileEvent::RoamInboxRequestReady {
+        request_id: "req-1".to_owned(),
+        kind: 0,
+    })
+    .expect("encode RoamInboxRequestReady");
+    assert!(req_bytes[0] > 0);
+    assert!(resp_bytes[0] > 0);
+    assert!(ev_delta[0] > 0);
+    assert!(ev_ctrl[0] > ev_delta[0]);
+
+    let root = repo_root();
+    let h1 = std::fs::read(root.join("crates/srx-mobile/include/srx_mobile.h"))
+        .expect("read canonical srx_mobile.h");
+    let h2 = std::fs::read(root.join("app/apple/Sources/CSrxMobile/include/srx_mobile.h"))
+        .expect("read apple srx_mobile.h");
+    assert_eq!(h1, h2, "srx_mobile.h copies must remain byte-identical");
+
+    let swift_gw = std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Gateway.swift"))
+        .expect("read Gateway.swift");
+    let kt_gw = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/GatewayClient.kt"),
+    )
+    .expect("read GatewayClient.kt");
+    for needle in ["/api/v1/roam/places", "/api/v1/roam/inbox", "/api/v1/roam/invites"] {
+        assert!(swift_gw.contains(needle), "Gateway.swift missing {needle}");
+        assert!(kt_gw.contains(needle), "GatewayClient.kt missing {needle}");
+    }
+}

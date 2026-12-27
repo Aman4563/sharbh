@@ -3065,3 +3065,55 @@ struct ShellToolsSheetView: View {
         .buttonStyle(.plain)
     }
 }
+
+/// Pi Roam parity sheet covering Places/Things drawer, chip strip, Inbox, Invites, and Onboarding.
+public struct RoamSheetView: View {
+    @ObservedObject var store: SharbhStore
+    @State private var selectedChip: String = "Chat"
+    @State private var chatModeEnabled: Bool = false
+
+    public init(store: SharbhStore) {
+        self.store = store
+    }
+
+    public var body: some View {
+        List {
+            Section("Views") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(ROAM_MOBILE_CHIP_STRIP, id: \.self) { chip in
+                            Button(chip) { selectedChip = chip }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                Toggle("Chat Mode", isOn: $chatModeEnabled)
+                    .disabled(store.client.tvKiosk)
+            }
+            Section("Places & Presence") {
+                Text("Global Place (inherited defaults)")
+                Text("Active view: \(selectedChip)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Invites & Inbox") {
+                if !store.client.tvKiosk {
+                    Button("Create Participant Invite") {
+                        Task { await store.createRoamInvite() }
+                    }
+                    Button("Refresh Roam") {
+                        Task { await store.refreshRoam() }
+                    }
+                } else {
+                    Text("TV kiosk mode is read-only").font(.caption2)
+                }
+            }
+            Section("Craft Your Sharbh (12 Steps)") {
+                Text("12-step interactive checklist synced with srxd")
+                    .font(.caption)
+            }
+        }
+        .navigationTitle("Roam")
+        .task { await store.refreshRoam() }
+    }
+}

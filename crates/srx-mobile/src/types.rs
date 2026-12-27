@@ -398,6 +398,10 @@ pub enum MobileRequest {
         lapsed_count: u32,
     },
     GetSrsSummary,
+    RoamFrame {
+        op: u16,
+        payload_json: Vec<u8>,
+    },
 }
 
 /// Coarse response envelope returned by `srx_mobile_send_frame`.
@@ -501,6 +505,10 @@ pub enum MobileResponse {
         shown_count: u32,
         lapsed_count: u32,
     },
+    RoamFrameReply {
+        op: u16,
+        payload_json: Vec<u8>,
+    },
 }
 
 /// Event emitted to host UIs via `srx_mobile_poll_event`.
@@ -544,6 +552,14 @@ pub enum MobileEvent {
     },
     SrsDueUpdated {
         due_total: u64,
+    },
+    RoamUpdated {
+        place_count: u16,
+        pending_inbox: u16,
+    },
+    RoamInboxRequestReady {
+        request_id: String,
+        kind: u8,
     },
 }
 
