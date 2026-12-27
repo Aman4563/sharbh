@@ -215,6 +215,7 @@ pub fn render_roam_plugins(
 /// Renders `GET /places` with live `srxd` places/things data.
 pub fn render_roam_places_live(
     show_all_things: bool,
+    include_archived: bool,
     places: &[srx_proto::RoamPlaceDto],
     things: &[srx_proto::RoamThingDto],
 ) -> String {
@@ -223,27 +224,131 @@ pub fn render_roam_places_live(
     } else {
         "Content First"
     };
-    let mut list = String::new();
+    let archive_nav = if include_archived {
+        "<a href=\"/places\">Hide archived</a>"
+    } else {
+        "<a href=\"/places?archived=1\">Show archived</a>"
+    };
+    let mut place_options = String::new();
     for p in places {
-        list.push_str(&format!(
-            "<li><code>{}</code> — {} {}</li>",
+        if !p.archived {
+            place_options.push_str(&format!(
+                "<option value=\"{id}\">{id} — {}</option>",
+                esc(&p.title),
+                id = esc(&p.place_id)
+            ));
+        }
+    }
+    if place_options.is_empty() {
+        place_options.push_str("<option value=\"global\">global — Global</option>");
+    }
+    let mut place_list = String::new();
+    for p in places {
+        let controls = if p.place_id == "global" {
+            " <span>(root)</span>".to_owned()
+        } else {
+            let restore_val = if p.archived { "true" } else { "false" };
+            let archive_lbl = if p.archived { "Restore" } else { "Archive" };
+            format!(
+                " <form method=\"post\" action=\"/places/archive\">\
+<input type=\"hidden\" name=\"place_id\" value=\"{id}\">\
+<input type=\"hidden\" name=\"restore\" value=\"{restore_val}\">\
+<button type=\"submit\">{archive_lbl}</button></form>\
+<form method=\"post\" action=\"/places/move\">\
+<input type=\"hidden\" name=\"place_id\" value=\"{id}\">\
+<label>Parent <select name=\"target_parent_id\">{place_options}</select></label>\
+<button type=\"submit\">Move</button></form>",
+                id = esc(&p.place_id)
+            )
+        };
+        place_list.push_str(&format!(
+            "<li><code>{}</code> — {} {}{controls}</li>",
             esc(&p.place_id),
             esc(&p.title),
             if p.archived { "[archived]" } else { "" }
         ));
     }
-    if list.is_empty() {
-        list.push_str("<li><code>global</code> — Global (inherited defaults)</li>");
+    if place_list.is_empty() {
+        place_list.push_str("<li><code>global</code> — Global (inherited defaults)</li>");
+    }
+    let mut thing_list = String::new();
+    for t in things {
+        thing_list.push_str(&format!(
+            "<li><code>{}</code> [<code>{}</code>] — {} ({:?}, {:?})</li>",
+            esc(&t.thing_id),
+            esc(&t.place_id),
+            esc(&t.title),
+            t.kind,
+            t.inherit_mode
+        ));
+    }
+    if thing_list.is_empty() {
+        thing_list.push_str("<li>No things in this view.</li>");
     }
     page_shell(
         "Places",
         &format!(
             "<h1>Places &amp; Things</h1><p>View: <strong>{mode_lbl}</strong> · {} thing(s)</p>\
-<p><a href=\"/places?all=1\">Show all things</a> | <a href=\"/places\">Content only</a></p>\
+<p><a href=\"/places?all=1\">Show all things</a> | <a href=\"/places\">Content only</a> | {archive_nav}</p>\
+<section><h2>Create Place</h2>\
 <form method=\"post\" action=\"/places/create\"><label>New Place <input name=\"title\" required></label>\
-<button type=\"submit\">Create Place</button></form>\
-<ul>{list}</ul>",
+<button type=\"submit\">Create Place</button></form></section>\
+<section><h2>Places</h2><ul>{place_list}</ul></section>\
+<section><h2>New Thing</h2>\
+<form method=\"post\" action=\"/things/create\">\
+<label>Title <input name=\"title\" required></label>\
+<label>Place <select name=\"place_id\">{place_options}</select></label>\
+<label>Kind <select name=\"kind\">\
+<option value=\"document\" selected>Document</option>\
+<option value=\"canvas\">Canvas</option>\
+<option value=\"widget\">Widget</option>\
+<option value=\"instructions\">Instructions</option>\
+<option value=\"session_defaults\">SessionDefaults</option>\
+<option value=\"coding_tools\">CodingTools</option>\
+<option value=\"provider\">Provider</option>\
+<option value=\"ssh_host\">SshHost</option>\
+<option value=\"mcp_server\">McpServer</option>\
+<option value=\"a2a_policy\">A2aPolicy</option>\
+</select></label>\
+<button type=\"submit\">Create Thing</button></form></section>\
+<section><h2>Things ({})</h2><ul>{thing_list}</ul></section>",
+            things.len(),
             things.len()
+        ),
+    )
+}
+
+/// Renders `GET /canvas` with live canvas operation history (`0 B JS`).
+pub fn render_roam_canvas_live(ops: &[srx_proto::RoamCanvasOpDto]) -> String {
+    let mut history = String::new();
+    for op in ops {
+        let state = if op.undone { " [undone]" } else { "" };
+        history.push_str(&format!(
+            "<li><code>{}</code> by <strong>{}</strong> ({:?}){state}: <code>{}</code></li>",
+            esc(&op.op_id),
+            esc(&op.author_id),
+            op.tool,
+            esc(&op.payload_json)
+        ));
+    }
+    if history.is_empty() {
+        history.push_str("<li>No canvas ops yet.</li>");
+    }
+    page_shell(
+        "Canvas",
+        &format!(
+            "<h1>Collaborative Canvas</h1>\
+<svg viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Shared Canvas\">\
+<rect x=\"1\" y=\"1\" width=\"398\" height=\"178\" fill=\"none\" stroke=\"currentColor\"/></svg>\
+<form method=\"post\" action=\"/canvas/op\">\
+<input type=\"hidden\" name=\"action\" value=\"append\">\
+<label>Note to Agent <input name=\"text\" required></label>\
+<button type=\"submit\">Add Canvas Op</button></form>\
+<form method=\"post\" action=\"/canvas/op\">\
+<input type=\"hidden\" name=\"action\" value=\"undo\">\
+<button type=\"submit\">Undo Last Op</button></form>\
+<section><h2>Operations ({})</h2><ul>{history}</ul></section>",
+            ops.len()
         ),
     )
 }
@@ -269,8 +374,9 @@ pub fn render_roam_inbox_live(items: &[srx_proto::RoamInboxItemDto]) -> String {
             String::new()
         };
         html.push_str(&format!(
-            "<li><code>{}</code> — {} ({}){actions}</li>",
+            "<li><code>{}</code> [{:?}] — {} ({}){actions}</li>",
             esc(&i.request_id),
+            i.kind,
             esc(&i.title),
             esc(&i.status)
         ));
@@ -472,6 +578,39 @@ mod roam_web_tests {
             render_roam_steps(),
             render_roam_session_info(),
             render_roam_canvas(),
+            render_roam_canvas_live(&[srx_proto::RoamCanvasOpDto {
+                op_id: "op-1".to_owned(),
+                place_id: "global".to_owned(),
+                author_id: "web-operator".to_owned(),
+                tool: srx_proto::RoamCanvasTool::Text,
+                payload_json: "{\"text\":\"hi\"}".to_owned(),
+                undone: false,
+                created_ns: 1,
+            }]),
+            render_roam_places_live(
+                true,
+                true,
+                &[srx_proto::RoamPlaceDto {
+                    place_id: "p-1".to_owned(),
+                    parent_id: Some("global".to_owned()),
+                    kind: srx_proto::RoamPlaceKind::Project,
+                    title: "Demo".to_owned(),
+                    private_flag: false,
+                    inherit_things: true,
+                    pinned: false,
+                    archived: false,
+                    updated_ns: 1,
+                }],
+                &[srx_proto::RoamThingDto {
+                    thing_id: "t-1".to_owned(),
+                    place_id: "p-1".to_owned(),
+                    kind: srx_proto::RoamThingKind::Document,
+                    inherit_mode: srx_proto::RoamInheritMode::OverrideHere,
+                    title: "Spec".to_owned(),
+                    payload_json: "{}".to_owned(),
+                    updated_ns: 1,
+                }],
+            ),
             render_roam_widgets(),
             render_roam_search("<script>alert(1)</script>"),
             render_roam_plugins(&[], true),

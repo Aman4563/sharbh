@@ -363,6 +363,89 @@ mod unix_roam_relay_tests {
         .await;
         assert!(k_post.starts_with("HTTP/1.1 403"), "tv kiosk must be 403: {k_post}");
 
+        // 10. Canvas append, alias "add", list, and undo
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/canvas",
+            root_token,
+            r#"{"place_id":"global","author_id":"e2e","action":"add","tool":2,"payload_json":"{\"text\":\"wave9-note\"}","is_tv_kiosk":false}"#,
+        )
+        .await;
+        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("wave9-note"), "{h} {b}");
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/canvas",
+            root_token,
+            r#"{"place_id":"global","author_id":"e2e","action":"undo","tool":2,"payload_json":"","is_tv_kiosk":false}"#,
+        )
+        .await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && !b.contains("wave9-note"),
+            "{h} {b}"
+        );
+
+        // 11. Onboarding bitmask OR and explicit reset: true
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/onboarding",
+            root_token,
+            r#"{"profile_id":"default","completed_mask":1,"current_step":1,"dismissed":false,"updated_ns":10}"#,
+        )
+        .await;
+        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"completed_mask\":1"), "{h} {b}");
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/onboarding",
+            root_token,
+            r#"{"profile_id":"default","completed_mask":3,"current_step":2,"dismissed":false,"updated_ns":20}"#,
+        )
+        .await;
+        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"completed_mask\":3"), "{h} {b}");
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/onboarding",
+            root_token,
+            r#"{"profile_id":"default","completed_mask":0,"current_step":0,"dismissed":false,"reset":true,"updated_ns":30}"#,
+        )
+        .await;
+        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"completed_mask\":0"), "{h} {b}");
+
+        // 12. Live steps/session-info counts and updated SQLite wording
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/steps",
+            root_token,
+            r#"{"session_id":"s-e2e"}"#,
+        )
+        .await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK")
+                && b.contains("3 active / 0 archived places")
+                && b.contains("SQLite STRICT Roam tables active"),
+            "{h} {b}"
+        );
+
+        // 13. Toggle creates internal override row that must not leak into places/list things
+        let (h, _b) = http_post(
+            port,
+            "/api/v1/roam/plugins/toggle",
+            root_token,
+            r#"{"name":"srx.canvas","enabled":false,"is_tv_kiosk":false}"#,
+        )
+        .await;
+        assert!(h.starts_with("HTTP/1.1 200 OK"), "{h}");
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/places/list",
+            root_token,
+            r#"{"include_archived":true,"include_config_things":true,"limit":100}"#,
+        )
+        .await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && !b.contains("plugin:srx.canvas"),
+            "internal plugin override leaked into places/list: {h} {b}"
+        );
+
         shutdown.notify_waiters();
         let _ = srv.await;
         drop(_srxd);

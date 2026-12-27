@@ -4188,6 +4188,44 @@ impl DesktopDaemonClient {
     }
 
     #[cfg(unix)]
+    pub fn roam_invite_create(
+        &self,
+        req: &srx_proto::RoamInviteCreateReq,
+    ) -> Result<srx_proto::RoamInviteDto, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_INVITE_CREATE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_invite_create(
+        &self,
+        _req: &srx_proto::RoamInviteCreateReq,
+    ) -> Result<srx_proto::RoamInviteDto, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_place_upsert(
+        &self,
+        req: &srx_proto::RoamPlaceDto,
+    ) -> Result<srx_proto::RoamPlaceDto, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_PLACE_UPSERT, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_place_upsert(
+        &self,
+        _req: &srx_proto::RoamPlaceDto,
+    ) -> Result<srx_proto::RoamPlaceDto, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
     pub fn roam_onboarding_sync(
         &self,
         req: &srx_proto::RoamOnboardingDto,

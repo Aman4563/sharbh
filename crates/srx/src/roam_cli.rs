@@ -570,18 +570,26 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             let req = if reset {
                 RoamOnboardingDto {
                     profile_id: "default".to_owned(),
-                    completed_mask: 0,
-                    current_step: 0,
-                    dismissed: false,
-                    updated_ns: 0,
+                    reset: true,
+                    ..RoamOnboardingDto::default()
                 }
             } else if let Some(s) = step {
                 let s = s.min(11);
+                let cur: RoamOnboardingDto = rpc_call(
+                    &sd,
+                    SocketPlane::Client,
+                    CMD_ROAM_ONBOARDING_SYNC,
+                    &RoamOnboardingDto {
+                        profile_id: "default".to_owned(),
+                        ..RoamOnboardingDto::default()
+                    },
+                )?;
                 RoamOnboardingDto {
                     profile_id: "default".to_owned(),
-                    completed_mask: 1u32 << s,
+                    completed_mask: cur.completed_mask | (1u32 << s),
                     current_step: (s + 1).min(11),
-                    dismissed: false,
+                    dismissed: cur.dismissed,
+                    reset: false,
                     updated_ns: 0,
                 }
             } else {

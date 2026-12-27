@@ -501,6 +501,8 @@ pub struct RoamOnboardingDto {
     #[serde(default)]
     pub dismissed: bool,
     #[serde(default)]
+    pub reset: bool,
+    #[serde(default)]
     pub updated_ns: i64,
 }
 

@@ -849,6 +849,84 @@ pub fn render_live_daemon_plugins_section(
                 ),
         );
     }
+    let mut places_row = div().flex().flex_row().flex_wrap().items_center().gap_1();
+    for (p_idx, p) in view.roam.workspace.places.iter().take(12).enumerate() {
+        let active = view.roam.workspace.active_place_id == p.place_id;
+        let pid = p.place_id.clone();
+        places_row = places_row.child(
+            div()
+                .id(SharedString::from(format!("roam-place-chip-{p_idx}")))
+                .px_2()
+                .py(gpui::px(1.0))
+                .rounded(px(chip_r))
+                .bg(rgba8(if active {
+                    chrome.bg_selection
+                } else {
+                    chrome.bg_recessed
+                }))
+                .border_1()
+                .border_color(rgba8(border))
+                .text_xs()
+                .text_color(rgba8(if active {
+                    chrome.accent_primary
+                } else {
+                    chrome.fg_muted
+                }))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.roam.workspace.active_place_id = pid.clone();
+                    cx.notify();
+                }))
+                .child(p.title.clone()),
+        );
+    }
+    if !kiosk {
+        let active_place = view.roam.workspace.active_place_id.clone();
+        places_row = places_row.child(
+            div()
+                .id("roam-invite-create-btn")
+                .px_2()
+                .py(gpui::px(1.0))
+                .rounded(px(chip_r))
+                .bg(rgba8(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8(chrome.accent_primary))
+                .text_xs()
+                .text_color(rgba8(chrome.accent_primary))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(dir) =
+                        this.shell.daemon_state_dir().map(std::path::Path::to_path_buf)
+                    {
+                        let req = srx_proto::RoamInviteCreateReq {
+                            scope_place_id: active_place.clone(),
+                            scope_thing_id: None,
+                            role: srx_proto::RoamRole::Participant,
+                            max_uses: 5,
+                            ttl_secs: 3600,
+                            is_tv_kiosk: false,
+                        };
+                        spawn_plugin_rpc(
+                            cx,
+                            move || {
+                                crate::daemon::UiDaemonBridge::new(dir).roam_invite_create(&req)
+                            },
+                            |this, res| {
+                                this.status_message = match res {
+                                    Ok(inv) => format!(
+                                        "Created invite /r/{} ({})",
+                                        inv.slug, inv.scope_place_id
+                                    ),
+                                    Err(e) => format!("Create invite failed: {e}"),
+                                };
+                            },
+                        );
+                    }
+                }))
+                .child("Create Invite"),
+        );
+    }
+    ws_card = ws_card.child(places_row);
     let mut tabs_row = div().flex().flex_row().flex_wrap().gap_1();
     for (t_idx, tab) in srx_kit::RoamSessionInfoTab::ALL.iter().copied().enumerate() {
         let active = view.roam.info_tab == tab;

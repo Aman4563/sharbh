@@ -508,11 +508,27 @@ impl HttpResponse {
             render_error_page(egress, err.code(), &err.to_string()),
         )
     }
+
+    fn see_other(location: impl Into<String>) -> Self {
+        Self {
+            status: 303,
+            reason: status_reason(303),
+            content_type: "text/plain; charset=utf-8",
+            headers: vec![
+                ("Location", location.into()),
+                ("X-Content-Type-Options", "nosniff".to_owned()),
+                ("Cache-Control", "no-store".to_owned()),
+                ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
+            ],
+            body: Vec::new(),
+        }
+    }
 }
 
 fn status_reason(code: u16) -> &'static str {
     match code {
         200 => "OK",
+        303 => "See Other",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
@@ -1912,18 +1928,27 @@ fn dispatch(
         }
         ("GET", "/places") => {
             let show_all = req.query.get("all").is_some_and(|v| v == "1" || v == "true");
+            let include_archived = req
+                .query
+                .get("archived")
+                .is_some_and(|v| v == "1" || v == "true");
             let html = if let Some(sd) = cfg.state_dir.as_deref()
                 && let Ok(resp) = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceListResp>(
                     sd,
                     srx_proto::CMD_ROAM_PLACE_LIST,
                     Some(&srx_proto::RoamPlaceListReq {
-                        include_archived: false,
+                        include_archived,
                         include_config_things: show_all,
                         limit: 100,
                     }),
                 )
             {
-                crate::roam::render_roam_places_live(show_all, &resp.places, &resp.things)
+                crate::roam::render_roam_places_live(
+                    show_all,
+                    include_archived,
+                    &resp.places,
+                    &resp.things,
+                )
             } else {
                 crate::roam::render_roam_places(show_all)
             };
@@ -2076,13 +2101,33 @@ fn dispatch(
                 body: crate::roam::render_roam_invite_landing(slug, found.as_ref()).into_bytes(),
             }
         }
-        ("GET", "/canvas") => HttpResponse {
-            status: 200,
-            reason: "OK",
-            content_type: "text/html; charset=utf-8",
-            headers: document_headers(),
-            body: crate::roam::render_roam_canvas().into_bytes(),
-        },
+        ("GET", "/canvas") => {
+            let html = if let Some(sd) = cfg.state_dir.as_deref()
+                && let Ok(ops) = crate::daemon::call_daemon_roam_json::<_, Vec<srx_proto::RoamCanvasOpDto>>(
+                    sd,
+                    srx_proto::CMD_ROAM_CANVAS_OP,
+                    Some(&srx_proto::RoamCanvasOpReq {
+                        place_id: "global".to_owned(),
+                        author_id: "web".to_owned(),
+                        action: "list".to_owned(),
+                        tool: srx_proto::RoamCanvasTool::Text,
+                        payload_json: String::new(),
+                        is_tv_kiosk: false,
+                    }),
+                )
+            {
+                crate::roam::render_roam_canvas_live(&ops)
+            } else {
+                crate::roam::render_roam_canvas()
+            };
+            HttpResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/html; charset=utf-8",
+                headers: document_headers(),
+                body: html.into_bytes(),
+            }
+        }
         ("GET", "/widgets") => HttpResponse {
             status: 200,
             reason: "OK",
@@ -2119,6 +2164,7 @@ fn dispatch(
         ("POST", "/places/create")
         | ("POST", "/places/move")
         | ("POST", "/places/archive")
+        | ("POST", "/things/create")
         | ("POST", "/invites/create")
         | ("POST", "/invites/revoke")
         | ("POST", "/inbox/respond")
@@ -2140,13 +2186,24 @@ fn dispatch(
                     &WebError::Forbidden("Roam mutation requires Operator role.".to_owned()),
                 );
             }
-            if let Some(sd) = cfg.state_dir.as_deref() {
-                let form = parse_form(&req.body);
-                match req.path.as_str() {
-                    "/places/create" => {
-                        let title = form.get("title").map(String::as_str).unwrap_or("Place");
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Io(std::io::Error::new(
+                        std::io::ErrorKind::NotConnected,
+                        "Roam mutation requires connected srxd daemon.",
+                    )),
+                );
+            };
+            let form = parse_form(&req.body);
+            let redirect_to: Result<&str, WebError> = match req.path.as_str() {
+                "/places/create" => {
+                    let title = form.get("title").map(String::as_str).unwrap_or("").trim();
+                    if title.is_empty() {
+                        Err(WebError::BadRequest("Place title must not be empty.".to_owned()))
+                    } else {
                         let id = format!("place-{}", now_ns.unsigned_abs() % 1_000_000);
-                        let _ = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceDto>(
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceDto>(
                             sd,
                             srx_proto::CMD_ROAM_PLACE_UPSERT,
                             Some(&srx_proto::RoamPlaceDto {
@@ -2160,164 +2217,238 @@ fn dispatch(
                                 archived: false,
                                 updated_ns: now_ns,
                             }),
-                        );
+                        )
+                        .map(|_| "/places")
                     }
-                    "/places/move" => {
-                        if let (Some(pid), Some(target)) = (form.get("place_id"), form.get("target_parent_id")) {
-                            let _ = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceMoveResp>(
-                                sd,
-                                srx_proto::CMD_ROAM_PLACE_MOVE,
-                                Some(&srx_proto::RoamPlaceMoveReq {
-                                    place_id: pid.clone(),
-                                    target_parent_id: target.clone(),
-                                    dry_run: false,
-                                    is_tv_kiosk: false,
-                                }),
-                            );
-                        }
-                    }
-                    "/places/archive" => {
-                        if let Some(pid) = form.get("place_id") {
-                            let restore = form.get("restore").is_some_and(|v| v == "true" || v == "1");
-                            let _ = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceArchiveResp>(
-                                sd,
-                                srx_proto::CMD_ROAM_PLACE_ARCHIVE,
-                                Some(&srx_proto::RoamPlaceArchiveReq {
-                                    place_id: pid.clone(),
-                                    restore,
-                                    is_tv_kiosk: false,
-                                }),
-                            );
-                        }
-                    }
-                    "/roam/plugins/toggle" => {
-                        if let Some(name) = form.get("name") {
-                            let enabled = form.get("enabled").is_some_and(|v| v == "true" || v == "1");
-                            let _ = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPluginToggleResp>(
-                                sd,
-                                srx_proto::CMD_ROAM_PLUGIN_TOGGLE,
-                                Some(&srx_proto::RoamPluginToggleReq {
-                                    name: name.clone(),
-                                    enabled,
-                                    is_tv_kiosk: false,
-                                }),
-                            );
-                        }
-                    }
-                    "/roam/plugins/apply" => {
-                        let _ = crate::daemon::call_daemon_roam_json::<(), srx_proto::RoamPluginApplyResp>(
+                }
+                "/places/move" => match (form.get("place_id"), form.get("target_parent_id")) {
+                    (Some(pid), Some(target)) if !pid.trim().is_empty() && !target.trim().is_empty() => {
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceMoveResp>(
                             sd,
-                            srx_proto::CMD_ROAM_PLUGIN_APPLY,
-                            None,
-                        );
+                            srx_proto::CMD_ROAM_PLACE_MOVE,
+                            Some(&srx_proto::RoamPlaceMoveReq {
+                                place_id: pid.clone(),
+                                target_parent_id: target.clone(),
+                                dry_run: false,
+                                is_tv_kiosk: false,
+                            }),
+                        )
+                        .map(|_| "/places")
                     }
-                    "/roam/onboarding/step" => {
-                        if let Some(step) = form.get("step").and_then(|v| v.parse::<u8>().ok()) {
-                            let cur = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
-                                sd,
-                                srx_proto::CMD_ROAM_ONBOARDING_SYNC,
-                                Some(&srx_proto::RoamOnboardingDto {
-                                    profile_id: "default".to_owned(),
-                                    ..srx_proto::RoamOnboardingDto::default()
-                                }),
-                            )
-                            .unwrap_or(srx_proto::RoamOnboardingDto {
-                                profile_id: "default".to_owned(),
+                    _ => Err(WebError::BadRequest(
+                        "place_id and target_parent_id are required.".to_owned(),
+                    )),
+                },
+                "/places/archive" => match form.get("place_id") {
+                    Some(pid) if !pid.trim().is_empty() => {
+                        let restore = form.get("restore").is_some_and(|v| v == "true" || v == "1");
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceArchiveResp>(
+                            sd,
+                            srx_proto::CMD_ROAM_PLACE_ARCHIVE,
+                            Some(&srx_proto::RoamPlaceArchiveReq {
+                                place_id: pid.clone(),
+                                restore,
+                                is_tv_kiosk: false,
+                            }),
+                        )
+                        .map(|_| "/places")
+                    }
+                    _ => Err(WebError::BadRequest("place_id is required.".to_owned())),
+                },
+                "/things/create" => {
+                    let title = form.get("title").map(String::as_str).unwrap_or("").trim();
+                    let place_id = form
+                        .get("place_id")
+                        .map(String::as_str)
+                        .unwrap_or("global")
+                        .trim();
+                    if title.is_empty() || place_id.is_empty() {
+                        Err(WebError::BadRequest(
+                            "Thing title and place_id are required.".to_owned(),
+                        ))
+                    } else {
+                        let kind = match form.get("kind").map(String::as_str) {
+                            Some("canvas") => srx_proto::RoamThingKind::Canvas,
+                            Some("widget") => srx_proto::RoamThingKind::Widget,
+                            Some("instructions") => srx_proto::RoamThingKind::Instructions,
+                            Some("session_defaults") => srx_proto::RoamThingKind::SessionDefaults,
+                            Some("coding_tools") => srx_proto::RoamThingKind::CodingTools,
+                            Some("provider") => srx_proto::RoamThingKind::Provider,
+                            Some("ssh_host") => srx_proto::RoamThingKind::SshHost,
+                            Some("mcp_server") => srx_proto::RoamThingKind::McpServer,
+                            Some("a2a_policy") => srx_proto::RoamThingKind::A2aPolicy,
+                            _ => srx_proto::RoamThingKind::Document,
+                        };
+                        let thing_id = format!("thing-{}", now_ns.unsigned_abs() % 1_000_000);
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamThingDto>(
+                            sd,
+                            srx_proto::CMD_ROAM_THING_UPSERT,
+                            Some(&srx_proto::RoamThingDto {
+                                thing_id,
+                                place_id: place_id.to_owned(),
+                                kind,
+                                inherit_mode: srx_proto::RoamInheritMode::OverrideHere,
+                                title: title.to_owned(),
+                                payload_json: "{}".to_owned(),
+                                updated_ns: now_ns,
+                            }),
+                        )
+                        .map(|_| "/places?all=1")
+                    }
+                }
+                "/roam/plugins/toggle" => match form.get("name") {
+                    Some(name) if !name.trim().is_empty() => {
+                        let enabled = form.get("enabled").is_some_and(|v| v == "true" || v == "1");
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPluginToggleResp>(
+                            sd,
+                            srx_proto::CMD_ROAM_PLUGIN_TOGGLE,
+                            Some(&srx_proto::RoamPluginToggleReq {
+                                name: name.clone(),
+                                enabled,
+                                is_tv_kiosk: false,
+                            }),
+                        )
+                        .map(|_| "/roam/plugins")
+                    }
+                    _ => Err(WebError::BadRequest("Plugin name is required.".to_owned())),
+                },
+                "/roam/plugins/apply" => {
+                    crate::daemon::call_daemon_roam_json::<(), srx_proto::RoamPluginApplyResp>(
+                        sd,
+                        srx_proto::CMD_ROAM_PLUGIN_APPLY,
+                        None,
+                    )
+                    .map(|_| "/roam/plugins")
+                }
+                "/roam/onboarding/step" => match form.get("step").and_then(|v| v.parse::<u8>().ok()) {
+                    Some(step) => crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
+                        sd,
+                        srx_proto::CMD_ROAM_ONBOARDING_SYNC,
+                        Some(&srx_proto::RoamOnboardingDto {
+                            profile_id: "default".to_owned(),
+                            ..srx_proto::RoamOnboardingDto::default()
+                        }),
+                    )
+                    .and_then(|cur| {
+                        let mask = cur.completed_mask | (1u32 << step.min(11));
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
+                            sd,
+                            srx_proto::CMD_ROAM_ONBOARDING_SYNC,
+                            Some(&srx_proto::RoamOnboardingDto {
+                                profile_id: cur.profile_id,
+                                completed_mask: mask,
+                                current_step: step.saturating_add(1).min(11),
+                                dismissed: cur.dismissed,
+                                updated_ns: now_ns,
                                 ..srx_proto::RoamOnboardingDto::default()
-                            });
-                            let mask = cur.completed_mask | (1u32 << step.min(11));
-                            let _ = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
-                                sd,
-                                srx_proto::CMD_ROAM_ONBOARDING_SYNC,
-                                Some(&srx_proto::RoamOnboardingDto {
-                                    profile_id: cur.profile_id,
-                                    completed_mask: mask,
-                                    current_step: step.saturating_add(1).min(11),
-                                    dismissed: cur.dismissed,
-                                    updated_ns: now_ns,
-                                }),
-                            );
-                        }
+                            }),
+                        )
+                    })
+                    .map(|_| "/roam"),
+                    None => Err(WebError::BadRequest(
+                        "Onboarding step index is required.".to_owned(),
+                    )),
+                },
+                "/inbox/respond" => match form.get("request_id") {
+                    Some(request_id) if !request_id.trim().is_empty() => {
+                        let decision = form
+                            .get("decision")
+                            .map(String::as_str)
+                            .unwrap_or("declined");
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamInboxItemDto>(
+                            sd,
+                            srx_proto::CMD_ROAM_INBOX_RESPOND,
+                            Some(&srx_proto::RoamInboxRespondReq {
+                                request_id: request_id.clone(),
+                                decision: decision.to_owned(),
+                                response_text: String::new(),
+                                granted_role: None,
+                                approval_receipt_id: None,
+                                is_tv_kiosk: false,
+                            }),
+                        )
+                        .map(|_| "/inbox")
                     }
-                    "/inbox/respond" => {
-                        if let Some(request_id) = form.get("request_id") {
-                            let decision = form
-                                .get("decision")
-                                .map(String::as_str)
-                                .unwrap_or("declined");
-                            let _ = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamInboxItemDto>(
-                                sd,
-                                srx_proto::CMD_ROAM_INBOX_RESPOND,
-                                Some(&srx_proto::RoamInboxRespondReq {
-                                    request_id: request_id.clone(),
-                                    decision: decision.to_owned(),
-                                    response_text: String::new(),
-                                    granted_role: None,
-                                    approval_receipt_id: None,
-                                    is_tv_kiosk: false,
-                                }),
-                            );
-                        }
+                    _ => Err(WebError::BadRequest("request_id is required.".to_owned())),
+                },
+                "/invites/revoke" => match form.get("invite_id") {
+                    Some(invite_id) if !invite_id.trim().is_empty() => {
+                        crate::daemon::call_daemon_roam_json::<_, serde_json::Value>(
+                            sd,
+                            srx_proto::CMD_ROAM_INVITE_REVOKE,
+                            Some(&srx_proto::RoamInviteRevokeReq {
+                                invite_id: invite_id.clone(),
+                                is_tv_kiosk: false,
+                            }),
+                        )
+                        .map(|_| "/invites")
                     }
-                    "/invites/revoke" => {
-                        if let Some(invite_id) = form.get("invite_id") {
-                            let _ = crate::daemon::call_daemon_roam_json::<_, serde_json::Value>(
-                                sd,
-                                srx_proto::CMD_ROAM_INVITE_REVOKE,
-                                Some(&srx_proto::RoamInviteRevokeReq {
-                                    invite_id: invite_id.clone(),
-                                    is_tv_kiosk: false,
-                                }),
-                            );
+                    _ => Err(WebError::BadRequest("invite_id is required.".to_owned())),
+                },
+                "/canvas/op" => {
+                    let action = form
+                        .get("action")
+                        .map(String::as_str)
+                        .unwrap_or("append")
+                        .trim();
+                    let payload_res = if action == "undo" {
+                        Ok(String::new())
+                    } else {
+                        match form.get("text").map(|s| s.trim()) {
+                            Some(text) if !text.is_empty() => {
+                                Ok(serde_json::json!({ "text": text }).to_string())
+                            }
+                            _ => Err(WebError::BadRequest(
+                                "Canvas op text must not be empty.".to_owned(),
+                            )),
                         }
-                    }
-                    "/canvas/op" => {
-                        if let Some(text) = form.get("text") {
-                            let payload_json = serde_json::json!({ "text": text }).to_string();
-                            let _ = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamCanvasOpDto>(
+                    };
+                    match payload_res {
+                        Ok(payload_json) => {
+                            crate::daemon::call_daemon_roam_json::<_, Vec<srx_proto::RoamCanvasOpDto>>(
                                 sd,
                                 srx_proto::CMD_ROAM_CANVAS_OP,
                                 Some(&srx_proto::RoamCanvasOpReq {
                                     place_id: "global".to_owned(),
                                     author_id: "web-operator".to_owned(),
-                                    action: "add".to_owned(),
+                                    action: action.to_owned(),
                                     tool: srx_proto::RoamCanvasTool::Text,
                                     payload_json,
                                     is_tv_kiosk: false,
                                 }),
-                            );
+                            )
+                            .map(|_| "/canvas")
                         }
+                        Err(e) => Err(e),
                     }
-                    "/invites/create" => {
-                        let role = match form.get("role").map(String::as_str) {
-                            Some("viewer") => srx_proto::RoamRole::Viewer,
-                            Some("editor") => srx_proto::RoamRole::Editor,
-                            _ => srx_proto::RoamRole::Participant,
-                        };
-                        let ttl_secs = form.get("ttl_secs").and_then(|v| v.parse().ok()).unwrap_or(3600);
-                        let max_uses = form.get("max_uses").and_then(|v| v.parse().ok()).unwrap_or(0);
-                        let _ = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamInviteDto>(
-                            sd,
-                            srx_proto::CMD_ROAM_INVITE_CREATE,
-                            Some(&srx_proto::RoamInviteCreateReq {
-                                scope_place_id: "global".to_owned(),
-                                scope_thing_id: None,
-                                role,
-                                max_uses,
-                                ttl_secs,
-                                is_tv_kiosk: false,
-                            }),
-                        );
-                    }
-                    _ => {}
                 }
-            }
-            HttpResponse {
-                status: 200,
-                reason: "OK",
-                content_type: "text/html; charset=utf-8",
-                headers: document_headers(),
-                body: crate::roam::render_roam_home(0, "home").into_bytes(),
+                "/invites/create" => {
+                    let role = match form.get("role").map(String::as_str) {
+                        Some("viewer") => srx_proto::RoamRole::Viewer,
+                        Some("editor") => srx_proto::RoamRole::Editor,
+                        _ => srx_proto::RoamRole::Participant,
+                    };
+                    let ttl_secs = form.get("ttl_secs").and_then(|v| v.parse().ok()).unwrap_or(3600);
+                    let max_uses = form.get("max_uses").and_then(|v| v.parse().ok()).unwrap_or(0);
+                    crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamInviteDto>(
+                        sd,
+                        srx_proto::CMD_ROAM_INVITE_CREATE,
+                        Some(&srx_proto::RoamInviteCreateReq {
+                            scope_place_id: "global".to_owned(),
+                            scope_thing_id: None,
+                            role,
+                            max_uses,
+                            ttl_secs,
+                            is_tv_kiosk: false,
+                        }),
+                    )
+                    .map(|_| "/invites")
+                }
+                _ => Err(WebError::BadRequest("Unknown Roam mutation route.".to_owned())),
+            };
+            match redirect_to {
+                Ok(dest) => HttpResponse::see_other(dest),
+                Err(err) => HttpResponse::err_html(cfg.egress, &err),
             }
         }
         ("GET", "/tv") => {

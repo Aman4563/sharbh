@@ -142,6 +142,7 @@ fn migrates_v11_to_v12_and_roundtrips_roam_tables() -> Result<(), Box<dyn std::e
             completed_mask: 0b111,
             current_step: 3,
             dismissed: false,
+            reset: false,
             updated_ns: 100,
         },
         100,
@@ -203,6 +204,13 @@ fn migrates_v11_to_v12_and_roundtrips_roam_tables() -> Result<(), Box<dyn std::e
 
     store.set_roam_plugin_override("srx.canvas", false, 140)?;
     assert_eq!(store.get_roam_plugin_overrides()?.get("srx.canvas"), Some(&false));
+    assert!(
+        !store
+            .list_roam_things(true, 100)?
+            .iter()
+            .any(|t| t.thing_id.starts_with("plugin:")),
+        "internal plugin override rows must not leak into list_roam_things"
+    );
 
     drop(store);
     {

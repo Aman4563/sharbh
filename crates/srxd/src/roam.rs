@@ -96,7 +96,18 @@ impl DaemonRuntime {
                 "place_id and title must be non-empty".to_owned(),
             ));
         }
+        if req.place_id == "global" && req.parent_id.is_some() {
+            return Err(DaemonError::BadRequest(
+                "global root place cannot have a parent".to_owned(),
+            ));
+        }
+        if req.parent_id.as_deref() == Some(req.place_id.as_str()) {
+            return Err(DaemonError::BadRequest(
+                "place cannot be its own parent".to_owned(),
+            ));
+        }
         let ts = now_ns();
+        self.ensure_global_roam_place(ts)?;
         let mut stored = req.clone();
         stored.updated_ns = ts;
         self.lock_roam_kernel()?
@@ -280,7 +291,7 @@ impl DaemonRuntime {
     pub fn handle_roam_inbox_respond(
         &self,
         req: &RoamInboxRespondReq,
-    ) -> Result<Option<RoamInboxItemDto>, DaemonError> {
+    ) -> Result<RoamInboxItemDto, DaemonError> {
         if req.is_tv_kiosk {
             return Err(DaemonError::BadRequest(
                 "TV kiosk read-only surface cannot answer inbox requests".to_owned(),
@@ -295,9 +306,14 @@ impl DaemonRuntime {
             check_roam_elevation(target_role, has_receipt, false)
                 .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
         }
-        let status = match req.decision.as_str() {
-            "submit" | "approve" | "grant" => "submitted",
-            _ => "declined",
+        let status = match req.decision.trim().to_ascii_lowercase().as_str() {
+            "submitted" | "submit" | "approve" | "approved" | "grant" => "submitted",
+            "declined" | "decline" | "deny" | "denied" | "reject" | "rejected" => "declined",
+            other => {
+                return Err(DaemonError::BadRequest(format!(
+                    "Invalid inbox decision '{other}'"
+                )));
+            }
         };
         let ts = now_ns();
         let resolved = {
@@ -305,21 +321,24 @@ impl DaemonRuntime {
             let res = k
                 .resolve_roam_inbox_request(&req.request_id, status, ts)
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
-            if let Some(ref item) = res
-                && item.kind == RoamRequestKind::Elevation
+            let Some(item) = res else {
+                return Err(DaemonError::BadRequest(format!(
+                    "Unknown inbox request '{}'",
+                    req.request_id
+                )));
+            };
+            if item.kind == RoamRequestKind::Elevation
                 && status == "submitted"
                 && target_role != RoamRole::None
             {
                 let _ = k.set_roam_place_role(&item.place_id, "agent", "agent", target_role, ts);
             }
-            res
+            item
         };
-        if let Some(ref item) = resolved {
-            self.publish_daemon_event(
-                "roam.inbox",
-                serde_json::json!({ "request_id": item.request_id, "status": status }).to_string(),
-            );
-        }
+        self.publish_daemon_event(
+            "roam.inbox",
+            serde_json::json!({ "request_id": resolved.request_id, "status": status }).to_string(),
+        );
         Ok(resolved)
     }
 
@@ -327,40 +346,80 @@ impl DaemonRuntime {
         &self,
         req: &RoamStepsInfoReq,
     ) -> Result<RoamStepsInfoResp, DaemonError> {
-        let (inbox, places) = {
+        let (inbox, places, things, invites, canvas_ops) = {
             let k = self.lock_roam_kernel()?;
             (
-                k.list_roam_inbox_requests(20).unwrap_or_default(),
-                k.list_roam_places(false, 20).unwrap_or_default(),
+                k.list_roam_inbox_requests(MAX_ROAM_LIST_LIMIT)
+                    .unwrap_or_default(),
+                k.list_roam_places(true, MAX_ROAM_LIST_LIMIT)
+                    .unwrap_or_default(),
+                k.list_roam_things(true, MAX_ROAM_LIST_LIMIT)
+                    .unwrap_or_default(),
+                k.list_roam_invites(MAX_ROAM_LIST_LIMIT).unwrap_or_default(),
+                k.list_roam_canvas_ops("global", MAX_ROAM_LIST_LIMIT)
+                    .unwrap_or_default(),
             )
         };
+        let plugin_list = self.handle_roam_plugin_list().ok();
+        let active_plugins = plugin_list.as_ref().map_or(0, |p| p.active_count);
+        let off_plugins = plugin_list.as_ref().map_or(0, |p| p.off_count);
+        let refused_plugins = plugin_list.as_ref().map_or(0, |p| p.refused_count);
+        let active_places = places.iter().filter(|p| !p.archived).count();
+        let archived_places = places.len().saturating_sub(active_places);
+        let pending_inbox = inbox.iter().filter(|i| i.status == "pending").count();
+        let active_invites = invites.iter().filter(|i| i.revoked_ns.is_none()).count();
         Ok(RoamStepsInfoResp {
             session_id: req.session_id.clone(),
             steps: vec![
                 RoamStepDto {
                     step_index: 0,
                     kind: "context".to_owned(),
-                    label: "Hydrate Place and inherited Things".to_owned(),
+                    label: format!(
+                        "Hydrated {active_places} active place(s) and {} thing(s)",
+                        things.len()
+                    ),
                     status: "done".to_owned(),
                     duration_ms: 4,
                 },
                 RoamStepDto {
                     step_index: 1,
-                    kind: "policy".to_owned(),
-                    label: "Verify Cedar and 4-rung role ticks".to_owned(),
+                    kind: "plugins".to_owned(),
+                    label: format!(
+                        "Verified {active_plugins} active plugin(s), {off_plugins} off, {refused_plugins} refused"
+                    ),
                     status: "done".to_owned(),
                     duration_ms: 2,
                 },
             ],
-            overview: format!("Session {} · {} places", req.session_id, places.len()),
-            trace_summary: "All Roam RPCs correlated via EXT_TAG_TRACE_CTX".to_owned(),
-            prompt_summary: "Lean system prompt + active Place instructions".to_owned(),
-            context_summary: format!(
-                "Pending Inbox requests: {}",
-                inbox.iter().filter(|i| i.status == "pending").count()
+            overview: format!(
+                "Session {} · {} active / {} archived places · {} things · {} active invites",
+                req.session_id,
+                active_places,
+                archived_places,
+                things.len(),
+                active_invites
             ),
-            data_summary: "KERNEL_V12 STRICT SQLite tables active".to_owned(),
-            tasks_summary: "No stuck background tasks".to_owned(),
+            trace_summary: "All Roam RPCs correlated via EXT_TAG_TRACE_CTX".to_owned(),
+            prompt_summary: format!(
+                "Lean system prompt + {} active plugin(s) + Place instructions",
+                active_plugins
+            ),
+            context_summary: format!(
+                "Pending Inbox: {pending_inbox} · Canvas ops (global): {}",
+                canvas_ops.len()
+            ),
+            data_summary: format!(
+                "SQLite STRICT Roam tables active ({} places, {} things, {} invites, {} inbox)",
+                places.len(),
+                things.len(),
+                invites.len(),
+                inbox.len()
+            ),
+            tasks_summary: if pending_inbox == 0 {
+                "No pending Inbox approvals".to_owned()
+            } else {
+                format!("{pending_inbox} pending Inbox approval(s)")
+            },
         })
     }
 
@@ -368,6 +427,11 @@ impl DaemonRuntime {
         &self,
         req: &RoamCanvasOpReq,
     ) -> Result<Vec<RoamCanvasOpDto>, DaemonError> {
+        if req.place_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest(
+                "canvas place_id must be non-empty".to_owned(),
+            ));
+        }
         if req.is_tv_kiosk && req.action != "list" {
             return Err(DaemonError::BadRequest(
                 "TV kiosk read-only surface cannot edit canvas".to_owned(),
@@ -381,7 +445,7 @@ impl DaemonRuntime {
                     k.undo_last_roam_canvas_op(&req.place_id, &req.author_id)
                         .map_err(|e| DaemonError::Store(e.to_string()))?;
                 }
-                "append" => {
+                "append" | "add" => {
                     if req.payload_json.len() > 8192 {
                         return Err(DaemonError::BadRequest(
                             "canvas op payload exceeds 8192 bytes".to_owned(),
@@ -404,7 +468,7 @@ impl DaemonRuntime {
             k.list_roam_canvas_ops(&req.place_id, MAX_ROAM_LIST_LIMIT)
                 .map_err(|e| DaemonError::Store(e.to_string()))?
         };
-        if matches!(req.action.as_str(), "undo" | "append") {
+        if matches!(req.action.as_str(), "undo" | "append" | "add") {
             self.publish_daemon_event(
                 "roam.canvas",
                 serde_json::json!({ "place_id": req.place_id, "action": req.action }).to_string(),
@@ -472,10 +536,24 @@ impl DaemonRuntime {
         };
         let ts = now_ns();
         let k = self.lock_roam_kernel()?;
+        if req.reset {
+            let zero = RoamOnboardingDto {
+                profile_id: profile.to_owned(),
+                completed_mask: 0,
+                current_step: 0,
+                dismissed: false,
+                reset: false,
+                updated_ns: ts,
+            };
+            k.upsert_roam_onboarding(&zero, ts)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            return Ok(zero);
+        }
         if req.completed_mask != 0 || req.current_step != 0 || req.dismissed {
             let mut next = req.clone();
             next.profile_id = profile.to_owned();
             next.current_step = next.current_step.min(11);
+            next.reset = false;
             next.updated_ns = ts;
             k.upsert_roam_onboarding(&next, ts)
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
@@ -1415,6 +1493,151 @@ mod roam_daemon_tests {
         assert!(list3.plugins.iter().any(|p| {
             p.name == "acme.solo" && p.verdict == srx_proto::RoamPluginVerdict::Active
         }));
+
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn inbox_submitted_onboarding_reset_canvas_add_and_place_guards() {
+        let (rt, base) = temp_runtime("bugfixes");
+        let ts = now_ns();
+        rt.ensure_global_roam_place(ts).expect("seed global");
+
+        // Place upsert rejects self-parenting and global with a parent.
+        assert!(
+            rt.handle_roam_place_upsert(&RoamPlaceDto {
+                place_id: "global".to_owned(),
+                parent_id: Some("other".to_owned()),
+                kind: RoamPlaceKind::Global,
+                title: "Global".to_owned(),
+                private_flag: false,
+                inherit_things: true,
+                pinned: true,
+                archived: false,
+                updated_ns: ts,
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_roam_place_upsert(&RoamPlaceDto {
+                place_id: "self-p".to_owned(),
+                parent_id: Some("self-p".to_owned()),
+                kind: RoamPlaceKind::Project,
+                title: "Self".to_owned(),
+                private_flag: false,
+                inherit_things: true,
+                pinned: false,
+                archived: false,
+                updated_ns: ts,
+            })
+            .is_err()
+        );
+
+        // Inbox respond accepts "submitted", refuses invalid decision and unknown id.
+        rt.lock_roam_kernel()
+            .expect("lock")
+            .insert_roam_inbox_request(
+                &RoamInboxItemDto {
+                    request_id: "req-ok".to_owned(),
+                    place_id: "global".to_owned(),
+                    session_id: "s-1".to_owned(),
+                    kind: RoamRequestKind::Question,
+                    title: "Ship?".to_owned(),
+                    detail_json: "{}".to_owned(),
+                    status: "pending".to_owned(),
+                    created_ns: ts,
+                    resolved_ns: None,
+                },
+                ts,
+            )
+            .expect("insert inbox");
+        assert!(
+            rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
+                request_id: "req-ok".to_owned(),
+                decision: "bogus".to_owned(),
+                response_text: String::new(),
+                granted_role: None,
+                approval_receipt_id: None,
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+        let ok = rt
+            .handle_roam_inbox_respond(&RoamInboxRespondReq {
+                request_id: "req-ok".to_owned(),
+                decision: "submitted".to_owned(),
+                response_text: String::new(),
+                granted_role: None,
+                approval_receipt_id: None,
+                is_tv_kiosk: false,
+            })
+            .expect("submitted must succeed");
+        assert_eq!(ok.status, "submitted");
+        assert!(
+            rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
+                request_id: "does-not-exist".to_owned(),
+                decision: "declined".to_owned(),
+                response_text: String::new(),
+                granted_role: None,
+                approval_receipt_id: None,
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+
+        // Canvas accepts both "append" and "add" and rejects empty place_id.
+        assert!(
+            rt.handle_roam_canvas_op(&RoamCanvasOpReq {
+                place_id: "".to_owned(),
+                author_id: "op".to_owned(),
+                action: "list".to_owned(),
+                tool: srx_proto::RoamCanvasTool::Text,
+                payload_json: String::new(),
+                is_tv_kiosk: false,
+            })
+            .is_err()
+        );
+        let ops = rt
+            .handle_roam_canvas_op(&RoamCanvasOpReq {
+                place_id: "global".to_owned(),
+                author_id: "op".to_owned(),
+                action: "add".to_owned(),
+                tool: srx_proto::RoamCanvasTool::Text,
+                payload_json: r#"{"text":"hi"}"#.to_owned(),
+                is_tv_kiosk: false,
+            })
+            .expect("add op");
+        assert_eq!(ops.len(), 1);
+        let ops = rt
+            .handle_roam_canvas_op(&RoamCanvasOpReq {
+                place_id: "global".to_owned(),
+                author_id: "op".to_owned(),
+                action: "append".to_owned(),
+                tool: srx_proto::RoamCanvasTool::Text,
+                payload_json: r#"{"text":"two"}"#.to_owned(),
+                is_tv_kiosk: false,
+            })
+            .expect("append op");
+        assert_eq!(ops.len(), 2);
+
+        // Onboarding reset zeroes completed_mask cleanly.
+        let _ = rt
+            .handle_roam_onboarding_sync(&RoamOnboardingDto {
+                profile_id: "default".to_owned(),
+                completed_mask: 0b11,
+                current_step: 2,
+                ..RoamOnboardingDto::default()
+            })
+            .expect("set mask");
+        let reset = rt
+            .handle_roam_onboarding_sync(&RoamOnboardingDto {
+                profile_id: "default".to_owned(),
+                reset: true,
+                ..RoamOnboardingDto::default()
+            })
+            .expect("reset mask");
+        assert_eq!(reset.completed_mask, 0);
+        assert_eq!(reset.current_step, 0);
 
         let _ = std::fs::remove_dir_all(base);
     }

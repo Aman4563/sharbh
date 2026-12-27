@@ -189,10 +189,10 @@ impl KernelStore {
         let lim = limit.clamp(1, 200) as i64;
         let sql = if include_config {
             "SELECT thing_id, place_id, kind_u8, inherit_mode_u8, title, payload_json, updated_ns
-             FROM roam_things ORDER BY is_config ASC, updated_ns DESC LIMIT ?1"
+             FROM roam_things WHERE thing_id NOT LIKE 'plugin:%' ORDER BY is_config ASC, updated_ns DESC LIMIT ?1"
         } else {
             "SELECT thing_id, place_id, kind_u8, inherit_mode_u8, title, payload_json, updated_ns
-             FROM roam_things WHERE is_config = 0 ORDER BY updated_ns DESC LIMIT ?1"
+             FROM roam_things WHERE is_config = 0 AND thing_id NOT LIKE 'plugin:%' ORDER BY updated_ns DESC LIMIT ?1"
         };
         let mut stmt = conn
             .prepare(sql)
@@ -664,6 +664,7 @@ impl KernelStore {
                         completed_mask: r.get(1)?,
                         current_step: r.get(2)?,
                         dismissed: r.get::<_, i64>(3)? != 0,
+                        reset: false,
                         updated_ns: r.get(4)?,
                     })
                 },
@@ -794,7 +795,9 @@ impl KernelStore {
         let lost_inherited_things: Vec<String> = match old_parent_id.as_deref() {
             Some(old_p) if old_p != target_parent_id => {
                 let mut stmt = tx
-                    .prepare("SELECT title FROM roam_things WHERE place_id = ?1 AND is_config = 1")
+                    .prepare(
+                        "SELECT title FROM roam_things WHERE place_id = ?1 AND is_config = 1 AND thing_id NOT LIKE 'plugin:%'",
+                    )
                     .map_err(|e| KernelError::Storage(format!("move_roam_place things: {e}")))?;
                 stmt.query_map(params![old_p], |r| r.get(0))
                     .map_err(|e| KernelError::Storage(format!("move_roam_place things q: {e}")))?
@@ -837,11 +840,22 @@ impl KernelStore {
 
     /// Reads persisted Roam plugin enable/disable overrides stored inside `roam_things`.
     pub fn get_roam_plugin_overrides(&self) -> Result<BTreeMap<String, bool>, KernelError> {
-        let things = self.list_roam_things(true, 200)?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let mut stmt = conn
+            .prepare("SELECT thing_id, payload_json FROM roam_things WHERE thing_id LIKE 'plugin:%'")
+            .map_err(|e| KernelError::Storage(format!("get_roam_plugin_overrides prepare: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| KernelError::Storage(format!("get_roam_plugin_overrides query: {e}")))?;
         let mut out = BTreeMap::new();
-        for t in things {
-            if let Some(name) = t.thing_id.strip_prefix("plugin:")
-                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&t.payload_json)
+        for row in rows {
+            let (thing_id, payload_json) = row
+                .map_err(|e| KernelError::Storage(format!("get_roam_plugin_overrides row: {e}")))?;
+            if let Some(name) = thing_id.strip_prefix("plugin:")
+                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&payload_json)
                 && let Some(enabled) = v.get("enabled").and_then(serde_json::Value::as_bool)
             {
                 out.insert(name.to_owned(), enabled);
