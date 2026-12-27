@@ -586,4 +586,61 @@ mod tests {
         assert!(!frame.refractive.is_empty());
         assert!(emit_boot_js().contains("gid===7"));
     }
+
+    #[test]
+    fn golf_aim_putt_bounce_mutator_and_render() {
+        use crate::core::golf::GolfGame;
+        use crate::core::protocol::{GAME_ID_GOLF, IN_BOARD, IN_LEFT, IN_SWAP};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_GOLF, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("golf init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok());
+        assert!(eng.last_draw_calls() <= 40);
+
+        let mut g = GolfGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        let y0 = g.aim_yaw();
+        for _ in 0..10 {
+            g.tick(
+                1.0 / 60.0,
+                InputState {
+                    actions: IN_LEFT,
+                    ..InputState::default()
+                },
+                &mut aud,
+            );
+        }
+        assert!(g.aim_yaw() > y0);
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        let bx0 = g.ball_x();
+        let bz0 = g.ball_z();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_SWAP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert_eq!(g.strokes(), 1);
+        for _ in 0..20 {
+            g.tick(1.0 / 60.0, InputState::default(), &mut aud);
+        }
+        assert!((g.ball_x() - bx0).hypot(g.ball_z() - bz0) > 0.5);
+
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(!frame.refractive.is_empty());
+        assert!(emit_boot_js().contains("gid===8"));
+    }
 }

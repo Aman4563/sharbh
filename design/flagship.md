@@ -11,13 +11,13 @@
 
 ## Overview
 
-The Tier-2 Flagship Arcade adds twenty-one clean-room 3D browser games beside the 18 live Stage-8 corridor games across the Sharbh Trinity. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn}-flagship` and `crates/{srx,sn,pn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
+The Tier-2 Flagship Arcade adds twenty-four clean-room 3D browser games beside the 18 live Stage-8 corridor games across the Sharbh Trinity. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn}-flagship` and `crates/{srx,sn,pn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
 
-Each repository ships seven genres with distinct mechanical rules:
+Each repository ships eight genres with distinct mechanical rules:
 
-* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, and `vanguard` (Cyber Vanguard with Aegis Overdrive).
-* **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, and `starforge` (Forge Nova with Plasma Beam).
-* **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, and `pulsar` (Prism Pulsar with RefractSpread).
+* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, and `green` (Cyber Green with holo-boost strips).
+* **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, and `slagputt` (Forge Putt with Magma Bumpers).
+* **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, and `prismputt` (Prism Putt with Portal Pairs).
 
 The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile. A pure-Rust `sim` / `scene` / `webgl2` trait boundary lets future Prangri native hosts drive the same simulation core.
 
@@ -59,7 +59,7 @@ The Tier-2 Flagship Arcade solves all four gaps with isolated excluded crates, G
 | Core workspace partition | `0` crates added | `0` crates added | Crates stay in root `[workspace].exclude` |
 | External Cargo crates | `0` | `0` | `0` (`cargo deny` clean, `Apache-2.0`) |
 | Tracked `.js` and binary media | `0` files | `0` files | `git ls-files '*.js'` and media checks stay empty |
-| Non-test Rust SLOC | `<= 2,500` (`sys <= 200`) | `~7,500` (`core` + `world`) | `<= 10,000` (`sys <= 200`) |
+| Non-test Rust SLOC | `<= 2,500` (`sys <= 200`) | `~10,100` (`core` + `world`) | `<= 12,000` (`sys <= 200`) |
 | WASM bundle (gzip) | `~33.7 KiB` (`<= 160 KiB`) | `140–260 KiB` | `<= 512,000 B` (`500 KiB`) |
 | `boot.js` emitter (gzip) | `~4.02 KiB` (`<= 4 KiB`) | `7–9 KiB` | `<= 12,288 B` (`12 KiB`) |
 | GLSL ES 3.00 source (raw) | `~4.75 KiB` (`<= 5 KiB`) | `14–18 KiB` | `<= 24,576 B` (`24 KiB`) |
@@ -359,7 +359,7 @@ All changes run in phased order (Phase 0 -> Phase 1 in `sharbh` first, then Phas
 * **Type / Scope:** Pure-Rust workspace validator and cross-repo parity checker.
 * **Proposed Changes:**
   * Add `"srx-flagship-sys"` to `UNSAFE_DENY_ALLOWLIST` in `validate.rs`.
-  * Create `flagship.rs` implementing `cargo xtask flagship sync --check` (SHA-256 lockfile verification of `src/core/` across `sharbh`, `shulni`, and `prangri`) and hard budget checks (SLOC `<= 10,000`, `-sys <= 200`, GLSL `<= 24,576 B`, WASM gz `<= 512,000 B`, `boot.js` gz `<= 12,288 B`). Wire into `crates/srx-xtask/src/dispatch.rs`.
+  * Create `flagship.rs` implementing `cargo xtask flagship sync --check` (SHA-256 lockfile verification of `src/core/` across `sharbh`, `shulni`, and `prangri`) and hard budget checks (SLOC `<= 12,000`, `-sys <= 200`, GLSL `<= 24,576 B`, WASM gz `<= 512,000 B`, `boot.js` gz `<= 12,288 B`). Wire into `crates/srx-xtask/src/dispatch.rs`.
 
 #### 12. `crates/srx-site/assets/flagship.css` (Create)
 

@@ -1,8 +1,8 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
 use crate::core::sim::{
-    BreakerMutator, DriftMutator, Match3Mutator, PinballMutator, RunnerMutator, StarMutator,
-    TowerMutator, WorldPack,
+    BreakerMutator, DriftMutator, GolfMutator, Match3Mutator, PinballMutator, RunnerMutator,
+    StarMutator, TowerMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -38,6 +38,10 @@ impl WorldPack for SharbhWorld {
         "CYBER VANGUARD"
     }
 
+    fn golf_title(self) -> &'static str {
+        "CYBER GREEN"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -64,6 +68,10 @@ impl WorldPack for SharbhWorld {
 
     fn star_mutator(self) -> StarMutator {
         StarMutator::AegisOverload
+    }
+
+    fn golf_mutator(self) -> GolfMutator {
+        GolfMutator::GravWell
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -163,6 +171,10 @@ impl WorldPack for SharbhWorld {
 
     fn star_caption_start(self) -> &'static str {
         "Arrows/WASD fly, Space fires twin lasers, B triggers Nova Roll."
+    }
+
+    fn golf_caption_start(self) -> &'static str {
+        "Arrows/pointer aim, Up/Down adjust power, Space/click putts, B toggles Precision Grip."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {
