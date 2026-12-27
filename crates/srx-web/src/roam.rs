@@ -25,7 +25,7 @@ fn esc(raw: &str) -> String {
 fn page_shell(title: &str, body: &str) -> String {
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{} · Sharbh Roam</title></head>\
-<body><nav><a href=\"/roam\">Home</a> | <a href=\"/places\">Places</a> | <a href=\"/roam/plugins\">Plugins</a> | <a href=\"/inbox\">Inbox</a> | \
+<body><nav><a href=\"/roam\">Home</a> | <a href=\"/places\">Places</a> | <a href=\"/roam/plugins\">Plugins</a> | <a href=\"/roam/docs\">Docs</a> | <a href=\"/inbox\">Inbox</a> | \
 <a href=\"/invites\">Invites</a> | <a href=\"/steps\">Steps</a> | <a href=\"/session-info\">Session Info</a> | \
 <a href=\"/canvas\">Canvas</a> | <a href=\"/widgets\">Widgets</a> | <a href=\"/search\">Search</a> | \
 <a href=\"/tv\">TV</a></nav><main>{body}</main></body></html>",
@@ -39,7 +39,16 @@ pub fn render_roam_home(completed_mask: u32, start_app: &str) -> String {
     for (idx, label) in ROAM_ONBOARDING_STEPS.iter().enumerate() {
         let done = (completed_mask & (1u32 << idx)) != 0;
         let mark = if done { "[done]" } else { "[todo]" };
-        steps_html.push_str(&format!("<li>{mark} {}. {}</li>", idx + 1, esc(label)));
+        let btn = if !done {
+            format!(
+                " <form method=\"post\" action=\"/roam/onboarding/step\">\
+<input type=\"hidden\" name=\"step\" value=\"{idx}\">\
+<button type=\"submit\">Complete</button></form>"
+            )
+        } else {
+            String::new()
+        };
+        steps_html.push_str(&format!("<li>{mark} {}. {}{btn}</li>", idx + 1, esc(label)));
     }
     page_shell(
         "Home",
@@ -187,10 +196,15 @@ pub fn render_roam_plugins(
             esc(&p.description)
         ));
     }
+    let apply_form = if is_operator {
+        "<form method=\"post\" action=\"/roam/plugins/apply\"><button type=\"submit\">Apply Plugins</button></form>"
+    } else {
+        ""
+    };
     page_shell(
         "Plugins",
         &format!(
-            "<h1>Roam Plugins ({})</h1><p>Manifests are validated without executing plugin code.</p>\
+            "<h1>Roam Plugins ({})</h1><p>Manifests are validated without executing plugin code.</p>{apply_form}\
 <table><thead><tr><th>Name</th><th>Title</th><th>State</th><th>Description</th><th>Action</th></tr></thead>\
 <tbody>{rows}</tbody></table>",
             plugins.len()
@@ -239,8 +253,23 @@ pub fn render_roam_inbox_live(items: &[srx_proto::RoamInboxItemDto]) -> String {
     let pending = items.iter().filter(|i| i.status == "pending").count();
     let mut html = String::new();
     for i in items {
+        let actions = if i.status == "pending" {
+            format!(
+                " <form method=\"post\" action=\"/inbox/respond\">\
+<input type=\"hidden\" name=\"request_id\" value=\"{id}\">\
+<input type=\"hidden\" name=\"decision\" value=\"submitted\">\
+<button type=\"submit\">Approve</button></form>\
+<form method=\"post\" action=\"/inbox/respond\">\
+<input type=\"hidden\" name=\"request_id\" value=\"{id}\">\
+<input type=\"hidden\" name=\"decision\" value=\"declined\">\
+<button type=\"submit\">Decline</button></form>",
+                id = esc(&i.request_id)
+            )
+        } else {
+            String::new()
+        };
         html.push_str(&format!(
-            "<li><code>{}</code> — {} ({})</li>",
+            "<li><code>{}</code> — {} ({}){actions}</li>",
             esc(&i.request_id),
             esc(&i.title),
             esc(&i.status)
@@ -262,13 +291,23 @@ pub fn render_roam_inbox_live(items: &[srx_proto::RoamInboxItemDto]) -> String {
 pub fn render_roam_invites_live(invites: &[srx_proto::RoamInviteDto]) -> String {
     let mut html = String::new();
     for inv in invites {
+        let revoke = if inv.revoked_ns.is_none() {
+            format!(
+                " <form method=\"post\" action=\"/invites/revoke\">\
+<input type=\"hidden\" name=\"invite_id\" value=\"{}\">\
+<button type=\"submit\">Revoke</button></form>",
+                esc(&inv.invite_id)
+            )
+        } else {
+            " [revoked]".to_owned()
+        };
         html.push_str(&format!(
-            "<li><code>/r/{}</code> — place={} role={:?} uses={}/{}</li>",
-            esc(&inv.slug),
+            "<li><code><a href=\"/r/{slug}\">/r/{slug}</a></code> — place={} role={:?} uses={}/{}{revoke}</li>",
             esc(&inv.scope_place_id),
             inv.role,
             inv.used_count,
-            inv.max_uses
+            inv.max_uses,
+            slug = esc(&inv.slug)
         ));
     }
     if html.is_empty() {
@@ -286,6 +325,115 @@ pub fn render_roam_invites_live(invites: &[srx_proto::RoamInviteDto]) -> String 
 <button type=\"submit\">Create Invite (/r/&lt;slug&gt;)</button></form><ul>{html}</ul>"
         ),
     )
+}
+
+/// Renders `GET /steps` with live step rows from `srxd`.
+pub fn render_roam_steps_live(info: &srx_proto::RoamStepsInfoResp) -> String {
+    let mut items = String::new();
+    for s in &info.steps {
+        items.push_str(&format!(
+            "<li>#{idx} <strong>{}</strong> ({}) — {} ({} ms)</li>",
+            esc(&s.label),
+            esc(&s.kind),
+            esc(&s.status),
+            s.duration_ms,
+            idx = s.step_index
+        ));
+    }
+    if items.is_empty() {
+        items.push_str("<li>No steps recorded yet.</li>");
+    }
+    page_shell(
+        "Steps",
+        &format!(
+            "<h1>Agent Steps Timeline</h1><p>Session: <code>{}</code></p><ol>{items}</ol>",
+            esc(&info.session_id)
+        ),
+    )
+}
+
+/// Renders `GET /session-info` with all 6 live inspector tabs from `srxd`.
+pub fn render_roam_session_info_live(info: &srx_proto::RoamStepsInfoResp) -> String {
+    page_shell(
+        "Session Info",
+        &format!(
+            "<h1>Session Info (6 Tabs)</h1><p>Session: <code>{}</code></p>\
+<details open><summary>Overview</summary><p>{}</p></details>\
+<details><summary>Trace</summary><p>{}</p></details>\
+<details><summary>Prompt</summary><p>{}</p></details>\
+<details><summary>Context</summary><p>{}</p></details>\
+<details><summary>Data</summary><p>{}</p></details>\
+<details><summary>Tasks</summary><p>{}</p></details>",
+            esc(&info.session_id),
+            esc(&info.overview),
+            esc(&info.trace_summary),
+            esc(&info.prompt_summary),
+            esc(&info.context_summary),
+            esc(&info.data_summary),
+            esc(&info.tasks_summary)
+        ),
+    )
+}
+
+/// Renders `GET /roam/docs` with plugin documentation index, outline, and body.
+pub fn render_roam_docs_live(resp: &srx_proto::RoamDocsResp, selected: &str) -> String {
+    let mut index = String::new();
+    for d in &resp.docs {
+        index.push_str(&format!(
+            "<li><a href=\"/roam/docs?doc={id}\"><code>{id}</code></a> — {} ({})</li>",
+            esc(&d.title),
+            esc(&d.state),
+            id = esc(&d.id)
+        ));
+    }
+    let mut headings = String::new();
+    for h in &resp.headings {
+        headings.push_str(&format!("<li>{}</li>", esc(h)));
+    }
+    let heading_block = if headings.is_empty() {
+        String::new()
+    } else {
+        format!("<section><h2>Outline</h2><ul>{headings}</ul></section>")
+    };
+    let body_block = if resp.body.is_empty() {
+        String::new()
+    } else {
+        format!("<article><pre>{}</pre></article>", esc(&resp.body))
+    };
+    page_shell(
+        "Docs",
+        &format!(
+            "<h1>Roam Docs</h1><p>Active document: <code>{}</code></p>\
+<section><h2>Index ({})</h2><ul>{index}</ul></section>{heading_block}{body_block}",
+            esc(selected),
+            resp.docs.len()
+        ),
+    )
+}
+
+/// Renders `GET /r/<slug>` invite landing page without JavaScript.
+pub fn render_roam_invite_landing(slug: &str, invite: Option<&srx_proto::RoamInviteDto>) -> String {
+    let body = match invite {
+        Some(inv) if inv.revoked_ns.is_none() => format!(
+            "<h1>Sharbh Invite</h1><p>Link: <code>/r/{}</code></p>\
+<p>Place: <code>{}</code> · Role: <strong>{:?}</strong> · Uses: {}/{}</p>\
+<p>Invite links never grant Admin directly.</p>",
+            esc(slug),
+            esc(&inv.scope_place_id),
+            inv.role,
+            inv.used_count,
+            inv.max_uses
+        ),
+        Some(_) => format!(
+            "<h1>Invite Revoked</h1><p>Link <code>/r/{}</code> is revoked.</p>",
+            esc(slug)
+        ),
+        None => format!(
+            "<h1>Invite Not Found</h1><p>Link <code>/r/{}</code> is unknown or expired.</p>",
+            esc(slug)
+        ),
+    };
+    page_shell("Invite", &body)
 }
 
 /// Renders `GET /search` with live hits from `srxd`.
@@ -327,6 +475,32 @@ mod roam_web_tests {
             render_roam_widgets(),
             render_roam_search("<script>alert(1)</script>"),
             render_roam_plugins(&[], true),
+            render_roam_steps_live(&srx_proto::RoamStepsInfoResp::default()),
+            render_roam_session_info_live(&srx_proto::RoamStepsInfoResp::default()),
+            render_roam_docs_live(&srx_proto::RoamDocsResp::default(), "srx.auth"),
+            render_roam_invite_landing("abc", None),
+            render_roam_inbox_live(&[srx_proto::RoamInboxItemDto {
+                request_id: "r-1".to_owned(),
+                place_id: "global".to_owned(),
+                session_id: "s-1".to_owned(),
+                kind: srx_proto::RoamRequestKind::Question,
+                title: "Proceed?".to_owned(),
+                detail_json: "{}".to_owned(),
+                status: "pending".to_owned(),
+                created_ns: 0,
+                resolved_ns: None,
+            }]),
+            render_roam_invites_live(&[srx_proto::RoamInviteDto {
+                invite_id: "i-1".to_owned(),
+                slug: "xyz".to_owned(),
+                scope_place_id: "global".to_owned(),
+                scope_thing_id: None,
+                role: srx_proto::RoamRole::Participant,
+                max_uses: 5,
+                used_count: 0,
+                expires_ns: 100,
+                revoked_ns: None,
+            }]),
         ];
         for html in &pages {
             assert!(!html.contains("<script"));

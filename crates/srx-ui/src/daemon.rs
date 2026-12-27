@@ -4053,6 +4053,134 @@ impl DesktopDaemonClient {
             "live UDS desktop client requires Unix".to_owned(),
         ))
     }
+
+    #[cfg(unix)]
+    pub fn roam_plugin_list(&self) -> Result<srx_proto::RoamPluginListResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_PLUGIN_LIST, &serde_json::json!({}))
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_plugin_list(&self) -> Result<srx_proto::RoamPluginListResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_plugin_toggle(
+        &self,
+        req: &srx_proto::RoamPluginToggleReq,
+    ) -> Result<srx_proto::RoamPluginToggleResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_PLUGIN_TOGGLE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_plugin_toggle(
+        &self,
+        _req: &srx_proto::RoamPluginToggleReq,
+    ) -> Result<srx_proto::RoamPluginToggleResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_plugin_apply(&self) -> Result<srx_proto::RoamPluginApplyResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_PLUGIN_APPLY, &serde_json::json!({}))
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_plugin_apply(&self) -> Result<srx_proto::RoamPluginApplyResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_place_list(
+        &self,
+        req: &srx_proto::RoamPlaceListReq,
+    ) -> Result<srx_proto::RoamPlaceListResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_PLACE_LIST, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_place_list(
+        &self,
+        _req: &srx_proto::RoamPlaceListReq,
+    ) -> Result<srx_proto::RoamPlaceListResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_inbox_list(&self) -> Result<Vec<srx_proto::RoamInboxItemDto>, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_INBOX_LIST, &serde_json::json!({}))
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_inbox_list(&self) -> Result<Vec<srx_proto::RoamInboxItemDto>, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_inbox_respond(
+        &self,
+        req: &srx_proto::RoamInboxRespondReq,
+    ) -> Result<srx_proto::RoamInboxItemDto, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_INBOX_RESPOND, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_inbox_respond(
+        &self,
+        _req: &srx_proto::RoamInboxRespondReq,
+    ) -> Result<srx_proto::RoamInboxItemDto, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_invite_list(&self) -> Result<srx_proto::RoamInviteListResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_INVITE_LIST, &serde_json::json!({}))
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_invite_list(&self) -> Result<srx_proto::RoamInviteListResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_onboarding_sync(
+        &self,
+        req: &srx_proto::RoamOnboardingDto,
+    ) -> Result<srx_proto::RoamOnboardingDto, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_ONBOARDING_SYNC, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_onboarding_sync(
+        &self,
+        _req: &srx_proto::RoamOnboardingDto,
+    ) -> Result<srx_proto::RoamOnboardingDto, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
 }
 
 #[cfg(unix)]

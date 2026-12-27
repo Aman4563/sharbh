@@ -630,6 +630,137 @@ pub fn render_live_daemon_plugins_section(
         }
     }
 
+    let roam_active = view.roam.plugins.iter().filter(|p| p.enabled).count();
+    let roam_off = view.roam.plugins.len().saturating_sub(roam_active);
+    let roam_req = view.roam.plugins.iter().filter(|p| p.required).count();
+    let mut roam_card = div()
+        .mt_2()
+        .p_2()
+        .rounded(px(card_r))
+        .bg(rgba8(chrome.bg_elevated))
+        .border_1()
+        .border_color(rgba8(border))
+        .flex()
+        .flex_col()
+        .gap_1();
+    roam_card = roam_card.child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba8(chrome.fg_primary))
+                    .child(format!(
+                        "Roam Built-in & Local Plugins ({} active / {} off / {} required)",
+                        roam_active, roam_off, roam_req
+                    )),
+            )
+            .when(!kiosk, |el| {
+                el.child(
+                    div()
+                        .id("roam-plugins-apply")
+                        .px_2()
+                        .py(gpui::px(2.0))
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(dir) = this.shell.daemon_state_dir().map(std::path::Path::to_path_buf) {
+                                spawn_plugin_rpc(
+                                    cx,
+                                    move || crate::daemon::UiDaemonBridge::new(dir).roam_plugin_apply(),
+                                    |this, res| {
+                                        this.status_message = match res {
+                                            Ok(r) => format!(
+                                                "Roam apply: active={} off={} shadowed={} refused={}",
+                                                r.active_count, r.off_count, r.shadowed_count, r.refused_count
+                                            ),
+                                            Err(e) => format!("Roam apply failed: {e}"),
+                                        };
+                                    },
+                                );
+                            }
+                        }))
+                        .child("Apply"),
+                )
+            }),
+    );
+    roam_card = roam_card.child(
+        div()
+            .text_xs()
+            .text_color(rgba8(chrome.fg_muted))
+            .child(format!(
+                "Places: {} · Pending Inbox: {} · Chat Mode: {:?} · Onboarding: {}/12",
+                view.roam.workspace.places.len(),
+                view.roam.pending_inbox_count(),
+                view.roam.workspace.chat_mode,
+                view.roam.workspace.onboarding.current_step.saturating_add(1).min(12)
+            )),
+    );
+    for (idx, p) in view.roam.plugins.iter().take(MAX_DISPLAY_TABLE_ROWS).enumerate() {
+        let pname = p.name.clone();
+        let next_enabled = !p.enabled;
+        let state_lbl = if p.required {
+            "Required"
+        } else if p.enabled {
+            "Disable"
+        } else {
+            "Enable"
+        };
+        roam_card = roam_card.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(format!("{} — {}", p.name, p.title)),
+                )
+                .when(!kiosk && !p.required, |el| {
+                    el.child(
+                        div()
+                            .id(SharedString::from(format!("roam-plugin-toggle-{idx}")))
+                            .px_2()
+                            .py(gpui::px(1.0))
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let _ = this.toggle_roam_plugin_live(&pname, next_enabled);
+                                cx.notify();
+                            }))
+                            .child(state_lbl),
+                    )
+                })
+                .when(p.required, |el| {
+                    el.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child("Required"),
+                    )
+                }),
+        );
+    }
+    col = col.child(roam_card);
+
     col
 }
 

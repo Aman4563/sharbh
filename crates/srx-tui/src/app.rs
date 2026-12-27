@@ -2253,7 +2253,7 @@ impl TuiApp {
             "/pr" => SlashCommandResult::PrDraftCmd(rest.to_owned()),
             "/connect" => SlashCommandResult::ConnectCmd(rest.to_owned()),
             "/place" | "/invite" | "/roles" | "/inbox" | "/steps" | "/info" | "/chatmode"
-            | "/search-msg" | "/onboard" | "/apply" | "/plugins" => {
+            | "/search-msg" | "/onboard" | "/apply" | "/plugins" | "/docs" => {
                 SlashCommandResult::RoamCmd(format!("{cmd} {rest}").trim().to_owned())
             }
             "/zed" => {

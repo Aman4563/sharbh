@@ -2028,4 +2028,55 @@ impl SharbhDesktopView {
         };
         self.plan_direction_lr
     }
+
+    /// Hydrates Roam Places, Inbox, Invites, Onboarding, and Plugins from `srxd`.
+    pub fn refresh_roam_from_daemon(&mut self) {
+        let Some(dir) = self.shell.daemon_state_dir().map(Path::to_path_buf) else {
+            return;
+        };
+        let bridge = crate::daemon::UiDaemonBridge::new(dir);
+        if let Ok(resp) = bridge.roam_plugin_list() {
+            self.roam.plugins = resp.plugins;
+        }
+        if let Ok(resp) = bridge.roam_place_list(&srx_proto::RoamPlaceListReq::default()) {
+            self.roam.workspace.places = resp.places;
+            self.roam.workspace.things = resp.things;
+        }
+        if let Ok(items) = bridge.roam_inbox_list() {
+            self.roam.workspace.inbox = items;
+        }
+        if let Ok(resp) = bridge.roam_invite_list() {
+            self.roam.workspace.invites = resp.invites;
+        }
+        if let Ok(onb) = bridge.roam_onboarding_sync(&srx_proto::RoamOnboardingDto {
+            profile_id: "default".to_owned(),
+            ..srx_proto::RoamOnboardingDto::default()
+        }) {
+            self.roam.workspace.onboarding = onb;
+        }
+    }
+
+    /// Toggles an optional Roam plugin in memory and persists to `srxd` when connected.
+    pub fn toggle_roam_plugin_live(&mut self, name: &str, enabled: bool) -> Result<(), String> {
+        if self.shell.is_kiosk_tv() {
+            return Err("TV kiosk mode is strictly read-only.".to_owned());
+        }
+        self.roam.toggle_plugin(name, enabled)?;
+        if let Some(dir) = self.shell.daemon_state_dir().map(Path::to_path_buf) {
+            let bridge = crate::daemon::UiDaemonBridge::new(dir);
+            if let Err(err) = bridge.roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
+                name: name.to_owned(),
+                enabled,
+                is_tv_kiosk: false,
+            }) {
+                self.status_message = format!("Roam plugin update failed: {err}");
+                return Err(err.to_string());
+            }
+        }
+        self.status_message = format!(
+            "Roam plugin {name} {}.",
+            if enabled { "enabled" } else { "disabled" }
+        );
+        Ok(())
+    }
 }

@@ -3149,12 +3149,35 @@ public struct RoamSheetView: View {
                     .disabled(store.client.tvKiosk)
             }
             Section("Places & Presence") {
-                Text("Global Place (inherited defaults)")
+                if store.roamPlaces.isEmpty {
+                    Text("Global Place (inherited defaults)")
+                } else {
+                    ForEach(store.roamPlaces) { place in
+                        Text("\(place.title) (\(place.placeId))")
+                            .font(.subheadline)
+                    }
+                }
                 Text("Active view: \(selectedChip)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Section("Invites & Inbox") {
+            Section("Invites & Inbox (\(store.roamInbox.count))") {
+                ForEach(store.roamInbox) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(item.title) · \(item.status)")
+                            .font(.subheadline)
+                        if !store.client.tvKiosk && item.status == "pending" {
+                            HStack(spacing: 8) {
+                                Button("Approve") {
+                                    Task { await store.respondRoamInbox(requestId: item.requestId, decision: "submitted") }
+                                }
+                                Button("Decline") {
+                                    Task { await store.respondRoamInbox(requestId: item.requestId, decision: "declined") }
+                                }
+                            }
+                        }
+                    }
+                }
                 if !store.client.tvKiosk {
                     Button("Create Participant Invite") {
                         Task { await store.createRoamInvite() }
@@ -3164,6 +3187,24 @@ public struct RoamSheetView: View {
                     }
                 } else {
                     Text("TV kiosk mode is read-only").font(.caption2)
+                }
+            }
+            Section("Roam Plugins (\(store.roamPlugins.count))") {
+                ForEach(store.roamPlugins) { plugin in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(plugin.title).font(.subheadline)
+                            Text(plugin.name).font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if plugin.required {
+                            Text("Required").font(.caption2)
+                        } else if !store.client.tvKiosk {
+                            Button(plugin.enabled ? "Disable" : "Enable") {
+                                Task { await store.toggleRoamPlugin(name: plugin.name, enabled: !plugin.enabled) }
+                            }
+                        }
+                    }
                 }
             }
             Section("Craft Your Sharbh (12 Steps)") {

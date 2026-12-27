@@ -1495,9 +1495,62 @@ fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned() {
         "/api/v1/roam/places",
         "/api/v1/roam/inbox",
         "/api/v1/roam/invites",
+        "/api/v1/roam/plugins",
+        "/api/v1/roam/plugins/toggle",
     ] {
         assert!(swift_gw.contains(needle), "Gateway.swift missing {needle}");
         assert!(kt_gw.contains(needle), "GatewayClient.kt missing {needle}");
+    }
+}
+
+#[test]
+fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard() {
+    let root = repo_root();
+    let store_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))
+            .expect("read Store.swift");
+    let screens_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/Screens.swift"))
+            .expect("read Screens.swift");
+    let sharbh_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
+    )
+    .expect("read SharbhApp.kt");
+
+    for token in [
+        "roamPlugins",
+        "roamPlaces",
+        "roamInbox",
+        "toggleRoamPlugin",
+        "respondRoamInbox",
+        "!client.tvKiosk",
+    ] {
+        assert!(
+            store_swift.contains(token),
+            "Store.swift missing Roam token {token}"
+        );
+    }
+    for token in [
+        "store.roamPlugins",
+        "store.toggleRoamPlugin",
+        "store.respondRoamInbox",
+        "!store.client.tvKiosk",
+    ] {
+        assert!(
+            screens_swift.contains(token),
+            "Screens.swift missing Roam token {token}"
+        );
+    }
+    for token in [
+        "client.fetchRoamPlugins()",
+        "client.toggleRoamPlugin",
+        "client.respondRoamInbox",
+        "!client.tvKiosk",
+    ] {
+        assert!(
+            sharbh_kt.contains(token),
+            "SharbhApp.kt missing Roam token {token}"
+        );
     }
 }
 

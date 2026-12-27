@@ -88,6 +88,9 @@ public final class SharbhStore: ObservableObject {
     @Published public var bgTasksSummary: BgTasksSummaryDto?
     @Published public var workerHealth: WorkerHealthDto?
     @Published public var lastMediaMeta: MediaOpenRespDto?
+    @Published public var roamPlaces: [RoamPlaceDto] = []
+    @Published public var roamInbox: [RoamInboxItemDto] = []
+    @Published public var roamPlugins: [RoamPluginRowDto] = []
 
     public var pendingDeviceApprovalCount: Int {
         pairs.filter { !$0.revoked && !$0.approved }.count
@@ -1573,8 +1576,39 @@ public final class SharbhStore: ObservableObject {
 
     public func refreshRoam() async {
         do {
-            let _ = try await client.fetchRoamPlaces()
-            let _ = try await client.fetchRoamInbox()
+            let placesData = try await client.fetchRoamPlaces()
+            if let obj = try? JSONSerialization.jsonObject(with: placesData) as? [String: Any],
+               let arr = obj["places"],
+               let raw = try? JSONSerialization.data(withJSONObject: arr) {
+                roamPlaces = (try? JSONDecoder().decode([RoamPlaceDto].self, from: raw)) ?? []
+            }
+            roamInbox = try await client.fetchRoamInbox()
+            let pluginsData = try await client.fetchRoamPlugins()
+            if let obj = try? JSONSerialization.jsonObject(with: pluginsData) as? [String: Any],
+               let arr = obj["plugins"],
+               let raw = try? JSONSerialization.data(withJSONObject: arr) {
+                roamPlugins = (try? JSONDecoder().decode([RoamPluginRowDto].self, from: raw)) ?? []
+            }
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func toggleRoamPlugin(name: String, enabled: Bool) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let _ = try await client.toggleRoamPlugin(name: name, enabled: enabled)
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func respondRoamInbox(requestId: String, decision: String) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let _ = try await client.respondRoamInbox(requestId: requestId, decision: decision)
+            await refreshRoam()
         } catch {
             lastErrorMessage = error.localizedDescription
         }

@@ -2120,6 +2120,54 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn roam_docs_read(
+        &self,
+        req: &srx_proto::RoamDocsReq,
+    ) -> Result<srx_proto::RoamDocsResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_DOCS_READ, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_place_move(
+        &self,
+        req: &srx_proto::RoamPlaceMoveReq,
+    ) -> Result<srx_proto::RoamPlaceMoveResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_PLACE_MOVE, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_place_archive(
+        &self,
+        req: &srx_proto::RoamPlaceArchiveReq,
+    ) -> Result<srx_proto::RoamPlaceArchiveResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_PLACE_ARCHIVE, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_inbox_respond(
+        &self,
+        req: &srx_proto::RoamInboxRespondReq,
+    ) -> Result<srx_proto::RoamInboxItemDto, String> {
+        self.call_json(srx_proto::CMD_ROAM_INBOX_RESPOND, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_steps_info(
+        &self,
+        req: &srx_proto::RoamStepsInfoReq,
+    ) -> Result<srx_proto::RoamStepsInfoResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_STEPS_INFO, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_onboarding_sync(
+        &self,
+        req: &srx_proto::RoamOnboardingDto,
+    ) -> Result<srx_proto::RoamOnboardingDto, String> {
+        self.call_json(srx_proto::CMD_ROAM_ONBOARDING_SYNC, req)
+    }
+
+    #[cfg(unix)]
     pub fn thread_archive(
         &self,
         req: &srx_proto::ThreadArchiveReq,

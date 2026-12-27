@@ -5021,27 +5021,100 @@ private fun QuotaScreen(
 fun RoamParitySheetScreen(client: GatewayClient) {
     var selectedChip by remember { mutableStateOf("Chat") }
     var notice by remember { mutableStateOf<String?>(null) }
+    var places by remember { mutableStateOf<List<RoamPlaceDto>>(emptyList()) }
+    var inbox by remember { mutableStateOf<List<RoamInboxItemDto>>(emptyList()) }
+    var plugins by remember { mutableStateOf<List<RoamPluginRowDto>>(emptyList()) }
+    var refreshTick by remember { mutableStateOf(0) }
+
+    LaunchedEffect(refreshTick) {
+        runCatching {
+            val pObj = JSONObject(client.fetchRoamPlaces())
+            val pArr = pObj.optJSONArray("places") ?: JSONArray()
+            places = (0 until pArr.length()).mapNotNull { pArr.optJSONObject(it)?.let(RoamPlaceDto::fromJson) }
+        }
+        runCatching {
+            val iArr = JSONArray(client.fetchRoamInbox())
+            inbox = (0 until iArr.length()).mapNotNull { iArr.optJSONObject(it)?.let(RoamInboxItemDto::fromJson) }
+        }
+        runCatching {
+            val plObj = JSONObject(client.fetchRoamPlugins())
+            val plArr = plObj.optJSONArray("plugins") ?: JSONArray()
+            plugins = (0 until plArr.length()).mapNotNull { plArr.optJSONObject(it)?.let(RoamPluginRowDto::fromJson) }
+        }
+    }
+
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("Sharbh Roam", style = MaterialTheme.typography.titleLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ROAM_MOBILE_CHIP_STRIP.take(4).forEach { chip ->
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ROAM_MOBILE_CHIP_STRIP.forEach { chip ->
                 OutlinedButton(onClick = { selectedChip = chip }) { Text(chip) }
             }
         }
-        Text("Active view: $selectedChip · Global Place")
+        Text("Active view: $selectedChip · Places: ${places.size} · Inbox: ${inbox.size} · Plugins: ${plugins.size}")
         if (!client.tvKiosk) {
-            Button(
-                onClick = {
-                    runCatching { client.createRoamInvite() }
-                        .onSuccess { notice = "Invite /r/${it.slug}" }
-                        .onFailure { notice = it.message }
-                },
-            ) { Text("Create Participant Invite") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        runCatching { client.createRoamInvite() }
+                            .onSuccess { notice = "Invite /r/${it.slug}" }
+                            .onFailure { notice = it.message }
+                    },
+                ) { Text("Create Participant Invite") }
+                OutlinedButton(onClick = { refreshTick++ }) { Text("Refresh") }
+            }
         } else {
             Text("TV kiosk mode is read-only", style = MaterialTheme.typography.bodySmall)
+        }
+        if (inbox.isNotEmpty()) {
+            Text("Inbox", style = MaterialTheme.typography.titleMedium)
+            inbox.forEach { item ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("${item.title} (${item.status})")
+                    if (!client.tvKiosk && item.status == "pending") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = {
+                                runCatching { client.respondRoamInbox(item.requestId, "submitted") }
+                                    .onSuccess { refreshTick++ }
+                                    .onFailure { notice = it.message }
+                            }) { Text("Approve") }
+                            OutlinedButton(onClick = {
+                                runCatching { client.respondRoamInbox(item.requestId, "declined") }
+                                    .onSuccess { refreshTick++ }
+                                    .onFailure { notice = it.message }
+                            }) { Text("Decline") }
+                        }
+                    }
+                }
+            }
+        }
+        if (plugins.isNotEmpty()) {
+            Text("Plugins (${plugins.size})", style = MaterialTheme.typography.titleMedium)
+            plugins.forEach { plugin ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("${plugin.title} (${plugin.name})")
+                    if (plugin.required) {
+                        Text("Required", style = MaterialTheme.typography.bodySmall)
+                    } else if (!client.tvKiosk) {
+                        OutlinedButton(onClick = {
+                            runCatching { client.toggleRoamPlugin(plugin.name, !plugin.enabled) }
+                                .onSuccess { refreshTick++ }
+                                .onFailure { notice = it.message }
+                        }) { Text(if (plugin.enabled) "Disable" else "Enable") }
+                    }
+                }
+            }
         }
         notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }

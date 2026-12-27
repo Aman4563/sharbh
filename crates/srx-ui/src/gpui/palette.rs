@@ -966,6 +966,207 @@ pub fn render_settings(
                             )
                             .child(
                                 div()
+                                    .id("set-roam-start-app")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.settings_desk.model.roam_start_app =
+                                                if this.settings_desk.model.roam_start_app == "home" {
+                                                    "coding".to_owned()
+                                                } else {
+                                                    "home".to_owned()
+                                                };
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Roam Start App: {}",
+                                        view.settings_desk.model.roam_start_app
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-roam-chat-mode")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.settings_desk.model.roam_chat_mode_default =
+                                                match this.settings_desk.model.roam_chat_mode_default.as_str() {
+                                                    "auto" => "people".to_owned(),
+                                                    "people" => "agent".to_owned(),
+                                                    _ => "auto".to_owned(),
+                                                };
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Roam Chat Mode: {}",
+                                        view.settings_desk.model.roam_chat_mode_default
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-roam-place-inherit")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.settings_desk.model.roam_place_inherit_default =
+                                                !this.settings_desk.model.roam_place_inherit_default;
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Roam Inherit Things: {}",
+                                        if view.settings_desk.model.roam_place_inherit_default {
+                                            "On"
+                                        } else {
+                                            "Off"
+                                        }
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-roam-a2a")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.settings_desk.model.roam_a2a_enabled =
+                                                !this.settings_desk.model.roam_a2a_enabled;
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Roam A2A: {}",
+                                        if view.settings_desk.model.roam_a2a_enabled {
+                                            "Enabled"
+                                        } else {
+                                            "Off (Fail-Closed)"
+                                        }
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-roam-canvas-follow")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.settings_desk.model.roam_canvas_follow_enabled =
+                                                !this.settings_desk.model.roam_canvas_follow_enabled;
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Roam Canvas Follow: {}",
+                                        if view.settings_desk.model.roam_canvas_follow_enabled {
+                                            "On"
+                                        } else {
+                                            "Off"
+                                        }
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-roam-detail-level")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            let cur = this.settings_desk.model.roam_transcript_detail_level;
+                                            this.settings_desk.model.roam_transcript_detail_level =
+                                                if cur >= 4 { 1 } else { cur.saturating_add(1) };
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Roam Detail Level: {}",
+                                        view.settings_desk.model.roam_transcript_detail_level
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("set-roam-text-zoom")
+                                    .px_3()
+                                    .py_1()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.shell.is_kiosk_tv() {
+                                            this.settings_desk.model.roam_text_zoom_pct =
+                                                match this.settings_desk.model.roam_text_zoom_pct {
+                                                    90 => 100,
+                                                    100 => 115,
+                                                    115 => 125,
+                                                    _ => 90,
+                                                };
+                                            this.persist_settings_to_daemon();
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .child(format!(
+                                        "Roam Text Zoom: {}%",
+                                        view.settings_desk.model.roam_text_zoom_pct
+                                    )),
+                            )
+                            .child(
+                                div()
                                     .id("set-t3-quota")
                                     .px_3()
                                     .py_1()
