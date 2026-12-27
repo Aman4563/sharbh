@@ -806,7 +806,10 @@ fn ver_surf_65_66_cli_theme_resolution_no_color_and_repo_style_rejection()
         .output()?;
     assert!(list_out.status.success());
     let list_doc: serde_json::Value = serde_json::from_slice(&list_out.stdout)?;
-    assert_eq!(list_doc["theme_count"], 64);
+    assert_eq!(
+        list_doc["theme_count"],
+        srx_icons::community::ThemeRef::all_catalog().len()
+    );
 
     let prev_out = srx_cmd()
         .env("XDG_CONFIG_HOME", &xdg)

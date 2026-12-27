@@ -7461,10 +7461,10 @@ mod cli_docs_parity_tests {
     #[test]
     fn cli_theme_catalog_resolution_alias_exclusion_and_size() {
         use super::{Cli, closest_theme_slug};
-        use srx_icons::community::{CommunityThemeId, ThemeRef, resolve_ref};
-        use srx_icons::theme::ResolveInput;
+        use srx_icons::community::{COMMUNITY_COUNT, CommunityThemeId, ThemeRef, resolve_ref};
+        use srx_icons::theme::{ResolveInput, THEME_COUNT};
 
-        assert_eq!(ThemeRef::all_catalog().len(), 64);
+        assert_eq!(ThemeRef::all_catalog().len(), THEME_COUNT + COMMUNITY_COUNT);
         assert!(std::mem::size_of::<Cli>() <= 512);
 
         let catppuccin = resolve_ref(ResolveInput {
