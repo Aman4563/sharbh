@@ -605,16 +605,16 @@ fn strict_options_enforce_domain_quality_floors() {
     assert_eq!(
         ResearchCheckOptions::strict(),
         ResearchCheckOptions {
-            min_domain_papers: Some(33),
-            min_peer_reviewed_per_domain: Some(18),
-            min_recent_per_domain: Some(19),
+            min_domain_papers: Some(34),
+            min_peer_reviewed_per_domain: Some(19),
+            min_recent_per_domain: Some(20),
             min_adopt_per_domain: Some(10),
             min_validate_per_domain: Some(6),
             min_baseline_per_domain: Some(6),
             min_multi_claim_per_domain: Some(10),
             min_cached_pdf_per_domain: Some(10),
             min_threat_per_domain: Some(6),
-            min_counterpoint_per_domain: Some(5),
+            min_counterpoint_per_domain: Some(6),
             require_threat_per_domain: true,
             require_counterpoint_per_domain: true,
         }
