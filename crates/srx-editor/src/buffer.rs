@@ -113,12 +113,61 @@ impl MultiCursorState {
         true
     }
 
+    /// Selects the word under the primary caret when the primary selection is empty.
+    pub fn select_word_at_primary(&mut self, buf: &RopeBuffer) -> Result<bool, BufferError> {
+        let Some(sel) = self.selections.get(self.primary).copied() else {
+            return Ok(false);
+        };
+        if !sel.is_empty() {
+            return Ok(false);
+        }
+        let head_byte = buf.char_to_byte(sel.head)?;
+        let line_idx = buf.byte_to_line(head_byte)?;
+        let Some(line_range) = buf.line_byte_range(line_idx) else {
+            return Ok(false);
+        };
+        let line_text = buf.slice_utf8(line_range.clone())?;
+        let trimmed = line_text
+            .strip_suffix("\r\n")
+            .or_else(|| line_text.strip_suffix('\n'))
+            .unwrap_or(&line_text);
+        let line_start_char = buf.byte_to_char(line_range.start)?.0;
+        let col = sel.head.0.saturating_sub(line_start_char) as usize;
+        let chars: Vec<char> = trimmed.chars().collect();
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let anchor_idx = if col < chars.len() && is_word(chars[col]) {
+            col
+        } else if col > 0 && col <= chars.len() && is_word(chars[col - 1]) {
+            col - 1
+        } else {
+            return Ok(false);
+        };
+        let mut lo = anchor_idx;
+        while lo > 0 && is_word(chars[lo - 1]) {
+            lo -= 1;
+        }
+        let mut hi = anchor_idx + 1;
+        while hi < chars.len() && is_word(chars[hi]) {
+            hi += 1;
+        }
+        if lo >= hi {
+            return Ok(false);
+        }
+        self.selections[self.primary] = CursorSelection {
+            anchor: CharOffset(line_start_char.saturating_add(lo as u64)),
+            head: CharOffset(line_start_char.saturating_add(hi as u64)),
+            preferred_col: None,
+        };
+        Ok(true)
+    }
+
     /// Adds the next occurrence of the primary selection's text in `buf` (`Primary+D`).
     ///
-    /// Wraps around to the start of the buffer when no later match exists.
+    /// Selects the word under the primary caret first when the primary selection is empty, and
+    /// wraps around to the start of the buffer when no later match exists.
     pub fn add_next_match(&mut self, buf: &RopeBuffer, limit: usize) -> Result<bool, BufferError> {
         let Some(needle) = self.primary_text(buf)? else {
-            return Ok(false);
+            return self.select_word_at_primary(buf);
         };
         if needle.is_empty() {
             return Ok(false);
@@ -192,13 +241,24 @@ impl MultiCursorState {
     }
 
     /// Selects all non-overlapping matches of the primary selection's text up to `limit`.
+    ///
+    /// Selects the word under the primary caret first when the primary selection is empty.
     pub fn select_all_matches(
         &mut self,
         buf: &RopeBuffer,
         limit: usize,
     ) -> Result<usize, BufferError> {
-        let Some(needle) = self.primary_text(buf)? else {
-            return Ok(0);
+        let needle = match self.primary_text(buf)? {
+            Some(n) => n,
+            None => {
+                if !self.select_word_at_primary(buf)? {
+                    return Ok(0);
+                }
+                let Some(n) = self.primary_text(buf)? else {
+                    return Ok(0);
+                };
+                n
+            }
         };
         if needle.is_empty() {
             return Ok(0);
@@ -319,6 +379,188 @@ impl MultiCursorState {
         };
         state.normalize_with_cap(cap);
         Ok(state)
+    }
+
+    /// Collapses multiple cursors or an active selection down to one caret at the primary head.
+    pub fn collapse_to_primary(&mut self) -> bool {
+        if self.selections.is_empty() {
+            return false;
+        }
+        if self.selections.len() == 1 && self.selections[0].is_empty() {
+            return false;
+        }
+        let head = self
+            .selections
+            .get(self.primary)
+            .map(|s| s.head)
+            .unwrap_or(self.selections[0].head);
+        self.primary = 0;
+        self.selections = vec![CursorSelection::caret(head)];
+        true
+    }
+
+    /// Returns a selection spanning the full buffer contents.
+    pub fn select_all(buf: &RopeBuffer) -> Self {
+        Self::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: buf.len_chars(),
+            preferred_col: None,
+        })
+    }
+
+    /// Builds non-overlapping insert/replace edits across all cursors and computes post-edit carets.
+    pub fn build_insert_edits(
+        &self,
+        buf: &RopeBuffer,
+        text: &str,
+        advance_chars: usize,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let insert_chars = text.chars().count();
+        let adv = advance_chars.min(insert_chars) as i128;
+        let insert_i128 = insert_chars as i128;
+        let mut edits = Vec::with_capacity(norm.selections.len());
+        let mut after_sels = Vec::with_capacity(norm.selections.len());
+        let mut delta: i128 = 0;
+        for sel in &norm.selections {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            edits.push(TextEdit {
+                range: sb..eb,
+                replacement: text.to_owned(),
+            });
+            let new_pos = (sc.0 as i128 + delta + adv).max(0) as u64;
+            after_sels.push(CursorSelection::caret(CharOffset(new_pos)));
+            delta = delta
+                .saturating_add(insert_i128)
+                .saturating_sub(ec.0.saturating_sub(sc.0) as i128);
+        }
+        let primary = norm.primary.min(after_sels.len().saturating_sub(1));
+        Ok((
+            edits,
+            Self {
+                primary,
+                selections: after_sels,
+            },
+        ))
+    }
+
+    /// Builds non-overlapping backward-delete edits across all cursors and computes post-edit carets.
+    pub fn build_backspace_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        self.build_delete_direction_edits(buf, false)
+    }
+
+    /// Builds non-overlapping forward-delete edits across all cursors and computes post-edit carets.
+    pub fn build_delete_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        self.build_delete_direction_edits(buf, true)
+    }
+
+    fn build_delete_direction_edits(
+        &self,
+        buf: &RopeBuffer,
+        forward: bool,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let len_chars = buf.len_chars();
+        let mut edits = Vec::new();
+        let mut after_sels = Vec::with_capacity(norm.selections.len());
+        let mut delta: i128 = 0;
+        let mut prev_del_end = CharOffset(0);
+        for sel in &norm.selections {
+            let (sc, ec) = sel.ordered();
+            let (mut del_s, del_e) = if sc < ec {
+                (sc, ec)
+            } else if forward {
+                if ec.0 < len_chars.0 {
+                    (ec, CharOffset(ec.0 + 1))
+                } else {
+                    (ec, ec)
+                }
+            } else if sc.0 > 0 {
+                (CharOffset(sc.0 - 1), sc)
+            } else {
+                (sc, sc)
+            };
+            if del_s.0 < prev_del_end.0 {
+                del_s = prev_del_end;
+            }
+            let new_pos = if del_s.0 < del_e.0 {
+                let sb = buf.char_to_byte(del_s)?;
+                let eb = buf.char_to_byte(del_e)?;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement: String::new(),
+                });
+                let pos = (del_s.0 as i128 + delta).max(0) as u64;
+                delta = delta.saturating_sub(del_e.0.saturating_sub(del_s.0) as i128);
+                prev_del_end = del_e;
+                pos
+            } else {
+                (sc.0 as i128 + delta).max(0) as u64
+            };
+            after_sels.push(CursorSelection::caret(CharOffset(new_pos)));
+        }
+        let mut after = Self {
+            primary: norm.primary.min(after_sels.len().saturating_sub(1)),
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
+    /// Builds paste edits across all cursors and computes post-paste carets.
+    ///
+    /// When clipboard line count equals cursor count (`> 1`), pastes one line per cursor;
+    /// otherwise pastes the full clipboard text at each cursor.
+    pub fn build_paste_edits_with_cursors(
+        &self,
+        buf: &RopeBuffer,
+        clipboard: &str,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let lines: Vec<&str> = clipboard.split('\n').collect();
+        let per_cursor_lines = lines.len() == norm.selections.len() && norm.selections.len() > 1;
+        let mut edits = Vec::with_capacity(norm.selections.len());
+        let mut after_sels = Vec::with_capacity(norm.selections.len());
+        let mut delta: i128 = 0;
+        for (idx, sel) in norm.selections.iter().enumerate() {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            let replacement = if per_cursor_lines {
+                lines[idx].to_owned()
+            } else {
+                clipboard.to_owned()
+            };
+            let rep_chars = replacement.chars().count() as i128;
+            edits.push(TextEdit {
+                range: sb..eb,
+                replacement,
+            });
+            let new_pos = (sc.0 as i128 + delta + rep_chars).max(0) as u64;
+            after_sels.push(CursorSelection::caret(CharOffset(new_pos)));
+            delta = delta
+                .saturating_add(rep_chars)
+                .saturating_sub(ec.0.saturating_sub(sc.0) as i128);
+        }
+        let primary = norm.primary.min(after_sels.len().saturating_sub(1));
+        Ok((
+            edits,
+            Self {
+                primary,
+                selections: after_sels,
+            },
+        ))
     }
 
     /// Builds paste edits across all cursors.
@@ -1320,4 +1562,122 @@ pub fn reindent_edits(
         range,
         replacement: out,
     }])
+}
+
+#[cfg(test)]
+mod wave5h_tests {
+    use super::*;
+
+    #[test]
+    fn add_next_match_selects_word_under_caret_and_builds_multicursor_edits()
+    -> Result<(), BufferError> {
+        let mut buf = RopeBuffer::from_str("alpha beta alpha\ngamma alpha\n");
+        let mut cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        assert!(cursors.add_next_match(&buf, MAX_MULTI_CURSOR_LIMIT)?);
+        assert_eq!(cursors.selections.len(), 1);
+        assert_eq!(
+            cursors.selections[0].ordered(),
+            (CharOffset(0), CharOffset(5))
+        );
+
+        assert!(cursors.add_next_match(&buf, MAX_MULTI_CURSOR_LIMIT)?);
+        assert_eq!(cursors.selections.len(), 2);
+
+        let (edits, after) = cursors.build_insert_edits(&buf, "z", 1)?;
+        let rev = buf.rev();
+        buf.apply_batch(rev, &edits)?;
+        assert_eq!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?,
+            "z beta z\ngamma alpha\n"
+        );
+        assert_eq!(after.selections.len(), 2);
+
+        let (edits2, after2) = after.build_insert_edits(&buf, "9", 1)?;
+        let rev2 = buf.rev();
+        buf.apply_batch(rev2, &edits2)?;
+        assert_eq!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?,
+            "z9 beta z9\ngamma alpha\n"
+        );
+
+        let (bs_edits, after_bs) = after2.build_backspace_edits(&buf)?;
+        let rev3 = buf.rev();
+        buf.apply_batch(rev3, &bs_edits)?;
+        assert_eq!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?,
+            "z beta z\ngamma alpha\n"
+        );
+        assert_eq!(after_bs.selections.len(), 2);
+
+        let (del_edits, _after_del) = after_bs.build_delete_edits(&buf)?;
+        let rev4 = buf.rev();
+        buf.apply_batch(rev4, &del_edits)?;
+        assert_eq!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?,
+            "zbeta zgamma alpha\n"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn select_all_matches_collapse_and_paste_modes() -> Result<(), BufferError> {
+        let mut buf = RopeBuffer::from_str("foo bar foo\nfoo");
+        let mut cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(1)));
+        let count = cursors.select_all_matches(&buf, MAX_MULTI_CURSOR_LIMIT)?;
+        assert_eq!(count, 3);
+
+        // Per-cursor line paste (3 lines for 3 cursors).
+        let (edits, after) = cursors.build_paste_edits_with_cursors(&buf, "one\ntwo\nthree")?;
+        let rev = buf.rev();
+        buf.apply_batch(rev, &edits)?;
+        assert_eq!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?,
+            "one bar two\nthree"
+        );
+        assert_eq!(after.selections.len(), 3);
+
+        // Broadcast paste (1 line != 3 cursors).
+        let (b_edits, b_after) = after.build_paste_edits_with_cursors(&buf, "!")?;
+        let rev2 = buf.rev();
+        buf.apply_batch(rev2, &b_edits)?;
+        assert_eq!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?,
+            "one! bar two!\nthree!"
+        );
+
+        let mut c = b_after;
+        assert!(c.collapse_to_primary());
+        assert_eq!(c.selections.len(), 1);
+        assert!(c.selections[0].is_empty());
+        assert!(!c.collapse_to_primary());
+
+        let all = MultiCursorState::select_all(&buf);
+        assert_eq!(
+            all.selections[0].ordered(),
+            (CharOffset(0), buf.len_chars())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn backspace_handles_selection_and_adjacent_carets() -> Result<(), BufferError> {
+        let mut buf = RopeBuffer::from_str("abcdef");
+        let cursors = MultiCursorState {
+            primary: 0,
+            selections: vec![
+                CursorSelection {
+                    anchor: CharOffset(0),
+                    head: CharOffset(2),
+                    preferred_col: None,
+                },
+                CursorSelection::caret(CharOffset(5)),
+            ],
+        };
+        let (edits, after) = cursors.build_backspace_edits(&buf)?;
+        let rev = buf.rev();
+        buf.apply_batch(rev, &edits)?;
+        assert_eq!(buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?, "cdf");
+        assert_eq!(after.selections.len(), 2);
+        Ok(())
+    }
 }
