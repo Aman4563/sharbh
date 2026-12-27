@@ -50,7 +50,7 @@ const HERO_GRID_LIGHT_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" vi
 <path d="M640 0V720M0 210H1280" stroke="#B45309" stroke-opacity="0.11" stroke-width="1"/>
 </svg>"##;
 pub const PREFS_JS_REL: &str = "assets/prefs.js";
-pub const PREFS_JS: &str = "(()=>{try{const s=localStorage,g=[[\"srx-morph\",\"srx_morph\"],[\"srx-theme\",\"srx_theme_v2\"],[\"srx-density\",\"srx_density\"]];g.forEach(([n,k])=>{const r=s.getItem(k),v=k===\"srx_theme_v2\"&&r===\"fam-nalanda\"?\"theme-parchment\":r,e=v&&document.getElementById(v);if(e&&e.name===n)e.checked=true;});const c=document.getElementById(\"cvd-safe\");if(c&&s.getItem(\"srx_cvd\")===\"1\")c.checked=true;document.addEventListener(\"change\",ev=>{const t=ev.target;if(!t||!t.id)return;for(const[n,k]of g){if(t.name===n&&t.checked){s.setItem(k,t.id);return;}}if(t.id===\"cvd-safe\")s.setItem(\"srx_cvd\",t.checked?\"1\":\"0\");});}catch(_){}})();";
+pub const PREFS_JS: &str = "(()=>{try{const s=localStorage,g=[[\"srx-morph\",\"srx_morph\"],[\"srx-theme\",\"srx_theme_v3\"],[\"srx-density\",\"srx_density\"]];g.forEach(([n,k])=>{const r=s.getItem(k),v=k===\"srx_theme_v3\"&&r===\"fam-nalanda\"?\"theme-parchment\":r,e=v&&document.getElementById(v);if(e&&e.name===n)e.checked=true;});const c=document.getElementById(\"cvd-safe\");if(c&&s.getItem(\"srx_cvd\")===\"1\")c.checked=true;document.addEventListener(\"change\",ev=>{const t=ev.target;if(!t||!t.id)return;for(const[n,k]of g){if(t.name===n&&t.checked){s.setItem(k,t.id);return;}}if(t.id===\"cvd-safe\")s.setItem(\"srx_cvd\",t.checked?\"1\":\"0\");});}catch(_){}})();";
 
 /// Returns the deterministic SHA-256 SRI hash for `assets/prefs.js`.
 pub fn prefs_js_sri() -> String {
