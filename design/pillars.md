@@ -1,9 +1,9 @@
 # Sharbh Trika 0.0.1 Public Pillars
 
 * **Author:** Sarvex Jatasra (`sarvex.jatasra@gmail.com`)
-* **Date:** 2026-12-25
+* **Date:** 2026-12-27
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Implemented (Track 0, Track 1 Batches 1–6, live visual QA, and pure-Rust TLS deploy client complete)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Web Platform](./portal.md) | [Go-to-Market](./gtm.md) | [Verbal Identity Kit](./voice.md) | [Narrative Playbook](./narrative.md) | [Merchandise Store](./shop.md) | [Brand Specification](../brand/DESIGN.md) | [Iconography](../brand/ICONOGRAPHY.md) | [Brand Voice](../brand/VOICE.md) | [Sovereignty](./sovereignty.md) | [Release Roadmap](./roadmap.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0020](../adr/0020-commercial.md)
 
@@ -15,8 +15,8 @@ This document defines the `VERSION 0.0.1` upgrade for the public surfaces of `Sh
 
 Execution splits into two tracks so urgent trust fixes ship first without large refactors:
 
-* **Track 0 (execute now):** Minimal P0 trust and isolation patches inside each standalone repository.
-* **Track 1 (deferred):** Separate follow-up pull requests for shell refactors, icon mirroring, manifest additions, and header redesign.
+* **Track 0 (complete):** Minimal P0 trust and isolation patches inside each standalone repository.
+* **Track 1 (complete):** Follow-up pull requests for shell refactors, icon mirroring, manifest additions, header redesign, and pure-Rust TLS deploy client.
 
 All deliverables stay at `VERSION 0.0.1`. Primary pages and `gh-pages` mirrors run `0 B JS / 0 B WASM` under `script-src 'none'`. The sites set no cookies, run no third-party trackers, and require no accounts.
 
@@ -90,9 +90,9 @@ Read-only audits across `sharbh`, `shulni`, and `prangri` found six defects on c
 
 ## Open Questions
 
-* **`OQ-1` (`sn-site` WASM studio gzip size):** Does the built `shulni` WASM studio fit inside `122_880 B` (`120 KiB`) gzip, or does `sn-site` keep a documented local constant override?
-* **`OQ-2` (`srx` source-build timing):** Does `cargo run -p srx -- demo --json` (and each additional `Source-Build Experimental (0.0.1)` row) exit `0` with reproducible output on a fresh checkout?
-* **`OQ-3` (`pilots@sharbh.dev` mail routing):** Do live MX records and a monitored inbox exist for `pilots@sharbh.dev` before exposing the link above the fold?
+* **`OQ-1` (`sn-site` WASM studio gzip size) — Resolved:** `shulni/crates/sn-site/src/verify.rs` keeps the local constant `ISLAND_WASM_GZIP_HARD_CAP = 204_800` (`200 KiB`). The DWARF feature gate (`shulni` `1cd3e278`) holds `sn_island.wasm` under `200 KiB`.
+* **`OQ-2` (`srx` source-build timing) — Resolved:** A bare `cargo run -p srx -- demo --json` exits `1` until sibling binaries build. The full sequence `cargo build -p srx-sandbox --features proxy,jail --bins && cargo build -p srx-oracle --bin srx-oracle && cargo run -p srx -- demo --json` exits `0` on `aarch64-apple-darwin` (`sharbh.attack-proof/v1`, `macos-seatbelt`, all five checks `pass`, `0` canary bytes leaked, `1727 ms`).
+* **`OQ-3` (`pilots@sharbh.dev` mail routing) — Resolved:** Live DNS checks on `2026-12-27` confirm `MX sharbh.dev -> 10 smtp.google.com.` and SPF `v=spf1 include:_spf.google.com ~all`.
 
 ---
 
@@ -286,7 +286,7 @@ Post-deploy checks verify Cloudflare zone-level HSTS does not emit a duplicate `
 
 ## Future Improvements
 
-* **Pure-Rust `pages_deploy.rs` HTTP client:** Replace external `curl` calls with a pure-Rust TLS client in a follow-up wave.
+* **Pure-Rust `pages_deploy.rs` HTTP client — Completed:** All three site crates replace `curl` with a byte-identical `rustls` (`ring`) and `rustls-native-certs` client (`shulni` `8e7cd333`, `prangri` `88865117`, `sharbh` `f422bfb1`). `check_trinity_http_parity` in `srx-xtask` blocks cross-repo drift.
 * **Optional CDP WebSocket `Interop` smoke runner:** Revisit automated Chromium checks over `127.0.0.1` if manual pre-tag inspections miss repeated layout defects.
 * **Post-`0C` `sharbh.shop` activation:** Activate commerce only after `Checkpoint 0C` ships signed binaries and [shop.md](./shop.md) gates close.
 
@@ -296,7 +296,7 @@ Post-deploy checks verify Cloudflare zone-level HSTS does not emit a duplicate `
 
 Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktrees/` with SSH-signed DCO commits (`Sarvex ☠ Jatasra <sarvex.jatasra@gmail.com>`). Do not pass `--no-verify` or `--no-gpg-sign`. Leave Track 1 items for separate follow-up pull requests.
 
-### Track 0 — Minimal P0 Trust and Isolation Patch (Execute Now)
+### Track 0 — Minimal P0 Trust and Isolation Patch (Completed)
 
 #### Track 0A — `SharbhDev/shulni` (`~/Knowledge/worktrees/shulni-p0`)
 
@@ -368,7 +368,7 @@ Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktree
    * `design/voice.md`: Fix `pn-site` allowlist note (`:226-229`) and Python length-check wording (`:254-256`).
    * `design/shop.md`: Keep all 359 lines intact and add one 2-line `0.0.1` parked-status note.
 
-### Track 1 — Deferred Structural Follow-Ups (Separate Post-P0 PRs)
+### Track 1 — Structural Follow-Ups (Completed)
 
 * **`ShellMeta` refactor:** Retire `page_shell_compact` in `srx-site` and `.replace()` mutations in `sn-site` (`:592, 681, 684`) and `pn-site` (`:509-511, 515, 529-531`).
 * **`srx-icons` IR mirroring:** Mirror all 4 `crates/srx-icons/src/*.rs` modules (or one generated bundle), remove inline `Lucide` SVGs (`shulni/crates/sn-site/src/theme.rs:761`), and update sibling `NOTICE` files.
@@ -378,6 +378,22 @@ Execute Track 0 first inside dedicated Git worktrees under `~/Knowledge/worktree
 * **`srx-sn check` integration test:** Add an `sn-xtask` test invoking `srx-sn` via `--manifest-path` (zero `sn-site` -> `srx-sn` Cargo dep).
 * **`cargo xtask site serve` (`crates/srx-xtask/src/site.rs` + `crates/srx-xtask/src/lib.rs`):** Zero-dependency `std::net::TcpListener` bound to `127.0.0.1`, static MIME map, canonical root-prefix and symlink rejection, `index.html`/`404.html` handling, non-zero exit on occupied port, and formal amendment of `design/portal.md#non-goals`.
 * **Header and homepage layout redesign:** 3-track CSS grid header (`design/portal.md:256-261`), 5-band homepages, moving `FX` Morph Fidelity (`5-stop`, single-page preview) to `/showcase/`, and `Register A` avatar/OG kit exports.
+
+### Delivery Ledger
+
+| Slice | Scope | `SharbhDev/shulni` | `SharbhDev/prangri` | `SharbhDev/sharbh` |
+| :--- | :--- | :--- | :--- | :--- |
+| **Track 0** | Minimal P0 trust, CSP, OG, and Zone-1 isolation patches | `c75d82cf` | `7cd23b40` | `c98e902b` |
+| **Track 1 Batch 1** | `ShellMeta` refactor, `sn_site_snippets`, `cargo xtask site serve` | `db8fa33e` | `520c192c` | `4754580f` |
+| **Track 1 Batch 2** | `srx-icons` IR mirror, Lucide removal, `check_trinity_icon_ir_parity` | `28ffaca5` / `9ee11a0a` | `43f2c34d` / `466b95a1` | `d16f289d` |
+| **Track 1 Batch 3** | Additive `build-manifest.json` keys, RFC 2822 RSS, JSON-LD | `1e7c6ff0` | `23d80aa5` | `f119e1a4` |
+| **Track 1 Batch 4** | `brand/messaging.yaml` to `brand/narrative.yaml` migration | `73fee150` | `168c8921` | `89f3e507` / `70006b64` |
+| **Track 1 Batch 5** | Shared RGB8 `og_card.rs` unification and parity gate | `a1198647` | `ffcc4254` | `96c735f0` |
+| **Track 1 Batch 6** | 3-track header, 5-band home, `Register A` alignment, `nx.css` parity | `04c9e18a` / `d6417434` | `a3f71464` / `abf12504` | `47382b8a` |
+| **Live QA Header Fix** | Single `FX` popover, `1280px` container, mobile `Menu` clearance | `9ee2b134` | `76e7848a` | `ee00bb1f` |
+| **Pure-Rust TLS Client** | Replace `curl` with `http.rs` (`rustls` + `rustls-native-certs`) and parity gate | `8e7cd333` | `88865117` | `f422bfb1` |
+
+Live browser verification passed across `sharbh.dev`, `shulni.dev`, and `prangri.dev` at `1440x900` and `390x844` with zero overlap, zero horizontal overflow, zero console errors, and zero failed requests.
 
 ### Verification Plan
 
