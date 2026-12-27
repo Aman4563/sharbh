@@ -226,6 +226,7 @@ bitflags! {
         const PTY_CURSOR_V1         = 1 << 45;
         const TEAM_SPACES_V1        = 1 << 46;
         const BROWSER_VIEWPORT_V1   = 1 << 47;
+        const CHAT_STREAM_V1        = 1 << 48;
     }
 }
 
@@ -292,6 +293,8 @@ pub mod rpc_kind {
     // Note: `daemon_rpc.rs` reserves `0x00D8` for `CMD_MEDIA_RENDER_PREVIEW`.
     // Note: `roam.rs` reserves `0x00D9..=0x00EE` for Pi Roam parity RPCs (`CapFlags::ROAM_PARITY_V1 = 1 << 38`).
     // Note: `daemon_rpc.rs` reserves `0x00EF..=0x00F0` for Design Mode overlay and sourcemap RPCs.
+    // Note: `daemon_rpc.rs` reserves `0x00F3` for `CMD_CHAT_BACKEND_LIST` (`CapFlags::CHAT_STREAM_V1 = 1 << 48`) and `0x0350..=0x0353` for chat-agent worker RPCs.
+    pub const CMD_CHAT_BACKEND_LIST: u16 = crate::daemon_rpc::CMD_CHAT_BACKEND_LIST;
     pub const CMD_ROAM_PLACE_LIST: u16 = crate::roam::CMD_ROAM_PLACE_LIST;
     pub const CMD_ROAM_PLACE_UPSERT: u16 = crate::roam::CMD_ROAM_PLACE_UPSERT;
     pub const CMD_ROAM_THING_UPSERT: u16 = crate::roam::CMD_ROAM_THING_UPSERT;
@@ -427,6 +430,10 @@ pub mod rpc_kind {
     // Extended MCP `2025-11-25` RPCs (`CapFlags::PROTOCOL_WAVE1_V1`, `0x0346..=0x034F`, `ADR-0035`).
     pub const MCP_EXT_RANGE_START: u16 = 0x0346;
     pub const MCP_EXT_RANGE_END: u16 = 0x034F;
+    pub const CMD_CHAT_WORKER_REGISTER: u16 = crate::daemon_rpc::CMD_CHAT_WORKER_REGISTER;
+    pub const CMD_CHAT_WORKER_TURN_START: u16 = crate::daemon_rpc::CMD_CHAT_WORKER_TURN_START;
+    pub const CMD_CHAT_WORKER_CANCEL: u16 = crate::daemon_rpc::CMD_CHAT_WORKER_CANCEL;
+    pub const CMD_CHAT_WORKER_EVENT: u16 = crate::daemon_rpc::CMD_CHAT_WORKER_EVENT;
     // Live ACP turn, cancel, and permission RPCs (`0x0355..=0x036F`, avoiding `0x0350..=0x0354`).
     pub const ACP_RANGE_START: u16 = 0x0355;
     pub const ACP_RANGE_END: u16 = 0x036F;

@@ -4,6 +4,8 @@
 //! Audited OS confinement, capability probe, and `pre_exec` leaf crate for `srx-sandbox`.
 
 mod env;
+#[cfg(feature = "keychain")]
+pub mod keychain;
 mod memory;
 #[cfg(feature = "pqc-compsig")]
 pub mod pqc;
@@ -17,6 +19,10 @@ mod wfp;
 pub use env::{
     PROVIDER_API_KEY_ENV, is_blocked_env_key, scrub_child_env, unset_process_env,
     unset_provider_secrets,
+};
+#[cfg(feature = "keychain")]
+pub use keychain::{
+    InMemoryKeychainStore, KeychainError, KeychainRef, KeychainStore, OsKeychainStore,
 };
 pub use memory::{
     MappedWeightFile, apply_nocache_hint, available_memory_bytes, current_euid,

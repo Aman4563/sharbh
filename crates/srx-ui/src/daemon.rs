@@ -6128,3 +6128,380 @@ fn desktop_read_session_v2_uses_negotiated_v2_and_falls_back_to_v1() {
     let _ = h_v1.join();
     let _ = std::fs::remove_dir_all(&dir_v1);
 }
+
+// ============================================================================
+// Workbench BackendDriver Trait and Mock Echo Seam (`design/workbench.md` M1)
+// ============================================================================
+
+/// Callback invoked for each streamed [`srx_proto::ChatStreamEvent`].
+pub type ChatEventCallback = Box<dyn Fn(srx_proto::ChatStreamEvent) + Send + Sync>;
+
+/// Backend-agnostic chat driver decoupling GPUI presenters from live `srxd` workers.
+pub trait BackendDriver: Send + Sync {
+    /// Lists discovered local, cloud-proxy, and BYO ACP backends without external network I/O.
+    fn list_backends(&self) -> Result<srx_proto::ChatBackendListResp, SurfaceError>;
+
+    /// Starts a chat turn (inline prompt `<= 48 KiB` or oversized CAS attachment handle).
+    fn start_turn(
+        &self,
+        req: &srx_proto::ChatPromptReq,
+    ) -> Result<srx_proto::ChatPromptResp, SurfaceError>;
+
+    /// Cancels an active turn and notifies subscribers.
+    fn cancel_turn(&self, session_id: &str, turn_id: &str) -> Result<(), SurfaceError>;
+
+    /// Registers a push-event subscriber starting strictly after `last_seq`.
+    fn subscribe_events(
+        &self,
+        last_seq: u64,
+        on_event: ChatEventCallback,
+        wakeup: Option<WorkerWakeupFn>,
+    ) -> Result<(), SurfaceError>;
+}
+
+struct MockSubscriber {
+    on_event: std::sync::Arc<ChatEventCallback>,
+    wakeup: Option<WorkerWakeupFn>,
+}
+
+struct MockEchoState {
+    next_seq: u64,
+    next_turn: u32,
+    ring: std::collections::VecDeque<srx_proto::ChatStreamEvent>,
+    subscribers: Vec<MockSubscriber>,
+}
+
+impl Default for MockEchoState {
+    fn default() -> Self {
+        Self {
+            next_seq: 1,
+            next_turn: 1,
+            ring: std::collections::VecDeque::new(),
+            subscribers: Vec::new(),
+        }
+    }
+}
+
+type MockTarget = (std::sync::Arc<ChatEventCallback>, Option<WorkerWakeupFn>);
+type MockDelivery = (srx_proto::ChatStreamEvent, Vec<MockTarget>);
+type MockDeliveryBatch = Vec<MockDelivery>;
+
+impl MockEchoState {
+    fn record_event(
+        &mut self,
+        session_id: &str,
+        turn_id: &str,
+        kind: srx_proto::ChatStreamEventKind,
+    ) -> MockDelivery {
+        let seq = self.next_seq;
+        self.next_seq = self.next_seq.saturating_add(1);
+        let event = srx_proto::ChatStreamEvent {
+            seq,
+            session_id: session_id.to_owned(),
+            turn_id: turn_id.to_owned(),
+            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+            kind,
+        };
+        if self.ring.len() >= srx_proto::CHAT_EVENT_REPLAY_RING_CAP {
+            self.ring.pop_front();
+        }
+        self.ring.push_back(event.clone());
+        let targets = self
+            .subscribers
+            .iter()
+            .map(|sub| (std::sync::Arc::clone(&sub.on_event), sub.wakeup.clone()))
+            .collect();
+        (event, targets)
+    }
+}
+
+fn dispatch_batch(batch: MockDeliveryBatch) {
+    for (event, targets) in batch {
+        for (cb, wake) in targets {
+            cb(event.clone());
+            if let Some(w) = wake {
+                w();
+            }
+        }
+    }
+}
+
+/// Deterministic in-process [`BackendDriver`] seam for UI Milestones 3–5 and tests.
+#[derive(Default)]
+pub struct MockEchoBackendDriver {
+    state: std::sync::Mutex<MockEchoState>,
+}
+
+impl MockEchoBackendDriver {
+    /// Creates an empty mock echo backend driver with bounded `256`-event replay ring.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl BackendDriver for MockEchoBackendDriver {
+    fn list_backends(&self) -> Result<srx_proto::ChatBackendListResp, SurfaceError> {
+        Ok(srx_proto::ChatBackendListResp {
+            egress_tier: srx_proto::EgressTier::AirgapLocal,
+            backends: vec![srx_proto::ChatBackendEntry {
+                profile_id: "mock-local".to_owned(),
+                label: "Mock Echo (Local)".to_owned(),
+                provider_id: "mock".to_owned(),
+                trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+                available: true,
+                models: vec!["mock-echo".to_owned()],
+                keyring_ref: None,
+                detail: Some("in-process Milestone 1 mock seam".to_owned()),
+            }],
+        })
+    }
+
+    fn start_turn(
+        &self,
+        req: &srx_proto::ChatPromptReq,
+    ) -> Result<srx_proto::ChatPromptResp, SurfaceError> {
+        let cas_digest = req.cas_prompt_digest();
+        if req.prompt.len() > srx_proto::CHAT_INLINE_PROMPT_MAX_BYTES && cas_digest.is_none() {
+            return Err(SurfaceError::Platform(
+                "prompt exceeds 48 KiB inline cap without CAS attachment".to_owned(),
+            ));
+        }
+        let reply = match cas_digest {
+            Some(digest) => format!("echo-cas:{}", digest.chars().take(12).collect::<String>()),
+            None => format!("echo:{}", req.prompt),
+        };
+        let (turn_index, batch) = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let turn_index = guard.next_turn;
+            guard.next_turn = guard.next_turn.saturating_add(1);
+            let turn_id = format!("mock-turn-{turn_index}");
+            let mid = reply.len() / 2;
+            let split = if reply.is_char_boundary(mid) { mid } else { 0 };
+            let mut batch = Vec::new();
+            if split > 0 {
+                batch.push(guard.record_event(
+                    &req.session_id,
+                    &turn_id,
+                    srx_proto::ChatStreamEventKind::TextDelta {
+                        text: reply[..split].to_owned(),
+                    },
+                ));
+            }
+            batch.push(guard.record_event(
+                &req.session_id,
+                &turn_id,
+                srx_proto::ChatStreamEventKind::TextDelta {
+                    text: reply[split..].to_owned(),
+                },
+            ));
+            batch.push(guard.record_event(
+                &req.session_id,
+                &turn_id,
+                srx_proto::ChatStreamEventKind::TurnCompleted {
+                    tokens_in: req.prompt.len() as u64,
+                    tokens_out: reply.len() as u64,
+                    ttft_ms: 1,
+                },
+            ));
+            (turn_index, batch)
+        };
+        dispatch_batch(batch);
+        Ok(srx_proto::ChatPromptResp {
+            session_id: req.session_id.clone(),
+            inbox_id: None,
+            delivery: req.delivery.as_str().to_owned(),
+            btw: req.btw,
+            assistant_text: reply,
+            turn_index: Some(turn_index),
+            model_id: req
+                .model_id
+                .clone()
+                .unwrap_or_else(|| "mock-echo".to_owned()),
+            tainted: false,
+        })
+    }
+
+    fn cancel_turn(&self, session_id: &str, turn_id: &str) -> Result<(), SurfaceError> {
+        let item = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.record_event(
+                session_id,
+                turn_id,
+                srx_proto::ChatStreamEventKind::TurnCancelled,
+            )
+        };
+        dispatch_batch(vec![item]);
+        Ok(())
+    }
+
+    fn subscribe_events(
+        &self,
+        last_seq: u64,
+        on_event: ChatEventCallback,
+        wakeup: Option<WorkerWakeupFn>,
+    ) -> Result<(), SurfaceError> {
+        let cb = std::sync::Arc::new(on_event);
+        let batch = {
+            let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let oldest_seq = guard.ring.front().map(|e| e.seq);
+            let latest_seq = guard.ring.back().map(|e| e.seq).unwrap_or(0);
+            let target = vec![(std::sync::Arc::clone(&cb), wakeup.clone())];
+            let items: MockDeliveryBatch = if let Some(oldest) = oldest_seq
+                && last_seq > 0
+                && last_seq.saturating_add(1) < oldest
+            {
+                vec![(
+                    srx_proto::ChatStreamEvent {
+                        seq: latest_seq,
+                        session_id: String::new(),
+                        turn_id: String::new(),
+                        trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+                        kind: srx_proto::ChatStreamEventKind::SnapshotReset { latest_seq },
+                    },
+                    target,
+                )]
+            } else {
+                guard
+                    .ring
+                    .iter()
+                    .filter(|e| e.seq > last_seq)
+                    .cloned()
+                    .map(|ev| (ev, target.clone()))
+                    .collect()
+            };
+            guard.subscribers.push(MockSubscriber {
+                on_event: cb,
+                wakeup,
+            });
+            items
+        };
+        dispatch_batch(batch);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod backend_driver_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn mock_echo_driver_streams_validates_cas_replays_cancels_and_wakes() {
+        reset_main_thread_ipc_calls_for_test();
+        let driver = MockEchoBackendDriver::new();
+
+        let listed = driver
+            .list_backends()
+            .unwrap_or_else(|e| panic!("list_backends: {e}"));
+        assert_eq!(listed.egress_tier, srx_proto::EgressTier::AirgapLocal);
+        assert_eq!(listed.backends.len(), 1);
+        assert_eq!(listed.backends[0].profile_id, "mock-local");
+
+        let events = Arc::new(Mutex::new(Vec::<srx_proto::ChatStreamEvent>::new()));
+        let wakeups = Arc::new(AtomicUsize::new(0));
+        let ev_sink = Arc::clone(&events);
+        let wake_sink = Arc::clone(&wakeups);
+        driver
+            .subscribe_events(
+                0,
+                Box::new(move |ev| {
+                    ev_sink.lock().unwrap_or_else(|e| e.into_inner()).push(ev);
+                }),
+                Some(Arc::new(move || {
+                    wake_sink.fetch_add(1, Ordering::Relaxed);
+                })),
+            )
+            .unwrap_or_else(|e| panic!("subscribe_events: {e}"));
+
+        let oversized_err = driver.start_turn(&srx_proto::ChatPromptReq {
+            session_id: "s1".to_owned(),
+            prompt: "a".repeat(srx_proto::CHAT_INLINE_PROMPT_MAX_BYTES + 1),
+            delivery: srx_proto::InboxDeliveryMode::Steer,
+            agent_mode: "Agent".to_owned(),
+            model_id: None,
+            attachments: Vec::new(),
+            btw: false,
+        });
+        assert!(oversized_err.is_err());
+
+        let cas_digest = "ef".repeat(32);
+        let cas_resp = driver
+            .start_turn(&srx_proto::ChatPromptReq {
+                session_id: "s1".to_owned(),
+                prompt: "a".repeat(srx_proto::CHAT_INLINE_PROMPT_MAX_BYTES + 1),
+                delivery: srx_proto::InboxDeliveryMode::Steer,
+                agent_mode: "Agent".to_owned(),
+                model_id: None,
+                attachments: vec![srx_proto::ChatPromptReq::prompt_cas_attachment(
+                    cas_digest, 60_000,
+                )],
+                btw: false,
+            })
+            .unwrap_or_else(|e| panic!("cas turn: {e}"));
+        assert!(cas_resp.assistant_text.starts_with("echo-cas:"));
+
+        let resp = driver
+            .start_turn(&srx_proto::ChatPromptReq {
+                session_id: "s1".to_owned(),
+                prompt: "hello".to_owned(),
+                delivery: srx_proto::InboxDeliveryMode::Steer,
+                agent_mode: "Agent".to_owned(),
+                model_id: None,
+                attachments: Vec::new(),
+                btw: false,
+            })
+            .unwrap_or_else(|e| panic!("inline turn: {e}"));
+        assert_eq!(resp.assistant_text, "echo:hello");
+
+        driver
+            .cancel_turn("s1", "mock-turn-2")
+            .unwrap_or_else(|e| panic!("cancel_turn: {e}"));
+
+        let captured = events.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(
+            captured
+                .iter()
+                .any(|e| matches!(e.kind, srx_proto::ChatStreamEventKind::TextDelta { .. }))
+        );
+        assert!(
+            captured
+                .iter()
+                .any(|e| matches!(e.kind, srx_proto::ChatStreamEventKind::TurnCompleted { .. }))
+        );
+        assert!(
+            captured
+                .iter()
+                .any(|e| matches!(e.kind, srx_proto::ChatStreamEventKind::TurnCancelled))
+        );
+        assert_eq!(wakeups.load(Ordering::Relaxed), captured.len());
+        drop(captured);
+
+        for i in 0..100 {
+            let _ = driver.cancel_turn("s1", &format!("overflow-{i}"));
+            let _ = driver.cancel_turn("s1", &format!("overflow2-{i}"));
+            let _ = driver.cancel_turn("s1", &format!("overflow3-{i}"));
+        }
+        let reset_events = Arc::new(Mutex::new(Vec::<srx_proto::ChatStreamEvent>::new()));
+        let reset_sink = Arc::clone(&reset_events);
+        driver
+            .subscribe_events(
+                1,
+                Box::new(move |ev| {
+                    reset_sink
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(ev);
+                }),
+                None,
+            )
+            .unwrap_or_else(|e| panic!("late subscribe: {e}"));
+        let reset_captured = reset_events.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(reset_captured.len(), 1);
+        assert!(matches!(
+            reset_captured[0].kind,
+            srx_proto::ChatStreamEventKind::SnapshotReset { .. }
+        ));
+        assert_eq!(main_thread_ipc_calls_total(), 0);
+    }
+}

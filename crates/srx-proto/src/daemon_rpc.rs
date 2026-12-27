@@ -194,6 +194,28 @@ pub const CMD_LSP_RENAME: u16 = 0x083C;
 pub const CMD_LSP_SIGNATURE_HELP: u16 = 0x083D;
 pub const CMD_LSP_INLAY_HINTS: u16 = 0x083E;
 
+/// Client-plane backend discovery RPC (`0x00F3`, gated by `CapFlags::CHAT_STREAM_V1`).
+pub const CMD_CHAT_BACKEND_LIST: u16 = 0x00F3;
+
+/// Deterministic supervisor worker ID for lazy `srx-agent` chat workers (`...0009`).
+pub const WORKER_ID_CHAT_AGENT_BYTES: [u8; 16] =
+    0x0194_0000_0000_7000_8000_0000_0000_0009u128.to_be_bytes();
+
+/// Worker-plane opcodes (`SocketPlane::Worker`, `WORKER_ID_CHAT_AGENT_BYTES`).
+pub const CMD_CHAT_WORKER_REGISTER: u16 = 0x0350;
+pub const CMD_CHAT_WORKER_TURN_START: u16 = 0x0351;
+pub const CMD_CHAT_WORKER_CANCEL: u16 = 0x0352;
+pub const CMD_CHAT_WORKER_EVENT: u16 = 0x0353;
+
+/// Reserved `ChatPromptReq::attachments` entry name carrying an oversized prompt CAS digest.
+pub const CHAT_PROMPT_CAS_ATTACHMENT_NAME: &str = "__srx_prompt_cas__";
+/// Tool output threshold above which payloads spill to local CAS (`4 KiB`).
+pub const TOOL_OUTPUT_CAS_SPILL_BYTES: usize = 4_096;
+/// Bounded per-session push-event replay ring capacity before emitting `SnapshotReset`.
+pub const CHAT_EVENT_REPLAY_RING_CAP: usize = 256;
+/// Inline prompt ceiling keeping `CMD_CHAT_PROMPT` under `SocketPlane::Client`'s `64 KiB` cap.
+pub const CHAT_INLINE_PROMPT_MAX_BYTES: usize = 48 * 1024;
+
 /// Maximum inline edit context window size sent in `InlineEditStartReq` (`64 KiB`).
 pub const MAX_INLINE_EDIT_CONTEXT_BYTES: usize = 64 * 1024;
 /// Maximum inline edit prompt size sent in `InlineEditStartReq` (`4 KiB`).
@@ -2432,6 +2454,27 @@ pub struct ChatPromptReq {
     pub attachments: Vec<ChatAttachmentDto>,
     #[serde(default)]
     pub btw: bool,
+}
+
+impl ChatPromptReq {
+    /// Returns the local CAS digest when an oversized prompt is passed via attachment handle.
+    pub fn cas_prompt_digest(&self) -> Option<&str> {
+        self.attachments
+            .iter()
+            .find(|a| a.name == CHAT_PROMPT_CAS_ATTACHMENT_NAME)
+            .and_then(|a| a.digest_hex.as_deref())
+            .filter(|d| !d.is_empty())
+    }
+
+    /// Builds the reserved attachment carrying an oversized prompt's CAS digest.
+    pub fn prompt_cas_attachment(digest_hex: String, size_bytes: u64) -> ChatAttachmentDto {
+        ChatAttachmentDto {
+            name: alloc::string::ToString::to_string(CHAT_PROMPT_CAS_ATTACHMENT_NAME),
+            media_type: alloc::string::ToString::to_string("text/plain; charset=utf-8"),
+            digest_hex: Some(digest_hex),
+            size_bytes,
+        }
+    }
 }
 
 fn default_agent_mode_build() -> String {
@@ -6701,5 +6744,284 @@ mod dap_rpc_tests {
         let legacy =
             serde_json::from_str::<LspCodeActionDto>(r#"{"title":"Legacy","is_preferred":false}"#);
         assert!(legacy.is_ok_and(|a| a.edits.is_empty()));
+    }
+}
+
+// ============================================================================
+// Single-Authority Desktop Workbench Chat Stream (`0x00F3`, `0x0350..=0x0353`)
+// ============================================================================
+
+/// Execution and egress trust tier reported for each configured chat backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackendTrustTier {
+    NativeLocal,
+    NativeCloudProxy,
+    InteropByoAcp,
+}
+
+/// One discovered backend profile returned by `CMD_CHAT_BACKEND_LIST` (`0x00F3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatBackendEntry {
+    pub profile_id: String,
+    pub label: String,
+    pub provider_id: String,
+    pub trust_tier: BackendTrustTier,
+    pub available: bool,
+    #[serde(default)]
+    pub models: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyring_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Response payload for `CMD_CHAT_BACKEND_LIST` (`0x00F3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatBackendListResp {
+    pub egress_tier: EgressTier,
+    #[serde(default)]
+    pub backends: Vec<ChatBackendEntry>,
+}
+
+/// Closed chat-turn error taxonomy mapped 1:1 to single-action recovery buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatErrorCode {
+    AirgapDenied,
+    KeychainLocked,
+    KeyMissing,
+    AuthRejected,
+    RateLimited,
+    LocalOffline,
+    LocalOom,
+    AcpMissing,
+    AcpAuthRequired,
+    AcpCrashed,
+    SseIdleTimeout,
+    SseMaxDuration,
+    StreamReset,
+    PolicyBlocked,
+    CapabilityMissing,
+}
+
+impl ChatErrorCode {
+    /// Returns the UI button label for recovering from this error.
+    pub const fn recovery_label(self) -> &'static str {
+        match self {
+            Self::AirgapDenied => "Allow Cloud Egress",
+            Self::KeychainLocked => "Unlock Keychain",
+            Self::KeyMissing => "Add Cloud API Key",
+            Self::AuthRejected => "Update API Key",
+            Self::RateLimited => "Retry",
+            Self::LocalOffline => "Check Local Server",
+            Self::LocalOom => "Switch Model",
+            Self::AcpMissing => "Install or Switch",
+            Self::AcpAuthRequired => "Re-authenticate CLI",
+            Self::AcpCrashed => "Retry",
+            Self::SseIdleTimeout => "Retry",
+            Self::SseMaxDuration => "Retry",
+            Self::StreamReset => "Reload Session",
+            Self::PolicyBlocked => "Switch Model",
+            Self::CapabilityMissing => "Upgrade Daemon",
+        }
+    }
+}
+
+/// Streaming event payload variants emitted over `"chat"` push topics and `0x0353`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatStreamEventKind {
+    TextDelta {
+        text: String,
+    },
+    ReasoningDelta {
+        text: String,
+    },
+    ToolCallStart {
+        call_id: String,
+        name: String,
+        args_preview: String,
+    },
+    ToolCallOutput {
+        call_id: String,
+        #[serde(default)]
+        inline_output: Option<String>,
+        #[serde(default)]
+        cas_digest: Option<String>,
+        total_bytes: u64,
+    },
+    ToolCallDone {
+        call_id: String,
+        ok: bool,
+    },
+    ApprovalRequired {
+        approval_id: String,
+        summary: String,
+    },
+    TurnCompleted {
+        tokens_in: u64,
+        tokens_out: u64,
+        ttft_ms: u64,
+    },
+    TurnFailed {
+        code: ChatErrorCode,
+        message: String,
+    },
+    TurnCancelled,
+    SnapshotReset {
+        latest_seq: u64,
+    },
+}
+
+/// Canonical chat stream event envelope (`EXT_TAG_TRACE_CTX` stays in `RpcEnvelope::ext_bytes`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatStreamEvent {
+    pub seq: u64,
+    pub session_id: String,
+    pub turn_id: String,
+    pub trust_tier: BackendTrustTier,
+    pub kind: ChatStreamEventKind,
+}
+
+/// Worker registration payload (`CMD_CHAT_WORKER_REGISTER`, `0x0350`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatWorkerRegisterReq {
+    pub worker_id: [u8; 16],
+    pub supported_tiers: Vec<BackendTrustTier>,
+}
+
+/// Worker turn dispatch payload (`CMD_CHAT_WORKER_TURN_START`, `0x0351`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatWorkerTurnStartReq {
+    pub session_id: String,
+    pub turn_id: String,
+    #[serde(default)]
+    pub prompt_inline: Option<String>,
+    #[serde(default)]
+    pub prompt_cas_digest: Option<String>,
+    pub backend_profile_id: String,
+    #[serde(default)]
+    pub model_id: Option<String>,
+    pub mode: String,
+    pub egress_tier: EgressTier,
+}
+
+/// Worker turn cancellation payload (`CMD_CHAT_WORKER_CANCEL`, `0x0352`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatWorkerCancelReq {
+    pub session_id: String,
+    pub turn_id: String,
+}
+
+/// Worker stream event payload (`CMD_CHAT_WORKER_EVENT`, `0x0353`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatWorkerEventReq {
+    pub event: ChatStreamEvent,
+}
+
+#[cfg(test)]
+mod workbench_chat_stream_tests {
+    use super::*;
+    use crate::CapFlags;
+    use alloc::string::ToString;
+    use alloc::vec;
+
+    #[test]
+    fn chat_stream_cap_flag_worker_id_and_opcodes_are_distinct() {
+        assert_eq!(CapFlags::CHAT_STREAM_V1.bits(), 1 << 48);
+        assert!(!CapFlags::CHAT_STREAM_V1.intersects(CapFlags::BROWSER_VIEWPORT_V1));
+        assert_eq!(CMD_CHAT_BACKEND_LIST, 0x00F3);
+        assert_eq!(CMD_CHAT_WORKER_REGISTER, 0x0350);
+        assert_eq!(CMD_CHAT_WORKER_TURN_START, 0x0351);
+        assert_eq!(CMD_CHAT_WORKER_CANCEL, 0x0352);
+        assert_eq!(CMD_CHAT_WORKER_EVENT, 0x0353);
+        assert_eq!(WORKER_ID_CHAT_AGENT_BYTES[15], 0x09);
+        assert_ne!(WORKER_ID_CHAT_AGENT_BYTES, WORKER_ID_INDEX_BYTES);
+        assert_eq!(crate::rpc_kind::CMD_CHAT_BACKEND_LIST, 0x00F3);
+        assert_eq!(crate::rpc_kind::CMD_CHAT_WORKER_EVENT, 0x0353);
+        assert_eq!(TOOL_OUTPUT_CAS_SPILL_BYTES, 4_096);
+        assert_eq!(CHAT_EVENT_REPLAY_RING_CAP, 256);
+        assert_eq!(CHAT_INLINE_PROMPT_MAX_BYTES, 48 * 1024);
+    }
+
+    #[test]
+    fn chat_error_codes_roundtrip_and_map_recovery_labels() {
+        let codes = [
+            ChatErrorCode::AirgapDenied,
+            ChatErrorCode::KeychainLocked,
+            ChatErrorCode::KeyMissing,
+            ChatErrorCode::AuthRejected,
+            ChatErrorCode::RateLimited,
+            ChatErrorCode::LocalOffline,
+            ChatErrorCode::LocalOom,
+            ChatErrorCode::AcpMissing,
+            ChatErrorCode::AcpAuthRequired,
+            ChatErrorCode::AcpCrashed,
+            ChatErrorCode::SseIdleTimeout,
+            ChatErrorCode::SseMaxDuration,
+            ChatErrorCode::StreamReset,
+            ChatErrorCode::PolicyBlocked,
+            ChatErrorCode::CapabilityMissing,
+        ];
+        for code in codes {
+            assert!(!code.recovery_label().is_empty());
+            let json = serde_json::to_string(&code).unwrap_or_default();
+            assert_eq!(
+                serde_json::from_str::<ChatErrorCode>(&json).ok(),
+                Some(code)
+            );
+        }
+    }
+
+    #[test]
+    fn chat_stream_event_roundtrips_json_and_postcard() {
+        let ev = ChatStreamEvent {
+            seq: 42,
+            session_id: "sess-1".to_string(),
+            turn_id: "turn-7".to_string(),
+            trust_tier: BackendTrustTier::NativeCloudProxy,
+            kind: ChatStreamEventKind::ToolCallOutput {
+                call_id: "c1".to_string(),
+                inline_output: None,
+                cas_digest: Some("ab".repeat(32)),
+                total_bytes: 9_000,
+            },
+        };
+        let json = serde_json::to_string(&ev).unwrap_or_else(|e| panic!("json encode: {e}"));
+        assert_eq!(
+            serde_json::from_str::<ChatStreamEvent>(&json).ok(),
+            Some(ev.clone())
+        );
+        let bytes = postcard::to_allocvec(&ev).unwrap_or_else(|e| panic!("postcard encode: {e}"));
+        assert_eq!(
+            postcard::from_bytes::<ChatStreamEvent>(&bytes).ok(),
+            Some(ev)
+        );
+    }
+
+    #[test]
+    fn chat_prompt_req_cas_attachment_helper() {
+        let mut req = ChatPromptReq {
+            session_id: "s1".to_string(),
+            prompt: String::new(),
+            delivery: InboxDeliveryMode::Steer,
+            agent_mode: "Agent".to_string(),
+            model_id: None,
+            attachments: vec![],
+            btw: false,
+        };
+        assert_eq!(req.cas_prompt_digest(), None);
+        let digest = "cd".repeat(32);
+        req.attachments
+            .push(ChatPromptReq::prompt_cas_attachment(digest.clone(), 60_000));
+        assert_eq!(req.cas_prompt_digest(), Some(digest.as_str()));
     }
 }
