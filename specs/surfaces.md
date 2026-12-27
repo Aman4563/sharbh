@@ -1455,3 +1455,4 @@ pub trait ComputerControl: Send + Sync {
 | [`10.1109/tse.2026.3679627`](https://doi.org/10.1109/tse.2026.3679627) | `counterpoint` | [editor](../research/editor.md) | AI assistants cut comprehension accuracy by 12.5%; pair patches with concise walkthroughs inside `srx-ui`. |
 | [`10.1145/3732771.3742716`](https://doi.org/10.1145/3732771.3742716) | `validate` | [editor](../research/editor.md) | AnyText validates incremental left-recursive parse, format, and LSP services from one grammar in `srx-editor`. |
 | [`10.1145/3643757`](https://doi.org/10.1145/3643757) | `baseline` | [editor](../research/editor.md) | CodePlan sets a dependency-graph edit-plan baseline across 2 to 97 files inside `srx-editor` workflows. |
+| [`10.1145/3837062.3838881`](https://doi.org/10.1145/3837062.3838881) | `adopt` | [editor](../research/editor.md) | Langium derives ASTs, scopes, and LSP services from one grammar; adopt pure-Rust grammar-to-LSP flows in `srx-editor`. |

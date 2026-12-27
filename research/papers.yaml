@@ -295,6 +295,32 @@
   relation: validate
   sharbh_components: "srx-drive, srx-webview, srx-verify"
   summary: "WebArena-Pro provides a heterogeneous, multimodal, reproducible benchmark for stateful browser and web-agent workflows."
+- id: 10.1145/3861334
+  canonical_id: doi:10.1145/3861334
+  channel: doi
+  title: "Agentic Software Engineering: Foundational Pillars and a Research Roadmap"
+  authors:
+    - Ahmed E. Hassan
+    - Hao Li
+    - Dayi Lin
+    - Bram Adams
+    - Tse-Hsun Chen
+    - Yutaro Kashiwa
+    - Dong Qiu
+  published: 2026-11-05
+  venue: ACM Transactions on Software Engineering and Methodology
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3861334
+  pdf_url: null
+  doi: 10.1145/3861334
+  domain: agents
+  subdomain: agent-command-artifacts
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-agent
+  summary: "SASE defines dual SE4H and SE4A modes with ACE command centers, AEE execution spaces, Merge-Readiness Packs, and Consultation Request Packs."
 - id: 10.1145/3832267
   canonical_id: doi:10.1145/3832267
   channel: doi
@@ -1425,6 +1451,32 @@
   relation: counterpoint
   sharbh_components: "srx-kernel, srxd"
   summary: This Findings EACL 2026 paper quantifies problem drift across ten multi-agent debate tasks and 170 expert annotations.
+- id: 10.1145/3754598.3754640
+  canonical_id: doi:10.1145/3754598.3754640
+  channel: doi
+  title: "Decision Shuffle: Efficient Pre-scheduling System for Push-based Shuffle in DAG Computing Frameworks"
+  authors:
+    - Shihao Zhang
+    - Chi Zhang
+    - Chentao Wu
+    - Jie Li
+    - Minyi Guo
+    - Hui Li
+    - Liqiang Zhang
+  published: 2025-09-08
+  venue: Proceedings of the 54th International Conference on Parallel Processing
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3754598.3754640
+  pdf_url: null
+  doi: 10.1145/3754598.3754640
+  domain: orchestration
+  subdomain: dag-push-preschedule
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-kernel
+  summary: Decision Shuffle pre-plans push-based intermediate data routes inside DAG frameworks to avoid reactive merger hotspots and tail latency.
 - id: 10.1109/icsme64153.2025.00057
   canonical_id: doi:10.1109/icsme64153.2025.00057
   channel: doi
@@ -2124,6 +2176,27 @@
   relation: baseline
   sharbh_components: srx-sandbox
   summary: CheriMore enables on-demand vertical memory growth inside CHERI capability serverless sandboxes through LibOS memory anchors.
+- id: 10.1145/3801119.3801125
+  canonical_id: doi:10.1145/3801119.3801125
+  channel: doi
+  title: "Towards Least-Privilege WebAssembly Applications: Transparent Interposition for WebAssembly Components"
+  authors:
+    - Olav Blaak
+    - Tom Van Cutsem
+  published: 2026-03-16
+  venue: "Companion Proceedings of the 10th International Conference on the Art, Science, and Engineering of Programming"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3801119.3801125
+  pdf_url: null
+  doi: 10.1145/3801119.3801125
+  domain: security
+  subdomain: wasm-component-interposition
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-sandbox
+  summary: Transparent component wraps interpose fine-grained runtime security policies at WebAssembly Component boundaries with zero guest or host changes.
 - id: 2603.02277v3
   canonical_id: arxiv:2603.02277
   channel: arxiv
@@ -3333,6 +3406,31 @@
   relation: adopt
   sharbh_components: "srx-verify, Miri"
   summary: Tree Borrows refines Rust aliasing semantics as a tree model reducing false alarms while preserving compiler optimizations.
+- id: 10.1007/978-3-031-98685-7_18
+  canonical_id: doi:10.1007/978-3-031-98685-7_18
+  channel: doi
+  title: "Charon: An Analysis Framework for Rust"
+  authors:
+    - Son Ho
+    - Guillaume Boisseau
+    - Lucas Franceschino
+    - Yoann Prak
+    - Aymeric Fromherz
+    - Jonathan Protzenko
+  published: 2025-01-01
+  venue: Lecture Notes in Computer Science
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1007/978-3-031-98685-7_18
+  pdf_url: null
+  doi: 10.1007/978-3-031-98685-7_18
+  domain: verification
+  subdomain: rust-llbc-extractor
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-verify
+  summary: Charon hooks into rustc and cargo to emit a stable LLBC intermediate representation that decouples downstream Rust verifiers from compiler churn.
 - id: 10.1007/978-3-031-99984-0_5
   canonical_id: doi:10.1007/978-3-031-99984-0_5
   channel: doi
@@ -3939,6 +4037,30 @@
   relation: validate
   sharbh_components: srx-index
   summary: "CodeRAG-Bench evaluates 10 retrievers and 10 language models across basic, open-domain, and repository-level code tasks over five real-world code datastores."
+- id: 10.18653/v1/2025.naacl-long.449
+  canonical_id: doi:10.18653/v1/2025.naacl-long.449
+  channel: doi
+  title: Knowledge Graph-Guided Retrieval Augmented Generation
+  authors:
+    - Xiangrong Zhu
+    - Yuexiang Xie
+    - Yi Liu
+    - Yaliang Li
+    - Wei Hu
+  published: 2025-01-01
+  venue: "Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers)"
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/v1/2025.naacl-long.449
+  pdf_url: null
+  doi: 10.18653/v1/2025.naacl-long.449
+  domain: memory
+  subdomain: graph-guided-rag
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-index
+  summary: KG2RAG links text chunks to extracted entity graphs to expand semantic seed hits and arrange coherent multi-hop context paragraphs.
 - id: 10.1145/3626772.3657834
   canonical_id: doi:10.1145/3626772.3657834
   channel: doi
@@ -4471,6 +4593,38 @@
   relation: validate
   sharbh_components: "srx-llm, llguidance"
   summary: The Parser Already Knows proposes lightweight bias correction to align greedy CFG masking with conditioned distributions.
+- id: 10.1145/3770855.3818506
+  canonical_id: doi:10.1145/3770855.3818506
+  channel: doi
+  title: "Vectorizing the Trie: Efficient Constrained Decoding for LLM-based Generative Retrieval on Accelerators"
+  authors:
+    - Zhengyang Su
+    - Isay Katsman
+    - Yueqi Wang
+    - Ruining He
+    - Lukasz Heldt
+    - Raghunandan Keshavan
+    - Shao-Chuan Wang
+    - Xinyang Yi
+    - Mingyan Gao
+    - Onkar Dalal
+    - Lichan Hong
+    - Ed H. Chi
+    - Ningren Han
+  published: 2026-08-09
+  venue: Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.2
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3770855.3818506
+  pdf_url: null
+  doi: 10.1145/3770855.3818506
+  domain: decoding
+  subdomain: vectorized-trie-constraints
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-llm
+  summary: STATIC flattens prefix tries into Compressed Sparse Row matrices so GPU and TPU kernels run constrained decode masks without irregular branches.
 - id: 2608.05493v1
   canonical_id: arxiv:2608.05493
   channel: arxiv
@@ -5261,6 +5415,27 @@
   relation: baseline
   sharbh_components: srx-collab
   summary: ESBT presents a scalable deterministic sequence CRDT for decentralized collaborative editing workloads.
+- id: 10.1109/dapps69803.2026.00011
+  canonical_id: doi:10.1109/dapps69803.2026.00011
+  channel: doi
+  title: "Did:Crdt: Coordination-Free Decentralised Identifiers VIA Signed Crdts"
+  authors:
+    - "Hugo O'Connor"
+    - Claire Barnes
+  published: 2026-07-01
+  venue: 2026 IEEE International Conference on Decentralized Applications and Infrastructures (DAPPS)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/dapps69803.2026.00011
+  pdf_url: null
+  doi: 10.1109/dapps69803.2026.00011
+  domain: crdt
+  subdomain: signed-did-crdt
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-collab
+  summary: did:crdt models W3C DID documents as signed per-field CRDTs with offline BLAKE3-256 genesis and causal delivery without any ledger.
 - id: 2606.31759v2
   canonical_id: arxiv:2606.31759
   channel: arxiv
@@ -6214,6 +6389,27 @@
   relation: validate
   sharbh_components: srx-verify
   summary: deepSURF pairs LLM-augmented fuzz harnesses with Rust fuzzing to detect memory safety flaws.
+- id: 10.1109/sp63933.2026.00188
+  canonical_id: doi:10.1109/sp63933.2026.00188
+  channel: doi
+  title: "Batch Me If You Can: Coverage-Guided RPKI Fuzzing at Scale"
+  authors:
+    - Haya Schulmann
+    - Niklas Vogel
+  published: 2026-05-18
+  venue: 2026 IEEE Symposium on Security and Privacy (SP)
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1109/sp63933.2026.00188
+  pdf_url: null
+  doi: 10.1109/sp63933.2026.00188
+  domain: fuzzing
+  subdomain: multi-object-signed-fuzz
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-verify
+  summary: CAT applies non-sequential per-object coverage attribution and ASN.1 syntax-tree mutations that preserve signatures across linked RPKI repositories.
 - id: 2604.12232v1
   canonical_id: arxiv:2604.12232
   channel: arxiv
@@ -6843,6 +7039,29 @@
   relation: validate
   sharbh_components: "srx-editor, srx-index"
   summary: "Validates edit-path prediction over sparse local changes, cutting P50 production latency by 39.0% with 2.78x faster inference."
+- id: 10.1145/3837062.3838881
+  canonical_id: doi:10.1145/3837062.3838881
+  channel: doi
+  title: "Langium: A TypeScript-Based Language Workbench for Domain-Specific Languages"
+  authors:
+    - Johannes Meier
+    - Steven Smyth
+    - Benjamin Friedman Wilson
+    - Insa Fuhrmann
+  published: 2026-10-04
+  venue: Proceedings of the ACM/IEEE 29th International Conference on Model Driven Engineering Languages and Systems
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3837062.3838881
+  pdf_url: null
+  doi: 10.1145/3837062.3838881
+  domain: editor
+  subdomain: lsp-dsl-workbench
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-editor
+  summary: "Langium derives typed ASTs, cross-reference scopes, validation hooks, and LSP editor services from declarative EBNF-style grammar files."
 - id: 2607.25130v3
   canonical_id: arxiv:2607.25130
   channel: arxiv
@@ -7893,6 +8112,42 @@
   relation: validate
   sharbh_components: srx-pty
   summary: "WeaveBench measures long-horizon agent workflows across 114 hybrid CLI, editor, browser, and desktop tasks with a trajectory-aware anti-cheat judge."
+- id: 10.18653/2026.emnlp-main.969
+  canonical_id: doi:10.18653/2026.emnlp-main.969
+  channel: doi
+  title: "Evo-Harness: Context-to-Harness Skill Compilation for Self-Evolving Agents"
+  authors:
+    - Tianxin Wei
+    - Zhan Shi
+    - Minhua Lin
+    - Bing He
+    - Zewen Liu
+    - Yisi Sang
+    - Yuanchen Bei
+    - Xuying Ning
+    - Jiaru Zou
+    - Ting-Wei Li
+    - Xiao Lin
+    - Yanjun Zhao
+    - Chi Wang
+    - Benoit Dumoulin
+    - Dakuo Wang
+    - Jingrui He
+    - Hanqing Lu
+  published: 2026-01-01
+  venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.18653/2026.emnlp-main.969
+  pdf_url: null
+  doi: 10.18653/2026.emnlp-main.969
+  domain: terminal
+  subdomain: harness-skill-compilation
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-pty
+  summary: "Evo-Harness compiles failure traces and execution feedback from frozen agents into structured, reusable harness skills across sequential tasks."
 - id: 10.18653/2026.findings-emnlp.1427
   canonical_id: doi:10.18653/2026.findings-emnlp.1427
   channel: doi
@@ -8516,6 +8771,30 @@
   relation: counterpoint
   sharbh_components: "srx-relay, srx-proto"
   summary: This Electronics 2026 paper quantifies availability and CPU amplification costs across hybrid post-quantum TLS handshakes.
+- id: 10.1145/3822163.3827938
+  canonical_id: doi:10.1145/3822163.3827938
+  channel: doi
+  title: "u and i: Cooperative Multipath MASQUE Scheduling with HTTP/3 Prioritization"
+  authors:
+    - Daniel Petri
+    - Kilian Holzinger
+    - Marcel Kempf
+    - Sebastian Gallenmüller
+    - Georg Carle
+  published: 2026-07-20
+  venue: Proceedings of the 2026 Applied Networking Research Workshop
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.1145/3822163.3827938
+  pdf_url: null
+  doi: 10.1145/3822163.3827938
+  domain: transport
+  subdomain: masque-http3-priority
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-relay
+  summary: Cooperative multipath MASQUE uses RFC 9218 HTTP/3 urgency (u) and incremental (i) signals to pick per-flow schedulers with zero origin changes.
 - id: 2606.16924v3
   canonical_id: arxiv:2606.16924
   channel: arxiv
@@ -9217,6 +9496,32 @@
   relation: baseline
   sharbh_components: srx-voice
   summary: Next-Turn trains stream endpoint detectors to predict time-to-next-speech-onset directly from raw audio timestamps without manual labels.
+- id: 10.21437/interspeech.2026-2009
+  canonical_id: doi:10.21437/interspeech.2026-2009
+  channel: doi
+  title: "QuadVAD: Fine-Grained Speech Detection with a Compact Architecture"
+  authors:
+    - Ramakrishna Chaitanya Rachumallu
+    - Nivedita Chennupati
+    - Ankit Gupta
+    - Balaji Padmanaban
+    - ParvathiPriyanka Bolla
+    - Harish Rajamani
+    - Naveen Ambati
+  published: 2026-09-27
+  venue: Interspeech 2026
+  peer_reviewed: true
+  primary_category: crossref
+  abs_url: https://doi.org/10.21437/interspeech.2026-2009
+  pdf_url: null
+  doi: 10.21437/interspeech.2026-2009
+  domain: voice
+  subdomain: compact-4ms-vad
+  trust_tier: T1
+  grade_confidence: high
+  relation: adopt
+  sharbh_components: srx-voice
+  summary: QuadVAD pairs lightweight conv blocks with one LSTM cell in 25 KB to detect speech onset at 4 ms resolution and 0.0014 RTF.
 - id: 2608.10405v1
   canonical_id: arxiv:2608.10405
   channel: arxiv

@@ -1,5 +1,5 @@
 schema: sharbh.research-catalog/v1
-updated: 2026-12-26
+updated: 2026-12-27
 domains:
   - slug: agents
     title: Coding Agents and ADE Benchmarks
@@ -821,6 +821,27 @@ swept:
     admitted: 12
     rejected: 0
     notes: "Batch 39: admitted 12 peer-reviewed T1 DOIs (10 baseline + 2 adopt) across all 12 domains via OpenAlex+CrossRef (399 papers, 205 pr, 519 claims, d31/pr16/rec17/base6)."
+  - from: 2018-01-01
+    to: 2026-12-26
+    run: 2026-12-27
+    battery: targeted
+    domains:
+      - agents
+      - orchestration
+      - security
+      - verification
+      - memory
+      - decoding
+      - crdt
+      - fuzzing
+      - editor
+      - terminal
+      - transport
+      - voice
+    hits_evaluated: 120
+    admitted: 12
+    rejected: 0
+    notes: "Batch 40: admitted 12 peer-reviewed T1 adopt DOIs across all 12 domains via OpenAlex+CrossRef (411 papers, 217 pr, 531 claims, d32/pr17/rec18/ad10)."
 papers:
   - canonical_id: arxiv:2310.06770
     pinned_id: "2310.06770"
@@ -18986,6 +19007,527 @@ papers:
         sharbh_implication: Set 320 ms latency accuracy as a baseline for `srx-vad` pause detection inside `srx-collab` voice rooms.
         target_artifact: specs/collab.md
     limitations: Timestamp-only supervision does not encode semantic intent completion across multi-speaker crosstalk.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3861334
+    pinned_id: 10.1145/3861334
+    channel: doi
+    title: "Agentic Software Engineering: Foundational Pillars and a Research Roadmap"
+    authors:
+      - Ahmed E. Hassan
+      - Hao Li
+      - Dayi Lin
+      - Bram Adams
+      - Tse-Hsun Chen
+      - Yutaro Kashiwa
+      - Dong Qiu
+    published: 2026-11-05
+    venue: ACM Transactions on Software Engineering and Methodology
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3861334
+    pdf_url: null
+    doi: 10.1145/3861334
+    code_url: null
+    domain: agents
+    subdomain: agent-command-artifacts
+    sharbh_components:
+      - srx-agent
+    target_artifacts:
+      - specs/agent.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "SASE defines dual SE4H and SE4A modes with ACE command centers, AEE execution spaces, Merge-Readiness Packs, and Consultation Request Packs."
+    claims:
+      - id: C1
+        claim: Structured agent workflows separate human command centers from agent execution workspaces via explicit merge-readiness and consultation packs.
+        evidence: "ACM TOSEM 2026 roadmap specifies four pillars (Actors, Processes, Tools, Artifacts) for mixed human-agent software teams."
+        sharbh_implication: Adopt explicit Merge-Readiness Packs and Consultation Request Packs in `srx-agent` review queues and daemon handoffs.
+        target_artifact: specs/agent.md
+    limitations: Conceptual roadmap does not supply quantitative pass-rate benchmarks for specific pack formats.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1109/dapps69803.2026.00011
+    pinned_id: 10.1109/dapps69803.2026.00011
+    channel: doi
+    title: "Did:Crdt: Coordination-Free Decentralised Identifiers VIA Signed Crdts"
+    authors:
+      - "Hugo O'Connor"
+      - Claire Barnes
+    published: 2026-07-01
+    venue: 2026 IEEE International Conference on Decentralized Applications and Infrastructures (DAPPS)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/dapps69803.2026.00011
+    pdf_url: null
+    doi: 10.1109/dapps69803.2026.00011
+    code_url: null
+    domain: crdt
+    subdomain: signed-did-crdt
+    sharbh_components:
+      - srx-collab
+    target_artifacts:
+      - specs/collab.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: did:crdt models W3C DID documents as signed per-field CRDTs with offline BLAKE3-256 genesis and causal delivery without any ledger.
+    claims:
+      - id: C1
+        claim: Signed per-field CRDT deltas with causal delivery converge in microseconds offline while they resist Byzantine document forgery.
+        evidence: IEEE DAPPS 2026 Rust reference implementation validates property-based convergence with BLAKE3-256 content-addressed genesis.
+        sharbh_implication: Adopt signed per-field CRDT identity deltas inside `srx-collab` rooms for ledger-free peer key rotation.
+        target_artifact: specs/collab.md
+    limitations: Causal delivery requires peers to buffer out-of-order deltas until parent hashes arrive.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3770855.3818506
+    pinned_id: 10.1145/3770855.3818506
+    channel: doi
+    title: "Vectorizing the Trie: Efficient Constrained Decoding for LLM-based Generative Retrieval on Accelerators"
+    authors:
+      - Zhengyang Su
+      - Isay Katsman
+      - Yueqi Wang
+      - Ruining He
+      - Lukasz Heldt
+      - Raghunandan Keshavan
+      - Shao-Chuan Wang
+      - Xinyang Yi
+      - Mingyan Gao
+      - Onkar Dalal
+      - Lichan Hong
+      - Ed H. Chi
+      - Ningren Han
+    published: 2026-08-09
+    venue: Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and Data Mining V.2
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3770855.3818506
+    pdf_url: null
+    doi: 10.1145/3770855.3818506
+    code_url: null
+    domain: decoding
+    subdomain: vectorized-trie-constraints
+    sharbh_components:
+      - srx-llm
+    target_artifacts:
+      - specs/agent.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: STATIC flattens prefix tries into Compressed Sparse Row matrices so GPU and TPU kernels run constrained decode masks without irregular branches.
+    claims:
+      - id: C1
+        claim: CSR matrix tries run 948x faster than CPU tries and add 0.033 ms per decode step (0.25% total time).
+        evidence: ACM KDD 2026 production benchmarks compare STATIC against CPU tries and accelerator binary-search baselines at billion-user scale.
+        sharbh_implication: Adopt CSR-flattened prefix tables for fixed tool-ID and symbol-ID constraint masks inside `srx-llm`.
+        target_artifact: specs/agent.md
+    limitations: Static CSR tables suit fixed vocabularies and require rebuild cost when dynamic item sets churn.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3837062.3838881
+    pinned_id: 10.1145/3837062.3838881
+    channel: doi
+    title: "Langium: A TypeScript-Based Language Workbench for Domain-Specific Languages"
+    authors:
+      - Johannes Meier
+      - Steven Smyth
+      - Benjamin Friedman Wilson
+      - Insa Fuhrmann
+    published: 2026-10-04
+    venue: Proceedings of the ACM/IEEE 29th International Conference on Model Driven Engineering Languages and Systems
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3837062.3838881
+    pdf_url: null
+    doi: 10.1145/3837062.3838881
+    code_url: null
+    domain: editor
+    subdomain: lsp-dsl-workbench
+    sharbh_components:
+      - srx-editor
+    target_artifacts:
+      - specs/surfaces.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "Langium derives typed ASTs, cross-reference scopes, validation hooks, and LSP editor services from declarative EBNF-style grammar files."
+    claims:
+      - id: C1
+        claim: "Declarative single-source grammars unify AST generation, scope resolution, and LSP completion across desktop and web editors."
+        evidence: "ACM/IEEE MODELS 2026 tools paper documents Langium architecture across VS Code, Theia, and browser Monaco hosts."
+        sharbh_implication: "Adopt declarative grammar-to-LSP pipelines inside `srx-editor` for `.srx` configs, Cedar policies, and DSL plugins."
+        target_artifact: specs/surfaces.md
+    limitations: TypeScript runtime cannot embed directly inside `srxd`; Sharbh re-implements the pattern in pure Rust.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1109/sp63933.2026.00188
+    pinned_id: 10.1109/sp63933.2026.00188
+    channel: doi
+    title: "Batch Me If You Can: Coverage-Guided RPKI Fuzzing at Scale"
+    authors:
+      - Haya Schulmann
+      - Niklas Vogel
+    published: 2026-05-18
+    venue: 2026 IEEE Symposium on Security and Privacy (SP)
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1109/sp63933.2026.00188
+    pdf_url: null
+    doi: 10.1109/sp63933.2026.00188
+    code_url: null
+    domain: fuzzing
+    subdomain: multi-object-signed-fuzz
+    sharbh_components:
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: CAT applies non-sequential per-object coverage attribution and ASN.1 syntax-tree mutations that preserve signatures across linked RPKI repositories.
+    claims:
+      - id: C1
+        claim: "Batched multi-object fuzz runs achieve 66x throughput, cover 24% to 47% more paths, and find 21 unknown bugs (8 CVEs)."
+        evidence: IEEE S&P 2026 evaluation fuzzes major RPKI validators and assigns 8 CVEs with CVSS scores from 7.5 to 9.8.
+        sharbh_implication: "Adopt signature-aware batch mutation inside `srx-verify` fuzz lanes for `TUF`, `DSSE`, and `OrgMdm` bundle parsers."
+        target_artifact: specs/verify.md
+    limitations: Per-object coverage attribution depends on target-specific boundary hooks inside validator binaries.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.18653/v1/2025.naacl-long.449
+    pinned_id: 10.18653/v1/2025.naacl-long.449
+    channel: doi
+    title: Knowledge Graph-Guided Retrieval Augmented Generation
+    authors:
+      - Xiangrong Zhu
+      - Yuexiang Xie
+      - Yi Liu
+      - Yaliang Li
+      - Wei Hu
+    published: 2025-01-01
+    venue: "Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers)"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/v1/2025.naacl-long.449
+    pdf_url: null
+    doi: 10.18653/v1/2025.naacl-long.449
+    code_url: null
+    domain: memory
+    subdomain: graph-guided-rag
+    sharbh_components:
+      - srx-index
+    target_artifacts:
+      - specs/agent.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: KG2RAG links text chunks to extracted entity graphs to expand semantic seed hits and arrange coherent multi-hop context paragraphs.
+    claims:
+      - id: C1
+        claim: Graph-guided chunk expansion and structured context layout beat vector-only RAG on multi-hop retrieval and response fidelity.
+        evidence: NAACL 2025 long paper evaluates KG2RAG against semantic and graph baselines across HotpotQA benchmark variants.
+        sharbh_implication: Adopt AST and call-graph seed expansion inside `srx-index` before context-window paragraph assembly.
+        target_artifact: specs/agent.md
+    limitations: Offline triplet extraction adds index build latency and can inject noise when entity linkers err.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3754598.3754640
+    pinned_id: 10.1145/3754598.3754640
+    channel: doi
+    title: "Decision Shuffle: Efficient Pre-scheduling System for Push-based Shuffle in DAG Computing Frameworks"
+    authors:
+      - Shihao Zhang
+      - Chi Zhang
+      - Chentao Wu
+      - Jie Li
+      - Minyi Guo
+      - Hui Li
+      - Liqiang Zhang
+    published: 2025-09-08
+    venue: Proceedings of the 54th International Conference on Parallel Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3754598.3754640
+    pdf_url: null
+    doi: 10.1145/3754598.3754640
+    code_url: null
+    domain: orchestration
+    subdomain: dag-push-preschedule
+    sharbh_components:
+      - srx-kernel
+    target_artifacts:
+      - specs/kernel.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Decision Shuffle pre-plans push-based intermediate data routes inside DAG frameworks to avoid reactive merger hotspots and tail latency.
+    claims:
+      - id: C1
+        claim: Upfront route decisions for push-based DAG shuffles lower merger contention and job completion tail latency.
+        evidence: ICPP 2025 evaluation compares proactive push-shuffle plans against reactive pull and push baselines across DAG workloads.
+        sharbh_implication: Adopt upfront artifact-route plans across `srx-kernel` worker DAG stages before parallel batch fan-out.
+        target_artifact: specs/kernel.md
+    limitations: Static pre-plans can misallocate routes when sudden worker slowdowns skew task finish times.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3801119.3801125
+    pinned_id: 10.1145/3801119.3801125
+    channel: doi
+    title: "Towards Least-Privilege WebAssembly Applications: Transparent Interposition for WebAssembly Components"
+    authors:
+      - Olav Blaak
+      - Tom Van Cutsem
+    published: 2026-03-16
+    venue: "Companion Proceedings of the 10th International Conference on the Art, Science, and Engineering of Programming"
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3801119.3801125
+    pdf_url: null
+    doi: 10.1145/3801119.3801125
+    code_url: null
+    domain: security
+    subdomain: wasm-component-interposition
+    sharbh_components:
+      - srx-sandbox
+    target_artifacts:
+      - specs/sandbox.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Transparent component wraps interpose fine-grained runtime security policies at WebAssembly Component boundaries with zero guest or host changes.
+    claims:
+      - id: C1
+        claim: Interface-preserving wrapper components enforce dynamic least-privilege WASI policies without modifications to guest plugins or runtimes.
+        evidence: Programming 2026 paper presents a language-agnostic contract DSL that restricts coarse-grained WASI capabilities at runtime.
+        sharbh_implication: Adopt interface-preserving `Cedar` policy wrappers around third-party `WASI 0.3` plugins in `srx-sandbox`.
+        target_artifact: specs/sandbox.md
+    limitations: Extra cross-component calls add boundary overhead on high-frequency micro-RPC paths.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.18653/2026.emnlp-main.969
+    pinned_id: 10.18653/2026.emnlp-main.969
+    channel: doi
+    title: "Evo-Harness: Context-to-Harness Skill Compilation for Self-Evolving Agents"
+    authors:
+      - Tianxin Wei
+      - Zhan Shi
+      - Minhua Lin
+      - Bing He
+      - Zewen Liu
+      - Yisi Sang
+      - Yuanchen Bei
+      - Xuying Ning
+      - Jiaru Zou
+      - Ting-Wei Li
+      - Xiao Lin
+      - Yanjun Zhao
+      - Chi Wang
+      - Benoit Dumoulin
+      - Dakuo Wang
+      - Jingrui He
+      - Hanqing Lu
+    published: 2026-01-01
+    venue: Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.18653/2026.emnlp-main.969
+    pdf_url: null
+    doi: 10.18653/2026.emnlp-main.969
+    code_url: null
+    domain: terminal
+    subdomain: harness-skill-compilation
+    sharbh_components:
+      - srx-pty
+    target_artifacts:
+      - specs/pty.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: "Evo-Harness compiles failure traces and execution feedback from frozen agents into structured, reusable harness skills across sequential tasks."
+    claims:
+      - id: C1
+        claim: Two-stage execution reflection and harness updates distill reusable skills from noisy single-shot trajectories without weight edits.
+        evidence: "EMNLP 2026 evaluation validates Evo-Harness on TerminalBench2, SWE-bench, CL-Bench, tau-bench, and WebArena-Infinity."
+        sharbh_implication: Adopt human-reviewed skill compilation proposals in `srx-pty` sessions to refine `.agents/skills/` after verified fixes.
+        target_artifact: specs/pty.md
+    limitations: Unverified auto-written skills risk overfitting to one failure or unsafe rule drift without human sign-off.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1145/3822163.3827938
+    pinned_id: 10.1145/3822163.3827938
+    channel: doi
+    title: "u and i: Cooperative Multipath MASQUE Scheduling with HTTP/3 Prioritization"
+    authors:
+      - Daniel Petri
+      - Kilian Holzinger
+      - Marcel Kempf
+      - Sebastian Gallenmüller
+      - Georg Carle
+    published: 2026-07-20
+    venue: Proceedings of the 2026 Applied Networking Research Workshop
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1145/3822163.3827938
+    pdf_url: null
+    doi: 10.1145/3822163.3827938
+    code_url: null
+    domain: transport
+    subdomain: masque-http3-priority
+    sharbh_components:
+      - srx-relay
+    target_artifacts:
+      - specs/proto.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Cooperative multipath MASQUE uses RFC 9218 HTTP/3 urgency (u) and incremental (i) signals to pick per-flow schedulers with zero origin changes.
+    claims:
+      - id: C1
+        claim: RFC 9218 urgency and incremental flags let clients select proxy multipath schedulers per flow across heterogeneous links.
+        evidence: ACM/IRTF ANRW 2026 measurements on the open-source Nada MASQUE proxy show flow-tailored QoS without origin changes.
+        sharbh_implication: Adopt HTTP/3 `u` and `i` priority hints in `srx-relay` to separate interactive terminal frames from bulk blob sync.
+        target_artifact: specs/proto.md
+    limitations: Misconfigured client urgency values can starve background streams unless proxies enforce fairness caps.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.1007/978-3-031-98685-7_18
+    pinned_id: 10.1007/978-3-031-98685-7_18
+    channel: doi
+    title: "Charon: An Analysis Framework for Rust"
+    authors:
+      - Son Ho
+      - Guillaume Boisseau
+      - Lucas Franceschino
+      - Yoann Prak
+      - Aymeric Fromherz
+      - Jonathan Protzenko
+    published: 2025-01-01
+    venue: Lecture Notes in Computer Science
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.1007/978-3-031-98685-7_18
+    pdf_url: null
+    doi: 10.1007/978-3-031-98685-7_18
+    code_url: null
+    domain: verification
+    subdomain: rust-llbc-extractor
+    sharbh_components:
+      - srx-verify
+    target_artifacts:
+      - specs/verify.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: Charon hooks into rustc and cargo to emit a stable LLBC intermediate representation that decouples downstream Rust verifiers from compiler churn.
+    claims:
+      - id: C1
+        claim: "One stable LLBC extractor powers formal proofs (Aeneas), C translation (Eurydice), taint checks, and Rudra safety analyses."
+        evidence: CAV 2025 LNCS paper demonstrates four distinct Rust analysis clients built on top of Charon.
+        sharbh_implication: Adopt Charon LLBC output as the shared front-end for Aeneas and taint-analysis lanes inside `srx-verify`.
+        target_artifact: specs/verify.md
+    limitations: Compiler-internal extraction pins specific nightly `rustc` versions per Charon release.
+    cache_pdf_sha256: null
+    cache_text_sha256: null
+    admitted_on: 2026-12-26
+  - canonical_id: doi:10.21437/interspeech.2026-2009
+    pinned_id: 10.21437/interspeech.2026-2009
+    channel: doi
+    title: "QuadVAD: Fine-Grained Speech Detection with a Compact Architecture"
+    authors:
+      - Ramakrishna Chaitanya Rachumallu
+      - Nivedita Chennupati
+      - Ankit Gupta
+      - Balaji Padmanaban
+      - ParvathiPriyanka Bolla
+      - Harish Rajamani
+      - Naveen Ambati
+    published: 2026-09-27
+    venue: Interspeech 2026
+    peer_reviewed: true
+    primary_category: crossref
+    abs_url: https://doi.org/10.21437/interspeech.2026-2009
+    pdf_url: null
+    doi: 10.21437/interspeech.2026-2009
+    code_url: null
+    domain: voice
+    subdomain: compact-4ms-vad
+    sharbh_components:
+      - srx-voice
+    target_artifacts:
+      - specs/collab.md
+    relation: adopt
+    trust_tier: T1
+    adjudication: peer-reviewed
+    liveness: active
+    grade_confidence: high
+    confidence_domains:
+      - tier-default
+    summary: QuadVAD pairs lightweight conv blocks with one LSTM cell in 25 KB to detect speech onset at 4 ms resolution and 0.0014 RTF.
+    claims:
+      - id: C1
+        claim: A 25 KB neural VAD delivers 4 ms latency resolution at 0.0014 RTF on a laptop CPU for fast barge-in detection.
+        evidence: "Interspeech 2026 evaluation measures QuadVAD footprint, TIMIT onset accuracy, and real-time factor on a 13th Gen Core i7."
+        sharbh_implication: Adopt a compact 4 ms VAD option inside `srx-vad` to lower memory and barge-in latency below larger 32 ms windows.
+        target_artifact: specs/collab.md
+    limitations: Short 4 ms frames require downstream smoothing hysteresis to suppress transient keyboard-click false triggers.
     cache_pdf_sha256: null
     cache_text_sha256: null
     admitted_on: 2026-12-26
