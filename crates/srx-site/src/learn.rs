@@ -759,7 +759,14 @@ pub fn render_play_hub(
         "<section class=\"card\" aria-label=\"Vyuha 3D Tower Defense Quartet\">\n\
 <div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Interactive Concept Trainer &middot; Not a Runtime Benchmark</span> &middot; Act-2 &lt;= 10% Footer</div>\n\
 <h2>Vyuha 3D Tower Defense Quartet</h2>\n\
-<p class=\"muted\">Explore the four clean-room WebGL2 Tower Defense trainers across Sharbh, Shulni, Prangri, and Mandrh. Each game runs behind its own route-scoped CSP airlock.</p>\n\
+<p class=\"muted\">Explore the seven clean-room WebGL2 game genres across Sharbh, Shulni, Prangri, and Mandrh. Each game runs behind its own route-scoped CSP airlock.</p>\n\
+<div class=\"eyebrow\">VYUHA 3D RUNNER QUARTET</div>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Metro Rail (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/forge/\" rel=\"noopener noreferrer\">Forge Runner (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/skyrail/\" rel=\"noopener noreferrer\">Skyrail (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/ridge/\" rel=\"noopener noreferrer\">Summit Ridge (Mandrh) {}</a></p>\n\
+<div class=\"eyebrow\">VYUHA 3D MATCH-3 QUARTET</div>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Obsidian Vault (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/crucible/\" rel=\"noopener noreferrer\">Crucible Match (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prism/\" rel=\"noopener noreferrer\">Prism Match (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/vault/\" rel=\"noopener noreferrer\">Summit Vault (Mandrh) {}</a></p>\n\
+<div class=\"eyebrow\">VYUHA 3D BRICK-BREAKER QUARTET</div>\n\
+<p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Vault Breaker (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/anvil/\" rel=\"noopener noreferrer\">Anvil Breaker (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/shatter/\" rel=\"noopener noreferrer\">Prism Shatter (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/breaker/\" rel=\"noopener noreferrer\">Summit Breaker (Mandrh) {}</a></p>\n\
+<div class=\"eyebrow\">VYUHA 3D TOWER DEFENSE QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Bastion (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/citadel/\" rel=\"noopener noreferrer\">Alloy Citadel (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/beacon/\" rel=\"noopener noreferrer\">Prism Beacon (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/summit/\" rel=\"noopener noreferrer\">Summit Bastion (Mandrh) {}</a></p>\n\
 <div class=\"eyebrow\">VYUHA 3D TACTICAL PINBALL QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Pinball (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/piston/\" rel=\"noopener noreferrer\">Forge Piston (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/ricochet/\" rel=\"noopener noreferrer\">Prism Ricochet (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/latch/\" rel=\"noopener noreferrer\">Summit Latch (Mandrh) {}</a></p>\n\
@@ -768,6 +775,21 @@ pub fn render_play_hub(
 <div class=\"eyebrow\">VYUHA 3D SPACE RAIL-SHOOTER QUARTET</div>\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Vanguard (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/starforge/\" rel=\"noopener noreferrer\">Forge Nova (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/pulsar/\" rel=\"noopener noreferrer\">Prism Pulsar (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/sentinel/\" rel=\"noopener noreferrer\">Summit Sentinel (Mandrh) {}</a></p>\
 </section>\n",
+        href("/learn/play/metro/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        href("/learn/play/vault/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        href("/learn/play/breaker/"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
+        icon("arrow-right"),
         href("/learn/play/bastion/"),
         icon("arrow-right"),
         icon("arrow-right"),
