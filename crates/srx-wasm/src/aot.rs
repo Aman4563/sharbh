@@ -710,7 +710,7 @@ impl WasmtimeAotHost {
                             else {
                                 return -1;
                             };
-                            if id == 0 {
+                            if id == 0 || dst.checked_add(32).is_none() {
                                 return -1;
                             }
                             let Ok(digest) = caller.data().ctx.cas_table.digest(id) else {
@@ -838,8 +838,11 @@ impl WasmtimeAotHost {
                                 return -1;
                             };
                             if tl == 0
+                                || pl == 0
                                 || tl > crate::runtime::MAX_EVENT_TOPIC_BYTES
                                 || pl > crate::runtime::MAX_EVENT_PAYLOAD_BYTES
+                                || tp.checked_add(tl).is_none()
+                                || pp.checked_add(pl).is_none()
                             {
                                 return -1;
                             }

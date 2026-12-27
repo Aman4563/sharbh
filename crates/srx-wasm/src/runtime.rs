@@ -31,6 +31,8 @@ pub const MAX_INVOCATION_EVENTS: usize = 64;
 pub const MAX_EVENT_TOPIC_BYTES: usize = 128;
 /// Maximum byte length of one event JSON payload (`4 KiB`).
 pub const MAX_EVENT_PAYLOAD_BYTES: usize = 4 * 1024;
+/// Maximum JSON nesting depth accepted in one `event-stream` payload.
+pub const MAX_EVENT_JSON_DEPTH: usize = 32;
 /// Maximum accepted outliner patch proposals per plugin invocation (`FF-236`).
 pub const MAX_OUTLINER_PROPOSALS: usize = 16;
 /// Maximum byte length of one outliner patch target path (`FF-236`).
@@ -507,12 +509,52 @@ pub struct InvocationEvent {
 }
 
 fn sanitize_event_text(raw: &str) -> String {
+    let bytes = raw.as_bytes();
     let mut out = String::with_capacity(raw.len());
-    for ch in raw.chars() {
-        if crate::is_invisible_format(ch) {
-            continue;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b {
+            match bytes.get(i + 1).copied() {
+                Some(b'[') => {
+                    i += 2;
+                    while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                        i += 1;
+                    }
+                    if i < bytes.len() {
+                        i += 1;
+                    }
+                    continue;
+                }
+                Some(b']') => {
+                    i += 2;
+                    while i < bytes.len() {
+                        if bytes[i] == 0x07 {
+                            i += 1;
+                            break;
+                        }
+                        if bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'\\') {
+                            i += 2;
+                            break;
+                        }
+                        i += 1;
+                    }
+                    continue;
+                }
+                Some(b) if (0x40..=0x5a).contains(&b) || b == b'\\' || b == b'-' || b == b'_' => {
+                    i += 2;
+                    continue;
+                }
+                _ => {
+                    i += 1;
+                    continue;
+                }
+            }
         }
-        if ch == '\r' {
+        let Some(ch) = raw[i..].chars().next() else {
+            break;
+        };
+        i += ch.len_utf8();
+        if crate::is_invisible_format(ch) || ch == '\r' {
             continue;
         }
         if ch == '\n' || ch == '\t' {
@@ -525,6 +567,16 @@ fn sanitize_event_text(raw: &str) -> String {
         out.push(ch);
     }
     out
+}
+
+fn event_json_depth(val: &serde_json::Value) -> usize {
+    match val {
+        serde_json::Value::Array(items) => {
+            1 + items.iter().map(event_json_depth).max().unwrap_or(0)
+        }
+        serde_json::Value::Object(map) => 1 + map.values().map(event_json_depth).max().unwrap_or(0),
+        _ => 0,
+    }
 }
 
 /// Bounded, sanitize-before-redact event log scoped to one `sharbh:core@2.0.0` invocation.
@@ -563,23 +615,35 @@ impl InvocationEventLog {
         if self.events.len() >= MAX_INVOCATION_EVENTS {
             return Err(WasmError::MemoryLimitExceeded);
         }
-        let clean_topic_raw = topic.trim();
-        if clean_topic_raw.is_empty()
-            || clean_topic_raw.len() > MAX_EVENT_TOPIC_BYTES
-            || clean_topic_raw
-                .chars()
-                .any(|c| c.is_control() || crate::is_invisible_format(c))
+        if topic.is_empty()
+            || topic.len() > MAX_EVENT_TOPIC_BYTES
+            || topic.trim() != topic
+            || !topic
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':'))
         {
             return Err(WasmError::InvalidModule(
-                "event topic must be 1..=128 non-control, non-invisible bytes".to_owned(),
+                "event topic must be 1..=128 ASCII [A-Za-z0-9._:-] bytes".to_owned(),
+            ));
+        }
+        if payload_json.is_empty() {
+            return Err(WasmError::InvalidModule(
+                "event payload must not be empty".to_owned(),
             ));
         }
         if payload_json.len() > MAX_EVENT_PAYLOAD_BYTES {
             return Err(WasmError::MemoryLimitExceeded);
         }
-        // Sanitize control/bidi/invisible characters before secret matching so split tokens match.
-        let stripped_topic = sanitize_event_text(clean_topic_raw);
+        // Sanitize ANSI/control/bidi/invisible characters before JSON validation and secret matching.
+        let stripped_topic = sanitize_event_text(topic);
         let stripped_payload = sanitize_event_text(payload_json);
+        let parsed: serde_json::Value = serde_json::from_str(&stripped_payload)
+            .map_err(|_| WasmError::InvalidModule("event payload must be valid JSON".to_owned()))?;
+        if event_json_depth(&parsed) > MAX_EVENT_JSON_DEPTH {
+            return Err(WasmError::InvalidModule(
+                "event payload JSON exceeds max nesting depth".to_owned(),
+            ));
+        }
         let matcher = srx_policy::LinearSecretMatcher::new();
         let (safe_topic, topic_hits) = srx_policy::SecretMatcher::redact(&matcher, &stripped_topic);
         let (safe_payload, payload_hits) =
@@ -1733,12 +1797,31 @@ mod tests {
         assert!(!ev.payload_json.contains("ghp_"));
         assert!(!ev.payload_json.contains('\u{202E}'));
 
+        let split_ansi = "{\"tok\":\"ghp_\x1b[31mabcdefghijklmnopqrstuvwxyz1234567890\x1b[0m\",\"t\":\"\x1b]0;title\x07ok\"}";
+        log.emit("audit.ansi", split_ansi)?;
+        let ev_ansi = &log.events()[1];
+        assert!(ev_ansi.redacted_hits >= 1);
+        assert!(!ev_ansi.payload_json.contains("ghp_"));
+        assert!(!ev_ansi.payload_json.contains("[31m"));
+        assert!(!ev_ansi.payload_json.contains("title"));
+
+        for bad_topic in ["", " audit.event ", "audit/event", "bad\u{202E}topic"] {
+            assert!(
+                matches!(log.emit(bad_topic, "{}"), Err(WasmError::InvalidModule(_))),
+                "expected invalid topic rejected: {bad_topic:?}"
+            );
+        }
         assert!(matches!(
-            log.emit("", "{}"),
+            log.emit("audit.empty", ""),
             Err(WasmError::InvalidModule(_))
         ));
         assert!(matches!(
-            log.emit("bad\u{202E}topic", "{}"),
+            log.emit("audit.badjson", "not-json"),
+            Err(WasmError::InvalidModule(_))
+        ));
+        let deep = format!("{}{}", "[".repeat(35), "]".repeat(35));
+        assert!(matches!(
+            log.emit("audit.deep", &deep),
             Err(WasmError::InvalidModule(_))
         ));
         let huge = "a".repeat(MAX_EVENT_PAYLOAD_BYTES + 1);
@@ -1746,8 +1829,8 @@ mod tests {
             log.emit("audit.huge", &huge),
             Err(WasmError::MemoryLimitExceeded)
         ));
-        for idx in 1..MAX_INVOCATION_EVENTS {
-            log.emit(&format!("audit.e{idx}"), "{}")?;
+        while log.len() < MAX_INVOCATION_EVENTS {
+            log.emit(&format!("audit.e{}", log.len()), "{}")?;
         }
         assert!(matches!(
             log.emit("audit.overflow", "{}"),
