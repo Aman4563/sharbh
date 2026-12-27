@@ -80,6 +80,7 @@ pub struct ArchSpec {
     pub expert_count: usize,
     pub expert_used_count: usize,
     pub norm_topk_prob: bool,
+    pub qk_norm_full_proj: bool,
 }
 
 fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
@@ -93,12 +94,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "gemma3" => Some("gemma3"),
         "granite" => Some("granite"),
         "granitemoe" => Some("granitemoe"),
+        "olmo2" => Some("olmo2"),
+        "olmoe" => Some("olmoe"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -106,6 +109,9 @@ impl ArchSpec {
 
         let raw_expert_count =
             meta_u32(ct, &format!("{prefix}.expert_count")).unwrap_or(0) as usize;
+        if arch == "olmoe" && raw_expert_count <= 1 {
+            candle_core::bail!("olmoe requires expert_count > 1, got {raw_expert_count}");
+        }
         if raw_expert_count > MAX_GQA_EXPERTS {
             candle_core::bail!("invalid expert_count={raw_expert_count} (0..={MAX_GQA_EXPERTS})");
         }
@@ -205,10 +211,20 @@ impl ArchSpec {
         if !rope_freq_base.is_finite() || rope_freq_base <= 0.0 {
             candle_core::bail!("invalid rope_freq_base={rope_freq_base}");
         }
+        let sliding_window = meta_u32(ct, &format!("{prefix}.attention.sliding_window"))
+            .and_then(|v| (v > 0).then_some(v as usize));
         let rope_freq_base_local = if arch == "gemma3" {
             let local = meta_f32(ct, "gemma3.rope.local_freq_base")
                 .map(f64::from)
                 .unwrap_or(10_000.0);
+            if !local.is_finite() || local <= 0.0 {
+                candle_core::bail!("invalid rope_freq_base_local={local}");
+            }
+            Some(local)
+        } else if arch == "olmo2" && sliding_window.is_some() {
+            let local = meta_f32(ct, "olmo2.rope.freq_base_swa")
+                .map(f64::from)
+                .unwrap_or(rope_freq_base);
             if !local.is_finite() || local <= 0.0 {
                 candle_core::bail!("invalid rope_freq_base_local={local}");
             }
@@ -219,19 +235,19 @@ impl ArchSpec {
         let rope_scaling = parse_rope_scaling(ct, prefix, context_length)?;
         let rope_is_neox = matches!(
             arch,
-            "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe" | "phi3" | "gemma3"
+            "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe" | "phi3" | "gemma3" | "olmo2" | "olmoe"
         );
-        let sliding_window = meta_u32(ct, &format!("{prefix}.attention.sliding_window"))
-            .and_then(|v| (v > 0).then_some(v as usize));
-        let sliding_window_pattern = if arch == "gemma3" {
-            let raw_pat = meta_u32(ct, "gemma3.attention.sliding_window_pattern")
-                .or_else(|| meta_u32(ct, "gemma3.attention.sliding_window_type"));
+        let qk_norm_full_proj = matches!(arch, "olmo2" | "olmoe");
+        let sliding_window_pattern = if matches!(arch, "gemma3" | "olmo2") {
+            let raw_pat = meta_u32(ct, &format!("{prefix}.attention.sliding_window_pattern"))
+                .or_else(|| meta_u32(ct, &format!("{prefix}.attention.sliding_window_type")));
             if raw_pat == Some(0) {
                 candle_core::bail!("invalid sliding_window_pattern=0");
             }
+            let default_pat = if arch == "olmo2" { 4 } else { 6 };
             match raw_pat {
                 Some(p) => Some(p as usize),
-                None if sliding_window.is_some() => Some(6),
+                None if sliding_window.is_some() => Some(default_pat),
                 None => None,
             }
         } else {
@@ -317,6 +333,7 @@ impl ArchSpec {
             expert_count,
             expert_used_count,
             norm_topk_prob,
+            qk_norm_full_proj,
         })
     }
 }
@@ -745,16 +762,16 @@ struct GqaLayer {
     wo: QMatMul,
     q_norm: Option<RmsNorm>,
     k_norm: Option<RmsNorm>,
-    attn_norm: RmsNorm,
+    attn_norm: Option<RmsNorm>,
     post_attn_norm: Option<RmsNorm>,
-    ffn_norm: RmsNorm,
+    ffn_norm: Option<RmsNorm>,
     post_ffn_norm: Option<RmsNorm>,
     sliding_window: Option<usize>,
     use_local_rope: bool,
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, and Gemma3.
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, and OLMoE.
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -2335,29 +2352,66 @@ fn load_gqa_layers<R: Read + Seek>(
             }
         };
 
-        let q_norm = load_opt_rms_norm(
-            ct,
-            reader,
-            &format!("{pfx}.attn_q_norm.weight"),
-            spec.rms_norm_eps,
-            device,
-        )?;
-        let k_norm = load_opt_rms_norm(
-            ct,
-            reader,
-            &format!("{pfx}.attn_k_norm.weight"),
-            spec.rms_norm_eps,
-            device,
-        )?;
+        let q_norm_name = format!("{pfx}.attn_q_norm.weight");
+        let k_norm_name = format!("{pfx}.attn_k_norm.weight");
+        let expected_q_norm_len = if spec.qk_norm_full_proj {
+            expected_q_dim
+        } else {
+            spec.head_dim
+        };
+        let expected_k_norm_len = if spec.qk_norm_full_proj {
+            expected_kv_dim
+        } else {
+            spec.head_dim
+        };
+        if let Some(info) = ct.tensor_infos.get(&q_norm_name)
+            && info.shape.dims() != [expected_q_norm_len]
+        {
+            candle_core::bail!(
+                "{q_norm_name} shape mismatch: expected [{expected_q_norm_len}], got {:?}",
+                info.shape.dims()
+            );
+        }
+        if let Some(info) = ct.tensor_infos.get(&k_norm_name)
+            && info.shape.dims() != [expected_k_norm_len]
+        {
+            candle_core::bail!(
+                "{k_norm_name} shape mismatch: expected [{expected_k_norm_len}], got {:?}",
+                info.shape.dims()
+            );
+        }
+        let q_norm = load_opt_rms_norm(ct, reader, &q_norm_name, spec.rms_norm_eps, device)?;
+        let k_norm = load_opt_rms_norm(ct, reader, &k_norm_name, spec.rms_norm_eps, device)?;
 
-        let attn_norm = RmsNorm::from_qtensor(
-            ct.tensor(reader, &format!("{pfx}.attn_norm.weight"), device)?,
-            spec.rms_norm_eps,
-        )?;
-        let ffn_norm = RmsNorm::from_qtensor(
-            ct.tensor(reader, &format!("{pfx}.ffn_norm.weight"), device)?,
-            spec.rms_norm_eps,
-        )?;
+        let (attn_norm, ffn_norm) = if spec.arch == "olmo2" {
+            (
+                load_opt_rms_norm(
+                    ct,
+                    reader,
+                    &format!("{pfx}.attn_norm.weight"),
+                    spec.rms_norm_eps,
+                    device,
+                )?,
+                load_opt_rms_norm(
+                    ct,
+                    reader,
+                    &format!("{pfx}.ffn_norm.weight"),
+                    spec.rms_norm_eps,
+                    device,
+                )?,
+            )
+        } else {
+            (
+                Some(RmsNorm::from_qtensor(
+                    ct.tensor(reader, &format!("{pfx}.attn_norm.weight"), device)?,
+                    spec.rms_norm_eps,
+                )?),
+                Some(RmsNorm::from_qtensor(
+                    ct.tensor(reader, &format!("{pfx}.ffn_norm.weight"), device)?,
+                    spec.rms_norm_eps,
+                )?),
+            )
+        };
 
         let ffn = if spec.expert_count > 1
             && ct
@@ -2510,20 +2564,35 @@ fn load_gqa_layers<R: Read + Seek>(
             })
         };
 
-        let post_attn_norm = load_opt_rms_norm(
-            ct,
-            reader,
-            &format!("{pfx}.post_attention_norm.weight"),
-            spec.rms_norm_eps,
-            device,
-        )?;
-        let post_ffn_norm = load_opt_rms_norm(
-            ct,
-            reader,
-            &format!("{pfx}.post_ffw_norm.weight"),
-            spec.rms_norm_eps,
-            device,
-        )?;
+        let (post_attn_norm, post_ffn_norm) = if spec.arch == "olmo2" {
+            (
+                Some(RmsNorm::from_qtensor(
+                    ct.tensor(reader, &format!("{pfx}.post_attention_norm.weight"), device)?,
+                    spec.rms_norm_eps,
+                )?),
+                Some(RmsNorm::from_qtensor(
+                    ct.tensor(reader, &format!("{pfx}.post_ffw_norm.weight"), device)?,
+                    spec.rms_norm_eps,
+                )?),
+            )
+        } else {
+            (
+                load_opt_rms_norm(
+                    ct,
+                    reader,
+                    &format!("{pfx}.post_attention_norm.weight"),
+                    spec.rms_norm_eps,
+                    device,
+                )?,
+                load_opt_rms_norm(
+                    ct,
+                    reader,
+                    &format!("{pfx}.post_ffw_norm.weight"),
+                    spec.rms_norm_eps,
+                    device,
+                )?,
+            )
+        };
         let is_sliding = spec
             .sliding_window_pattern
             .is_none_or(|p| !(layer_idx + 1).is_multiple_of(p));
@@ -2653,7 +2722,10 @@ fn run_gqa_layers(
 
     for (layer_idx, layer) in layers.iter().enumerate() {
         let residual = &h;
-        let x = layer.attn_norm.forward(&h)?;
+        let x = match layer.attn_norm.as_ref() {
+            Some(an) => an.forward(&h)?,
+            None => h.clone(),
+        };
 
         let layer_rope = if layer.use_local_rope {
             local_rope.as_ref().unwrap_or(&global_rope)
@@ -2735,7 +2807,7 @@ fn run_gqa_layers(
                 }
             }
         } else {
-            let (q_lin, k_lin, v_lin) = match &layer.qkv {
+            let (mut q_lin, mut k_lin, v_lin) = match &layer.qkv {
                 QkvProj::FusedQkv {
                     wqkv,
                     bqkv,
@@ -2788,6 +2860,15 @@ fn run_gqa_layers(
                 ),
             };
 
+            if spec.qk_norm_full_proj {
+                if let Some(ref qn) = layer.q_norm {
+                    q_lin = qn.forward(&q_lin)?;
+                }
+                if let Some(ref kn) = layer.k_norm {
+                    k_lin = kn.forward(&k_lin)?;
+                }
+            }
+
             let (mut q, mut k, v) = if seq_len == 1 {
                 (
                     q_lin.reshape((1, n_head, 1, head_dim))?,
@@ -2812,17 +2893,19 @@ fn run_gqa_layers(
             };
 
             // Qwen3 applies per-head QK RMSNorm strictly before RoPE.
-            if let Some(ref qn) = layer.q_norm {
-                let q_flat = q.flatten(0, 2)?;
-                q = qn
-                    .forward(&q_flat)?
-                    .reshape((1, n_head, seq_len, head_dim))?;
-            }
-            if let Some(ref kn) = layer.k_norm {
-                let k_flat = k.flatten(0, 2)?;
-                k = kn
-                    .forward(&k_flat)?
-                    .reshape((1, n_kv_head, seq_len, head_dim))?;
+            if !spec.qk_norm_full_proj {
+                if let Some(ref qn) = layer.q_norm {
+                    let q_flat = q.flatten(0, 2)?;
+                    q = qn
+                        .forward(&q_flat)?
+                        .reshape((1, n_head, seq_len, head_dim))?;
+                }
+                if let Some(ref kn) = layer.k_norm {
+                    let k_flat = k.flatten(0, 2)?;
+                    k = kn
+                        .forward(&k_flat)?
+                        .reshape((1, n_kv_head, seq_len, head_dim))?;
+                }
             }
 
             let q = apply_rope(
@@ -2913,7 +2996,10 @@ fn run_gqa_layers(
         h = (proj + residual)?;
 
         let mlp_residual = &h;
-        let norm2 = layer.ffn_norm.forward(&h)?;
+        let norm2 = match layer.ffn_norm.as_ref() {
+            Some(fnorm) => fnorm.forward(&h)?,
+            None => h.clone(),
+        };
         let mut mlp_out = layer.ffn.forward(&norm2)?;
         if let Some(ref pfn) = layer.post_ffn_norm {
             mlp_out = pfn.forward(&mlp_out)?;

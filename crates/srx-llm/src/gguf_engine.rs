@@ -54,6 +54,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "gemma3"
             | "granite"
             | "granitemoe"
+            | "olmo2"
+            | "olmoe"
     )
 }
 
@@ -243,6 +245,7 @@ enum ChatTemplateStyle {
     Phi3,
     Gemma,
     Granite,
+    Olmo,
     Raw,
 }
 
@@ -1092,7 +1095,7 @@ fn collect_stop_tokens(
     (stops, eot)
 }
 
-/// Detects `ChatML`, `Llama-3`, `Phi3`, `Gemma`, or raw prompt style from embedded tokenizer special tokens.
+/// Detects `ChatML`, `Llama-3`, `Phi3`, `Gemma`, `Granite`, `Olmo`, or raw prompt style from embedded tokenizer special tokens.
 fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateStyle, bool) {
     let has_tok = |t: &str| tokenizer.token_to_id(t).is_some_and(|id| id < vocab_u32);
     let has_think = has_tok("<think>") && has_tok("</think>");
@@ -1105,6 +1108,8 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         (ChatTemplateStyle::Llama3, has_think)
     } else if has_tok("<|user|>") && has_tok("<|assistant|>") && has_tok("<|end|>") {
         (ChatTemplateStyle::Phi3, has_think)
+    } else if has_tok("<|user|>") && has_tok("<|assistant|>") && has_tok("<|endoftext|>") {
+        (ChatTemplateStyle::Olmo, has_think)
     } else if has_tok("<start_of_turn>") && has_tok("<end_of_turn>") {
         (ChatTemplateStyle::Gemma, has_think)
     } else if has_tok("<|start_of_role|>")
@@ -1175,6 +1180,13 @@ fn format_instruct_prompt<'a>(
                 std::borrow::Cow::Owned(format!(
                     "<|start_of_role|>user<|end_of_role|>{prompt}<|end_of_text|>\n<|start_of_role|>assistant<|end_of_role|>"
                 ))
+            }
+        }
+        ChatTemplateStyle::Olmo => {
+            if prompt.contains("<|user|>") || prompt.contains("<|assistant|>") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else {
+                std::borrow::Cow::Owned(format!("<|user|>\n{prompt}\n<|assistant|>\n"))
             }
         }
     }
@@ -1404,6 +1416,8 @@ fn load_weights_on_device(
         "gemma3" => Some("gemma3"),
         "granite" => Some("granite"),
         "granitemoe" => Some("granitemoe"),
+        "olmo2" => Some("olmo2"),
+        "olmoe" => Some("olmoe"),
         _ => None,
     };
     let n_expert = prefix
@@ -1414,7 +1428,14 @@ fn load_weights_on_device(
         && (backend == KvBackend::Native
             || matches!(
                 arch,
-                "phi3" | "gemma3" | "qwen2moe" | "qwen3moe" | "granite" | "granitemoe"
+                "phi3"
+                    | "gemma3"
+                    | "qwen2moe"
+                    | "qwen3moe"
+                    | "granite"
+                    | "granitemoe"
+                    | "olmo2"
+                    | "olmoe"
             )
             || n_expert > 1)
     {
@@ -1885,10 +1906,21 @@ mod tests {
         phi3_vocab.insert("<|user|>".to_owned(), 0u32);
         phi3_vocab.insert("<|assistant|>".to_owned(), 1u32);
         phi3_vocab.insert("<|end|>".to_owned(), 2u32);
+        phi3_vocab.insert("<|endoftext|>".to_owned(), 3u32);
         let phi3_tok = Tokenizer::new(BPE::new(phi3_vocab, Vec::new()));
         assert_eq!(
-            detect_chat_template(&phi3_tok, 3),
+            detect_chat_template(&phi3_tok, 4),
             (ChatTemplateStyle::Phi3, false)
+        );
+
+        let mut olmo_vocab = Vocab::default();
+        olmo_vocab.insert("<|user|>".to_owned(), 0u32);
+        olmo_vocab.insert("<|assistant|>".to_owned(), 1u32);
+        olmo_vocab.insert("<|endoftext|>".to_owned(), 2u32);
+        let olmo_tok = Tokenizer::new(BPE::new(olmo_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&olmo_tok, 3),
+            (ChatTemplateStyle::Olmo, false)
         );
 
         let mut gemma_vocab = Vocab::default();
@@ -2087,6 +2119,47 @@ mod tests {
                 &wrapped_granite
             ),
             wrapped_granite
+        );
+
+        // Olmo wrapping, EditPredict raw preservation, and idempotency.
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Olmo,
+                false,
+                ModelIntent::EditPredict,
+                &json_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_olmo = format_instruct_prompt(
+            ChatTemplateStyle::Olmo,
+            false,
+            ModelIntent::Quick,
+            &json_g,
+            "hi",
+        );
+        assert_eq!(wrapped_olmo, "<|user|>\nhi\n<|assistant|>\n");
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Olmo,
+                false,
+                ModelIntent::Quick,
+                &json_g,
+                &wrapped_olmo
+            ),
+            wrapped_olmo
+        );
+        let pre_asst = "<|assistant|>\npartial";
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Olmo,
+                false,
+                ModelIntent::Quick,
+                &json_g,
+                pre_asst
+            ),
+            pre_asst
         );
     }
 

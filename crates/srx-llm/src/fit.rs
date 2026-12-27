@@ -2509,7 +2509,8 @@ pub fn effective_kv_layer_tokens_for_range(
         let pattern = summary
             .sliding_window_pattern
             .filter(|&p| p > 0)
-            .or_else(|| (summary.architecture == "gemma3").then_some(6));
+            .or_else(|| (summary.architecture == "gemma3").then_some(6))
+            .or_else(|| (summary.architecture == "olmo2").then_some(4));
         let swa_cap = w
             .saturating_add(SWA_RING_SLACK_TOKENS as u32)
             .min(ctx_tokens);
@@ -3686,6 +3687,24 @@ mod tests {
             fit_m.kv_cache_mib * 3 < fit_d.kv_cache_mib,
             "expected all-SWA mistral kv ({}) < 33% of dense ({})",
             fit_m.kv_cache_mib,
+            fit_d.kv_cache_mib
+        );
+
+        let mut olmo2_swa = dense.clone();
+        olmo2_swa.architecture = "olmo2".to_owned();
+        olmo2_swa.sliding_window = Some(4_096);
+        olmo2_swa.sliding_window_pattern = None;
+        let eff_olmo = super::effective_kv_layer_tokens_for_range(&olmo2_swa, 0, 8, 16_384);
+        assert_eq!(
+            eff_olmo,
+            6 * (4_096 + super::SWA_RING_SLACK_TOKENS as u128) + 2 * 16_384
+        );
+        let fit_o =
+            predict_fit_from_summary_with_kv_quant(&olmo2_swa, 16_384, 3_600, KvQuantMode::F16);
+        assert!(
+            fit_o.kv_cache_mib < fit_d.kv_cache_mib,
+            "expected olmo2 hybrid SWA kv ({}) < dense ({})",
+            fit_o.kv_cache_mib,
             fit_d.kv_cache_mib
         );
     }

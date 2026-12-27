@@ -4747,3 +4747,755 @@ fn gqa_granite_dense_and_moe_multipliers_match_reference_and_stage_parity() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn ref_rope_neox_div(x: &Tensor, pos_start: usize, freq_base: f64, divisor: f64) -> Tensor {
+    let (b, h, s, d) = x.dims4().unwrap_or_else(|e| panic!("rope_neox dims4: {e}"));
+    let half = d / 2;
+    let data = x
+        .flatten_all()
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("rope_neox data: {e}"));
+    let mut out = data.clone();
+    for bi in 0..b {
+        for hi in 0..h {
+            for si in 0..s {
+                let pos = (pos_start + si) as f64;
+                let base = ((bi * h + hi) * s + si) * d;
+                for i in 0..half {
+                    let freq = (1.0 / freq_base.powf((2 * i) as f64 / d as f64)) / divisor;
+                    let ang = pos * freq;
+                    let c = ang.cos() as f32;
+                    let sn = ang.sin() as f32;
+                    let x0 = data[base + i];
+                    let x1 = data[base + i + half];
+                    out[base + i] = x0 * c - x1 * sn;
+                    out[base + i + half] = x0 * sn + x1 * c;
+                }
+            }
+        }
+    }
+    Tensor::from_vec(out, (b, h, s, d), &Device::Cpu)
+        .unwrap_or_else(|e| panic!("ref rope_neox tensor: {e}"))
+}
+
+fn write_synthetic_olmo_gguf(
+    path: &Path,
+    is_moe: bool,
+    sliding_window: Option<u32>,
+    rope_scale_linear: Option<f32>,
+    omit_post_attn_norm: bool,
+    wrong_q_norm_per_head: bool,
+) {
+    const VOCAB: usize = 64;
+    const BLOCKS: usize = 4;
+    const HEAD_DIM: usize = 32;
+    const HEADS: usize = 2;
+    const KV_HEADS: usize = 1;
+    const HIDDEN: usize = HEADS * HEAD_DIM;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = KV_HEADS * HEAD_DIM;
+    const INTER: usize = 128;
+    const EXPERTS: usize = 4;
+    const TOP_K: usize = 2;
+
+    let arch = if is_moe { "olmoe" } else { "olmo2" };
+    let (vocab_vals, token_types) = tiny_vocab_values(VOCAB);
+    let mut metadata: Vec<(String, gguf_file::Value)> = vec![
+        (
+            "general.architecture".to_owned(),
+            gguf_file::Value::String(arch.to_owned()),
+        ),
+        (
+            format!("{arch}.attention.head_count"),
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            format!("{arch}.attention.head_count_kv"),
+            gguf_file::Value::U32(KV_HEADS as u32),
+        ),
+        (
+            format!("{arch}.block_count"),
+            gguf_file::Value::U32(BLOCKS as u32),
+        ),
+        (
+            format!("{arch}.embedding_length"),
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        (format!("{arch}.context_length"), gguf_file::Value::U32(256)),
+        (
+            format!("{arch}.attention.layer_norm_rms_epsilon"),
+            gguf_file::Value::F32(1e-5),
+        ),
+        (
+            format!("{arch}.rope.freq_base"),
+            gguf_file::Value::F32(10_000.0),
+        ),
+        (
+            "tokenizer.ggml.model".to_owned(),
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.pre".to_owned(),
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.tokens".to_owned(),
+            gguf_file::Value::Array(vocab_vals),
+        ),
+        (
+            "tokenizer.ggml.merges".to_owned(),
+            gguf_file::Value::Array(Vec::new()),
+        ),
+        (
+            "tokenizer.ggml.token_type".to_owned(),
+            gguf_file::Value::Array(token_types),
+        ),
+        (
+            "tokenizer.ggml.bos_token_id".to_owned(),
+            gguf_file::Value::U32(0),
+        ),
+        (
+            "tokenizer.ggml.eos_token_id".to_owned(),
+            gguf_file::Value::U32(1),
+        ),
+    ];
+    if let Some(w) = sliding_window {
+        metadata.push((
+            format!("{arch}.attention.sliding_window"),
+            gguf_file::Value::U32(w),
+        ));
+    }
+    if let Some(f) = rope_scale_linear {
+        metadata.push((
+            format!("{arch}.rope.scaling.type"),
+            gguf_file::Value::String("linear".to_owned()),
+        ));
+        metadata.push((
+            format!("{arch}.rope.scaling.factor"),
+            gguf_file::Value::F32(f),
+        ));
+    }
+    if is_moe {
+        metadata.push((
+            format!("{arch}.expert_count"),
+            gguf_file::Value::U32(EXPERTS as u32),
+        ));
+        metadata.push((
+            format!("{arch}.expert_used_count"),
+            gguf_file::Value::U32(TOP_K as u32),
+        ));
+    }
+    let meta_refs: Vec<(&str, &gguf_file::Value)> =
+        metadata.iter().map(|(k, v)| (k.as_str(), v)).collect();
+
+    let mut owned: Vec<(String, QTensor)> = vec![
+        (
+            "token_embd.weight".to_owned(),
+            det_f32_fullrank(VOCAB, HIDDEN, 211, 0.12),
+        ),
+        ("output_norm.weight".to_owned(), norm_f32(HIDDEN, 0.27)),
+        (
+            "output.weight".to_owned(),
+            det_f32_fullrank(VOCAB, HIDDEN, 311, 0.12),
+        ),
+    ];
+    for l in 0..BLOCKS {
+        let base = (l as u64) * 1_000;
+        let sf = (l as f32) * 0.41;
+        if is_moe {
+            // OLMoE keeps pre-norms and has no post-norms.
+            owned.push((
+                format!("blk.{l}.attn_norm.weight"),
+                norm_f32(HIDDEN, 0.31 + sf),
+            ));
+            owned.push((
+                format!("blk.{l}.ffn_norm.weight"),
+                norm_f32(HIDDEN, 0.41 + sf),
+            ));
+        } else {
+            // OLMo 2 uses post-norms without pre-norms.
+            if !omit_post_attn_norm {
+                owned.push((
+                    format!("blk.{l}.post_attention_norm.weight"),
+                    norm_f32(HIDDEN, 0.51 + sf),
+                ));
+            }
+            owned.push((
+                format!("blk.{l}.post_ffw_norm.weight"),
+                norm_f32(HIDDEN, 0.61 + sf),
+            ));
+        }
+        owned.push((
+            format!("blk.{l}.attn_q.weight"),
+            det_f32_fullrank(Q_DIM, HIDDEN, 400 + base, 0.28),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_k.weight"),
+            det_f32_fullrank(KV_DIM, HIDDEN, 500 + base, 0.28),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_v.weight"),
+            det_f32_fullrank(KV_DIM, HIDDEN, 600 + base, 0.14),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_output.weight"),
+            det_f32_fullrank(HIDDEN, Q_DIM, 700 + base, 0.14),
+        ));
+        let qn_len = if wrong_q_norm_per_head {
+            HEAD_DIM
+        } else {
+            Q_DIM
+        };
+        owned.push((
+            format!("blk.{l}.attn_q_norm.weight"),
+            norm_f32(qn_len, 0.73 + sf),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_k_norm.weight"),
+            norm_f32(KV_DIM, 0.83 + sf),
+        ));
+        if is_moe {
+            owned.push((
+                format!("blk.{l}.ffn_gate_inp.weight"),
+                det_f32_fullrank(EXPERTS, HIDDEN, 800 + base, 0.16),
+            ));
+            owned.push((
+                format!("blk.{l}.ffn_gate_exps.weight"),
+                det_q8_3d(EXPERTS, INTER, HIDDEN, 850 + base, 0.10),
+            ));
+            owned.push((
+                format!("blk.{l}.ffn_up_exps.weight"),
+                det_q8_3d(EXPERTS, INTER, HIDDEN, 900 + base, 0.10),
+            ));
+            owned.push((
+                format!("blk.{l}.ffn_down_exps.weight"),
+                det_q8_3d(EXPERTS, HIDDEN, INTER, 950 + base, 0.10),
+            ));
+        } else {
+            owned.push((
+                format!("blk.{l}.ffn_gate.weight"),
+                det_f32_fullrank(INTER, HIDDEN, 800 + base, 0.10),
+            ));
+            owned.push((
+                format!("blk.{l}.ffn_up.weight"),
+                det_f32_fullrank(INTER, HIDDEN, 900 + base, 0.10),
+            ));
+            owned.push((
+                format!("blk.{l}.ffn_down.weight"),
+                det_f32_fullrank(HIDDEN, INTER, 950 + base, 0.10),
+            ));
+        }
+    }
+    let tensor_refs: Vec<(&str, &QTensor)> = owned.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    let mut file =
+        std::fs::File::create(path).unwrap_or_else(|e| panic!("create {}: {e}", path.display()));
+    gguf_file::write(&mut file, &meta_refs, &tensor_refs)
+        .unwrap_or_else(|e| panic!("write olmo {}: {e}", path.display()));
+}
+
+fn ref_olmo2_forward_last(
+    ct: &gguf_file::Content,
+    file: &mut std::fs::File,
+    tokens: &[u32],
+    sliding_window: usize,
+    global_rope_divisor: f64,
+    per_head_q_norm_wrong: bool,
+) -> Vec<f32> {
+    let cpu = Device::Cpu;
+    let load_f32 = |f: &mut std::fs::File, name: &str| -> Tensor {
+        ct.tensor(f, name, &cpu)
+            .and_then(|q| q.dequantize(&cpu))
+            .and_then(|t| t.to_dtype(DType::F32))
+            .unwrap_or_else(|e| panic!("load {name}: {e}"))
+    };
+    let emb = load_f32(file, "token_embd.weight");
+    let ids = Tensor::new(tokens, &cpu).unwrap_or_else(|e| panic!("ids: {e}"));
+    let mut h = emb
+        .index_select(&ids, 0)
+        .and_then(|t| t.unsqueeze(0))
+        .unwrap_or_else(|e| panic!("embed: {e}"));
+    let seq_len = tokens.len();
+    let scale = 1.0f64 / (32.0f64).sqrt();
+
+    let build_mask = |swa: Option<usize>| -> Tensor {
+        let mut mask_vec = vec![0.0f32; seq_len * seq_len];
+        for r in 0..seq_len {
+            for c in 0..seq_len {
+                if c > r || swa.is_some_and(|w| r - c >= w) {
+                    mask_vec[r * seq_len + c] = f32::NEG_INFINITY;
+                }
+            }
+        }
+        Tensor::from_vec(mask_vec, (1, 1, seq_len, seq_len), &cpu)
+            .unwrap_or_else(|e| panic!("mask: {e}"))
+    };
+    let swa_mask = build_mask(Some(sliding_window));
+    let global_mask = build_mask(None);
+
+    for l in 0..4usize {
+        let p = format!("blk.{l}");
+        // OLMo 2 default sliding_window_pattern = 4: layers 0..=2 SWA unscaled, layer 3 global scaled.
+        let is_swa = !(l + 1).is_multiple_of(4);
+        let q_lin = ref_qlinear(ct, file, &format!("{p}.attn_q.weight"), &h);
+        let k_lin = ref_qlinear(ct, file, &format!("{p}.attn_k.weight"), &h);
+        let v_lin = ref_qlinear(ct, file, &format!("{p}.attn_v.weight"), &h);
+        let q_nw = load_f32(file, &format!("{p}.attn_q_norm.weight"));
+        let k_nw = load_f32(file, &format!("{p}.attn_k_norm.weight"));
+
+        let (q_pre, k_pre) = if per_head_q_norm_wrong {
+            let qh = q_lin
+                .reshape((1, seq_len, 2, 32))
+                .and_then(|t| t.transpose(1, 2))
+                .and_then(|t| t.contiguous())
+                .unwrap_or_else(|e| panic!("qh: {e}"));
+            let qn_first_head = q_nw.narrow(0, 0, 32).unwrap_or_else(|e| panic!("qnh: {e}"));
+            let qn_flat = ref_rms_norm(
+                &qh.flatten(0, 2).unwrap_or_else(|e| panic!("{e}")),
+                &qn_first_head,
+                1e-5,
+            )
+            .reshape((1, 2, seq_len, 32))
+            .unwrap_or_else(|e| panic!("{e}"));
+            let kh = k_lin
+                .reshape((1, seq_len, 1, 32))
+                .and_then(|t| t.transpose(1, 2))
+                .and_then(|t| t.contiguous())
+                .unwrap_or_else(|e| panic!("kh: {e}"));
+            let kn_flat = ref_rms_norm(
+                &kh.flatten(0, 2).unwrap_or_else(|e| panic!("{e}")),
+                &k_nw,
+                1e-5,
+            )
+            .reshape((1, 1, seq_len, 32))
+            .unwrap_or_else(|e| panic!("{e}"));
+            (qn_flat, kn_flat)
+        } else {
+            let qn = ref_rms_norm(&q_lin, &q_nw, 1e-5)
+                .reshape((1, seq_len, 2, 32))
+                .and_then(|t| t.transpose(1, 2))
+                .and_then(|t| t.contiguous())
+                .unwrap_or_else(|e| panic!("qn: {e}"));
+            let kn = ref_rms_norm(&k_lin, &k_nw, 1e-5)
+                .reshape((1, seq_len, 1, 32))
+                .and_then(|t| t.transpose(1, 2))
+                .and_then(|t| t.contiguous())
+                .unwrap_or_else(|e| panic!("kn: {e}"));
+            (qn, kn)
+        };
+        let v = v_lin
+            .reshape((1, seq_len, 1, 32))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("v: {e}"));
+
+        let div = if is_swa { 1.0 } else { global_rope_divisor };
+        let q = ref_rope_neox_div(&q_pre, 0, 10_000.0, div);
+        let k = ref_rope_neox_div(&k_pre, 0, 10_000.0, div);
+        let k_rep = k
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, 1, 2, seq_len, 32)))
+            .and_then(|t| t.reshape((1, 2, seq_len, 32)))
+            .unwrap_or_else(|e| panic!("k_rep: {e}"));
+        let v_rep = v
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, 1, 2, seq_len, 32)))
+            .and_then(|t| t.reshape((1, 2, seq_len, 32)))
+            .unwrap_or_else(|e| panic!("v_rep: {e}"));
+        let mask = if is_swa { &swa_mask } else { &global_mask };
+        let attn = k_rep
+            .t()
+            .and_then(|kt| q.matmul(&kt))
+            .and_then(|t| t * scale)
+            .and_then(|t| t.broadcast_add(mask))
+            .and_then(|t| candle_nn::ops::softmax_last_dim(&t))
+            .and_then(|pr| pr.matmul(&v_rep.contiguous().unwrap_or_else(|e| panic!("{e}"))))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .and_then(|t| t.reshape((1, seq_len, 64)))
+            .unwrap_or_else(|e| panic!("attn: {e}"));
+        let proj = ref_rms_norm(
+            &ref_qlinear(ct, file, &format!("{p}.attn_output.weight"), &attn),
+            &load_f32(file, &format!("{p}.post_attention_norm.weight")),
+            1e-5,
+        );
+        h = (&h + &proj).unwrap_or_else(|e| panic!("res1: {e}"));
+
+        let gate = ref_qlinear(ct, file, &format!("{p}.ffn_gate.weight"), &h);
+        let up = ref_qlinear(ct, file, &format!("{p}.ffn_up.weight"), &h);
+        let act = candle_nn::ops::silu(&gate)
+            .and_then(|g| g * up)
+            .unwrap_or_else(|e| panic!("swiglu: {e}"));
+        let mlp = ref_rms_norm(
+            &ref_qlinear(ct, file, &format!("{p}.ffn_down.weight"), &act),
+            &load_f32(file, &format!("{p}.post_ffw_norm.weight")),
+            1e-5,
+        );
+        h = (&h + &mlp).unwrap_or_else(|e| panic!("res2: {e}"));
+    }
+    let last = h
+        .narrow(1, seq_len - 1, 1)
+        .unwrap_or_else(|e| panic!("last: {e}"));
+    let normed = ref_rms_norm(&last, &load_f32(file, "output_norm.weight"), 1e-5);
+    let out = ref_qlinear(ct, file, "output.weight", &normed);
+    out.squeeze(0)
+        .and_then(|t| t.squeeze(0))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("out: {e}"))
+}
+
+#[test]
+fn gqa_olmo2_and_olmoe_full_qk_norm_post_norm_swa_and_stage_parity() {
+    use srx_llm::gqa::{ArchSpec, GqaModel, GqaStage};
+    use srx_proto::PipelineStagePlan;
+
+    let dir = temp_dir("olmo-parity");
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+    let tol = if device.is_metal() { 5e-3f32 } else { 1e-3f32 };
+
+    // 1. Dense 4-layer OLMo 2 (post-norm only, full-proj QK-norm, NeoX, default SWA pattern=4, linear RoPE factor=2.0).
+    let olmo2_path = dir.join("olmo2.gguf");
+    write_synthetic_olmo_gguf(&olmo2_path, false, Some(3), Some(2.0), false, false);
+
+    let mut f2 = std::fs::File::open(&olmo2_path).unwrap_or_else(|e| panic!("open o2: {e}"));
+    let ct2 = gguf_file::Content::read(&mut f2).unwrap_or_else(|e| panic!("read o2: {e}"));
+    let m2 = GqaModel::from_gguf("olmo2", &ct2, &mut f2, &device)
+        .unwrap_or_else(|e| panic!("load olmo2: {e}"));
+    assert!(m2.spec().rope_is_neox);
+    assert!(m2.spec().qk_norm_full_proj);
+    assert_eq!(m2.spec().sliding_window, Some(3));
+    assert_eq!(m2.spec().sliding_window_pattern, Some(4));
+    assert_eq!(m2.spec().rope_freq_base_local, Some(10_000.0));
+
+    let mut f2_ref = std::fs::File::open(&olmo2_path).unwrap_or_else(|e| panic!("open o2ref: {e}"));
+    let ct2_ref =
+        gguf_file::Content::read(&mut f2_ref).unwrap_or_else(|e| panic!("read o2ref: {e}"));
+    let seq = [2u32, 3, 4, 5, 6, 7, 8];
+    let mut a2 = m2.create_kv_arena_with_quant(64, 64, KvQuant::Uncompressed);
+
+    let ref_p = ref_olmo2_forward_last(&ct2_ref, &mut f2_ref, &seq[..5], 3, 2.0, false);
+    let ref_wrong = ref_olmo2_forward_last(&ct2_ref, &mut f2_ref, &seq[..5], 3, 2.0, true);
+    let nat_p = m2
+        .forward_last_logits(a2.slot_mut(1), &seq[..5], 0)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("o2 prefill: {e}"));
+    let p_diff = max_abs_diff(&nat_p, &ref_p);
+    assert!(p_diff < tol, "olmo2 prefill diff {p_diff} >= tol {tol}");
+    assert_eq!(argmax_slice(&nat_p), argmax_slice(&ref_p));
+    assert!(
+        max_abs_diff(&nat_p, &ref_wrong) > 1e-2,
+        "expected full-proj QK-norm to diverge from per-head QK-norm"
+    );
+
+    for step in 0..2usize {
+        let end = 5 + step + 1;
+        let ref_d = ref_olmo2_forward_last(&ct2_ref, &mut f2_ref, &seq[..end], 3, 2.0, false);
+        let nat_d = m2
+            .forward_last_logits(a2.slot_mut(1), &[seq[end - 1]], end - 1)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("o2 decode {step}: {e}"));
+        let d_diff = max_abs_diff(&nat_d, &ref_d);
+        assert!(
+            d_diff < tol,
+            "olmo2 decode {step} diff {d_diff} >= tol {tol}"
+        );
+        assert_eq!(argmax_slice(&nat_d), argmax_slice(&ref_d));
+    }
+
+    // 2-stage GqaStage split parity across Uncompressed and Q8_0 KV (single-shot and chunked).
+    for (label, quant, qtol) in [
+        ("uncompressed", KvQuant::Uncompressed, tol),
+        (
+            "q8_0",
+            KvQuant::Q8_0,
+            if device.is_metal() { 4e-2 } else { 3e-2 },
+        ),
+    ] {
+        let mut f0 = std::fs::File::open(&olmo2_path).unwrap_or_else(|e| panic!("open s0: {e}"));
+        let ct0 = gguf_file::Content::read(&mut f0).unwrap_or_else(|e| panic!("read s0: {e}"));
+        let s0 = GqaStage::from_gguf_stage(
+            "olmo2",
+            &ct0,
+            &mut f0,
+            PipelineStagePlan {
+                stage_index: 0,
+                stage_count: 2,
+                start_layer: 0,
+                end_layer: 2,
+                owns_embedding: true,
+                owns_lm_head: false,
+            },
+            &device,
+        )
+        .unwrap_or_else(|e| panic!("load o2 s0: {e}"));
+        let mut f1 = std::fs::File::open(&olmo2_path).unwrap_or_else(|e| panic!("open s1: {e}"));
+        let ct1 = gguf_file::Content::read(&mut f1).unwrap_or_else(|e| panic!("read s1: {e}"));
+        let s1 = GqaStage::from_gguf_stage(
+            "olmo2",
+            &ct1,
+            &mut f1,
+            PipelineStagePlan {
+                stage_index: 1,
+                stage_count: 2,
+                start_layer: 2,
+                end_layer: 4,
+                owns_embedding: false,
+                owns_lm_head: true,
+            },
+            &device,
+        )
+        .unwrap_or_else(|e| panic!("load o2 s1: {e}"));
+        let mut fm = m2.create_kv_slot_with_quant(64, quant);
+        let mut k0 = s0.create_kv_slot_with_quant(64, quant);
+        let mut k1 = s1.create_kv_slot_with_quant(64, quant);
+        let mono = m2
+            .forward_last_logits(&mut fm, &seq[..6], 0)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("o2 mono {label}: {e}"));
+        let h0a = s0
+            .forward_tokens_to_hidden(&mut k0, &seq[..4], 0)
+            .unwrap_or_else(|e| panic!("o2 s0a {label}: {e}"));
+        let h1a = s1
+            .forward_hidden_to_hidden(&mut k1, &h0a, 0)
+            .unwrap_or_else(|e| panic!("o2 s1a {label}: {e}"));
+        let _ = h1a;
+        let h0b = s0
+            .forward_tokens_to_hidden(&mut k0, &seq[4..6], 4)
+            .unwrap_or_else(|e| panic!("o2 s0b {label}: {e}"));
+        let h1b = s1
+            .forward_hidden_to_hidden(&mut k1, &h0b, 4)
+            .unwrap_or_else(|e| panic!("o2 s1b {label}: {e}"));
+        let st = s1
+            .project_last_logits(&h1b)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("o2 st {label}: {e}"));
+        assert!(max_abs_diff(&st, &mono) < qtol, "olmo2 stage {label} diff");
+    }
+
+    let loaded_o2 = LoadedGgufModel::load_with_backend(&olmo2_path, KvBackend::Legacy)
+        .unwrap_or_else(|e| panic!("load legacy route olmo2: {e}"));
+    assert_eq!(loaded_o2.arch, "olmo2");
+    assert_eq!(loaded_o2.backend_label(), "native");
+
+    // 2. Stacked 4-layer OLMoE (pre-norm + full-proj QK-norm, norm_topk_prob=false, Q8_0 experts).
+    let olmoe_path = dir.join("olmoe.gguf");
+    write_synthetic_olmo_gguf(&olmoe_path, true, None, None, false, false);
+    let mut fm_file =
+        std::fs::File::open(&olmoe_path).unwrap_or_else(|e| panic!("open olmoe: {e}"));
+    let ct_moe =
+        gguf_file::Content::read(&mut fm_file).unwrap_or_else(|e| panic!("read olmoe: {e}"));
+    let m_moe = GqaModel::from_gguf("olmoe", &ct_moe, &mut fm_file, &device)
+        .unwrap_or_else(|e| panic!("load olmoe: {e}"));
+    assert!(!m_moe.spec().norm_topk_prob);
+    assert!(m_moe.spec().rope_is_neox);
+    assert!(m_moe.spec().qk_norm_full_proj);
+
+    let mut ms_kv = m_moe.create_kv_slot_with_quant(64, KvQuant::Uncompressed);
+    let mut moe_single = Vec::new();
+    for (pos, &tok) in seq[..6].iter().enumerate() {
+        moe_single = m_moe
+            .forward_last_logits(&mut ms_kv, &[tok], pos)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("olmoe single {pos}: {e}"));
+    }
+    let mut mc_kv = m_moe.create_kv_slot_with_quant(64, KvQuant::Uncompressed);
+    m_moe
+        .forward_prefill_chunk(&mut mc_kv, &seq[..4], 0)
+        .unwrap_or_else(|e| panic!("olmoe prefill: {e}"));
+    let moe_chunk = m_moe
+        .forward_last_logits(&mut mc_kv, &seq[4..6], 4)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("olmoe tail: {e}"));
+    assert!(max_abs_diff(&moe_chunk, &moe_single) < tol);
+    assert_eq!(argmax_slice(&moe_chunk), argmax_slice(&moe_single));
+
+    let mut fms0 = std::fs::File::open(&olmoe_path).unwrap_or_else(|e| panic!("open ms0: {e}"));
+    let ct_ms0 = gguf_file::Content::read(&mut fms0).unwrap_or_else(|e| panic!("read ms0: {e}"));
+    let ms0 = GqaStage::from_gguf_stage(
+        "olmoe",
+        &ct_ms0,
+        &mut fms0,
+        PipelineStagePlan {
+            stage_index: 0,
+            stage_count: 2,
+            start_layer: 0,
+            end_layer: 2,
+            owns_embedding: true,
+            owns_lm_head: false,
+        },
+        &device,
+    )
+    .unwrap_or_else(|e| panic!("load olmoe s0: {e}"));
+    let mut fms1 = std::fs::File::open(&olmoe_path).unwrap_or_else(|e| panic!("open ms1: {e}"));
+    let ct_ms1 = gguf_file::Content::read(&mut fms1).unwrap_or_else(|e| panic!("read ms1: {e}"));
+    let ms1 = GqaStage::from_gguf_stage(
+        "olmoe",
+        &ct_ms1,
+        &mut fms1,
+        PipelineStagePlan {
+            stage_index: 1,
+            stage_count: 2,
+            start_layer: 2,
+            end_layer: 4,
+            owns_embedding: false,
+            owns_lm_head: true,
+        },
+        &device,
+    )
+    .unwrap_or_else(|e| panic!("load olmoe s1: {e}"));
+    let mut mk0 = ms0.create_kv_slot_with_quant(64, KvQuant::Uncompressed);
+    let mut mk1 = ms1.create_kv_slot_with_quant(64, KvQuant::Uncompressed);
+    let mh0 = ms0
+        .forward_tokens_to_hidden(&mut mk0, &seq[..6], 0)
+        .unwrap_or_else(|e| panic!("olmoe s0: {e}"));
+    let mh1 = ms1
+        .forward_hidden_to_hidden(&mut mk1, &mh0, 0)
+        .unwrap_or_else(|e| panic!("olmoe s1: {e}"));
+    let m_st = ms1
+        .project_last_logits(&mh1)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("olmoe st: {e}"));
+    assert!(max_abs_diff(&m_st, &moe_single) < tol);
+
+    let loaded_moe = LoadedGgufModel::load_with_backend(&olmoe_path, KvBackend::Legacy)
+        .unwrap_or_else(|e| panic!("load legacy route olmoe: {e}"));
+    assert_eq!(loaded_moe.arch, "olmoe");
+    assert_eq!(loaded_moe.backend_label(), "native");
+
+    // 3. Fail-closed guards (5 cases).
+    // (a) olmo2 missing post_attention_norm.weight fails load.
+    let no_post_path = dir.join("olmo2-no-post.gguf");
+    write_synthetic_olmo_gguf(&no_post_path, false, None, None, true, false);
+    let mut f_np = std::fs::File::open(&no_post_path).unwrap_or_else(|e| panic!("open np: {e}"));
+    let ct_np = gguf_file::Content::read(&mut f_np).unwrap_or_else(|e| panic!("read np: {e}"));
+    assert!(GqaModel::from_gguf("olmo2", &ct_np, &mut f_np, &device).is_err());
+
+    // (b) olmo2 with per-head [head_dim] attn_q_norm.weight fails shape validation.
+    let bad_qn_path = dir.join("olmo2-bad-qnorm.gguf");
+    write_synthetic_olmo_gguf(&bad_qn_path, false, None, None, false, true);
+    let mut f_bq = std::fs::File::open(&bad_qn_path).unwrap_or_else(|e| panic!("open bq: {e}"));
+    let ct_bq = gguf_file::Content::read(&mut f_bq).unwrap_or_else(|e| panic!("read bq: {e}"));
+    let bq_err = GqaModel::from_gguf("olmo2", &ct_bq, &mut f_bq, &device)
+        .err()
+        .unwrap_or_else(|| panic!("expected shape mismatch on olmo2 per-head attn_q_norm"));
+    assert!(bq_err.to_string().contains("attn_q_norm.weight"));
+
+    // (c) olmo2 sliding_window_pattern = 0 and rope.freq_base_swa = 0.0 fail closed.
+    for (name, extra_key, extra_val, substr) in [
+        (
+            "bad-pat.gguf",
+            "olmo2.attention.sliding_window_pattern",
+            gguf_file::Value::U32(0),
+            "invalid sliding_window_pattern=0",
+        ),
+        (
+            "bad-swa-base.gguf",
+            "olmo2.rope.freq_base_swa",
+            gguf_file::Value::F32(0.0),
+            "invalid rope_freq_base_local=",
+        ),
+    ] {
+        let p = dir.join(name);
+        let meta = [
+            (
+                "general.architecture",
+                gguf_file::Value::String("olmo2".to_owned()),
+            ),
+            ("olmo2.block_count", gguf_file::Value::U32(4)),
+            ("olmo2.attention.head_count", gguf_file::Value::U32(2)),
+            ("olmo2.embedding_length", gguf_file::Value::U32(64)),
+            ("olmo2.attention.sliding_window", gguf_file::Value::U32(3)),
+            (extra_key, extra_val),
+        ];
+        let refs: Vec<(&str, &gguf_file::Value)> = meta.iter().map(|(k, v)| (*k, v)).collect();
+        let mut out = std::fs::File::create(&p).unwrap_or_else(|e| panic!("create {name}: {e}"));
+        gguf_file::write(&mut out, &refs, &[]).unwrap_or_else(|e| panic!("write {name}: {e}"));
+        let mut r = std::fs::File::open(&p).unwrap_or_else(|e| panic!("open {name}: {e}"));
+        let bad_ct =
+            gguf_file::Content::read(&mut r).unwrap_or_else(|e| panic!("read {name}: {e}"));
+        let err = ArchSpec::from_gguf("olmo2", &bad_ct)
+            .err()
+            .unwrap_or_else(|| panic!("{name}: expected error containing '{substr}'"));
+        assert!(err.to_string().contains(substr), "{name}: got '{err}'");
+    }
+
+    // (d) olmoe with expert_count = 0 fails closed.
+    let bad_moe_p = dir.join("olmoe-zero-exp.gguf");
+    let bad_moe_meta = [
+        (
+            "general.architecture",
+            gguf_file::Value::String("olmoe".to_owned()),
+        ),
+        ("olmoe.block_count", gguf_file::Value::U32(2)),
+        ("olmoe.attention.head_count", gguf_file::Value::U32(2)),
+        ("olmoe.embedding_length", gguf_file::Value::U32(64)),
+        ("olmoe.expert_count", gguf_file::Value::U32(0)),
+    ];
+    let refs: Vec<(&str, &gguf_file::Value)> = bad_moe_meta.iter().map(|(k, v)| (*k, v)).collect();
+    let mut out = std::fs::File::create(&bad_moe_p).unwrap_or_else(|e| panic!("create bm: {e}"));
+    gguf_file::write(&mut out, &refs, &[]).unwrap_or_else(|e| panic!("write bm: {e}"));
+    let mut r = std::fs::File::open(&bad_moe_p).unwrap_or_else(|e| panic!("open bm: {e}"));
+    let bad_moe_ct = gguf_file::Content::read(&mut r).unwrap_or_else(|e| panic!("read bm: {e}"));
+    let err = ArchSpec::from_gguf("olmoe", &bad_moe_ct)
+        .err()
+        .unwrap_or_else(|| panic!("expected olmoe expert_count=0 error"));
+    assert!(err.to_string().contains("olmoe requires expert_count > 1"));
+
+    // (e) qwen3 with full-proj [q_dim] attn_q_norm.weight fails shape validation.
+    let bad_q3_p = dir.join("qwen3-full-qnorm.gguf");
+    let (vv, tt) = tiny_vocab_values(64);
+    let q3_meta = [
+        (
+            "general.architecture",
+            gguf_file::Value::String("qwen3".to_owned()),
+        ),
+        ("qwen3.block_count", gguf_file::Value::U32(1)),
+        ("qwen3.attention.head_count", gguf_file::Value::U32(2)),
+        ("qwen3.attention.head_count_kv", gguf_file::Value::U32(1)),
+        ("qwen3.embedding_length", gguf_file::Value::U32(64)),
+        ("qwen3.attention.key_length", gguf_file::Value::U32(32)),
+        ("qwen3.context_length", gguf_file::Value::U32(256)),
+        (
+            "qwen3.attention.layer_norm_rms_epsilon",
+            gguf_file::Value::F32(1e-6),
+        ),
+        ("tokenizer.ggml.tokens", gguf_file::Value::Array(vv)),
+        ("tokenizer.ggml.token_type", gguf_file::Value::Array(tt)),
+    ];
+    let q3_refs: Vec<(&str, &gguf_file::Value)> = q3_meta.iter().map(|(k, v)| (*k, v)).collect();
+    let q3_tensors = [
+        ("token_embd.weight", det_f32_fullrank(64, 64, 1, 0.1)),
+        ("output_norm.weight", norm_f32(64, 0.2)),
+        ("blk.0.attn_norm.weight", norm_f32(64, 0.3)),
+        ("blk.0.ffn_norm.weight", norm_f32(64, 0.4)),
+        ("blk.0.attn_q.weight", det_f32_fullrank(64, 64, 2, 0.1)),
+        ("blk.0.attn_k.weight", det_f32_fullrank(32, 64, 3, 0.1)),
+        ("blk.0.attn_v.weight", det_f32_fullrank(32, 64, 4, 0.1)),
+        ("blk.0.attn_output.weight", det_f32_fullrank(64, 64, 5, 0.1)),
+        ("blk.0.attn_q_norm.weight", norm_f32(64, 0.5)),
+        ("blk.0.attn_k_norm.weight", norm_f32(32, 0.6)),
+        ("blk.0.ffn_gate.weight", det_f32_fullrank(128, 64, 6, 0.1)),
+        ("blk.0.ffn_up.weight", det_f32_fullrank(128, 64, 7, 0.1)),
+        ("blk.0.ffn_down.weight", det_f32_fullrank(64, 128, 8, 0.1)),
+    ];
+    let q3_trefs: Vec<(&str, &QTensor)> = q3_tensors.iter().map(|(k, v)| (*k, v)).collect();
+    let mut out_q3 = std::fs::File::create(&bad_q3_p).unwrap_or_else(|e| panic!("create q3: {e}"));
+    gguf_file::write(&mut out_q3, &q3_refs, &q3_trefs).unwrap_or_else(|e| panic!("write q3: {e}"));
+    let mut r_q3 = std::fs::File::open(&bad_q3_p).unwrap_or_else(|e| panic!("open q3: {e}"));
+    let q3_ct = gguf_file::Content::read(&mut r_q3).unwrap_or_else(|e| panic!("read q3: {e}"));
+    let q3_err = GqaModel::from_gguf("qwen3", &q3_ct, &mut r_q3, &device)
+        .err()
+        .unwrap_or_else(|| panic!("expected shape mismatch on qwen3 full-proj attn_q_norm"));
+    assert!(q3_err.to_string().contains("attn_q_norm.weight"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
