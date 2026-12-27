@@ -572,10 +572,10 @@ pub fn render_learn_hub(
     ));
     html.push_str(&format!(
         "<div class=\"section-head\"><div><div class=\"eyebrow\">HANDS-ON SIMULATORS</div><h2>Interactive Games Arcade</h2></div><a class=\"btn\" href=\"{}\">Open Arcade {}</a></div>\n{}\
-<section class=\"card\" aria-label=\"Trika Learning Portals\">\n\
-<div class=\"eyebrow\">{} TRIKA LEARNING PORTALS</div>\n\
+<section class=\"card\" aria-label=\"Vyuha Learning Portals\">\n\
+<div class=\"eyebrow\">{} VYUHA LEARNING PORTALS</div>\n\
 <h2>Sibling Repositories</h2>\n\
-<p class=\"muted\">Explore onboarding docs and labs for the GUI toolkit and systems language.</p>\n\
+<p class=\"muted\">Explore onboarding docs and labs for the GUI toolkit, systems language, and agentic OS.</p>\n\
 <p class=\"btn-row\">\
 <a class=\"btn\" href=\"https://prangri.dev/learn/\" rel=\"noopener noreferrer\">Prangri Learn {}</a> \
 <a class=\"btn\" href=\"https://shulni.dev/learn/\" rel=\"noopener noreferrer\">Shulni Learn {}</a> \

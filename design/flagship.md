@@ -1,7 +1,7 @@
-# Sharbh Trinity Tier-2 Flagship Arcade (`srx-flagship`)
+# Sharbh Vyuha Tier-2 Flagship Arcade (`srx-flagship`)
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Date:** 2026-12-25
+* **Date:** 2026-12-27
 * **Version:** `0.0.1`
 * **Status:** Implemented
 * **Standard:** ASD-STE100 Issue 9
@@ -11,13 +11,14 @@
 
 ## Overview
 
-The Tier-2 Flagship Arcade adds twenty-four clean-room 3D browser games beside the 18 live Stage-8 corridor games across the Sharbh Trinity. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn}-flagship` and `crates/{srx,sn,pn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
+The Tier-2 Flagship Arcade adds thirty-two clean-room 3D browser games beside the 24 live Stage-8 corridor games across the Sharbh Vyuha. It introduces a pure-Rust, zero-external-dependency WebGL2 PBR engine inside excluded crates (`crates/{srx,sn,pn,mn}-flagship` and `crates/{srx,sn,pn,mn}-flagship-sys`). The Stage-8 `*-arcade` crates, zero-JS hub pages, and `0 B` JS / `0 B` WASM `gh-pages` targets remain unchanged.
 
 Each repository ships eight genres with distinct mechanical rules:
 
 * **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, and `green` (Cyber Green with holo-boost strips).
 * **Active Pointer — Shulni ([SharbhDev/shulni](https://github.com/SharbhDev/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, and `slagputt` (Forge Putt with Magma Bumpers).
 * **Active Pointer — Prangri ([SharbhDev/prangri](https://github.com/SharbhDev/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, and `prismputt` (Prism Putt with Portal Pairs).
+* **Active Pointer — Mandrh ([SharbhDev/mandrh](https://github.com/SharbhDev/mandrh), `mandrh.dev/play/`):** `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, and `green` (Summit Green with elevation tiers and sand traps).
 
 The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile. A pure-Rust `sim` / `scene` / `webgl2` trait boundary lets future Prangri native hosts drive the same simulation core.
 
@@ -25,8 +26,8 @@ The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile.
 
 | Term | Definition |
 | :--- | :--- |
-| **Stage-8 Arcade** | Existing 18 corridor triage games in `crates/{srx,sn,pn}-arcade` (`<= 2,500` SLOC, `<= 4,096 B` gz `boot.js`). |
-| **Tier-2 Flagship** | New excluded multi-genre WebGL2 PBR engine (`*-flagship` and `*-flagship-sys`) for Runner and Match-3 titles. |
+| **Stage-8 Arcade** | Existing 24 corridor triage games across `crates/{srx,sn,pn,mn}-arcade` (`<= 2,500` SLOC, `<= 4,096 B` gz `boot.js`). |
+| **Tier-2 Flagship** | Excluded multi-genre WebGL2 PBR engine (`*-flagship` and `*-flagship-sys`) that runs 32 titles across 8 genres and 4 Vyuha repos. |
 | **Stylized Hyper-Tactile PBR** | Physically based lighting over beveled industrial geometry, armored courier rigs, and optical polyhedra (no bare-human faces). |
 | **`WorldPack`** | Repo-owned `src/world.rs` trait supplying biome materials, mechanical mutators, captions, and subtle easter eggs. |
 | **`src/core/`** | Byte-identical shared engine source synced across all three standalone repos via SHA-256 verification. |
@@ -160,7 +161,7 @@ flowchart LR
 * **`crates/{srx,sn,pn}-flagship-sys` (`unsafe_code = "deny"`, `<= 200` SLOC):** Minimal C-ABI `cdylib` leaf crate exposing `flagship_init`, `flagship_resize`, `flagship_step`, `flagship_render`, `flagship_cmd_ptr`, and `flagship_cmd_len`. Registered inside `UNSAFE_DENY_ALLOWLIST` in `crates/srx-xtask/src/validate.rs`.
 * **Standalone Cross-Repo Sync:** Each repository compiles with zero `../../` Cargo path dependencies. A pure-Rust `cargo xtask flagship sync --check` subcommand computes SHA-256 digests across `src/core/` and fails CI on drift (mirroring `check_trinity_nx_parity` in `crates/srx-xtask/src/validate.rs`).
 
-### Eighteen Clean-Room Titles and Mechanical Mutators
+### Thirty-Two Clean-Room Titles and Mechanical Mutators
 
 Each title implements a distinct rule hook inside `WorldPack` rather than a palette swap:
 
@@ -172,18 +173,32 @@ Each title implements a distinct rule hook inside `WorldPack` rather than a pale
 | `sharbh` | `bastion` | Tower Defense (3D) | Obsidian plateau and EMP relays | Cedar Firewall EMP lockdown pulse + armor strip |
 | `sharbh` | `pinball` | Pinball (3D) | Obsidian cabinet and neon rails | Cedar Lock Vault 3-ball multiball (2×) |
 | `sharbh` | `drift` | Drift Racer (3D) | Dark asphalt and cyan curbs | Slipstream apex gates (+35% Nitro, 1×–3× chain) |
+| `sharbh` | `vanguard` | Space Rail-Shooter (3D) | Deep-space relay trench | Twin rail cannons + shield-breaker wave |
+| `sharbh` | `green` | Mini-Golf (3D) | Obsidian course and neon trims | Holo-boost strips |
 | `shulni` | `forge` | Endless Runner | Molten brass and slate foundry | Thermal updraft jump-chains + swinging crane ladles |
 | `shulni` | `crucible` | Match-3 (8×8) | Cut metal, sapphire, and amber | Shifting brass conveyor row + alloy ingot drops |
 | `shulni` | `anvil` | Brick-Breaker (3D) | Molten brass and slate anvil | Molten slag armored brick regeneration |
 | `shulni` | `citadel` | Tower Defense (3D) | Molten foundry and slag moat | Heated slag moat burn DPS + kill bursts |
 | `shulni` | `piston` | Pinball (3D) | Brass foundry and ember rails | Magma Boost 6 s overdrive (+45% bumper score) |
 | `shulni` | `turbo` | Drift Racer (3D) | Slate track and brass curbs | Thermal Nitro afterburner (+28% top speed) |
+| `shulni` | `starforge` | Space Rail-Shooter (3D) | Brass orbital foundry lane | Overheat salvo cannons + slag asteroid clusters |
+| `shulni` | `slagputt` | Mini-Golf (3D) | Slate greens and brass rails | Magma bumpers |
 | `prangri` | `skyrail` | Endless Runner | Sunlit/dusk glass and concrete | Shattering glass sky-panels + dual-deck skyway |
 | `prangri` | `prism` | Match-3 (9×9) | Frosted acrylic and optical glass | Chromatic mirror beam splitters across grid cells |
 | `prangri` | `shatter` | Brick-Breaker (3D) | Frosted acrylic and crystal | Refractive crystal ball split on impact |
 | `prangri` | `beacon` | Tower Defense (3D) | Frosted acrylic and prism spires | Refracted Prism Spire beam chaining across enemies |
 | `prangri` | `ricochet` | Pinball (3D) | Frosted acrylic and crystal core | Chromatic Split twin optical balls (up to 3) |
 | `prangri` | `apex` | Drift Racer (3D) | Frosted ribbon and prism gates | Ghost Split chromatic rival lead bonus |
+| `prangri` | `pulsar` | Space Rail-Shooter (3D) | Optical prism tunnel | Split prism bolts + chromatic gate multipliers |
+| `prangri` | `prismputt` | Mini-Golf (3D) | Frosted acrylic and crystal walls | Portal pairs |
+| `mandrh` | `ridge` | Endless Runner | Basalt ridge and amber rails | Sealed lane barriers and phase shields |
+| `mandrh` | `vault` | Match-3 (8×8) | Basalt slate and amber seals | Capability seal locks and cascade purges |
+| `mandrh` | `breaker` | Brick-Breaker (3D) | Basalt barrier and signal rails | Armored membrane blocks and twin pulses |
+| `mandrh` | `summit` | Tower Defense (3D) | Alpine plateau and relay towers | Capability turrets and lockdown wave |
+| `mandrh` | `latch` | Pinball (3D) | Basalt cabinet and brass latches | Hardware latch gates and multiball lock |
+| `mandrh` | `vector` | Drift Racer (3D) | Slate circuit and amber apex curbs | Attestation boost gates and apex drift |
+| `mandrh` | `sentinel` | Space Rail-Shooter (3D) | Orbital defense ring | Orbital threat rings and twin cannons |
+| `mandrh` | `green` | Mini-Golf (3D) | Terraced basalt green and sand | Elevation tiers and sand traps |
 
 ### Mobile-Safe 4-Pass WebGL2 GPU Pipeline
 
@@ -405,6 +420,19 @@ All changes run in phased order (Phase 0 -> Phase 1 in `sharbh` first, then Phas
   * Phase 2: `cargo xtask flagship sync --check` across `sharbh`, `shulni`, and `prangri`.
 * **Runtime Device Verification (Gate for Phase 2):**
   * Verify 60 FPS (`< 13.5 ms` p90), `< 60 ms` startup bake, zero console/CSP errors, and RGBM fallback across desktop Chrome, Safari, Firefox, and at least one mid-tier Android and iOS device.
+
+---
+
+## Vyuha 32-Game Delivery Ledger
+
+All four Vyuha repositories ship eight clean-room 3D genres on excluded pure-Rust crates under `Apache-2.0` with zero external dependencies.
+
+| Repo | Excluded Crate Pair | Live Play Hub | Genres Shipped | Key Airlock and Bundle Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| `sharbh` | `srx-flagship` + `srx-flagship-sys` | `sharbh.dev/learn/play/` | `8` (`metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, `green`) | Zero-JS hub, scoped flagship CSP, 32-game Vyuha directory (`c232c4fb`). |
+| `shulni` | `sn-flagship` + `sn-flagship-sys` | `shulni.dev/learn/` | `8` (`forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, `slagputt`) | Zero-JS hub, scoped flagship CSP, 32-game Vyuha directory (`b32bd097`). |
+| `prangri` | `pn-flagship` + `pn-flagship-sys` | `prangri.dev/play/` | `8` (`skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, `prismputt`) | Zero-JS hub, scoped flagship CSP, 32-game Vyuha directory (`152c3c53`). |
+| `mandrh` | `mn-flagship` + `mn-flagship-sys` | `mandrh.dev/play/` | `8` (`ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`) | `15` detached CSP airlocks (`1` studio + `8` flagship + `6` arcade), `mn_flagship.wasm` `138,249 B`, `boot.js` `6,598 B` (`b5bb1147`). |
 
 ---
 
