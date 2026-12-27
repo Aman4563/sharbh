@@ -107,12 +107,8 @@ fn w5_web_bundle_respects_gzip_cap_dom_canvas2d_markers_and_failover() {
         lower.contains("data-srx-render-fallback=\"canvas2d-dom\""),
         "missing explicit Canvas2D/DOM fallback marker"
     );
-    for banned in ["wgpu", "naga", "vello", "tree_sitter_"] {
-        assert!(
-            !lower.contains(banned),
-            "W5 bundle must not embed forbidden token {banned}"
-        );
-    }
+    srx_web::validate_bundle_hygiene(&combined)
+        .unwrap_or_else(|e| panic!("W5 bundle hygiene failed: {e}"));
 
     // Verify double GPUDevice.lost transitions cleanly to Canvas2dFallback within budget.
     let mut failover = WebGpuFailoverState::new(true);

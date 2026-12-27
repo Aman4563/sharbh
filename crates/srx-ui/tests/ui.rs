@@ -165,10 +165,10 @@ fn ver_surf_37_41_58_59_62_security_guards_preview_and_report() {
         .validate("https://xn--80ak6aa92e.com")
         .unwrap_or_else(|e| panic!("puny: {e}"));
     assert!(puny.homograph_warning);
-    let bidi = osc
-        .validate("https://example.com/\u{202E}txt.exe")
-        .unwrap_or_else(|e| panic!("bidi: {e}"));
-    assert!(bidi.homograph_warning);
+    assert!(
+        osc.validate("https://example.com/\u{202E}txt.exe").is_err(),
+        "BiDi override characters must be rejected fail-closed by Osc8LinkGuard"
+    );
     assert!(osc.validate("smb://evil/share").is_err());
     assert!(osc.validate("file://\\\\evil\\share").is_err());
     assert!(osc.validate("file:///work/repo/../../etc/passwd").is_err());

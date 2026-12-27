@@ -45,7 +45,7 @@ fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
 fn sanitize_and_scrub_strip_escapes_bidi_and_ansi_split_secrets() {
     let raw =
         "hi\x1b[31m!\x1b]52;c;ZXZpbA==\x07\x1bP1;2\x1b\\\u{009B}2J\r\x07\x08\x7f\u{202E}end\n\trow";
-    assert_eq!(sanitize_terminal_text(raw), "hi!2Jend\n\trow");
+    assert_eq!(sanitize_terminal_text(raw), "hi!end\n\trow");
 
     let app_split = TuiApp::new();
     let split_secret = "tok=sk-\x1b[31m1234567890abcdefghijklmnop";
