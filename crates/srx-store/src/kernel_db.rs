@@ -241,9 +241,8 @@ fn validate_worktree_lease_path(path: &str) -> Result<(), KernelError> {
 /// Attempts an OS Copy-on-Write file clone of `db_path` to `backup_path` after WAL truncation.
 /// Returns `false` when CoW cloning is unavailable so the caller falls back to `VACUUM INTO`.
 fn try_cow_clone_pre_ddl_backup(conn: &Connection, db_path: &Path, backup_path: &Path) -> bool {
-    let checkpoint_ok = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE);", [], |r| {
-        Ok(r.get::<_, i64>(0)?)
-    });
+    let checkpoint_ok =
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE);", [], |r| r.get::<_, i64>(0));
     if !matches!(checkpoint_ok, Ok(0)) {
         return false;
     }
