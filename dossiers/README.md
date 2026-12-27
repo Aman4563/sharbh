@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 921 (7 manual source-level audits + 914 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 272 | `Foundation`: 64 | `Interop`: 465 | `Disqualified`: 120
+* **Total Tool Dossiers:** 929 (7 manual source-level audits + 922 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 272 | `Foundation`: 64 | `Interop`: 473 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 34 ADRs | 20 feature docs (16 subsystem) | 411 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1130,3 +1130,11 @@
 | GUAC | [guac](./guac/README.md) | Open-source, **Apache-2.0** *(supply-chain metadata graph)* | **Interop** |
 | step-ca | [step-ca](./step-ca/README.md) | Open-source, **Apache-2.0** *(private ACME/SCEP/SSH CA)* | **Interop** |
 | SeaweedFS | [seaweedfs](./seaweedfs/README.md) | Open-source, **Apache-2.0** *(distributed S3/file/block store)* | **Interop** |
+| Descheduler | [descheduler](./descheduler/README.md) | Open-source, **Apache-2.0** *(Kubernetes pod rebalancing)* | **Interop** |
+| trust-manager | [trust-manager](./trust-manager/README.md) | Open-source, **Apache-2.0** *(Kubernetes X.509 trust bundles)* | **Interop** |
+| Reloader | [reloader](./reloader/README.md) | Open-source, **Apache-2.0** *(ConfigMap/Secret rolling reload)* | **Interop** |
+| Nautobot | [nautobot](./nautobot/README.md) | Open-source, **Apache-2.0** *(network source of truth)* | **Interop** |
+| GoCD | [gocd](./gocd/README.md) | Open-source, **Apache-2.0** *(value-stream CD server)* | **Interop** |
+| Apache Polaris | [polaris](./polaris/README.md) | Open-source, **Apache-2.0** *(Iceberg REST catalog)* | **Interop** |
+| Project Nessie | [nessie](./nessie/README.md) | Open-source, **Apache-2.0** *(Git-like lakehouse catalog)* | **Interop** |
+| JuiceFS | [juicefs](./juicefs/README.md) | Open-source, **Apache-2.0** *(POSIX over object storage)* | **Interop** |

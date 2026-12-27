@@ -274,6 +274,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `facebook/osquery` | [osquery](./osquery/README.md) | Transferred to `osquery/osquery` (verified 2026-12-26) |
 | `vmware-tanzu/antrea` | [antrea](./antrea/README.md) | Transferred to `antrea-io/antrea` (verified 2026-12-27) |
 | `alauda/kube-ovn` | [kube-ovn](./kube-ovn/README.md) | Transferred to `kubeovn/kube-ovn` (verified 2026-12-27) |
+| `kubernetes-incubator/descheduler` | [descheduler](./descheduler/README.md) | Transferred to `kubernetes-sigs/descheduler` (verified 2026-12-27) |
+| `polaris-catalog/polaris` | [polaris](./polaris/README.md) | Transferred to `apache/polaris` (verified 2026-12-27) |
 
 ---
 

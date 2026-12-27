@@ -1100,6 +1100,14 @@
 | **GUAC** (`guac`) | Open-source, **Apache-2.0** | Go GraphQL graph | Supply-chain graph (`v1.1.0`, ~9mo tag gap, `1,599` stars). | **Interop** | Auth-gated remote graph only (see [guac](../dossiers/guac/README.md)). |
 | **step-ca** (`step-ca`) | Open-source, **Apache-2.0** | Go private CA | ACME/SCEP/SSH PKI (`cosign.pub`, `v0.31.0`, `9,190` stars). | **Interop** | External PKI only; no local keys (see [step-ca](../dossiers/step-ca/README.md)). |
 | **SeaweedFS** (`seaweedfs`) | Open-source, **Apache-2.0** | Go (+ Rust work) | S3/file/block store (`4.59`, `seaweed-block/v1.2.0`, `36,778` stars). | **Interop** | Remote auth-gated S3 only (see [seaweedfs](../dossiers/seaweedfs/README.md)). |
+| **Descheduler** (`descheduler`) | Open-source, **Apache-2.0** | Go K8s controller | SIG pod rebalancing (`v0.37.0`, chart `0.37.0`, `33` issues, `5,605` stars). | **Interop** | Remote K8s PDB-guarded rebalancing (see [descheduler](../dossiers/descheduler/README.md)). |
+| **trust-manager** (`trust-manager`) | Open-source, **Apache-2.0** | Go K8s operator | `cert-manager` CA bundle fanout (`v0.26.0`, `34` issues, `418` stars). | **Interop** | Remote scoped NS trust bundles (see [trust-manager](../dossiers/trust-manager/README.md)). |
+| **Reloader** (`reloader`) | Open-source, **Apache-2.0** | Go K8s controller | Secret/ConfigMap reload (`v1.4.25` / `v2.0.0-beta.3`, `10,658` stars). | **Interop** | Remote NS-scoped watcher only (see [reloader](../dossiers/reloader/README.md)). |
+| **Nautobot** (`nautobot`) | Open-source, **Apache-2.0** | Python web/API | Network SoT (`v3.3.2` / LTS `v2.4.49`, `979` issues, `1,670` stars). | **Interop** | Remote SSO-gated API only (see [nautobot](../dossiers/nautobot/README.md)). |
+| **GoCD** (`gocd`) | Open-source, **Apache-2.0** | Java server/agent | Value-stream CD (`26.2.0`, `SECURITY_THREAT_MODEL.md`, `7,445` stars). | **Interop** | Remote isolated CI/CD only (see [gocd](../dossiers/gocd/README.md)). |
+| **Apache Polaris** (`polaris`) | Open-source, **Apache-2.0** | Java REST catalog | ASF Iceberg REST catalog (`1.10.0`, `2,158` stars). | **Interop** | Remote scoped vending only (see [polaris](../dossiers/polaris/README.md)). |
+| **Project Nessie** (`nessie`) | Open-source, **Apache-2.0** | Java catalog | Git-like Iceberg catalog (`0.110.2`, `gc/`, `1,533` stars). | **Interop** | Remote GC-guarded catalog only (see [nessie](../dossiers/nessie/README.md)). |
+| **JuiceFS** (`juicefs`) | Open-source, **Apache-2.0** | Go FUSE + SDK | POSIX over S3 (`v1.4.2`/`v1.3.4`, no `SECURITY.md`, `14,876` stars). | **Interop** | Remote backed-up POSIX only (see [juicefs](../dossiers/juicefs/README.md)). |
 
 ---
 
