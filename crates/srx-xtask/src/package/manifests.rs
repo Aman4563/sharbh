@@ -159,9 +159,12 @@ pub fn release_tag_for_version(version: &str) -> String {
     resolve_release_tag(version, std::env::var("SHARBH_RELEASE_TAG").ok().as_deref())
 }
 
-fn dl_url(version: &str, filename: &str) -> String {
-    let tag = release_tag_for_version(version);
+pub(super) fn dl_url_for_tag(tag: &str, filename: &str) -> String {
     format!("{REPO_URL}/releases/download/{tag}/{filename}")
+}
+
+fn dl_url(version: &str, filename: &str) -> String {
+    dl_url_for_tag(&release_tag_for_version(version), filename)
 }
 
 pub fn channel_for_version(version: &str) -> &'static str {
@@ -482,7 +485,7 @@ pub fn scan_artifacts(out_dir: &Path) -> Result<BTreeMap<String, ArtifactEntry>,
     Ok(map)
 }
 
-fn classify_artifact(name: &str) -> (&'static str, &'static str) {
+pub(super) fn classify_artifact(name: &str) -> (&'static str, &'static str) {
     if name.starts_with("attack-proof-") && name.ends_with(".json") {
         return ("attack-proof", "all");
     }
@@ -561,6 +564,20 @@ pub fn render_homebrew_formula_named(
     version: &str,
     hashes: &BTreeMap<String, ArtifactEntry>,
 ) -> String {
+    render_homebrew_formula_for_tag(
+        class_name,
+        version,
+        &release_tag_for_version(version),
+        hashes,
+    )
+}
+
+pub fn render_homebrew_formula_for_tag(
+    class_name: &str,
+    version: &str,
+    tag: &str,
+    hashes: &BTreeMap<String, ArtifactEntry>,
+) -> String {
     let mac_arm = format!("sharbh-cli-v{version}-aarch64-apple-darwin.tar.gz");
     let mac_x64 = format!("sharbh-cli-v{version}-x86_64-apple-darwin.tar.gz");
     let lin_arm = format!("sharbh-cli-v{version}-aarch64-unknown-linux-gnu.tar.gz");
@@ -607,13 +624,13 @@ pub fn render_homebrew_formula_named(
   end
 end
 "##,
-        mac_arm_url = dl_url(version, &mac_arm),
+        mac_arm_url = dl_url_for_tag(tag, &mac_arm),
         mac_arm_sha = hash_or_pending(hashes, &mac_arm),
-        mac_x64_url = dl_url(version, &mac_x64),
+        mac_x64_url = dl_url_for_tag(tag, &mac_x64),
         mac_x64_sha = hash_or_pending(hashes, &mac_x64),
-        lin_arm_url = dl_url(version, &lin_arm),
+        lin_arm_url = dl_url_for_tag(tag, &lin_arm),
         lin_arm_sha = hash_or_pending(hashes, &lin_arm),
-        lin_x64_url = dl_url(version, &lin_x64),
+        lin_x64_url = dl_url_for_tag(tag, &lin_x64),
         lin_x64_sha = hash_or_pending(hashes, &lin_x64),
     )
 }
@@ -627,8 +644,17 @@ pub fn render_homebrew_cask_named(
     version: &str,
     hashes: &BTreeMap<String, ArtifactEntry>,
 ) -> String {
+    render_homebrew_cask_for_tag(token, version, &release_tag_for_version(version), hashes)
+}
+
+pub fn render_homebrew_cask_for_tag(
+    token: &str,
+    version: &str,
+    tag: &str,
+    hashes: &BTreeMap<String, ArtifactEntry>,
+) -> String {
     let dmg = format!("sharbh-v{version}-macos-universal.dmg");
-    let dmg_url = dl_url(version, &dmg);
+    let dmg_url = dl_url_for_tag(tag, &dmg);
     let dmg_sha = hash_or_pending(hashes, &dmg);
 
     format!(
@@ -636,8 +662,7 @@ pub fn render_homebrew_cask_named(
   version "{version}"
   sha256 "{dmg_sha}"
 
-  url "{dmg_url}",
-      verified: "github.com/SharbhDev/sharbh/"
+  url "{dmg_url}"
   name "Sharbh"
   desc "Modular pure-Rust Agentic Development Environment"
   homepage "https://sharbh.dev"
@@ -670,8 +695,16 @@ pub fn render_homebrew_font_cask(
     version: &str,
     hashes: &BTreeMap<String, ArtifactEntry>,
 ) -> String {
+    render_homebrew_font_cask_for_tag(version, &release_tag_for_version(version), hashes)
+}
+
+pub fn render_homebrew_font_cask_for_tag(
+    version: &str,
+    tag: &str,
+    hashes: &BTreeMap<String, ArtifactEntry>,
+) -> String {
     let archive = format!("sharbh-fonts-v{version}.tar.gz");
-    let archive_url = dl_url(version, &archive);
+    let archive_url = dl_url_for_tag(tag, &archive);
     let archive_sha = hash_or_pending(hashes, &archive);
     let mut font_lines = String::new();
     for file in super::DESKTOP_SIDECAR_FONT_FILES {
@@ -683,8 +716,7 @@ pub fn render_homebrew_font_cask(
   version "{version}"
   sha256 "{archive_sha}"
 
-  url "{archive_url}",
-      verified: "github.com/SharbhDev/sharbh/"
+  url "{archive_url}"
   name "Sharbh Nerd Font"
   desc "Clean-room Apache-2.0 Nerd Font suite for Sharbh (Normal, Mono, Strict Mono, Symbols)"
   homepage "https://sharbh.dev"
@@ -698,8 +730,16 @@ pub fn render_homebrew_icons_formula(
     version: &str,
     hashes: &BTreeMap<String, ArtifactEntry>,
 ) -> String {
+    render_homebrew_icons_formula_for_tag(version, &release_tag_for_version(version), hashes)
+}
+
+pub fn render_homebrew_icons_formula_for_tag(
+    version: &str,
+    tag: &str,
+    hashes: &BTreeMap<String, ArtifactEntry>,
+) -> String {
     let archive = format!("sharbh-icons-v{version}.tar.gz");
-    let archive_url = dl_url(version, &archive);
+    let archive_url = dl_url_for_tag(tag, &archive);
     let archive_sha = hash_or_pending(hashes, &archive);
 
     format!(
@@ -725,6 +765,14 @@ end
 }
 
 pub fn render_scoop_manifest(version: &str, hashes: &BTreeMap<String, ArtifactEntry>) -> String {
+    render_scoop_manifest_for_tag(version, &release_tag_for_version(version), hashes)
+}
+
+pub fn render_scoop_manifest_for_tag(
+    version: &str,
+    tag: &str,
+    hashes: &BTreeMap<String, ArtifactEntry>,
+) -> String {
     let x64_zip = format!("sharbh-cli-v{version}-x86_64-pc-windows-msvc.zip");
     let arm64_zip = format!("sharbh-cli-v{version}-aarch64-pc-windows-msvc.zip");
     let bins = V01_CLI_BINS
@@ -769,9 +817,9 @@ pub fn render_scoop_manifest(version: &str, hashes: &BTreeMap<String, ArtifactEn
   }}
 }}
 "#,
-        x64_url = dl_url(version, &x64_zip),
+        x64_url = dl_url_for_tag(tag, &x64_zip),
         x64_sha = hash_or_pending(hashes, &x64_zip),
-        arm64_url = dl_url(version, &arm64_zip),
+        arm64_url = dl_url_for_tag(tag, &arm64_zip),
         arm64_sha = hash_or_pending(hashes, &arm64_zip),
     )
 }
@@ -1218,6 +1266,17 @@ mod tests {
         assert_eq!(channel_for_release("0.0.1", "v0.0.1-r1"), "alpha");
         assert_eq!(channel_for_release("0.0.1", "v0.0.1"), "stable");
         assert_eq!(channel_for_release("0.1.0-rc.1", "v0.1.0-rc.1"), "rc");
+    }
+
+    #[test]
+    fn homebrew_casks_omit_deprecated_verified_param() {
+        let hashes = BTreeMap::new();
+        let app_cask = render_homebrew_cask_for_tag("sharbh", "0.0.1", "v0.0.1-r6", &hashes);
+        let font_cask = render_homebrew_font_cask_for_tag("0.0.1", "v0.0.1-r6", &hashes);
+        assert!(app_cask.contains("releases/download/v0.0.1-r6/sharbh-v0.0.1-macos-universal.dmg"));
+        assert!(!app_cask.contains("verified:"));
+        assert!(font_cask.contains("releases/download/v0.0.1-r6/sharbh-fonts-v0.0.1.tar.gz"));
+        assert!(!font_cask.contains("verified:"));
     }
 
     #[cfg(unix)]

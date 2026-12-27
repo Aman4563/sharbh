@@ -8,6 +8,7 @@ pub mod manifests;
 pub mod mobile;
 pub mod relay;
 pub mod rpm;
+pub mod taps;
 pub mod tv;
 pub mod web;
 pub mod windows;

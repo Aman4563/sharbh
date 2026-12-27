@@ -1456,6 +1456,7 @@ fn print_usage() {
     println!("  verify-repro --left <path> --right <path> [--json]");
     println!("  smoke --archive <path> [--desktop]");
     println!("  publish [--out <dir>] [--draft] [--dry-run]");
+    println!("  publish-taps --repo <sharbh|shulni|prangri> --tag <v...> [--dry-run]");
     println!("  readiness [--version <semver>] [--skip-tests]");
     println!("  notes [--version <semver>]");
     println!("Bumps: alpha, beta, rc, graduate, patch, minor, major");
@@ -1482,6 +1483,7 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
         "verify-repro" => crate::repro::run_verify_repro(rest),
         "smoke" => cmd_smoke(repo_root, rest),
         "publish" => cmd_publish(repo_root, rest),
+        "publish-taps" => package::taps::run_publish_taps(repo_root, rest),
         "readiness" => cmd_readiness(repo_root, rest),
         "notes" => cmd_notes(repo_root, rest),
         other => Err(format!("Unknown release subcommand '{other}'.")),
