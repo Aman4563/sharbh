@@ -574,13 +574,15 @@ pub fn render_learn_hub(
 <p class=\"muted\">Explore onboarding docs and labs for the GUI toolkit and systems language.</p>\n\
 <p class=\"btn-row\">\
 <a class=\"btn\" href=\"https://prangri.dev/learn/\" rel=\"noopener noreferrer\">Prangri Learn {}</a> \
-<a class=\"btn\" href=\"https://shulni.dev/learn/\" rel=\"noopener noreferrer\">Shulni Learn {}</a>\
+<a class=\"btn\" href=\"https://shulni.dev/learn/\" rel=\"noopener noreferrer\">Shulni Learn {}</a> \
+<a class=\"btn\" href=\"https://mandrh.dev/learn/\" rel=\"noopener noreferrer\">Mandrh Learn {}</a>\
 </p>\n\
 </section>\n",
         href(&format!("{base}/")),
         icon("arrow-right"),
         render_game_cards(scenarios, href, games_base),
         icon("layers"),
+        icon("arrow-right"),
         icon("arrow-right"),
         icon("arrow-right"),
     ));

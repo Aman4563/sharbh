@@ -45,3 +45,4 @@ Choose the entry door that matches your goal today.
 
 * **Prangri (`pn` GUI toolkit):** [SharbhDev/prangri](https://github.com/SharbhDev/prangri) | [prangri.dev/learn/](https://prangri.dev/learn/)
 * **Shulni (`sn` systems language):** [SharbhDev/shulni](https://github.com/SharbhDev/shulni) | [shulni.dev/learn/](https://shulni.dev/learn/)
+* **Mandrh (`mn` agentic OS):** [SharbhDev/mandrh](https://github.com/SharbhDev/mandrh) | [mandrh.dev/learn/](https://mandrh.dev/learn/)

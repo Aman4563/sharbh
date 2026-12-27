@@ -6265,6 +6265,11 @@ fn benchmarks_cagebench_v003_and_receipt_panel() {
     let learn_html = fs::read_to_string(out_default.join("learn/index.html"))
         .unwrap_or_else(|e| panic!("read learn: {e}"));
     assert!(learn_html.contains("FOUR-TAB DEVELOPER PROOF STUDIO"));
+    assert!(learn_html.contains("https://mandrh.dev/learn/"));
+    let reference_html = fs::read_to_string(out_default.join("reference/index.html"))
+        .unwrap_or_else(|e| panic!("read reference: {e}"));
+    assert!(reference_html.contains("https://mandrh.dev/reference/"));
+    assert!(reference_html.contains("https://mandrh.dev/docs/search/"));
     let _ = fs::remove_dir_all(&out_default);
 
     let out_cb = temp_dir("cb-v003-receipt");
