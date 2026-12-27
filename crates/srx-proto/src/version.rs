@@ -522,9 +522,11 @@ mod mandrh_reservation_tests {
         assert_eq!(EXT_TAG_MANDRH_ATTEST, 0x0007);
         assert_eq!(rpc_kind::MANDRH_RANGE_START, 0x0D90);
         assert_eq!(rpc_kind::MANDRH_RANGE_END, 0x0D9F);
-        assert!(rpc_kind::MANDRH_RANGE_START > rpc_kind::PUSH_START);
-        assert!(rpc_kind::MANDRH_RANGE_START > 0x0D8F);
-        assert!(rpc_kind::MANDRH_RANGE_END < rpc_kind::DRIVE_RANGE_START);
+        const {
+            assert!(rpc_kind::MANDRH_RANGE_START > rpc_kind::PUSH_START);
+            assert!(rpc_kind::MANDRH_RANGE_START > 0x0D8F);
+            assert!(rpc_kind::MANDRH_RANGE_END < rpc_kind::DRIVE_RANGE_START);
+        };
         let ops = [
             rpc_kind::CMD_MN_HOST_STATUS,
             rpc_kind::CMD_MN_WORLD_FORK,

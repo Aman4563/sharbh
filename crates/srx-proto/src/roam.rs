@@ -510,7 +510,9 @@ mod roam_wire_tests {
     #[test]
     fn roam_cap_flag_and_opcodes_are_disjoint() {
         assert_eq!(CapFlags::ROAM_PARITY_V1.bits(), 1u64 << 38);
-        assert!(ROAM_RANGE_START > crate::daemon_rpc::CMD_MEDIA_RENDER_PREVIEW);
+        const {
+            assert!(ROAM_RANGE_START > crate::daemon_rpc::CMD_MEDIA_RENDER_PREVIEW);
+        };
         assert_eq!(ROAM_RANGE_START, 0x00D9);
         assert_eq!(ROAM_RANGE_END, 0x00E8);
         let ops = [
