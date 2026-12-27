@@ -1142,6 +1142,14 @@
 | **NVIDIA GPU Operator** (`gpu-operator`) | Open-source, **Apache-2.0** | Go operator | GPU driver/plugin ops (`v26.7.3`, `60` issues, `3,023` stars). | **Interop** | Remote GPU-node lifecycle only (see [gpu-operator](../dossiers/gpu-operator/README.md)). |
 | **Altinity ClickHouse Operator** (`clickhouse-operator`) | Open-source, **Apache-2.0** | Go operator | ClickHouse OLAP (`release-0.28.1`, no `SECURITY.md`, `2,591` stars). | **Interop** | Remote OLAP DB operator only (see [clickhouse-operator](../dossiers/clickhouse-operator/README.md)). |
 | **MariaDB Operator** (`mariadb-operator`) | Open-source, **MIT** | Go operator | MariaDB OLTP (`26.10.2`, no `SECURITY.md`, `1,045` stars). | **Interop** | Remote OLTP DB operator only (see [mariadb-operator](../dossiers/mariadb-operator/README.md)). |
+| **Prometheus Operator** (`prometheus-operator`) | Open-source, **Apache-2.0** | Go operator | Monitoring CRDs (`v0.96.0`, `Dockerfile.distroless`, `10,003` stars). | **Interop** | Remote K8s metrics operator only (see [prometheus-operator](../dossiers/prometheus-operator/README.md)). |
+| **Terragrunt** (`terragrunt`) | Open-source, **MIT** | Go CLI | IaC stack orchestration (`v1.2.4`, `KEYS`, `9,969` stars). | **Interop** | External IaC CLI only (see [terragrunt](../dossiers/terragrunt/README.md)). |
+| **Coroot** (`coroot`) | Open-source, **Apache-2.0** | Go + frontend | APM & RCA server (`v1.30.4`, no `SECURITY.md`, `8,070` stars). | **Interop** | Remote observability server only (see [coroot](../dossiers/coroot/README.md)). |
+| **Kubernetes Metrics Server** (`metrics-server`) | Open-source, **Apache-2.0** | Go aggregator | Resource metrics API (`v0.9.2`, `30` issues, `6,818` stars). | **Interop** | Remote autoscaling metrics API only (see [metrics-server](../dossiers/metrics-server/README.md)). |
+| **Zalando Postgres Operator** (`zalando-postgres-operator`) | Open-source, **MIT** | Go operator + `ui/` | PostgreSQL OLTP (`v2.0.3`, `480` issues, `5,280` stars). | **Interop** | Remote OLTP DB operator only (see [zalando-postgres-operator](../dossiers/zalando-postgres-operator/README.md)). |
+| **NVIDIA k8s-device-plugin** (`k8s-device-plugin`) | Open-source, **Apache-2.0** | Go DaemonSet | GPU resource plugin (`v0.20.2`, `37` issues, `3,951` stars). | **Interop** | Remote GPU-node plugin only (see [k8s-device-plugin](../dossiers/k8s-device-plugin/README.md)). |
+| **Kured** (`kured`) | Open-source, **Apache-2.0** | Go DaemonSet | Node reboot daemon (`1.23.0`, no root `SECURITY.md`, ~6mo gap, `2,601` stars). | **Interop** | Remote Linux node-reboot daemon only (see [kured](../dossiers/kured/README.md)). |
+| **K8up** (`k8up`) | Open-source, **Apache-2.0** | Go operator + `cli/` | Restic backup operator (`v2.16.1`, `k8up-4.10.1`, `1,049` stars). | **Interop** | Remote K8s/OpenShift backup operator (see [k8up](../dossiers/k8up/README.md)). |
 
 ---
 

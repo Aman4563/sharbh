@@ -2328,6 +2328,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: coroot
+    name: Coroot
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/coroot/README.md
+    local_checkout: null
+    upstream_repo: coroot/coroot
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: cortex
     name: Cortex
     track: "Section 9. Observability, Tracing, Profiling & Benchmark Tooling"
@@ -5064,6 +5076,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: k8s-device-plugin
+    name: NVIDIA k8s-device-plugin
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and THIRD_PARTY_NOTICES.md verified)"
+    dossier_path: dossiers/k8s-device-plugin/README.md
+    local_checkout: null
+    upstream_repo: NVIDIA/k8s-device-plugin
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: k8sgpt
     name: k8sgpt (k8sgpt-ai/k8sgpt)
     track: "Section 8C. Memory, QA/Browser, SRE & Evaluation Harnesses"
@@ -5076,6 +5100,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v0.4.41
     last_polled_at: 2026-12-20
+  - slug: k8up
+    name: K8up
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/k8up/README.md
+    local_checkout: null
+    upstream_repo: k8up-io/k8up
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: k9s
     name: K9s
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -5828,6 +5864,18 @@ sources:
     dossier_path: dossiers/kuma/README.md
     local_checkout: null
     upstream_repo: kumahq/kuma
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: kured
+    name: Kured
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/kured/README.md
+    local_checkout: null
+    upstream_repo: kubereboot/kured
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -6692,6 +6740,18 @@ sources:
     dossier_path: dossiers/metallb/README.md
     local_checkout: null
     upstream_repo: metallb/metallb
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: metrics-server
+    name: Kubernetes Metrics Server
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/metrics-server/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/metrics-server
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -8604,6 +8664,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: prometheus-operator
+    name: Prometheus Operator
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and NOTICE verified)"
+    dossier_path: dossiers/prometheus-operator/README.md
+    local_checkout: null
+    upstream_repo: prometheus-operator/prometheus-operator
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: promptfoo
     name: Promptfoo
     track: "Section 9. Observability, Tracing, Evals & MCP/LLM Gateways (Domain A)"
@@ -10284,6 +10356,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: terragrunt
+    name: Terragrunt
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE.txt verified; Sharbh core remains strictly Apache-2.0)"
+    dossier_path: dossiers/terragrunt/README.md
+    local_checkout: null
+    upstream_repo: gruntwork-io/terragrunt
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: tetragon
     name: Tetragon
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -11397,6 +11481,18 @@ sources:
     local_checkout: null
     upstream_repo: Z3Prover/z3
     poll_tier: tier3-foundation
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: zalando-postgres-operator
+    name: Zalando Postgres Operator
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE verified)"
+    dossier_path: dossiers/zalando-postgres-operator/README.md
+    local_checkout: null
+    upstream_repo: zalando/postgres-operator
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -73749,6 +73845,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: accd7b91d6c3a203
+  - id: FEAT-COROOT-001
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Unified observability backend (collector/, prom/, clickhouse/, ch/)"
+    summary: "Combines metrics, logs, traces, and continuous profiles inside one Apache-2.0 server rather than separate siloed products."
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7265009cd6a227de
+  - id: FEAT-COROOT-002
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automated auditor & inspections (auditor/, constructor/, model/)"
+    summary: "Evaluates service SLOs, latency, errors, and resource bottlenecks automatically with predefined inspection logic."
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 08ee8dfdae9ee139
+  - id: FEAT-COROOT-003
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Integrated web console (front/, api/, grpc/)"
+    summary: "Exposes service maps, dashboards, and root-cause summaries from a single web UI."
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ceae751f2e3b4c2
+  - id: FEAT-COROOT-004
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Built-in RBAC & alerting (rbac/, notifications/, watchers/)"
+    summary: Provides access-control primitives and alert routing directly inside the core server.
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 97e7a099dec6ffb7
+  - id: FEAT-COROOT-005
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Cost awareness (cloud/, cloud-pricing/, stats/)"
+    summary: Pairs infrastructure utilization telemetry with cloud pricing estimates.
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d76a5f45753709ee
+  - id: FEAT-COROOT-006
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Hyper-active release cadence (v1.30.4 to v1.29.5)
+    summary: Shipped six releases inside a single month (2026-12-02 to 2026-12-21).
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a999c7f17c8d4197
+  - id: FEAT-COROOT-007
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Deployment flexibility (deploy/, manifests/, Dockerfile)"
+    summary: Runs across Kubernetes clusters and standalone container hosts.
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 85910fc9429ee2b2
+  - id: FEAT-COROOT-008
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Clean backlog (127 open issues, 8,070 stars)"
+    summary: Strong responsiveness across rapid growth and 430 forks.
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fae66305ed9edc79
+  - id: FEAT-COROOT-009
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Adopter documentation (ADOPTERS.md, docs/, config/)"
+    summary: Tracks real production usage and configuration guides openly.
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6557c73ab499309a
+  - id: FEAT-COROOT-010
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Caching & timeseries helpers (cache/, db/, timeseries/, utils/)"
+    summary: Organizes query acceleration and state persistence inside modular Go packages.
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d5620d22add782c4
+  - id: FEAT-COROOT-011
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local developer laptops free of APM backends and ClickHouse/Prometheus stores, and classifies Apache-2.0 Coroot strictly as an optional remote observability Interop..."
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a79fa5d954e3202b
+  - id: FEAT-COROOT-012
+    kind: feature
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers a fast-moving Apache-2.0 all-in-one APM server (v1.30.4, 8,070 stars, 127 issu..."
+    summary: "Delivers a fast-moving Apache-2.0 all-in-one APM server (v1.30.4, 8,070 stars, 127 issues) combining metrics, logs, traces, profiles, rbac/, and cloud-pricing/."
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L200
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 842b4853a037c96f
   - id: FEAT-CORTEX-001
     kind: feature
     source_slug: cortex
@@ -142349,6 +142685,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3dbc863379f48cc9
+  - id: FEAT-K8S-DEVICE-PLUGIN-001
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes Device Plugin API (api/, cmd/, internal/)"
+    summary: Registers NVIDIA GPU resources with kubelet on Linux worker nodes so pods can request GPUs.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d993f110d0ef794
+  - id: FEAT-K8S-DEVICE-PLUGIN-002
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Vendored build tree (vendor/, go.mod, go.sum, versions.mk)"
+    summary: Pins Go dependencies and component versions inside the repository.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f0c368f4c2d9e17b
+  - id: FEAT-K8S-DEVICE-PLUGIN-003
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Deployment manifests (deployments/, demo/)"
+    summary: Provides ready-to-apply DaemonSet definitions and sample GPU workload specs.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e77a0de6b13d6072
+  - id: FEAT-K8S-DEVICE-PLUGIN-004
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Low open-issue ratio (37 open issues across 3,951 stars)"
+    summary: Indicates tight scope and focused maintainer triage.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 492362d7e284941e
+  - id: FEAT-K8S-DEVICE-PLUGIN-005
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Regular minor and patch cadence (v0.20.2, v0.20.1, v0.20.0)"
+    summary: Ships updates roughly every four to six weeks through November 2026.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7af911f8034fa87e
+  - id: FEAT-K8S-DEVICE-PLUGIN-006
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Third-party attribution (THIRD_PARTY_NOTICES.md, LICENSE)"
+    summary: Documents Apache-2.0 core licensing plus bundled dependency notices.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 474e9115dc963404
+  - id: FEAT-K8S-DEVICE-PLUGIN-007
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automated security scanning config (.nspect-allowlist.toml, .nvidia-ci.yml)"
+    summary: Tracks license and vulnerability scan policy in CI.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7313e8d9d248652c
+  - id: FEAT-K8S-DEVICE-PLUGIN-008
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance and release docs (GOVERNANCE.md, RELEASE.md, CONTRIBUTING.md, CHANGELOG.md)"
+    summary: Formalizes maintainer workflows and changelog tracking.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a1a69e0bec254c72
+  - id: FEAT-K8S-DEVICE-PLUGIN-009
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Repo agent instructions (AGENTS.md)
+    summary: Includes repository-level guidance for automated contributors.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d20e61c053b7c5d3
+  - id: FEAT-K8S-DEVICE-PLUGIN-010
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Distinct from full GPU Operator
+    summary: "Supplies the focused node plugin alone, whereas gpu-operator manages drivers, container toolkits, and plugins together."
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0155d97f314f45bf
+  - id: FEAT-K8S-DEVICE-PLUGIN-011
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of Kubernetes GPU DaemonSets and classifies Apache-2.0 NVIDIA k8s-device-plugin strictly as a remote GPU-node Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cf4426859dee1f0c
+  - id: FEAT-K8S-DEVICE-PLUGIN-012
+    kind: feature
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers a focused Apache-2.0 Kubernetes GPU device plugin (v0.20.2, 3,951 stars, 895 f..."
+    summary: "Delivers a focused Apache-2.0 Kubernetes GPU device plugin (v0.20.2, 3,951 stars, 895 forks, 37 issues) with SECURITY.md, THIRD_PARTY_NOTICES.md, GOVERNANCE.md, and vendored Go ..."
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e639b61ade3491a2
   - id: FEAT-K8SGPT-001
     kind: feature
     source_slug: k8sgpt
@@ -142909,6 +143485,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 31124b94b896d34c
+  - id: FEAT-K8UP-001
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Operator and API split (api/, operator/, cmd/, common/)"
+    summary: Reconciles Kubernetes and OpenShift backup schedules and restore resources cleanly.
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7189e1a95dc70d23
+  - id: FEAT-K8UP-002
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Restic backup integration (restic/, fetch_restic.sh, Makefile.restic-integration.mk)"
+    summary: Wraps Restic backup execution with dedicated integration test targets.
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d3d37e5bc3318e2
+  - id: FEAT-K8UP-003
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual release tags (v2.16.1, k8up-4.10.1)"
+    summary: Publishes operator binary tags and Helm chart tags together on the same release date (2026-10-22).
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b8b15edd82006439
+  - id: FEAT-K8UP-004
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: CLI package (cli/)
+    summary: Includes helper CLI logic inside the same Go module alongside operator controllers.
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72542f5f7b92abb5
+  - id: FEAT-K8UP-005
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Deployment options (charts/, config/, deployment.yaml)"
+    summary: "Supports Helm installation, Kustomize-style config/, and raw deployment YAML."
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 000c2f0b97e3f60d
+  - id: FEAT-K8UP-006
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Broad test layers (e2e/, envtest/, Makefile.restic-integration.mk)"
+    summary: "Tests operator controllers with envtest, end-to-end specs, and Restic integration runs."
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 15a7f672b9777d86
+  - id: FEAT-K8UP-007
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release automation (.goreleaser.yml, renovate.json, .golangci.yml)"
+    summary: "Keeps binary releases, dependency updates, and Go linting automated."
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 15c14eaed2b50042
+  - id: FEAT-K8UP-008
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Community governance (ADOPTERS.md, GOVERNANCE.md, OWNERS.md, CODEOWNERS, SECURITY.md)"
+    summary: Demonstrates mature open-source stewardship post-transfer from vshn/k8up.
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: af458a638218bbbf
+  - id: FEAT-K8UP-009
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Recent push cadence (pushed 2026-12-27)
+    summary: Active day-to-day maintenance with a modest backlog of 76 open issues.
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 99f5d060b7a61e74
+  - id: FEAT-K8UP-010
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Local dev helper scripts (clean.sh, exec.sh, kill.sh)"
+    summary: Convenience scripts kept in the root for test cluster cleanup and debugging.
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4af01723eaa65d52
+  - id: FEAT-K8UP-011
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer machines free of cluster backup operators and classifies Apache-2.0 K8up strictly as a remote Kubernetes/OpenShift backup Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ab73476621c4915b
+  - id: FEAT-K8UP-012
+    kind: feature
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Ships an active Apache-2.0 Kubernetes and OpenShift backup operator (v2.16.1 / k8up-4.1...
+    summary: "Ships an active Apache-2.0 Kubernetes and OpenShift backup operator (v2.16.1 / k8up-4.10.1, 1,049 stars, 128 forks, 76 issues) with restic/, cli/, envtest/, e2e/, ADOPTERS.md, a..."
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 68e2de899ff8908b
   - id: FEAT-K9S-001
     kind: feature
     source_slug: k9s
@@ -159289,6 +160105,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f2cc86232bbc4e45
+  - id: FEAT-KURED-001
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Node reboot DaemonSet (cmd/, internal/, pkg/, kured-ds.yaml)"
+    summary: "Watches nodes for reboot-required signals and performs safe cordon, drain, reboot, and uncordon steps."
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8421df7c590c7d79
+  - id: FEAT-KURED-002
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Signal-based manifest (kured-ds-signal.yaml)
+    summary: Provides an alternate DaemonSet deployment variant alongside kured-ds.yaml.
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 881e5e8fe551edd9
+  - id: FEAT-KURED-003
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dedicated RBAC manifest (kured-rbac.yaml)
+    summary: Separates cluster permissions for node draining and reboot locking from the DaemonSet spec.
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 305300a6d99d114a
+  - id: FEAT-KURED-004
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Single-purpose minimal codebase (41 open issues, 2,601 stars)"
+    summary: Narrow scope keeps operational surface small and readable.
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 789de20b65dd263e
+  - id: FEAT-KURED-005
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container hygiene config (.trivyignore, Dockerfile)"
+    summary: Tracks image vulnerability scanning suppressions explicitly in Git.
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2fbc7e236d9e5bd8
+  - id: FEAT-KURED-006
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "OpenSSF/CNCF posture (.clomonitor.yaml, DCO, GOVERNANCE.md, MAINTAINERS, CODE_OF_CONDUC..."
+    summary: Documents neutral governance after the transfer from Weaveworks.
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f00c66e877ddc3af
+  - id: FEAT-KURED-007
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Link verification (.lycheeignore)
+    summary: Automates documentation link checks across markdown sources.
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 59338b5c6d83b3eb
+  - id: FEAT-KURED-008
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Test suite (tests/, DEVELOPMENT.md, Makefile)"
+    summary: Covers daemon logic and local developer build steps.
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5dc1db7d9c29efa5
+  - id: FEAT-KURED-009
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Release cadence note (1.23.0 on 2026-06-30)
+    summary: "Active commits continued through 2026-12-25, leaving an observed ~6-month gap since the latest tagged release."
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f599a32b2369dd0a
+  - id: FEAT-KURED-010
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: No root SECURITY.md observed
+    summary: "Root directory omits SECURITY.md, although GitHub exposes a policy URL at repository level."
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b3c44e518e65a4c
+  - id: FEAT-KURED-011
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer machines free of node-reboot DaemonSets and classifies Apache-2.0 Kured strictly as a remote cluster-maintenance Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c140ca45ead5a2a4
+  - id: FEAT-KURED-012
+    kind: feature
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a minimal Apache-2.0 Kubernetes reboot DaemonSet (1.23.0, 2,601 stars, 236 forks..."
+    summary: "Offers a minimal Apache-2.0 Kubernetes reboot DaemonSet (1.23.0, 2,601 stars, 236 forks, 41 issues) with kured-ds.yaml, kured-ds-signal.yaml, kured-rbac.yaml, DCO, and .clomonit..."
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 70ff361f29e64fd0
   - id: FEAT-KUSTOMIZE-001
     kind: feature
     source_slug: kustomize
@@ -180609,6 +181665,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 4c655774bf8e0072
+  - id: FEAT-METRICS-SERVER-001
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "In-memory resource metrics API (cmd/, pkg/)"
+    summary: Scrapes kubelet summary stats and exposes CPU and memory usage through metrics.k8s.io for autoscaling pipelines and kubectl top.
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 34a574574f0a646d
+  - id: FEAT-METRICS-SERVER-002
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Built-in autoscaling foundation
+    summary: Feeds HorizontalPodAutoscaler and VerticalPodAutoscaler (kubernetes/autoscaler) without requiring a heavy historical TSDB.
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ca9eaf80b727ac00
+  - id: FEAT-METRICS-SERVER-003
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Helm & raw manifests (charts/, manifests/)"
+    summary: Distributes production-ready deployments with metrics-server-helm-chart-3.14.0.
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1b547444d44d4217
+  - id: FEAT-METRICS-SERVER-004
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Ultra-lean backlog (30 open issues, 6,818 stars)"
+    summary: "Exceptionally tidy official SIG codebase across 2,065 forks."
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 42525eed2f4014e6
+  - id: FEAT-METRICS-SERVER-005
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Clear ops docs (FAQ.md, KNOWN_ISSUES.md, RELEASE.md)"
+    summary: "Documents TLS certificate verification, kubelet quirks, and compatibility matrices candidly."
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9810bd7647337e2b
+  - id: FEAT-METRICS-SERVER-006
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Full security metadata (SECURITY.md, SECURITY_CONTACTS, OWNERS)"
+    summary: Publishes official Kubernetes disclosure paths at repository root.
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1cd46c4466cb6b52
+  - id: FEAT-METRICS-SERVER-007
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active patch train (v0.9.2, v0.9.1, v0.9.0)"
+    summary: Ships crisp Go/security updates aligned with upstream Kubernetes minors.
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3bcda6b6f2420aee
+  - id: FEAT-METRICS-SERVER-008
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Single-purpose minimalist footprint
+    summary: "Deliberately omits historical retention, alerting, and query languages to stay lightweight."
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4981111f50e5c330
+  - id: FEAT-METRICS-SERVER-009
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CI & build hygiene (cloudbuild.yaml, skaffold.yaml, test/, .golangci.yml)"
+    summary: Verifies end-to-end API aggregation across cluster versions.
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fc2f1c98f62f8734
+  - id: FEAT-METRICS-SERVER-010
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Standard Go module (go.mod, go.sum, Dockerfile, Makefile)"
+    summary: Builds a compact standalone cluster addon image cleanly.
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2abc4a8f35b7c146
+  - id: FEAT-METRICS-SERVER-011
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer laptops free of Kubernetes API aggregators and classifies Apache-2.0 Kubernetes Metrics Server strictly as a remote cluster Interop addon (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 154cf9ea05dcd75e
+  - id: FEAT-METRICS-SERVER-012
+    kind: feature
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the official SIG Apache-2.0 metrics.k8s.io aggregator (v0.9.2, 6,818 stars, 30..."
+    summary: "Provides the official SIG Apache-2.0 metrics.k8s.io aggregator (v0.9.2, 6,818 stars, 30 issues) with SECURITY.md, SECURITY_CONTACTS, FAQ.md, and KNOWN_ISSUES.md."
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f0c2f56ff95c9c5
   - id: FEAT-MICROK8S-001
     kind: feature
     source_slug: microk8s
@@ -231109,6 +232405,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a9d3852db466218c
+  - id: FEAT-PROMETHEUS-OPERATOR-001
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative monitoring CRDs (pkg/, internal/, cmd/)"
+    summary: "Manages Prometheus, Alertmanager, ServiceMonitor, PodMonitor, and PrometheusRule lifecycles automatically on Kubernetes."
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7a94d7c636e6f573
+  - id: FEAT-PROMETHEUS-OPERATOR-002
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multiple install formats (helm/, jsonnet/, bundle.yaml, kustomization.yaml)"
+    summary: "Supports Helm, Jsonnet (kube-prometheus), Kustomize, and raw bundle workflows cleanly."
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 019eecff7a892337
+  - id: FEAT-PROMETHEUS-OPERATOR-003
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Distroless container target (Dockerfile.distroless, Dockerfile)"
+    summary: Cuts runtime container attack surface for production monitoring clusters.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c9bb84cdecf2e626
+  - id: FEAT-PROMETHEUS-OPERATOR-004
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Monthly minor cadence (v0.96.0, v0.95.2, v0.94.2)"
+    summary: Ships steady patches and feature minors through December 2026.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4efde33f4b19f2eb
+  - id: FEAT-PROMETHEUS-OPERATOR-005
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "High community adoption (10,003 stars, 3,919 forks)"
+    summary: De facto standard Kubernetes metrics operator across nearly every enterprise stack.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2f46e9442092eef3
+  - id: FEAT-PROMETHEUS-OPERATOR-006
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Documentation validation (.mdox.validate.yaml, Documentation/, TESTING.md)"
+    summary: Tests embedded doc links and operator behavior continuously.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ac6ce44281deacd9
+  - id: FEAT-PROMETHEUS-OPERATOR-007
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "API lint discipline (.golangci-kal.yml, .golangci.yml, .custom-gcl.yml)"
+    summary: Guards CRD compatibility and Go style automatically.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b41ce36181c8e53a
+  - id: FEAT-PROMETHEUS-OPERATOR-008
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Neutral CNCF-aligned governance (governance.md, ADOPTERS.md, MAINTAINERS.md, DCO, NOTICE)"
+    summary: Preserves open stewardship after transfer from CoreOS.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 116b1aaa3aee1cad
+  - id: FEAT-PROMETHEUS-OPERATOR-009
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security reporting (SECURITY.md)
+    summary: Publishes root vulnerability disclosure procedures cleanly.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e047c24fadd040b1
+  - id: FEAT-PROMETHEUS-OPERATOR-010
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Pre-1.0 version maturity (VERSION)
+    summary: Rapidly approaching v1.0.0 stability while remaining at v0.96.0 with only 186 open issues.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e995fa957407eec7
+  - id: FEAT-PROMETHEUS-OPERATOR-011
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: "Sharbh keeps local developer laptops free of Prometheus monitoring stacks and CRD operators, and classifies Apache-2.0 Prometheus Operator strictly as a remote cluster-observabi..."
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 22e62e66ed520540
+  - id: FEAT-PROMETHEUS-OPERATOR-012
+    kind: feature
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the canonical Apache-2.0 Kubernetes monitoring operator (v0.96.0, 10,003 stars..."
+    summary: "Provides the canonical Apache-2.0 Kubernetes monitoring operator (v0.96.0, 10,003 stars, 3,919 forks) with Dockerfile.distroless, SECURITY.md, helm/, and jsonnet/."
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d3456067f89401a7
   - id: FEAT-PROMPTFOO-001
     kind: feature
     source_slug: promptfoo
@@ -274269,6 +275805,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 995dce5cd9f096f7
+  - id: FEAT-TERRAGRUNT-001
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-stack IaC orchestration (main.go, internal/, pkg/)"
+    summary: "Keeps OpenTofu and Terraform configurations DRY across environments, accounts, and regions via declarative HCL stacks."
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e24a5d4959bfb958
+  - id: FEAT-TERRAGRUNT-002
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Post-1.0 stability (v1.2.4, v1.3.0-rc1)"
+    summary: Ships frequent bi-weekly patch releases and RC-gated minors after crossing the v1.0 milestone.
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b4dc0177c0af8f38
+  - id: FEAT-TERRAGRUNT-003
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Explicit OpenTofu positioning
+    summary: Supports permissive OpenTofu cleanly alongside legacy Terraform workflows.
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3ac1f1d3471845e2
+  - id: FEAT-TERRAGRUNT-004
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Code signing & supply chain (KEYS, .gon_amd64.hcl, .gon_arm64.hcl)"
+    summary: Signs macOS and release binaries transparently for CI verification.
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 39d4d402bcdb301d
+  - id: FEAT-TERRAGRUNT-005
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Secret & license scanning (.gitguardian.yaml, .licensei.toml, .sonarcloud.properties)"
+    summary: Checks commits continuously for leaked secrets and dependency license compliance.
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a3a904982aaadb32
+  - id: FEAT-TERRAGRUNT-006
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Reproducible dev toolchain (mise.toml, mise.lock, Makefile)"
+    summary: Locks contributor runtime versions cleanly without ad-hoc install scripts.
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8e54e1eefff20152
+  - id: FEAT-TERRAGRUNT-007
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Lean issue backlog (125 open issues, 9,969 stars)"
+    summary: "Exceptionally healthy triage across nearly 10,000 stars and 1,266 forks."
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4fff05a44546a3b7
+  - id: FEAT-TERRAGRUNT-008
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automated test suite (test/, .golangci.yml, .coderabbit.yaml)"
+    summary: "Validates HCL parsing, stack dependency execution, and Go lint checks."
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9f1de396c3c8cf6f
+  - id: FEAT-TERRAGRUNT-009
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Docs & spelling hygiene (docs/, .markdownlint-cli2.yaml, .codespellrc)"
+    summary: Keeps CLI documentation clean and synchronized with releases.
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 70821e61cd8851d7
+  - id: FEAT-TERRAGRUNT-010
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security disclosure (SECURITY.md, CODEOWNERS)"
+    summary: Publishes root vulnerability reporting instructions and maintainer ownership clearly.
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f36fe78a90826c00
+  - id: FEAT-TERRAGRUNT-011
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh executes local ADE tasks in pure Rust under Apache-2.0 and classifies MIT Terragrunt strictly as an optional external IaC-orchestration Interop CLI paired with OpenTofu (...
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e4df2cf24ac2fb19
+  - id: FEAT-TERRAGRUNT-012
+    kind: feature
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the leading MIT OpenTofu/Terraform orchestration CLI (v1.2.4, 9,969 stars, 125..."
+    summary: "Provides the leading MIT OpenTofu/Terraform orchestration CLI (v1.2.4, 9,969 stars, 125 issues) with KEYS signing, SECURITY.md, .gitguardian.yaml, and active bi-weekly releases."
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4eccdeb368c7402c
   - id: FEAT-TETRAGON-001
     kind: feature
     source_slug: tetragon
@@ -301389,6 +303165,266 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a21e545bf698a150
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-001
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative PostgreSQL CRDs (cmd/, pkg/, manifests/)"
+    summary: Creates and manages PostgreSQL clusters on Kubernetes from versioned custom resource manifests.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 01b52f87fd7e402d
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-002
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Bundled connection pooler (pooler/)
+    summary: Ships pooler artifacts alongside the operator to limit direct database connections per pod.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: effe615501eb820f
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-003
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Logical backup companion (logical-backup/)
+    summary: Provides scheduled logical dump tooling separate from core database pod reconciliation.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cded8f3960a97a23
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-004
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Optional web console (ui/)
+    summary: Exposes cluster provisioning and status views outside the headless operator control loop.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b79bc91d575aaf4
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-005
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Helm and raw manifests (charts/, manifests/)"
+    summary: Supports both chart-based and manifest-driven cluster installations.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1355ec516920476b
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-006
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Major v2.0 transition (v2.0.3, v2.0.2, v2.0.0)"
+    summary: "Moved from v1.15.1 (2025-12-18) to the v2.0.x line in July 2026, followed by three patch releases."
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9496481fd4ffc200
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-007
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "High community footprint (5,280 stars, 1,098 forks)"
+    summary: Widely adopted open-source Kubernetes PostgreSQL operator outside cloud-managed RDS offerings.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4187daca29f86b10
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-008
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Large open backlog (480 open issues)
+    summary: "Reflects long-lived production edge cases across upgrades, backups, and multi-component packaging."
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f86b3d5d2d1a4f87
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-009
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "End-to-end and CI tooling (e2e/, mocks/, delivery.yaml, build-ci.sh)"
+    summary: Validates operator loops through mocks and cluster E2E tests.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5c9a6f729d25fa52
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-010
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Documentation and linting (docs/, mkdocs.yml, .golangci.yml, .flake8)"
+    summary: Tracks Go and Python companion checks cleanly across master.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19db47182e9cac9c
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-011
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security reporting (SECURITY.md, CODEOWNERS, MAINTAINERS)"
+    summary: Publishes root vulnerability disclosure policy and reviewer ownership.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d7ea074f7db7e0c
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-012
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local developer machines free of Kubernetes database operators and classifies MIT Zalando Postgres Operator strictly as a remote OLTP database Interop target (ADR-0...
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L50
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6315291106472fa9
+  - id: FEAT-ZALANDO-POSTGRES-OPERATOR-013
+    kind: feature
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides a widely adopted MIT Kubernetes PostgreSQL operator (v2.0.3, 5,280 stars, 1,09..."
+    summary: "Provides a widely adopted MIT Kubernetes PostgreSQL operator (v2.0.3, 5,280 stars, 1,098 forks) with bundled pooler/, logical-backup/, ui/, and SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L201
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8e30d7a24b732fd0
   - id: FEAT-ZED-001
     kind: feature
     source_slug: zed
@@ -340569,6 +342605,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Addressed in dossier mitigation section.
     fingerprint: a8ebbeeed65d4b39
+  - id: PAIN-COROOT-001
+    kind: pain-point
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: All-in-one APM vs. composable best-of-breed
+    summary: "Faster day-1 UX than wiring Prometheus Operator + Parca + Tempo + Loki separately, while concentrating UI and inspection logic inside one vendor-steered repo."
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 831a9e14825962df
+  - id: PAIN-COROOT-002
+    kind: pain-point
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Permissive Apache-2.0 vs. AGPL stacks
+    summary: Avoids copyleft obligations common in competing observability suites.
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 17a6a646c81cf441
+  - id: PAIN-COROOT-003
+    kind: pain-point
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps APM servers strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L109
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b1546c5694a066d5
+  - id: PAIN-COROOT-004
+    kind: pain-point
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Exposing unified log, trace, and profile consoles without SSO and rbac/."
+    summary: "Exposing unified log, trace, and profile consoles without SSO and rbac/."
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 57d2fffb9a273452
+  - id: PAIN-COROOT-005
+    kind: pain-point
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Auto-tracking latest images on a multi-release-per-week observability server.
+    summary: Auto-tracking latest images on a multi-release-per-week observability server.
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f93df230aa9d2470
+  - id: PAIN-COROOT-006
+    kind: pain-point
+    source_slug: coroot
+    source_name: Coroot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Embedding full APM/ClickHouse stacks into a local-first ADE binary.
+    summary: Embedding full APM/ClickHouse stacks into a local-first ADE binary.
+    origin: dossier
+    origin_ref: dossiers/coroot/README.md#L212
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 47c0e5c2ec1119a6
   - id: PAIN-CORTEX-001
     kind: pain-point
     source_slug: cortex
@@ -377049,6 +379205,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 3e670495a95d5401
+  - id: PAIN-K8S-DEVICE-PLUGIN-001
+    kind: pain-point
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Focused plugin vs. full NVIDIA GPU Operator
+    summary: "Smaller footprint and fewer moving parts when host drivers are pre-baked, while lacking automated driver upgrades."
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 53b3fad3b0c3d39c
+  - id: PAIN-K8S-DEVICE-PLUGIN-002
+    kind: pain-point
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Hardware vendor tie-in vs. generic scheduler
+    summary: Targets NVIDIA GPUs specifically; multi-vendor clusters need separate device plugins.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: debf94b01c31dc27
+  - id: PAIN-K8S-DEVICE-PLUGIN-003
+    kind: pain-point
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps GPU DaemonSets strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 34b6e06a69bbb76e
+  - id: PAIN-K8S-DEVICE-PLUGIN-004
+    kind: pain-point
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Deploying privileged node DaemonSets without pinned digests or least-privilege RBAC.
+    summary: Deploying privileged node DaemonSets without pinned digests or least-privilege RBAC.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9bc8b59a9391449e
+  - id: PAIN-K8S-DEVICE-PLUGIN-005
+    kind: pain-point
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing host driver drift to silently break cluster scheduling.
+    summary: Allowing host driver drift to silently break cluster scheduling.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb13e44e537f917b
+  - id: PAIN-K8S-DEVICE-PLUGIN-006
+    kind: pain-point
+    source_slug: k8s-device-plugin
+    source_name: NVIDIA k8s-device-plugin
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local developer ADE binaries to vendor-specific GPU cluster plugins.
+    summary: Coupling local developer ADE binaries to vendor-specific GPU cluster plugins.
+    origin: dossier
+    origin_ref: dossiers/k8s-device-plugin/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 80e747d36170a261
   - id: PAIN-K8SGPT-001
     kind: pain-point
     source_slug: k8sgpt
@@ -377249,6 +379525,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 39628fd20b624324
+  - id: PAIN-K8UP-001
+    kind: pain-point
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Restic-backed operator vs. raw volume snapshots
+    summary: "Portable encrypted file-level backups across clouds and OpenShift, slower than native block-storage CSI snapshots on huge datasets."
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e9075875fc2768c8
+  - id: PAIN-K8UP-002
+    kind: pain-point
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Focused Apache-2.0 backup tool vs. broad DR suite
+    summary: Simpler operational surface than full cluster migration suites while relying on Restic lock/repo discipline.
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2ecc46caf1266728
+  - id: PAIN-K8UP-003
+    kind: pain-point
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cluster backup operators strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6908b48b3d7d3a45
+  - id: PAIN-K8UP-004
+    kind: pain-point
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Granting delete-capable object-store keys to every backup pod without immutable retention.
+    summary: Granting delete-capable object-store keys to every backup pod without immutable retention.
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 48018ca3e09d7d86
+  - id: PAIN-K8UP-005
+    kind: pain-point
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Marking backups healthy without automated restore verification.
+    summary: Marking backups healthy without automated restore verification.
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: db66f491f1a9cd68
+  - id: PAIN-K8UP-006
+    kind: pain-point
+    source_slug: k8up
+    source_name: K8up
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running cluster backup operators inside local developer ADE binaries.
+    summary: Running cluster backup operators inside local developer ADE binaries.
+    origin: dossier
+    origin_ref: dossiers/k8up/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9c31e7774074cc02
   - id: PAIN-K9S-001
     kind: pain-point
     source_slug: k9s
@@ -386189,6 +388585,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a37199391b312b72
+  - id: PAIN-KURED-001
+    kind: pain-point
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Simple DaemonSet vs. immutable OS lifecycle
+    summary: "Lightweight for traditional Linux node pools, unnecessary on cloud-managed node pools that replace VMs declaratively."
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b27c92a8cc5c3afa
+  - id: PAIN-KURED-002
+    kind: pain-point
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Neutral community stewardship vs. fast release velocity
+    summary: "Clean transfer from weaveworks/kured, though tagged release cadence slowed in late 2026."
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 16f6e4a2f683096e
+  - id: PAIN-KURED-003
+    kind: pain-point
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps node-maintenance daemons strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 35456bcd239fea56
+  - id: PAIN-KURED-004
+    kind: pain-point
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Deploying privileged node-drain RBAC without PodDisruptionBudgets and digest pins.
+    summary: Deploying privileged node-drain RBAC without PodDisruptionBudgets and digest pins.
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 247967a839fcda9c
+  - id: PAIN-KURED-005
+    kind: pain-point
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on stale tagged releases without verifying security-patch freshness.
+    summary: Relying on stale tagged releases without verifying security-patch freshness.
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2badda12fd039f87
+  - id: PAIN-KURED-006
+    kind: pain-point
+    source_slug: kured
+    source_name: Kured
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local developer ADE binaries to cluster host-maintenance daemons.
+    summary: Coupling local developer ADE binaries to cluster host-maintenance daemons.
+    origin: dossier
+    origin_ref: dossiers/kured/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b39822b7dcbb781f
   - id: PAIN-KUSTOMIZE-001
     kind: pain-point
     source_slug: kustomize
@@ -397509,6 +400025,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e64b9e110c4e7c86
+  - id: PAIN-METRICS-SERVER-001
+    kind: pain-point
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Lightweight autoscaling API vs. full TSDB
+    summary: "Minimal memory and zero disk needs for metrics.k8s.io, versus full retention, alerting, and PromQL in Prometheus Operator."
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 13a8b723ab059f5c
+  - id: PAIN-METRICS-SERVER-002
+    kind: pain-point
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Core SIG focus vs. custom metrics
+    summary: Covers CPU/memory only; custom app metrics require adapters or Prometheus-backed pipelines.
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f2fecac107d58ce
+  - id: PAIN-METRICS-SERVER-003
+    kind: pain-point
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cluster API extensions strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a86f01fa64039c06
+  - id: PAIN-METRICS-SERVER-004
+    kind: pain-point
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Copying lab --kubelet-insecure-tls flags into production cluster manifests.
+    summary: Copying lab --kubelet-insecure-tls flags into production cluster manifests.
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d8e1fc39d3b480c
+  - id: PAIN-METRICS-SERVER-005
+    kind: pain-point
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running a single-replica aggregator backing critical production autoscalers.
+    summary: Running a single-replica aggregator backing critical production autoscalers.
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9e8c51a647779385
+  - id: PAIN-METRICS-SERVER-006
+    kind: pain-point
+    source_slug: metrics-server
+    source_name: Kubernetes Metrics Server
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Treating ephemeral in-memory metrics as an incident-forensics archive.
+    summary: Treating ephemeral in-memory metrics as an incident-forensics archive.
+    origin: dossier
+    origin_ref: dossiers/metrics-server/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 794eecb86b27d28a
   - id: PAIN-MICROK8S-001
     kind: pain-point
     source_slug: microk8s
@@ -424729,6 +427365,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 03afc448f77fe17a
+  - id: PAIN-PROMETHEUS-OPERATOR-001
+    kind: pain-point
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Declarative K8s operator vs. OpenTelemetry collector
+    summary: "Best-in-class Kubernetes-native Prometheus/Alertmanager lifecycle (10,003 stars), heavier than a minimal OpenTelemetry Operator or single-node metrics agent."
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f6a62a3e40687c2
+  - id: PAIN-PROMETHEUS-OPERATOR-002
+    kind: pain-point
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-format ecosystem (helm/, jsonnet/) vs. single opinionated chart"
+    summary: Flexible for platform teams while demanding version-alignment discipline.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 59d79d098576123b
+  - id: PAIN-PROMETHEUS-OPERATOR-003
+    kind: pain-point
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps monitoring operators strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 765c67f0d9880506
+  - id: PAIN-PROMETHEUS-OPERATOR-004
+    kind: pain-point
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Letting untrusted PodMonitor objects scrape unbounded label cardinality.
+    summary: Letting untrusted PodMonitor objects scrape unbounded label cardinality.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1859d96258865d6d
+  - id: PAIN-PROMETHEUS-OPERATOR-005
+    kind: pain-point
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing Prometheus or Alertmanager web consoles without SSO/RBAC authentication.
+    summary: Exposing Prometheus or Alertmanager web consoles without SSO/RBAC authentication.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bc5e9dbbba4dc8ad
+  - id: PAIN-PROMETHEUS-OPERATOR-006
+    kind: pain-point
+    source_slug: prometheus-operator
+    source_name: Prometheus Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running cluster monitoring stacks on developer laptops inside local ADE binaries.
+    summary: Running cluster monitoring stacks on developer laptops inside local ADE binaries.
+    origin: dossier
+    origin_ref: dossiers/prometheus-operator/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 00d589d1822d7e9b
   - id: PAIN-PROMPTFOO-001
     kind: pain-point
     source_slug: promptfoo
@@ -447769,6 +450525,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a025f1ef2eb86d7a
+  - id: PAIN-TERRAGRUNT-001
+    kind: pain-point
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: DRY HCL orchestration vs. general-purpose IaC
+    summary: "Excels for existing OpenTofu/Terraform shops, while Pulumi offers full typed programming languages for complex abstractions."
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d96fc201e9b9589
+  - id: PAIN-TERRAGRUNT-002
+    kind: pain-point
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Orchestration wrapper vs. native engine
+    summary: "Adds an extra CLI layer, binary pin, and release stream (v1.2.4) on top of OpenTofu."
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4b00b10e550db690
+  - id: PAIN-TERRAGRUNT-003
+    kind: pain-point
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps IaC orchestration CLIs strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 56988eceb2db9ac3
+  - id: PAIN-TERRAGRUNT-004
+    kind: pain-point
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Executing unreviewed HCL hooks from untrusted repositories on developer workstations.
+    summary: Executing unreviewed HCL hooks from untrusted repositories on developer workstations.
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1706c8fc32224214
+  - id: PAIN-TERRAGRUNT-005
+    kind: pain-point
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Storing unencrypted remote state outputs containing plaintext cloud credentials.
+    summary: Storing unencrypted remote state outputs containing plaintext cloud credentials.
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e8148cf4b51fcee2
+  - id: PAIN-TERRAGRUNT-006
+    kind: pain-point
+    source_slug: terragrunt
+    source_name: Terragrunt
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Conflating MIT external CLI terms with Sharbh's Apache-2.0 core license."
+    summary: "Conflating MIT external CLI terms with Sharbh's Apache-2.0 core license."
+    origin: dossier
+    origin_ref: dossiers/terragrunt/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6d92ab3ba0ff05ce
   - id: PAIN-TETRAGON-001
     kind: pain-point
     source_slug: tetragon
@@ -465649,6 +468525,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 30facbe6dd23f252
+  - id: PAIN-ZALANDO-POSTGRES-OPERATOR-001
+    kind: pain-point
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: All-in-one operator repo vs. minimal CRD controller
+    summary: "Bundling pooler/, logical-backup/, and ui/ simplifies initial setup while widening surface area and maintenance scope."
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ea4406205f2735d3
+  - id: PAIN-ZALANDO-POSTGRES-OPERATOR-002
+    kind: pain-point
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: MIT community operator vs. managed cloud SQL
+    summary: "Eliminates software license fees while shifting HA failover, disk tuning, and patch testing to platform teams."
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L109
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45464e8214f20928
+  - id: PAIN-ZALANDO-POSTGRES-OPERATOR-003
+    kind: pain-point
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps OLTP database operators strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L110
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4936ad4eb98e75d9
+  - id: PAIN-ZALANDO-POSTGRES-OPERATOR-004
+    kind: pain-point
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing optional database management web consoles without SSO and RBAC enforcement.
+    summary: Exposing optional database management web consoles without SSO and RBAC enforcement.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9f14ec9932a4f359
+  - id: PAIN-ZALANDO-POSTGRES-OPERATOR-005
+    kind: pain-point
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping database backup jobs without automated restore verification.
+    summary: Shipping database backup jobs without automated restore verification.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L212
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 18f7beaa1255940c
+  - id: PAIN-ZALANDO-POSTGRES-OPERATOR-006
+    kind: pain-point
+    source_slug: zalando-postgres-operator
+    source_name: Zalando Postgres Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running cluster OLTP operators inside local developer ADE binaries.
+    summary: Running cluster OLTP operators inside local developer ADE binaries.
+    origin: dossier
+    origin_ref: dossiers/zalando-postgres-operator/README.md#L213
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-27
+    last_seen: 2026-12-27
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4eb13af310270263
   - id: PAIN-ZED-001
     kind: pain-point
     source_slug: zed

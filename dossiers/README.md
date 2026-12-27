@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 964 (7 manual source-level audits + 957 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 505 | `Disqualified`: 120
+* **Total Tool Dossiers:** 972 (7 manual source-level audits + 965 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 513 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 34 ADRs | 20 feature docs (16 subsystem) | 434 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1173,3 +1173,11 @@
 | NVIDIA GPU Operator | [gpu-operator](./gpu-operator/README.md) | Open-source, **Apache-2.0** *(GPU driver & plugin operator)* | **Interop** |
 | Altinity ClickHouse Operator | [clickhouse-operator](./clickhouse-operator/README.md) | Open-source, **Apache-2.0** *(ClickHouse OLAP operator)* | **Interop** |
 | MariaDB Operator | [mariadb-operator](./mariadb-operator/README.md) | Open-source, **MIT** *(MariaDB OLTP operator)* | **Interop** |
+| Prometheus Operator | [prometheus-operator](./prometheus-operator/README.md) | Open-source, **Apache-2.0** *(Prometheus & Alertmanager operator)* | **Interop** |
+| Terragrunt | [terragrunt](./terragrunt/README.md) | Open-source, **MIT** *(OpenTofu & Terraform orchestration CLI)* | **Interop** |
+| Coroot | [coroot](./coroot/README.md) | Open-source, **Apache-2.0** *(APM & root-cause analysis platform)* | **Interop** |
+| Kubernetes Metrics Server | [metrics-server](./metrics-server/README.md) | Open-source, **Apache-2.0** *(resource-metrics API aggregator)* | **Interop** |
+| Zalando Postgres Operator | [zalando-postgres-operator](./zalando-postgres-operator/README.md) | Open-source, **MIT** *(PostgreSQL cluster operator)* | **Interop** |
+| NVIDIA k8s-device-plugin | [k8s-device-plugin](./k8s-device-plugin/README.md) | Open-source, **Apache-2.0** *(Kubernetes GPU device plugin)* | **Interop** |
+| Kured | [kured](./kured/README.md) | Open-source, **Apache-2.0** *(Kubernetes node reboot daemon)* | **Interop** |
+| K8up | [k8up](./k8up/README.md) | Open-source, **Apache-2.0** *(Kubernetes & OpenShift backup operator)* | **Interop** |

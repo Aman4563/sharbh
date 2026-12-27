@@ -289,6 +289,10 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `coreos/flannel` | [flannel](./flannel/README.md) | Transferred to `flannel-io/flannel` (verified 2026-12-27) |
 | `GoogleCloudPlatform/spark-on-k8s-operator` | [spark-operator](./spark-operator/README.md) | Transferred to `kubeflow/spark-operator` (verified 2026-12-27) |
 | `mmontes11/mariadb-operator` | [mariadb-operator](./mariadb-operator/README.md) | Transferred to `mariadb-operator/mariadb-operator` (verified 2026-12-27) |
+| `coreos/prometheus-operator` | [prometheus-operator](./prometheus-operator/README.md) | Transferred to `prometheus-operator/prometheus-operator` (verified 2026-12-27) |
+| `kubernetes-incubator/metrics-server` | [metrics-server](./metrics-server/README.md) | Transferred to `kubernetes-sigs/metrics-server` (verified 2026-12-27) |
+| `weaveworks/kured` | [kured](./kured/README.md) | Transferred to `kubereboot/kured` (verified 2026-12-27) |
+| `vshn/k8up` | [k8up](./k8up/README.md) | Transferred to `k8up-io/k8up` (verified 2026-12-27) |
 
 ---
 
