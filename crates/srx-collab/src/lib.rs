@@ -37,8 +37,12 @@ pub use srx_proto::{
     ChangeId, ConflictPolicy, ContentDigest, EgressTier, IdempotencyKey, SessionId,
     VerificationEnvelope,
 };
-use std::path::Path;
-use thiserror::Error;
+pub use srx_kernel::collab::{
+    BlobPointer, BlobSwarm, CollabError, OfflineMutationKind, OfflineSyncReplay,
+};
+pub(crate) use srx_kernel::collab::{
+    decode_sshsig_armor, encode_sshsig_armor, hex_decode, hex_encode,
+};
 
 pub use cob::{
     MAX_COB_PARENTS, MAX_COB_PAYLOAD_BYTES, MAX_REVIEW_BADGES_PER_CHANGE, PeerRegistry,
@@ -188,19 +192,6 @@ pub struct CobOp {
     pub created_ns: i64,
 }
 
-/// Compact `BEP 52` pointer stored in `.srx/blobs/<name>.torrent` (`<= 2048` bytes).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BlobPointer {
-    pub name: String,
-    pub pieces_root_sha256: [u8; 32],
-    pub total_bytes: u64,
-    pub piece_length: u32,
-    pub private_flag: bool,
-    pub public_release: bool,
-    pub torrent_bytes: Vec<u8>,
-}
-
 /// Blind end-to-end encrypted offline mailbox entry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -248,24 +239,6 @@ pub enum TransferDirection {
     Handoff,
 }
 
-/// Outbound mutation kind queued in `sync_queue` inside `srx-kernel.db` (`W-13`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum OfflineMutationKind {
-    Issue,
-    Doc,
-    PullRequest,
-}
-
-impl OfflineMutationKind {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Issue => "Issue",
-            Self::Doc => "Doc",
-            Self::PullRequest => "PullRequest",
-        }
-    }
-}
-
 /// Convergent CRDT abstraction (`ADR-0002`, `specs/collab.md` §2.2).
 pub trait CrdtStore: Send + Sync {
     fn doc_open(&self, doc_id: &str) -> Result<(), CollabError>;
@@ -290,18 +263,6 @@ pub trait CobStore: Send + Sync {
         change_id: ChangeId,
         envelope: &VerificationEnvelope,
     ) -> Result<(), CollabError>;
-}
-
-/// Pure-Rust `BEP 52` Merkle-tree swarm trait enforcing `BEP 27` privacy locks.
-pub trait BlobSwarm: Send + Sync {
-    fn create_pointer(
-        &self,
-        file_path: &Path,
-        public_release: bool,
-    ) -> Result<BlobPointer, CollabError>;
-    fn validate_pointer(&self, ptr: &BlobPointer, tier: EgressTier) -> Result<(), CollabError>;
-    fn fetch_to_cas(&self, ptr: &BlobPointer, tier: EgressTier) -> Result<[u8; 32], CollabError>;
-    fn seed_from_cas(&self, ptr: &BlobPointer, tier: EgressTier) -> Result<(), CollabError>;
 }
 
 /// Primary mesh transport trait abstracting relay fallback, mailboxes, and `/teleport`.
@@ -330,146 +291,4 @@ pub trait AvRoomTransport: Send + Sync {
     fn leave_room(&self, room_id: &str) -> Result<(), CollabError>;
 }
 
-/// Deterministic offline replay contract over `sync_queue` in `srx-kernel.db` (`W-13`).
-pub trait OfflineSyncReplay: Send + Sync {
-    fn enqueue_mutation(
-        &self,
-        kind: OfflineMutationKind,
-        idempotency_key: &IdempotencyKey,
-        payload_digest: &ContentDigest,
-        policy: ConflictPolicy,
-    ) -> Result<(), CollabError>;
-    fn replay_pending(&self, tier: EgressTier) -> Result<u64, CollabError>;
-    fn resolve_conflict(&self, op_id: &[u8; 32], policy: ConflictPolicy)
-    -> Result<(), CollabError>;
-}
-
-/// Canonical error enum emitted by `srx-collab`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Error)]
-#[error("collab error: {self:?}")]
-pub enum CollabError {
-    PointerTooLarge {
-        bytes: usize,
-        max_bytes: usize,
-    },
-    PrivateFlagMissing,
-    PublicDhtDenied {
-        tier: EgressTier,
-    },
-    SignatureInvalid {
-        op_id_hex: String,
-    },
-    PeerRevoked {
-        node_id_hex: String,
-    },
-    RelayDeniedByEgress {
-        tier: EgressTier,
-    },
-    ManifestExpired,
-    ProxySchemeRejected {
-        scheme: String,
-    },
-    CrdtRssBudgetExceeded {
-        rss_bytes: usize,
-        limit_bytes: usize,
-    },
-    LiveKitFeatureDisabled,
-    CycleConflict {
-        nodes: Vec<String>,
-    },
-    GenesisMismatch {
-        expected_hex: String,
-    },
-    ShardLimitExceeded {
-        max_shards: usize,
-    },
-    Storage(String),
-    Io(String),
-    Transport(String),
-}
-
-const SSHSIG_BEGIN: &str = "-----BEGIN SSH SIGNATURE-----\n";
-const SSHSIG_END: &str = "\n-----END SSH SIGNATURE-----";
-
-pub(crate) fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    out
-}
-
-pub(crate) fn hex_decode(input: &str) -> Result<Vec<u8>, CollabError> {
-    let trimmed = input.trim();
-    if trimmed.is_empty() || !trimmed.len().is_multiple_of(2) {
-        return Err(CollabError::SignatureInvalid {
-            op_id_hex: "invalid-hex".to_owned(),
-        });
-    }
-    let bytes = trimmed.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len() / 2);
-    let mut idx = 0usize;
-    while idx < bytes.len() {
-        let hi = hex_nibble(bytes[idx])?;
-        let lo = hex_nibble(bytes[idx + 1])?;
-        out.push((hi << 4) | lo);
-        idx += 2;
-    }
-    Ok(out)
-}
-
-fn hex_nibble(b: u8) -> Result<u8, CollabError> {
-    match b {
-        b'0'..=b'9' => Ok(b - b'0'),
-        b'a'..=b'f' => Ok(b - b'a' + 10),
-        b'A'..=b'F' => Ok(b - b'A' + 10),
-        _ => Err(CollabError::SignatureInvalid {
-            op_id_hex: "invalid-hex-digit".to_owned(),
-        }),
-    }
-}
-
-/// Wraps a 64-byte Ed25519 signature in `SSHSIG` armor framing.
-pub(crate) fn encode_sshsig_armor(sig: &[u8; 64]) -> String {
-    format!("{SSHSIG_BEGIN}ed25519:{}{SSHSIG_END}", hex_encode(sig))
-}
-
 pub(crate) use srx_proto::is_invisible_format;
-
-/// Decodes a 64-byte Ed25519 signature from `SSHSIG` armor framing.
-pub(crate) fn decode_sshsig_armor(armor: &str, op_id_hex: &str) -> Result<[u8; 64], CollabError> {
-    if armor.len() > 512
-        || armor
-            .chars()
-            .any(|c| (c.is_control() && c != '\n') || is_invisible_format(c))
-    {
-        return Err(CollabError::SignatureInvalid {
-            op_id_hex: op_id_hex.to_owned(),
-        });
-    }
-    let trimmed = armor.trim();
-    let body = trimmed
-        .strip_prefix(SSHSIG_BEGIN)
-        .and_then(|s| s.strip_suffix(SSHSIG_END))
-        .ok_or_else(|| CollabError::SignatureInvalid {
-            op_id_hex: op_id_hex.to_owned(),
-        })?;
-    let hex_part = body
-        .strip_prefix("ed25519:")
-        .ok_or_else(|| CollabError::SignatureInvalid {
-            op_id_hex: op_id_hex.to_owned(),
-        })?;
-    if hex_part.len() != 128 || !hex_part.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(CollabError::SignatureInvalid {
-            op_id_hex: op_id_hex.to_owned(),
-        });
-    }
-    let raw = hex_decode(hex_part).map_err(|_| CollabError::SignatureInvalid {
-        op_id_hex: op_id_hex.to_owned(),
-    })?;
-    raw.try_into().map_err(|_| CollabError::SignatureInvalid {
-        op_id_hex: op_id_hex.to_owned(),
-    })
-}

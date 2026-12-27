@@ -4,6 +4,7 @@
 //! Single-writer SQLite WAL storage adapters for `srx-kernel.db` and `srx-audit.db`.
 
 mod audit_db;
+pub mod collab;
 mod ddl;
 mod identity_db;
 mod kernel_db;
@@ -47,6 +48,9 @@ pub use kernel_db::{
     STAGING_ORPHAN_TTL_NS, SessionInboxRow, SessionNodeRow, SessionRow, ThreadPinRow,
     UnifiedLoopRunRecord, WorktreeLeaseRow, WorktreeReapReport, migration_backup_path,
     migration_backup_path_for,
+};
+pub use collab::{
+    BlobManifestFileRow, CollabDb, KernelOfflineSyncReplay, MAX_COLLAB_SNAPSHOT_BYTES,
 };
 pub use outbox::{MAX_OUTBOX_DRAIN_BATCH, SqliteOutboxRelay};
 pub use srx_kernel::{SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore};

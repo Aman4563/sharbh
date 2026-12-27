@@ -640,7 +640,7 @@ impl AvRoomTransport for LocalAvRoomTransport {
 /// Maximum `HaveBlob(root)` control messages accepted per peer per 60-second window (`ADR-0016`).
 pub const MAX_HAVE_BLOB_PER_MIN: usize = 4;
 /// Maximum distinct peers tracked simultaneously by [`HaveBlobRateLimiter`].
-pub const MAX_HAVE_BLOB_PEERS: usize = 4_096;
+pub use srx_kernel::collab::MAX_HAVE_BLOB_PEERS;
 const HAVE_BLOB_WINDOW_NS: i64 = 60 * 1_000_000_000;
 
 /// Direct pinned `HashSeq` root advertisement exchanged on active `srx-collab` room streams.

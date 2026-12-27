@@ -8,6 +8,12 @@ repository.workspace = true
 authors.workspace = true
 description = "Pure control-plane DAG IR, leases, breakers, config resolver, RFC 8785 JCS, and PlanEngine."
 
+[features]
+default = []
+identity-sync = ["dep:ring"]
+identity-pqc = ["identity-sync", "dep:srx-sandbox-sys", "srx-sandbox-sys/pqc-compsig"]
+vault-history-scrub = ["dep:srx-sandbox"]
+
 [lints]
 workspace = true
 
@@ -25,3 +31,6 @@ toml.workspace = true
 toml_edit.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
+ring = { workspace = true, optional = true }
+srx-sandbox = { workspace = true, optional = true, default-features = false }
+srx-sandbox-sys = { workspace = true, optional = true }

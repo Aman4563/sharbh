@@ -6,6 +6,7 @@
 mod audit;
 mod breaker;
 mod broker;
+pub mod collab;
 mod config;
 mod dag;
 pub mod design;
