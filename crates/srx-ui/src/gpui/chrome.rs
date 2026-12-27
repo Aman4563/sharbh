@@ -25,6 +25,8 @@ pub fn render_titlebar(
 ) -> impl IntoElement {
     let compact_bar = viewport_w < 1040.0;
     let narrow_bar = viewport_w < 768.0;
+    let ide_active = view.shell.layout.mode == WorkspaceMode::IdeFull;
+    let tight_ide = ide_active && viewport_w < 1480.0;
     let theme_id = view.shell.theme_ref();
     let spec = view.shell.active_palette();
     let spec = &spec;
@@ -106,7 +108,7 @@ pub fn render_titlebar(
                         .text_color(rgba8(chrome.fg_primary))
                         .child(ws_label),
                 )
-                .when(!compact_bar, |el| {
+                .when(!compact_bar && !tight_ide, |el| {
                     el.child(
                         div()
                             .flex()
@@ -170,7 +172,11 @@ pub fn render_titlebar(
                 .flex_shrink_0()
                 .min_w(px(110.0))
                 .max_w(px(320.0))
-                .w(px(if compact_bar { 132.0 } else { 180.0 }))
+                .w(px(if compact_bar || tight_ide {
+                    132.0
+                } else {
+                    180.0
+                }))
                 .h(px(28.0))
                 .px_3()
                 .rounded(px(pill_r))
@@ -223,7 +229,11 @@ pub fn render_titlebar(
                 .flex_shrink_0()
                 .min_w_0()
                 .overflow_hidden()
-                .gap(px(dm.item_gap_px as f32))
+                .gap(px(if tight_ide {
+                    4.0
+                } else {
+                    dm.item_gap_px as f32
+                }))
                 .when(!kiosk && !compact_bar, |el| {
                     let thread_active = view.shell.layout.mode == WorkspaceMode::ThreadFirst;
                     let ide_active = !thread_active;

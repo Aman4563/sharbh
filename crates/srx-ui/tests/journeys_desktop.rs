@@ -550,6 +550,7 @@ fn contracts_surface_topology_and_anchors() {
         cx.notify();
     });
     vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
 
     // Settings overlay.
     let settings_btn = must_bounds(vcx, "btn-settings-toggle");
@@ -562,6 +563,7 @@ fn contracts_surface_topology_and_anchors() {
         cx.notify();
     });
     vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
 
     // Morph popover overlay.
     view.update(vcx, |v, cx| {
@@ -576,6 +578,7 @@ fn contracts_surface_topology_and_anchors() {
         cx.notify();
     });
     vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
 
     // SafetyCapsule overlay (with Esc micro-hint visible).
     view.update(vcx, |v, cx| {
