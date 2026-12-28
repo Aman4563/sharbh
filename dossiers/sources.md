@@ -308,6 +308,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `martinlindhe/wmi_exporter` | [windows-exporter](./windows-exporter/README.md) | Transferred to `prometheus-community/windows_exporter` (verified 2026-12-28) |
 | `wrouesnel/postgres_exporter` | [postgres-exporter](./postgres-exporter/README.md) | Transferred to `prometheus-community/postgres_exporter` (verified 2026-12-28) |
 | `k6io/operator` | [k6-operator](./k6-operator/README.md) | Transferred to `grafana/k6-operator` (verified 2026-12-28) |
+| `reactiveops/rbac-manager` | [rbac-manager](./rbac-manager/README.md) | Transferred to `FairwindsOps/rbac-manager` (verified 2026-12-28) |
+| `reactiveops/rbac-lookup` | [rbac-lookup](./rbac-lookup/README.md) | Transferred to `FairwindsOps/rbac-lookup` (verified 2026-12-28) |
 
 ---
 

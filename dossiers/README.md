@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1029 (7 manual source-level audits + 1022 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 569 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1037 (7 manual source-level audits + 1030 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 577 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 39 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1240,3 +1240,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Whereabouts | [whereabouts](./whereabouts/README.md) | Open-source, **Apache-2.0** *(cluster-wide CNI IPAM plugin)* | **Interop** |
 | idpbuilder | [idpbuilder](./idpbuilder/README.md) | Open-source, **Apache-2.0** *(local kind-based IDP bootstrapper CLI)* | **Interop** |
 | NATS NACK Controller | [nack](./nack/README.md) | Open-source, **Apache-2.0** *(NATS JetStream Kubernetes controller)* | **Interop** |
+| Redis Exporter | [redis-exporter](./redis-exporter/README.md) | Open-source, **MIT** *(Prometheus metrics exporter for Redis)* | **Interop** |
+| RBAC Manager | [rbac-manager](./rbac-manager/README.md) | Open-source, **Apache-2.0** *(Fairwinds Kubernetes RBAC operator)* | **Interop** |
+| StatsD Exporter | [statsd-exporter](./statsd-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus StatsD telemetry bridge)* | **Interop** |
+| RBAC Lookup | [rbac-lookup](./rbac-lookup/README.md) | Open-source, **Apache-2.0** *(Fairwinds Kubernetes RBAC inspection CLI)* | **Interop** |
+| Chart Releaser | [chart-releaser](./chart-releaser/README.md) | Open-source, **Apache-2.0** *(Helm GitHub Releases chart publisher)* | **Interop** |
+| APIServer Network Proxy | [apiserver-network-proxy](./apiserver-network-proxy/README.md) | Open-source, **Apache-2.0** *(Kubernetes SIG Konnectivity egress proxy)* | **Interop** |
+| Istio CSR | [istio-csr](./istio-csr/README.md) | Open-source, **Apache-2.0** *(cert-manager agent for Istio workload identity)* | **Interop** |
+| Node Driver Registrar | [node-driver-registrar](./node-driver-registrar/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI node registration sidecar)* | **Interop** |
