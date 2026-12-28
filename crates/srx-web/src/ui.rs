@@ -2149,20 +2149,37 @@ pub fn render_proximity_disclosure_card_html(
         return String::new();
     }
     let ttl_text = format!("TTL remaining: {}s", proximity.ttl_remaining_secs);
-    let spool_html = if proximity.transport_mode.is_some() {
-        proximity
-            .dtn_spool_summary()
-            .map(|s| format!("<p class=\"muted\"><code>{}</code></p>", html_escape(&s)))
-            .unwrap_or_default()
+    let spool_summary = if proximity.transport_mode.is_some() {
+        proximity.dtn_spool_summary()
     } else {
-        String::new()
+        None
     };
+    let spool_html = spool_summary
+        .as_deref()
+        .map(|s| format!("<p class=\"muted\"><code>{}</code></p>", html_escape(s)))
+        .unwrap_or_default();
     let hostname = srx_kit::sanitize_lane_b_display(&proximity.hostname_exposure_warning);
     let power = srx_kit::sanitize_lane_b_display(&proximity.controller_power_disclosure);
     let fallback = srx_kit::sanitize_lane_b_display(&proximity.oversize_fallback_hint);
+    let mut segments = vec![srx_kit::StatusSegment::new(
+        1,
+        srx_kit::PROXIMITY_BADGE_ACTIVE,
+        srx_kit::ToastSeverity::Info,
+    )];
+    if let Some(ref s) = spool_summary {
+        segments.push(srx_kit::StatusSegment::new(
+            2,
+            s.as_str(),
+            srx_kit::ToastSeverity::Pass,
+        ));
+    }
+    let status_bar = srx_kit::StatusToastBarModel::new(1, "Proximity Status", segments);
+    let status_html =
+        crate::widgets::render_status_toast_bar_html("proximity-status", &status_bar, 0, false);
     format!(
         "<div class=\"card card-spacer\">\
 <h2>Proximity Mesh Disclosures ({badge})</h2>\
+{status}\
 {spool}\
 <dl class=\"kv\">\
 <dt>hostname_exposure</dt><dd>{hostname}</dd>\
@@ -2172,6 +2189,7 @@ pub fn render_proximity_disclosure_card_html(
 </dl>\
 </div>\n",
         badge = html_escape(srx_kit::PROXIMITY_BADGE_ACTIVE),
+        status = status_html,
         spool = spool_html,
         hostname = html_escape(&hostname),
         power = html_escape(&power),
@@ -2197,9 +2215,40 @@ pub fn render_optical_frontier_card_html(frontier: &OpticalFrontierSurfaceView) 
     } else {
         "Standard"
     };
+    let status_bar = srx_kit::StatusToastBarModel::new(
+        1,
+        "Optical Frontier Status",
+        vec![
+            srx_kit::StatusSegment::new(
+                1,
+                sig_status,
+                if frontier.signature_verified {
+                    srx_kit::ToastSeverity::Pass
+                } else {
+                    srx_kit::ToastSeverity::Warn
+                },
+            ),
+            srx_kit::StatusSegment::new(
+                2,
+                airgap_status,
+                if frontier.airgap_enforced {
+                    srx_kit::ToastSeverity::Warn
+                } else {
+                    srx_kit::ToastSeverity::Info
+                },
+            ),
+        ],
+    );
+    let status_html = crate::widgets::render_status_toast_bar_html(
+        "optical-frontier-status",
+        &status_bar,
+        0,
+        false,
+    );
     format!(
         "<section class=\"card optical-frontier-card\" data-surface=\"optical-frontier\" role=\"region\" aria-label=\"Optical SyncFrontier\">\
 <h2>Optical SyncFrontier</h2>\
+{status}\
 <p class=\"muted\"><code>{summary}</code></p>\
 <dl class=\"kv\">\
 <dt>workspace_id</dt><dd><code>{ws}</code></dd>\
@@ -2210,6 +2259,7 @@ pub fn render_optical_frontier_card_html(frontier: &OpticalFrontierSurfaceView) 
 <dt>transport</dt><dd>Zero-RF optical QR transfer (no radio emitted).</dd>\
 </dl>\
 </section>\n",
+        status = status_html,
         summary = html_escape(&summary),
         ws = html_escape(&frontier.workspace_id),
         head = html_escape(&frontier.repo_head_short),
@@ -9551,5 +9601,37 @@ mod issue_1291_ui_tests {
         assert!(!html.contains("<script>"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(html.contains("&lt;b&gt;tag&lt;/b&gt;"));
+    }
+
+    #[test]
+    fn proximity_and_optical_cards_render_prangri_status_widgets() {
+        let airgap = AirgapSurfaceView::from_posture(
+            EgressTier::LanVpnMesh,
+            HostRadioAdvisory::Partial,
+        );
+        let proximity = ProximitySurfaceView {
+            radio_active: true,
+            ttl_remaining_secs: 120,
+            ..ProximitySurfaceView::disabled()
+        };
+        let prox_html =
+            render_proximity_disclosure_card_html(EgressTier::LanVpnMesh, &airgap, &proximity);
+        assert!(prox_html.contains("data-widget-id=\"proximity-status\""));
+        assert!(prox_html.contains("srx-widget-status-toast"));
+        assert!(!prox_html.contains("<script"));
+        assert!(!prox_html.contains("style="));
+
+        let frontier = OpticalFrontierSurfaceView {
+            workspace_id: "ws-1".to_owned(),
+            repo_head_short: "abcdef1".to_owned(),
+            frame_count: 3,
+            signature_verified: true,
+            airgap_enforced: true,
+        };
+        let opt_html = render_optical_frontier_card_html(&frontier);
+        assert!(opt_html.contains("data-widget-id=\"optical-frontier-status\""));
+        assert!(opt_html.contains("srx-widget-status-toast"));
+        assert!(!opt_html.contains("<script"));
+        assert!(!opt_html.contains("style="));
     }
 }
