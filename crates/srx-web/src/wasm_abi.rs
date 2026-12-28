@@ -84,6 +84,9 @@ pub const CMD_FOLD_ALL: u32 = 32;
 pub const CMD_UNFOLD_ALL: u32 = 33;
 pub const CMD_FOLD_LEVEL: u32 = 34;
 pub const CMD_MOVE_SUBWORD: u32 = 35;
+pub const CMD_TOGGLE_BLOCK_COMMENT: u32 = 36;
+pub const CMD_EXPAND_SELECTION_TO_INDENTATION: u32 = 37;
+pub const CMD_EXPAND_SELECTION_TO_QUOTES: u32 = 38;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1396,6 +1399,27 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     })
                     .map_err(|e| e.to_string())
             }
+            CMD_TOGGLE_BLOCK_COMMENT => island
+                .toggle_block_comment()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_EXPAND_SELECTION_TO_INDENTATION => island
+                .expand_selection_to_indentation()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_EXPAND_SELECTION_TO_QUOTES => island
+                .expand_selection_to_quotes()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
             _ => return RC_OUT_OF_RANGE,
         };
         match res {
@@ -1882,6 +1906,29 @@ mod tests {
             RC_OK
         );
         assert_eq!(srx_web_editor_exec_command(CMD_MOVE_SUBWORD, 1), RC_OK);
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave5o_wasm_abi_block_comment_and_expansion() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let src = b"main.rslet s = \"hi\";\n    a();\n    b();\n";
+        assert_eq!(wasm_abi_write_input(src), RC_OK);
+        assert_eq!(srx_web_editor_open(7, (src.len() - 7) as u32), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_TOGGLE_BLOCK_COMMENT, 0),
+            RC_OK
+        );
+        assert_eq!(srx_web_editor_last_count(), 1);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_EXPAND_SELECTION_TO_QUOTES, 0),
+            RC_OK
+        );
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_EXPAND_SELECTION_TO_INDENTATION, 0),
+            RC_OK
+        );
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

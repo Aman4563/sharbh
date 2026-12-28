@@ -292,6 +292,21 @@ impl SharbhDesktopView {
             ("Editor: Subword Left", "Ctrl+Alt+Left", "chevron-left"),
             ("Editor: Subword Right", "Ctrl+Alt+Right", "chevron-right"),
             ("Search: Replace in Files", "Cmd+Shift+H", "search"),
+            ("Editor: Toggle Block Comment", "Cmd+Alt+/", "code"),
+            (
+                "Editor: Expand Selection to Indentation",
+                "Cmd+Alt+J",
+                "list",
+            ),
+            ("Editor: Expand Selection to Quotes", "Cmd+Alt+'", "code"),
+            ("File: Save All", "Cmd+Alt+S", "file"),
+            ("File: Revert File", "File", "undo"),
+            ("Editor: Close All Tabs", "Cmd+K Cmd+W", "x"),
+            ("File: Copy File Path", "File", "file"),
+            ("File: Copy Relative Path", "File", "file"),
+            ("View: Center Cursor", "Cmd+K Cmd+C", "eye"),
+            ("View: Scroll Line Up", "Ctrl+Alt+Up", "chevron-up"),
+            ("View: Scroll Line Down", "Ctrl+Alt+Down", "chevron-down"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1080,6 +1095,50 @@ impl SharbhDesktopView {
             }
             "Search: Replace in Files" => {
                 let res = self.execute_palette_action("find: replace in files");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Block Comment" => {
+                let res = self.execute_palette_action("editor: toggle block comment");
+                self.apply_action_status(res);
+            }
+            "Editor: Expand Selection to Indentation" => {
+                let res = self.execute_palette_action("editor: expand selection to indentation");
+                self.apply_action_status(res);
+            }
+            "Editor: Expand Selection to Quotes" => {
+                let res = self.execute_palette_action("editor: expand selection to quotes");
+                self.apply_action_status(res);
+            }
+            "File: Save All" => {
+                let res = self.execute_palette_action("file: save all");
+                self.apply_action_status(res);
+            }
+            "File: Revert File" => {
+                let res = self.execute_palette_action("file: revert");
+                self.apply_action_status(res);
+            }
+            "Editor: Close All Tabs" => {
+                let res = self.execute_palette_action("editor: close all tabs");
+                self.apply_action_status(res);
+            }
+            "File: Copy File Path" => {
+                let res = self.execute_palette_action("file: copy path");
+                self.apply_action_status(res);
+            }
+            "File: Copy Relative Path" => {
+                let res = self.execute_palette_action("file: copy relative path");
+                self.apply_action_status(res);
+            }
+            "View: Center Cursor" => {
+                let res = self.execute_palette_action("view: center cursor");
+                self.apply_action_status(res);
+            }
+            "View: Scroll Line Up" => {
+                let res = self.execute_palette_action("view: scroll line up");
+                self.apply_action_status(res);
+            }
+            "View: Scroll Line Down" => {
+                let res = self.execute_palette_action("view: scroll line down");
                 self.apply_action_status(res);
             }
             "Editor: Add Cursor Above" => {
@@ -2281,6 +2340,39 @@ impl SharbhDesktopView {
                 self.status_message =
                     "Replace in files active. Enter query and replacement.".to_owned();
             }
+            "editor: toggle block comment" => {
+                let _ = self.toggle_block_comment()?;
+            }
+            "editor: expand selection to indentation" => {
+                let _ = self.expand_selection_to_indentation()?;
+            }
+            "editor: expand selection to quotes" => {
+                let _ = self.expand_selection_to_quotes()?;
+            }
+            "file: save all" => {
+                let _ = self.save_all_documents()?;
+            }
+            "file: revert" => {
+                self.revert_active_document()?;
+            }
+            "editor: close all tabs" => {
+                let _ = self.close_all_tabs();
+            }
+            "file: copy path" => {
+                let _ = self.copy_active_file_path(false)?;
+            }
+            "file: copy relative path" => {
+                let _ = self.copy_active_file_path(true)?;
+            }
+            "view: center cursor" => {
+                let _ = self.center_view_on_cursor();
+            }
+            "view: scroll line up" => {
+                let _ = self.scroll_editor_lines(-1);
+            }
+            "view: scroll line down" => {
+                let _ = self.scroll_editor_lines(1);
+            }
             "workspace: toggle bottom dock" => {
                 self.workspace.splits.toggle_dock(
                     srx_kit::DockSide::Bottom,
@@ -2765,9 +2857,8 @@ impl SharbhDesktopView {
                 let port: u16 = if raw.is_empty() {
                     8080
                 } else {
-                    raw.parse::<u16>().map_err(|_| {
-                        SurfaceError::Platform(format!("invalid port '{raw}'"))
-                    })?
+                    raw.parse::<u16>()
+                        .map_err(|_| SurfaceError::Platform(format!("invalid port '{raw}'")))?
                 };
                 let id = self
                     .zed_remote
@@ -3612,8 +3703,14 @@ impl SharbhDesktopView {
                 };
                 let prompt = crate::zed_runtime::sanitize_runtime_output(raw_prompt, 256);
                 let proposed = propose_inline_assistant_transform(&selected, &prompt, 1);
-                self.zed_inline
-                    .start(prompt.clone(), rev, start_byte, end_byte, proposed, kiosk)?;
+                self.zed_inline.start(
+                    prompt.clone(),
+                    rev,
+                    start_byte,
+                    end_byte,
+                    proposed,
+                    kiosk,
+                )?;
                 self.mark_region_dirty(PartRegion::MainStage);
                 self.status_message = format!("Inline Assistant ready (gen 1): {prompt}");
             }
@@ -5981,10 +6078,11 @@ impl SharbhDesktopView {
         let mut grouped: std::collections::BTreeMap<String, Vec<(u32, String, String)>> =
             std::collections::BTreeMap::new();
         for entry in entries {
-            grouped
-                .entry(entry.path)
-                .or_default()
-                .push((entry.line, entry.old_text, entry.new_text));
+            grouped.entry(entry.path).or_default().push((
+                entry.line,
+                entry.old_text,
+                entry.new_text,
+            ));
         }
 
         let mut files = Vec::with_capacity(grouped.len());
@@ -6306,7 +6404,10 @@ fn whole_word_byte_spans(line: &str, ident: &str) -> Vec<(usize, usize)> {
     while let Some(rel) = line[search_from..].find(ident) {
         let start = search_from + rel;
         let end = start + ident.len();
-        let before_ok = line[..start].chars().next_back().is_none_or(|c| !is_word(c));
+        let before_ok = line[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !is_word(c));
         let after_ok = line[end..].chars().next().is_none_or(|c| !is_word(c));
         if before_ok && after_ok {
             out.push((start, end));

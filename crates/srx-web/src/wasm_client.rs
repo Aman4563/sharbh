@@ -1033,6 +1033,37 @@ impl WebEditorIsland {
             .map_err(|e| WebError::BadRequest(e.to_string()))
     }
 
+    /// Toggles block comments across all active selections using file-specific delimiters.
+    pub fn toggle_block_comment(&mut self) -> Result<bool, WebError> {
+        let (open, close) = srx_editor::block_comment_delimiters_for_path(&self.rel_path);
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_toggle_block_comment_edits(&self.session.buffer, open, close)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_cursor_edits("editor.toggle_block_comment", edits, after, false)?;
+        Ok(true)
+    }
+
+    /// Expands every selection to contiguous lines with equal or deeper indentation.
+    pub fn expand_selection_to_indentation(&mut self) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .expand_selection_to_indentation(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Expands every selection to the innermost enclosing matching quote pair.
+    pub fn expand_selection_to_quotes(&mut self) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .expand_selection_to_quotes(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
     /// Undoes the active transaction.
     pub fn undo(&mut self) -> Result<bool, WebError> {
         let changed = self
@@ -1792,6 +1823,29 @@ mod issue_1291_tests {
         assert_eq!(anchors_and_heads(&sw), vec![(4, 4)]);
         assert!(sw.move_subword(true, true)?);
         assert_eq!(anchors_and_heads(&sw), vec![(4, 10)]);
+        Ok(())
+    }
+
+    #[test]
+    fn wave5o_web_editor_island_block_comment_and_expansion()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut island =
+            WebEditorIsland::open_text("app.rs", "let s = \"hi\";\n    a();\n    b();\n");
+        set_cursors(&mut island, vec![sel(0, 13)]);
+        assert!(island.toggle_block_comment()?);
+        assert!(island.text().starts_with("/* let s = \"hi\"; */"));
+        assert!(island.toggle_block_comment()?);
+        assert!(island.text().starts_with("let s = \"hi\";"));
+
+        set_cursors(&mut island, vec![sel(10, 10)]);
+        assert!(island.expand_selection_to_quotes()?);
+        assert_eq!(anchors_and_heads(&island), vec![(9, 11)]);
+        assert!(island.expand_selection_to_quotes()?);
+        assert_eq!(anchors_and_heads(&island), vec![(8, 12)]);
+
+        set_cursors(&mut island, vec![sel(19, 19)]);
+        assert!(island.expand_selection_to_indentation()?);
+        assert_eq!(anchors_and_heads(&island), vec![(14, 32)]);
         Ok(())
     }
 }

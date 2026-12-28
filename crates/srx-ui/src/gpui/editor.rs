@@ -1130,6 +1130,42 @@ impl SharbhDesktopView {
                 self.execute_palette_action("find: replace in files")?;
                 Ok(true)
             }
+            "editor.toggle_block_comment" => {
+                let _ = self.toggle_block_comment()?;
+                Ok(true)
+            }
+            "editor.expand_selection_to_indentation" => {
+                let _ = self.expand_selection_to_indentation()?;
+                Ok(true)
+            }
+            "editor.expand_selection_to_quotes" => {
+                let _ = self.expand_selection_to_quotes()?;
+                Ok(true)
+            }
+            "file.save_all" => {
+                let _ = self.save_all_documents()?;
+                Ok(true)
+            }
+            "file.revert" => {
+                self.revert_active_document()?;
+                Ok(true)
+            }
+            "editor.close_all_tabs" => {
+                let _ = self.close_all_tabs();
+                Ok(true)
+            }
+            "file.copy_path" => {
+                let _ = self.copy_active_file_path(false)?;
+                Ok(true)
+            }
+            "view.center_cursor" => {
+                let _ = self.center_view_on_cursor();
+                Ok(true)
+            }
+            "view.scroll_line_down" => {
+                let _ = self.scroll_editor_lines(1);
+                Ok(true)
+            }
             _ => Ok(false),
         }
     }
@@ -2425,7 +2461,12 @@ impl SharbhDesktopView {
             .active_preview
             .as_ref()
             .map(|p| p.rel_path.clone())
-            .or_else(|| self.workspace.active_doc.as_ref().map(|d| d.rel_path.clone()));
+            .or_else(|| {
+                self.workspace
+                    .active_doc
+                    .as_ref()
+                    .map(|d| d.rel_path.clone())
+            });
         let kind = self.workspace.open_file(rel_path)?;
         if prev_path.as_deref() != Some(rel_path) {
             self.media_pdf_page = 0;
@@ -3250,5 +3291,110 @@ impl SharbhDesktopView {
         self.status_message =
             format!("Replaced {count} match(es) across {files_mod} workspace file(s).");
         Ok((files_mod, count))
+    }
+
+    /// Toggles block comments across all active selections (`Primary+Alt+/`).
+    pub fn toggle_block_comment(&mut self) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.toggle_block_comment(kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = "Toggled block comment.".to_owned();
+        Ok(changed)
+    }
+
+    /// Expands every selection to contiguous lines with equal or deeper indentation (`Primary+Alt+J`).
+    pub fn expand_selection_to_indentation(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(false);
+        };
+        let changed = doc.expand_selection_to_indentation()?;
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = "Expanded selection to indentation.".to_owned();
+        Ok(changed)
+    }
+
+    /// Expands every selection to the innermost enclosing matching quote pair (`Primary+Alt+'`).
+    pub fn expand_selection_to_quotes(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(false);
+        };
+        let changed = doc.expand_selection_to_quotes()?;
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = "Expanded selection to quotes.".to_owned();
+        Ok(changed)
+    }
+
+    /// Saves every dirty open document atomically, skipping secret-bearing or protected files.
+    pub fn save_all_documents(&mut self) -> Result<(usize, usize), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let (saved, skipped) = self.workspace.save_all_documents(kiosk)?;
+        self.status_message = if skipped > 0 {
+            format!("Saved {saved} file(s); skipped {skipped} blocked file(s).")
+        } else {
+            format!("Saved {saved} file(s).")
+        };
+        Ok((saved, skipped))
+    }
+
+    /// Copies the active document's relative or absolute path into clipboard history after secret scan.
+    pub fn copy_active_file_path(&mut self, relative: bool) -> Result<String, SurfaceError> {
+        let Some(rel_path) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let path_str = if relative {
+            rel_path
+        } else if let Some(root) = self.workspace.root.as_ref() {
+            root.join(&rel_path).to_string_lossy().into_owned()
+        } else {
+            rel_path
+        };
+        let matcher = srx_policy::LinearSecretMatcher::default();
+        if let srx_policy::ScrubStatus::SecretFound { .. } =
+            srx_policy::SecretMatcher::scan(&matcher, path_str.as_bytes())
+        {
+            return Err(SurfaceError::SecretBlocked);
+        }
+        let payload = srx_editor::CopyCutPayload {
+            text: path_str.clone(),
+            whole_line: false,
+        };
+        self.push_clipboard_history(payload);
+        self.status_message = format!("Copied path {path_str}.");
+        Ok(path_str)
+    }
+
+    /// Centers the editor viewport on the active cursor line (`Primary+K C`).
+    pub fn center_view_on_cursor(&mut self) -> usize {
+        let target = self.workspace.center_editor_on_cursor(24);
+        self.code_scroll
+            .scroll_to_item(target, gpui::ScrollStrategy::Center);
+        self.status_message = format!("Centered view at line {}.", target + 1);
+        target
+    }
+
+    /// Scrolls the editor viewport by `delta` lines (`Ctrl+Alt+Up/Down`).
+    pub fn scroll_editor_lines(&mut self, delta: isize) -> usize {
+        self.workspace.scroll_editor(delta);
+        let line = self.workspace.editor_scroll_line;
+        self.code_scroll
+            .scroll_to_item(line, gpui::ScrollStrategy::Top);
+        self.status_message = format!("Scrolled to line {}.", line + 1);
+        line
     }
 }

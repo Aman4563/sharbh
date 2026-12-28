@@ -497,6 +497,14 @@ impl SharbhDesktopView {
                         let res = self.paste_from_clipboard_history();
                         self.apply_action_status(res);
                     }
+                    "c" => {
+                        let res = self.execute_palette_action("view: center cursor");
+                        self.apply_action_status(res);
+                    }
+                    "w" => {
+                        let res = self.execute_palette_action("editor: close all tabs");
+                        self.apply_action_status(res);
+                    }
                     _ => {
                         self.status_message = format!("Unknown Primary+K chord: {key}.");
                     }
@@ -550,7 +558,7 @@ impl SharbhDesktopView {
                     self.persist_workbench_layout();
                     return true;
                 }
-                "j" if !shift => {
+                "j" if !shift && !alt => {
                     self.toggle_terminal_drawer();
                     return true;
                 }
@@ -795,7 +803,7 @@ impl SharbhDesktopView {
             }
         }
         if mod_primary
-            && (lower_key == "`" || lower_key == "backquote" || (!shift && lower_key == "j"))
+            && (lower_key == "`" || lower_key == "backquote" || (!shift && !alt && lower_key == "j"))
         {
             self.toggle_terminal_drawer();
             return true;
@@ -846,7 +854,12 @@ impl SharbhDesktopView {
             self.status_message = "Jump Anywhere active. Type to filter, Enter to open.".to_owned();
             return true;
         }
-        if mod_primary && lower_key == "s" && self.active_stage_overlay.is_none() {
+        if mod_primary && alt && !shift && lower_key == "s" && self.active_stage_overlay.is_none() {
+            let res = self.save_all_documents().map(|_| ());
+            self.apply_action_status(res);
+            return true;
+        }
+        if mod_primary && !alt && lower_key == "s" && self.active_stage_overlay.is_none() {
             let res = self.save_active_document().map(|_| ());
             self.apply_action_status(res);
             return true;
@@ -1343,6 +1356,29 @@ impl SharbhDesktopView {
             if mod_primary && !shift && !alt && (lower_key == "/" || lower_key == "slash") {
                 let res = self.toggle_line_comment();
                 self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && alt && !shift && (lower_key == "/" || lower_key == "slash") {
+                let res = self.toggle_block_comment().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && alt && !shift && lower_key == "j" {
+                let res = self.expand_selection_to_indentation().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && alt && !shift && (lower_key == "'" || lower_key == "quote") {
+                let res = self.expand_selection_to_quotes().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && alt && !platform && !shift && lower_key == "up" {
+                let _ = self.scroll_editor_lines(-1);
+                return true;
+            }
+            if ctrl && alt && !platform && !shift && lower_key == "down" {
+                let _ = self.scroll_editor_lines(1);
                 return true;
             }
             if mod_primary && shift && !alt && lower_key == "d" {

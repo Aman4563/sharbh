@@ -1366,8 +1366,7 @@ fn frontier_palette_actions_filter_and_run_standalone() {
     // Connected mode with no active session, branch, or rule ID fails closed instead of querying [0; 16].
     let fake_state =
         std::env::temp_dir().join(format!("srx-ui-frontier-fc-{}", std::process::id()));
-    let mut connected =
-        SharbhDesktopView::new(Some(fake_state), false, ThemeId::SharbhDark, false);
+    let mut connected = SharbhDesktopView::new(Some(fake_state), false, ThemeId::SharbhDark, false);
     assert!(connected.active_frontier_session_id().is_none());
     assert!(connected.active_frontier_branch_id().is_none());
     assert!(connected.execute_palette_action("replay: inspect").is_ok());
@@ -1384,7 +1383,11 @@ fn frontier_palette_actions_filter_and_run_standalone() {
     assert!(connected.status_message.contains("No rule ID selected"));
     assert!(connected.execute_palette_action("rules: promote").is_ok());
     assert!(connected.status_message.contains("No rule ID selected"));
-    assert!(connected.execute_palette_action("rules: quarantine").is_ok());
+    assert!(
+        connected
+            .execute_palette_action("rules: quarantine")
+            .is_ok()
+    );
     assert!(connected.status_message.contains("No rule ID selected"));
 
     // Symbolic IDs hash deterministically and valid 32-hex IDs round-trip verbatim.
@@ -8666,12 +8669,7 @@ fn zed_phase28_inline_assistant_start_regenerate_accept_and_kiosk_guard() {
             .is_ok()
     );
     assert!(view.zed_inline.draft().is_none());
-    assert!(
-        view.workspace
-            .active_doc
-            .as_ref()
-            .is_some_and(|d| d.dirty)
-    );
+    assert!(view.workspace.active_doc.as_ref().is_some_and(|d| d.dirty));
     assert_eq!(
         view.workspace
             .active_doc
@@ -8866,4 +8864,204 @@ fn workbench_wave4_multiline_shift_enter_smart_paste_and_model_selection() {
     // 5. Submitting with an attached chip clears chips.
     view.submit_chat_composer_live();
     assert!(view.chat_composer_model.chips().is_empty());
+}
+
+#[test]
+fn gpui_sublime_wave5o_block_comment_expansion_file_lifecycle_and_viewport()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5o-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    let mut lines =
+        String::from("fn a() {\n    let s = \"hello \\\"world\\\"\";\n    let y = 2;\n}\n");
+    for i in 0..40 {
+        lines.push_str(&format!("// line {i}\n"));
+    }
+    std::fs::write(dir.join("src/a.rs"), &lines)?;
+    std::fs::write(dir.join("src/b.rs"), "pub fn b() {}\n")?;
+    std::fs::write(dir.join("src/secret.rs"), "pub fn s() {}\n")?;
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_workspace_file("src/a.rs")?;
+    view.active_input = InputTarget::EditorCanvas;
+
+    // 1. Block comment toggle via Primary+Alt+/ wraps and unwraps.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(0),
+            head: srx_proto::CharOffset(8),
+            preferred_col: None,
+        });
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("/", None, true, false, false, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("/* fn a() { */\n")
+    );
+    assert!(view.handle_key_input_full("/", None, true, false, false, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("fn a() {\n")
+    );
+
+    // 2. Escape-aware quote expansion (Primary+Alt+') selects inside then including quotes.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(24),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("'", None, true, false, false, true));
+    let doc_ref = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .ok_or("missing active doc")?;
+    let (qs, qe) = doc_ref.cursors.selections[0].ordered();
+    assert_eq!(
+        doc_ref
+            .buffer
+            .slice_utf8(doc_ref.buffer.char_to_byte(qs)?..doc_ref.buffer.char_to_byte(qe)?)?,
+        "hello \\\"world\\\""
+    );
+    assert!(view.handle_key_input_full("'", None, true, false, false, true));
+    let doc_ref = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .ok_or("missing active doc")?;
+    let (qs2, qe2) = doc_ref.cursors.selections[0].ordered();
+    assert_eq!(
+        doc_ref
+            .buffer
+            .slice_utf8(doc_ref.buffer.char_to_byte(qs2)?..doc_ref.buffer.char_to_byte(qe2)?)?,
+        "\"hello \\\"world\\\"\""
+    );
+
+    // 3. Indentation expansion (Primary+Alt+J).
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(15),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("j", None, true, false, false, true));
+    let doc_ref = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .ok_or("missing active doc")?;
+    let (is, ie) = doc_ref.cursors.selections[0].ordered();
+    assert_eq!(
+        doc_ref
+            .buffer
+            .slice_utf8(doc_ref.buffer.char_to_byte(is)?..doc_ref.buffer.char_to_byte(ie)?)?,
+        "    let s = \"hello \\\"world\\\"\";\n    let y = 2;\n"
+    );
+
+    // 4. File: Copy Relative Path and Copy File Path.
+    assert!(
+        view.execute_palette_action("file: copy relative path")
+            .is_ok()
+    );
+    assert_eq!(
+        view.editor_clipboard_history
+            .last()
+            .map(|p| p.text.as_str()),
+        Some("src/a.rs")
+    );
+    assert!(view.execute_palette_action("file: copy path").is_ok());
+    assert!(
+        view.editor_clipboard_history
+            .last()
+            .is_some_and(|p| p.text.ends_with("src/a.rs") && p.text.len() > "src/a.rs".len())
+    );
+
+    // 5. Scroll line down/up (Ctrl+Alt+Down/Up) and center cursor (Primary+K C).
+    assert!(view.handle_key_input_full("down", None, true, false, false, true));
+    assert_eq!(view.workspace.editor_scroll_line, 1);
+    assert!(view.handle_key_input_full("up", None, true, false, false, true));
+    assert_eq!(view.workspace.editor_scroll_line, 0);
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 30;
+    }
+    assert!(view.handle_key_input_full("k", None, true, false, false, false));
+    assert!(view.handle_key_input_full("c", None, false, false, false, false));
+    assert_eq!(view.workspace.editor_scroll_line, 18);
+
+    // 6. Save All saves clean dirty docs, skips secret-bearing docs, and Revert restores original.
+    view.open_workspace_file("src/b.rs")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.buffer = srx_editor::RopeBuffer::from_str("pub fn b_updated() {}\n");
+        doc.dirty = true;
+    }
+    view.workspace.sync_active_doc_into_map();
+    view.open_workspace_file("src/secret.rs")?;
+    let secret = format!("ghp_{}{}", "1234567890abcdef", "1234567890abcdef1234");
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.buffer = srx_editor::RopeBuffer::from_str(&format!("const T: &str = \"{secret}\";\n"));
+        doc.dirty = true;
+    }
+    view.workspace.sync_active_doc_into_map();
+    assert!(view.handle_key_input_full("s", None, true, false, false, true));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src/b.rs"))?,
+        "pub fn b_updated() {}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src/secret.rs"))?,
+        "pub fn s() {}\n"
+    );
+    assert!(view.workspace.active_doc.as_ref().is_some_and(|d| d.dirty));
+
+    assert!(view.execute_palette_action("file: revert").is_ok());
+    assert!(view.workspace.active_doc.as_ref().is_some_and(|d| !d.dirty));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("pub fn s() {}\n")
+    );
+
+    // 7. Close All Tabs (Primary+K W) and reopen via Primary+Shift+T.
+    assert!(view.open_tabs.len() >= 2);
+    assert!(view.handle_key_input_full("k", None, true, false, false, false));
+    assert!(view.handle_key_input_full("w", None, false, false, false, false));
+    assert!(view.open_tabs.is_empty());
+    assert!(view.workspace.active_doc.is_none());
+    assert!(view.handle_key_input_full("t", None, true, false, true, false));
+    assert_eq!(view.open_tabs.len(), 1);
+
+    // 8. TV kiosk blocks save all.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(matches!(
+        kiosk.save_all_documents(),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
 }

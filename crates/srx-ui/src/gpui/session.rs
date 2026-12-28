@@ -506,6 +506,23 @@ impl SharbhDesktopView {
         count
     }
 
+    /// Closes every open editor tab and records each closed path in `closed_tabs` (cap 32).
+    pub fn close_all_tabs(&mut self) -> usize {
+        let to_close: Vec<String> = self.open_tabs.drain(..).collect();
+        let count = to_close.len();
+        for rel in to_close {
+            self.closed_tabs.retain(|p| p != &rel);
+            if self.closed_tabs.len() >= 32 {
+                self.closed_tabs.remove(0);
+            }
+            self.closed_tabs.push(rel.clone());
+            self.workspace.open_docs.remove(&rel);
+        }
+        self.workspace.active_doc = None;
+        self.status_message = format!("Closed {count} tab(s).");
+        count
+    }
+
     /// Moves the active tab left (`delta < 0`) or right (`delta > 0`) in `open_tabs`.
     pub fn move_active_tab(&mut self, delta: isize) -> bool {
         if self.open_tabs.len() <= 1 || delta == 0 {

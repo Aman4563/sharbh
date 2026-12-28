@@ -1500,6 +1500,25 @@ impl EditorDocument {
         self.apply_cursor_edit_batch("editor.toggle_comment", edits, after)
     }
 
+    /// Toggles block comments across all active selections using file-specific delimiters.
+    pub fn toggle_block_comment(&mut self, kiosk_tv: bool) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (open, close) = srx_editor::block_comment_delimiters_for_path(&self.rel_path);
+        let (edits, after) = self
+            .cursors
+            .build_toggle_block_comment_edits(&self.buffer, open, close)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_cursor_edit_batch("editor.toggle_block_comment", edits, after)?;
+        Ok(true)
+    }
+
     /// Duplicates each non-empty selection in place, or each empty caret's full line below.
     pub fn duplicate_line_or_selection(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
         if kiosk_tv {
@@ -1716,6 +1735,34 @@ impl EditorDocument {
             self.sync_cursor_line_col_from_state();
         }
         changed
+    }
+
+    /// Expands every selection to contiguous lines with equal or deeper indentation.
+    pub fn expand_selection_to_indentation(&mut self) -> Result<bool, SurfaceError> {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self
+            .cursors
+            .expand_selection_to_indentation(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        Ok(changed)
+    }
+
+    /// Expands every selection to the innermost enclosing matching quote pair.
+    pub fn expand_selection_to_quotes(&mut self) -> Result<bool, SurfaceError> {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self
+            .cursors
+            .expand_selection_to_quotes(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        Ok(changed)
     }
 
     /// Adds a vertical caret directly above (`up == true`) or below the extreme cursor.
@@ -3235,11 +3282,7 @@ impl WorkspaceWorkbenchState {
             if is_protected_write_path_for_human(&rel_path) {
                 continue;
             }
-            if let Some(doc) = self
-                .active_doc
-                .as_mut()
-                .filter(|d| d.rel_path == rel_path)
-            {
+            if let Some(doc) = self.active_doc.as_mut().filter(|d| d.rel_path == rel_path) {
                 doc.buffer = updated_buf;
                 doc.dirty = true;
                 doc.refresh_derived();
@@ -3609,6 +3652,83 @@ impl WorkspaceWorkbenchState {
         let cur = isize::try_from(self.editor_scroll_line).unwrap_or(isize::MAX);
         let next = cur.saturating_add(delta).max(0) as usize;
         self.editor_scroll_line = next.min(max_start);
+    }
+
+    /// Centers `editor_scroll_line` around the active document's cursor line.
+    pub fn center_editor_on_cursor(&mut self, viewport_lines: usize) -> usize {
+        let Some(doc) = self.active_doc.as_ref() else {
+            return 0;
+        };
+        let max_start = doc.line_count().saturating_sub(1);
+        let half = viewport_lines / 2;
+        self.editor_scroll_line = doc.cursor_line.saturating_sub(half).min(max_start);
+        self.editor_scroll_line
+    }
+
+    /// Atomically saves every dirty open document after kiosk, protected-path, and secret checks.
+    ///
+    /// Documents that fail `SecretBlocked` or protected-path checks remain dirty and increment
+    /// `skipped`. Returns `(saved, skipped)`.
+    pub fn save_all_documents(&mut self, kiosk_tv: bool) -> Result<(usize, usize), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(root) = self.root.clone() else {
+            return Err(SurfaceError::Platform(
+                "no workspace directory configured".to_owned(),
+            ));
+        };
+        let mut saved = 0usize;
+        let mut skipped = 0usize;
+        let active_rel = self.active_doc.as_ref().map(|d| d.rel_path.clone());
+
+        if let Some(doc) = self.active_doc.as_mut()
+            && doc.dirty
+        {
+            match doc.save_confined(&root, kiosk_tv) {
+                Ok(_) => {
+                    let rel = doc.rel_path.clone();
+                    let snapshot = doc.clone();
+                    self.open_docs.insert(rel.clone(), snapshot);
+                    self.splits.root.set_dirty_all(&rel, false);
+                    saved = saved.saturating_add(1);
+                }
+                Err(SurfaceError::SecretBlocked) => {
+                    skipped = skipped.saturating_add(1);
+                }
+                Err(SurfaceError::Platform(msg)) if msg.contains("protected path write denied") => {
+                    skipped = skipped.saturating_add(1);
+                }
+                Err(err) => return Err(err),
+            }
+        }
+
+        let dirty_others: Vec<String> = self
+            .open_docs
+            .iter()
+            .filter(|(rel, doc)| doc.dirty && active_rel.as_deref() != Some(rel.as_str()))
+            .map(|(rel, _)| rel.clone())
+            .collect();
+
+        for rel in dirty_others {
+            let Some(doc) = self.open_docs.get_mut(&rel) else {
+                continue;
+            };
+            match doc.save_confined(&root, kiosk_tv) {
+                Ok(_) => {
+                    self.splits.root.set_dirty_all(&rel, false);
+                    saved = saved.saturating_add(1);
+                }
+                Err(SurfaceError::SecretBlocked) => {
+                    skipped = skipped.saturating_add(1);
+                }
+                Err(SurfaceError::Platform(msg)) if msg.contains("protected path write denied") => {
+                    skipped = skipped.saturating_add(1);
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        Ok((saved, skipped))
     }
 
     /// Persists dirty open documents through `srx_kit::hotexit` after secret scanning.

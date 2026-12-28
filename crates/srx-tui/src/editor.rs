@@ -54,6 +54,7 @@ pub struct TuiEditorState {
     pub trim_trailing_whitespace_on_save: bool,
     pub ensure_newline_at_eof_on_save: bool,
     pub nav_history: srx_kit::NavHistory,
+    pub scroll_line: usize,
     pub status_message: String,
     pub dirty: bool,
     pub inline_edit: Option<srx_editor::InlineCommandSession>,
@@ -109,6 +110,7 @@ impl TuiEditorState {
             trim_trailing_whitespace_on_save: false,
             ensure_newline_at_eof_on_save: false,
             nav_history: srx_kit::NavHistory::default(),
+            scroll_line: 0,
             status_message,
             dirty: false,
             inline_edit: None,
@@ -345,6 +347,28 @@ impl TuiEditorState {
                 detail: e.to_string(),
             })?;
         self.apply_line_op_edits("editor.toggle_comment", edits, after)
+    }
+
+    /// Toggles block comments across all active selections using file-specific delimiters.
+    pub fn toggle_block_comment(&mut self) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Block comment toggle blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (open, close) = srx_editor::block_comment_delimiters_for_path(&self.rel_path);
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_toggle_block_comment_edits(&self.session.buffer, open, close)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_line_op_edits("editor.toggle_block_comment", edits, after)?;
+        Ok(true)
     }
 
     /// Duplicates each selection in place, or each empty caret's full line below.
@@ -586,6 +610,53 @@ impl TuiEditorState {
             .cursors
             .expand_selection_to_line(&self.session.buffer)
             .unwrap_or(false)
+    }
+
+    /// Expands every selection to contiguous lines with equal or deeper indentation.
+    pub fn expand_selection_to_indentation(&mut self) -> bool {
+        self.session
+            .cursors
+            .expand_selection_to_indentation(&self.session.buffer)
+            .unwrap_or(false)
+    }
+
+    /// Expands every selection to the innermost enclosing matching quote pair.
+    pub fn expand_selection_to_quotes(&mut self) -> bool {
+        self.session
+            .cursors
+            .expand_selection_to_quotes(&self.session.buffer)
+            .unwrap_or(false)
+    }
+
+    /// Scrolls the viewport start line by `delta`, clamped to `[0, line_count - 1]`.
+    pub fn scroll_lines(&mut self, delta: isize) -> usize {
+        let max_start = (self.session.buffer.len_lines() as usize).saturating_sub(1);
+        let cur = isize::try_from(self.scroll_line).unwrap_or(isize::MAX);
+        self.scroll_line = (cur.saturating_add(delta).max(0) as usize).min(max_start);
+        self.scroll_line
+    }
+
+    /// Centers `scroll_line` around the primary cursor line.
+    pub fn center_view_on_cursor(&mut self, viewport_lines: usize) -> usize {
+        let max_start = (self.session.buffer.len_lines() as usize).saturating_sub(1);
+        let cursor_line = self
+            .session
+            .cursors
+            .selections
+            .get(self.session.cursors.primary)
+            .and_then(|sel| {
+                let byte = self.session.buffer.char_to_byte(sel.head).ok()?;
+                self.session
+                    .buffer
+                    .byte_to_line(byte)
+                    .ok()
+                    .map(|l| l as usize)
+            })
+            .unwrap_or(0);
+        self.scroll_line = cursor_line
+            .saturating_sub(viewport_lines / 2)
+            .min(max_start);
+        self.scroll_line
     }
 
     /// Adds a vertical caret directly above (`up == true`) or below the extreme cursor.
@@ -1857,6 +1928,24 @@ impl TuiEditorState {
             "editor.switch_header_source" | "find.replace_in_files" => {
                 self.status_message = format!("Requested {cmd_id}.");
             }
+            "editor.toggle_block_comment" => {
+                let _ = self.toggle_block_comment()?;
+            }
+            "editor.expand_selection_to_indentation" => {
+                let _ = self.expand_selection_to_indentation();
+            }
+            "editor.expand_selection_to_quotes" => {
+                let _ = self.expand_selection_to_quotes();
+            }
+            "view.center_cursor" => {
+                let _ = self.center_view_on_cursor(24);
+            }
+            "view.scroll_line_down" => {
+                let _ = self.scroll_lines(1);
+            }
+            "file.save_all" | "file.revert" | "editor.close_all_tabs" | "file.copy_path" => {
+                self.status_message = format!("Requested {cmd_id}.");
+            }
             _ => return Ok(None),
         }
         Ok(Some(cmd_id))
@@ -2516,6 +2605,38 @@ ensure_newline_at_eof_on_save = true
         assert_eq!(ed.session.cursors.selections[0].head, CharOffset(0));
         assert!(ed.jump_forward());
         assert_eq!(ed.session.cursors.selections[0].head, CharOffset(4));
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5o_block_comment_expansion_and_scroll() -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("main.rs", "let s = \"hi\";\n    a();\n    b();\n");
+        ed.session.cursors = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(13),
+            preferred_col: None,
+        });
+        assert!(ed.toggle_block_comment()?);
+        assert!(ed.text().starts_with("/* let s = \"hi\"; */"));
+        assert!(ed.toggle_block_comment()?);
+        assert!(ed.text().starts_with("let s = \"hi\";"));
+
+        ed.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(10)));
+        assert!(ed.expand_selection_to_quotes());
+        assert_eq!(
+            ed.session.cursors.selections[0].ordered(),
+            (CharOffset(9), CharOffset(11))
+        );
+        assert!(ed.expand_selection_to_quotes());
+        assert_eq!(
+            ed.session.cursors.selections[0].ordered(),
+            (CharOffset(8), CharOffset(12))
+        );
+
+        ed.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(19)));
+        assert!(ed.expand_selection_to_indentation());
+        assert_eq!(ed.scroll_lines(2), 2);
+        assert_eq!(ed.center_view_on_cursor(2), 2);
         Ok(())
     }
 }
