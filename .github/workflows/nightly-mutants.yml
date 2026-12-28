@@ -16,12 +16,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Per-crate shard counts calibrated from live run 52226604319 (33/36 passed;
-        # srx-policy 4/8 and srxd 3/10, 9/10 hit the 60 min timeout).
-        # srx-sandbox enables proxy,jail,oci-fetch (10 shards; 10/10 passed in 8-41m).
+        # Per-crate shard counts calibrated from live run 52320560897 (39/42 passed at
+        # a95e71627; srx-proto 0/8, 7/8 and srx-policy 7/10 hit the 60 min timeout).
+        # srx-sandbox enables proxy,jail,oci-fetch (10 shards; 10/10 passed in 12-52m).
+        # srx-proto expands to 12 shards and srx-policy expands to 12 shards.
         # srxd scopes -f to 8 security-boundary files (10,315 LOC across 14 shards),
         # passes --cargo-arg to skip unrelated integration binaries, and passes
         # `-- -- --skip` so cargo-mutants v27.1.0 forwards skips to cargo test.
+        # Run 52320560897 srxd baseline exit 4 (identity_rpc lock) was fixed in 44f3051b2.
         include:
           - { crate: srx-sandbox, shard: 0, shards: 10, features: "proxy,jail,oci-fetch" }
           - { crate: srx-sandbox, shard: 1, shards: 10, features: "proxy,jail,oci-fetch" }
@@ -33,24 +35,30 @@ jobs:
           - { crate: srx-sandbox, shard: 7, shards: 10, features: "proxy,jail,oci-fetch" }
           - { crate: srx-sandbox, shard: 8, shards: 10, features: "proxy,jail,oci-fetch" }
           - { crate: srx-sandbox, shard: 9, shards: 10, features: "proxy,jail,oci-fetch" }
-          - { crate: srx-proto, shard: 0, shards: 8 }
-          - { crate: srx-proto, shard: 1, shards: 8 }
-          - { crate: srx-proto, shard: 2, shards: 8 }
-          - { crate: srx-proto, shard: 3, shards: 8 }
-          - { crate: srx-proto, shard: 4, shards: 8 }
-          - { crate: srx-proto, shard: 5, shards: 8 }
-          - { crate: srx-proto, shard: 6, shards: 8 }
-          - { crate: srx-proto, shard: 7, shards: 8 }
-          - { crate: srx-policy, shard: 0, shards: 10 }
-          - { crate: srx-policy, shard: 1, shards: 10 }
-          - { crate: srx-policy, shard: 2, shards: 10 }
-          - { crate: srx-policy, shard: 3, shards: 10 }
-          - { crate: srx-policy, shard: 4, shards: 10 }
-          - { crate: srx-policy, shard: 5, shards: 10 }
-          - { crate: srx-policy, shard: 6, shards: 10 }
-          - { crate: srx-policy, shard: 7, shards: 10 }
-          - { crate: srx-policy, shard: 8, shards: 10 }
-          - { crate: srx-policy, shard: 9, shards: 10 }
+          - { crate: srx-proto, shard: 0, shards: 12 }
+          - { crate: srx-proto, shard: 1, shards: 12 }
+          - { crate: srx-proto, shard: 2, shards: 12 }
+          - { crate: srx-proto, shard: 3, shards: 12 }
+          - { crate: srx-proto, shard: 4, shards: 12 }
+          - { crate: srx-proto, shard: 5, shards: 12 }
+          - { crate: srx-proto, shard: 6, shards: 12 }
+          - { crate: srx-proto, shard: 7, shards: 12 }
+          - { crate: srx-proto, shard: 8, shards: 12 }
+          - { crate: srx-proto, shard: 9, shards: 12 }
+          - { crate: srx-proto, shard: 10, shards: 12 }
+          - { crate: srx-proto, shard: 11, shards: 12 }
+          - { crate: srx-policy, shard: 0, shards: 12 }
+          - { crate: srx-policy, shard: 1, shards: 12 }
+          - { crate: srx-policy, shard: 2, shards: 12 }
+          - { crate: srx-policy, shard: 3, shards: 12 }
+          - { crate: srx-policy, shard: 4, shards: 12 }
+          - { crate: srx-policy, shard: 5, shards: 12 }
+          - { crate: srx-policy, shard: 6, shards: 12 }
+          - { crate: srx-policy, shard: 7, shards: 12 }
+          - { crate: srx-policy, shard: 8, shards: 12 }
+          - { crate: srx-policy, shard: 9, shards: 12 }
+          - { crate: srx-policy, shard: 10, shards: 12 }
+          - { crate: srx-policy, shard: 11, shards: 12 }
           - { crate: srxd, shard: 0, shards: 14, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
           - { crate: srxd, shard: 1, shards: 14, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
           - { crate: srxd, shard: 2, shards: 14, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }

@@ -69,7 +69,7 @@ These Phase 0A items remain open until executed on an `ubuntu-latest` GitHub Act
 * `CiTier 1` runner-minute delta and GitHub `10 GB` cache usage baseline.
 * Exact Clippy `disallowed_methods` count per crate after Phase 1 adds root `clippy.toml`.
 
-## 5. Live CI and Mutation Baseline Updates (2026-12-26 to 2026-12-28)
+## 5. Live CI and Mutation Baseline Updates (2026-12-26 to 2026-12-29)
 
 These measured values update pending Phase 0A items from live CI runs and local checks.
 
@@ -77,10 +77,11 @@ These measured values update pending Phase 0A items from live CI runs and local 
 | :--- | :--- | :--- |
 | `supply-chain` `cargo deny` (`srx-ui --features gpui-headless` and `4` excluded arcade/island crates) | Pass | All checks passed on `ubuntu-latest` (runs `51954706683`, `52059352979`, and post-`zbus 6.9.0` run `52163059428`, job `161300367685`) |
 | `tdd-replay` (`merge_base + ΔT` replay) | Pass | Passed on `ubuntu-latest` (runs `52107509824`, `52163059428`, job `161300367554`) |
-| `audit-main.yml` (push audit) | Pass | `20/20` consecutive passes on `ubuntu-latest` (`0` failures) |
+| `audit-main.yml` (push audit) | Pass | `25/25` consecutive passes on `ubuntu-latest` (`0` failures) |
 | `cargo xtask validate --k-inv-15` (`4740bbbf7`) | Pass | `0` errors across all `44` workspace crates |
 | `cargo xtask tdd clippy-ratchet --offline` (`6a1d82f16`) | Pass | `live=790`, `baseline=817`, `headroom=27` (`17s` warm) |
 | `srx-tui` and `srx-web` `srx-sys` burn-down (`fb76a11a0`) | Pass | `srx-tui` = `0` disallowed methods, `srx-web` = `1`, `srx-verify scan-allow` = `0` violations |
+| `srx-index`, `srx-wasm`, `srx-kernel`, and `srx-bots` `srx-sys` burn-down (`a95e71627`, `02fdcab78..2c15827f2`) | Pass | `srx-index` raw `read`/`read_to_string` = `0`, `srx-wasm` `OpenOptions::open` = `1`, `srx-kernel` `OpenOptions::open` = `1`, `srx-bots` = `0` (removed from `.srx/lint-baseline.yaml`) |
 | Prior `cargo-mutants` `srx-policy` (`52107542027`, `8/8` shards, `38–44 min`) | Measured | `1,129` caught, `419` missed, `80` unviable, `18` timeouts (`1,646` tested, `72.9%` caught/(caught+missed)) |
 | Prior `cargo-mutants` `srx-proto` (`52107542027`, `6/6` shards, `36–49 min`) | Measured | `823` caught, `463` missed, `72` unviable, `6` timeouts (`1,364` tested, `64.0%` caught/(caught+missed)) |
 | Prior `cargo-mutants` `srx-sandbox` (`52107542027`, `4/4` shards, `8–18 min`, default features) | Measured | `467` caught, `1,392` missed, `39` unviable, `3` timeouts (`1,901` tested, `25.1%` caught/(caught+missed)) |
@@ -88,6 +89,7 @@ These measured values update pending Phase 0A items from live CI runs and local 
 | `cargo-mutants` `srx-proto` (`52226604319`, `8/8` shards, `20–53 min`) | Measured | `825` caught, `902` missed, `72` unviable, `6` timeouts (`1,805` tested, `47.8%` caught/(caught+missed)) |
 | `cargo-mutants` `srx-policy` (`52226604319`, `7/8` shards, `38–55 min`, `4/8` timed out) | Measured | `914` caught, `385` missed, `66` unviable, `18` timeouts (`1,383` tested, `70.4%` caught/(caught+missed)) |
 | `cargo-mutants` `srxd` (`52226604319`, `8/10` shards, `43–55 min`, `3/10` and `9/10` timed out) | Measured | `596` caught, `437` missed, `94` unviable, `1` timeout (`1,128` tested, `57.7%` caught/(caught+missed)) |
+| `cargo-mutants` `42`-shard run (`52320560897`, `a95e71627`) | Partial | `39/42` completed in `60 min` (`srx-sandbox` `10/10` in `12–52 min`; `srx-proto` `6/8`, `0/8` and `7/8` timed out; `srx-policy` `9/10`, `7/10` timed out; `srxd` `14/14` exited `4` on `identity_rpc` lock fixed in `44f3051b2`) |
 
-Workflow `nightly-mutants.yml` now runs `42` shards across all `4` Tier-0 security crates (`srx-sandbox` `10`, `srx-proto` `8`, `srx-policy` `10`, `srxd` `14`).
+Workflow `nightly-mutants.yml` now runs `48` shards across all `4` Tier-0 security crates (`srx-sandbox` `10`, `srx-proto` `12`, `srx-policy` `12`, `srxd` `14`).
 Linux `gpui-headless` and `journeys_desktop` timings remain pending until `ubuntu-latest` clears upstream format drift and completes Step 33.
