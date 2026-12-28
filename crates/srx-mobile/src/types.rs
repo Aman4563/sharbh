@@ -402,6 +402,9 @@ pub enum MobileRequest {
         op: u16,
         payload_json: Vec<u8>,
     },
+    TerminalApplyReadV2 {
+        resp: srx_proto::SessionReadV2Resp,
+    },
 }
 
 /// Coarse response envelope returned by `srx_mobile_send_frame`.
@@ -508,6 +511,16 @@ pub enum MobileResponse {
     RoamFrameReply {
         op: u16,
         payload_json: Vec<u8>,
+    },
+    TerminalReadV2State {
+        update: String,
+        generation: Option<u64>,
+        next_seq: u64,
+        speculative_utf8: String,
+        confirmed_utf8: String,
+        ctrl_latched: bool,
+        alt_latched: bool,
+        meta_latched: bool,
     },
 }
 
@@ -892,6 +905,14 @@ impl std::fmt::Debug for MobileRequest {
                 .debug_struct("RoamFrame")
                 .field("op", op)
                 .field("payload_json_bytes", &payload_json.len())
+                .finish(),
+            Self::TerminalApplyReadV2 { resp } => f
+                .debug_struct("TerminalApplyReadV2")
+                .field("session_id", &resp.session_id)
+                .field("generation", &resp.generation)
+                .field("next_seq", &resp.next_seq)
+                .field("data_bytes", &resp.data_utf8.len())
+                .field("alive", &resp.alive)
                 .finish(),
         }
     }

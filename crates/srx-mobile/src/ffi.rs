@@ -1249,6 +1249,19 @@ pub unsafe extern "C" fn srx_mobile_send_frame(
                     ))
                 }
             }
+            MobileRequest::TerminalApplyReadV2 { resp } => {
+                let update = session.terminal.apply_session_read_v2(&resp);
+                Ok(MobileResponse::TerminalReadV2State {
+                    update: format!("{update:?}"),
+                    generation: session.terminal.cursor.expected_generation(),
+                    next_seq: session.terminal.cursor.after_seq(),
+                    speculative_utf8: session.terminal.speculative.clone(),
+                    confirmed_utf8: session.terminal.confirmed.clone(),
+                    ctrl_latched: session.terminal.ctrl_latched,
+                    alt_latched: session.terminal.alt_latched,
+                    meta_latched: session.terminal.meta_latched,
+                })
+            }
         };
 
         match resp_res {
@@ -1610,6 +1623,72 @@ mod tests {
                 ref speculative_utf8,
                 ..
             } if speculative_utf8.is_empty()
+        ));
+
+        // TerminalApplyReadV2 appends output then zeroizes speculative/confirmed on reset.
+        let _ = call_frame(
+            handle,
+            &MobileRequest::TerminalKeyInput {
+                utf8: "pwd".to_owned(),
+                ctrl: false,
+                alt: false,
+                meta: false,
+            },
+        )
+        .map_err(|c| format!("terminal v2 input err {c}"))?;
+        let v2_append = call_frame(
+            handle,
+            &MobileRequest::TerminalApplyReadV2 {
+                resp: srx_proto::SessionReadV2Resp {
+                    session_id: "s1".to_owned(),
+                    generation: 10,
+                    next_seq: 6,
+                    oldest_available_seq: 0,
+                    truncated: false,
+                    data_utf8: "ok".to_owned(),
+                    alive: true,
+                    exit_code: None,
+                },
+            },
+        )
+        .map_err(|c| format!("terminal v2 append err {c}"))?;
+        assert!(matches!(
+            v2_append,
+            MobileResponse::TerminalReadV2State {
+                ref update,
+                generation: Some(10),
+                next_seq: 6,
+                ..
+            } if update == "Append"
+        ));
+        let v2_reset = call_frame(
+            handle,
+            &MobileRequest::TerminalApplyReadV2 {
+                resp: srx_proto::SessionReadV2Resp {
+                    session_id: "s1".to_owned(),
+                    generation: 11,
+                    next_seq: 1,
+                    oldest_available_seq: 0,
+                    truncated: false,
+                    data_utf8: String::new(),
+                    alive: true,
+                    exit_code: None,
+                },
+            },
+        )
+        .map_err(|c| format!("terminal v2 reset err {c}"))?;
+        assert!(matches!(
+            v2_reset,
+            MobileResponse::TerminalReadV2State {
+                ref update,
+                generation: Some(11),
+                next_seq: 1,
+                ref speculative_utf8,
+                ref confirmed_utf8,
+                ..
+            } if update == "Reset(GenerationChanged)"
+                && speculative_utf8.is_empty()
+                && confirmed_utf8.is_empty()
         ));
 
         // Offline drafts survive SuspendNow
