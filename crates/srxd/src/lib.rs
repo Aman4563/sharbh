@@ -7,6 +7,7 @@ pub mod antigravity;
 pub mod blob;
 pub mod bots;
 pub mod collab;
+pub mod dap;
 pub mod delta;
 pub mod identity;
 mod index_worker;
@@ -98,6 +99,8 @@ pub use srx_proto::{
     CMD_CHAT_SESSION_GET, CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE,
     CMD_CHAT_SESSION_UPDATE, CMD_COLLAB_FOLLOW, CMD_COLLAB_JOIN, CMD_COLLAB_LEAVE,
     CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_VOICE_STATE, CMD_CONFIG_SHOW, CMD_CUSTOMIZATION_LIST,
+    CMD_DAP_EVALUATE, CMD_DAP_SET_BREAKPOINTS, CMD_DAP_STACK_TRACE, CMD_DAP_START, CMD_DAP_STEP,
+    CMD_DAP_STOP, CMD_DAP_VARIABLES,
     CMD_DELTA_BLAME, CMD_DELTA_COMMENT, CMD_DELTA_RECORD_OP, CMD_DELTA_REWIND, CMD_DELTA_SHARE,
     CMD_DELTA_SNAPSHOT, CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH,
     CMD_DESIGN_OVERLAY_STATE, CMD_DESIGN_SOURCEMAP_RESOLVE, CMD_DEVICE_APPROVAL_CHECK,
@@ -1127,6 +1130,7 @@ pub struct DaemonRuntime {
     pub(crate) ag_settings: Mutex<srx_proto::AntigravitySettingsDto>,
     pub(crate) delta_state: Mutex<delta::DeltaDaemonState>,
     pub(crate) collab_state: Mutex<collab::CollabDaemonState>,
+    pub(crate) dap_state: Mutex<dap::DapDaemonState>,
     pub(crate) bot_proxies: Mutex<bots::LazyProfileProxyPool>,
     pub(crate) routine_workers: Mutex<bots::RoutineWorkerPool>,
     wait_broker: Mutex<WaitHandleBroker>,
@@ -1287,6 +1291,9 @@ impl Drop for DaemonRuntime {
         }
         if let Ok(mut csup) = self.collab_state.lock() {
             csup.stop_worker();
+        }
+        if let Ok(mut dsup) = self.dap_state.lock() {
+            dsup.stop_worker();
         }
         if let Ok(mut bp) = self.bot_proxies.lock() {
             bp.stop_all();
@@ -1497,6 +1504,7 @@ impl DaemonRuntime {
             config,
             delta_state: Mutex::new(delta_state),
             collab_state: Mutex::new(collab::CollabDaemonState::default()),
+            dap_state: Mutex::new(dap::DapDaemonState::default()),
             bot_proxies: Mutex::new(bots::LazyProfileProxyPool::new()),
             routine_workers: Mutex::new(bots::RoutineWorkerPool::new()),
             axes,
@@ -2356,6 +2364,9 @@ impl DaemonRuntime {
                 if let Ok(mut csup) = self.collab_state.lock() {
                     csup.stop_worker();
                 }
+                if let Ok(mut dsup) = self.dap_state.lock() {
+                    dsup.stop_worker();
+                }
                 let _ = self.flush_org_elapsed_wall();
                 let _ = self.drain_outbox()?;
                 Ok((b"{\"status\":\"stopping\"}".to_vec(), true))
@@ -2794,6 +2805,83 @@ impl DaemonRuntime {
                     .lock()
                     .map_err(|_| DaemonError::Io("collab state lock poisoned".to_owned()))?;
                 encode_json(&st.peer_cursors(&req)?)
+            }
+            CMD_DAP_START => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DAP_START));
+                }
+                let req: srx_proto::DapStartReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .dap_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("dap state lock poisoned".to_owned()))?;
+                encode_json(&st.start(&self.config.state_dir, &req)?)
+            }
+            CMD_DAP_SET_BREAKPOINTS => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DAP_SET_BREAKPOINTS));
+                }
+                let req: srx_proto::DapSetBreakpointsReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .dap_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("dap state lock poisoned".to_owned()))?;
+                encode_json(&st.set_breakpoints(&req)?)
+            }
+            CMD_DAP_STEP => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DAP_STEP));
+                }
+                let req: srx_proto::DapStepReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .dap_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("dap state lock poisoned".to_owned()))?;
+                encode_json(&st.step(&req)?)
+            }
+            CMD_DAP_STACK_TRACE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DAP_STACK_TRACE));
+                }
+                let req: srx_proto::DapStackTraceReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .dap_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("dap state lock poisoned".to_owned()))?;
+                encode_json(&st.stack_trace(&req)?)
+            }
+            CMD_DAP_VARIABLES => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DAP_VARIABLES));
+                }
+                let req: srx_proto::DapVariablesReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .dap_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("dap state lock poisoned".to_owned()))?;
+                encode_json(&st.variables(&req)?)
+            }
+            CMD_DAP_EVALUATE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DAP_EVALUATE));
+                }
+                let req: srx_proto::DapEvaluateReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .dap_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("dap state lock poisoned".to_owned()))?;
+                encode_json(&st.evaluate(&req)?)
+            }
+            CMD_DAP_STOP => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_DAP_STOP));
+                }
+                let req: srx_proto::DapStopReq = decode_json(&env.body_bytes)?;
+                let mut st = self
+                    .dap_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("dap state lock poisoned".to_owned()))?;
+                encode_json(&st.stop(&req)?)
             }
             CMD_THREAD_SWITCH_MODEL => {
                 if plane == SocketPlane::Worker {

@@ -9,6 +9,7 @@ pub mod disasm;
 pub mod sandbox;
 pub mod store;
 pub mod types;
+pub mod worker;
 
 pub use dap::{
     BreakpointSpec, BreakpointState, DapMessage, DapSessionState, MAX_DAP_FRAME_BYTES,
@@ -33,3 +34,4 @@ pub use types::{
     DebugController, DebugError, DebugHypothesis, DebugWorkflowScope, HypothesisState, ProbeRecord,
     ProfilerCapture,
 };
+pub use worker::{MAX_DAP_WORKER_FRAME_BYTES, run_stdio_worker_loop};

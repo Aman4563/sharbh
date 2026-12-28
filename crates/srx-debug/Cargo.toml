@@ -8,6 +8,14 @@ repository.workspace = true
 authors.workspace = true
 description = "Sandboxed DAP debugger, disassembly view, ANSI console scrubber, and durable probe store."
 
+[[bin]]
+name = "srx-debug-worker"
+path = "src/bin/srx-debug-worker.rs"
+
+[[example]]
+name = "mock_dap_adapter"
+path = "examples/mock_dap_adapter.rs"
+
 [lints]
 workspace = true
 

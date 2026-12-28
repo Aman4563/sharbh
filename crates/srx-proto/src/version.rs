@@ -426,6 +426,14 @@ pub mod rpc_kind {
     // Live DAP debug worker RPCs (`CapFlags::PROTOCOL_WAVE2_V1`, `0x0370..=0x037F`, `ADR-0035`).
     pub const DAP_RANGE_START: u16 = 0x0370;
     pub const DAP_RANGE_END: u16 = 0x037F;
+    pub const CMD_DAP_START: u16 = crate::daemon_rpc::CMD_DAP_START;
+    pub const CMD_DAP_SET_BREAKPOINTS: u16 = crate::daemon_rpc::CMD_DAP_SET_BREAKPOINTS;
+    pub const CMD_DAP_STEP: u16 = crate::daemon_rpc::CMD_DAP_STEP;
+    pub const CMD_DAP_STACK_TRACE: u16 = crate::daemon_rpc::CMD_DAP_STACK_TRACE;
+    pub const CMD_DAP_VARIABLES: u16 = crate::daemon_rpc::CMD_DAP_VARIABLES;
+    pub const CMD_DAP_EVALUATE: u16 = crate::daemon_rpc::CMD_DAP_EVALUATE;
+    pub const CMD_DAP_STOP: u16 = crate::daemon_rpc::CMD_DAP_STOP;
+    pub const CMD_DAP_WORKER_ERROR: u16 = crate::daemon_rpc::CMD_DAP_WORKER_ERROR;
     pub const PROVENANCE_START: u16 = 0x0410;
     pub const VCS_TIMELINE_START: u16 = 0x0412;
     pub const VCS_STACK_START: u16 = 0x0420;

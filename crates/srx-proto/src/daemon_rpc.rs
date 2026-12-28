@@ -162,6 +162,16 @@ pub const CMD_DESIGN_OVERLAY_STATE: u16 = 0x00EF;
 /// Design Mode VLQ Source Map v3 confined lookup RPC (`0x00F0`).
 pub const CMD_DESIGN_SOURCEMAP_RESOLVE: u16 = 0x00F0;
 
+/// Live DAP debug worker RPCs (`0x0370..=0x037F`, `Lane::Debug`, `ADR-0035` Wave 2A).
+pub const CMD_DAP_START: u16 = 0x0370;
+pub const CMD_DAP_SET_BREAKPOINTS: u16 = 0x0371;
+pub const CMD_DAP_STEP: u16 = 0x0372;
+pub const CMD_DAP_STACK_TRACE: u16 = 0x0373;
+pub const CMD_DAP_VARIABLES: u16 = 0x0374;
+pub const CMD_DAP_EVALUATE: u16 = 0x0375;
+pub const CMD_DAP_STOP: u16 = 0x0376;
+pub const CMD_DAP_WORKER_ERROR: u16 = 0x037F;
+
 /// Maximum inline edit context window size sent in `InlineEditStartReq` (`64 KiB`).
 pub const MAX_INLINE_EDIT_CONTEXT_BYTES: usize = 64 * 1024;
 /// Maximum inline edit prompt size sent in `InlineEditStartReq` (`4 KiB`).
@@ -5782,6 +5792,298 @@ mod collab_live_v1_tests {
         assert_eq!(
             serde_json::from_str::<MediaRenderPreviewResp>(&encoded).ok(),
             Some(resp)
+        );
+    }
+}
+
+/// Stepping action carried by `CMD_DAP_STEP` (`0x0372`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DapStepKind {
+    Continue,
+    Pause,
+    StepOver,
+    StepInto,
+    StepOut,
+    Restart,
+    Stop,
+}
+
+/// One breakpoint input passed in `DapSetBreakpointsReq`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapBreakpointInputDto {
+    pub line: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_message: Option<String>,
+}
+
+/// One adapter-acknowledged breakpoint entry returned in `DapSetBreakpointsResp`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapBreakpointResultDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
+    pub line: u32,
+    pub verified: bool,
+}
+
+/// One stack frame entry returned in `DapStackTraceResp`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapStackFrameDto {
+    pub id: u64,
+    pub name: String,
+    pub source_path: String,
+    pub line: u32,
+}
+
+/// One variable entry returned in `DapVariablesResp`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapVariableDto {
+    pub name: String,
+    pub value: String,
+    pub ty: String,
+    pub variables_reference: u64,
+}
+
+/// Request payload for `CMD_DAP_START` (`0x0370`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapStartReq {
+    pub adapter: String,
+    #[serde(default)]
+    pub adapter_args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    #[serde(default)]
+    pub program_args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub stop_on_entry: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach_pid: Option<u32>,
+}
+
+/// Response payload for `CMD_DAP_START` (`0x0370`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapStartResp {
+    pub session_id: String,
+    pub adapter: String,
+    pub paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_thread_id: Option<u32>,
+    #[serde(default)]
+    pub console_lines: Vec<String>,
+}
+
+/// Request payload for `CMD_DAP_SET_BREAKPOINTS` (`0x0371`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapSetBreakpointsReq {
+    pub session_id: String,
+    pub file_path: String,
+    #[serde(default)]
+    pub breakpoints: Vec<DapBreakpointInputDto>,
+}
+
+/// Response payload for `CMD_DAP_SET_BREAKPOINTS` (`0x0371`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapSetBreakpointsResp {
+    pub session_id: String,
+    pub file_path: String,
+    #[serde(default)]
+    pub breakpoints: Vec<DapBreakpointResultDto>,
+}
+
+/// Request payload for `CMD_DAP_STEP` (`0x0372`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapStepReq {
+    pub session_id: String,
+    pub action: DapStepKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<u32>,
+}
+
+/// Response payload for `CMD_DAP_STEP` (`0x0372`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapStepResp {
+    pub session_id: String,
+    pub paused: bool,
+    pub terminated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_thread_id: Option<u32>,
+    #[serde(default)]
+    pub console_lines: Vec<String>,
+}
+
+/// Request payload for `CMD_DAP_STACK_TRACE` (`0x0373`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapStackTraceReq {
+    pub session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_frame: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub levels: Option<u32>,
+}
+
+/// Response payload for `CMD_DAP_STACK_TRACE` (`0x0373`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapStackTraceResp {
+    pub session_id: String,
+    #[serde(default)]
+    pub frames: Vec<DapStackFrameDto>,
+}
+
+/// Request payload for `CMD_DAP_VARIABLES` (`0x0374`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapVariablesReq {
+    pub session_id: String,
+    pub frame_id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variables_reference: Option<u64>,
+}
+
+/// Response payload for `CMD_DAP_VARIABLES` (`0x0374`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapVariablesResp {
+    pub session_id: String,
+    #[serde(default)]
+    pub variables: Vec<DapVariableDto>,
+}
+
+/// Request payload for `CMD_DAP_EVALUATE` (`0x0375`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapEvaluateReq {
+    pub session_id: String,
+    pub expression: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    #[serde(default)]
+    pub approval_granted: bool,
+}
+
+/// Response payload for `CMD_DAP_EVALUATE` (`0x0375`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapEvaluateResp {
+    pub session_id: String,
+    pub result: String,
+    pub ty: String,
+    pub variables_reference: u64,
+}
+
+/// Request payload for `CMD_DAP_STOP` (`0x0376`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapStopReq {
+    pub session_id: String,
+}
+
+/// Response payload for `CMD_DAP_STOP` (`0x0376`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapStopResp {
+    pub session_id: String,
+    pub stopped: bool,
+}
+
+/// Worker-plane error payload for `CMD_DAP_WORKER_ERROR` (`0x037F`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DapWorkerError {
+    pub code: String,
+    pub message: String,
+}
+
+#[cfg(test)]
+mod dap_rpc_tests {
+    use super::*;
+    use crate::version::rpc_kind;
+
+    #[test]
+    fn dap_opcodes_within_reserved_range_and_dtos_roundtrip() {
+        let ops = [
+            rpc_kind::CMD_DAP_START,
+            rpc_kind::CMD_DAP_SET_BREAKPOINTS,
+            rpc_kind::CMD_DAP_STEP,
+            rpc_kind::CMD_DAP_STACK_TRACE,
+            rpc_kind::CMD_DAP_VARIABLES,
+            rpc_kind::CMD_DAP_EVALUATE,
+            rpc_kind::CMD_DAP_STOP,
+            rpc_kind::CMD_DAP_WORKER_ERROR,
+        ];
+        for op in ops {
+            assert!(
+                (rpc_kind::DAP_RANGE_START..=rpc_kind::DAP_RANGE_END).contains(&op),
+                "opcode {op:#x} outside DAP_RANGE"
+            );
+        }
+
+        let start = DapStartReq {
+            adapter: String::from("lldb-dap"),
+            adapter_args: alloc::vec![],
+            program: Some(String::from("target/debug/app")),
+            program_args: alloc::vec![String::from("--flag")],
+            cwd: Some(String::from(".")),
+            stop_on_entry: true,
+            attach_pid: None,
+        };
+        let encoded = serde_json::to_string(&start).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<DapStartReq>(&encoded).ok(),
+            Some(start)
+        );
+        assert!(
+            serde_json::from_str::<DapStartReq>(r#"{"adapter":"lldb-dap","unknown":1}"#).is_err()
+        );
+
+        let step = DapStepReq {
+            session_id: String::from("dap-1"),
+            action: DapStepKind::StepOver,
+            thread_id: Some(1),
+        };
+        let encoded = serde_json::to_string(&step).unwrap_or_default();
+        assert_eq!(serde_json::from_str::<DapStepReq>(&encoded).ok(), Some(step));
+
+        let eval = DapEvaluateReq {
+            session_id: String::from("dap-1"),
+            expression: String::from("count + 1"),
+            frame_id: Some(1),
+            context: Some(String::from("watch")),
+            approval_granted: false,
+        };
+        let encoded = serde_json::to_string(&eval).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<DapEvaluateReq>(&encoded).ok(),
+            Some(eval)
+        );
+
+        let werr = DapWorkerError {
+            code: String::from("policy_denied"),
+            message: String::from("blocked"),
+        };
+        let encoded = serde_json::to_string(&werr).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<DapWorkerError>(&encoded).ok(),
+            Some(werr)
         );
     }
 }
