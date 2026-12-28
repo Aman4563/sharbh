@@ -180,9 +180,14 @@ pub fn render_status_toast_bar(
         .debug_selector(move || format!("status-bar:{id}"))
         .flex()
         .flex_row()
+        .flex_wrap()
         .items_center()
+        .w_full()
+        .min_w_0()
+        .overflow_hidden()
         .min_h(px(min_target))
         .px(px(10.0))
+        .py(px(4.0))
         .gap(px(10.0))
         .rounded(px((style.radius_px - 2.0).max(0.0)))
         .bg(style.bg)
@@ -201,6 +206,7 @@ pub fn render_status_toast_bar(
         .debug_selector(move || selector.clone())
         .flex()
         .flex_col()
+        .w_full()
         .min_w_0()
         .gap(px(4.0));
 

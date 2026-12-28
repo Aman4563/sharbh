@@ -2449,11 +2449,10 @@ fn wave12_rail_pin_reorder_archived_restore_and_kiosk_guard_headless_e2e() {
     view.update(vcx, |v, cx| {
         let reordered = v.oc_move_pin_up("sess-b".to_owned());
         assert_eq!(reordered, vec!["sess-b".to_owned(), "sess-a".to_owned()]);
-        let first = v
-            .oc
-            .filtered_sessions()
-            .first()
-            .map(|s| s.session_id.clone());
+        let first =
+            v.oc.filtered_sessions()
+                .first()
+                .map(|s| s.session_id.clone());
         assert_eq!(first.as_deref(), Some("sess-b"));
         v.oc_toggle_show_archived();
         cx.notify();
@@ -2464,12 +2463,11 @@ fn wave12_rail_pin_reorder_archived_restore_and_kiosk_guard_headless_e2e() {
     assert!(vcx.debug_bounds("rail-sess-restore-2").is_some());
     view.update(vcx, |v, cx| {
         v.oc_unarchive_session("sess-arch".to_owned());
-        let arch_now = v
-            .oc
-            .sessions
-            .iter()
-            .find(|s| s.session_id == "sess-arch")
-            .map(|s| s.archived);
+        let arch_now =
+            v.oc.sessions
+                .iter()
+                .find(|s| s.session_id == "sess-arch")
+                .map(|s| s.archived);
         assert_eq!(arch_now, Some(false));
         cx.notify();
     });
@@ -2599,4 +2597,111 @@ fn settings_wires_theme_picker_and_toggle_composites() {
         view.read_with(vcx, |v, _| v.settings_modified_only),
         "clicking toggle:settings-modified must toggle modified-only filter"
     );
+}
+
+#[test]
+fn prangri_catalog_presenters_render_in_editor_diagnostics_and_quota() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let dir = std::env::temp_dir().join(format!("srx-prangri-live-e2e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let src_dir = dir.join("src");
+    std::fs::create_dir_all(&src_dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    std::fs::write(src_dir.join("lib.rs"), "pub fn ok() {}\n")
+        .unwrap_or_else(|e| panic!("write: {e}"));
+
+    let mut cx = TestAppContext::single();
+    let ws_dir = dir.clone();
+    let (view, vcx) = open_test_view(&mut cx, Some(ws_dir));
+    let eps = px(1.5);
+
+    vcx.simulate_resize(size(px(1280.0), px(800.0)));
+    view.update(vcx, |v, cx| {
+        assert!(
+            v.open_workspace_file("src/lib.rs").is_ok(),
+            "open src/lib.rs"
+        );
+        v.breadcrumbs_visible = true;
+        v.set_workspace_mode(WorkspaceMode::IdeFull);
+        v.close_stage_overlay();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let root = must_some(
+        vcx.debug_bounds("sharbh-desktop-root"),
+        "sharbh-desktop-root",
+    );
+    let crumb = must_some(
+        vcx.debug_bounds("crumb-trail:editor-breadcrumbs"),
+        "crumb-trail:editor-breadcrumbs",
+    );
+    assert_non_zero_bounds(crumb, "crumb-trail:editor-breadcrumbs");
+    assert_bounds_contained(crumb, root, eps, "crumb-trail:editor-breadcrumbs");
+
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card");
+    let diag_bar = must_some(
+        vcx.debug_bounds("status-toast-bar:diagnostics-summary"),
+        "status-toast-bar:diagnostics-summary",
+    );
+    let peer_tbl = must_some(
+        vcx.debug_bounds("data-table:diagnostics-mesh-peers"),
+        "data-table:diagnostics-mesh-peers",
+    );
+    assert_non_zero_bounds(diag_bar, "status-toast-bar:diagnostics-summary");
+    assert_non_zero_bounds(peer_tbl, "data-table:diagnostics-mesh-peers");
+    assert_bounds_contained(diag_bar, card, eps, "status-toast-bar:diagnostics-summary");
+    assert_bounds_contained(peer_tbl, card, eps, "data-table:diagnostics-mesh-peers");
+
+    view.update(vcx, |v, cx| {
+        v.close_overlays();
+        let mut live = v.shell.live_state().clone();
+        live.quota_summary = Some(srx_proto::QuotaSummaryResp {
+            quota_revision: 1,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("a1b2c3d4e5f6".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: vec![srx_proto::QuotaWindowStatusDto {
+                account_fp: "a1b2c3d4e5f6".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "work-seat".to_owned(),
+                window_kind: "rolling_5h".to_owned(),
+                billing_class: "quota_pack".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                source: "official_header".to_owned(),
+                draining: false,
+                limit_requests: Some(100),
+                remaining_requests: Some(75),
+                limit_tokens: None,
+                remaining_tokens: None,
+                reset_at_ns: None,
+                staleness_ms: 10,
+                updated_ns: 1_000,
+            }],
+        });
+        let _ = v.shell.apply_live_state_snapshot(live);
+        v.quota_panel.popover_open = true;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let pop = must_some(
+        vcx.debug_bounds("quota-popover-overlay"),
+        "quota-popover-overlay",
+    );
+    let meter = must_some(
+        vcx.debug_bounds("progress-meter:quota-window-0"),
+        "progress-meter:quota-window-0",
+    );
+    assert_non_zero_bounds(meter, "progress-meter:quota-window-0");
+    assert_bounds_contained(meter, pop, eps, "progress-meter:quota-window-0");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

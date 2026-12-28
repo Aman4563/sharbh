@@ -2372,20 +2372,69 @@ pub fn render_settings(
                 } else {
                     "Off (0 MiB idle RSS)".to_owned()
                 };
-                let mut peer_list = div().flex().flex_col().gap_1();
-                for peer in &mesh.peers {
-                    peer_list = peer_list.child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .child(format!(
-                                "{}  ·  {:?}  ·  {}",
-                                peer.peer_short_id,
-                                peer.trust_tier,
-                                if peer.online { "online" } else { "offline" }
-                            )),
-                    );
-                }
+                let mesh_sev = if mesh.hold_reason.is_some() {
+                    srx_kit::ToastSeverity::Warn
+                } else if mesh.enabled && mesh.paused_until_ns.is_none() {
+                    srx_kit::ToastSeverity::Pass
+                } else {
+                    srx_kit::ToastSeverity::Info
+                };
+                let diag_bar = srx_kit::StatusToastBarModel::new(
+                    1,
+                    "Diagnostics",
+                    vec![
+                        srx_kit::StatusSegment::new(
+                            1,
+                            format!("Worktrees: {}", view.shell.live_state().worktrees.len()),
+                            srx_kit::ToastSeverity::Info,
+                        ),
+                        srx_kit::StatusSegment::new(
+                            2,
+                            format!("Sessions: {}", view.shell.live_state().sessions.len()),
+                            srx_kit::ToastSeverity::Info,
+                        ),
+                        srx_kit::StatusSegment::new(
+                            3,
+                            format!("Runs: {}", view.shell.live_state().runs.len()),
+                            srx_kit::ToastSeverity::Info,
+                        ),
+                        srx_kit::StatusSegment::new(4, format!("Mesh: {mesh_summary}"), mesh_sev),
+                    ],
+                );
+                let peer_rows: Vec<srx_kit::TableRow> = if mesh.peers.is_empty() {
+                    vec![
+                        srx_kit::TableRow::new(
+                            0,
+                            vec!["No peers".to_owned(), "-".to_owned(), "idle".to_owned()],
+                        )
+                        .with_disabled(true),
+                    ]
+                } else {
+                    mesh.peers
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, peer)| {
+                            srx_kit::TableRow::new(
+                                (idx + 1) as u64,
+                                vec![
+                                    peer.peer_short_id.clone(),
+                                    format!("{:?}", peer.trust_tier),
+                                    if peer.online { "online" } else { "offline" }.to_owned(),
+                                ],
+                            )
+                        })
+                        .collect()
+                };
+                let peer_table = srx_kit::DataTableModel::new(
+                    2,
+                    "Mesh Peers",
+                    vec![
+                        srx_kit::TableColumn::new(1, "Peer", 12),
+                        srx_kit::TableColumn::new(2, "Trust", 10),
+                        srx_kit::TableColumn::new(3, "Status", 8),
+                    ],
+                    peer_rows,
+                );
                 div()
                     .flex()
                     .flex_col()
@@ -2412,17 +2461,15 @@ pub fn render_settings(
                             }))
                             .child("Sync Daemon State"),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .child(format!(
-                                "Worktrees: {}  ·  Sessions: {}  ·  Runs: {}",
-                                view.shell.live_state().worktrees.len(),
-                                view.shell.live_state().sessions.len(),
-                                view.shell.live_state().runs.len()
-                            )),
-                    )
+                    .child(div().text_xs().min_w_0().child(
+                        crate::gpui::widgets::render_status_toast_bar(
+                            "diagnostics-summary",
+                            &diag_bar,
+                            0,
+                            view.approval_capsule_open,
+                            &ctrl_style,
+                        ),
+                    ))
                     .child(
                         div()
                             .pt_2()
@@ -2430,13 +2477,12 @@ pub fn render_settings(
                             .text_color(rgba8(chrome.fg_muted))
                             .child("COMPUTE & INFERENCE MESH"),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .child(mesh_summary),
-                    )
-                    .child(peer_list)
+                    .child(crate::gpui::widgets::render_data_table(
+                        "diagnostics-mesh-peers",
+                        &peer_table,
+                        8,
+                        &ctrl_style,
+                    ))
                     .child(
                         div()
                             .flex()
@@ -3520,6 +3566,13 @@ pub fn render_quota_popover(
     let chip_r = morph_chip_radius_px(intent);
     let shadows_allowed = allows_elevation_shadow_for_intent_ref(theme_id, intent);
     let border = zone1_accent_border_ref(theme_id, chrome, intent);
+    let quota_ctrl_style = crate::gpui::widgets::ControlStyle::from_chrome(
+        chrome,
+        chip_r,
+        theme_id.is_high_contrast(),
+        view.shell.is_kiosk_tv(),
+    )
+    .with_focus_modality(view.shell.focus_modality);
     let live = view.shell.live_state();
     let rev = live
         .quota_summary
@@ -3600,20 +3653,31 @@ pub fn render_quota_popover(
         } else {
             filtered
         };
-        for w in display_list.into_iter().take(6) {
-            let pct_txt = match (w.remaining_requests, w.limit_requests) {
+        for (idx, w) in display_list.into_iter().take(6).enumerate() {
+            let (pct_txt, meter_bps, tracking_tag) = match (w.remaining_requests, w.limit_requests)
+            {
                 (Some(rem), Some(lim)) if lim > 0 => {
                     let pct = (rem.saturating_mul(100)) / lim;
-                    format!("{pct}% ({rem}/{lim})")
+                    let bps = ((rem.min(lim) as u128 * 10_000) / lim as u128) as u16;
+                    (format!("{pct}% ({rem}/{lim})"), bps, false)
                 }
                 _ => match (w.remaining_tokens, w.limit_tokens) {
                     (Some(rem), Some(lim)) if lim > 0 => {
                         let pct = (rem.saturating_mul(100)) / lim;
-                        format!("{pct}% tok")
+                        let bps = ((rem.min(lim) as u128 * 10_000) / lim as u128) as u16;
+                        (format!("{pct}% tok"), bps, false)
                     }
-                    _ => "tracking".to_owned(),
+                    _ => ("tracking".to_owned(), 0, true),
                 },
             };
+            let mut meter = srx_kit::ProgressMeterModel::new(
+                (idx + 1) as u64,
+                format!("{} · {}", w.provider, w.handle_label),
+                meter_bps,
+            );
+            if tracking_tag {
+                meter = meter.with_status_tag("tracking");
+            }
             let src = match w.source.as_str() {
                 "official_header" => "Measured",
                 "reconciled" => "Reconciled",
@@ -3660,6 +3724,14 @@ pub fn render_quota_popover(
                                 w.provider, w.handle_label, w.account_fp
                             ))
                             .child(pct_txt),
+                    )
+                    .child(
+                        crate::gpui::widgets::render_progress_meter_div(
+                            format!("quota-window-{idx}"),
+                            &meter,
+                            &quota_ctrl_style,
+                        )
+                        .text_xs(),
                     )
                     .child(
                         div()

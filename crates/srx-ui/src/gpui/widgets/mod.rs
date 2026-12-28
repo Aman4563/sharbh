@@ -12,8 +12,8 @@ pub mod zone0;
 
 pub use bars::{OverflowBarEntry, render_overflow_bar};
 pub use catalog::{
-    render_accordion_group, render_crumb_trail, render_data_table, render_dialog_sheet,
-    render_progress_meter,
+    render_accordion_group, render_crumb_trail, render_crumb_trail_div, render_data_table,
+    render_dialog_sheet, render_progress_meter, render_progress_meter_div,
 };
 pub use composites::{
     render_select, render_status_toast_bar, render_theme_picker, render_theme_picker_div,

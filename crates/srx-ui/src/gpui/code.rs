@@ -241,7 +241,24 @@ pub fn render_code_pane(
             let find_focused = view.active_input == InputTarget::EditorFind;
             let line_edit_focused = view.active_input == InputTarget::EditorLine;
             let canvas_focused = view.active_input == InputTarget::EditorCanvas;
-            let breadcrumbs = doc.breadcrumbs().join(" › ");
+            let raw_crumbs = doc.breadcrumbs();
+            let breadcrumbs = raw_crumbs.join(" › ");
+            let crumb_trail = srx_kit::CrumbTrailModel::new(
+                1,
+                "Editor Breadcrumbs",
+                raw_crumbs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, seg)| srx_kit::CrumbSegment::new((i + 1) as u64, seg.as_str()))
+                    .collect(),
+            );
+            let crumb_style = crate::gpui::widgets::ControlStyle::from_chrome(
+                chrome,
+                chip_r,
+                theme_id.is_high_contrast(),
+                kiosk,
+            )
+            .with_focus_modality(view.shell.focus_modality);
             let keymap_label = match doc.modal.mode() {
                 KeymapMode::Cua => "Std",
                 KeymapMode::Vim => "Vim",
@@ -1424,15 +1441,13 @@ pub fn render_code_pane(
                 .child(toolbar)
                 .when(view.breadcrumbs_visible, |el| {
                     el.child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .bg(rgba8(chrome.bg_canvas))
-                            .border_b_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_muted))
-                            .child(breadcrumbs.clone()),
+                        crate::gpui::widgets::render_crumb_trail_div(
+                            "editor-breadcrumbs",
+                            &crumb_trail,
+                            64,
+                            &crumb_style,
+                        )
+                        .text_xs(),
                     )
                 })
                 .when(!sticky_items.is_empty(), |el| {

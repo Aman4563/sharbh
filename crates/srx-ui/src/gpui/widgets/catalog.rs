@@ -1,7 +1,7 @@
 //! GPUI presenters for code-level Prangri M3B Batch 2 models (`28/28` catalog parity).
 
 use gpui::{
-    AnyElement, InteractiveElement, IntoElement, ParentElement, Styled, div,
+    AnyElement, Div, InteractiveElement, IntoElement, ParentElement, Styled, div,
     prelude::FluentBuilder, px,
 };
 use srx_kit::{
@@ -20,12 +20,12 @@ fn show_ring(style: &ControlStyle) -> bool {
     )
 }
 
-/// Renders a tickless [`ProgressMeterModel`] with ASCII bar and static fill bar.
-pub fn render_progress_meter(
-    id: &'static str,
+/// Renders a tickless [`ProgressMeterModel`] as a styled [`Div`] with ASCII and static fill bars.
+pub fn render_progress_meter_div(
+    id: impl Into<String>,
     model: &ProgressMeterModel,
     style: &ControlStyle,
-) -> AnyElement {
+) -> Div {
     let min_target = f32::from(ActionListModel::min_target_px(style.touch, style.tv_10ft));
     let pct = f32::from(model.value_bps()) / f32::from(MAX_PROGRESS_BPS);
     let fill_color = if model.value_bps() >= MAX_PROGRESS_BPS {
@@ -33,6 +33,7 @@ pub fn render_progress_meter(
     } else {
         style.fg
     };
+    let id = id.into();
     let selector = format!("progress-meter:{id}");
 
     div()
@@ -71,18 +72,27 @@ pub fn render_progress_meter(
                         .bg(fill_color),
                 ),
         )
-        .into_any_element()
 }
 
-/// Renders a compact foldable [`CrumbTrailModel`].
-pub fn render_crumb_trail(
+/// Renders a tickless [`ProgressMeterModel`] with ASCII bar and static fill bar.
+pub fn render_progress_meter(
     id: &'static str,
+    model: &ProgressMeterModel,
+    style: &ControlStyle,
+) -> AnyElement {
+    render_progress_meter_div(id, model, style).into_any_element()
+}
+
+/// Renders a compact foldable [`CrumbTrailModel`] as a styled [`Div`].
+pub fn render_crumb_trail_div(
+    id: impl Into<String>,
     model: &CrumbTrailModel,
     max_chars: usize,
     style: &ControlStyle,
-) -> AnyElement {
+) -> Div {
     let min_target = f32::from(ActionListModel::min_target_px(style.touch, style.tv_10ft));
     let ring = model.is_focused() && show_ring(style);
+    let id = id.into();
     let selector = format!("crumb-trail:{id}");
 
     div()
@@ -100,7 +110,16 @@ pub fn render_crumb_trail(
         .border_color(if ring { style.accent } else { style.border })
         .text_color(style.fg)
         .child(model.format_folded(max_chars))
-        .into_any_element()
+}
+
+/// Renders a compact foldable [`CrumbTrailModel`].
+pub fn render_crumb_trail(
+    id: &'static str,
+    model: &CrumbTrailModel,
+    max_chars: usize,
+    style: &ControlStyle,
+) -> AnyElement {
+    render_crumb_trail_div(id, model, max_chars, style).into_any_element()
 }
 
 /// Renders a collapsible [`AccordionGroupModel`] honoring single/multi-open state.
