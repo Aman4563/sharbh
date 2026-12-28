@@ -254,11 +254,11 @@ pub use srx_proto::{
 pub use sublime::{
     ImportReport, ImportedSublimeBundle, MAX_SUBLIME_ENTRIES, MAX_SUBLIME_IMPORT_BYTES,
     MAX_SUBLIME_JSON_DEPTH, MAX_SUBLIME_SNIPPET_CONTENT_BYTES, SublimeColorRule,
-    SublimeColorScheme, SublimeImportError, SublimeResolvedTokenStyle, SublimeSnippet,
-    import_sublime_color_scheme_jsonc, import_sublime_keymap_jsonc, import_sublime_macro_jsonc,
-    import_sublime_project_jsonc, import_sublime_snippet_xml, load_sublime_bundle_file,
-    parse_imported_sublime_bundle_toml, render_imported_sublime_bundle_toml,
-    render_imported_sublime_toml,
+    SublimeColorScheme, SublimeEditorSettings, SublimeImportError, SublimeResolvedTokenStyle,
+    SublimeSnippet, extract_sublime_editor_settings, import_sublime_color_scheme_jsonc,
+    import_sublime_keymap_jsonc, import_sublime_macro_jsonc, import_sublime_project_jsonc,
+    import_sublime_snippet_xml, load_sublime_bundle_file, parse_imported_sublime_bundle_toml,
+    render_imported_sublime_bundle_toml, render_imported_sublime_toml,
 };
 pub use term_import::{
     ImportedTerminalConfig, MAX_TERMINAL_CONFIG_BYTES, TerminalImportError, TerminalImportFormat,

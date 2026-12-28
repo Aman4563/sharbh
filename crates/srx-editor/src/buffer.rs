@@ -2281,6 +2281,20 @@ impl RopeBuffer {
         self.encoding
     }
 
+    /// Updates the buffer line-ending mode (`LF` or `CRLF`) and bumps revision if changed.
+    pub fn set_line_ending(&mut self, line_ending: LineEnding) -> Result<bool, BufferError> {
+        if self.read_only {
+            return Err(BufferError::ReadOnlyBuffer);
+        }
+        if self.encoding.line_ending == line_ending {
+            return Ok(false);
+        }
+        self.encoding.line_ending = line_ending;
+        self.rev = BufferRev(self.rev.0.saturating_add(1));
+        self.host_sync.record_edit(self.rev);
+        Ok(true)
+    }
+
     /// Sets read-only protection.
     pub fn set_read_only(&mut self, read_only: bool) {
         self.read_only = read_only;
@@ -3346,6 +3360,247 @@ pub fn reindent_edits(
     }])
 }
 
+/// Per-document indentation configuration (`Spaces: N` or `Tabs: N`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct IndentationStyle {
+    pub use_spaces: bool,
+    pub tab_size: u8,
+}
+
+impl Default for IndentationStyle {
+    fn default() -> Self {
+        Self {
+            use_spaces: true,
+            tab_size: 4,
+        }
+    }
+}
+
+impl IndentationStyle {
+    /// Returns a copy with `tab_size` clamped to `1..=16`.
+    pub const fn normalized(self) -> Self {
+        let size = if self.tab_size < 1 {
+            1
+        } else if self.tab_size > 16 {
+            16
+        } else {
+            self.tab_size
+        };
+        Self {
+            use_spaces: self.use_spaces,
+            tab_size: size,
+        }
+    }
+
+    /// Returns the single indent step string (`"\t"` or `tab_size` spaces).
+    pub fn indent_unit(self) -> String {
+        let norm = self.normalized();
+        if norm.use_spaces {
+            " ".repeat(usize::from(norm.tab_size))
+        } else {
+            "\t".to_owned()
+        }
+    }
+
+    /// Returns a compact status label such as `"Spaces: 4"` or `"Tabs: 4"`.
+    pub fn label(self) -> String {
+        let norm = self.normalized();
+        if norm.use_spaces {
+            format!("Spaces: {}", norm.tab_size)
+        } else {
+            format!("Tabs: {}", norm.tab_size)
+        }
+    }
+}
+
+/// Detects indentation style (`Tabs` vs `Spaces` and width) from the first 256 lines.
+pub fn detect_indentation(buf: &RopeBuffer, default_tab_size: u8) -> IndentationStyle {
+    let fallback_size = default_tab_size.clamp(1, 16);
+    let max_lines = buf.len_lines().min(256);
+    let mut tab_lines = 0usize;
+    let mut space_lines = 0usize;
+    let mut prev_spaces = 0usize;
+    let mut min_spaces: Option<usize> = None;
+    let mut delta_counts = [0usize; 9]; // indices 2..=8
+
+    for line_idx in 0..max_lines {
+        let Some(range) = buf.line_byte_range(line_idx) else {
+            break;
+        };
+        let Ok(raw) = buf.slice_utf8(range) else {
+            break;
+        };
+        let line = strip_eol(&raw);
+        let trimmed = line.trim_start_matches([' ', '\t']);
+        if trimmed.is_empty() {
+            continue;
+        }
+        let prefix_len = line.len().saturating_sub(trimmed.len());
+        if prefix_len == 0 {
+            prev_spaces = 0;
+            continue;
+        }
+        let prefix = &line[..prefix_len];
+        if prefix.starts_with('\t') {
+            tab_lines = tab_lines.saturating_add(1);
+            prev_spaces = 0;
+        } else {
+            // Skip single-space doc-comment continuation lines like " * text".
+            if prefix_len == 1 && trimmed.starts_with('*') {
+                continue;
+            }
+            space_lines = space_lines.saturating_add(1);
+            if (2..=8).contains(&prefix_len) {
+                min_spaces = Some(min_spaces.map_or(prefix_len, |m| m.min(prefix_len)));
+            }
+            if prefix_len > prev_spaces {
+                let delta = prefix_len - prev_spaces;
+                if (2..=8).contains(&delta) {
+                    delta_counts[delta] = delta_counts[delta].saturating_add(1);
+                }
+            }
+            prev_spaces = prefix_len;
+        }
+    }
+
+    if tab_lines > space_lines {
+        return IndentationStyle {
+            use_spaces: false,
+            tab_size: fallback_size,
+        };
+    }
+    if space_lines == 0 {
+        return IndentationStyle {
+            use_spaces: true,
+            tab_size: fallback_size,
+        };
+    }
+
+    let preferred_order = [2usize, 4, 8, 3, 6, 5, 7];
+    let mut best_width: Option<usize> = None;
+    let mut best_count = 0usize;
+    for w in preferred_order {
+        let count = delta_counts[w];
+        if count > best_count {
+            best_count = count;
+            best_width = Some(w);
+        }
+    }
+    let tab_size = best_width
+        .or(min_spaces)
+        .and_then(|w| u8::try_from(w).ok())
+        .unwrap_or(fallback_size)
+        .clamp(1, 16);
+    IndentationStyle {
+        use_spaces: true,
+        tab_size,
+    }
+}
+
+/// Builds edits converting leading indentation between spaces and hard tabs.
+pub fn build_convert_indentation_edits(
+    buf: &RopeBuffer,
+    to_spaces: bool,
+    tab_size: u8,
+) -> Result<Vec<TextEdit>, BufferError> {
+    if buf.is_read_only() {
+        return Err(BufferError::ReadOnlyBuffer);
+    }
+    let width = usize::from(tab_size.clamp(1, 16));
+    let mut edits = Vec::new();
+    for line_idx in 0..buf.len_lines() {
+        let Some(range) = buf.line_byte_range(line_idx) else {
+            break;
+        };
+        let raw = buf.slice_utf8(range.clone())?;
+        let body = strip_eol(&raw);
+        let mut prefix_bytes = 0usize;
+        let mut visual_col = 0usize;
+        for b in body.bytes() {
+            match b {
+                b' ' => {
+                    prefix_bytes += 1;
+                    visual_col += 1;
+                }
+                b'\t' => {
+                    prefix_bytes += 1;
+                    let step = width.saturating_sub(visual_col % width);
+                    visual_col += step;
+                }
+                _ => break,
+            }
+        }
+        if prefix_bytes == 0 {
+            continue;
+        }
+        let target = if to_spaces {
+            " ".repeat(visual_col)
+        } else {
+            let tabs = visual_col / width;
+            let rem = visual_col % width;
+            format!("{}{}", "\t".repeat(tabs), " ".repeat(rem))
+        };
+        let existing = &body[..prefix_bytes];
+        if target != existing {
+            edits.push(TextEdit {
+                range: range.start..ByteOffset(range.start.0.saturating_add(prefix_bytes as u64)),
+                replacement: target,
+            });
+        }
+    }
+    Ok(edits)
+}
+
+/// Builds edits removing trailing ASCII spaces and tabs before each line ending.
+pub fn build_trim_trailing_whitespace_edits(
+    buf: &RopeBuffer,
+) -> Result<Vec<TextEdit>, BufferError> {
+    if buf.is_read_only() {
+        return Err(BufferError::ReadOnlyBuffer);
+    }
+    let mut edits = Vec::new();
+    for line_idx in 0..buf.len_lines() {
+        let Some(range) = buf.line_byte_range(line_idx) else {
+            break;
+        };
+        let raw = buf.slice_utf8(range.clone())?;
+        let body = strip_eol(&raw);
+        let body_len = body.len();
+        let trimmed_len = body.trim_end_matches([' ', '\t']).len();
+        if trimmed_len < body_len {
+            edits.push(TextEdit {
+                range: ByteOffset(range.start.0.saturating_add(trimmed_len as u64))
+                    ..ByteOffset(range.start.0.saturating_add(body_len as u64)),
+                replacement: String::new(),
+            });
+        }
+    }
+    Ok(edits)
+}
+
+/// Builds an edit appending a final line ending if the non-empty buffer lacks one.
+pub fn build_ensure_final_newline_edit(buf: &RopeBuffer) -> Result<Option<TextEdit>, BufferError> {
+    if buf.is_read_only() {
+        return Err(BufferError::ReadOnlyBuffer);
+    }
+    let total = buf.len_bytes();
+    if total.0 == 0 {
+        return Ok(None);
+    }
+    let tail = buf.slice_utf8(ByteOffset(total.0.saturating_sub(1))..total)?;
+    if tail == "\n" {
+        return Ok(None);
+    }
+    let eol = match buf.encoding().line_ending {
+        LineEnding::Lf => "\n",
+        LineEnding::Crlf => "\r\n",
+    };
+    Ok(Some(TextEdit {
+        range: total..total,
+        replacement: eol.to_owned(),
+    }))
+}
+
 /// Returns the single-line comment prefix for `rel_path` (default `"//"`).
 pub fn comment_prefix_for_path(rel_path: &str) -> &'static str {
     let base = rel_path.rsplit(['/', '\\']).next().unwrap_or(rel_path);
@@ -3882,6 +4137,94 @@ mod wave5h_tests {
             mbuf.slice_utf8(ByteOffset(0)..mbuf.len_bytes())?,
             "aa bb cc"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn wave5l_line_ending_indentation_and_whitespace_hygiene()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // Line ending conversion and read-only rejection.
+        let mut buf = RopeBuffer::from_str("a\nb");
+        assert_eq!(buf.encoding().line_ending, LineEnding::Lf);
+        assert!(buf.set_line_ending(LineEnding::Crlf)?);
+        assert!(!buf.set_line_ending(LineEnding::Crlf)?);
+        assert_eq!(buf.to_bytes(), b"a\r\nb");
+        buf.set_read_only(true);
+        assert_eq!(
+            buf.set_line_ending(LineEnding::Lf),
+            Err(BufferError::ReadOnlyBuffer)
+        );
+        assert_eq!(
+            build_convert_indentation_edits(&buf, true, 4),
+            Err(BufferError::ReadOnlyBuffer)
+        );
+        assert_eq!(
+            build_trim_trailing_whitespace_edits(&buf),
+            Err(BufferError::ReadOnlyBuffer)
+        );
+        assert_eq!(
+            build_ensure_final_newline_edit(&buf),
+            Err(BufferError::ReadOnlyBuffer)
+        );
+
+        // Indentation detection: 2-space, 4-space, tabs.
+        let two_sp = RopeBuffer::from_str("fn a() {\n  let x = 1;\n    let y = 2;\n}\n");
+        assert_eq!(
+            detect_indentation(&two_sp, 4),
+            IndentationStyle {
+                use_spaces: true,
+                tab_size: 2
+            }
+        );
+        let tabs = RopeBuffer::from_str("fn a() {\n\tlet x = 1;\n\t\tlet y = 2;\n}\n");
+        assert_eq!(
+            detect_indentation(&tabs, 4),
+            IndentationStyle {
+                use_spaces: false,
+                tab_size: 4
+            }
+        );
+
+        // Convert tabs -> spaces -> tabs.
+        let mut conv = RopeBuffer::from_str("\talpha\n\t\tbeta\n  gamma\n");
+        let to_sp = build_convert_indentation_edits(&conv, true, 4)?;
+        let r0 = conv.rev();
+        conv.apply_batch(r0, &to_sp)?;
+        assert_eq!(
+            conv.slice_utf8(ByteOffset(0)..conv.len_bytes())?,
+            "    alpha\n        beta\n  gamma\n"
+        );
+        let to_tab = build_convert_indentation_edits(&conv, false, 4)?;
+        let r1 = conv.rev();
+        conv.apply_batch(r1, &to_tab)?;
+        assert_eq!(
+            conv.slice_utf8(ByteOffset(0)..conv.len_bytes())?,
+            "\talpha\n\t\tbeta\n  gamma\n"
+        );
+
+        // Trim trailing whitespace (preserves CRLF).
+        let mut ws = RopeBuffer::from_str("one   \r\ntwo\t \r\nthree");
+        let trim_edits = build_trim_trailing_whitespace_edits(&ws)?;
+        let r2 = ws.rev();
+        ws.apply_batch(r2, &trim_edits)?;
+        assert_eq!(
+            ws.slice_utf8(ByteOffset(0)..ws.len_bytes())?,
+            "one\r\ntwo\r\nthree"
+        );
+
+        // Ensure final newline appends CRLF for CRLF buffer and skips when present or empty.
+        let eof_edit =
+            build_ensure_final_newline_edit(&ws)?.ok_or("expected final newline edit")?;
+        assert_eq!(eof_edit.replacement, "\r\n");
+        let r3 = ws.rev();
+        ws.apply_batch(r3, &[eof_edit])?;
+        assert_eq!(
+            ws.slice_utf8(ByteOffset(0)..ws.len_bytes())?,
+            "one\r\ntwo\r\nthree\r\n"
+        );
+        assert_eq!(build_ensure_final_newline_edit(&ws)?, None);
+        let empty = RopeBuffer::new();
+        assert_eq!(build_ensure_final_newline_edit(&empty)?, None);
         Ok(())
     }
 }

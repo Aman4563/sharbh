@@ -118,6 +118,15 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "replace_all" => Some("editor.replace_all"),
         "goto_symbol" => Some("goto.symbol"),
         "goto_line" => Some("goto.line"),
+        "expand_tabs" => Some("editor.convert_indentation_to_spaces"),
+        "unexpand_tabs" => Some("editor.convert_indentation_to_tabs"),
+        "detect_indentation" => Some("editor.detect_indentation"),
+        "set_line_ending" => Some("editor.toggle_line_ending"),
+        "trim_trailing_white_space" => Some("editor.trim_trailing_whitespace"),
+        "ensure_newline_at_eof" => Some("editor.ensure_final_newline"),
+        "toggle_setting" => Some("view.toggle_word_wrap"),
+        "toggle_minimap" => Some("view.toggle_minimap"),
+        "toggle_side_bar" => Some("view.toggle_sidebar"),
         _ => None,
     }
 }
@@ -175,6 +184,15 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.replace_all"
             | "goto.symbol"
             | "goto.line"
+            | "editor.convert_indentation_to_spaces"
+            | "editor.convert_indentation_to_tabs"
+            | "editor.detect_indentation"
+            | "editor.toggle_line_ending"
+            | "editor.trim_trailing_whitespace"
+            | "editor.ensure_final_newline"
+            | "view.toggle_word_wrap"
+            | "view.toggle_minimap"
+            | "view.toggle_sidebar"
     )
 }
 
@@ -354,7 +372,8 @@ fn is_valid_sublime_setting(key: &str, v: &Value) -> bool {
             .is_some_and(|f| f.is_finite() && (6.0..=96.0).contains(&f)),
         "translate_tabs_to_spaces"
         | "draw_minimap_border"
-        | "trim_trailing_white_space_on_save" => v.is_boolean(),
+        | "trim_trailing_white_space_on_save"
+        | "ensure_newline_at_eof_on_save" => v.is_boolean(),
         "word_wrap" => v.is_boolean() || v.as_str() == Some("auto"),
         "rulers" => v.as_array().is_some_and(|arr| {
             arr.len() <= 32
@@ -363,6 +382,45 @@ fn is_valid_sublime_setting(key: &str, v: &Value) -> bool {
                     .all(|item| item.as_u64().is_some_and(|n| (1..=500).contains(&n)))
         }),
         _ => false,
+    }
+}
+
+/// Typed, allowlisted Sublime editor settings extracted from `ImportedSublimeBundle::settings`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SublimeEditorSettings {
+    pub tab_size: Option<u8>,
+    pub translate_tabs_to_spaces: Option<bool>,
+    pub word_wrap: Option<bool>,
+    pub trim_trailing_whitespace_on_save: Option<bool>,
+    pub ensure_newline_at_eof_on_save: Option<bool>,
+    pub draw_minimap_border: Option<bool>,
+}
+
+/// Extracts typed, validated editor settings from a Sublime `[settings]` map.
+#[must_use]
+pub fn extract_sublime_editor_settings(
+    settings: &BTreeMap<String, Value>,
+) -> SublimeEditorSettings {
+    SublimeEditorSettings {
+        tab_size: settings
+            .get("tab_size")
+            .and_then(Value::as_u64)
+            .and_then(|n| (1..=16).contains(&n).then_some(n as u8)),
+        translate_tabs_to_spaces: settings
+            .get("translate_tabs_to_spaces")
+            .and_then(Value::as_bool),
+        word_wrap: settings.get("word_wrap").and_then(|v| match v {
+            Value::Bool(b) => Some(*b),
+            Value::String(s) if s == "auto" => Some(true),
+            _ => None,
+        }),
+        trim_trailing_whitespace_on_save: settings
+            .get("trim_trailing_white_space_on_save")
+            .and_then(Value::as_bool),
+        ensure_newline_at_eof_on_save: settings
+            .get("ensure_newline_at_eof_on_save")
+            .and_then(Value::as_bool),
+        draw_minimap_border: settings.get("draw_minimap_border").and_then(Value::as_bool),
     }
 }
 
@@ -2176,5 +2234,57 @@ command = "editor.add_next_match"
         );
         assert_eq!(map_sublime_command("goto_symbol"), Some("goto.symbol"));
         assert_eq!(map_sublime_command("goto_line"), Some("goto.line"));
+    }
+
+    #[test]
+    fn wave5l_sublime_hygiene_command_mappings_and_typed_settings_extraction()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let cases = [
+            ("expand_tabs", "editor.convert_indentation_to_spaces"),
+            ("unexpand_tabs", "editor.convert_indentation_to_tabs"),
+            ("detect_indentation", "editor.detect_indentation"),
+            ("set_line_ending", "editor.toggle_line_ending"),
+            (
+                "trim_trailing_white_space",
+                "editor.trim_trailing_whitespace",
+            ),
+            ("ensure_newline_at_eof", "editor.ensure_final_newline"),
+            ("toggle_setting", "view.toggle_word_wrap"),
+            ("toggle_minimap", "view.toggle_minimap"),
+            ("toggle_side_bar", "view.toggle_sidebar"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+
+        let proj = r#"{
+            "settings": {
+                "tab_size": 2,
+                "translate_tabs_to_spaces": true,
+                "word_wrap": "auto",
+                "trim_trailing_white_space_on_save": true,
+                "ensure_newline_at_eof_on_save": true,
+                "draw_minimap_border": false
+            }
+        }"#;
+        let (_folders, settings, _report) = import_sublime_project_jsonc(proj, "/ws/app", false)?;
+        assert_eq!(
+            settings.get("ensure_newline_at_eof_on_save"),
+            Some(&Value::Bool(true))
+        );
+        let extracted = extract_sublime_editor_settings(&settings);
+        assert_eq!(
+            extracted,
+            SublimeEditorSettings {
+                tab_size: Some(2),
+                translate_tabs_to_spaces: Some(true),
+                word_wrap: Some(true),
+                trim_trailing_whitespace_on_save: Some(true),
+                ensure_newline_at_eof_on_save: Some(true),
+                draw_minimap_border: Some(false),
+            }
+        );
+        Ok(())
     }
 }
