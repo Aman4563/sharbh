@@ -17,6 +17,7 @@ workspace = true
 
 [dependencies]
 srx-proto = { workspace = true, features = ["std"] }
+srx-store.workspace = true
 rusqlite.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true

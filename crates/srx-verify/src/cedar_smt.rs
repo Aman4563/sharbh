@@ -47,60 +47,8 @@ pub const MAX_ORG_OVERLAY_POLICIES: usize = 256;
 /// Maximum byte length of a single extra CLI argument passed to `cvc5`.
 const MAX_CVC5_ARG_BYTES: usize = 256;
 
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x20000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NONBLOCK: i32 = 0x0004;
-#[cfg(target_os = "linux")]
-const UNIX_O_NONBLOCK: i32 = 0x0800;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NONBLOCK: i32 = 0;
+#[cfg(unix)]
+use srx_sys::{UNIX_O_NOFOLLOW, UNIX_O_NONBLOCK};
 
 fn is_baseline_invariant_id(id: &str) -> bool {
     id == BASELINE_ADVICE_INVARIANT_ID || BASELINE_FORBID_INVARIANT_IDS.contains(&id)

@@ -27,6 +27,7 @@ srx-proto = { workspace = true, features = ["std"] }
 srx-policy = { workspace = true }
 srx-editor = { workspace = true }
 srx-sandbox = { workspace = true, default-features = false }
+srx-store = { workspace = true }
 srx-sys = { workspace = true }
 srx-index-sys = { workspace = true }
 rusqlite = { workspace = true, features = ["hooks"] }

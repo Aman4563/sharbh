@@ -127,6 +127,7 @@ fn is_cacheable_report(report: &VerifyReport) -> bool {
 #[derive(Debug)]
 pub struct SqliteVerifyCache {
     conn: Connection,
+    _custody_lock: Option<srx_store::DbCustodyLock>,
 }
 
 impl SqliteVerifyCache {
@@ -144,16 +145,25 @@ impl SqliteVerifyCache {
         .map_err(|e| VerifyError::Io(format!("verify_cache pragma setup: {e}")))?;
         conn.execute_batch(VERIFY_CACHE_DDL)
             .map_err(|e| VerifyError::Io(format!("init verify_cache schema: {e}")))?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            _custody_lock: None,
+        })
     }
 
-    /// Opens or creates an on-disk `verify_cache` rejecting symlinks and non-regular files.
+    /// Opens or creates an on-disk `verify_cache` rejecting symlinks and non-regular files
+    /// under [`srx_store::DbCustodyLock`].
     pub fn open(path: &Path) -> Result<Self, VerifyError> {
         let wal_path = sidecar_path(path, "-wal");
         let shm_path = sidecar_path(path, "-shm");
         reject_if_symlink_or_nonfile(path)?;
         reject_if_symlink_or_nonfile(&wal_path)?;
         reject_if_symlink_or_nonfile(&shm_path)?;
+
+        let custody_lock =
+            srx_store::DbCustodyLock::acquire(path).map_err(|e| VerifyError::Io(e.to_string()))?;
+        srx_store::prepare_db_and_sidecars_0600(path)
+            .map_err(|e| VerifyError::Io(e.to_string()))?;
 
         let resolved = resolve_nofollow_db_path(path);
         let conn = Connection::open_with_flags(
@@ -164,21 +174,6 @@ impl SqliteVerifyCache {
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(|e| VerifyError::Io(format!("open verify_cache {}: {e}", path.display())))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if let Ok(meta) = std::fs::symlink_metadata(&resolved)
-                && meta.file_type().is_file()
-            {
-                std::fs::set_permissions(&resolved, std::fs::Permissions::from_mode(0o600))
-                    .map_err(|e| {
-                        VerifyError::Io(format!(
-                            "set_permissions 0600 on verify_cache {}: {e}",
-                            path.display()
-                        ))
-                    })?;
-            }
-        }
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;\n\
              PRAGMA foreign_keys = ON;\n\
@@ -191,26 +186,12 @@ impl SqliteVerifyCache {
         .map_err(|e| VerifyError::Io(format!("verify_cache pragma setup: {e}")))?;
         conn.execute_batch(VERIFY_CACHE_DDL)
             .map_err(|e| VerifyError::Io(format!("init verify_cache schema: {e}")))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let resolved_wal = sidecar_path(&resolved, "-wal");
-            let resolved_shm = sidecar_path(&resolved, "-shm");
-            for sidecar in [&resolved_wal, &resolved_shm] {
-                if let Ok(meta) = std::fs::symlink_metadata(sidecar)
-                    && meta.file_type().is_file()
-                {
-                    std::fs::set_permissions(sidecar, std::fs::Permissions::from_mode(0o600))
-                        .map_err(|e| {
-                            VerifyError::Io(format!(
-                                "set_permissions 0600 on {}: {e}",
-                                sidecar.display()
-                            ))
-                        })?;
-                }
-            }
-        }
-        Ok(Self { conn })
+        srx_store::verify_sidecars_0600_lstat(&resolved)
+            .map_err(|e| VerifyError::Io(e.to_string()))?;
+        Ok(Self {
+            conn,
+            _custody_lock: Some(custody_lock),
+        })
     }
 
     /// Opens an existing on-disk `verify_cache` in strict read-only mode without creating files.
@@ -263,7 +244,10 @@ impl SqliteVerifyCache {
                 "missing verify_cache table".to_owned(),
             ));
         }
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            _custody_lock: None,
+        })
     }
 
     /// Looks up a cached [`VerifyReport`] by [`CacheKey`] digest and updates `last_hit_ns`.
@@ -1688,5 +1672,23 @@ mod batch_av_tests {
         // Inner allow inside #[cfg(test)] mod is permitted.
         let cfg_test = "#[cfg(test)]\nmod tests {\n  #![allow(clippy::disallowed_methods)]\n}\n";
         assert!(scan_disallowed_method_allows("crates/foo/src/lib.rs", cfg_test).is_empty());
+    }
+
+    #[test]
+    fn verify_cache_open_enforces_exclusive_custody_lock_until_drop() {
+        let dir = std::env::temp_dir().join(format!("srx-verify-custody-test-{}", Uuid::now_v7()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let db_path = dir.join("verify_cache.db");
+
+        let first = SqliteVerifyCache::open(&db_path).unwrap_or_else(|e| panic!("first open: {e}"));
+        let second = SqliteVerifyCache::open(&db_path);
+        assert!(second.is_err(), "second simultaneous open must fail closed");
+
+        drop(first);
+        let reopened = SqliteVerifyCache::open(&db_path);
+        assert!(reopened.is_ok(), "reopen after drop must succeed");
+        drop(reopened);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

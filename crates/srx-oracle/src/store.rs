@@ -105,6 +105,7 @@ pub const MAX_RECEIPT_QUERY_LIMIT: usize = 1024;
 /// Single-writer SQLite adapter owning `srx-oracle.db` with pre-execution budget decrement.
 pub struct OracleStore {
     conn: Mutex<Connection>,
+    _custody_lock: Option<srx_store::DbCustodyLock>,
 }
 
 /// Canonicalizes an existing parent directory (so OS symlinks like macOS `/var -> /private/var`
@@ -123,7 +124,8 @@ fn resolve_nofollow_db_path(path: &Path) -> std::path::PathBuf {
 }
 
 impl OracleStore {
-    /// Opens or initializes an on-disk `srx-oracle.db` (`0600` on Unix) and recovers stale rows.
+    /// Opens or initializes an on-disk `srx-oracle.db` (`0600` on Unix) under
+    /// [`srx_store::DbCustodyLock`] and recovers stale rows.
     pub fn open(path: &Path, now_ns: i64) -> Result<Self, OracleError> {
         validate_db_path(path)?;
         let wal_path = sidecar_path(path, "-wal");
@@ -133,6 +135,17 @@ impl OracleStore {
         reject_if_symlink_or_nonfile(&wal_path)?;
         reject_if_symlink_or_nonfile(&shm_path)?;
         reject_if_symlink_or_nonfile(&journal_path)?;
+
+        let custody_lock = srx_store::DbCustodyLock::acquire(path).map_err(|e| {
+            OracleError::IsolationCheckFailed {
+                reason: e.to_string(),
+            }
+        })?;
+        srx_store::prepare_db_and_sidecars_0600(path).map_err(|e| {
+            OracleError::IsolationCheckFailed {
+                reason: e.to_string(),
+            }
+        })?;
 
         let resolved = resolve_nofollow_db_path(path);
         let conn = Connection::open_with_flags(
@@ -145,45 +158,12 @@ impl OracleStore {
         .map_err(|e| OracleError::IsolationCheckFailed {
             reason: format!("open srx-oracle.db failed: {e}"),
         })?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            reject_if_symlink_or_nonfile(path)?;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(
-                |e| OracleError::IsolationCheckFailed {
-                    reason: format!("set_permissions 0600 on srx-oracle.db failed: {e}"),
-                },
-            )?;
-        }
-        let store = Self::init(conn, false, now_ns)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            for sidecar in [&wal_path, &shm_path, &journal_path] {
-                match std::fs::symlink_metadata(sidecar) {
-                    Ok(meta) => {
-                        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-                            return Err(OracleError::CustodySymlinkRejected {
-                                rel_path: sidecar.display().to_string(),
-                            });
-                        }
-                        std::fs::set_permissions(sidecar, std::fs::Permissions::from_mode(0o600))
-                            .map_err(|e| OracleError::IsolationCheckFailed {
-                            reason: format!(
-                                "set_permissions 0600 on {} failed: {e}",
-                                sidecar.display()
-                            ),
-                        })?;
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(e) => {
-                        return Err(OracleError::IsolationCheckFailed {
-                            reason: format!("stat {} failed: {e}", sidecar.display()),
-                        });
-                    }
-                }
+        let store = Self::init(conn, false, now_ns, Some(custody_lock))?;
+        srx_store::verify_sidecars_0600_lstat(&resolved).map_err(|e| {
+            OracleError::IsolationCheckFailed {
+                reason: e.to_string(),
             }
-        }
+        })?;
         Ok(store)
     }
 
@@ -245,6 +225,7 @@ impl OracleStore {
         verify_oracle_tables(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            _custody_lock: None,
         })
     }
 
@@ -253,10 +234,15 @@ impl OracleStore {
         let conn = Connection::open_in_memory().map_err(|e| OracleError::IsolationCheckFailed {
             reason: format!("open memory srx-oracle.db failed: {e}"),
         })?;
-        Self::init(conn, true, now_ns)
+        Self::init(conn, true, now_ns, None)
     }
 
-    fn init(mut conn: Connection, is_memory: bool, now_ns: i64) -> Result<Self, OracleError> {
+    fn init(
+        mut conn: Connection,
+        is_memory: bool,
+        now_ns: i64,
+        custody_lock: Option<srx_store::DbCustodyLock>,
+    ) -> Result<Self, OracleError> {
         let mut pragmas = String::from(
             "PRAGMA foreign_keys = ON;\n\
              PRAGMA busy_timeout = 5000;\n\
@@ -300,6 +286,7 @@ impl OracleStore {
         }
         let store = Self {
             conn: Mutex::new(conn),
+            _custody_lock: custody_lock,
         };
         let _ = store.recover_stale_reserved(now_ns)?;
         Ok(store)
@@ -1004,6 +991,26 @@ mod store_sidecar_hardening_tests {
             err,
             Err(OracleError::CustodySymlinkRejected { .. })
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_enforces_exclusive_custody_lock_until_drop() {
+        let dir =
+            std::env::temp_dir().join(format!("srx-oracle-custody-test-{}", uuid::Uuid::now_v7()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let db = dir.join("srx-oracle.db");
+
+        let first =
+            OracleStore::open(&db, 1_000_000_000).unwrap_or_else(|e| panic!("first open: {e}"));
+        let second = OracleStore::open(&db, 1_000_000_001);
+        assert!(second.is_err(), "second simultaneous open must fail closed");
+
+        drop(first);
+        let reopened = OracleStore::open(&db, 1_000_000_002);
+        assert!(reopened.is_ok(), "reopen after drop must succeed");
+        drop(reopened);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

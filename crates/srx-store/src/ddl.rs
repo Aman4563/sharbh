@@ -17,6 +17,7 @@ pub fn store_custody_fence_contention_total() -> u64 {
 /// Exclusive per-database advisory writer lock backed by `<db_path>.lock` (`K-INV-22`).
 ///
 /// The lock file is never unlinked on drop so peer processes contend on the same inode.
+#[derive(Debug)]
 pub struct DbCustodyLock {
     _file: std::fs::File,
 }
