@@ -68,10 +68,24 @@ fn causal_dag_revocation_dominates_concurrent_add_and_detects_equivocation()
         SignerRole::OfflineRoot,
         "{\"v\":1}".to_owned(),
     )?;
+    let add_admin = sign_id_log_entry(
+        &root_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::DeviceAdd,
+        SignerRole::OfflineRoot,
+        serde_json::to_string(&DeviceAddPayload {
+            node_id_hex: hex_32(&admin_sk.verifying_key().to_bytes()),
+            device_label: "Admin".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: VAULT_MASK_ALL_V020,
+            role: SignerRole::DeviceAdmin,
+        })
+        .unwrap_or_default(),
+    )?;
     // Concurrent offline fork: root revokes admin_sk while admin_sk adds rogue_sk.
     let revoke_admin = sign_id_log_entry(
         &root_sk,
-        vec![genesis.entry_hash],
+        vec![add_admin.entry_hash],
         IdLogKind::DeviceRevoke,
         SignerRole::OfflineRoot,
         serde_json::to_string(&DeviceRevokePayload {
@@ -82,7 +96,7 @@ fn causal_dag_revocation_dominates_concurrent_add_and_detects_equivocation()
     )?;
     let rogue_add = sign_id_log_entry(
         &admin_sk,
-        vec![genesis.entry_hash],
+        vec![add_admin.entry_hash],
         IdLogKind::DeviceAdd,
         SignerRole::DeviceAdmin,
         serde_json::to_string(&DeviceAddPayload {
@@ -94,7 +108,7 @@ fn causal_dag_revocation_dominates_concurrent_add_and_detects_equivocation()
         })
         .unwrap_or_default(),
     )?;
-    let merged = merge_id_log_dag(&[genesis.clone(), revoke_admin.clone(), rogue_add])?;
+    let merged = merge_id_log_dag(&[genesis.clone(), add_admin, revoke_admin.clone(), rogue_add])?;
     assert!(
         !merged
             .devices
@@ -697,10 +711,25 @@ fn idlog_canonical_parents_genesis_cycle_and_two_phase_revocation() -> Result<()
     )?;
     assert!(merge_id_log_dag(&[genesis.clone(), bad_node_add]).is_err());
 
+    let add_admin = sign_id_log_entry(
+        &root_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::DeviceAdd,
+        SignerRole::OfflineRoot,
+        serde_json::to_string(&DeviceAddPayload {
+            node_id_hex: hex_32(&admin_pk),
+            device_label: "Admin".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: VAULT_MASK_ALL_V020,
+            role: SignerRole::DeviceAdmin,
+        })
+        .unwrap_or_default(),
+    )?;
+
     // DeviceAdmin cannot revoke OfflineRoot key.
     let revoke_root = sign_id_log_entry(
         &admin_sk,
-        vec![genesis.entry_hash],
+        vec![add_admin.entry_hash],
         IdLogKind::DeviceRevoke,
         SignerRole::DeviceAdmin,
         serde_json::to_string(&DeviceRevokePayload {
@@ -709,12 +738,12 @@ fn idlog_canonical_parents_genesis_cycle_and_two_phase_revocation() -> Result<()
         })
         .unwrap_or_default(),
     )?;
-    assert!(merge_id_log_dag(&[genesis.clone(), revoke_root]).is_err());
+    assert!(merge_id_log_dag(&[genesis.clone(), add_admin.clone(), revoke_root]).is_err());
 
     // Two-phase revocation: revoked DeviceAdmin cannot revoke peer_sk.
     let root_rev_admin = sign_id_log_entry(
         &root_sk,
-        vec![genesis.entry_hash],
+        vec![add_admin.entry_hash],
         IdLogKind::DeviceRevoke,
         SignerRole::OfflineRoot,
         serde_json::to_string(&DeviceRevokePayload {
@@ -725,7 +754,7 @@ fn idlog_canonical_parents_genesis_cycle_and_two_phase_revocation() -> Result<()
     )?;
     let admin_rev_peer = sign_id_log_entry(
         &admin_sk,
-        vec![genesis.entry_hash],
+        vec![add_admin.entry_hash],
         IdLogKind::DeviceRevoke,
         SignerRole::DeviceAdmin,
         serde_json::to_string(&DeviceRevokePayload {
@@ -748,7 +777,7 @@ fn idlog_canonical_parents_genesis_cycle_and_two_phase_revocation() -> Result<()
         })
         .unwrap_or_default(),
     )?;
-    let merged = merge_id_log_dag(&[genesis, root_rev_admin, admin_rev_peer, add_peer])?;
+    let merged = merge_id_log_dag(&[genesis, add_admin, root_rev_admin, admin_rev_peer, add_peer])?;
     assert!(merged.revoked_nodes.contains(&admin_pk));
     assert!(!merged.revoked_nodes.contains(&peer_pk));
     assert!(merged.devices.get(&peer_pk).is_some_and(|d| !d.revoked));
@@ -1010,5 +1039,205 @@ fn idlog_rejects_recovery_kit_material_in_labels_and_reasons() -> Result<(), Ide
         merge_id_log_dag(&[genesis, bad_rev]),
         Err(IdentityError::InvalidInput(_))
     ));
+    Ok(())
+}
+
+#[test]
+fn id_log_dag_rejects_unauthorized_device_admin_and_admin_escalation() -> Result<(), IdentityError>
+{
+    let root_sk = SigningKey::from_bytes(&derive_root_ed25519_seed(&[0x91u8; 32]));
+    let admin_a_sk = SigningKey::from_bytes(&[0x92u8; 32]);
+    let admin_b_sk = SigningKey::from_bytes(&[0x93u8; 32]);
+    let op_sk = SigningKey::from_bytes(&[0x94u8; 32]);
+    let stranger_sk = SigningKey::from_bytes(&[0x95u8; 32]);
+    let target_sk = SigningKey::from_bytes(&[0x96u8; 32]);
+
+    let admin_a_pk = admin_a_sk.verifying_key().to_bytes();
+    let admin_b_pk = admin_b_sk.verifying_key().to_bytes();
+    let op_pk = op_sk.verifying_key().to_bytes();
+    let target_pk = target_sk.verifying_key().to_bytes();
+
+    let genesis = sign_id_log_entry(
+        &root_sk,
+        Vec::new(),
+        IdLogKind::Genesis,
+        SignerRole::OfflineRoot,
+        "{\"v\":1}".to_owned(),
+    )?;
+    let add_admin_a = sign_id_log_entry(
+        &root_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::DeviceAdd,
+        SignerRole::OfflineRoot,
+        serde_json::to_string(&DeviceAddPayload {
+            node_id_hex: hex_32(&admin_a_pk),
+            device_label: "Admin A".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: VAULT_MASK_ALL_V020,
+            role: SignerRole::DeviceAdmin,
+        })
+        .unwrap_or_default(),
+    )?;
+    let add_admin_b = sign_id_log_entry(
+        &root_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::DeviceAdd,
+        SignerRole::OfflineRoot,
+        serde_json::to_string(&DeviceAddPayload {
+            node_id_hex: hex_32(&admin_b_pk),
+            device_label: "Admin B".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: VAULT_MASK_ALL_V020,
+            role: SignerRole::DeviceAdmin,
+        })
+        .unwrap_or_default(),
+    )?;
+    let add_op = sign_id_log_entry(
+        &admin_a_sk,
+        vec![add_admin_a.entry_hash],
+        IdLogKind::DeviceAdd,
+        SignerRole::DeviceAdmin,
+        serde_json::to_string(&DeviceAddPayload {
+            node_id_hex: hex_32(&op_pk),
+            device_label: "Phone".to_owned(),
+            surface_kind: SurfaceKind::Mobile,
+            vault_mask: VAULT_MASK_ALL_V020,
+            role: SignerRole::Operational,
+        })
+        .unwrap_or_default(),
+    )?;
+
+    // 1. Unregistered stranger key cannot forge DeviceAdmin DeviceAdd or DeviceRevoke.
+    let stranger_add = sign_id_log_entry(
+        &stranger_sk,
+        vec![genesis.entry_hash],
+        IdLogKind::DeviceAdd,
+        SignerRole::DeviceAdmin,
+        serde_json::to_string(&DeviceAddPayload {
+            node_id_hex: hex_32(&target_pk),
+            device_label: "Rogue".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: VAULT_MASK_ALL_V020,
+            role: SignerRole::Operational,
+        })
+        .unwrap_or_default(),
+    )?;
+    assert!(matches!(
+        merge_id_log_dag(&[genesis.clone(), stranger_add]),
+        Err(IdentityError::InvalidSignature(_))
+    ));
+    let stranger_rev = sign_id_log_entry(
+        &stranger_sk,
+        vec![add_op.entry_hash],
+        IdLogKind::DeviceRevoke,
+        SignerRole::DeviceAdmin,
+        serde_json::to_string(&DeviceRevokePayload {
+            node_id_hex: hex_32(&op_pk),
+            reason: Some("spoof".to_owned()),
+        })
+        .unwrap_or_default(),
+    )?;
+    assert!(matches!(
+        merge_id_log_dag(&[
+            genesis.clone(),
+            add_admin_a.clone(),
+            add_op.clone(),
+            stranger_rev
+        ]),
+        Err(IdentityError::InvalidSignature(_))
+    ));
+
+    // 2. Enrolled Operational device key cannot forge DeviceAdmin DeviceAdd or DeviceRevoke.
+    let op_add = sign_id_log_entry(
+        &op_sk,
+        vec![add_op.entry_hash],
+        IdLogKind::DeviceAdd,
+        SignerRole::DeviceAdmin,
+        serde_json::to_string(&DeviceAddPayload {
+            node_id_hex: hex_32(&target_pk),
+            device_label: "Escalate".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: VAULT_MASK_ALL_V020,
+            role: SignerRole::Operational,
+        })
+        .unwrap_or_default(),
+    )?;
+    assert!(matches!(
+        merge_id_log_dag(&[genesis.clone(), add_admin_a.clone(), add_op.clone(), op_add]),
+        Err(IdentityError::InvalidSignature(_))
+    ));
+    let op_rev = sign_id_log_entry(
+        &op_sk,
+        vec![add_op.entry_hash],
+        IdLogKind::DeviceRevoke,
+        SignerRole::DeviceAdmin,
+        serde_json::to_string(&DeviceRevokePayload {
+            node_id_hex: hex_32(&admin_a_pk),
+            reason: Some("coup".to_owned()),
+        })
+        .unwrap_or_default(),
+    )?;
+    assert!(matches!(
+        merge_id_log_dag(&[genesis.clone(), add_admin_a.clone(), add_op.clone(), op_rev]),
+        Err(IdentityError::InvalidSignature(_))
+    ));
+
+    // 3. Authorized DeviceAdmin cannot delegate DeviceAdmin role.
+    let admin_escalate = sign_id_log_entry(
+        &admin_a_sk,
+        vec![add_admin_a.entry_hash],
+        IdLogKind::DeviceAdd,
+        SignerRole::DeviceAdmin,
+        serde_json::to_string(&DeviceAddPayload {
+            node_id_hex: hex_32(&target_pk),
+            device_label: "Sub-Admin".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: VAULT_MASK_ALL_V020,
+            role: SignerRole::DeviceAdmin,
+        })
+        .unwrap_or_default(),
+    )?;
+    assert!(matches!(
+        merge_id_log_dag(&[genesis.clone(), add_admin_a.clone(), admin_escalate]),
+        Err(IdentityError::InvalidSignature(_))
+    ));
+
+    // 4. Authorized DeviceAdmin adding Operational succeeds, and mutual revokes are symmetric.
+    let ok_merge = merge_id_log_dag(&[genesis.clone(), add_admin_a.clone(), add_op])?;
+    assert!(ok_merge.devices.contains_key(&op_pk));
+
+    let a_rev_b = sign_id_log_entry(
+        &admin_a_sk,
+        vec![add_admin_a.entry_hash],
+        IdLogKind::DeviceRevoke,
+        SignerRole::DeviceAdmin,
+        serde_json::to_string(&DeviceRevokePayload {
+            node_id_hex: hex_32(&admin_b_pk),
+            reason: Some("mutual a".to_owned()),
+        })
+        .unwrap_or_default(),
+    )?;
+    let b_rev_a = sign_id_log_entry(
+        &admin_b_sk,
+        vec![add_admin_b.entry_hash],
+        IdLogKind::DeviceRevoke,
+        SignerRole::DeviceAdmin,
+        serde_json::to_string(&DeviceRevokePayload {
+            node_id_hex: hex_32(&admin_a_pk),
+            reason: Some("mutual b".to_owned()),
+        })
+        .unwrap_or_default(),
+    )?;
+    let fwd = merge_id_log_dag(&[
+        genesis.clone(),
+        add_admin_a.clone(),
+        add_admin_b.clone(),
+        a_rev_b.clone(),
+        b_rev_a.clone(),
+    ])?;
+    let rev = merge_id_log_dag(&[b_rev_a, a_rev_b, add_admin_b, add_admin_a, genesis])?;
+    assert!(fwd.revoked_nodes.contains(&admin_a_pk));
+    assert!(fwd.revoked_nodes.contains(&admin_b_pk));
+    assert_eq!(fwd.revoked_nodes, rev.revoked_nodes);
     Ok(())
 }

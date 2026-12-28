@@ -579,6 +579,30 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
         }
     }
 
+    // Phase 0: Collect DeviceAdmin keys explicitly delegated by OfflineRoot.
+    let mut authorized_admins: BTreeSet<[u8; 32]> = BTreeSet::new();
+    for entry in by_hash.values() {
+        if entry.kind == IdLogKind::DeviceAdd && entry.signer_role == SignerRole::OfflineRoot {
+            let payload: DeviceAddPayload = serde_json::from_str(&entry.payload_jcs)
+                .map_err(|e| IdentityError::InvalidInput(format!("DeviceAdd payload: {e}")))?;
+            if payload.role == SignerRole::DeviceAdmin {
+                let node_id = decode_hex_32(&payload.node_id_hex)?;
+                if node_id == [0u8; 32] {
+                    return Err(IdentityError::InvalidInput(
+                        "DeviceAdd node_id must not be all-zero".to_owned(),
+                    ));
+                }
+                if !is_valid_ed25519_pk(&node_id) {
+                    return Err(IdentityError::InvalidInput(
+                        "DeviceAdmin DeviceAdd node_id must be a valid non-weak Ed25519 public key"
+                            .to_owned(),
+                    ));
+                }
+                authorized_admins.insert(node_id);
+            }
+        }
+    }
+
     let mut revoked_nodes: BTreeSet<[u8; 32]> = BTreeSet::new();
     // Phase 1: OfflineRoot revocations always apply first.
     for entry in by_hash.values() {
@@ -602,9 +626,18 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
             revoked_nodes.insert(target);
         }
     }
-    // Phase 2: DeviceAdmin revocations apply only if signer is not revoked and target is not OfflineRoot.
+    let root_revoked_nodes = revoked_nodes.clone();
+    // Phase 2: DeviceAdmin revocations apply only for authorized admins not revoked by OfflineRoot.
     for entry in by_hash.values() {
         if entry.kind == IdLogKind::DeviceRevoke && entry.signer_role == SignerRole::DeviceAdmin {
+            let signer_pk_arr: [u8; 32] = entry.signer_pk.as_slice().try_into().map_err(|_| {
+                IdentityError::InvalidSignature("signer_pk must be 32 bytes".to_owned())
+            })?;
+            if !authorized_admins.contains(&signer_pk_arr) {
+                return Err(IdentityError::InvalidSignature(
+                    "DeviceAdmin revocation signed by unauthorized key".to_owned(),
+                ));
+            }
             let payload: DeviceRevokePayload = serde_json::from_str(&entry.payload_jcs)
                 .map_err(|e| IdentityError::InvalidInput(format!("DeviceRevoke payload: {e}")))?;
             if let Some(reason) = payload.reason.as_deref() {
@@ -626,10 +659,7 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
                     "DeviceAdmin cannot revoke OfflineRoot key".to_owned(),
                 ));
             }
-            let signer_pk_arr: [u8; 32] = entry.signer_pk.as_slice().try_into().map_err(|_| {
-                IdentityError::InvalidSignature("signer_pk must be 32 bytes".to_owned())
-            })?;
-            if !revoked_nodes.contains(&signer_pk_arr) {
+            if !root_revoked_nodes.contains(&signer_pk_arr) {
                 revoked_nodes.insert(target);
             }
         }
@@ -694,6 +724,13 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
         let signer_pk_arr: [u8; 32] = entry.signer_pk.as_slice().try_into().map_err(|_| {
             IdentityError::InvalidSignature("signer_pk must be 32 bytes".to_owned())
         })?;
+        if entry.signer_role == SignerRole::DeviceAdmin
+            && !authorized_admins.contains(&signer_pk_arr)
+        {
+            return Err(IdentityError::InvalidSignature(
+                "DeviceAdmin DeviceAdd signed by unauthorized key".to_owned(),
+            ));
+        }
         if revoked_nodes.contains(&signer_pk_arr) {
             continue;
         }
@@ -702,6 +739,11 @@ pub fn merge_id_log_dag(entries: &[IdLogEntry]) -> Result<IdLogDagState, Identit
         if payload.role == SignerRole::OfflineRoot {
             return Err(IdentityError::InvalidInput(
                 "DeviceAdd cannot delegate OfflineRoot role".to_owned(),
+            ));
+        }
+        if entry.signer_role == SignerRole::DeviceAdmin && payload.role != SignerRole::Operational {
+            return Err(IdentityError::InvalidSignature(
+                "DeviceAdmin can only delegate Operational role".to_owned(),
             ));
         }
         validate_identity_text(
