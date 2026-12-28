@@ -680,10 +680,10 @@ jobs:
           fi
           for crate in \
             srx-icons srx-sys srx-index-sys srx-proto-sys srx-pty-sys srx-sandbox-sys \
-            srx-onnx srx-proto srx-editor srx-lint srx-oracle srx-policy \
-            srx-sandbox srx-relay srx-voice srx-wit srx-index srx-kernel srx-kit \
-            srx-mobile srx-pty srx-telemetry srx-vcs srx-verify \
-            srx-wasm srx-agent srx-store srx-computer srx-web \
+            srx-onnx srx-proto srx-editor srx-lint srx-policy \
+            srx-sandbox srx-relay srx-voice srx-wit srx-kernel srx-kit \
+            srx-mobile srx-pty srx-telemetry srx-vcs \
+            srx-wasm srx-agent srx-store srx-index srx-oracle srx-verify srx-computer srx-web \
             srx-llm srx-mcp srx-webview srx-cluster srx-dream srx-bots \
             srx-collab srx-debug srx-remote srx-tui srxd srx-design \
             srx; do
