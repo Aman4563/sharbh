@@ -86,11 +86,21 @@ const MAX_GATEWAY_BEARER_TOKEN_BYTES: usize = 512;
 
 fn sanitize_gateway_error(raw: &str) -> String {
     const MAX_ERR_BYTES: usize = 256;
-    let mut out = String::with_capacity(raw.len().min(MAX_ERR_BYTES));
-    for ch in raw.chars() {
-        if ch.is_control() || crate::is_invisible_format(ch) {
-            continue;
-        }
+    const REDACTED_PREFIXES: [&str; 3] = ["srx-rk1-", "srx-pqc-sk1:", "srx-pqc-wrap1:"];
+    let lower_raw = raw.to_ascii_lowercase();
+    if REDACTED_PREFIXES.iter().any(|p| lower_raw.contains(p)) {
+        return "redacted internal error".to_owned();
+    }
+    let cleaned: String = raw
+        .chars()
+        .filter(|ch| !ch.is_control() && !crate::is_invisible_format(*ch))
+        .collect();
+    let lower_cleaned = cleaned.to_ascii_lowercase();
+    if REDACTED_PREFIXES.iter().any(|p| lower_cleaned.contains(p)) {
+        return "redacted internal error".to_owned();
+    }
+    let mut out = String::with_capacity(cleaned.len().min(MAX_ERR_BYTES));
+    for ch in cleaned.chars() {
         if out.len() + ch.len_utf8() > MAX_ERR_BYTES {
             break;
         }
@@ -2040,16 +2050,7 @@ fn filter_kiosk_identity_status(resp_bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn has_unsafe_gateway_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn is_clean_gateway_param(raw: &str, max_len: usize, allow_empty: bool) -> bool {
@@ -5933,6 +5934,29 @@ mod opencode_tests {
         assert!(filter_kiosk_identity_status(b"not-json").is_none());
         let oversized_status = vec![b' '; MAX_IDENTITY_BODY_BYTES + 1];
         assert!(filter_kiosk_identity_status(&oversized_status).is_none());
+
+        assert_eq!(
+            sanitize_gateway_error("normal daemon error"),
+            "normal daemon error"
+        );
+        assert_eq!(
+            sanitize_gateway_error("leaked sRx-Rk1-SECRET"),
+            "redacted internal error"
+        );
+        assert_eq!(
+            sanitize_gateway_error(&format!("{}srx-rk1-tail", "x".repeat(260))),
+            "redacted internal error"
+        );
+        assert_eq!(
+            sanitize_gateway_error("split srx-\u{200B}rk1-secret"),
+            "redacted internal error"
+        );
+        assert_eq!(
+            sanitize_gateway_error("leaked srx-pqc-sk1:xyz"),
+            "redacted internal error"
+        );
+        assert!(has_unsafe_gateway_char('\u{3164}'));
+        assert!(has_unsafe_gateway_char('\u{E0001}'));
 
         for bad in [
             "../etc/passwd",

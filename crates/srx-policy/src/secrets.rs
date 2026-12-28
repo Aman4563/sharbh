@@ -70,14 +70,13 @@ const SECRET_PREFIXES: &[&str] = &[
     "whsec_",
     "sk_live_",
     "rk_live_",
-    "SRX-PQC-SK1:",
-    "SRX-PQC-WRAP1:",
-    "SRX-RK1-",
     "-----BEGIN ",
     "Bearer ",
     "bearer ",
     "BEARER ",
 ];
+
+const CASE_INSENSITIVE_SECRET_PREFIXES: &[&str] = &["SRX-PQC-SK1:", "SRX-PQC-WRAP1:", "SRX-RK1-"];
 
 const REDACTION_TOKEN: &str = "[REDACTED:SRX]";
 
@@ -85,6 +84,7 @@ const REDACTION_TOKEN: &str = "[REDACTED:SRX]";
 #[derive(Debug)]
 pub struct LinearSecretMatcher {
     automaton: AhoCorasick,
+    ci_automaton: AhoCorasick,
 }
 
 impl Default for LinearSecretMatcher {
@@ -100,18 +100,43 @@ impl LinearSecretMatcher {
             .match_kind(MatchKind::LeftmostFirst)
             .build(SECRET_PREFIXES)
             .unwrap_or_else(|e| panic!("static secret prefix table must compile: {e}"));
-        Self { automaton }
+        let ci_automaton = AhoCorasickBuilder::new()
+            .match_kind(MatchKind::LeftmostFirst)
+            .ascii_case_insensitive(true)
+            .build(CASE_INSENSITIVE_SECRET_PREFIXES)
+            .unwrap_or_else(|e| panic!("static ci secret prefix table must compile: {e}"));
+        Self {
+            automaton,
+            ci_automaton,
+        }
+    }
+
+    fn find_next_match(&self, bytes: &[u8]) -> Option<(usize, usize)> {
+        let a = self.automaton.find(bytes).map(|m| (m.start(), m.end()));
+        let b = self.ci_automaton.find(bytes).map(|m| (m.start(), m.end()));
+        match (a, b) {
+            (Some(ma), Some(mb)) => {
+                if ma.0 < mb.0 || (ma.0 == mb.0 && ma.1 >= mb.1) {
+                    Some(ma)
+                } else {
+                    Some(mb)
+                }
+            }
+            (Some(ma), None) => Some(ma),
+            (None, Some(mb)) => Some(mb),
+            (None, None) => None,
+        }
     }
 
     fn scan_raw(&self, bytes: &[u8]) -> ScrubStatus {
         let mut count: u32 = 0;
         let mut cursor = 0usize;
         while cursor < bytes.len() {
-            let Some(m) = self.automaton.find(&bytes[cursor..]) else {
+            let Some((m_start, m_end)) = self.find_next_match(&bytes[cursor..]) else {
                 break;
             };
-            let abs_start = cursor + m.start();
-            let abs_end = cursor + m.end();
+            let abs_start = cursor + m_start;
+            let abs_end = cursor + m_end;
             let matched = &bytes[abs_start..abs_end];
             if !has_left_boundary(bytes, abs_start, matched) {
                 cursor = abs_start + 1;
@@ -151,12 +176,12 @@ impl LinearSecretMatcher {
         let mut cursor = 0usize;
 
         while cursor < bytes.len() {
-            let Some(m) = self.automaton.find(&bytes[cursor..]) else {
+            let Some((m_start, m_end)) = self.find_next_match(&bytes[cursor..]) else {
                 out.push_str(&input[cursor..]);
                 break;
             };
-            let abs_start = cursor + m.start();
-            let abs_end = cursor + m.end();
+            let abs_start = cursor + m_start;
+            let abs_end = cursor + m_end;
             let matched = &bytes[abs_start..abs_end];
             if !has_left_boundary(bytes, abs_start, matched) {
                 out.push_str(&input[cursor..abs_start + 1]);
@@ -195,6 +220,9 @@ impl LinearSecretMatcher {
 }
 
 fn has_left_boundary(bytes: &[u8], start: usize, matched: &[u8]) -> bool {
+    if matched.eq_ignore_ascii_case(b"srx-rk1-") {
+        return true;
+    }
     if start == 0 {
         return true;
     }
@@ -678,5 +706,40 @@ mod tests {
         }
         let unknown = r#"{"OsKeychain":{"service":"s","account":"a","extra":1}}"#;
         assert!(serde_json::from_str::<BrokerSecretRef>(unknown).is_err());
+    }
+
+    #[test]
+    fn secret_matcher_scrubs_srx_rk_and_pqc_case_insensitively() {
+        let matcher = LinearSecretMatcher::new();
+        for sample in [
+            "srx-rk1-lower123",
+            "sRx-Rk1-Mixed456",
+            "embeddedSRX-RK1-token",
+            "srx-pqc-sk1:abc123",
+            "sRx-PqC-wRaP1:xyz789",
+        ] {
+            assert!(
+                matches!(
+                    matcher.scan(sample.as_bytes()),
+                    ScrubStatus::SecretFound { .. }
+                ),
+                "expected secret match for {sample}"
+            );
+            let (redacted, count) = matcher.redact(sample);
+            assert!(count >= 1, "expected redaction count >= 1 for {sample}");
+            assert!(
+                redacted.contains(REDACTION_TOKEN),
+                "expected redaction for {sample}, got {redacted}"
+            );
+            assert!(
+                !redacted.to_ascii_lowercase().contains("srx-rk1-")
+                    && !redacted.to_ascii_lowercase().contains("srx-pqc-sk1:")
+                    && !redacted.to_ascii_lowercase().contains("srx-pqc-wrap1:"),
+                "leaked prefix in {redacted}"
+            );
+        }
+        let clean = "normal status ok";
+        assert_eq!(matcher.scan(clean.as_bytes()), ScrubStatus::Clean);
+        assert_eq!(matcher.redact(clean), (clean.to_owned(), 0));
     }
 }

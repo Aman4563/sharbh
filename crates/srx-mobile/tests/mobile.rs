@@ -1499,9 +1499,33 @@ fn push_box_decryptor_accepts_v2_identity_sync_wakeup_and_rejects_replay_and_sec
 
     // Secret leaks, empty payloads, control/BiDi chars, and oversized payloads are rejected.
     assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"").is_err());
+    assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"   ").is_err());
     assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"SRX-RK1-LEAK").is_err());
+    assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"srx-rk1-leak").is_err());
+    assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"sRx-Rk1-Leak").is_err());
     assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"bad\nline").is_err());
     assert!(PushBoxDecryptor::decode_identity_sync_wakeup("ok\u{202E}bidi".as_bytes()).is_err());
     assert!(PushBoxDecryptor::decode_identity_sync_wakeup(&vec![b'x'; 513]).is_err());
+
+    let host_sk = SigningKey::from_bytes(&[0x5Au8; 32]);
+    let mut ticket = PairingTicket {
+        ticket_id: [0x12u8; 16],
+        host_node_id: host_sk.verifying_key().to_bytes(),
+        nonce: [0x34u8; 32],
+        expires_ns: now_ns + 60_000_000_000,
+        intended_surface: SurfaceKind::Mobile,
+        max_role: PeerRole::Operator,
+        lan_hint: Some("https://srx-rk1-secret.example".to_owned()),
+        relay_hint: None,
+        host_sig: [0u8; 64],
+    };
+    ticket.host_sig = host_sk
+        .sign(&pairing_ticket_signing_bytes(&ticket))
+        .to_bytes();
+    let mut guard = PairingGuard::new();
+    assert_eq!(
+        guard.accept_ticket(&ticket, now_ns),
+        Err(MobileError::SecretBlocked)
+    );
     Ok(())
 }
