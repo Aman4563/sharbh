@@ -292,7 +292,7 @@ impl IdentityStatusView {
             device_count: resp.device_count,
             revoked_count: resp.revoked_count,
             vault_count: u32::try_from(resp.vault_epochs.len()).unwrap_or(u32::MAX),
-            sync_paused_airgap: egress_tier == Some(EgressTier::AirgapLocal),
+            sync_paused_airgap: egress_tier.unwrap_or(resp.egress_tier) == EgressTier::AirgapLocal,
             pqc_xwing_active,
             max_envelope_ver,
             federation_count: 0,
@@ -902,5 +902,51 @@ mod tests {
         assert_eq!(zero_fed.attestation_id_hex, "");
         assert_eq!(detail.devices[0].node_id_hex, "aabbccddeeff0011");
         assert_eq!(detail.federation[0].attestation_id_hex, "fed1234567890000");
+    }
+
+    #[test]
+    fn recovery_key_obfuscation_and_airgap_derivation_are_hardened() {
+        // Lowercase and mixed-case recovery keys are dropped/redacted.
+        assert_eq!(sanitize_short_srx_id("srx-rk1-abcdef123456"), None);
+        assert_eq!(sanitize_short_srx_id("SrX-rK1-abcdef123456"), None);
+        assert_eq!(sanitize_profile_slug("SrX-rK1-profile"), None);
+        assert_eq!(sanitize_fed_text("srx-rk1-token", 64), "[REDACTED]");
+        assert_eq!(sanitize_hex_id("SrX-rK1-deadbeef"), "");
+
+        // Unicode Tag, Hangul filler, and variation selectors around SRX-RK1- are stripped before check.
+        let obf = "S\u{E0041}R\u{3164}X\u{FE0F}-\u{E0100}R\u{3164}K\u{FE0E}1\u{E0020}-secret";
+        assert_eq!(sanitize_short_srx_id(obf), None);
+        assert_eq!(sanitize_profile_slug(obf), None);
+        assert_eq!(sanitize_fed_text(obf, 64), "[REDACTED]");
+        assert_eq!(sanitize_hex_id(obf), "");
+
+        // Airgap derivation inherits resp.egress_tier when override is None, and respects explicit overrides.
+        let airgap_resp = IdStatusResp {
+            active: true,
+            srx_id: Some("srx1alice".to_owned()),
+            egress_tier: EgressTier::AirgapLocal,
+            device_count: 1,
+            revoked_count: 0,
+            vault_epochs: Vec::new(),
+        };
+        assert!(IdentityStatusView::from_status_resp(&airgap_resp, None).sync_paused_airgap);
+        assert!(
+            IdentityStatusView::from_status_resp(&airgap_resp, Some(EgressTier::AirgapLocal))
+                .sync_paused_airgap
+        );
+        assert!(
+            !IdentityStatusView::from_status_resp(&airgap_resp, Some(EgressTier::LanVpnMesh))
+                .sync_paused_airgap
+        );
+
+        let lan_resp = IdStatusResp {
+            egress_tier: EgressTier::LanVpnMesh,
+            ..airgap_resp
+        };
+        assert!(!IdentityStatusView::from_status_resp(&lan_resp, None).sync_paused_airgap);
+        assert!(
+            IdentityStatusView::from_status_resp(&lan_resp, Some(EgressTier::AirgapLocal))
+                .sync_paused_airgap
+        );
     }
 }

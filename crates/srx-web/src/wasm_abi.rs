@@ -131,6 +131,20 @@ fn with_host<T>(fallback: T, f: impl FnOnce(&mut WasmEditorHost) -> T) -> T {
     }
 }
 
+fn with_host_rc(f: impl FnOnce(&mut WasmEditorHost) -> u32) -> u32 {
+    match HOST.lock() {
+        Ok(mut guard) => match guard.as_mut() {
+            Some(host) => f(host),
+            None => RC_UNINIT,
+        },
+        Err(poisoned) => {
+            let mut guard = poisoned.into_inner();
+            *guard = None;
+            RC_POISONED
+        }
+    }
+}
+
 fn slice_checked_utf8(in_buf: &[u8], start: usize, len: u32) -> Result<&str, u32> {
     let len_usize = usize::try_from(len).map_err(|_| RC_OUT_OF_RANGE)?;
     let end = start.checked_add(len_usize).ok_or(RC_OUT_OF_RANGE)?;
@@ -677,6 +691,7 @@ pub extern "C" fn srx_web_editor_in_prepare(byte_len: u32) -> u32 {
         }
     };
     let host = guard.get_or_insert_with(WasmEditorHost::default);
+    host.in_buf.fill(0);
     host.in_buf.resize(len, 0);
     RC_OK
 }
@@ -700,7 +715,9 @@ pub extern "C" fn srx_web_editor_in_ptr() -> *mut u8 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_in_len() -> u32 {
-    with_host(0, |host| u32::try_from(host.in_buf.len()).unwrap_or(0))
+    with_host(0, |host| {
+        u32::try_from(host.in_buf.len()).unwrap_or(u32::MAX)
+    })
 }
 
 /// Returns a const pointer to the output scratch buffer, or null when empty.
@@ -722,7 +739,9 @@ pub extern "C" fn srx_web_editor_out_ptr() -> *const u8 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_out_len() -> u32 {
-    with_host(0, |host| u32::try_from(host.out_buf.len()).unwrap_or(0))
+    with_host(0, |host| {
+        u32::try_from(host.out_buf.len()).unwrap_or(u32::MAX)
+    })
 }
 
 /// Returns the scalar count recorded by the most recent editor query or operation.
@@ -781,7 +800,7 @@ pub extern "C" fn srx_web_editor_open(path_len: u32, text_len: u32) -> u32 {
     let Some(total) = path_len.checked_add(text_len) else {
         return RC_OUT_OF_RANGE;
     };
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
         let Ok(total_usize) = usize::try_from(total) else {
             return RC_OUT_OF_RANGE;
         };
@@ -812,7 +831,7 @@ pub extern "C" fn srx_web_editor_open(path_len: u32, text_len: u32) -> u32 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_insert(text_len: u32) -> u32 {
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
         if host.island.is_none() {
             return RC_UNINIT;
         }
@@ -842,7 +861,7 @@ pub extern "C" fn srx_web_editor_insert(text_len: u32) -> u32 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_expand_snippet() -> u32 {
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
         if host.island.is_none() {
             return RC_UNINIT;
         }
@@ -872,7 +891,12 @@ pub extern "C" fn srx_web_editor_expand_snippet() -> u32 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_undo() -> u32 {
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
+        if host.island.is_none() {
+            return RC_UNINIT;
+        }
+        host.out_buf.clear();
+        host.last_count = 0;
         let Some(island) = host.island.as_mut() else {
             return RC_UNINIT;
         };
@@ -892,7 +916,12 @@ pub extern "C" fn srx_web_editor_undo() -> u32 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_redo() -> u32 {
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
+        if host.island.is_none() {
+            return RC_UNINIT;
+        }
+        host.out_buf.clear();
+        host.last_count = 0;
         let Some(island) = host.island.as_mut() else {
             return RC_UNINIT;
         };
@@ -912,7 +941,12 @@ pub extern "C" fn srx_web_editor_redo() -> u32 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_soft_undo() -> u32 {
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
+        if host.island.is_none() {
+            return RC_UNINIT;
+        }
+        host.out_buf.clear();
+        host.last_count = 0;
         let Some(island) = host.island.as_mut() else {
             return RC_UNINIT;
         };
@@ -929,7 +963,12 @@ pub extern "C" fn srx_web_editor_soft_undo() -> u32 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_soft_redo() -> u32 {
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
+        if host.island.is_none() {
+            return RC_UNINIT;
+        }
+        host.out_buf.clear();
+        host.last_count = 0;
         let Some(island) = host.island.as_mut() else {
             return RC_UNINIT;
         };
@@ -946,7 +985,11 @@ pub extern "C" fn srx_web_editor_soft_redo() -> u32 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_toggle_bookmark(line: u32) -> u32 {
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
+        if host.island.is_none() {
+            return RC_UNINIT;
+        }
+        host.out_buf.clear();
         let Some(island) = host.island.as_mut() else {
             return RC_UNINIT;
         };
@@ -961,7 +1004,7 @@ pub extern "C" fn srx_web_editor_toggle_bookmark(line: u32) -> u32 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_find_regex(pattern_len: u32, case_sensitive: u32) -> u32 {
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
         if host.island.is_none() {
             return RC_UNINIT;
         }
@@ -998,7 +1041,7 @@ pub extern "C" fn srx_web_editor_replace_regex_all(
     let Some(total) = pattern_len.checked_add(replacement_len) else {
         return RC_OUT_OF_RANGE;
     };
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
         if host.island.is_none() {
             return RC_UNINIT;
         }
@@ -1042,7 +1085,7 @@ pub extern "C" fn srx_web_editor_replace_regex_all(
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_parse_goto(query_len: u32) -> u32 {
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
         if host.island.is_none() {
             return RC_UNINIT;
         }
@@ -1081,7 +1124,7 @@ pub extern "C" fn srx_web_editor_parse_goto(query_len: u32) -> u32 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_read_text() -> u32 {
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
         let Some(island) = host.island.as_ref() else {
             return RC_UNINIT;
         };
@@ -1108,7 +1151,7 @@ pub extern "C" fn srx_web_editor_apply_terminal_read_v2(json_len: u32) -> u32 {
         cursor_row: u16,
     }
 
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
         if host.runtime.is_none() {
             return RC_UNINIT;
         }
@@ -1188,7 +1231,7 @@ pub extern "C" fn srx_web_editor_status_flags() -> u32 {
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
     use srx_editor::{CaseTransform, LineEnding, LinePermuteOp};
-    with_host(RC_UNINIT, |host| {
+    with_host_rc(|host| {
         let paste_text = if cmd_id == CMD_PASTE {
             let text = match slice_checked_utf8(&host.in_buf, 0, arg) {
                 Ok(s) => s.to_owned(),
@@ -1930,5 +1973,73 @@ mod tests {
             RC_OK
         );
         assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wasm_abi_zeroizes_in_buf_clears_out_buf_and_reports_poisoned() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+
+        // Prepare zeroizes stale bytes on shrink and re-grow.
+        assert_eq!(wasm_abi_write_input(b"secret-token"), RC_OK);
+        assert_eq!(srx_web_editor_in_prepare(4), RC_OK);
+        assert_eq!(srx_web_editor_in_len(), 4);
+        assert!(with_host(false, |host| host.in_buf.iter().all(|&b| b == 0)));
+        assert_eq!(srx_web_editor_in_prepare(12), RC_OK);
+        assert_eq!(srx_web_editor_in_len(), 12);
+        assert!(with_host(false, |host| host.in_buf.iter().all(|&b| b == 0)));
+
+        // Undo/redo/soft_undo/soft_redo/toggle_bookmark clear stale out_buf.
+        let src = b"a.rshello";
+        assert_eq!(wasm_abi_write_input(src), RC_OK);
+        assert_eq!(srx_web_editor_open(4, 5), RC_OK);
+        assert_eq!(wasm_abi_write_input(b"!"), RC_OK);
+        assert_eq!(srx_web_editor_insert(1), RC_OK);
+
+        for op in [
+            srx_web_editor_undo as extern "C" fn() -> u32,
+            srx_web_editor_redo,
+            srx_web_editor_soft_undo,
+            srx_web_editor_soft_redo,
+        ] {
+            assert_eq!(srx_web_editor_read_text(), RC_OK);
+            assert!(srx_web_editor_out_len() > 0);
+            let rc = op();
+            assert!(rc == RC_OK || rc == RC_NO_CHANGE);
+            assert_eq!(srx_web_editor_out_len(), 0);
+            assert_eq!(srx_web_editor_last_count(), 0);
+        }
+
+        assert_eq!(srx_web_editor_read_text(), RC_OK);
+        assert!(srx_web_editor_out_len() > 0);
+        assert_eq!(srx_web_editor_toggle_bookmark(0), RC_OK);
+        assert_eq!(srx_web_editor_out_len(), 0);
+        assert_eq!(srx_web_editor_last_count(), 1);
+
+        // Poison HOST mutex via a panicking thread and verify all 14 entrypoints return RC_POISONED.
+        let _ = std::thread::spawn(|| {
+            let _guard = HOST.lock();
+            panic!("intentional poison for wasm_abi test");
+        })
+        .join();
+
+        assert_eq!(srx_web_editor_open(0, 0), RC_POISONED);
+        assert_eq!(srx_web_editor_insert(0), RC_POISONED);
+        assert_eq!(srx_web_editor_expand_snippet(), RC_POISONED);
+        assert_eq!(srx_web_editor_undo(), RC_POISONED);
+        assert_eq!(srx_web_editor_redo(), RC_POISONED);
+        assert_eq!(srx_web_editor_soft_undo(), RC_POISONED);
+        assert_eq!(srx_web_editor_soft_redo(), RC_POISONED);
+        assert_eq!(srx_web_editor_toggle_bookmark(0), RC_POISONED);
+        assert_eq!(srx_web_editor_find_regex(0, 1), RC_POISONED);
+        assert_eq!(srx_web_editor_replace_regex_all(0, 0, 1), RC_POISONED);
+        assert_eq!(srx_web_editor_parse_goto(0), RC_POISONED);
+        assert_eq!(srx_web_editor_read_text(), RC_POISONED);
+        assert_eq!(srx_web_editor_apply_terminal_read_v2(0), RC_POISONED);
+        assert_eq!(srx_web_editor_exec_command(CMD_SELECT_ALL, 0), RC_POISONED);
+
+        // Reset recovers cleanly.
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        assert_eq!(srx_web_editor_open(0, 0), RC_UNINIT);
     }
 }

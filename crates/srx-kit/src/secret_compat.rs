@@ -269,7 +269,10 @@ pub(crate) fn strip_unsafe_before_redact(input: &str) -> String {
             }
             continue;
         }
-        if ch == '\0' || is_bidi_or_invisible_control(ch) {
+        if ch == '\0'
+            || is_bidi_or_invisible_control(ch)
+            || matches!(ch, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+        {
             continue;
         }
         if ch.is_control() && !ch.is_whitespace() {
