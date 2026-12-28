@@ -633,7 +633,7 @@ fn pre_ade_001_semver_bumps_and_usable_ade_gate() {
         let _ = fs::write(dir.join("plan/tasks").join(format!("{key}.md")), content);
     };
     for key in USABLE_ADE_CORE_TASKS {
-        let st = if *key == "t-crate-srx-ui" {
+        let st = if *key == "t-crate-srx-tui" {
             "backlog"
         } else {
             "done"
@@ -652,7 +652,7 @@ fn pre_ade_001_semver_bumps_and_usable_ade_gate() {
         .err()
         .unwrap_or_default();
     assert!(
-        alpha_err.contains("t-crate-srx-ui"),
+        alpha_err.contains("t-crate-srx-tui"),
         "expected incomplete task error, got: {alpha_err}"
     );
 
@@ -662,7 +662,7 @@ fn pre_ade_001_semver_bumps_and_usable_ade_gate() {
         .collect();
     assert!(srx_xtask::release::run(&dir, &patch_args).is_ok());
 
-    write_task("t-crate-srx-ui", "done");
+    write_task("t-crate-srx-tui", "done");
     let v_alpha1 = parse_semver("0.1.0-alpha.1").unwrap_or_else(|e| panic!("{e}"));
     let v_ga = parse_semver("0.1.0").unwrap_or_else(|e| panic!("{e}"));
     assert!(check_usable_ade_gate(&dir, &v_alpha1).is_ok());
@@ -2901,4 +2901,85 @@ fn package_icons_emits_tarball_with_svgs_mobile_and_preview() {
     assert!(icons_formula.contains("pkgshare.install \"svg\", \"mobile\", \"preview.html\""));
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn usable_ade_gate_matches_adr0034_l0_l1_21_crate_cut() {
+    use std::collections::BTreeSet;
+
+    let core_crates: BTreeSet<String> = USABLE_ADE_CORE_CRATES
+        .iter()
+        .map(|c| c.trim_start_matches("crates/").to_owned())
+        .collect();
+    let ga_extra_crates: BTreeSet<String> = USABLE_ADE_GA_EXTRA_CRATES
+        .iter()
+        .map(|c| c.trim_start_matches("crates/").to_owned())
+        .collect();
+    assert_eq!(
+        core_crates.len(),
+        USABLE_ADE_CORE_CRATES.len(),
+        "duplicate crate in USABLE_ADE_CORE_CRATES"
+    );
+    assert_eq!(
+        ga_extra_crates.len(),
+        USABLE_ADE_GA_EXTRA_CRATES.len(),
+        "duplicate crate in USABLE_ADE_GA_EXTRA_CRATES"
+    );
+    assert!(
+        core_crates.is_disjoint(&ga_extra_crates),
+        "USABLE_ADE_CORE_CRATES and USABLE_ADE_GA_EXTRA_CRATES must be disjoint"
+    );
+    let gate_union: BTreeSet<String> = core_crates.union(&ga_extra_crates).cloned().collect();
+    let arch_l0_l1: BTreeSet<String> = srx_xtask::arch::LAYER_MAP
+        .iter()
+        .filter(|(_, layer)| *layer <= 1)
+        .map(|(name, _)| (*name).to_owned())
+        .collect();
+    assert_eq!(arch_l0_l1.len(), 21);
+    assert_eq!(
+        gate_union, arch_l0_l1,
+        "usable-ADE gate crates must equal the exact 21 L0+L1 crates in arch::LAYER_MAP"
+    );
+
+    let core_tasks: BTreeSet<&str> = USABLE_ADE_CORE_TASKS.iter().copied().collect();
+    let ga_extra_tasks: BTreeSet<&str> = USABLE_ADE_GA_EXTRA_TASKS.iter().copied().collect();
+    assert!(
+        core_tasks.is_disjoint(&ga_extra_tasks),
+        "USABLE_ADE_CORE_TASKS and USABLE_ADE_GA_EXTRA_TASKS must be disjoint"
+    );
+    let all_tasks: BTreeSet<&str> = core_tasks.union(&ga_extra_tasks).copied().collect();
+    for forbidden in [
+        "t-crate-srx-mcp",
+        "t-crate-srx-ui",
+        "t-v01-opencode-core",
+        "t-zed-wave1-editor-lsp",
+        "t-t3code-w1-proto-kernel-daemon",
+    ] {
+        assert!(
+            !all_tasks.contains(forbidden),
+            "L2+ task '{forbidden}' must not block ADR-0034 v0.1.0"
+        );
+    }
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| panic!("resolve repo root"));
+    let items = srx_xtask::backlog::load_all_items(&root)
+        .unwrap_or_else(|e| panic!("load backlog items: {e}"));
+    for key in all_tasks {
+        let item = items
+            .iter()
+            .find(|it| it.key == key)
+            .unwrap_or_else(|| panic!("missing task '{key}' in plan/tasks/"));
+        let milestone = match item.ext.get("milestone") {
+            Some(srx_xtask::backlog::ExtValue::Str(s)) => s.as_str(),
+            _ => "",
+        };
+        assert!(
+            matches!(milestone, "v0.0.x" | "v0.1.0"),
+            "task '{key}' has milestone '{milestone}', expected v0.0.x or v0.1.0"
+        );
+    }
 }

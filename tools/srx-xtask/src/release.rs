@@ -429,55 +429,50 @@ pub fn release_phase(v: &SemVer) -> ReleasePhase {
     }
 }
 
+/// Core `L0` (11) + `L1` self-host CLI/TUI (8) crates required for `v0.1.0-alpha.N` (`ADR-0034`).
 pub const USABLE_ADE_CORE_CRATES: &[&str] = &[
-    "crates/srxd",
-    "crates/srx",
+    "crates/srx-proto-sys",
+    "crates/srx-proto",
+    "crates/srx-sys",
+    "crates/srx-policy",
+    "crates/srx-sandbox-sys",
     "crates/srx-sandbox",
+    "crates/srx-pty-sys",
     "crates/srx-pty",
-    "crates/srx-llm",
-    "crates/srx-mcp",
+    "crates/srx-kernel",
+    "crates/srx-store",
+    "crates/srxd",
     "crates/srx-vcs",
+    "crates/srx-llm",
     "crates/srx-agent",
+    "crates/srx-lint",
+    "crates/srx-icons",
+    "crates/srx-kit",
     "crates/srx-tui",
-    "crates/srx-editor",
-    "crates/srx-ui",
+    "crates/srx",
 ];
 
+/// `v0.0.x` (`0A`/`0B`/`0C`) tasks required before `v0.1.0-alpha.N` (`ADR-0034`).
 pub const USABLE_ADE_CORE_TASKS: &[&str] = &[
     "t-cp0a-foundation",
     "t-cp0b-sandbox-pty",
     "t-crate-srx-llm",
-    "t-crate-srx-mcp",
     "t-crate-srx-vcs",
     "t-crate-srx-agent",
     "t-crate-srx-tui",
-    "t-crate-srx-editor",
-    "t-crate-srx-ui",
-];
-
-pub const USABLE_ADE_GA_EXTRA_CRATES: &[&str] = &[
-    "crates/srx-debug",
-    "crates/srx-collab",
-    "crates/srx-remote",
-    "crates/srx-wasm",
-    "crates/srx-wit",
-    "crates/srx-web",
-    "crates/srx-voice",
-];
-
-pub const USABLE_ADE_GA_EXTRA_TASKS: &[&str] = &[
     "t-crate-srx-lint",
-    "t-crate-srx-mobile-relay",
+    "t-cli-plan-sync",
+    "t-cli-report-flow",
+];
+
+/// Remaining `L1` crates required alongside [`USABLE_ADE_CORE_CRATES`] for the `21`-crate `v0.1.0` GA cut (`ADR-0034`).
+pub const USABLE_ADE_GA_EXTRA_CRATES: &[&str] = &["crates/srx-editor", "crates/srx-verify"];
+
+/// `v0.1.0` GA tasks required on top of [`USABLE_ADE_CORE_TASKS`] for `v0.1.0` (`ADR-0034`; `L2`–`L4` ship in `v0.2.0`–`v0.4.0`).
+pub const USABLE_ADE_GA_EXTRA_TASKS: &[&str] = &[
+    "t-crate-srx-editor",
     "t-crate-srx-verify-index",
-    "t-zed-wave1-editor-lsp",
-    "t-zed-wave2-tasks-git-ai",
-    "t-zed-wave3-dap-remote-wasm",
-    "t-zed-wave4-collab-polish",
-    "t-v01-opencode-core",
-    "t-v01-opencode-desktop",
-    "t-v01-opencode-mobile",
-    "t-t3code-w1-proto-kernel-daemon",
-    "t-t3code-w2-cli-web-relay-ui",
+    "t-def-004-cvc5-proofs",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
