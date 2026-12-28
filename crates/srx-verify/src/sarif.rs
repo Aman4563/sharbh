@@ -38,6 +38,34 @@ const MAX_SARIF_RULE_ID_BYTES: usize = 256;
 const MAX_SARIF_PARTIAL_FPS: usize = 32;
 const MAX_SARIF_PARTIAL_FP_BYTES: usize = 512;
 const MAX_ALERT_META_BYTES: usize = 256;
+const MAX_SARIF_ATTESTATION_PAYLOAD_B64: usize = 64 * 1024;
+const MAX_ATTESTATION_TOKEN_BYTES: usize = 128;
+
+fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn validate_attestation_token(label: &str, raw: &str) -> Result<(), VerifyError> {
+    if raw.is_empty()
+        || raw.len() > MAX_ATTESTATION_TOKEN_BYTES
+        || raw.trim() != raw
+        || raw.chars().any(|c| {
+            c.is_control() || srx_proto::is_invisible_format(c) || srx_proto::is_bidi_override(c)
+        })
+    {
+        return Err(VerifyError::InvalidInput(format!(
+            "invalid sarif attestation {label}"
+        )));
+    }
+    Ok(())
+}
 
 /// Normalized location for a parsed `SARIF` finding.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -423,6 +451,22 @@ pub fn sign_sarif_attestation(
             "sarif attestation signer count must be 1..={MAX_DSSE_SIGNATURES}"
         )));
     }
+    validate_attestation_token("scanner_tool_id", &predicate.scanner_tool_id)?;
+    validate_attestation_token("replay_nonce", &predicate.replay_nonce)?;
+    if predicate.expires_ns <= 0 {
+        return Err(VerifyError::InvalidInput(
+            "sarif attestation expires_ns must be > 0".to_owned(),
+        ));
+    }
+    let mut seen_signer_ids = BTreeSet::new();
+    for &(key_id, _) in signers {
+        validate_attestation_token("keyid", key_id)?;
+        if !seen_signer_ids.insert(key_id) {
+            return Err(VerifyError::InvalidInput(
+                "duplicate signer keyid in sarif attestation".to_owned(),
+            ));
+        }
+    }
     let mut digest = BTreeMap::new();
     digest.insert("sha256".to_owned(), sha256_hex_lower(sarif_bytes));
     let stmt = SarifInTotoStatement {
@@ -476,6 +520,11 @@ fn verify_sarif_attestation(
             "sarif attestation signature count out of bounds".to_owned(),
         ));
     }
+    if env.payload.is_empty() || env.payload.len() > MAX_SARIF_ATTESTATION_PAYLOAD_B64 {
+        return Err(VerifyError::InvalidInput(
+            "sarif attestation payload size out of bounds".to_owned(),
+        ));
+    }
     let payload_bytes =
         decode_base64_strict(&env.payload).map_err(|e| VerifyError::InvalidInput(e.to_string()))?;
     let stmt_val = parse_json_no_duplicate_keys(&payload_bytes, MAX_JSON_DEPTH)
@@ -490,7 +539,14 @@ fn verify_sarif_attestation(
         ));
     }
     let actual_sha = sha256_hex_lower(sarif_bytes);
-    if stmt.subject.len() != 1 || stmt.subject[0].digest.get("sha256") != Some(&actual_sha) {
+    if stmt.subject.len() != 1
+        || stmt.subject[0].name != "sarif-report"
+        || stmt.subject[0].digest.len() != 1
+        || !stmt.subject[0]
+            .digest
+            .get("sha256")
+            .is_some_and(|d| ct_eq_bytes(d.as_bytes(), actual_sha.as_bytes()))
+    {
         return Err(VerifyError::InvalidInput(
             "sarif attestation sha256 digest mismatch".to_owned(),
         ));
@@ -500,15 +556,17 @@ fn verify_sarif_attestation(
             "sarif attestation target_tree_oid mismatch".to_owned(),
         ));
     }
-    if stmt.predicate.expires_ns < 0 || now_ns < 0 || now_ns > stmt.predicate.expires_ns {
+    if stmt.predicate.expires_ns <= 0 || now_ns < 0 || now_ns > stmt.predicate.expires_ns {
         return Err(VerifyError::InvalidInput(
-            "sarif attestation expired or negative timestamp".to_owned(),
+            "sarif attestation expired or non-positive timestamp".to_owned(),
         ));
     }
-    let tool_id = stmt.predicate.scanner_tool_id.trim();
-    if tool_id.is_empty() || doc.runs.is_empty() {
+    validate_attestation_token("scanner_tool_id", &stmt.predicate.scanner_tool_id)?;
+    validate_attestation_token("replay_nonce", &stmt.predicate.replay_nonce)?;
+    let tool_id = stmt.predicate.scanner_tool_id.as_str();
+    if doc.runs.is_empty() {
         return Err(VerifyError::InvalidInput(
-            "sarif attestation requires non-empty scanner_tool_id and runs".to_owned(),
+            "sarif attestation requires non-empty runs".to_owned(),
         ));
     }
     for run in &doc.runs {
@@ -538,6 +596,7 @@ fn verify_sarif_attestation(
     let mut seen_keys = BTreeSet::new();
     let mut active_key_ids = Vec::with_capacity(env.signatures.len());
     for entry in &env.signatures {
+        validate_attestation_token("keyid", &entry.keyid)?;
         if !seen_keys.insert(entry.keyid.as_str()) {
             return Err(VerifyError::InvalidInput(
                 "duplicate keyid in sarif attestation".to_owned(),
@@ -554,6 +613,11 @@ fn verify_sarif_attestation(
         })?;
         let vk = VerifyingKey::from_bytes(&pk_arr)
             .map_err(|e| VerifyError::InvalidInput(format!("invalid ed25519 key: {e}")))?;
+        if vk.is_weak() {
+            return Err(VerifyError::InvalidInput(
+                "weak ed25519 verifying key rejected".to_owned(),
+            ));
+        }
         let sig_bytes = decode_base64_strict(&entry.sig)
             .map_err(|e| VerifyError::InvalidInput(e.to_string()))?;
         let sig_arr: [u8; 64] = sig_bytes.try_into().map_err(|_| {
@@ -567,11 +631,14 @@ fn verify_sarif_attestation(
     }
     verify_trust_root(trust_root, last_seen_version, now_ns, &active_key_ids)
         .map_err(|e| VerifyError::InvalidInput(e.to_string()))?;
+    let mut sorted_signers = active_key_ids.clone();
+    sorted_signers.sort();
+    let signer_binding = sorted_signers.join(",");
     replay_store
         .record_once(
             &stmt.predicate.replay_nonce,
             "sarif-v1",
-            &active_key_ids[0],
+            &signer_binding,
             now_ns,
         )
         .map_err(|e| VerifyError::InvalidInput(e.to_string()))?;
@@ -1050,6 +1117,140 @@ mod roundtrip_tests {
             )
             .is_err()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn sarif_attestation_hardens_weak_key_subject_payload_and_tokens() -> Result<(), VerifyError> {
+        use crate::types::TrustRootSigner;
+        let dir = make_temp_dir("attest-hardening")?;
+        let root =
+            ConfinedDir::open(&dir).map_err(|e| VerifyError::InvalidInput(format!("open: {e}")))?;
+        let replay_path = dir.join("verify-replay.db");
+        let mut replay = SqliteNonceReplayStore::open(&replay_path)
+            .map_err(|e| VerifyError::InvalidInput(e.to_string()))?;
+
+        let sk = SigningKey::from_bytes(&[33u8; 32]);
+        let tree_oid = Oid {
+            algo: srx_proto::RepoHashAlgo::Sha256,
+            bytes: [7u8; 32],
+        };
+        let sarif = br#"{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"srx-lint"}},"results":[{"ruleId":"R1","message":{"text":"ok"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/lib.rs"}}}]}]}]}"#;
+        let base_pred = SarifAttestationPredicate {
+            scanner_tool_id: "srx-lint".to_owned(),
+            target_tree_oid: tree_oid,
+            expires_ns: 500,
+            replay_nonce: "nonce-hard-1".to_owned(),
+        };
+
+        // sign_sarif_attestation rejects duplicate signers, non-positive expiry, and bad tokens.
+        assert!(
+            sign_sarif_attestation(sarif, base_pred.clone(), &[("k1", &sk), ("k1", &sk)]).is_err()
+        );
+        let mut zero_exp = base_pred.clone();
+        zero_exp.expires_ns = 0;
+        assert!(sign_sarif_attestation(sarif, zero_exp, &[("k1", &sk)]).is_err());
+        for bad_tok in ["", " lead", "bad\u{202E}id", "ctrl\nchar"] {
+            let mut p1 = base_pred.clone();
+            p1.scanner_tool_id = bad_tok.to_owned();
+            assert!(sign_sarif_attestation(sarif, p1, &[("k1", &sk)]).is_err());
+            let mut p2 = base_pred.clone();
+            p2.replay_nonce = bad_tok.to_owned();
+            assert!(sign_sarif_attestation(sarif, p2, &[("k1", &sk)]).is_err());
+            assert!(sign_sarif_attestation(sarif, base_pred.clone(), &[(bad_tok, &sk)]).is_err());
+        }
+
+        // Weak/small-order Ed25519 verifying key rejected (identity point [1, 0..]).
+        let mut weak_pk = [0u8; 32];
+        weak_pk[0] = 1;
+        let weak_root = TrustRoot {
+            version: 1,
+            not_before_ns: 0,
+            expires_ns: 1_000,
+            quorum_m: 1,
+            signers: vec![TrustRootSigner {
+                key_id: "k1".to_owned(),
+                principal_nfc: "ci".to_owned(),
+                public_key_bytes: weak_pk.to_vec(),
+            }],
+            revoked_key_ids: BTreeSet::new(),
+        };
+        let valid_proof = sign_sarif_attestation(sarif, base_pred.clone(), &[("k1", &sk)])?;
+        let weak_err = ingest_sarif_bytes(
+            sarif,
+            &root,
+            &tree_oid,
+            100,
+            Some((&valid_proof, &weak_root, 1, &mut replay)),
+        );
+        assert!(weak_err.is_err());
+
+        // Oversized DSSE base64 payload rejected before decoding.
+        let mut huge_proof = valid_proof.clone();
+        huge_proof.dsse_envelope.payload = "A".repeat(MAX_SARIF_ATTESTATION_PAYLOAD_B64 + 4);
+        let trust_root = TrustRoot {
+            signers: vec![TrustRootSigner {
+                key_id: "k1".to_owned(),
+                principal_nfc: "ci".to_owned(),
+                public_key_bytes: sk.verifying_key().to_bytes().to_vec(),
+            }],
+            ..weak_root
+        };
+        assert!(
+            ingest_sarif_bytes(
+                sarif,
+                &root,
+                &tree_oid,
+                100,
+                Some((&huge_proof, &trust_root, 1, &mut replay)),
+            )
+            .is_err()
+        );
+
+        // Subject name mismatch and extra digest entry rejected.
+        let actual_sha = sha256_hex_lower(sarif);
+        for (name, extra) in [("other-name", false), ("sarif-report", true)] {
+            let mut digest = BTreeMap::new();
+            digest.insert("sha256".to_owned(), actual_sha.clone());
+            if extra {
+                digest.insert("sha512".to_owned(), "00".to_owned());
+            }
+            let stmt = SarifInTotoStatement {
+                statement_type: IN_TOTO_STATEMENT_V1.to_owned(),
+                subject: vec![InTotoSubject {
+                    name: name.to_owned(),
+                    digest,
+                }],
+                predicate_type: SHARBH_SARIF_PREDICATE_V1.to_owned(),
+                predicate: base_pred.clone(),
+            };
+            let payload_bytes =
+                serde_json::to_vec(&stmt).map_err(|e| VerifyError::InvalidInput(e.to_string()))?;
+            let pae = dsse_pae(IN_TOTO_DSSE_PAYLOAD_TYPE, &payload_bytes);
+            let sig = sk.sign(&pae);
+            let proof = SarifAttestationProof {
+                dsse_envelope: DsseEnvelope {
+                    payload_type: IN_TOTO_DSSE_PAYLOAD_TYPE.to_owned(),
+                    payload: encode_base64(&payload_bytes),
+                    signatures: vec![DsseSignature {
+                        keyid: "k1".to_owned(),
+                        sig: encode_base64(&sig.to_bytes()),
+                    }],
+                },
+            };
+            assert!(
+                ingest_sarif_bytes(
+                    sarif,
+                    &root,
+                    &tree_oid,
+                    100,
+                    Some((&proof, &trust_root, 1, &mut replay)),
+                )
+                .is_err()
+            );
+        }
+
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
