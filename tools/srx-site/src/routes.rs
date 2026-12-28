@@ -982,7 +982,7 @@ fn page_shell_with_meta(
 {prefs_script_tag}\
 <div class=\"page-backdrop\" aria-hidden=\"true\"></div>\n\
 <header class=\"site-header\"><div class=\"header-inner\">\n\
-<a class=\"brand-link\" href=\"{}\"><img src=\"{}\" alt=\"\" width=\"30\" height=\"30\"><span>SHARBH</span><span class=\"{pill_class}\">{}</span></a>\n\
+<a class=\"brand-link\" href=\"{}\"><img class=\"brand-mark--dark\" src=\"{}\" alt=\"\" width=\"30\" height=\"30\"><img class=\"brand-mark--light\" src=\"{}\" alt=\"\" width=\"30\" height=\"30\"><span>SHARBH</span><span class=\"{pill_class}\">{}</span></a>\n\
 <nav class=\"nav-primary\" aria-label=\"Primary\">{nav_links}</nav>\n\
 <div class=\"nav-actions\">\n\
 <button type=\"button\" class=\"morph-trigger\" popovertarget=\"morph-popover\" title=\"Effects level\" aria-label=\"Effects level\">{}<span class=\"morph-trigger-dot\" aria-hidden=\"true\"></span><span class=\"sr-only\">FX</span><span class=\"morph-trigger-val sr-only\" aria-hidden=\"true\"></span></button>\n\
@@ -1051,6 +1051,7 @@ fn page_shell_with_meta(
         html_escape(&resolver.asset("themes.css")),
         html_escape(&resolver.href("/")),
         html_escape(&resolver.asset("brand/mark.svg")),
+        html_escape(&resolver.asset("brand/mark-light.svg")),
         html_escape(&pill_text),
         icon("sparkles"),
         icon("sliders"),
