@@ -29,7 +29,7 @@ This directory contains Sharbh architecture and technical design documents. Exte
 | [linkedin.md](./linkedin.md) | Lean M0 Tantrh LinkedIn presence (`Tantrh` Company Page + staged `Sharbh` Product Page), Zone-1 plain-English framing (`ADR-0033`), `srx-brand` Register A reuse, `M0` policy checks, and gated post-`M0` Labs expansion. |
 | [pitch.md](./pitch.md) | Sharbh Trika pitch deck (`.pptx`, `.pdf`, audio, video), signed release lane, and `/investors/` web presentation. |
 | [architecture.md](./architecture.md) | Master system architecture, CUJs, NFRs, and crate topology. |
-| [roadmap.md](./roadmap.md) | Release roadmap (`v0.1.0` through `v1.0.0`), crate partition, and exit gates. |
+| [roadmap.md](./roadmap.md) | Release roadmap (`v0.1.0` through `v1.0.0`), crate partition, ADE capability plan, and exit gates. |
 | [landscape.md](./landscape.md) | 16-track verdict matrix, crate audit, STRIDE threat model, category SWOT, and GTM displacement matrix. |
 | [principles.md](./principles.md) | Core principles EGM brainstorm brief and review ledgers. |
 | [gui.md](./gui.md) | Active Pointer to `prangri/design/gui.md` (Rust GUI stack audit). |

@@ -3,7 +3,7 @@
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-28
 * **Version:** `0.0.1`
-* **Status:** Approved (ADR-0034 lean `v0.1.0` `CUJ 1` cut)
+* **Status:** Approved (ADR-0034 lean `v0.1.0` `CUJ 1` cut; ADE capability plan added)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Cross-References:** [architecture.md](./architecture.md) | [sharbh.md](./sharbh.md) | [rings.md](./rings.md) | [ADR-0034](../adr/0034-rings.md) | [INDEX.md](../dossiers/README.md) | [features/freeze.md](../features/freeze.md) | [features/plan.md](../features/plan.md) | [specs/README.md](../specs/README.md) | [adr/README.md](../adr/README.md) | [AGENTS.md](../AGENTS.md)
 
@@ -18,6 +18,7 @@
 * **Accepted ADRs through [ADR-0035](../adr/0035-protocols.md):** Keep the `srxd`/`srx-pty` split, `gpui`, `loro`, SQLite FTS5, `ropey`, and `alacritty_terminal`. Keep pure-Rust `srx-llm` and clean-room `srx-mcp`. Ship `srx-mcp` in `v0.2.0`. Ship `srx-wasm`, `srx-wit`, and `srx-ptc` `Code Mode` in `v0.4.0`.
 * **No premature runtime scaffolding:** `17` excluded packages (`tools/srx-brand`, `tools/srx-docgen`, `tools/srx-dossier`, `tools/srx-flow`, `tools/srx-font`, `tools/srx-pitch`, `tools/srx-research`, `tools/srx-site`, `tools/srx-track`, `tools/srx-xtask`, `tools/srx-pqc-sys`, `tools/srx-arcade`, `tools/srx-arcade-sys`, `tools/srx-flagship`, `tools/srx-flagship-sys`, `tools/srx-island`, `tools/srx-island-sys`) run outside the runtime Cargo workspace (`--manifest-path tools/<name>/Cargo.toml`). Runtime `v0.1.0` crates start at Checkpoint `0A`.
 * **Exact crate conservation:** All `44` workspace crates map across four minor releases (`21 + 8 + 5 + 10 = 44`). Layer `L2` ships in `v0.2.0`, layer `L3` ships in `v0.3.0`, and layer `L4` ships in `v0.4.0`.
+* **ADE capability plan:** Section 6 places each ADE capability on the earliest release that already owns the crate. `v0.1.0` takes only `L0+L1` slices. Later slices wait for the matching `L2`–`L4` crates.
 * **Fail-closed safety floor:** `v0.1.0` ships zero silent downgrades, zero default Full Access, zero plaintext secrets, and zero auto-trusted repository configs.
 * **Unmeasured budgets:** Idle RSS, cold-start, and token figures stay `Unmeasured` until shared-hardware receipts publish. Do not treat target budgets as shipped results.
 
@@ -167,6 +168,93 @@ Complete these items in the kickoff PR (`0.0.x` Pre-ADE Foundation):
 * Pin `gpui` only when `v0.2.0` desktop work starts ([adr/0001-ui.md](../adr/0001-ui.md)).
 * Record `BestEffort` for macOS Seatbelt and Windows Job Objects.
 * Limit `srx-mobile` C ABI work to `v0.3.0`.
+
+---
+
+## 6. ADE Capability Plan
+
+This section plans the ADE capability list. It keeps [ADR-0034](../adr/0034-rings.md) intact.
+`v0.1.0` ships the `21`-crate `L0+L1` core. Leave index, review, MCP, desktop, and bot work for later layers.
+
+Each row names one capability, the `v0.1.0` slice, and the later close.
+A slice is feasible in `v0.1.0` only when `L0` or `L1` already owns the crate.
+
+```mermaid
+flowchart TD
+    Cap["ADE capability list"] --> V01["v0.1.0 L0+L1 slices"]
+    V01 --> Gate["CUJ 1 ADEMark receipts"]
+    Gate --> V02["v0.2.0 intent, receipts, pins"]
+    V02 --> V03["v0.3.0 semantic merge and review"]
+    V03 --> V04["v0.4.0 fleet identity and bot triage"]
+```
+
+### 6.1 Placement Rule
+
+* Put a runtime slice in `v0.1.0` only when an `L0` or `L1` crate can ship it.
+* Use the `21`-crate `L0+L1` list in [rings.md](./rings.md).
+* A `tools/` package such as `srx-flow` may ship a `v0.1.0` intake tag.
+* Keep `srx-index`, `srx-mcp`, `srx-ui`, `srx-web`, `srx-mobile`, and `srx-bots` work on the release that ships those crates.
+* Do not add crates to the `21`-crate `v0.1.0` core for this list.
+* Close a capability only when the later slice lands. Treat a `v0.1.0` slice as a floor.
+
+### 6.2 Capability Map
+
+| ID | Capability | `v0.1.0` slice | Later close |
+| :--- | :--- | :--- | :--- |
+| `ADE-01` | Per-agent sandbox | Ship CoW clones in `srx-vcs`. Bind `PortLeaseRegistry` in `srxd`. Isolate `CARGO_TARGET_DIR` per worktree. | `v0.2.0`: `DbBranchProvider` per worktree DB. Shared CoW caches. Per-agent background services. |
+| `ADE-02` | Pre-merge conflict check | Run `git merge-tree` on Refinery batches. Keep static glob checks. | `v0.2.0`: enforce `file_edit_intents`. `v0.3.0`: AST, symbol, and contract checks across active branches. |
+| `ADE-03` | Multi-agent coordination | Keep `task_leases` and worktree owner hooks. | `v0.2.0`: ship `/work` DAG waves. Add pre-write intent locks. Bind planner-to-worker ownership on every write. |
+| `ADE-04` | Triage control plane | CLI and TUI list sessions as blocked, ready, active, or failed. | `v0.2.0`: add desktop. `v0.3.0`: add web and mobile. `v0.4.0`: add bots and one inbox. |
+| `ADE-05` | Verifiable receipts | Record command, exit code, and file digests on the hash-chained verify receipt. | `v0.2.0`: `ReplayTapeV2` stores full command logs and permission vectors on every change. |
+| `ADE-06` | Stateful review | Keep hash-anchored diff comments. | `v0.3.0`: group diffs by intent. Show cross-branch impact. Persist dismissed comments. |
+| `ADE-07` | Canonical repo rules | Keep `.agents/` as the source. Render Core 7 projections with zero drift. | `v0.2.0`: project durable memory through the same source. |
+| `ADE-08` | Pinned compaction | Keep Zone 0 pins, `CompactionReport` counts, and CAS recovery. | `v0.2.0`: user pin file, `InvariantHeader`, and a per-entry prune manifest. |
+| `ADE-09` | Portable sessions | `srxd` owns durable CLI and TUI sessions with move, export, and import. | `v0.3.0`: phone and web resume the same session with no local fork. |
+| `ADE-10` | On-demand tool load | Freeze Zone 0 tools in `srx-agent`. | `v0.2.0`: `srx-mcp` loads a schema only when the agent calls that tool. |
+| `ADE-11` | Ranked repo retrieval | Keep bounded grep in the `v0.1.0` agent loop. `srx-index` stays out of the `21`-crate core. | `v0.2.0`: `MapProvider` IPC to `srx-index`. Close full call graphs (`FF-017`). |
+| `ADE-12` | Scoped agent identity | Keep proxy egress and the audit chain. Child tools receive no raw secrets. | `v0.2.0`: short-lived per-agent credentials. `v0.4.0`: fleet identity across cluster workers. |
+| `ADE-13` | Runtime guardrails | Enforce Cedar, sandbox, and write bounds in `srxd`. | `v0.2.0`: fail-closed hooks on BYO CLIs. Move builtin tool checks out of the agent loop. |
+| `ADE-14` | Untrusted-input isolation | Tag tool and webhook bytes with `TrustRank`. Enforce Cedar `inv-3*`. Tag `srx-flow` issue and PR intake. | `v0.2.0`: tag every forge comment before the agent loop. |
+| `ADE-15` | Risk-tiered approvals | Auto-allow read-only local tools. Queue `RequireApproval` for destructive tools. | `v0.2.0`: batch irreversible and external actions into one human gate. |
+| `ADE-16` | Hard budget ceilings | Enforce `TaskUsdCap` and `CampaignUsdCap`. Record spend on every `srx-llm` call. Block agent self-raise. | `v0.2.0`: per-session cap. Only authenticated `admin.sock` `operator_reset` reopens a tripped cap. |
+| `ADE-17` | Thrash and loop pause | Pause on identical errors, edit-revert cycles, compaction spirals, and `AttemptCap`. | `v0.2.0`: persist guards in `unified_loop_runs` across `srxd` restart. Pause every worker on one trip. |
+
+### 6.3 `v0.1.0` Exit Addendum
+
+`v0.1.0` GA still requires signed `ADEMark`, secret-leak, and anti-gaming receipts. The ADE slices below sit beside that `CUJ 1` gate. They do not add crates.
+
+* `ADE-01`: two parallel worktrees bind distinct ports and distinct `CARGO_TARGET_DIR` paths.
+* `ADE-02`: Refinery rejects a text conflict from `git merge-tree` before human review.
+* `ADE-03`: worktree owner hooks refuse a write into another session worktree.
+* `ADE-04`: `srx` and `srx-tui` group local sessions into the four action buckets.
+* `ADE-05`: each verified change writes one receipt with command, exit code, and file digests.
+* `ADE-07`: `cargo xtask flow agents check` reports zero drift.
+* `ADE-08`: compaction keeps pinned Zone 0 entries and reports drop counts.
+* `ADE-09`: a CLI session resumes in TUI from `srxd` state.
+* `ADE-10`: Zone 0 stays at the frozen tool set.
+* `ADE-12`: child tools receive no raw provider secrets.
+* `ADE-13`: Cedar denies a protected-path write even when the agent asks to skip the check.
+* `ADE-14`: `TrustRank 0` input cannot write `plan/**` without a `DeclassificationReceipt`.
+* `ADE-15`: a read-only local tool runs without a prompt. A destructive tool waits for approval.
+* `ADE-16`: a task that exceeds `TaskUsdCap` stops. The agent cannot raise the cap.
+* `ADE-17`: three identical tool errors pause the loop.
+
+`ADE-06` and `ADE-11` stay open at `v0.1.0` GA. `ADE-06` closes in `v0.3.0`. `ADE-11` starts and closes in `v0.2.0`.
+
+### 6.4 Later Exit Gates
+
+* **`v0.2.0`:** Close `ADE-01` DB, cache, and background-service isolation. Close `ADE-02` `file_edit_intents`.
+* **`v0.2.0`:** Close `ADE-03` `/work` waves and intent locks. Add desktop to `ADE-04`.
+* **`v0.2.0`:** Close `ADE-05` full proof bundles. Close `ADE-07` memory projection.
+* **`v0.2.0`:** Close `ADE-08` prune manifests. Close `ADE-10` on-demand schema load.
+* **`v0.2.0`:** Close `ADE-11` with `MapProvider` IPC and `FF-017` call graphs.
+* **`v0.2.0`:** Close `ADE-12` per-agent credentials. Close `ADE-13` fail-closed BYO hooks.
+* **`v0.2.0`:** Close `ADE-14` forge taint. Close `ADE-15` batched gates.
+* **`v0.2.0`:** Close `ADE-16` session caps with `operator_reset`. Close `ADE-17` durable pause.
+* **`v0.3.0`:** Close `ADE-02` semantic merge. Close `ADE-06` intent review.
+* **`v0.3.0`:** Close `ADE-09` phone and web session resume. Add web and mobile to the triage plane.
+* **`v0.4.0`:** Close `ADE-04` with bots and one inbox. Close `ADE-12` fleet identity.
+* **`v0.4.0`:** Keep `AirgapLocal` deny on remote identity export.
 
 ---
 
