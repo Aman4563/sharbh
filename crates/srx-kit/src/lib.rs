@@ -7,6 +7,7 @@ pub mod airgap;
 pub mod blobs;
 pub mod breakpoints;
 pub mod components;
+pub mod composites;
 pub mod controls;
 pub mod density;
 pub mod eval;
@@ -68,11 +69,17 @@ pub use components::{
     PreeditState, SelectionModel, TextFieldModel, TextFieldValidation, fold_text_ascii,
     is_unsafe_ui_char, should_show_focus_ring, strip_unsafe_ui_chars,
 };
+pub use composites::{
+    MAX_PRANGRI_TREE_DEPTH, MAX_PRANGRI_TREE_NODES, MAX_SELECT_LABEL_BYTES, MAX_SELECT_OPTIONS,
+    MAX_STATUS_SEGMENTS, MAX_THEME_PICKER_LABEL_BYTES, MAX_TOAST_BYTES, MAX_TOASTS,
+    MAX_TREE_LABEL_BYTES, MAX_VISUAL_INDENT, SelectModel, StatusSegment, StatusToastBarModel,
+    ThemePickerModel, ToastItem, ToastSeverity, TreeNodeModel, TreeViewModel,
+};
 pub use controls::{
     ActionItemModel, ActionListModel, ActionListOrientation, ButtonBarModel,
     MAX_ACTION_LABEL_BYTES, MAX_ACTION_LIST_ITEMS, MAX_SPLIT_RATIO_BP, MAX_SPLIT_TABS,
-    MAX_TAB_LABEL_BYTES, MIN_SPLIT_RATIO_BP, SPLIT_COLLAPSE_WIDTH_PX, SplitTabItem,
-    SplitTabOrientation, SplitTabStripModel,
+    MAX_TAB_LABEL_BYTES, MAX_TOGGLE_LABEL_BYTES, MIN_SPLIT_RATIO_BP, SPLIT_COLLAPSE_WIDTH_PX,
+    SplitTabItem, SplitTabOrientation, SplitTabStripModel, ToggleKind, ToggleModel,
 };
 pub use density::{
     AppearanceResolvedEvent, CANONICAL_SURFACE_DEFAULTS, DENSITY_UNIT_PX, DensityClampReason,

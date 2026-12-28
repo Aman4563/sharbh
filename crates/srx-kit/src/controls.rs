@@ -3,6 +3,10 @@
 //! Pure Rust, `#![forbid(unsafe_code)]`, `wasm32`-clean, and zero Cargo edge into `./prangri/`.
 
 use crate::components::{SelectionModel, fold_text_ascii, strip_unsafe_ui_chars};
+use crate::secret_compat::{LinearSecretMatcher, SecretMatcher, strip_unsafe_before_redact};
+
+/// Hard upper bound on UTF-8 bytes retained for toggle labels and details.
+pub const MAX_TOGGLE_LABEL_BYTES: usize = 512;
 
 /// Hard upper bound on items retained inside one [`ActionListModel`].
 pub const MAX_ACTION_LIST_ITEMS: usize = 1_024;
@@ -422,5 +426,202 @@ impl SplitTabStripModel {
         self.preview_ratio_bp = None;
         self.dragging = false;
         self.committed_ratio_bp
+    }
+
+    /// Nudges the committed split ratio by `delta_bp`, saturating before clamping to `500..=9_500`.
+    pub fn nudge_ratio_bp(&mut self, delta_bp: i32) -> u16 {
+        let next = i32::from(self.committed_ratio_bp)
+            .saturating_add(delta_bp)
+            .clamp(i32::from(MIN_SPLIT_RATIO_BP), i32::from(MAX_SPLIT_RATIO_BP))
+            as u16;
+        self.preview_ratio_bp = None;
+        self.dragging = false;
+        self.committed_ratio_bp = next;
+        next
+    }
+}
+
+pub(crate) fn sanitize_scrubbed_bounded(raw: &str, max_bytes: usize) -> String {
+    let pre = strip_unsafe_before_redact(raw);
+    let (redacted, _) = LinearSecretMatcher::default().redact(&pre);
+    let mut cleaned = strip_unsafe_ui_chars(&redacted);
+    if cleaned.len() > max_bytes {
+        let mut end = max_bytes;
+        while end > 0 && !cleaned.is_char_boundary(end) {
+            end -= 1;
+        }
+        cleaned.truncate(end);
+    }
+    cleaned
+}
+
+pub(crate) fn step_cyclic_candidate(
+    candidates: &[usize],
+    current: Option<usize>,
+    delta: isize,
+) -> Option<usize> {
+    if candidates.is_empty() {
+        return None;
+    }
+    let cur_pos = current.and_then(|c| candidates.iter().position(|&item| item == c));
+    let len = candidates.len() as isize;
+    let next_pos = match cur_pos {
+        Some(pos) => (pos as isize + delta).rem_euclid(len) as usize,
+        None => 0,
+    };
+    candidates.get(next_pos).copied()
+}
+
+/// Visual presentation mode for [`ToggleModel`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ToggleKind {
+    #[default]
+    Checkbox,
+    Switch,
+}
+
+impl ToggleKind {
+    /// Returns the non-color ASCII state marker for this kind.
+    #[must_use]
+    pub const fn marker(self, checked: bool, disabled: bool) -> &'static str {
+        if disabled {
+            return "[-]";
+        }
+        match (self, checked) {
+            (Self::Checkbox, true) => "[x]",
+            (Self::Checkbox, false) => "[ ]",
+            (Self::Switch, true) => "[ON ]",
+            (Self::Switch, false) => "[OFF]",
+        }
+    }
+}
+
+/// Accessible boolean toggle model supporting `Checkbox` and `Switch` modes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToggleModel {
+    widget_id: u64,
+    kind: ToggleKind,
+    label: String,
+    detail: Option<String>,
+    checked: bool,
+    disabled: bool,
+    invalid: bool,
+    focused: bool,
+}
+
+impl ToggleModel {
+    /// Creates a checkbox model.
+    #[must_use]
+    pub fn checkbox(widget_id: u64, label: impl Into<String>, checked: bool) -> Self {
+        Self::new(widget_id, ToggleKind::Checkbox, label, checked)
+    }
+
+    /// Creates a switch model.
+    #[must_use]
+    pub fn switch(widget_id: u64, label: impl Into<String>, checked: bool) -> Self {
+        Self::new(widget_id, ToggleKind::Switch, label, checked)
+    }
+
+    /// Creates a toggle model of the specified [`ToggleKind`].
+    #[must_use]
+    pub fn new(widget_id: u64, kind: ToggleKind, label: impl Into<String>, checked: bool) -> Self {
+        Self {
+            widget_id,
+            kind,
+            label: sanitize_scrubbed_bounded(&label.into(), MAX_TOGGLE_LABEL_BYTES),
+            detail: None,
+            checked,
+            disabled: false,
+            invalid: false,
+            focused: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    #[must_use]
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(sanitize_scrubbed_bounded(
+            &detail.into(),
+            MAX_TOGGLE_LABEL_BYTES,
+        ));
+        self
+    }
+
+    #[must_use]
+    pub const fn widget_id(&self) -> u64 {
+        self.widget_id
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> ToggleKind {
+        self.kind
+    }
+
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    #[must_use]
+    pub fn detail(&self) -> Option<&str> {
+        self.detail.as_deref()
+    }
+
+    #[must_use]
+    pub const fn is_checked(&self) -> bool {
+        self.checked
+    }
+
+    #[must_use]
+    pub const fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    #[must_use]
+    pub const fn is_invalid(&self) -> bool {
+        self.invalid
+    }
+
+    #[must_use]
+    pub const fn is_focused(&self) -> bool {
+        self.focused
+    }
+
+    pub fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
+    }
+
+    #[must_use]
+    pub const fn marker(&self) -> &'static str {
+        self.kind.marker(self.checked, self.disabled)
+    }
+
+    /// Toggles the boolean value when enabled, returning the new value if changed.
+    pub fn toggle(&mut self) -> Option<bool> {
+        if self.disabled {
+            return None;
+        }
+        self.checked = !self.checked;
+        Some(self.checked)
+    }
+
+    /// Sets the checked state when enabled and returns whether the value changed.
+    pub fn set_checked(&mut self, checked: bool) -> bool {
+        if self.disabled || self.checked == checked {
+            return false;
+        }
+        self.checked = checked;
+        true
     }
 }

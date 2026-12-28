@@ -122,4 +122,46 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
         div().into_any_element(),
         div().into_any_element(),
     );
+
+    use srx_kit::{
+        SelectModel, StatusSegment, StatusToastBarModel, ThemePickerModel, ToastItem,
+        ToastSeverity, ToggleModel, TreeNodeModel, TreeViewModel,
+    };
+    use srx_ui::gpui::widgets::{
+        render_select, render_status_toast_bar, render_theme_picker, render_toggle,
+        render_tree_view,
+    };
+
+    let toggle = ToggleModel::switch(4, "CVD", true).with_detail("High contrast");
+    let _ = render_toggle("test-toggle", &toggle, &style);
+
+    let mut select = SelectModel::new(
+        5,
+        "Profile",
+        "Pick",
+        vec![ActionItemModel::new(1, "Fast", "")],
+    );
+    let _ = select.open_popup(false);
+    let _ = render_select("test-select", &select, &style);
+
+    let mut bar = StatusToastBarModel::new(
+        6,
+        "Status",
+        vec![StatusSegment::new(1, "Ready", ToastSeverity::Pass)],
+    );
+    bar.push_toast(ToastItem::new(2, "Saved", ToastSeverity::Info, 0, 500));
+    let _ = render_status_toast_bar("test-bar", &bar, 100, false, &style);
+
+    let picker = ThemePickerModel::new(7, "Theme", ThemeId::SharbhDark, true);
+    let _ = render_theme_picker("test-theme", &picker, &style);
+
+    let tree = TreeViewModel::new(
+        8,
+        "Tree",
+        vec![
+            TreeNodeModel::branch(1, None, 0, "Root", true),
+            TreeNodeModel::leaf(2, Some(0), 1, "Leaf"),
+        ],
+    );
+    let _ = render_tree_view("test-tree", &tree, &style);
 }

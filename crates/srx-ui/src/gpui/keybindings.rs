@@ -179,9 +179,20 @@ impl SharbhDesktopView {
             }
             match lower_key.as_str() {
                 "escape" => {
-                    let _ = self.shell.overlays.handle_escape();
-                    self.approval_esc_hint_visible = true;
-                    self.status_message = crate::gpui::capsule::APPROVAL_ESC_MICRO_HINT.to_owned();
+                    let (outcome, _) = self.shell.resolve_escape(
+                        false,
+                        true,
+                        self.ime_state.preedit.is_some(),
+                        false,
+                        false,
+                    );
+                    if outcome == srx_kit::EscOutcome::CancelledPreedit {
+                        self.ime_state.clear();
+                    } else {
+                        self.approval_esc_hint_visible = true;
+                        self.status_message =
+                            crate::gpui::capsule::APPROVAL_ESC_MICRO_HINT.to_owned();
+                    }
                 }
                 "up" | "backtab" => {
                     let prev = self.approval_selected;
