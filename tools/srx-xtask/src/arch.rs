@@ -80,8 +80,21 @@ pub const L0_L1_FORBIDDEN_CRATES: &[&str] = &[
 ];
 
 /// Crate-scoped forbidden normal dependencies (`(owner_crate, forbidden_dep)`).
-pub const CRATE_FORBIDDEN_DEPS: &[(&str, &str)] =
-    &[("srx-relay", "rusqlite"), ("srx-relay", "libsqlite3-sys")];
+pub const CRATE_FORBIDDEN_DEPS: &[(&str, &str)] = &[
+    ("srx-relay", "rusqlite"),
+    ("srx-relay", "libsqlite3-sys"),
+    ("srxd", "rustls"),
+    ("srxd", "iroh"),
+    ("srxd", "wasmtime"),
+    ("srxd", "candle-core"),
+    ("srxd", "candle-nn"),
+    ("srxd", "candle-transformers"),
+    ("srxd", "tree-sitter"),
+    ("srxd", "hyper"),
+    ("srxd", "reqwest"),
+    ("srx-kernel", "tree-sitter"),
+    ("srx-store", "tree-sitter"),
+];
 
 /// Legacy upward-edge ratchet — empty since Wave 6 severed all `21` baseline edges.
 ///
@@ -642,5 +655,24 @@ srx-cluster = { workspace = true }
             rep2.forbidden_deps,
             vec![("srx-relay".to_owned(), "libsqlite3-sys".to_owned())]
         );
+
+        let mut srxd_manifests = BTreeMap::new();
+        srxd_manifests.insert(
+            "srxd".to_owned(),
+            "[dependencies]\nrustls.workspace = true\nreqwest = \"0.12\"\ncandle-core = \"0.11\"\ntree-sitter = \"0.25\"\n".to_owned(),
+        );
+        srxd_manifests.insert(
+            "srx-kernel".to_owned(),
+            "[dependencies]\ntree-sitter = \"0.25\"\n".to_owned(),
+        );
+        srxd_manifests.insert(
+            "srx-store".to_owned(),
+            "[dependencies]\ntree-sitter = \"0.25\"\n".to_owned(),
+        );
+        let heavy_layers = &[("srxd", 3), ("srx-kernel", 0), ("srx-store", 0)];
+        let rep3 = evaluate(&srxd_manifests, heavy_layers, &[]);
+        assert!(!rep3.is_ok(false));
+        assert!(!rep3.is_ok(true));
+        assert_eq!(rep3.forbidden_deps.len(), 6);
     }
 }

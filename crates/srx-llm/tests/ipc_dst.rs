@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn spawn_local_worker() -> (std::process::Child, WorkerPipeClient) {
-    spawn_local_worker_with_args(&[])
+    spawn_local_worker_with_args(&["--stub-engine"])
 }
 
 fn spawn_local_worker_with_args(extra_args: &[&str]) -> (std::process::Child, WorkerPipeClient) {
@@ -265,6 +265,7 @@ fn e2e_bench_pipe_real_srx_llm_local_binary() {
             "nonexistent-stub.gguf",
             "--worker-bin",
             local_bin,
+            "--stub-engine",
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -580,6 +581,7 @@ async fn e2e_serve_local_infer_stream_reuse_and_cancel() {
                 CMD_SUP_SPAWN_LOCAL => {
                     spawn_count_bg.fetch_add(1, Ordering::AcqRel);
                     let mut child = Command::new(local_bin)
+                        .arg("--stub-engine")
                         .stdin(Stdio::piped())
                         .stdout(Stdio::piped())
                         .stderr(Stdio::inherit())
@@ -1970,6 +1972,7 @@ async fn local_worker_rejects_bad_model_paths_symlinks_and_duplicate_stream_ids(
     // Subtest B: raw duplicate active stream_id rejected while original stream remains cancellable.
     let bin = env!("CARGO_BIN_EXE_srx-llm-local");
     let mut child = Command::new(bin)
+        .arg("--stub-engine")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -3221,4 +3224,37 @@ async fn local_worker_edit_predict_preempts_multiple_queued_foreground_streams()
     drop(client);
     let _ = child.kill();
     let _ = child.wait();
+}
+
+#[tokio::test]
+async fn worker_rejects_missing_or_tiny_gguf_without_stub_engine_flag() {
+    let dir = temp_test_dir("reject-stub-without-flag");
+    let tiny = dir.join("tiny-stub.gguf");
+    std::fs::write(&tiny, b"GGUF\x03\x00\x00\x00stub")
+        .unwrap_or_else(|e| panic!("write tiny stub: {e}"));
+    let missing = dir.join("does-not-exist.gguf");
+
+    let (mut child, client) = spawn_local_worker_with_args(&[]);
+    for target in [&missing, &tiny] {
+        let err = client
+            .load(target.to_string_lossy().into_owned())
+            .await
+            .err()
+            .unwrap_or_else(|| {
+                panic!(
+                    "expected load error without --stub-engine for {}",
+                    target.display()
+                )
+            });
+        let msg = err.to_string();
+        assert!(
+            msg.contains("--stub-engine"),
+            "expected --stub-engine hint in error, got: {msg}"
+        );
+    }
+
+    drop(client);
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
 }

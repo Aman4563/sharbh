@@ -10,8 +10,6 @@ description = "Event-sourced pure-Rust agent loop, CAS checkpoints, hash-anchore
 
 [features]
 default = []
-onnx = []
-ptc = []
 
 [[bin]]
 name = "srx-agent"

@@ -68,9 +68,10 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
 
 /// Returns `true` when `path` is missing or smaller than a real GGUF file (`< 64` bytes).
 ///
-/// Tiny test fixtures stay on `LocalStubEngine`; any real GGUF (`>= 64` bytes), symlink,
-/// special file, or unsafe path stays off the stub shortcut and fails closed in
-/// [`LoadedGgufModel::load`].
+/// Callers must gate stub execution behind `--stub-engine` (`Disposition::TestStubOnly`);
+/// without that flag, `srx-llm-local` fails closed instead of falling back to `LocalStubEngine`.
+/// Any real GGUF (`>= 64` bytes), symlink, special file, or unsafe path stays off the stub
+/// shortcut and fails closed in [`LoadedGgufModel::load`].
 pub fn is_stub_gguf_path(path: &Path) -> bool {
     if path.as_os_str().is_empty()
         || path

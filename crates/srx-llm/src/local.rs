@@ -123,6 +123,7 @@ struct WorkerState {
     active_streams: Mutex<HashMap<u64, CancelToken>>,
     slot1_fg: Mutex<HashMap<u64, CancelToken>>,
     kv_quant: KvQuant,
+    allow_stub_engine: bool,
 }
 
 struct StreamCleanupGuard {
@@ -246,6 +247,14 @@ where
     Ok(None)
 }
 
+fn parse_cli_stub_engine<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter().any(|arg| arg.as_ref() == "--stub-engine")
+}
+
 struct StderrDiagSink;
 
 impl LlmDiagSink for StderrDiagSink {
@@ -272,7 +281,8 @@ fn emit_local_diag(level: LlmDiagLevel, message: &str) {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let kv_quant = match parse_cli_kv_quant(std::env::args().skip(1)) {
+    let cli_args: Vec<String> = std::env::args().skip(1).collect();
+    let kv_quant = match parse_cli_kv_quant(cli_args.iter().map(String::as_str)) {
         Ok(Some(q)) => q,
         Ok(None) => parse_kv_quant_env(),
         Err(err) => {
@@ -280,6 +290,13 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let allow_stub_engine = parse_cli_stub_engine(cli_args.iter().map(String::as_str));
+    if allow_stub_engine {
+        emit_local_diag(
+            LlmDiagLevel::Warn,
+            "stub engine enabled via --stub-engine (Disposition::TestStubOnly)",
+        );
+    }
     let (out_tx, mut out_rx) = mpsc::channel::<OutMsg>(128);
     let writer_task = tokio::spawn(async move {
         let mut out = stdout();
@@ -308,6 +325,7 @@ async fn main() -> ExitCode {
         active_streams: Mutex::new(HashMap::new()),
         slot1_fg: Mutex::new(HashMap::new()),
         kv_quant,
+        allow_stub_engine,
     });
 
     let mut input = stdin();
@@ -504,6 +522,18 @@ async fn main() -> ExitCode {
                             }
                         }
                     } else {
+                        if !st.allow_stub_engine {
+                            st.send(
+                                CMD_WORKER_LOAD,
+                                Some(req_id),
+                                WorkerEvent::Error {
+                                    code: "load_failed".to_owned(),
+                                    message: "refusing stub fallback for missing or tiny (<64 B) GGUF file without --stub-engine".to_owned(),
+                                },
+                            )
+                            .await;
+                            return;
+                        }
                         let mapped_opt = match fs::symlink_metadata(p) {
                             Ok(meta)
                                 if meta.file_type().is_symlink() || !meta.file_type().is_file() =>
@@ -1012,6 +1042,19 @@ mod tests {
                 ch as u32
             );
         }
+    }
+
+    #[test]
+    fn parse_cli_stub_engine_requires_explicit_flag() {
+        assert!(!parse_cli_stub_engine(std::iter::empty::<&str>()));
+        assert!(!parse_cli_stub_engine(["--kv-quant", "q8_0"]));
+        assert!(!parse_cli_stub_engine(["--stub-engine=true"]));
+        assert!(parse_cli_stub_engine(["--stub-engine"]));
+        assert!(parse_cli_stub_engine([
+            "--kv-quant",
+            "q4_0",
+            "--stub-engine"
+        ]));
     }
 
     #[test]

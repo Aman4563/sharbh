@@ -66,7 +66,7 @@ fn print_help() {
         "  srx-llm spec-plan --draft-gguf <path> --target-gguf <path> --verifier <name>[:<device>]... [--draft-device <cpu|metal>] [--ctx <tokens>] [--kv-quant <f16|q8_0|q4_0>] [--egress <airgap-local|lan-vpn-mesh|internet-relay>] [--rtt-ms <ms>] [--draft-tps <n>] [--target-local-tps <n>] [--verifier-batch-ms <ms>] [--draft-len <n>] [--acceptance-bps <bps>] [--max-rtt-ms <ms>] [--stochastic] [--sock-dir <dir>] [--state-dir <dir>] [--json]"
     );
     println!(
-        "  srx-llm bench-pipe --model <path> [--worker-bin <path>] [--kv-quant <f16|q8_0|q4_0>]"
+        "  srx-llm bench-pipe --model <path> [--worker-bin <path>] [--kv-quant <f16|q8_0|q4_0>] [--stub-engine]"
     );
     println!("  srx-llm --help");
     println!("  srx-llm --version");
@@ -860,6 +860,7 @@ fn run_bench_pipe(args: &[String]) -> Result<(), String> {
         Some(raw) => Some(srx_llm::fit::KvQuantMode::parse(raw).map_err(|e| e.to_string())?),
         None => None,
     };
+    let allow_stub_engine = args.iter().any(|arg| arg == "--stub-engine");
 
     let handle = std::thread::spawn(move || -> Result<(), String> {
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -894,6 +895,9 @@ fn run_bench_pipe(args: &[String]) -> Result<(), String> {
             };
             if let Some(kvq) = explicit_kv_quant {
                 cmd.arg("--kv-quant").arg(kvq.as_str());
+            }
+            if allow_stub_engine {
+                cmd.arg("--stub-engine");
             }
             #[cfg(target_os = "macos")]
             if std::env::var_os("CANDLE_METAL_COMPUTE_PER_BUFFER").is_none() {

@@ -24,7 +24,6 @@ local-infer-metal = [
   "candle-nn/metal",
   "candle-transformers/metal",
 ]
-cloud-transport = []
 
 [[bin]]
 name = "srx-llm"
