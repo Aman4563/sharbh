@@ -65,7 +65,7 @@ Phase 1 in [bots.md](./bots.md) isolates solo profiles on one host and parks pau
 * Client-side JavaScript or WebAssembly crypto inside `srx-web`.
 * Any `rusqlite` or SQLite dependency inside `srx-relay`.
 * Mutation of single-user `IdLog` (`ADR-0025`) to hold team members.
-* Split-tier browser takeover or `Mandrh` viewport frames (scoped to `v0.4`).
+* Split-tier browser takeover or `Mandrh` viewport frames (scoped to [browser.md](./browser.md)).
 * Immediate implementation before `v0.1.0` `ADEMark` receipts and `ADR-0036` approval.
 
 ---
