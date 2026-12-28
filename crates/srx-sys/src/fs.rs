@@ -701,6 +701,73 @@ pub fn ensure_clean_dir(path: &Path, label: &str) -> Result<ConfinedDir, SysErro
     ConfinedDir::open(path)
 }
 
+/// Ensures a non-symlink directory exists and enforces mode `0o700` via fd-based `fchmod` on Unix.
+pub fn ensure_private_dir(path: &Path, label: &str) -> Result<ConfinedDir, SysError> {
+    let confined = ensure_clean_dir(path, label)?;
+    #[cfg(unix)]
+    {
+        use rustix::fs::{Mode, OFlags, fchmod, openat};
+        let dir_fd = openat(
+            rustix::fs::CWD,
+            confined.as_path(),
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| {
+            SysError::PathTraversal(format!(
+                "open {label} `{}` failed: {e}",
+                confined.as_path().display()
+            ))
+        })?;
+        fchmod(&dir_fd, Mode::from_bits_truncate(0o700)).map_err(|e| {
+            SysError::Io(format!(
+                "chmod 0700 {label} `{}` failed: {e}",
+                confined.as_path().display()
+            ))
+        })?;
+    }
+    Ok(confined)
+}
+
+/// Enforces mode `0o600` on an existing regular non-symlink file via fd-based `fchmod` on Unix.
+///
+/// Missing files return `Ok(())`. Symlinks, directories, FIFOs, and traversal paths fail closed.
+pub fn harden_regular_file_mode_0600(path: &Path, label: &str) -> Result<(), SysError> {
+    validate_clean_dir_path(path, label)?;
+    let pre = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(SysError::Io(format!(
+                "stat {label} `{}` failed: {e}",
+                path.display()
+            )));
+        }
+    };
+    if pre.file_type().is_symlink() || !pre.file_type().is_file() {
+        return Err(SysError::PathTraversal(format!(
+            "refusing to chmod non-regular {label}: {}",
+            path.display()
+        )));
+    }
+    let file = open_regular_read_nofollow(path)?;
+    #[cfg(unix)]
+    {
+        use rustix::fs::{Mode, fchmod};
+        fchmod(&file, Mode::from_bits_truncate(0o600)).map_err(|e| {
+            SysError::Io(format!(
+                "chmod 0600 {label} `{}` failed: {e}",
+                path.display()
+            ))
+        })?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+    }
+    Ok(())
+}
+
 /// Safely removes a regular non-symlink file without following parent or leaf symlinks.
 ///
 /// Missing files return `Ok(())`. Symlinks, directories, FIFOs, and traversal paths fail closed.
@@ -927,5 +994,74 @@ mod fs_atomic_tests {
             assert!(real.exists());
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ensure_private_dir_sets_0700_and_rejects_symlinks() {
+        use std::os::unix::fs::PermissionsExt;
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base =
+            std::env::temp_dir().join(format!("srx-sys-fs-privdir-{}-{nanos}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let target = base.join("priv");
+        let confined = super::ensure_private_dir(&target, "private dir")
+            .unwrap_or_else(|e| panic!("ensure_private_dir: {e}"));
+        let mode = fs::symlink_metadata(confined.as_path())
+            .unwrap_or_else(|e| panic!("stat priv: {e}"))
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700);
+
+        let link = base.join("link");
+        std::os::unix::fs::symlink(confined.as_path(), &link)
+            .unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert!(
+            super::ensure_private_dir(&link, "private dir").is_err(),
+            "symlinked directory must be rejected"
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn harden_regular_file_mode_0600_tightens_skips_missing_and_rejects_symlink() {
+        use std::os::unix::fs::PermissionsExt;
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base =
+            std::env::temp_dir().join(format!("srx-sys-fs-chmod-{}-{nanos}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let confined = super::ensure_clean_dir(&base, "chmod test dir")
+            .unwrap_or_else(|e| panic!("ensure_clean_dir: {e}"));
+
+        let missing = confined.as_path().join("missing.db");
+        assert!(super::harden_regular_file_mode_0600(&missing, "state file").is_ok());
+
+        let file = confined.as_path().join("state.db");
+        fs::write(&file, b"ok").unwrap_or_else(|e| panic!("write state: {e}"));
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644))
+            .unwrap_or_else(|e| panic!("set 0644: {e}"));
+        assert!(super::harden_regular_file_mode_0600(&file, "state file").is_ok());
+        let mode = fs::symlink_metadata(&file)
+            .unwrap_or_else(|e| panic!("stat state: {e}"))
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+
+        let link = confined.as_path().join("link.db");
+        std::os::unix::fs::symlink(&file, &link).unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert!(
+            super::harden_regular_file_mode_0600(&link, "state file").is_err(),
+            "symlink target must be rejected"
+        );
+        let _ = fs::remove_dir_all(&base);
     }
 }
