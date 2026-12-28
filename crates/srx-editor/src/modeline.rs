@@ -24,26 +24,7 @@ pub const MAX_SNIPPET_RANGES_PER_STOP: usize = 64;
 pub const MAX_SNIPPET_CHOICES: usize = 32;
 
 fn is_invisible_or_control_modeline(c: char) -> bool {
-    (c.is_control() && c != '\t')
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    (c.is_control() && c != '\t') || srx_proto::is_invisible_format(c)
 }
 
 fn push_capped(out: &mut String, s: &str, max_bytes: usize) -> usize {

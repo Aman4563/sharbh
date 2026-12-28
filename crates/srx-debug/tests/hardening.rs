@@ -598,10 +598,24 @@ fn deep_ansi_eval_dap_and_store_hardening_guards() {
     }
 
     let cap = ctrl
-        .capture_collapsed_stacks_profile("main;evil\x1b[31m\u{202E}leaf 42\n", 100, 0, 1)
+        .capture_collapsed_stacks_profile(
+            "main;evil\x1b[31m\u{202E}\u{3164}\u{FFF9}leaf 42\n",
+            100,
+            0,
+            1,
+        )
         .unwrap_or_else(|e| panic!("capture: {e}"));
     assert!(!cap.top_frames[0].contains('\x1b'));
     assert!(!cap.top_frames[0].contains('\u{202E}'));
+    assert!(!cap.top_frames[0].contains('\u{3164}'));
+    assert!(!cap.top_frames[0].contains('\u{FFF9}'));
+    for ch in ['\u{3164}', '\u{FFF9}'] {
+        let bad_rel = format!("src/{ch}lib.rs");
+        assert!(matches!(
+            ctrl.confine_workspace_file(&bad_rel),
+            Err(DebugError::WorkspaceEscape(_))
+        ));
+    }
 
     let too_many_hyp: Vec<DebugHypothesis> = (0..=MAX_HYPOTHESES_PER_BATCH)
         .map(|i| DebugHypothesis {

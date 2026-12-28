@@ -57,19 +57,7 @@ impl Drop for TempFileGuard {
     }
 }
 
-fn is_unsafe_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{2069}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
+use srx_proto::is_invisible_or_control as is_unsafe_char;
 
 /// Deterministic key for a machine-local ephemeral `.cwasm` cache entry.
 #[derive(Clone, Debug, PartialEq, Eq)]

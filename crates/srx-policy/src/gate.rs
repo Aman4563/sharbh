@@ -84,17 +84,7 @@ pub struct AgentToolPolicyInput {
     pub action_risk_override: Option<ActionRisk>,
 }
 
-fn is_unsafe_gate_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-        )
-}
+use srx_proto::is_invisible_or_control as is_unsafe_gate_char;
 
 fn forbid_decision(rule_id: &str, reason: &str) -> PolicyDecision {
     PolicyDecision {
@@ -664,7 +654,22 @@ mod tests {
         spoof_srv.server_id = Some("github:spoof".to_owned());
         let mut bidi_path = base_input("read_file");
         bidi_path.resource_path = "src/a\u{202E}b.rs".to_owned();
-        for bad in [empty_tool, empty_srv, spoof_srv, bidi_path] {
+        let mut bad_inputs = vec![empty_tool, empty_srv, spoof_srv, bidi_path];
+        for ch in ['\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            let mut p = base_input("read_file");
+            p.resource_path = format!("src/a{ch}b.rs");
+            bad_inputs.push(p);
+            let mut t = base_input(&format!("read{ch}file"));
+            t.resource_path = "src/a.rs".to_owned();
+            bad_inputs.push(t);
+            let mut pr = base_input("read_file");
+            pr.principal_id = format!("agent{ch}1");
+            bad_inputs.push(pr);
+            let mut sr = base_input("list_issues");
+            sr.server_id = Some(format!("github{ch}srv"));
+            bad_inputs.push(sr);
+        }
+        for bad in bad_inputs {
             let dec = gate
                 .evaluate_tool(&bad, 100)
                 .unwrap_or_else(|e| panic!("eval bad input: {e}"));
