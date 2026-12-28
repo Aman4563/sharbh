@@ -33,6 +33,7 @@ pub const LATIN_KERN_PAIRS: &[(char, char, i16)] = &[
     ('A', 'G', -35),
     ('A', 'O', -35),
     ('A', 'Q', -35),
+    ('A', 'R', -15),
     ('A', 'T', -95),
     ('A', 'U', -30),
     ('A', 'V', -115),
@@ -120,7 +121,7 @@ pub const LATIN_KERN_PAIRS: &[(char, char, i16)] = &[
     ('P', 'a', -35),
     ('P', 'e', -30),
     ('P', 'o', -30),
-    ('P', 'r', -15),
+    ('P', 'r', -25),
     ('P', 'u', -15),
     ('P', '.', -120),
     ('P', ',', -120),
@@ -140,8 +141,15 @@ pub const LATIN_KERN_PAIRS: &[(char, char, i16)] = &[
     ('R', 'V', -45),
     ('R', 'W', -30),
     ('R', 'Y', -50),
+    ('R', 'a', -15),
+    ('R', 'e', -20),
+    ('R', 'o', -20),
     ('R', 'y', -20),
     ('R', '\'', -25),
+    // S
+    ('S', 'c', -15),
+    ('S', 'h', -10),
+    ('S', 't', -15),
     // T
     ('T', 'A', -95),
     ('T', 'C', -40),
@@ -149,6 +157,7 @@ pub const LATIN_KERN_PAIRS: &[(char, char, i16)] = &[
     ('T', 'J', -65),
     ('T', 'O', -55),
     ('T', 'Q', -55),
+    ('T', 'V', -10),
     ('T', 'a', -70),
     ('T', 'c', -70),
     ('T', 'e', -70),
@@ -257,20 +266,25 @@ pub const LATIN_KERN_PAIRS: &[(char, char, i16)] = &[
     ('a', '\'', -35),
     ('c', 'k', -15),
     ('c', 'y', -15),
+    ('e', 'r', -10),
     ('e', 'v', -20),
     ('e', 'w', -15),
     ('e', 'x', -15),
     ('e', 'y', -20),
     ('f', 'a', -25),
     ('f', 'e', -20),
+    ('f', 'i', 15),
+    ('f', 'l', 15),
     ('f', 'o', -20),
     ('f', '.', -50),
     ('f', ',', -50),
     ('f', '\'', 35),
     ('k', 'e', -20),
     ('k', 'o', -25),
+    ('k', 't', 15),
     ('k', 'u', -15),
     ('k', 'y', -25),
+    ('o', 'r', -10),
     ('o', 'v', -25),
     ('o', 'w', -20),
     ('o', 'x', -20),
@@ -279,10 +293,16 @@ pub const LATIN_KERN_PAIRS: &[(char, char, i16)] = &[
     ('o', ',', -25),
     ('r', 'a', -20),
     ('r', 'c', -15),
+    ('r', 'd', -15),
     ('r', 'e', -15),
     ('r', 'g', -15),
+    ('r', 'n', -15),
     ('r', 'o', -15),
     ('r', 'q', -15),
+    ('r', 's', -15),
+    ('r', 't', -10),
+    ('r', 'u', -15),
+    ('r', 'y', -15),
     ('r', '.', -60),
     ('r', ',', -60),
     ('t', 'e', -15),
@@ -920,10 +940,10 @@ pub fn build_variant(spec: FontVariantSpec) -> Result<BuiltVariant, String> {
                 spec.filename, audit.gdef_ligature_count, audit.gdef_mark_count
             ));
         }
-        if audit.hinted_glyph_count != 0 {
+        if !audit.has_hinting || audit.hinted_glyph_count == 0 {
             return Err(format!(
-                "{}: expected 0 per-glyph bytecode hints in Stage 1 unhinted baseline, found {}",
-                spec.filename, audit.hinted_glyph_count
+                "{}: expected Wave 9 Stage 2 Y-only hinting (has_hinting={}, hinted_glyphs={})",
+                spec.filename, audit.has_hinting, audit.hinted_glyph_count
             ));
         }
         if !audit.has_gsub

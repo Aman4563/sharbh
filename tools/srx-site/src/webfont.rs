@@ -363,7 +363,7 @@ pub fn stage_webfonts(
 
         let _ = writeln!(
             css,
-            "@font-face {{ font-family: \"{}\"; font-weight: {}; font-style: {}; font-display: swap; src: url('./fonts/{out_name}') format('woff'); unicode-range: {}; }}",
+            "@font-face{{font-family:\"{}\";font-weight:{};font-style:{};font-display:swap;src:url('./fonts/{out_name}') format('woff');unicode-range:{};}}",
             e.family, e.weight, e.style, e.unicode_range
         );
         emitted.push(EmittedWebfont {

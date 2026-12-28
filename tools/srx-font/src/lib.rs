@@ -6,6 +6,7 @@
 pub mod devanagari;
 #[path = "../../../crates/srx-icons/src/file_icons.rs"]
 pub mod file_icons;
+pub mod hinting;
 pub mod icon_preview;
 #[path = "../../../crates/srx-icons/src/ir.rs"]
 pub mod ir;
@@ -36,6 +37,7 @@ pub use devanagari::{
     build_devanagari_repha_mark,
 };
 pub use file_icons::{FILE_ICON_SPECS, FileIcon, FileIconSpec, total_file_vector_bytes};
+pub use hinting::{BytecodeStats, HintMetrics, verify_y_only_bytecode};
 pub use icon_preview::render_icon_preview_html;
 pub use ir::{
     IconStyle, OpticalSize, render_android_vector_drawable, render_svg, validate_bytecode,

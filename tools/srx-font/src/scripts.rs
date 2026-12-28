@@ -151,7 +151,7 @@ fn compose_accented(base: char, marks: &[Mark], master: TypefaceMaster) -> (u16,
     let desc = master.desc;
     // Use dotless 'i'/'j' base with cursive exit hook on italic 'i'.
     let (adv, mut o) = if base == 'i' {
-        let w = if master.mono { MONO_ADVANCE } else { 480u16 };
+        let w = if master.mono { MONO_ADVANCE } else { 410u16 };
         let sx = f64::from(w) * 0.5;
         let mut out = GlyphOutline::empty();
         if master.cursive {
@@ -169,7 +169,7 @@ fn compose_accented(base: char, marks: &[Mark], master: TypefaceMaster) -> (u16,
         }
         (w, out)
     } else if base == 'j' {
-        let w = if master.mono { MONO_ADVANCE } else { 480u16 };
+        let w = if master.mono { MONO_ADVANCE } else { 440u16 };
         let sx = if master.mono {
             f64::from(w) * 0.58
         } else {
@@ -726,7 +726,7 @@ fn draw_latin_special(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
             let w = if master.mono {
                 f64::from(MONO_ADVANCE)
             } else {
-                480.0
+                410.0
             };
             let sx = w * 0.5;
             if master.cursive {
@@ -1143,7 +1143,7 @@ fn draw_greek(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
 
 /// Draws core mathematical & formal-proof operators (`U+2200..=U+22FF`, skipping the 5 in `latin.rs`).
 fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
-    let s = (weight.stroke() * 0.84).min(216.0);
+    let s = (weight.stroke() * 0.90).min(256.0);
     let cx = f64::from(MONO_ADVANCE) * 0.5;
     let cap = f64::from(CAP_HEIGHT);
     let mid = cap * 0.48;

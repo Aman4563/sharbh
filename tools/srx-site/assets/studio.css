@@ -7,7 +7,7 @@
 .theme-fam-grid .theme-opt:last-child:nth-child(odd) { grid-column: span 2; }
 .theme-opt {
   display: flex; align-items: center; gap: 0.52rem; padding: 0.46rem 0.65rem;
-  border-radius: 9px; font-size: 0.85rem; font-weight: 560; color: var(--srx-prose);
+  border-radius: 9px; font-size: 0.85rem; font-weight: 500; color: var(--srx-prose);
   cursor: pointer; border: 1px solid transparent; transition: background-color 120ms ease, color 120ms ease;
 }
 .theme-opt:hover { background: var(--srx-overlay); color: var(--srx-ink); }

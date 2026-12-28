@@ -571,7 +571,7 @@ pub fn s_curve_contour(
     let top_cy = y_top - top_h * 0.5;
     let bot_cy = y_bot + bot_h * 0.5;
 
-    let h_in = (h * 0.88).min(212.0);
+    let h_in = (h * 0.94).min(224.0);
     let top_rx_out = rx_top;
     let top_ry_out = top_h * 0.5;
     let top_rx_in = (top_rx_out - v * 0.94).max(36.0);

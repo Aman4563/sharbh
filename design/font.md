@@ -119,7 +119,7 @@ Both `Sharbh Mono Nerd Font` and `Sharbh Mono Nerd Font Mono` embed a `GSUB` v1.
 
 ### 5.0 Extended Scripts and Wave 9 Outline Baseline (Stages 3 to 9)
 
-All 14 binaries emit the Wave 9 Stage 1 unhinted baseline (`gasp = [(0xFFFF, 0x000A)]`), `OVERLAP_SIMPLE` (`0x40`), `head.flags = 0x000B`, `hhea.caretSlopeRun = 167`, `100%` post-shear cardinal extrema, OpenType `GDEF` v1.0 (`ClassDefFormat2`), and dynamic `OS/2` `ulUnicodeRange1..3` flags. Stage 2 semantic Y-only bytecode hinting stays gated on a Windows `1x` (96 DPI) audit. Text families (`Sharbh Nerd Font`, `Sharbh Mono Nerd Font`, `Sharbh Mono Nerd Font Mono`) carry `1,215` / `1,234` glyphs (`517` in Symbols fallback) and `516` PUA icons:
+All 14 binaries emit Wave 9 Stage 2 semantic Y-only TrueType hinting (`gasp = [(0xFFFF, 0x000F)]`, `head.flags = 0x000F`, `MIAP`/`MIRP`/`IP`/`IUP[0]`, and `< 22 ppem` overshoot suppression), `OVERLAP_SIMPLE` (`0x40`), `hhea.caretSlopeRun = 167`, `100%` post-shear cardinal extrema, OpenType `GDEF` v1.0 (`ClassDefFormat2`), and dynamic `OS/2` `ulUnicodeRange1..3` flags. Box Drawing (`U+2500..=U+257F`), Block Elements (`U+2580..=U+259F`), Powerline (`U+E0A0..=U+E0D7`), and `.notdef` keep zero instruction bytes. Text families (`Sharbh Nerd Font`, `Sharbh Mono Nerd Font`, `Sharbh Mono Nerd Font Mono`) carry `1,215` / `1,234` glyphs (`517` in Symbols fallback) and `516` PUA icons:
 
 * **OpenType `GDEF` v1.0 (`crates/srx-font/src/sfnt.rs`):** All 14 variants emit a compact `ClassDefFormat2` table that classifies every glyph as Base (`1`), Ligature (`2`), or Mark (`3`).
 * **Devanagari `pres` pre-base matra `ि` (`crates/srx-font/src/devanagari.rs`):** Adds `deva_matra_i_wide` substituted via `GSUB` Lookup Type 6 (`ChainContextSubstFormat3`) referencing Lookup Type 1 (`SingleSubstFormat2`) before half-form clusters (`स्वि`, `त्वि`, `श्वि`, `न्मि`, `अग्नि`).
@@ -151,7 +151,7 @@ Both `sharbh.dev` and `gh-pages` serve self-hosted webfonts without third-party 
 * **WOFF 1.0 encoder (`crates/srx-site/src/webfont.rs`):** `srx-site` compresses each slice into content-hashed WOFF 1.0 (`font/woff`) through existing `flate2`. This step adds zero Cargo dependencies. The Regular Mono `latin` slice weighs about `16 KiB`. All `21` slices total about `544 KiB` under the `1.5 MiB` budget enforced by `verify.rs`.
 * **CSP, caching, and zero-JS specimen (`crates/srx-site`):** Both sites set `font-src 'self'` and serve `/assets/fonts/*` with immutable cache headers. `verify.rs` validates CSS `url(...)` targets, WOFF magic bytes, and total byte budgets. Route `/fonts/` serves a zero-JS live specimen with `Medium` (`500`) toggle, and `/brand/` shows updated typography previews.
 * **Automatic CI rebuilds:** `.github/workflows/pages.yml` and `.github/workflows/website.yml` watch `crates/srx-font/**`, `crates/srx-icons/**`, and `brand/**`. Each workflow runs `web-subset` before `site build` and `site check --fonts-dir`. Git and `srx-web` keep `0 B` of font binaries.
-* **Trika-wide mono promotion and auto-sync:** `--srx-font-mono`, `--sn-font-mono`, and `--pn-font-mono` select `Sharbh Mono Nerd Font` across `sharbh.dev`, `shulni.dev`, and `prangri.dev`. Inline `<code>` uses `font-weight: 500` and `<pre><code>` uses `font-weight: 400`. `.github/workflows/fonts-sync.yml` rebuilds all `21` slices and deploys `shulni.dev` and `prangri.dev` whenever `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/fonts/**` change.
+* **Ecosystem-wide sans/mono promotion and auto-sync:** `--srx-font-sans`, `--sn-font-sans`, `--pn-font-sans`, and `--mn-font-sans` select `Sharbh Nerd Font`, while `*-font-mono` selects `Sharbh Mono Nerd Font` across `sharbh.dev`, `shulni.dev`, `prangri.dev`, and `mandrh.dev`. Inline `<code>` uses `font-weight: 500` and `<pre><code>` uses `font-weight: 400`. `.github/workflows/fonts-sync.yml` rebuilds all `21` slices and deploys `shulni.dev`, `prangri.dev`, and `mandrh.dev` whenever `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/fonts/**` change.
 
 ---
 
@@ -161,7 +161,7 @@ Both `sharbh.dev` and `gh-pages` serve self-hosted webfonts without third-party 
 * **User opt-in:** `UserGlobal`, `OrgMdm`, and `Cli` layers select `font_profile = "sharbh-nf"`, `font_profile = "sharbh-nf-mono"`, or `[icons] mode = "nerd-font"`.
 * **Fallback safety:** `NO_COLOR`, `TERM=dumb`, and `--ascii-icons` always force `IconMode::AsciiOnly` even when `nerd-font` is active.
 * **Deterministic builds:** `head.created` and `head.modified` pin to `0`. Two consecutive builds produce byte-identical `.ttf` outputs and SHA-256 digests.
-* **Independent verification:** `cargo xtask font check` re-parses every `SFNT` directory, table checksum, whole-font checksum (`0xB1B0AFBA`), `gasp` table (`0x000A` unhinted baseline), `cmap` Format 4 and Format 12 map, `name` license records, `isFixedPitch` flag, `GSUB` lookup count, and `MANIFEST.toml` digest.
+* **Independent verification:** `cargo xtask font check` re-parses every `SFNT` directory, table checksum, whole-font checksum (`0xB1B0AFBA`), `gasp` table (`0x000F` Stage 2), `cvt `, `fpgm`, `prep`, Y-only glyph bytecode, `cmap` Format 4 and Format 12 map, `name` license records, `isFixedPitch` flag, `GSUB` lookup count, and `MANIFEST.toml` digest.
 
 ---
 

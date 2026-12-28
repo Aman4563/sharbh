@@ -297,7 +297,7 @@ pub fn build_ttf_with_gsub(
 
 /// Assembles a deterministic TrueType `.ttf` binary with optional OpenType `GDEF` v1.0,
 /// multi-script `GSUB` (coding plus Devanagari `akhn`, `rphf`, `blwf`, `half`, `vatu`, `cjct`, `pres`),
-/// OpenType `GPOS` (`kern`, `mark`, `mkmk`), legacy `kern` Format 0, and unhinted cardinal-extrema quadratic outlines (`gasp = 0x000A`).
+/// OpenType `GPOS` (`kern`, `mark`, `mkmk`), legacy `kern` Format 0, and Wave 9 Stage 2 semantic Y-only TrueType hinting (`gasp = 0x000F`).
 ///
 /// # Errors
 /// Returns an error if glyph counts exceed TrueType limits or OpenType tables overflow `u16`.
@@ -339,6 +339,8 @@ pub fn build_ttf_full(
 
     let mut codepoint_map: BTreeMap<u32, u16> = BTreeMap::new();
     let mut glyph_names: Vec<String> = Vec::with_capacity(glyphs.len());
+    let hint_metrics =
+        crate::hinting::HintMetrics::for_meta(meta.weight_class, meta.is_fixed_pitch);
 
     for (gid_usize, g) in glyphs.iter().enumerate() {
         let gid = gid_usize as u16;
@@ -347,16 +349,19 @@ pub fn build_ttf_full(
             codepoint_map.entry(cp).or_insert(gid);
         }
 
-        // Stage 1 unhinted baseline: omit broken MIAP-only bytecode so CoreText, DirectWrite,
-        // and FreeType autofit render clean cardinal-extrema outlines uncorrupted.
-        let hint_y = false;
+        // Preserve exact pixel seams on Box Drawing, Block Elements, and Powerline glyphs; leave .notdef unhinted.
+        let is_seam_glyph = g
+            .codepoints
+            .iter()
+            .any(|&cp| (0xE0A0..=0xE0D7).contains(&cp) || (0x2500..=0x259F).contains(&cp));
+        let hint_y = gid_usize != 0 && !is_seam_glyph;
 
         loca_offsets.push(glyf.len() as u32);
         let b = g.outline.bbox();
         let (lsb, glyph_bytes, pts_cnt, cont_cnt, instr_len) = if g.outline.contours.is_empty() {
             (0i16, Vec::new(), 0u16, 0u16, 0u16)
         } else {
-            let (encoded, instr_len) = encode_simple_glyph(&g.outline, hint_y)?;
+            let (encoded, instr_len) = encode_simple_glyph(&g.outline, hint_y, hint_metrics)?;
             let pts: usize = g.outline.contours.iter().map(|c| c.0.len()).sum();
             let cont = g.outline.contours.len();
             x_min_all = x_min_all.min(b.x_min);
@@ -422,8 +427,11 @@ pub fn build_ttf_full(
         num_glyphs,
         meta.is_italic,
     );
-    let gasp = encode_gasp();
-    let max_instr = max_glyph_instr;
+    let gasp = crate::hinting::encode_gasp_stage2();
+    let cvt = crate::hinting::encode_cvt(hint_metrics);
+    let fpgm = crate::hinting::encode_fpgm();
+    let prep = crate::hinting::encode_prep();
+    let max_instr = fpgm.len().max(prep.len()).max(usize::from(max_glyph_instr)) as u16;
     let maxp = encode_maxp(num_glyphs, max_points, max_contours, max_instr);
     let os2 = encode_os2(
         meta,
@@ -441,6 +449,8 @@ pub fn build_ttf_full(
     let mut tables: Vec<([u8; 4], Vec<u8>)> = vec![
         (*b"OS/2", os2),
         (*b"cmap", cmap),
+        (*b"cvt ", cvt),
+        (*b"fpgm", fpgm),
         (*b"gasp", gasp),
         (*b"glyf", glyf),
         (*b"head", head),
@@ -450,6 +460,7 @@ pub fn build_ttf_full(
         (*b"maxp", maxp),
         (*b"name", name),
         (*b"post", post),
+        (*b"prep", prep),
     ];
     if !gdef_classes.is_empty() {
         let gdef = encode_gdef(gdef_classes)?;
@@ -545,7 +556,8 @@ pub fn assemble_sfnt(tables: &mut [([u8; 4], Vec<u8>)]) -> Vec<u8> {
 
 fn encode_simple_glyph(
     outline: &crate::outline::GlyphOutline,
-    _hint_y: bool,
+    hint_y: bool,
+    hint_metrics: crate::hinting::HintMetrics,
 ) -> Result<(Vec<u8>, u16), String> {
     let b = outline.bbox();
     let num_contours = i16::try_from(outline.contours.len())
@@ -568,7 +580,11 @@ fn encode_simple_glyph(
         all_pts.extend_from_slice(&c.0);
     }
 
-    let instructions: Vec<u8> = Vec::new();
+    let instructions: Vec<u8> = if hint_y {
+        crate::hinting::generate_y_only_glyph_program(outline, hint_metrics)
+    } else {
+        Vec::new()
+    };
     let instr_len = u16::try_from(instructions.len())
         .map_err(|_| "Glyph instruction length exceeds u16::MAX.".to_owned())?;
     buf.extend_from_slice(&instr_len.to_be_bytes());
@@ -659,7 +675,7 @@ fn encode_head(
     buf.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // fontRevision 1.0
     buf.extend_from_slice(&0u32.to_be_bytes()); // checkSumAdjustment placeholder
     buf.extend_from_slice(&0x5F0F_3CF5u32.to_be_bytes()); // magicNumber
-    buf.extend_from_slice(&0x000Bu16.to_be_bytes()); // flags (baseline y=0, lsb x=0, optical ppem)
+    buf.extend_from_slice(&0x000Fu16.to_be_bytes()); // flags (baseline y=0, lsb x=0, ppem-dependent, integer ppem; bit 4=0 for Y-only)
     buf.extend_from_slice(&upem.to_be_bytes());
     buf.extend_from_slice(&0i64.to_be_bytes()); // created (deterministic 0)
     buf.extend_from_slice(&0i64.to_be_bytes()); // modified (deterministic 0)
@@ -710,16 +726,6 @@ fn encode_hhea(
     }
     buf.extend_from_slice(&0i16.to_be_bytes()); // metricDataFormat
     buf.extend_from_slice(&num_hmetrics.to_be_bytes());
-    buf
-}
-
-fn encode_gasp() -> Vec<u8> {
-    let mut buf = Vec::with_capacity(8);
-    buf.extend_from_slice(&1u16.to_be_bytes()); // version 1
-    buf.extend_from_slice(&1u16.to_be_bytes()); // numRanges
-    // 0..=65535 ppem: grayscale + symmetric smoothing (Stage 1 clean unhinted baseline)
-    buf.extend_from_slice(&0xFFFFu16.to_be_bytes());
-    buf.extend_from_slice(&0x000Au16.to_be_bytes());
     buf
 }
 
@@ -2265,6 +2271,36 @@ pub fn verify_ttf(data: &[u8], strict_cleanroom_license: bool) -> Result<FontAud
         && tables.contains_key(b"cvt ")
         && tables.contains_key(b"fpgm")
         && tables.contains_key(b"prep");
+    let verify_stage2_bytecode = strict_cleanroom_license && has_hinting;
+    let mut cvt_len_for_verify = 0usize;
+    if verify_stage2_bytecode {
+        let gasp = table_slice(data, &tables, b"gasp")?;
+        if gasp.len() != 8
+            || read_u16(gasp, 0)? != 1
+            || read_u16(gasp, 2)? != 1
+            || read_u16(gasp, 4)? != 0xFFFF
+            || read_u16(gasp, 6)? != 0x000F
+        {
+            return Err(
+                "SFNT Stage 2 gasp table must be v1 single range (0xFFFF, 0x000F).".to_owned(),
+            );
+        }
+        let cvt = table_slice(data, &tables, b"cvt ")?;
+        if cvt.len() != crate::hinting::CVT_LEN * 2 {
+            return Err(format!(
+                "SFNT Stage 2 cvt table length must be {} bytes (got {}).",
+                crate::hinting::CVT_LEN * 2,
+                cvt.len()
+            ));
+        }
+        cvt_len_for_verify = cvt.len() / 2;
+        let fpgm = table_slice(data, &tables, b"fpgm")?;
+        let prep = table_slice(data, &tables, b"prep")?;
+        crate::hinting::verify_y_only_bytecode(fpgm, 0, cvt_len_for_verify, true)
+            .map_err(|e| format!("SFNT fpgm bytecode error: {e}"))?;
+        crate::hinting::verify_y_only_bytecode(prep, 0, cvt_len_for_verify, false)
+            .map_err(|e| format!("SFNT prep bytecode error: {e}"))?;
+    }
 
     let mut hinted_glyph_count = 0usize;
     let mut max_seen_instr = 0u16;
@@ -2325,6 +2361,18 @@ pub fn verify_ttf(data: &[u8], strict_cleanroom_license: bool) -> Result<FontAud
                     return Err(format!("Glyph {gid} instructions extend past glyph end."));
                 }
                 if instr_len > 0 {
+                    if verify_stage2_bytecode {
+                        let last_end_off = 10 + ((num_contours as usize) - 1) * 2;
+                        let point_count = usize::from(read_u16(gs, last_end_off)?) + 1;
+                        let instr_slice = &gs[instr_off + 2..instr_end];
+                        crate::hinting::verify_y_only_bytecode(
+                            instr_slice,
+                            point_count,
+                            cvt_len_for_verify,
+                            false,
+                        )
+                        .map_err(|e| format!("Glyph {gid} bytecode error: {e}"))?;
+                    }
                     hinted_glyph_count += 1;
                     max_seen_instr = max_seen_instr.max(instr_len);
                 }

@@ -59,13 +59,13 @@ fn builds_all_14_variants_deterministically_with_apache2_metadata() {
             a.spec.filename
         );
         assert!(
-            !a.audit.has_hinting,
-            "Stage 1 unhinted baseline must omit cvt/fpgm/prep on {}",
+            a.audit.has_hinting,
+            "Stage 2 Y-only hinting must emit cvt/fpgm/prep on {}",
             a.spec.filename
         );
-        assert_eq!(
-            a.audit.hinted_glyph_count, 0,
-            "Stage 1 unhinted baseline must emit 0 bytecode hints on {}",
+        assert!(
+            a.audit.hinted_glyph_count > 0,
+            "Stage 2 Y-only hinting must emit bytecode hints on {}",
             a.spec.filename
         );
         assert!(
@@ -707,17 +707,18 @@ fn stage4_per_glyph_bytecode_hinting_and_devanagari_conjuncts_verify_cleanly() {
         .find(|v| v.spec.filename == "SharbhMonoNerdFontMono-Regular.ttf")
         .unwrap_or_else(|| panic!("missing SharbhMonoNerdFontMono-Regular.ttf"));
 
-    // Stage 1 unhinted baseline: single gasp range (0xFFFF, 0x000A), zero cvt/fpgm/prep, zero glyph bytecode.
+    // Stage 2 semantic Y-only hinting: single gasp range (0xFFFF, 0x000F), cvt (32 B), fpgm, prep.
     let tables = parse_sfnt_tables(&normal.bytes).unwrap_or_else(|e| panic!("tables: {e}"));
     let gasp = table_slice(&normal.bytes, &tables, b"gasp").unwrap_or(&[]);
     assert_eq!(gasp.len(), 8);
     assert_eq!(read_u16(gasp, 0).unwrap_or(0), 1);
     assert_eq!(read_u16(gasp, 2).unwrap_or(0), 1);
     assert_eq!(read_u16(gasp, 4).unwrap_or(0), 0xFFFF);
-    assert_eq!(read_u16(gasp, 6).unwrap_or(0), 0x000A);
-    assert!(!tables.contains_key(b"cvt "));
-    assert!(!tables.contains_key(b"fpgm"));
-    assert!(!tables.contains_key(b"prep"));
+    assert_eq!(read_u16(gasp, 6).unwrap_or(0), 0x000F);
+    let cvt = table_slice(&normal.bytes, &tables, b"cvt ").unwrap_or(&[]);
+    assert_eq!(cvt.len(), 32);
+    assert!(tables.contains_key(b"fpgm"));
+    assert!(tables.contains_key(b"prep"));
     let mono_reg = variants
         .iter()
         .find(|v| v.spec.filename == "SharbhMonoNerdFont-Regular.ttf")
@@ -756,18 +757,24 @@ fn stage4_per_glyph_bytecode_hinting_and_devanagari_conjuncts_verify_cleanly() {
         gs[len_off + 2..len_off + 2 + len].to_vec()
     };
 
-    // All text and seam glyphs carry zero broken MIAP-only bytecode in Stage 1.
-    for cp in [
-        'A' as u32,
-        'a' as u32,
-        'क' as u32,
-        'श' as u32,
-        0xE0B0,
-        0x2500,
-    ] {
+    // Key Latin and Devanagari text glyphs carry Stage 2 Y-only bytecode; seam glyphs carry 0 bytes.
+    for cp in ['A' as u32, 'a' as u32, 'क' as u32, 'श' as u32] {
+        let code = instr_of(cp);
+        assert!(
+            !code.is_empty(),
+            "Stage 2 glyph U+{cp:04X} must carry Y-only bytecode instructions"
+        );
+        assert_eq!(code[0], 0x00, "U+{cp:04X} must begin with SVTCA[0]");
+        assert_eq!(
+            code[code.len() - 1],
+            0x30,
+            "U+{cp:04X} must end with IUP[0]"
+        );
+    }
+    for cp in [0xE0B0u32, 0x2500u32] {
         assert!(
             instr_of(cp).is_empty(),
-            "Stage 1 unhinted glyph U+{cp:04X} must not carry bytecode instructions"
+            "Seam glyph U+{cp:04X} must stay unhinted (0 instruction bytes)"
         );
     }
 
@@ -1219,7 +1226,7 @@ fn wave7_foundry_weight_squircle_box_miters_math_and_kern_audit() {
     assert_eq!((reg.v_stem, reg.h_bar), (196.0, 168.0));
     assert_eq!((bold.v_stem, bold.h_bar), (290.0, 248.0));
 
-    // 2. Stage 1 unhinted gasp baseline (0xFFFF, 0x000A) and clean head/hhea flags.
+    // 2. Stage 2 Y-only gasp (0xFFFF, 0x000F) and clean head/hhea flags (bit 4 clear = 0).
     let variants = build_all_variants().unwrap_or_else(|e| panic!("build failed: {e}"));
     let normal = variants
         .iter()
@@ -1229,7 +1236,7 @@ fn wave7_foundry_weight_squircle_box_miters_math_and_kern_audit() {
     let head = table_slice(&normal.bytes, &tables, b"head").unwrap_or(&[]);
     let head_flags = read_u16(head, 16).unwrap_or(0);
     assert_eq!(head_flags & 0x0010, 0, "head.flags bit 4 must be clear");
-    assert_eq!(head_flags, 0x000B);
+    assert_eq!(head_flags, 0x000F);
 
     // 3. Expanded kerning table (>= 220 pairs, zero duplicate keys).
     assert!(
@@ -1530,7 +1537,7 @@ fn wave8_all_glyphs_and_styles_unification() {
         .iter()
         .find(|g| g.codepoints.contains(&0x00ED))
         .unwrap_or_else(|| panic!("missing iacute U+00ED"));
-    assert_eq!(i_up.advance, 480);
+    assert_eq!(i_up.advance, 410);
     assert_eq!(i_acute.advance, i_up.advance);
     let pts_up: usize = i_up.outline.contours.iter().map(|c| c.0.len()).sum();
     let pts_it: usize = i_it.outline.contours.iter().map(|c| c.0.len()).sum();
@@ -1729,7 +1736,8 @@ fn wave9_phase0_contour_compiler_extrema_metrics_and_unhinted_gates() {
     };
     let n_cont = i16::from_be_bytes([glyf[o_off], glyf[o_off + 1]]) as usize;
     assert!(n_cont >= 2);
-    let first_flag = glyf[o_off + 10 + n_cont * 2 + 2];
+    let instr_len = usize::from(read_u16(glyf, o_off + 10 + n_cont * 2).unwrap_or(0));
+    let first_flag = glyf[o_off + 10 + n_cont * 2 + 2 + instr_len];
     assert_ne!(
         first_flag & 0x40,
         0,
@@ -2348,8 +2356,8 @@ fn wave9_phase2_declarative_sans_zero_overlap_point_compat_and_metrics() {
     assert_eq!(s_reg.xh, 1096.0);
     assert_eq!(s_bold.xh, 1096.0);
     assert_eq!(s_reg.cap, 1496.0);
-    assert_eq!(SANS_DIGIT_ADVANCE, 1140);
-    assert!((184.0..=200.0).contains(&s_reg.v));
+    assert_eq!(SANS_DIGIT_ADVANCE, 1080);
+    assert!((170.0..=184.0).contains(&s_reg.v));
     assert!((258.0..=274.0).contains(&s_bold.v));
 
     // 2. All 94 printable UI-Sans ASCII × Reg/Bold/Med(0.333) × Upright/Italic (564 outlines).
@@ -2435,7 +2443,7 @@ fn wave9_phase2_declarative_sans_zero_overlap_point_compat_and_metrics() {
         assert_eq!(
             adv(d),
             SANS_DIGIT_ADVANCE,
-            "UI-Sans digit '{d}' advance != 1140"
+            "UI-Sans digit '{d}' advance != 1080"
         );
     }
 
@@ -2787,4 +2795,100 @@ fn wave9_phase4_interpolated_medium_web_slices_and_polish() {
     let html = render_specimen_html(&variants);
     assert!(html.contains("Wave 9 Phase 4"));
     assert!(html.contains("white-space:normal;"));
+}
+
+#[test]
+fn wave9_stage2_semantic_y_only_hinting_and_verifier() {
+    use srx_font::sfnt::read_u32;
+    use srx_font::{build_all_web_subsets, verify_y_only_bytecode};
+
+    // 1. Negative static verifier checks.
+    assert!(verify_y_only_bytecode(&[0x01, 0x30], 4, 16, false).is_err()); // SVTCA[1] X-axis
+    assert!(verify_y_only_bytecode(&[0x00, 0x31, 0x30], 4, 16, false).is_err()); // IUP[1] X-axis
+    assert!(verify_y_only_bytecode(&[0x00, 0x3F, 0x30], 4, 16, false).is_err()); // stack underflow
+    assert!(verify_y_only_bytecode(&[0x00, 0xB1, 0x09, 0x00, 0x3F, 0x30], 4, 16, false).is_err()); // point OOB
+    assert!(verify_y_only_bytecode(&[0x00, 0xB1, 0x00, 0x10, 0x3F, 0x30], 4, 16, false).is_err()); // CVT OOB
+    assert!(verify_y_only_bytecode(&[0x00, 0xB0, 0x01, 0x58, 0x30], 4, 16, false).is_err()); // unclosed IF
+
+    // 2. Seam glyphs (.notdef, Box Drawing, Block Elements, Powerline) have 0 instruction bytes.
+    let variants = build_all_variants().unwrap_or_else(|e| panic!("build_all_variants: {e}"));
+    let mono = variants
+        .iter()
+        .find(|v| v.spec.filename == "SharbhMonoNerdFont-Regular.ttf")
+        .unwrap_or_else(|| panic!("missing SharbhMonoNerdFont-Regular.ttf"));
+    let tables = parse_sfnt_tables(&mono.bytes).unwrap_or_else(|e| panic!("tables: {e}"));
+    let head = table_slice(&mono.bytes, &tables, b"head").unwrap_or(&[]);
+    let loca = table_slice(&mono.bytes, &tables, b"loca").unwrap_or(&[]);
+    let glyf = table_slice(&mono.bytes, &tables, b"glyf").unwrap_or(&[]);
+    let cmap = parse_cmap_map(table_slice(&mono.bytes, &tables, b"cmap").unwrap_or(&[]))
+        .unwrap_or_else(|e| panic!("cmap: {e}"));
+    let loc_fmt = read_u16(head, 50).unwrap_or(1);
+
+    let read_glyph_instr = |gid: usize| -> (Vec<u8>, usize) {
+        let (o0, o1) = if loc_fmt == 0 {
+            (
+                usize::from(read_u16(loca, gid * 2).unwrap_or(0)) * 2,
+                usize::from(read_u16(loca, (gid + 1) * 2).unwrap_or(0)) * 2,
+            )
+        } else {
+            (
+                read_u32(loca, gid * 4).unwrap_or(0) as usize,
+                read_u32(loca, (gid + 1) * 4).unwrap_or(0) as usize,
+            )
+        };
+        if o0 == o1 {
+            return (Vec::new(), 0);
+        }
+        let gs = &glyf[o0..o1];
+        let nc = i16::from_be_bytes([gs[0], gs[1]]) as usize;
+        if nc == 0 {
+            return (Vec::new(), 0);
+        }
+        let pts = usize::from(read_u16(gs, 10 + (nc - 1) * 2).unwrap_or(0)) + 1;
+        let len_off = 10 + nc * 2;
+        let len = read_u16(gs, len_off).unwrap_or(0) as usize;
+        (gs[len_off + 2..len_off + 2 + len].to_vec(), pts)
+    };
+
+    assert!(
+        read_glyph_instr(0).0.is_empty(),
+        ".notdef (gid 0) must remain unhinted"
+    );
+    for range in [0x2500u32..=0x257F, 0x2580u32..=0x259F, 0xE0A0u32..=0xE0D7] {
+        for cp in range {
+            if let Some(&gid) = cmap.get(&cp) {
+                assert!(
+                    read_glyph_instr(usize::from(gid)).0.is_empty(),
+                    "Seam glyph U+{cp:04X} (gid {gid}) must remain unhinted"
+                );
+            }
+        }
+    }
+
+    // 3. Key Latin & Devanagari glyphs carry verified Y-only MIAP/MIRP/IUP[0] bytecode.
+    for ch in ['H', 'O', 'e', 'o', 'a', 'B', 'E', '0', '8', 'क', 'श'] {
+        let gid = usize::from(*cmap.get(&(ch as u32)).unwrap_or(&0));
+        assert!(gid > 0, "missing glyph '{ch}'");
+        let (instr, pts) = read_glyph_instr(gid);
+        assert!(!instr.is_empty(), "glyph '{ch}' missing Stage 2 bytecode");
+        let stats = verify_y_only_bytecode(&instr, pts, 16, false)
+            .unwrap_or_else(|e| panic!("glyph '{ch}' failed verify: {e}"));
+        assert!(stats.miap_count > 0, "glyph '{ch}' expected MIAP anchor");
+        assert!(stats.iup_count == 1, "glyph '{ch}' expected single IUP[0]");
+        if matches!(ch, 'H' | 'E' | 'B' | 'e' | '0' | '8' | 'क' | 'श') {
+            assert!(
+                stats.mirp_count > 0,
+                "glyph '{ch}' expected MIRP stem/bar lock"
+            );
+        }
+    }
+
+    // 4. All 21 web subsets verify cleanly and stay under the 1.5 MiB total budget.
+    let subsets = build_all_web_subsets().unwrap_or_else(|e| panic!("web subsets: {e}"));
+    assert_eq!(subsets.len(), 21);
+    let total_bytes: usize = subsets.iter().map(|s| s.bytes.len()).sum();
+    assert!(
+        total_bytes < 1_572_864,
+        "web subsets total {total_bytes} B exceeds 1.5 MiB budget"
+    );
 }

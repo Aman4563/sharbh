@@ -14,24 +14,20 @@ use crate::outline::PathCmd;
 #[must_use]
 pub const fn upper_advance(ch: char) -> f64 {
     match ch {
-        'I' => 500.0,
-        'J' => 960.0,
-        'L' => 1040.0,
-        'F' => 1080.0,
-        'E' => 1120.0,
-        'T' => 1160.0,
-        'P' | 'Z' | 'S' => 1180.0,
-        'B' => 1220.0,
-        'R' => 1240.0,
-        'K' | 'X' | 'Y' => 1260.0,
-        'C' | 'V' => 1280.0,
-        'A' | 'D' => 1320.0,
-        'H' | 'N' | 'U' => 1340.0,
-        'G' => 1360.0,
-        'O' | 'Q' => 1380.0,
-        'M' => 1600.0,
-        'W' => 1760.0,
-        _ => 1220.0,
+        'I' => 440.0,
+        'J' => 920.0,
+        'L' => 980.0,
+        'F' => 1040.0,
+        'E' => 1080.0,
+        'T' => 1120.0,
+        'P' | 'Z' | 'S' => 1140.0,
+        'B' | 'R' | 'K' | 'X' | 'Y' => 1200.0,
+        'C' | 'V' => 1240.0,
+        'A' | 'D' | 'H' | 'N' | 'U' => 1280.0,
+        'G' | 'O' | 'Q' => 1320.0,
+        'M' => 1560.0,
+        'W' => 1700.0,
+        _ => 1200.0,
     }
 }
 
@@ -45,8 +41,8 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
     let d = m.d;
     let ov = m.ov;
     let cx = w * 0.5;
-    let pad = 112.0;
-    let rpad = 86.0;
+    let pad = 104.0;
+    let rpad = 80.0;
 
     let contours = match ch {
         'A' => upper_a(w, cap, h, d),
@@ -116,7 +112,7 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
         // Clean neo-grotesque 'I' (no coding slab serifs).
         'I' => vec![rect_contour(cx - v * 0.5, 0.0, cx + v * 0.5, cap, true)],
         'J' => upper_j(w, cap, v, h, ov),
-        'K' => upper_k(pad, w - 76.0, cap, v, d),
+        'K' => upper_k(pad, w - 82.0, cap, v, d),
         'L' => vec![poly_contour(
             &[
                 (pad, 0.0),
@@ -152,10 +148,10 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
             cx,
             -ov,
             cap + ov,
-            w * 0.5 - rpad - 20.0,
-            w * 0.5 - rpad + 8.0,
-            v * 0.96,
-            h * 0.96,
+            w * 0.5 - rpad - 10.0,
+            w * 0.5 - rpad + 4.0,
+            v * 0.98,
+            h * 0.98,
             0.38,
             0.40,
         )],
@@ -533,8 +529,8 @@ fn upper_k(x0: f64, x1: f64, cap: f64, v: f64, d: f64) -> Vec<MasterContour> {
 }
 
 fn upper_m(w: f64, cap: f64, v: f64, d: f64) -> Vec<MasterContour> {
-    let lx = 112.0;
-    let rx = w - 112.0;
+    let lx = 104.0;
+    let rx = w - 104.0;
     let cx = w * 0.5;
     let sw = v * 0.94;
     let dw = d * 0.92;

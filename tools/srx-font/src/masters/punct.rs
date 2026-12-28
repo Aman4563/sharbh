@@ -296,8 +296,8 @@ fn punct_percent(w: f64, cap: f64, v: f64, h: f64, d: f64) -> Vec<MasterContour>
 #[must_use]
 pub fn build_ampersand_master(m: MonoMetrics, w: f64) -> Vec<MasterContour> {
     let cap = m.cap;
-    let v = (m.v * 0.76).min(204.0);
-    let h = (m.h * 0.74).min(176.0);
+    let v = (m.v * 0.90).min(238.0);
+    let h = (m.h * 0.88).min(206.0);
     let ov = m.ov;
     let cx = w * 0.46;
     let top_cy = cap * 0.76;
@@ -677,18 +677,18 @@ fn punct_tilde(cx: f64, mid_y: f64, w: f64, h: f64, _d: f64) -> Vec<MasterContou
             PathCmd::Move(x0, mid_y - amp * 0.35 - hw),
             PathCmd::Line(x0, mid_y - amp * 0.35 + hw),
             PathCmd::Cubic(
-                cx - 220.0,
+                cx - 140.0,
                 mid_y + amp + hw,
-                cx + 60.0,
+                cx + 140.0,
                 mid_y - amp + hw,
                 x1,
                 mid_y + amp * 0.35 + hw,
             ),
             PathCmd::Line(x1, mid_y + amp * 0.35 - hw),
             PathCmd::Cubic(
-                cx + 60.0,
+                cx + 140.0,
                 mid_y - amp - hw,
-                cx - 220.0,
+                cx - 140.0,
                 mid_y + amp - hw,
                 x0,
                 mid_y - amp * 0.35 - hw,

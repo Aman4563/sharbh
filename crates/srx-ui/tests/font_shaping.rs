@@ -618,3 +618,175 @@ fn srx_ui_smoke_render_loads_verified_sidecars_and_fails_closed_on_tampering() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn skrifa_executes_stage2_y_only_hinting_vm_across_all_14_variants() {
+    use skrifa::instance::{LocationRef, Size};
+    use skrifa::outline::{DrawSettings, HintingInstance, HintingMode, OutlinePen};
+
+    #[derive(Default)]
+    struct BoundsPen {
+        min_x: f32,
+        min_y: f32,
+        max_x: f32,
+        max_y: f32,
+        cmd_count: usize,
+        all_finite: bool,
+    }
+
+    impl BoundsPen {
+        fn new() -> Self {
+            Self {
+                min_x: f32::INFINITY,
+                min_y: f32::INFINITY,
+                max_x: f32::NEG_INFINITY,
+                max_y: f32::NEG_INFINITY,
+                cmd_count: 0,
+                all_finite: true,
+            }
+        }
+
+        fn push_pt(&mut self, x: f32, y: f32) {
+            if !x.is_finite() || !y.is_finite() {
+                self.all_finite = false;
+                return;
+            }
+            self.min_x = self.min_x.min(x);
+            self.min_y = self.min_y.min(y);
+            self.max_x = self.max_x.max(x);
+            self.max_y = self.max_y.max(y);
+        }
+    }
+
+    impl OutlinePen for BoundsPen {
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.cmd_count += 1;
+            self.push_pt(x, y);
+        }
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.cmd_count += 1;
+            self.push_pt(x, y);
+        }
+        fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+            self.cmd_count += 1;
+            self.push_pt(cx0, cy0);
+            self.push_pt(x, y);
+        }
+        fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+            self.cmd_count += 1;
+            self.push_pt(cx0, cy0);
+            self.push_pt(cx1, cy1);
+            self.push_pt(x, y);
+        }
+        fn close(&mut self) {
+            self.cmd_count += 1;
+        }
+    }
+
+    let variants = build_all_variants().unwrap_or_else(|e| panic!("build_all_variants: {e}"));
+    let sample_chars: &[char] = &[
+        'H', 'O', 'E', 'B', 'S', 'e', 'o', 'a', 'n', 's', 'k', 't', 'i', 'l', '1', '5', '8', '&',
+        '~', '≤', '≥', 'क', 'श',
+    ];
+    let sizes: &[f32] = &[11.0, 13.0, 16.0, 24.0, 48.0];
+    let mode = HintingMode::Smooth {
+        lcd_subpixel: None,
+        preserve_linear_metrics: true,
+    };
+
+    for v in &variants {
+        let font = SkrifaFont::new(&v.bytes)
+            .unwrap_or_else(|e| panic!("{}: skrifa FontRef: {e}", v.spec.filename));
+        let charmap = font.charmap();
+        let outlines = font.outline_glyphs();
+
+        for &ppem in sizes {
+            let hinting =
+                HintingInstance::new(&outlines, Size::new(ppem), LocationRef::default(), mode)
+                    .unwrap_or_else(|e| {
+                        panic!(
+                            "{}: HintingInstance ({ppem} ppem) failed (fpgm/prep VM error): {e}",
+                            v.spec.filename
+                        )
+                    });
+
+            let check_cp = |cp: u32, label: &str| {
+                let gid = charmap
+                    .map(cp)
+                    .unwrap_or_else(|| panic!("{}: missing {label} U+{cp:04X}", v.spec.filename));
+                let glyph = outlines
+                    .get(gid)
+                    .unwrap_or_else(|| panic!("{}: missing outline for {label}", v.spec.filename));
+                let mut pen = BoundsPen::new();
+                glyph
+                    .draw(DrawSettings::hinted(&hinting, false), &mut pen)
+                    .unwrap_or_else(|e| {
+                        panic!(
+                            "{}: hinted draw failed for {label} @ {ppem} ppem: {e}",
+                            v.spec.filename
+                        )
+                    });
+                assert!(
+                    pen.all_finite && pen.cmd_count > 0,
+                    "{}: non-finite/empty hinted outline for {label} @ {ppem} ppem",
+                    v.spec.filename
+                );
+                assert!(
+                    pen.max_x > pen.min_x && pen.max_y > pen.min_y,
+                    "{}: collapsed hinted bounds for {label} @ {ppem} ppem: [{}, {}]x[{}, {}]",
+                    v.spec.filename,
+                    pen.min_x,
+                    pen.max_x,
+                    pen.min_y,
+                    pen.max_y
+                );
+                pen
+            };
+
+            let _ = check_cp(0xE900, "PUA U+E900");
+            if v.spec.include_latin {
+                for &ch in sample_chars {
+                    let _ = check_cp(u32::from(ch), &ch.to_string());
+                }
+            }
+        }
+
+        // Verify < 22 ppem overshoot suppression in `prep` snaps 'O' and 'H' baseline & cap-height at 14 ppem.
+        if v.spec.include_latin {
+            let h14 =
+                HintingInstance::new(&outlines, Size::new(14.0), LocationRef::default(), mode)
+                    .unwrap_or_else(|e| {
+                        panic!("{}: HintingInstance 14 ppem: {e}", v.spec.filename)
+                    });
+            let draw_bounds = |ch: char| -> BoundsPen {
+                let gid = charmap
+                    .map(ch)
+                    .unwrap_or_else(|| panic!("{}: missing '{ch}'", v.spec.filename));
+                let glyph = outlines
+                    .get(gid)
+                    .unwrap_or_else(|| panic!("{}: missing outline '{ch}'", v.spec.filename));
+                let mut pen = BoundsPen::new();
+                glyph
+                    .draw(DrawSettings::hinted(&h14, false), &mut pen)
+                    .unwrap_or_else(|e| panic!("{}: draw '{ch}' @ 14 ppem: {e}", v.spec.filename));
+                pen
+            };
+            let bh = draw_bounds('H');
+            let bo = draw_bounds('O');
+            assert!(
+                (bo.min_y - bh.min_y).abs() <= 0.5,
+                "{}: 14 ppem overshoot suppression baseline mismatch: O={} H={}",
+                v.spec.filename,
+                bo.min_y,
+                bh.min_y
+            );
+            assert!(
+                (bo.max_y - bh.max_y).abs() <= 0.5,
+                "{}: 14 ppem overshoot suppression cap-height mismatch: O={} H={}",
+                v.spec.filename,
+                bo.max_y,
+                bh.max_y
+            );
+        }
+    }
+}

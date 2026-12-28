@@ -912,7 +912,7 @@ fn nextgen_motion_syntax_mermaid_popovers_and_consoles_present() {
     assert!(css.contains("#180C10"));
     assert!(css.contains("#DC820A"));
     assert!(css.contains("#F8FAFC"));
-    assert!(css.contains("--srx-font-sans:\"SF Pro Display\""));
+    assert!(css.contains("--srx-font-sans:\"Sharbh Nerd Font\""));
     assert!(css.contains("font-variant-ligatures:none"));
     assert!(css.contains(".font-specimen-sans"));
     assert!(css.contains(".font-specimen-mono"));

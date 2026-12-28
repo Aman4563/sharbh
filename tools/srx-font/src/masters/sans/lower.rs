@@ -16,22 +16,21 @@ use crate::outline::PathCmd;
 #[must_use]
 pub const fn lower_advance(ch: char) -> f64 {
     match ch {
-        'i' | 'l' => 480.0,
-        'j' => 500.0,
-        'f' => 680.0,
-        'r' => 700.0,
-        't' => 740.0,
-        's' | 'z' => 1000.0,
-        'c' => 1020.0,
-        'v' | 'x' | 'y' => 1040.0,
-        'k' => 1060.0,
-        'a' => 1080.0,
-        'e' => 1100.0,
-        'n' | 'h' | 'u' => 1120.0,
-        'b' | 'd' | 'g' | 'o' | 'p' | 'q' => 1140.0,
-        'w' => 1480.0,
-        'm' => 1600.0,
-        _ => 1100.0,
+        'i' | 'l' => 410.0,
+        'j' => 440.0,
+        'f' => 640.0,
+        'r' => 660.0,
+        't' => 680.0,
+        's' | 'z' => 970.0,
+        'c' => 990.0,
+        'v' | 'x' | 'y' => 1000.0,
+        'k' => 1020.0,
+        'a' => 1030.0,
+        'e' => 1050.0,
+        'n' | 'h' | 'u' | 'b' | 'd' | 'g' | 'o' | 'p' | 'q' => 1080.0,
+        'w' => 1460.0,
+        'm' => 1580.0,
+        _ => 1060.0,
     }
 }
 
@@ -48,8 +47,8 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
     let ov = m.ov;
     let trap = m.trap;
     let cx = w * 0.5;
-    let pad = 98.0;
-    let rpad = 78.0;
+    let pad = 92.0;
+    let rpad = 72.0;
 
     let contours = match (ch, cursive) {
         ('a', false) => lower_a_double(rpad, w - pad, xh, v, h, ov),
@@ -68,8 +67,8 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
         )],
         ('d', _) => lower_d(rpad, w - pad, cap, xh, v, h, ov),
         ('e', _) => lower_e(rpad, w - rpad, xh, v, h, ov),
-        ('f', false) => lower_f_upright(cx, cap, xh, v, h, ov),
-        ('f', true) => lower_f_cursive(cx, cap, xh, desc, v, h, ov),
+        ('f', false) => lower_f_upright(cx, w, cap, xh, v, h, ov),
+        ('f', true) => lower_f_cursive(w, cap, xh, desc, v, h, ov),
         ('g', _) => lower_g_single(rpad, w - pad, xh, desc, v, h, ov),
         ('h', _) => lower_h(pad, w - pad, cap, xh, v, h, trap),
         // Clean neo-grotesque 'i' / 'l' (no coding slab serifs in upright UI-Sans).
@@ -83,8 +82,8 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
         }
         ('i', true) => lower_i_cursive(cx, xh, v, h, m.dot_r),
         ('j', _) => lower_j(cx, xh, desc, v, h, m.dot_r),
-        ('k', false) => lower_k(pad, w - 68.0, cap, xh, v, d, false),
-        ('k', true) => lower_k(pad, w - 68.0, cap, xh, v, d, true),
+        ('k', false) => lower_k(pad, w - 84.0, cap, xh, v, d, false),
+        ('k', true) => lower_k(pad, w - 84.0, cap, xh, v, d, true),
         ('l', false) => vec![rect_contour(cx - v * 0.5, 0.0, cx + v * 0.5, cap, true)],
         ('l', true) => lower_l_cursive(cx, cap, v, h),
         ('m', _) => lower_m(w, xh, v, h, trap),
@@ -106,16 +105,16 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
         }
         ('p', _) => lower_p(pad, w - rpad, xh, desc, v, h, ov),
         ('q', _) => lower_q(rpad, w - pad, xh, desc, v, h, ov),
-        ('r', false) => lower_r_upright(pad, w - 58.0, xh, v, h, trap),
-        ('r', true) => lower_r_cursive(pad, w - 42.0, xh, v, h, trap),
+        ('r', false) => lower_r_upright(pad, w - 44.0, xh, v, h, trap),
+        ('r', true) => lower_r_cursive(pad, w - 36.0, xh, v, h, trap),
         ('s', _) => vec![s_curve_contour(
             cx,
             -ov,
             xh + ov,
-            w * 0.5 - rpad - 20.0,
-            w * 0.5 - rpad + 4.0,
-            v * 0.96,
-            h * 0.94,
+            w * 0.5 - rpad - 8.0,
+            w * 0.5 - rpad + 2.0,
+            v * 0.98,
+            h * 0.98,
             0.38,
             0.40,
         )],
@@ -433,7 +432,7 @@ fn lower_e(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<MasterCont
     let rx_o = (x1 - x0) * 0.5;
     let ry_o = xh * 0.5 + ov;
     let bar_y0 = cy - h * 0.44;
-    let bar_y1 = bar_y0 + (h * 0.84).min(198.0);
+    let bar_y1 = bar_y0 + (h * 0.78).min(188.0);
     let rx_i = (rx_o - v * 0.94).max(80.0);
     let ry_i = (ry_o - h * 0.94).max(80.0);
     let a_open = -0.46_f64;
@@ -502,14 +501,22 @@ fn lower_e(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<MasterCont
     ]
 }
 
-fn lower_f_upright(cx: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<MasterContour> {
+fn lower_f_upright(
+    cx: f64,
+    w: f64,
+    cap: f64,
+    xh: f64,
+    v: f64,
+    h: f64,
+    ov: f64,
+) -> Vec<MasterContour> {
     let sx0 = cx - v * 0.56;
     let sx1 = sx0 + v;
-    let bar_l = sx0 - 130.0;
-    let bar_r = sx1 + 150.0;
+    let bar_l = (sx0 - 110.0).max(52.0);
+    let bar_r = (sx1 + 135.0).min(w - 48.0);
     let bar_y1 = xh;
     let bar_y0 = xh - h * 0.94;
-    let hook_r = sx1 + 180.0;
+    let hook_r = (sx1 + 150.0).min(w - 42.0);
     let arch_ry = (cap + ov - xh) * 0.90;
     let arch_y = cap + ov - arch_ry;
     vec![MasterContour {
@@ -542,7 +549,7 @@ fn lower_f_upright(cx: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<M
 }
 
 fn lower_f_cursive(
-    cx: f64,
+    w: f64,
     cap: f64,
     xh: f64,
     desc: f64,
@@ -550,14 +557,15 @@ fn lower_f_cursive(
     h: f64,
     ov: f64,
 ) -> Vec<MasterContour> {
+    let cx = w * 0.5;
     let sx0 = cx - v * 0.50;
     let sx1 = sx0 + v;
-    let bar_l = sx0 - 130.0;
-    let bar_r = sx1 + 150.0;
+    let bar_l = (sx0 - 110.0).max(52.0);
+    let bar_r = (sx1 + 135.0).min(w - 48.0);
     let bar_y1 = xh;
     let bar_y0 = xh - h * 0.94;
-    let top_r = sx1 + 170.0;
-    let bot_l = sx0 - 170.0;
+    let top_r = (sx1 + 150.0).min(w - 42.0);
+    let bot_l = (sx0 - 150.0).max(42.0);
     let top_y = cap + ov;
     let bot_y = desc + 24.0;
     let top_arch_y = top_y - 310.0;
@@ -742,7 +750,7 @@ fn lower_k(
     let join_y = xh * 0.44;
     let arm_top_l = (x1 - d * 1.06, xh);
     let arm_top_r = (x1, xh);
-    let leg_bot_r = (x1 + if cursive { 24.0 } else { 8.0 }, 0.0);
+    let leg_bot_r = (x1 + if cursive { 16.0 } else { 4.0 }, 0.0);
     let leg_bot_l = (leg_bot_r.0 - d * 1.08, 0.0);
     let up_l_at_stem = line_intersect(arm_top_l, (sx1, join_y + d * 0.34), (sx1, 0.0), (sx1, xh));
     let inner_crotch = line_intersect(
@@ -796,8 +804,8 @@ fn lower_l_cursive(cx: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
 }
 
 fn lower_m(w: f64, xh: f64, v: f64, h: f64, trap: f64) -> Vec<MasterContour> {
-    let x0 = 96.0;
-    let x1 = w - 96.0;
+    let x0 = 92.0;
+    let x1 = w - 92.0;
     let sv = (v * 0.90).min(242.0);
     let sh = (h * 0.88).min(208.0);
     let s1x0 = x0;
@@ -1045,8 +1053,8 @@ fn lower_r_cursive(x0: f64, x1: f64, xh: f64, v: f64, h: f64, trap: f64) -> Vec<
 fn lower_t(cx: f64, w: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<MasterContour> {
     let sx0 = cx - v * 0.56;
     let sx1 = sx0 + v;
-    let bar_l = 42.0;
-    let bar_r = w - 42.0;
+    let bar_l = 58.0;
+    let bar_r = w - 58.0;
     let bar_y1 = xh;
     let bar_y0 = xh - h * 0.94;
     let top_y = cap * 0.96;

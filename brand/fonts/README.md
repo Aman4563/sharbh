@@ -11,7 +11,7 @@ This directory stores deterministic font manifests, never binary `.ttf`, `.otf`,
 
 ## 1. Generated `Apache-2.0` Nerd Font Suite (`dist/fonts/`)
 
-Run `cargo xtask font build` to emit fourteen deterministic `Apache-2.0` TrueType binaries into gitignored `dist/fonts/` with unhinted cardinal-extrema quadratic outlines (`gasp = 0x000A`, `OVERLAP_SIMPLE = 0x40`, `head.flags = 0x000B`, `MONO_ADVANCE = 1228`), OpenType `GDEF` v1.0 (`ClassDefFormat2`), `GPOS` (`kern` + `mark` + `mkmk`), Extended Latin/IAST, full Greek, Mathematical Operators, `93` Devanagari glyphs plus `15` `GSUB` conjuncts/rakar forms, `16` `half` forms, `pres` wide `ि`, and `rphf`/`blwf`/`vatu` shaping (`dev2`/`deva`), and `516` PUA icons:
+Run `cargo xtask font build` to emit fourteen deterministic `Apache-2.0` TrueType binaries into gitignored `dist/fonts/` with Wave 9 Stage 2 semantic Y-only TrueType hinting (`gasp = 0x000F`, `head.flags = 0x000F`, `MIAP`/`MIRP`/`IP`/`IUP[0]`, `< 22 ppem` overshoot suppression, `OVERLAP_SIMPLE = 0x40`, `MONO_ADVANCE = 1228`), OpenType `GDEF` v1.0 (`ClassDefFormat2`), `GPOS` (`kern` + `mark` + `mkmk`), Extended Latin/IAST, full Greek, Mathematical Operators, `93` Devanagari glyphs plus `15` `GSUB` conjuncts/rakar forms, `16` `half` forms, `pres` wide `ि`, and `rphf`/`blwf`/`vatu` shaping (`dev2`/`deva`), and `516` PUA icons:
 
 * **Normal (proportional UI sans + `Normal`-width icons + `kern`):**
   * `SharbhNerdFont-Regular.ttf`, `SharbhNerdFont-Bold.ttf`, `SharbhNerdFont-Italic.ttf`, `SharbhNerdFont-BoldItalic.ttf`
@@ -88,4 +88,4 @@ mode = "nerd-font"              # enables U+E900..=U+E936 Sharbh PUA glyphs
 * Route `/fonts/` serves a zero-JS live specimen with family, weight (`Regular`, `Medium`, `Bold`), italic, size, and ligature controls.
 * Both `sharbh.dev` and `gh-pages` enforce `font-src 'self'` and immutable `/assets/fonts/*` cache headers.
 * `.github/workflows/pages.yml` and `.github/workflows/website.yml` rebuild webfonts automatically when `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/**` change.
-* `.github/workflows/fonts-sync.yml` rebuilds all `21` slices and deploys `shulni.dev` and `prangri.dev` automatically on font changes.
+* `.github/workflows/fonts-sync.yml` rebuilds all `21` slices and deploys `shulni.dev`, `prangri.dev`, and `mandrh.dev` automatically on font changes.
