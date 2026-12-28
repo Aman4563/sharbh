@@ -853,6 +853,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Reaches Wave 102 1,061 clean-room dossiers (86875b925), enforces vendor/PROVENANCE.yaml checksums and Section 4(b) notices (1df2ef68c), migrates srx-kit filesystem I/O onto srx-sys (de44411c8), and calibrates the 48-shard mutation CI matrix (beb11c59e).",
         local_cmd: "cargo xtask validate",
     },
+    Act1ProofAnchor {
+        title: "ADR-0040 CAP_EXT_V2 Wire DTOs & KERNEL_V15_DDL Review/Eval Tables",
+        commit_ref: "61d497705",
+        anchor_rel: "crates/srx-proto/src/lib.rs",
+        boundary: "Adds ADR-0040 CAP_EXT_V2 review, eval, and SDLC wire DTOs (61d497705), adds KERNEL_V15_DDL review and eval tables with verify_receipts CAS pointer (b76a4847d), and aligns Git reftable block scanner footer offsets (022d9c8b0).",
+        local_cmd: "cargo test -p srx-proto --lib",
+    },
+    Act1ProofAnchor {
+        title: "Wave 5N NavHistory, Switch Header/Source, Subword Nav & Replace-in-Files",
+        commit_ref: "779f4882c",
+        anchor_rel: "crates/srx-editor/src/lib.rs",
+        boundary: "Adds subword navigation, companion file resolver, and Wave 5N command mappings (6d875110a), and wires NavHistory, Switch Header/Source, subword nav, and workspace replace-in-files across GPUI, TUI, and Web (779f4882c).",
+        local_cmd: "cargo test -p srx-editor --lib",
+    },
+    Act1ProofAnchor {
+        title: "Prangri ActionListModel, DataTableModel & Live Mobile Companion Snapshots",
+        commit_ref: "f5fc96826",
+        anchor_rel: "crates/srx-tui/src/lib.rs",
+        boundary: "Wires Prangri ActionListModel presenter into srx-tui leader HUD (f5fc96826), wires DataTableModel presenter into srx-web plugin catalog SSR (fa7aea6c3), and projects live companion states through Prangri widget snapshots in srx-mobile (702ddb67d).",
+        local_cmd: "cargo test -p srx-tui --lib",
+    },
+    Act1ProofAnchor {
+        title: "Fail-Closed AirgapLocal Posture Badges, Cyber Meteor Kata 21 & CI Font Retry",
+        commit_ref: "98d4ba254",
+        anchor_rel: "crates/srx-ui/src/lib.rs",
+        boundary: "Guards srx-tui posture fail-closed under AirgapLocal (cbee52b05), hardens DesktopShell posture_badges with DTN spool (ca73aac5d), ships Cyber Meteor 3D vector field with Kata 21 in the 84-game, 84-kata quartet (98d4ba254), and retries live font header checks on edge propagation (5328a0a81).",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -899,7 +927,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 120);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 124);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1026,6 +1054,10 @@ mod tests {
             "srx protocols check",
             "G17.5 multiframe V40-L",
             "1,061 clean-room dossiers",
+            "CAP_EXT_V2",
+            "NavHistory",
+            "ActionListModel",
+            "Cyber Meteor",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
