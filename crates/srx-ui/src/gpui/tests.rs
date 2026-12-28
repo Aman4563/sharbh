@@ -8017,12 +8017,7 @@ fn zed_phase27_project_search_multibuffer_replace_and_kiosk_guard() {
             .as_deref(),
         Some("fn target_two() { target_two(); }\n")
     );
-    assert!(
-        view.workspace
-            .active_doc
-            .as_ref()
-            .is_some_and(|d| d.dirty)
-    );
+    assert!(view.workspace.active_doc.as_ref().is_some_and(|d| d.dirty));
     let util_doc = view
         .workspace
         .open_docs
@@ -8096,12 +8091,7 @@ fn zed_phase27_lsp_rename_preview_apply_and_wasi_extensions() {
             .as_deref(),
         Some("fn new_sym() { new_sym(); }\n")
     );
-    assert!(
-        view.workspace
-            .active_doc
-            .as_ref()
-            .is_some_and(|d| d.dirty)
-    );
+    assert!(view.workspace.active_doc.as_ref().is_some_and(|d| d.dirty));
 
     // 2. Multi-file rename preview applies across active + unopened file into open_docs.
     view.shell.ide_mut().lsp_overlay.rename_preview = vec![
@@ -8195,6 +8185,76 @@ fn zed_phase27_lsp_rename_preview_apply_and_wasi_extensions() {
         kiosk.execute_palette_action("lsp: apply rename"),
         Err(SurfaceError::TvKioskReadOnly)
     ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn workbench_wave3_surface_config_persistence_streaming_cancel_and_live_drain() {
+    let dir = std::env::temp_dir().join(format!("srx-wb-w3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    let cfg_path = dir.join("config.toml");
+
+    // 1. UserSurfaceConfig persistence round-trips orientation and auto-hide across view instances.
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.attach_user_surface_config_path(cfg_path.clone());
+    assert_eq!(
+        view.tab_strip.orientation,
+        srx_kit::TabStripOrientation::Vertical
+    );
+    view.toggle_tab_strip_orientation();
+    view.toggle_tab_strip_auto_hide();
+
+    let mut restored = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    restored.attach_user_surface_config_path(cfg_path.clone());
+    assert_eq!(
+        restored.tab_strip.orientation,
+        srx_kit::TabStripOrientation::Horizontal
+    );
+    assert_eq!(
+        restored.tab_strip.visibility,
+        srx_kit::TabStripVisibility::AutoHide
+    );
+
+    // 2. drain_daemon_worker_responses drains chat_events_rx even with no DaemonWorker attached.
+    let (tx, rx) = std::sync::mpsc::channel::<srx_proto::ChatStreamEvent>();
+    view.chat_events_rx = Some(rx);
+    tx.send(srx_proto::ChatStreamEvent {
+        seq: 1,
+        session_id: "s1".to_owned(),
+        turn_id: "t1".to_owned(),
+        trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+        kind: srx_proto::ChatStreamEventKind::TextDelta {
+            text: "# Hi\n".to_owned(),
+        },
+    })
+    .unwrap_or_else(|e| panic!("send delta: {e}"));
+    assert!(view.drain_daemon_worker_responses() >= 1);
+    assert!(view.chat_composer_model.is_streaming());
+    assert!(view.chat_timeline.block_count() >= 1);
+
+    tx.send(srx_proto::ChatStreamEvent {
+        seq: 2,
+        session_id: "s1".to_owned(),
+        turn_id: "t1".to_owned(),
+        trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+        kind: srx_proto::ChatStreamEventKind::TurnCompleted {
+            tokens_in: 1,
+            tokens_out: 2,
+            ttft_ms: 3,
+        },
+    })
+    .unwrap_or_else(|e| panic!("send done: {e}"));
+    assert!(view.drain_daemon_worker_responses() >= 1);
+    assert!(!view.chat_composer_model.is_streaming());
+
+    // 3. cancel_active_chat_turn_live stops streaming and seals the active Markdown block.
+    view.chat_composer_model.set_streaming(true);
+    view.chat_timeline.push_delta("partial output");
+    view.cancel_active_chat_turn_live();
+    assert!(!view.chat_composer_model.is_streaming());
+    assert!(view.chat_timeline.block_count() >= 2);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

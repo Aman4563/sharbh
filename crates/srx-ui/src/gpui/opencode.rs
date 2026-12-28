@@ -884,6 +884,7 @@ impl SharbhDesktopView {
                 return;
             }
             if !raw.starts_with('/') {
+                self.chat_composer_model.set_streaming(true);
                 if self.oc.active_session_id.is_none() {
                     self.oc_create_and_send_prompt(raw, false);
                 } else {
@@ -901,6 +902,15 @@ impl SharbhDesktopView {
             return;
         }
         self.status_message = local_status;
+    }
+
+    /// Cancels the active streaming chat turn, seals the Markdown timeline, and interrupts `srxd`.
+    pub fn cancel_active_chat_turn_live(&mut self) {
+        self.chat_composer_model.set_streaming(false);
+        self.chat_timeline.seal_turn();
+        if self.shell.daemon_state_dir().is_some() {
+            self.oc_interrupt();
+        }
     }
 
     fn sync_pins_to_daemon(&mut self, ids: Vec<String>) {

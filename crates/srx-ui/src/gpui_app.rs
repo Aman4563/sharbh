@@ -266,6 +266,9 @@ pub struct SharbhDesktopView {
     pub chat_backends: Vec<srx_proto::ChatBackendEntry>,
     pub selected_backend_id: Option<String>,
     pub(crate) monotonic_origin: std::time::Instant,
+    pub(crate) user_surface_config_path: Option<PathBuf>,
+    pub(crate) chat_backend_driver: Option<std::sync::Arc<crate::daemon::LiveDaemonBackendDriver>>,
+    pub(crate) chat_events_rx: Option<std::sync::mpsc::Receiver<srx_proto::ChatStreamEvent>>,
     #[allow(dead_code)]
     pub(crate) platform_subscriptions: Vec<Subscription>,
 }
@@ -519,7 +522,18 @@ impl SharbhDesktopView {
 
         let daemon_wakeup = std::sync::Arc::new(WakeupFlag::default());
         let bg_ipc = BgIpcDispatcher::new(std::sync::Arc::clone(&daemon_wakeup));
-        let workbench_surface_cfg = crate::state::UserSurfaceConfig::default();
+        #[cfg(not(test))]
+        let (user_surface_config_path, workbench_surface_cfg) = {
+            let path = default_user_surface_config_path();
+            let cfg = path
+                .as_deref()
+                .and_then(|p| crate::state::load_user_surface_config(p).ok())
+                .unwrap_or_default();
+            (path, cfg)
+        };
+        #[cfg(test)]
+        let (user_surface_config_path, workbench_surface_cfg) =
+            (None, crate::state::UserSurfaceConfig::default());
         let tab_strip = srx_kit::TabStripState {
             orientation: workbench_surface_cfg.tabs_orientation,
             visibility: if workbench_surface_cfg.tabs_auto_hide {
@@ -751,6 +765,9 @@ impl SharbhDesktopView {
             chat_backends: Vec::new(),
             selected_backend_id: None,
             monotonic_origin: std::time::Instant::now(),
+            user_surface_config_path,
+            chat_backend_driver: None,
+            chat_events_rx: None,
             platform_subscriptions: Vec::new(),
         };
         if let Some(dir) = view.shell.daemon_state_dir()
@@ -1507,7 +1524,44 @@ impl Render for SharbhDesktopView {
     }
 }
 
+#[cfg(not(test))]
+fn default_user_surface_config_path() -> Option<PathBuf> {
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME")
+        && !xdg.is_empty()
+    {
+        return Some(PathBuf::from(xdg).join("srx").join("config.toml"));
+    }
+    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| {
+        PathBuf::from(h)
+            .join(".config")
+            .join("srx")
+            .join("config.toml")
+    })
+}
+
 impl SharbhDesktopView {
+    /// Attaches a user-global `config.toml` path and restores saved workbench preferences.
+    pub fn attach_user_surface_config_path(&mut self, path: PathBuf) {
+        let cfg = crate::state::load_user_surface_config(&path).unwrap_or_default();
+        self.sync_tab_strip_guards();
+        self.tab_strip.set_orientation(cfg.tabs_orientation);
+        self.tab_strip.set_visibility(if cfg.tabs_auto_hide {
+            srx_kit::TabStripVisibility::AutoHide
+        } else {
+            srx_kit::TabStripVisibility::Pinned
+        });
+        self.chat_composer_model
+            .set_send_on_enter(cfg.send_on_enter);
+        self.workbench_surface_cfg = cfg;
+        self.user_surface_config_path = Some(path);
+    }
+
+    fn persist_user_surface_config(&self) {
+        if let Some(path) = self.user_surface_config_path.as_deref() {
+            let _ = crate::state::save_user_surface_config(path, &self.workbench_surface_cfg);
+        }
+    }
+
     /// Synchronizes kiosk and `SafetyCapsule` lock flags onto `tab_strip` and `chat_stream`.
     pub fn sync_tab_strip_guards(&mut self) {
         self.tab_strip.kiosk_tv = self.shell.is_kiosk_tv();
@@ -1535,6 +1589,7 @@ impl SharbhDesktopView {
         self.sync_tab_strip_guards();
         self.tab_strip.set_orientation(next);
         self.workbench_surface_cfg.tabs_orientation = self.tab_strip.orientation;
+        self.persist_user_surface_config();
     }
 
     /// Toggles auto-hide behavior on the session strip.
@@ -1547,6 +1602,7 @@ impl SharbhDesktopView {
         self.tab_strip.set_visibility(next);
         self.workbench_surface_cfg.tabs_auto_hide =
             self.tab_strip.visibility == srx_kit::TabStripVisibility::AutoHide;
+        self.persist_user_surface_config();
     }
 
     /// Drains coalesced push events from `chat_stream` into `chat_timeline`.
@@ -1557,10 +1613,15 @@ impl SharbhDesktopView {
         for ev in &batch.events {
             match &ev.kind {
                 srx_proto::ChatStreamEventKind::TextDelta { text } => {
+                    self.chat_composer_model.set_streaming(true);
                     self.chat_timeline.push_delta(text);
                 }
                 srx_proto::ChatStreamEventKind::ReasoningDelta { text } => {
+                    self.chat_composer_model.set_streaming(true);
                     let _ = self.chat_timeline.push_thinking("Thinking", text);
+                }
+                srx_proto::ChatStreamEventKind::ToolCallStart { .. } => {
+                    self.chat_composer_model.set_streaming(true);
                 }
                 srx_proto::ChatStreamEventKind::ToolCallOutput {
                     call_id,
@@ -1578,6 +1639,7 @@ impl SharbhDesktopView {
                 srx_proto::ChatStreamEventKind::TurnCompleted { .. }
                 | srx_proto::ChatStreamEventKind::TurnCancelled
                 | srx_proto::ChatStreamEventKind::TurnFailed { .. } => {
+                    self.chat_composer_model.set_streaming(false);
                     self.chat_timeline.seal_turn();
                 }
                 _ => {}

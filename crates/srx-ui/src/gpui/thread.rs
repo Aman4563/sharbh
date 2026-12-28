@@ -1294,14 +1294,9 @@ pub fn render_thread_stage(
                 });
             el.child(bar)
         })
-        .when(
-            !kiosk && view.oc.inbox.iter().any(|i| !i.consumed),
-            |el| {
-                el.child(render_oc_inbox_strip(
-                    view, pad, card_r, chip_r, border, cx,
-                ))
-            },
-        )
+        .when(!kiosk && view.oc.inbox.iter().any(|i| !i.consumed), |el| {
+            el.child(render_oc_inbox_strip(view, pad, card_r, chip_r, border, cx))
+        })
         .when(!kiosk && view.oc.revert_staged, |el| {
             el.child(
                 div()
@@ -1722,8 +1717,7 @@ pub fn render_thread_stage(
                                 .text_color(rgba8(chrome.status_warn))
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.chat_composer_model.set_streaming(false);
-                                    this.chat_timeline.seal_turn();
+                                    this.cancel_active_chat_turn_live();
                                     cx.notify();
                                 }))
                                 .child("Stop"),

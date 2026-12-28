@@ -157,7 +157,7 @@ pub fn render_integrated_top_bar(
         main_stage_is_split: false,
         tab_count: tab_labels.len(),
         orientation,
-        visibility: TabStripVisibility::Pinned,
+        visibility: view.tab_strip.visibility,
     });
     let kiosk = view.shell.is_kiosk_tv();
 
@@ -176,9 +176,15 @@ pub fn render_integrated_top_bar(
                 .bg(rgba8(chrome.bg_elevated))
                 .border_1()
                 .border_color(rgba8(border))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgba8(chrome.fg_primary))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_tab_strip_orientation();
+                    cx.notify();
+                }))
                 .child(SharedString::from(format!(
                     "{active_label} ({})",
                     tab_labels.len()
@@ -198,6 +204,7 @@ pub fn render_integrated_top_bar(
                             .border_1()
                             .border_color(rgba8(border))
                     })
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .text_xs()
                     .font_weight(if is_active {
                         FontWeight::SEMIBOLD
@@ -208,6 +215,13 @@ pub fn render_integrated_top_bar(
                         chrome.fg_primary
                     } else {
                         chrome.fg_secondary
+                    }))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(sid) = this.oc.sessions.get(idx).map(|s| s.session_id.clone()) {
+                            this.oc_switch_session(sid);
+                            cx.notify();
+                        }
                     }))
                     .child(SharedString::from(label.clone())),
             );
@@ -220,6 +234,24 @@ pub fn render_integrated_top_bar(
                     .child(format!("+{}", layout.overflow_tabs)),
             );
         }
+    }
+    if !kiosk {
+        tabs_row = tabs_row.child(
+            div()
+                .id("top-bar-new-session")
+                .px_2()
+                .py_1()
+                .rounded(px(6.0))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                .text_xs()
+                .text_color(rgba8(chrome.fg_secondary))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.oc_create_session();
+                    cx.notify();
+                }))
+                .child("+"),
+        );
     }
 
     let beacon_slot = div()
@@ -254,12 +286,34 @@ pub fn render_integrated_top_bar(
 
     let is_thread = view.shell.layout.mode == WorkspaceMode::ThreadFirst;
     let is_ide = view.shell.layout.mode == WorkspaceMode::IdeFull;
+    let tabs_mode_label = match orientation {
+        TabStripOrientation::Horizontal => "Tabs: H",
+        TabStripOrientation::Vertical => "Tabs: V",
+    };
     let drawer_toggles = div()
         .flex()
         .flex_row()
         .items_center()
         .gap_1()
         .flex_shrink_0()
+        .when(!kiosk, |el| {
+            el.child(
+                div()
+                    .id("top-bar-toggle-orientation")
+                    .px_2()
+                    .py_1()
+                    .rounded(px(6.0))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_tab_strip_orientation();
+                        cx.notify();
+                    }))
+                    .child(tabs_mode_label),
+            )
+        })
         .child(
             div()
                 .id("btn-titlebar-palette")
@@ -352,6 +406,8 @@ pub fn render_integrated_top_bar(
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.sidebar_collapsed = !this.sidebar_collapsed;
+                    this.sync_tab_strip_guards();
+                    let _ = toggle_strip_shortcut(&mut this.tab_strip);
                     this.persist_workbench_layout();
                     cx.notify();
                 }))

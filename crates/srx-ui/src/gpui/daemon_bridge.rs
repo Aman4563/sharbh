@@ -335,9 +335,28 @@ impl SharbhDesktopView {
         let client = DesktopDaemonClient::new(dir);
         let quota_sub =
             client.spawn_quota_event_subscriber(Some(std::sync::Arc::clone(&notify_cb)));
+        let chat_driver =
+            std::sync::Arc::new(crate::daemon::LiveDaemonBackendDriver::new(client.clone()));
+        let (chat_ev_tx, chat_ev_rx) = std::sync::mpsc::channel::<srx_proto::ChatStreamEvent>();
+        let sub_driver = std::sync::Arc::clone(&chat_driver);
+        let sub_wake = std::sync::Arc::clone(&notify_cb);
+        let _ = self.dispatch_bg_ipc(move || {
+            use crate::daemon::BackendDriver;
+            let _ = sub_driver.subscribe_events(
+                0,
+                Box::new(move |ev| {
+                    let _ = chat_ev_tx.send(ev);
+                }),
+                Some(sub_wake),
+            );
+            Box::new(|_| {})
+        });
         let worker = client.spawn_worker_with_wakeup(Some(notify_cb));
         self.daemon_worker = Some(worker);
         self.quota_event_sub = Some(quota_sub);
+        self.chat_backend_driver = Some(chat_driver);
+        self.chat_events_rx = Some(chat_ev_rx);
+        self.refresh_chat_backends_live();
         let drain_wakeup = std::sync::Arc::clone(&self.daemon_wakeup);
         self.daemon_worker_drain_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -388,9 +407,48 @@ impl SharbhDesktopView {
         Ok(req_id)
     }
 
+    /// Probes available local, cloud-proxy, and BYO ACP chat backends off the UI thread.
+    pub fn refresh_chat_backends_live(&mut self) {
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let _ = self.dispatch_bg_ipc(move || {
+                use crate::daemon::BackendDriver;
+                let driver =
+                    crate::daemon::LiveDaemonBackendDriver::new(DesktopDaemonClient::new(sd));
+                let res = driver.list_backends();
+                Box::new(move |view| {
+                    if let Ok(resp) = res {
+                        if view.selected_backend_id.is_none() {
+                            view.selected_backend_id = resp
+                                .backends
+                                .iter()
+                                .find(|b| b.available)
+                                .map(|b| b.profile_id.clone());
+                        }
+                        view.chat_backends = resp.backends;
+                    }
+                })
+            });
+        }
+    }
+
     /// Drains completed envelopes from [`crate::daemon::DaemonWorker`] and background IPC callbacks without blocking.
     pub fn drain_daemon_worker_responses(&mut self) -> usize {
         let mut count = self.drain_bg_ipc_callbacks();
+        let mut pending_chat = Vec::new();
+        if let Some(rx) = self.chat_events_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                pending_chat.push(ev);
+            }
+        }
+        if !pending_chat.is_empty() {
+            let now_ms = self.monotonic_origin.elapsed().as_millis() as u64;
+            for ev in pending_chat {
+                let _ = self.chat_stream.push_event(ev, now_ms);
+            }
+            let batch = self.drain_chat_stream_into_timeline();
+            count += batch.events.len().max(1);
+        }
         let Some(worker) = self.daemon_worker.as_ref() else {
             return count;
         };
