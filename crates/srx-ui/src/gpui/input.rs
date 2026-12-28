@@ -64,6 +64,7 @@ impl PartialEq for TextInputImeState {
 impl Eq for TextInputImeState {}
 
 /// Returns the first display line of `text`, stripping a trailing `\r` on CRLF input (`#1072`).
+#[cfg(test)]
 pub(crate) fn first_shaped_line(text: &str) -> &str {
     text.split('\n').next().unwrap_or("").trim_end_matches('\r')
 }
