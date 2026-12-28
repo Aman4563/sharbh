@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1061 (7 manual source-level audits + 1054 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 601 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1069 (7 manual source-level audits + 1062 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 609 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1272,3 +1272,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Flux Source Controller | [source-controller](./source-controller/README.md) | Open-source, **Apache-2.0** *(Flux GitOps artifact source controller)* | **Interop** |
 | PgBouncer Exporter | [pgbouncer-exporter](./pgbouncer-exporter/README.md) | Open-source, **MIT** *(Prometheus exporter for PgBouncer connection pools)* | **Interop** |
 | Flux Notification Controller | [notification-controller](./notification-controller/README.md) | Open-source, **Apache-2.0** *(Flux GitOps event alert and webhook controller)* | **Interop** |
+| Cluster API Provider vSphere | [cluster-api-provider-vsphere](./cluster-api-provider-vsphere/README.md) | Open-source, **Apache-2.0** *(Kubernetes Cluster API provider for VMware vSphere)* | **Interop** |
+| Cluster API Provider Azure | [cluster-api-provider-azure](./cluster-api-provider-azure/README.md) | Open-source, **Apache-2.0** *(Kubernetes Cluster API provider for Azure)* | **Interop** |
+| Cluster API Provider GCP | [cluster-api-provider-gcp](./cluster-api-provider-gcp/README.md) | Open-source, **Apache-2.0** *(Kubernetes Cluster API provider for Google Cloud)* | **Interop** |
+| GCP Compute Persistent Disk CSI Driver | [gcp-compute-persistent-disk-csi-driver](./gcp-compute-persistent-disk-csi-driver/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI driver for GCE Persistent Disks)* | **Interop** |
+| Azure File CSI Driver | [azurefile-csi-driver](./azurefile-csi-driver/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI driver for Azure Files SMB/NFS)* | **Interop** |
+| Azure Disk CSI Driver | [azuredisk-csi-driver](./azuredisk-csi-driver/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI driver for Azure Managed Disks)* | **Interop** |
+| CSI Livenessprobe | [livenessprobe](./livenessprobe/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI health-monitoring sidecar)* | **Interop** |
+| cert-manager CSI Driver SPIFFE | [csi-driver-spiffe](./csi-driver-spiffe/README.md) | Open-source, **Apache-2.0** *(cert-manager CSI driver for SPIFFE X.509 SVIDs)* | **Interop** |

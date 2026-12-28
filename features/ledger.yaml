@@ -972,6 +972,30 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: azuredisk-csi-driver
+    name: Azure Disk CSI Driver
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/azuredisk-csi-driver/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/azuredisk-csi-driver
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: azurefile-csi-driver
+    name: Azure File CSI Driver
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/azurefile-csi-driver/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/azurefile-csi-driver
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: backstage
     name: Backstage
     track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
@@ -2052,6 +2076,42 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: cluster-api-provider-azure
+    name: Cluster API Provider Azure
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/cluster-api-provider-azure/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/cluster-api-provider-azure
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: cluster-api-provider-gcp
+    name: Cluster API Provider GCP
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/cluster-api-provider-gcp/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/cluster-api-provider-gcp
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: cluster-api-provider-vsphere
+    name: Cluster API Provider vSphere
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/cluster-api-provider-vsphere/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/cluster-api-provider-vsphere
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: cmctl
     name: cmctl
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -2721,6 +2781,18 @@ sources:
     local_checkout: null
     upstream_repo: stravu/crystal
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: csi-driver-spiffe
+    name: cert-manager CSI Driver SPIFFE
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/csi-driver-spiffe/README.md
+    local_checkout: null
+    upstream_repo: cert-manager/csi-driver-spiffe
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -4172,6 +4244,18 @@ sources:
     dossier_path: dossiers/gateway-api-inference-extension/README.md
     local_checkout: null
     upstream_repo: kubernetes-sigs/gateway-api-inference-extension
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: gcp-compute-persistent-disk-csi-driver
+    name: GCP Compute Persistent Disk CSI Driver
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/gcp-compute-persistent-disk-csi-driver/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/gcp-compute-persistent-disk-csi-driver
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -6837,6 +6921,18 @@ sources:
     local_checkout: null
     upstream_repo: livekit/rust-sdks
     poll_tier: tier3-foundation
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: livenessprobe
+    name: CSI Livenessprobe
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/livenessprobe/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-csi/livenessprobe
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -38333,6 +38429,486 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: db4c172da2a3e723
+  - id: FEAT-AZUREDISK-CSI-DRIVER-001
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Azure Managed Disk CSI plugin (pkg/)
+    summary: "Implements provisioning, attach/detach, resize, snapshot, and encryption-at-rest for Azure Managed Disks."
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8bf0d5022967040b
+  - id: FEAT-AZUREDISK-CSI-DRIVER-002
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Helm chart & manifest packaging (charts/, deploy/)"
+    summary: Publishes deployment manifests covering Linux and Windows worker nodes.
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 801eb03a10b7392e
+  - id: FEAT-AZUREDISK-CSI-DRIVER-003
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Support matrix (support.md, RELEASE.md)"
+    summary: "Documents supported Kubernetes ranges, SKU performance tiers, and snapshot rules."
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6bef33ec5f1c65ca
+  - id: FEAT-AZUREDISK-CSI-DRIVER-004
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container scan hygiene (.trivyignore.yaml, .golangci.yml)"
+    summary: Tracks explicit scan exceptions and Go static-analysis checks.
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e79abb0008c20610
+  - id: FEAT-AZUREDISK-CSI-DRIVER-005
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Vendored dependency tree (vendor/)
+    summary: Pins Go dependencies cleanly inside the repository.
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 52ca1c3807209756
+  - id: FEAT-AZUREDISK-CSI-DRIVER-006
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Test & CI automation (test/, hack/, Makefile)"
+    summary: "Runs automated disk attach, resize, and snapshot verification."
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 344d3d68f2fb0dfa
+  - id: FEAT-AZUREDISK-CSI-DRIVER-007
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Triple-branch December 2026 cadence (v1.36.4, v1.34.12, v1.33.18)"
+    summary: "Three maintained minor lines patched simultaneously in mid-December 2026, with pushes on 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 69de45c8c697f7f9
+  - id: FEAT-AZUREDISK-CSI-DRIVER-008
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Near-zero open backlog (1 open issue across 169 stars)
+    summary: Exceptionally tight maintenance triage.
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ef56f9a83de2b59f
+  - id: FEAT-AZUREDISK-CSI-DRIVER-009
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security contact layout
+    summary: "Ships SECURITY_CONTACTS and GitHub securityPolicyUrl, without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bd3f18454ea988c4
+  - id: FEAT-AZUREDISK-CSI-DRIVER-010
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements aws-ebs-csi-driver, external-provisioner, external-resizer, node-driver-reg..."
+    summary: Completes Azure block storage beside Azure Files.
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4248580caa4aa5c9
+  - id: FEAT-AZUREDISK-CSI-DRIVER-011
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Azure Disk CSI Driver strictly as an optional external Azure block-storage Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "0b1b0a0ff3cc563e"
+  - id: FEAT-AZUREDISK-CSI-DRIVER-012
+    kind: feature
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 Azure Managed Disk CSI driver (v1.36.4, 169 stars, 239 f..."
+    summary: "Offers the official Apache-2.0 Azure Managed Disk CSI driver (v1.36.4, 169 stars, 239 forks, 1 issue) with three patched minor lines, SECURITY_CONTACTS, and zero published advis..."
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7d710f256ebcfa6e
+  - id: FEAT-AZUREFILE-CSI-DRIVER-001
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Azure Files CSI plugin (pkg/)
+    summary: Provisions and mounts Azure File shares over SMB and NFSv4.1 protocols for ReadWriteMany Kubernetes workloads.
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5eea988d68c64a05
+  - id: FEAT-AZUREFILE-CSI-DRIVER-002
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Helm chart & manifest packaging (charts/, deploy/)"
+    summary: Ships versioned Helm charts and raw deployment templates across Linux and Windows nodes.
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7053bf4f6e02eba7
+  - id: FEAT-AZUREFILE-CSI-DRIVER-003
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Support matrix & license notices (support.md, LICENSES, RELEASE.md)"
+    summary: "Documents supported Kubernetes versions, feature limits, and attribution files."
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 76057d2064ce48f9
+  - id: FEAT-AZUREFILE-CSI-DRIVER-004
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container scan exceptions (.trivyignore, .golangci.yml)"
+    summary: Tracks explicit vulnerability scan suppressions and Go lint rules.
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cac5b41c7e7f0cfb
+  - id: FEAT-AZUREFILE-CSI-DRIVER-005
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Vendored dependency tree (vendor/)
+    summary: Pins Go dependency sources inside the repository.
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 41052534d055757b
+  - id: FEAT-AZUREFILE-CSI-DRIVER-006
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Test & CI automation (test/, hack/, Makefile)"
+    summary: Runs automated SMB/NFS provisioning and mount verification.
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c80ca15e9b17304f
+  - id: FEAT-AZUREFILE-CSI-DRIVER-007
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Parallel maintenance cadence (v1.35.11, v1.34.11, v1.35.10, v1.34.10, v1.35.9)"
+    summary: "Active patches across concurrent minor lines, pushed 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2a15108a684e987a
+  - id: FEAT-AZUREFILE-CSI-DRIVER-008
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Extremely low open backlog (3 open issues across 179 stars)
+    summary: "Mature, narrowly scoped production driver."
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2882dabbbf7a2835
+  - id: FEAT-AZUREFILE-CSI-DRIVER-009
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security contact layout
+    summary: "Ships SECURITY_CONTACTS and GitHub securityPolicyUrl, without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d4a56443684c37b9
+  - id: FEAT-AZUREFILE-CSI-DRIVER-010
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements aws-efs-csi-driver, external-provisioner, node-driver-registrar, & azuredis..."
+    summary: Completes Azure ReadWriteMany storage beside Managed Disks.
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 85a79644ed2f3729
+  - id: FEAT-AZUREFILE-CSI-DRIVER-011
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Azure File CSI Driver strictly as an optional external Azure shared-storage Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ee26de8dd47336f3
+  - id: FEAT-AZUREFILE-CSI-DRIVER-012
+    kind: feature
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 Azure Files CSI driver (v1.35.11, 179 stars, 192 forks, ..."
+    summary: "Offers the official Apache-2.0 Azure Files CSI driver (v1.35.11, 179 stars, 192 forks, 3 issues) with SMB/NFSv4.1 support, SECURITY_CONTACTS, and zero published advisories."
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c596de61007268af
   - id: FEAT-BACKSTAGE-001
     kind: feature
     source_slug: backstage
@@ -65753,6 +66329,726 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ef4da925b8fc4941
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-001
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Azure infrastructure controllers (controllers/, api/, azure/, pkg/, internal/)"
+    summary: "Reconciles AzureCluster, AzureMachine, VNet, load balancers, and AKS managed control-plane resources declaratively."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b4034738d38f877e
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-002
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Identity abstraction (AzureClusterIdentity)
+    summary: "Centralizes Azure authentication modes (client secret, cert path, user-assigned managed identity) — the exact boundary impacted by all four 2026-12-18 advisories."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 55fc7d7495b6016d
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-003
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-branch security release (v1.29.0, v1.28.2, v1.27.2, v1.26.3)"
+    summary: Four branches released on 2026-12-18 addressing tenant-isolation and arbitrary file-read vulnerabilities.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4bc2fe2ad0ef0801
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-004
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Experimental & feature toggles (exp/, feature/)"
+    summary: Gates preview Azure capabilities behind explicit flags.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 46bdb103fef97a8e
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-005
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Templates & compatibility metadata (templates/, metadata.yaml, PROJECT)"
+    summary: Drives clusterctl deployments across self-managed Azure VMs and AKS.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 52f0e783be846994
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-006
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Testing & conformance harnesses (test/, conformance.mk, e2e.mk, cloudbuild.yaml)"
+    summary: Validates Kubernetes conformance and Azure E2E lifecycles.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fa373b7617b0d39c
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-007
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Developer workflow & AI guidance (Tiltfile, AGENTS.md, CLAUDE.md, SUPPORT.md)"
+    summary: Documents local loops and contributor standards.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f937c2f368fefde
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-008
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SIG Cluster Lifecycle ownership (OWNERS, OWNERS_ALIASES, SECURITY_CONTACTS)"
+    summary: "Ships SECURITY_CONTACTS and GitHub securityPolicyUrl, without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ff0bbdd5ec4676f
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-009
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Critical multi-tenant lesson (2026-12-18 wave)
+    summary: "Cross-namespace credential theft (CVE-2026-153060), missing allowedNamespaces enforcement (CVE-2026-150035), controller pod file read (CVE-2026-153059), and managed-identity imp..."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8c2485461552459d
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-010
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements cluster-api, cluster-api-operator, cluster-api-provider-aws, image-builder,..."
+    summary: Forms the Azure Cluster API stack.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a66fe1e6db072a6b
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-011
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Cluster API Provider Azure strictly as an optional external Azure lifecycle Interop provider pinned at patched ...
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9fbdbd0a2a0d2d6c
+  - id: FEAT-CLUSTER-API-PROVIDER-AZURE-012
+    kind: feature
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 Kubernetes SIG Azure provider (v1.29.0, 342 stars, 496 f..."
+    summary: "Offers the official Apache-2.0 Kubernetes SIG Azure provider (v1.29.0, 342 stars, 496 forks, 50 issues) with rapid simultaneous four-branch security patching (2026-12-18)."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L200
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2861c194ecf1ccc7
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-001
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "GCP infrastructure controllers (controllers/, api/, cloud/, pkg/)"
+    summary: "Reconciles GCPCluster, GCPMachine, VPC networks, subnets, load balancers, and GKE resources declaratively."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45d364c35e24f303
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-002
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Admission & conversion webhooks (webhooks/)
+    summary: Validates GCP specs and converts between Cluster API API versions cleanly.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c964c85e2af0674a
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-003
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Experimental & feature gates (exp/, feature/)"
+    summary: Isolates preview Google Cloud capabilities behind explicit toggles.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a4840e7e1e1319a8
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-004
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Templates & metadata (templates/, config/, metadata.yaml, clusterctl-settings.json)"
+    summary: Drives clusterctl deployments across GCE and GKE topologies.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f1ee4e1742eccbe
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-005
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Local dev & CI (Tiltfile, tilt-provider.json, cloudbuild.yaml, cloudbuild-nightly.yaml)"
+    summary: Supports reproducible Tilt loops and nightly Cloud Build verification.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f90c21fe64d53f53
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-006
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "AI contribution policy (AGENTS.md, AI_POLICY.md)"
+    summary: Documents explicit repository expectations for agent-assisted contributions.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0e429a1540dace31
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-007
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SIG Cluster Lifecycle ownership (OWNERS, OWNERS_ALIASES, SECURITY_CONTACTS)"
+    summary: Maintained under official Kubernetes SIG governance.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ed4220fd37f932f2
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-008
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Steady 2026 cadence (v1.14.0, v1.13.1, v1.13.0, v1.12.0, v1.10.1)"
+    summary: "Five releases shipped across eight months through December 2026, with pushes on 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 587b75fa7f1c7964
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-009
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Low open backlog (43 open issues across 234 stars)
+    summary: Focused Google Cloud provider scope.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 40a82c4710483372
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-010
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements cluster-api, cluster-api-operator, cluster-api-provider-aws, image-builder,..."
+    summary: Completes Google Cloud coverage inside Cluster API.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd1165c04438f0b6
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-011
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Cluster API Provider GCP strictly as an optional external GCP fleet Interop provider (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f11c5460b0635ae9
+  - id: FEAT-CLUSTER-API-PROVIDER-GCP-012
+    kind: feature
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the official Apache-2.0 Kubernetes SIG GCP provider (v1.14.0, 234 stars, 243 f..."
+    summary: "Provides the official Apache-2.0 Kubernetes SIG GCP provider (v1.14.0, 234 stars, 243 forks, 43 issues) with AI_POLICY.md, SECURITY_CONTACTS, and zero published advisories."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b685c020b3172e64
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-001
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "vSphere infrastructure controllers (controllers/, api/, pkg/, internal/)"
+    summary: "Reconciles VSphereCluster, VSphereMachine, VSphereVM, and vCenter network/storage resources declaratively."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8426c25e43c3acc3
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-002
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Admission & conversion webhooks (webhooks/)
+    summary: Validates vSphere specs and handles Cluster API API-version conversion.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce10e1f6171864c1
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-003
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Templates & packaging (templates/, packaging/, config/)"
+    summary: Publishes versioned clusterctl templates (templates/v1.38.0) and provider manifests.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c35bca2acc3f2ce8
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-004
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Feature flags (feature/)
+    summary: Gates optional preview vSphere features behind explicit runtime toggles.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b047258581adb51
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-005
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Compatibility metadata (metadata.yaml, clusterctl-settings.json)"
+    summary: Maps provider release lines cleanly to upstream cluster-api contracts.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c06698e586c0b707
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-006
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CI & local dev tooling (cloudbuild.yaml, tilt-provider.yaml, .golangci.yml, .golangci-k..."
+    summary: "Automates API lint rules, Cloud Build checks, and local Tilt loops."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e8b0ad415e28709a
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-007
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SIG Cluster Lifecycle governance (OWNERS, OWNERS_ALIASES, AGENTS.md, SECURITY_CONTACTS)"
+    summary: Maintains official Kubernetes SIG ownership and agent contribution rules.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a3f862e312665467
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-008
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Parallel December 2026 releases (v1.18.0, v1.17.1, v1.16.2)"
+    summary: "Three maintained minor branches patched inside one week, with commits pushed 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aaf47ace9cbd06c0
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-009
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Moderate open backlog (52 open issues across 421 stars)
+    summary: Focused on vCenter compatibility and Cluster API upgrades.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7c1084d943174156
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-010
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements cluster-api, cluster-api-operator, cluster-api-provider-aws, cluster-api-pr..."
+    summary: Extends Cluster API onto private on-prem vSphere clouds.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 043ce34ea175330f
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-011
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Cluster API Provider vSphere strictly as an optional external on-prem fleet Interop provider (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 684a9bdbd010c3dc
+  - id: FEAT-CLUSTER-API-PROVIDER-VSPHERE-012
+    kind: feature
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the official Apache-2.0 Kubernetes SIG vSphere provider (v1.18.0, 421 stars, 3..."
+    summary: "Provides the official Apache-2.0 Kubernetes SIG vSphere provider (v1.18.0, 421 stars, 338 forks, 52 issues) with three maintained patch lines, SECURITY_CONTACTS, and zero publis..."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 86b356c604967140
   - id: FEAT-CMCTL-001
     kind: feature
     source_slug: cmctl
@@ -83353,6 +84649,226 @@ items:
     approved_at: 2026-12-20
     decision_note: "Approved clean-room MIT pure-Rust concept from Disqualified dossier; zero code, prompt, or schema reuse."
     fingerprint: f9922445d16335e2
+  - id: FEAT-CSI-DRIVER-SPIFFE-001
+    kind: feature
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Ephemeral SPIFFE SVID mounting (cmd/, internal/)"
+    summary: "Intercepts pod CSI volume mounts, generates private keys strictly on node tmpfs, submits CSRs to cert-manager, and writes short-lived X.509 SVID certificates."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cf1fae8122365e85
+  - id: FEAT-CSI-DRIVER-SPIFFE-002
+    kind: feature
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: No private keys in etcd
+    summary: Keeps workload private keys out of Kubernetes Secrets and API server storage completely.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6d2dccb15ece46c6
+  - id: FEAT-CSI-DRIVER-SPIFFE-003
+    kind: feature
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Approver & trust integration
+    summary: Designed to run beside approver-policy for SPIFFE URI validation and trust-manager for CA bundle distribution.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e3e615452e555ee2
+  - id: FEAT-CSI-DRIVER-SPIFFE-004
+    kind: feature
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Design docs & manifests (design/, deploy/, make/)"
+    summary: "Documents trust-domain architecture, Helm packaging, and build automation."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f5048e73274531ff
+  - id: FEAT-CSI-DRIVER-SPIFFE-005
+    kind: feature
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Verification suite (test/)
+    summary: "Exercises certificate issuance, automatic renewal, and pod mount lifecycle."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b25a8e7b2a4c1314
+  - id: FEAT-CSI-DRIVER-SPIFFE-006
+    kind: feature
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance & vendor sync (OWNERS, OWNERS_ALIASES, RELEASE.md, klone.yaml, LICENSES, SEC..."
+    summary: Follows standard CNCF cert-manager subproject hygiene.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 17a3b1ebb94fc749
+  - id: FEAT-CSI-DRIVER-SPIFFE-007
+    kind: feature
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active 2026 release pace (v0.16.0, v0.15.1, v0.15.0, v0.14.0, v0.13.0)"
+    summary: "Five releases shipped inside six months through November 2026, with pushes on 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 73e09c96130b9ba0
+  - id: FEAT-CSI-DRIVER-SPIFFE-008
+    kind: feature
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Very low open backlog (5 open issues across 90 stars)
+    summary: "Focused, actively maintained cert-manager component."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0595deb919453a34
+  - id: FEAT-CSI-DRIVER-SPIFFE-009
+    kind: feature
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements cert-manager, cert-manager-csi-driver, istio-csr, trust-manager, approver-p..."
+    summary: Completes CNCF workload-identity tooling beside SPIRE.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c54b0715c4dab8db
+  - id: FEAT-CSI-DRIVER-SPIFFE-010
+    kind: feature
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 cert-manager CSI Driver SPIFFE strictly as an optional external PKI Interop driver (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 348d6ddd0d32e273
+  - id: FEAT-CSI-DRIVER-SPIFFE-011
+    kind: feature
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a clean Apache-2.0 cert-manager SPIFFE CSI driver (v0.16.0, 90 stars, 32 forks, ..."
+    summary: "Offers a clean Apache-2.0 cert-manager SPIFFE CSI driver (v0.16.0, 90 stars, 32 forks, 5 issues) with SECURITY.md, ephemeral tmpfs key generation, active December 2026 releases,..."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0038164a65bfece4
   - id: FEAT-CUA-001
     kind: feature
     source_slug: cua
@@ -119653,6 +121169,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ea8aeb7937e4ff62
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-001
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "GCE Persistent Disk CSI plugin (cmd/, pkg/)"
+    summary: "Manages provisioning, attaching, mounting, snapshotting, and resizing zonal and regional Google Persistent Disks."
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cdc40c10ed97ae7b
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-002
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Cross-OS & helper containers (Dockerfile, Dockerfile.Windows, Dockerfile.debug, Dockerf..."
+    summary: Supports Linux and Windows workers plus topology node labeling.
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e99d183af1c89152
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-003
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Credential helpers (creds/)
+    summary: Encapsulates GCP authentication flows including Workload Identity and scoped service accounts.
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a8312a981f139785
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-004
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Deployment & examples (deploy/, examples/, docs/)"
+    summary: "Ships Kustomize manifests, StorageClass profiles, and snapshot/encryption guides."
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 696b48224bc7ba1f
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-005
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Vendored dependency tree (vendor/, release-tools/)"
+    summary: Pins Go dependencies cleanly and reuses shared Kubernetes CSI release tooling.
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3fccf0eba4ba328c
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-006
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Test & CI automation (test/, hack/, cloudbuild.yaml)"
+    summary: Executes automated volume lifecycle verification on Cloud Build.
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d4f03d0a8b3fe248
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-007
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Parallel LTS-style maintenance (v1.30.1, v1.26.15, v1.20.12, v1.17.21)"
+    summary: "Four release lines patched simultaneously on 2026-12-22, with pushes on 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d93a1a75e906ee66
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-008
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SIG Storage ownership (OWNERS, OWNERS_ALIASES, SECURITY_CONTACTS)"
+    summary: "Ships SECURITY_CONTACTS and GitHub securityPolicyUrl, without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 313e2b2db6fd95ba
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-009
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Moderate open backlog (66 open issues across 185 stars)
+    summary: "Tracks GCE Hyperdisk, Windows node, and GKE parity requests."
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f184ed0a98c3548c
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-010
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements aws-ebs-csi-driver, external-provisioner, external-resizer, node-driver-reg..."
+    summary: Completes GCP block storage inside multi-cloud CSI.
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 959450a61f9b4b6d
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-011
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 GCP Compute Persistent Disk CSI Driver strictly as an optional external GCP storage Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0c1b21baf4174e22
+  - id: FEAT-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-012
+    kind: feature
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 GCE Persistent Disk CSI driver (v1.30.1, 185 stars, 214 ..."
+    summary: "Offers the official Apache-2.0 GCE Persistent Disk CSI driver (v1.30.1, 185 stars, 214 forks, 66 issues) with four parallel patched branches, Windows support, SECURITY_CONTACTS,..."
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7f65ed73635b7e90
   - id: FEAT-GEMINI-CLI-001
     kind: feature
     source_slug: gemini-cli
@@ -181893,6 +183649,246 @@ items:
     approved_at: 2026-12-20
     decision_note: Approved Foundation capability reused behind a first-party Sharbh trait.
     fingerprint: 4fb4eae61e9fdf9c
+  - id: FEAT-LIVENESSPROBE-001
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: CSI Probe RPC bridge (cmd/)
+    summary: Queries the sibling CSI driver Unix socket using the standard Probe RPC and translates status into an HTTP /healthz endpoint for kubelet.
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3519b2d96d29c2d9
+  - id: FEAT-LIVENESSPROBE-002
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Cross-OS container builds (Dockerfile, Dockerfile.Windows)"
+    summary: Supports Linux and Windows Kubernetes worker nodes.
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b116fa01d4eff3cb
+  - id: FEAT-LIVENESSPROBE-003
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Reference manifests (deployment/, hack/)"
+    summary: Demonstrates pod-local sidecar wiring and probe timeout settings.
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45e52ac3335901e3
+  - id: FEAT-LIVENESSPROBE-004
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Shared CSI release tooling (release-tools/, CHANGELOG/)"
+    summary: "Reuses standard kubernetes-csi build, verification, and changelog conventions."
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cb3db473ab97fbdb
+  - id: FEAT-LIVENESSPROBE-005
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Vendored Go dependencies (vendor/)
+    summary: Pins dependency sources cleanly inside the repository.
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2f926479ebf715f6
+  - id: FEAT-LIVENESSPROBE-006
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Upstream CI pipelines (cloudbuild.yaml, .cloudbuild.sh, .prow.sh)"
+    summary: Executes Kubernetes Prow and Cloud Build verification.
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 88154f146b529f27
+  - id: FEAT-LIVENESSPROBE-007
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SIG Storage ownership (OWNERS, OWNERS_ALIASES, SECURITY_CONTACTS)"
+    summary: Maintained under official Kubernetes CSI governance.
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f359d4dbce8a0576
+  - id: FEAT-LIVENESSPROBE-008
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Steady v2.x cadence (v2.20.1, v2.20.0, v2.19.0, v2.18.0, v2.17.0)"
+    summary: "Five releases across fourteen months through November 2026, with pushes on 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 46c4ceb469ec5069
+  - id: FEAT-LIVENESSPROBE-009
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Near-zero backlog (1 open issue across 102 stars)
+    summary: "Minimal, highly stable single-purpose sidecar."
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98d4bc2670fdf6ec
+  - id: FEAT-LIVENESSPROBE-010
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements external-provisioner, external-attacher, external-resizer, & node-driver-re..."
+    summary: Completes the core kubernetes-csi sidecar matrix.
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cdbf6edb4c838d6f
+  - id: FEAT-LIVENESSPROBE-011
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 CSI Livenessprobe strictly as an optional storage health sidecar Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e8ac7ec0de29271e
+  - id: FEAT-LIVENESSPROBE-012
+    kind: feature
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 Kubernetes CSI health-check sidecar (v2.20.1, 102 stars,..."
+    summary: "Offers the official Apache-2.0 Kubernetes CSI health-check sidecar (v2.20.1, 102 stars, 128 forks, 1 issue) with Linux/Windows images, SECURITY_CONTACTS, and zero published advi..."
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8e6e3c7865b58fb4
   - id: FEAT-LLAMA-CPP-001
     kind: feature
     source_slug: llama-cpp
@@ -344053,6 +346049,246 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 08748483cd10a408
+  - id: PAIN-AZUREDISK-CSI-DRIVER-001
+    kind: pain-point
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Out-of-tree Azure Disk CSI vs. legacy in-tree plugin
+    summary: Decouples Managed Disk updates from Kubernetes releases while requiring explicit chart/identity management (v1.36.4).
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a7980525ddab8137
+  - id: PAIN-AZUREDISK-CSI-DRIVER-002
+    kind: pain-point
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go driver vs. pure Rust
+    summary: "Official Microsoft/Kubernetes SIG driver, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3b7ab001e2014218
+  - id: PAIN-AZUREDISK-CSI-DRIVER-003
+    kind: pain-point
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cloud storage drivers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f374ccb57dc8aa72
+  - id: PAIN-AZUREDISK-CSI-DRIVER-004
+    kind: pain-point
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Persisting static Azure service-principal secrets inside cluster manifests.
+    summary: Persisting static Azure service-principal secrets inside cluster manifests.
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6fa5074b40fb37bc
+  - id: PAIN-AZUREDISK-CSI-DRIVER-005
+    kind: pain-point
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Leaving unreviewed .trivyignore.yaml exceptions across releases.
+    summary: Leaving unreviewed .trivyignore.yaml exceptions across releases.
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e0f090b59f891ca9
+  - id: PAIN-AZUREDISK-CSI-DRIVER-006
+    kind: pain-point
+    source_slug: azuredisk-csi-driver
+    source_name: Azure Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding cloud CSI drivers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding cloud CSI drivers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/azuredisk-csi-driver/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3cb9ee3d60687b53
+  - id: PAIN-AZUREFILE-CSI-DRIVER-001
+    kind: pain-point
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Azure Files RWX vs. Managed Disks
+    summary: "Enables multi-pod shared filesystems over SMB/NFS, trading lower random IOPS and network protocol complexity (v1.35.11)."
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8cc0b1a5932a61bb
+  - id: PAIN-AZUREFILE-CSI-DRIVER-002
+    kind: pain-point
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go driver vs. pure Rust
+    summary: "Official Microsoft/Kubernetes SIG driver, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b44e08e772909487
+  - id: PAIN-AZUREFILE-CSI-DRIVER-003
+    kind: pain-point
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cloud storage drivers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43e0cab94e4b7255
+  - id: PAIN-AZUREFILE-CSI-DRIVER-004
+    kind: pain-point
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Persisting broad shared storage-account keys inside ordinary namespace Secrets.
+    summary: Persisting broad shared storage-account keys inside ordinary namespace Secrets.
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fbca914a625c47f5
+  - id: PAIN-AZUREFILE-CSI-DRIVER-005
+    kind: pain-point
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Leaving unreviewed .trivyignore entries across release cycles.
+    summary: Leaving unreviewed .trivyignore entries across release cycles.
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c552d12dd5b486eb
+  - id: PAIN-AZUREFILE-CSI-DRIVER-006
+    kind: pain-point
+    source_slug: azurefile-csi-driver
+    source_name: Azure File CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding cloud CSI drivers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding cloud CSI drivers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/azurefile-csi-driver/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7ef954e0f882f934
   - id: PAIN-BACKSTAGE-001
     kind: pain-point
     source_slug: backstage
@@ -359793,6 +362029,366 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3be084a38dad8d47
+  - id: PAIN-CLUSTER-API-PROVIDER-AZURE-001
+    kind: pain-point
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: CAPZ vs. Terraform/Bicep
+    summary: "Offers declarative continuous reconciliation of Azure VMs and AKS clusters, creating a high-value multi-tenant identity boundary (AzureClusterIdentity)."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 538a7a9cb6c0c061
+  - id: PAIN-CLUSTER-API-PROVIDER-AZURE-002
+    kind: pain-point
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go provider vs. pure Rust
+    summary: "Official SIG Cluster Lifecycle provider, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fe7dccd700444b13
+  - id: PAIN-CLUSTER-API-PROVIDER-AZURE-003
+    kind: pain-point
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cloud fleet providers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L109
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bee832c00a279844
+  - id: PAIN-CLUSTER-API-PROVIDER-AZURE-004
+    kind: pain-point
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Letting tenant-editable CRDs supply controller-local filesystem paths (certPath, creden..."
+    summary: "Letting tenant-editable CRDs supply controller-local filesystem paths (certPath, credentials paths)."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c4c3acdfe17cfe77
+  - id: PAIN-CLUSTER-API-PROVIDER-AZURE-005
+    kind: pain-point
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Enforcing namespace allowlists inconsistently across sibling controllers.
+    summary: Enforcing namespace allowlists inconsistently across sibling controllers.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b91b59579cde4dcf
+  - id: PAIN-CLUSTER-API-PROVIDER-AZURE-006
+    kind: pain-point
+    source_slug: cluster-api-provider-azure
+    source_name: Cluster API Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go cloud providers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go cloud providers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-azure/README.md#L212
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b50c4ccba01064db
+  - id: PAIN-CLUSTER-API-PROVIDER-GCP-001
+    kind: pain-point
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: CAPG vs. Terraform/Config Connector
+    summary: "Brings continuous Kubernetes-native self-healing fleets, adding a standing management cluster and IAM surface (v1.14.0)."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bd22556b6bc252c7
+  - id: PAIN-CLUSTER-API-PROVIDER-GCP-002
+    kind: pain-point
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go provider vs. pure Rust
+    summary: "Official SIG Cluster Lifecycle provider, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0734c4cbc64d0e94
+  - id: PAIN-CLUSTER-API-PROVIDER-GCP-003
+    kind: pain-point
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cloud fleet providers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b69f0c662094a707
+  - id: PAIN-CLUSTER-API-PROVIDER-GCP-004
+    kind: pain-point
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Mounting long-lived JSON service-account keys inside cluster controllers.
+    summary: Mounting long-lived JSON service-account keys inside cluster controllers.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ec5b1b92d5654afc
+  - id: PAIN-CLUSTER-API-PROVIDER-GCP-005
+    kind: pain-point
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Granting project-owner IAM roles when scoped compute roles suffice.
+    summary: Granting project-owner IAM roles when scoped compute roles suffice.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 912a0375f3e3ae31
+  - id: PAIN-CLUSTER-API-PROVIDER-GCP-006
+    kind: pain-point
+    source_slug: cluster-api-provider-gcp
+    source_name: Cluster API Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go infrastructure providers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go infrastructure providers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-gcp/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e026fdd66e2cd172
+  - id: PAIN-CLUSTER-API-PROVIDER-VSPHERE-001
+    kind: pain-point
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: CAPV vs. manual vCenter automation
+    summary: "Brings declarative self-healing Kubernetes lifecycle to on-prem VMware fleets, adding a standing management cluster holding vCenter credentials (v1.18.0)."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 46671d213387a6ca
+  - id: PAIN-CLUSTER-API-PROVIDER-VSPHERE-002
+    kind: pain-point
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go provider vs. pure Rust
+    summary: "Official SIG Cluster Lifecycle implementation, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eebcd4f2d1ee9d6b
+  - id: PAIN-CLUSTER-API-PROVIDER-VSPHERE-003
+    kind: pain-point
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps hypervisor fleet providers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 04c74a9f85681f2c
+  - id: PAIN-CLUSTER-API-PROVIDER-VSPHERE-004
+    kind: pain-point
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Reusing global vCenter administrator accounts inside automated controllers.
+    summary: Reusing global vCenter administrator accounts inside automated controllers.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d1b25707075fb402
+  - id: PAIN-CLUSTER-API-PROVIDER-VSPHERE-005
+    kind: pain-point
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Disabling TLS verification against internal hypervisor endpoints.
+    summary: Disabling TLS verification against internal hypervisor endpoints.
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7fceb80951765f67
+  - id: PAIN-CLUSTER-API-PROVIDER-VSPHERE-006
+    kind: pain-point
+    source_slug: cluster-api-provider-vsphere
+    source_name: Cluster API Provider vSphere
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go infrastructure providers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go infrastructure providers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/cluster-api-provider-vsphere/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e186e93b8a720a11
   - id: PAIN-CMCTL-001
     kind: pain-point
     source_slug: cmctl
@@ -369653,6 +372249,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 8a5865f777907524
+  - id: PAIN-CSI-DRIVER-SPIFFE-001
+    kind: pain-point
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: csi-driver-spiffe vs. spire
+    summary: "Reuses existing cert-manager issuers and CRDs without running a separate SPIRE server, trading smaller community scale (90 stars) and pre-1.0 churn (v0.16.0)."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1fd1558c0f897b44
+  - id: PAIN-CSI-DRIVER-SPIFFE-002
+    kind: pain-point
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go CSI driver vs. pure Rust
+    summary: "Official cert-manager subproject, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 249bbefe04f373bc
+  - id: PAIN-CSI-DRIVER-SPIFFE-003
+    kind: pain-point
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps PKI CSI drivers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bd8662bfd47bad9f
+  - id: PAIN-CSI-DRIVER-SPIFFE-004
+    kind: pain-point
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Issuing SPIFFE workload identities without strict approver-policy URI checks.
+    summary: Issuing SPIFFE workload identities without strict approver-policy URI checks.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b4311b0937438c75
+  - id: PAIN-CSI-DRIVER-SPIFFE-005
+    kind: pain-point
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Storing workload TLS private keys persistently inside etcd Secrets.
+    summary: Storing workload TLS private keys persistently inside etcd Secrets.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ead42736f8b778ea
+  - id: PAIN-CSI-DRIVER-SPIFFE-006
+    kind: pain-point
+    source_slug: csi-driver-spiffe
+    source_name: cert-manager CSI Driver SPIFFE
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go PKI CSI drivers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go PKI CSI drivers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-spiffe/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 86d0d5dcbeea7489
   - id: PAIN-CUA-001
     kind: pain-point
     source_slug: cua
@@ -388313,6 +391029,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 6ad3b230c4769bda
+  - id: PAIN-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-001
+    kind: pain-point
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Out-of-tree PD CSI driver vs. legacy in-tree plugin
+    summary: Decouples GCP disk features from Kubernetes minor releases while requiring IAM/Workload Identity setup (v1.30.1).
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6247ff0428f116a3
+  - id: PAIN-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-002
+    kind: pain-point
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go driver vs. pure Rust
+    summary: "Official Google/Kubernetes SIG driver, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7ffd34e29f904204
+  - id: PAIN-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-003
+    kind: pain-point
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cloud storage drivers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 35b0bd38e2a772be
+  - id: PAIN-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-004
+    kind: pain-point
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Deploying static JSON credential files instead of short-lived Workload Identity.
+    summary: Deploying static JSON credential files instead of short-lived Workload Identity.
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d3421d929ba5554
+  - id: PAIN-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-005
+    kind: pain-point
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping debug container variants into privileged production node DaemonSets.
+    summary: Shipping debug container variants into privileged production node DaemonSets.
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d8198f7d8df466dc
+  - id: PAIN-GCP-COMPUTE-PERSISTENT-DISK-CSI-DRIVER-006
+    kind: pain-point
+    source_slug: gcp-compute-persistent-disk-csi-driver
+    source_name: GCP Compute Persistent Disk CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding cloud CSI drivers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding cloud CSI drivers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/gcp-compute-persistent-disk-csi-driver/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: db37cfb3d8fc308f
   - id: PAIN-GEMINI-CLI-001
     kind: pain-point
     source_slug: gemini-cli
@@ -421733,6 +424569,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 3d7781575c57b722
+  - id: PAIN-LIVENESSPROBE-001
+    kind: pain-point
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Sidecar livenessprobe vs. driver-native HTTP health
+    summary: "Reuses official CSI RPC probing across vendors, adding one extra container per storage pod (v2.20.1)."
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5cbe92c761164a37
+  - id: PAIN-LIVENESSPROBE-002
+    kind: pain-point
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go sidecar vs. pure Rust
+    summary: "Official kubernetes-csi component, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d086b69511d3965b
+  - id: PAIN-LIVENESSPROBE-003
+    kind: pain-point
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps storage sidecars out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45df1ebc6f20abd8
+  - id: PAIN-LIVENESSPROBE-004
+    kind: pain-point
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Over-aggressive health probes that amplify transient latency into pod restart storms.
+    summary: Over-aggressive health probes that amplify transient latency into pod restart storms.
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0ab895da339357f9
+  - id: PAIN-LIVENESSPROBE-005
+    kind: pain-point
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping unpinned sidecar tags across cluster upgrade waves.
+    summary: Shipping unpinned sidecar tags across cluster upgrade waves.
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b3ffc79ce318bb8d
+  - id: PAIN-LIVENESSPROBE-006
+    kind: pain-point
+    source_slug: livenessprobe
+    source_name: CSI Livenessprobe
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go storage sidecars inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go storage sidecars inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/livenessprobe/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7f004518a96c79eb
   - id: PAIN-LLAMA-CPP-001
     kind: pain-point
     source_slug: llama-cpp
