@@ -17,8 +17,8 @@ assets:
   - path: brand/assets/social-preview.png
     width: 1280
     height: 640
-    bytes: 769188
-    sha256: a034036107d905a1844db44cf8aa9f5617e168955e3ed13d5a7fcea8b7f4a663
+    bytes: 896537
+    sha256: c945976034277967e1d834f7d0650d39c1197508694b089e43a9ad6bcd2e29ef
   - path: brand/social/avatar-mark-512.png
     width: 512
     height: 512
@@ -37,8 +37,8 @@ assets:
   - path: brand/social/youtube-banner-foundry.jpg
     width: 2560
     height: 1440
-    bytes: 355598
-    sha256: 659246018a6543b5eac57b1cedc39b272ea0fa3b58525829bcc1fed209b58e1b
+    bytes: 346587
+    sha256: ef14c6c894f8153a73a477fa58188c729f72a96378fd83a95178ece519a69b20
   - path: brand/social/og-foundry-1200x630.jpg
     width: 1200
     height: 630
@@ -47,8 +47,8 @@ assets:
   - path: brand/social/x-header-trinity-lockup.jpg
     width: 1500
     height: 500
-    bytes: 107796
-    sha256: 81332844a9104242505e3049adaeb5e1cc810c3f284e1d1bf9d9ff841886d17d
+    bytes: 114638
+    sha256: 8c0649378135e37f96fe614ae74843bc80e16f31a314d4c822cbed199b12d390
   - path: brand/wallpapers/desktop-sharbh-foundry-2560x1440.jpg
     width: 2560
     height: 1440

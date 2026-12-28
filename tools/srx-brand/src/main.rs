@@ -6,9 +6,9 @@ use std::process::ExitCode;
 fn print_usage() {
     println!("Usage:");
     println!(
-        "  srx-brand sync [--pillar sharbh|prangri|shulni|mandrh] [--repo <path>] [--master <path>] [--skip-social-card]"
+        "  srx-brand sync [--pillar sharbh|prangri|shulni|mandrh|tantrh] [--repo <path>] [--master <path>] [--skip-social-card]"
     );
-    println!("  srx-brand check [--pillar sharbh|prangri|shulni|mandrh] [--repo <path>]");
+    println!("  srx-brand check [--pillar sharbh|prangri|shulni|mandrh|tantrh] [--repo <path>]");
 }
 
 fn take_flag_value(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
