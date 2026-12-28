@@ -59,7 +59,7 @@ Five active defects affect data integrity, replay defense, mobile reliability, t
 * **Fence each database store:** Keep `state_dir/srxd.lock` as daemon lease and lock each database with `std::fs::File::try_lock()`.
 * **Stop silent guard drops:** Retire `srx-pty` `seen_keys` by monotonic `session.seq_id` after write checks. Refuse excess P-256 nonces with HTTP `429`.
 * **Cap gateway memory and protect cellular links (`RLY-06`):** Keep non-SVG and SVG buffers at `<= 8 MiB` each for `128` clients. Remove SVG double-read TOCTOU. Apply separate timeouts. Run `SseFanoutHub` inside `GatewayRuntimeState`.
-* **Deliver lossless UTF-8 and restart-safe reads (`PTY-25`):** Add stack UTF-8 carry in `SessionBuffer`. Add `CMD_SESSION_READ_V2` (`0x0046`) behind `CapFlags::PTY_CURSOR_V1` (`1u64 << 39`) while `N-1` to `N-4` peers keep `0x0043`.
+* **Deliver lossless UTF-8 and restart-safe reads (`PTY-25`):** Add stack UTF-8 carry in `SessionBuffer`. Add `CMD_SESSION_READ_V2` (`0x0046`) behind `CapFlags::PTY_CURSOR_V1` (`1u64 << 45`) while `N-1` to `N-4` peers keep `0x0043`.
 * **Isolate local preview origins (`V-33`):** Use `getrandom::fill` for `secret_key`, `forward_uuid`, and `daemon_nonce`. Strip restricted headers in `ssrf.rs` and `proxy_server.rs`. Record the wildcard HTTPS rule for `v0.4.0` in `specs/sandbox.md`.
 * **Keep `v0.1.0` minimal:** Add zero new crates, zero new workspace dependencies, zero ABI breaks, and zero speculative wire tags.
 * **Align seven stale items:** Update `specs/surfaces.md`, `specs/kernel.md`, `specs/collab.md`, `specs/pty.md`, `specs/proto.md`, `specs/sandbox.md`, and `crates/srx-tui/src/daemon.rs`.
@@ -181,7 +181,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | `OQ-1` | Where does cursor reset logic live? | Place a 30-line `TerminalCursorTracker` in `srx-kit`. Keep `srx-proto` DTO-only. |
 | `OQ-2` | Where do daemon and database locks live? | Keep `state_dir/srxd.lock` as daemon lease. Lock each database via `<db_path>.lock` with `std::fs::File::try_lock()`. |
-| `OQ-3` | How does `v2` cursor data cross IPC without harm to `N-1` to `N-4` peers? | Add `CMD_SESSION_READ_V2 = 0x0046` behind `CapFlags::PTY_CURSOR_V1 = 1u64 << 39` with `max_bytes: Option<u32>`. Avoid bits `1 << 32..=38` (already allocated on `main`) and `design/workbench.md` (`0x00D5`). |
+| `OQ-3` | How does `v2` cursor data cross IPC without harm to `N-1` to `N-4` peers? | Add `CMD_SESSION_READ_V2 = 0x0046` behind `CapFlags::PTY_CURSOR_V1 = 1u64 << 45` with `max_bytes: Option<u32>`. Avoid bits `1 << 32..=40` (already allocated on `main`), `1 << 41..=44` (reserved by `design/frontier.md`), and `design/workbench.md` (`0x00D5`). |
 
 ---
 
@@ -289,7 +289,7 @@ flowchart LR
 ### Pillar 4: Minimal Terminal Cursor Reads (`PTY-25`) and Preview Isolation (`V-33`)
 
 1. **DTO-only `srx-proto` contract (zero `workbench.md` collision):**
-   * Allocate `CapFlags::PTY_CURSOR_V1 = 1u64 << 39` in `crates/srx-proto/src/version.rs`.
+   * Allocate `CapFlags::PTY_CURSOR_V1 = 1u64 << 45` in `crates/srx-proto/src/version.rs`.
    * Allocate `CMD_SESSION_READ_V2 = 0x0046` in `crates/srx-proto/src/daemon_rpc.rs` and re-export in `version.rs::rpc_kind`.
    * Keep `CMD_SESSION_READ = 0x0043` and `SessionReadReq`/`SessionReadResp` unchanged for `N-1` to `N-4` peers.
    * Keep chunk-index sequence semantics (`next_seq += 1` per chunk) and fixed-width wire integers (`Option<u32>`):
@@ -382,7 +382,7 @@ All counters use crate-local `AtomicU64` values with `pub fn <name>() -> u64` re
 2. `specs/kernel.md` (§3.5, §3.10, §6): align lock name `srxd.lock`. Document `<db_path>.lock` and `K-INV-22`. Align schema note to `KERNEL_SCHEMA_VERSION` (`KERNEL_V13_USER_VERSION`).
 3. `specs/collab.md` (§6.3): record `RLY-06`, `SseFanoutHub` inside `GatewayRuntimeState`, and `MAX_CONCURRENT_SVG_VALIDATIONS = 8`.
 4. `specs/pty.md`: document Plane A (`PackedViewportFrameV1`) and Plane B (`CMD_SESSION_READ_V2 = 0x0046`), `srx-pty` retirement, and `PTY-25`.
-5. `specs/proto.md`: document `CapFlags::PTY_CURSOR_V1 = 1u64 << 39`, `CMD_SESSION_READ_V2 = 0x0046`, and `LocalRpcClient::connect_with_caps`.
+5. `specs/proto.md`: document `CapFlags::PTY_CURSOR_V1 = 1u64 << 45`, `CMD_SESSION_READ_V2 = 0x0046`, and `LocalRpcClient::connect_with_caps`.
 6. `specs/sandbox.md`: align `V-33`, `try_new`, `forward_uuid`, `ssrf.rs` and `proxy_server.rs` header rules, no-pool rule, and `v0.4.0` wildcard HTTPS policy.
 7. `crates/srx-tui/src/daemon.rs` (`lines 1314-1391`): fix all `7` shifted opcode doc comments (`0x0040`, `0x0043`, `0x0042`, `0x0045`, `0x0051`, `0x003B`, `0x003A`).
 
@@ -430,7 +430,7 @@ All counters use crate-local `AtomicU64` values with `pub fn <name>() -> u64` re
 
 * **Pros:** Mirrors the client state machine in Poracode across surfaces.
 * **Cons:** Collides with `design/workbench.md` (`1 << 32`, `0x00D5`). Leaks a `200 KiB` buffer and UTF-16 rules into `srx-proto`. Duplicates `PredictiveTerminalState`.
-* **Reason for Rejection:** DTO-only `srx-proto` (`0x0046`, `1 << 39`, `Option<u32>`), UTF-8 carry in `SessionBuffer`, and a 30-line `srx-kit` helper fix every terminal cursor defect without duplicate buffers or opcode collision.
+* **Reason for Rejection:** DTO-only `srx-proto` (`0x0046`, `1 << 45`, `Option<u32>`), UTF-8 carry in `SessionBuffer`, and a 30-line `srx-kit` helper fix every terminal cursor defect without duplicate buffers or opcode collision.
 
 ### Alternative 8: Media Ping-Pong Double Buffer
 
@@ -536,7 +536,7 @@ Execute phases in order. Run each checkpoint command after its phase.
 ### Phase 1: Wire Contracts and Cursor Helper (`srx-proto`, `srx-kit`)
 
 1. **`crates/srx-proto/src/version.rs` (Modify):**
-   * Allocate `CapFlags::PTY_CURSOR_V1 = 1u64 << 39`.
+   * Allocate `CapFlags::PTY_CURSOR_V1 = 1u64 << 45`.
    * Re-export `CMD_SESSION_READ_V2` inside `pub mod rpc_kind`.
    * Update the PTY opcode range comment.
 
@@ -561,7 +561,7 @@ Execute phases in order. Run each checkpoint command after its phase.
    * Re-export `TerminalCursorTracker`, `CursorUpdate`, `CursorResetReason`, and `pty_cursor_resync_total`.
 
 6. **`crates/srx-proto/tests/hardening.rs` (Modify):**
-   * Assert `CapFlags::PTY_CURSOR_V1.bits() == 1u64 << 39` and `CMD_SESSION_READ_V2 == 0x0046`.
+   * Assert `CapFlags::PTY_CURSOR_V1.bits() == 1u64 << 45` and `CMD_SESSION_READ_V2 == 0x0046`.
    * Test `SessionReadV2Req`/`Resp` round-trip and legacy `N-1` to `N-4` `SessionReadResp` decode.
 
 * **Checkpoint 1:** `cargo test -p srx-proto -p srx-kit && cargo check -p srx-proto --no-default-features && cargo check -p srx-kit --target wasm32-unknown-unknown`
