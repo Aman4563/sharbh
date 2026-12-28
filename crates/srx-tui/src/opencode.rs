@@ -238,25 +238,46 @@ impl PickerModal {
             .collect()
     }
 
+    /// Clamps `selected` into the current filtered result range (`#756`).
+    pub fn clamp_selection(&mut self) {
+        let len = self.filtered().len();
+        self.selected = if len == 0 {
+            0
+        } else {
+            self.selected.min(len - 1)
+        };
+    }
+
     /// Moves selection downward safely.
     pub fn select_next(&mut self) {
         let len = self.filtered().len();
-        if len > 0 {
-            self.selected = (self.selected + 1) % len;
+        if len == 0 {
+            self.selected = 0;
+        } else {
+            let cur = self.selected.min(len - 1);
+            self.selected = (cur + 1) % len;
         }
     }
 
     /// Moves selection upward safely.
     pub fn select_prev(&mut self) {
         let len = self.filtered().len();
-        if len > 0 {
-            self.selected = (self.selected + len - 1) % len;
+        if len == 0 {
+            self.selected = 0;
+        } else {
+            let cur = self.selected.min(len - 1);
+            self.selected = (cur + len - 1) % len;
         }
     }
 
-    /// Returns the currently highlighted item ID.
+    /// Returns the currently highlighted item ID, clamping stale selection indices.
     pub fn confirm(&self) -> Option<String> {
-        self.filtered().get(self.selected).map(|it| it.id.clone())
+        let filtered = self.filtered();
+        if filtered.is_empty() {
+            return None;
+        }
+        let idx = self.selected.min(filtered.len() - 1);
+        filtered.get(idx).map(|it| it.id.clone())
     }
 }
 
@@ -280,14 +301,22 @@ pub struct MultilineComposer {
 }
 
 impl MultilineComposer {
-    /// Inserts a character at the current UTF-8 character cursor.
+    fn sync_shell_mode(&mut self) {
+        self.shell_mode = self.text.starts_with('!');
+    }
+
+    /// Inserts a safe character at the current UTF-8 character cursor (`#756`).
     pub fn insert_char(&mut self, c: char) {
+        if (c.is_control() && c != '\n')
+            || srx_policy::is_invisible_format(c)
+            || ('\u{E0000}'..='\u{E007F}').contains(&c)
+        {
+            return;
+        }
         let byte_idx = self.char_to_byte(self.cursor_char);
         self.text.insert(byte_idx, c);
         self.cursor_char += 1;
-        if self.text == "!" {
-            self.shell_mode = true;
-        }
+        self.sync_shell_mode();
     }
 
     /// Deletes the character immediately before the cursor.
@@ -299,9 +328,7 @@ impl MultilineComposer {
         let start = self.char_to_byte(self.cursor_char - 1);
         self.text.replace_range(start..end, "");
         self.cursor_char -= 1;
-        if self.text.is_empty() {
-            self.shell_mode = false;
-        }
+        self.sync_shell_mode();
     }
 
     pub fn move_left(&mut self) {
@@ -335,6 +362,7 @@ impl MultilineComposer {
         self.history_idx = Some(next);
         self.text = self.history[next].clone();
         self.cursor_char = self.text.chars().count();
+        self.sync_shell_mode();
     }
 
     /// Navigates forward in prompt history.
@@ -351,6 +379,7 @@ impl MultilineComposer {
             self.text = self.history[i + 1].clone();
             self.cursor_char = self.text.chars().count();
         }
+        self.sync_shell_mode();
     }
 
     /// Commits current buffer to history and clears it.
@@ -359,7 +388,7 @@ impl MultilineComposer {
         self.text.clear();
         self.cursor_char = 0;
         self.history_idx = None;
-        self.shell_mode = false;
+        self.sync_shell_mode();
         if trimmed.is_empty() {
             None
         } else {
@@ -525,5 +554,46 @@ mod tests {
         assert_eq!(submitted.as_deref(), Some("!ls"));
         c.history_prev();
         assert_eq!(c.text, "!ls");
+    }
+
+    #[test]
+    fn picker_clamps_stale_selection_and_composer_syncs_shell_mode_756() {
+        let mut p = PickerModal::open(PickerKind::ThemePicker, &[]);
+        p.selected = 99;
+        p.query = "sharbh-dark".to_owned();
+        assert_eq!(p.filtered().len(), 1);
+        assert_eq!(p.confirm().as_deref(), Some("sharbh-dark"));
+        p.select_next();
+        assert_eq!(p.selected, 0);
+        p.select_prev();
+        assert_eq!(p.selected, 0);
+        p.query = "no-such-theme-xyz".to_owned();
+        p.selected = 5;
+        p.clamp_selection();
+        assert_eq!(p.selected, 0);
+        assert_eq!(p.confirm(), None);
+
+        let mut c = MultilineComposer::default();
+        c.insert_char('\x1b');
+        c.insert_char('\u{202E}');
+        c.insert_char('\u{E0041}');
+        assert!(c.text.is_empty());
+        c.insert_char('!');
+        c.insert_char('a');
+        c.insert_char('\n');
+        c.insert_char('b');
+        assert!(c.shell_mode);
+        assert_eq!(c.text, "!a\nb");
+        c.move_home();
+        c.move_right();
+        c.backspace();
+        assert!(!c.shell_mode);
+        assert_eq!(c.text, "a\nb");
+
+        c.history.push("!cmd".to_owned());
+        c.history_prev();
+        assert!(c.shell_mode);
+        c.history_next();
+        assert!(!c.shell_mode);
     }
 }
