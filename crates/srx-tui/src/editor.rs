@@ -53,6 +53,7 @@ pub struct TuiEditorState {
     pub word_wrap: bool,
     pub trim_trailing_whitespace_on_save: bool,
     pub ensure_newline_at_eof_on_save: bool,
+    pub nav_history: srx_kit::NavHistory,
     pub status_message: String,
     pub dirty: bool,
     pub inline_edit: Option<srx_editor::InlineCommandSession>,
@@ -107,6 +108,7 @@ impl TuiEditorState {
             word_wrap: false,
             trim_trailing_whitespace_on_save: false,
             ensure_newline_at_eof_on_save: false,
+            nav_history: srx_kit::NavHistory::default(),
             status_message,
             dirty: false,
             inline_edit: None,
@@ -606,6 +608,64 @@ impl TuiEditorState {
             .cursors
             .move_word(&self.session.buffer, forward, extend)
             .unwrap_or(false)
+    }
+
+    /// Moves every cursor by one subword boundary (`camelCase`, `HTTPServer`, `snake_case`).
+    pub fn move_subword(&mut self, forward: bool, extend: bool) -> bool {
+        self.session
+            .cursors
+            .move_subword(&self.session.buffer, forward, extend)
+            .unwrap_or(false)
+    }
+
+    /// Records the current file and primary cursor char offset in `nav_history`.
+    pub fn record_nav_position(&mut self) {
+        let head = self
+            .session
+            .cursors
+            .selections
+            .get(self.session.cursors.primary)
+            .map_or(0, |s| s.head.0);
+        let loc = format!("{}:{head}", self.rel_path);
+        let cur = self
+            .nav_history
+            .entries
+            .get(self.nav_history.cursor)
+            .map(String::as_str);
+        if cur != Some(loc.as_str()) {
+            self.nav_history.push(loc);
+        }
+    }
+
+    /// Jumps backward through `nav_history` inside the active TUI buffer.
+    pub fn jump_back(&mut self) -> bool {
+        let Some(entry) = self.nav_history.back().map(str::to_owned) else {
+            return false;
+        };
+        self.apply_nav_entry(&entry)
+    }
+
+    /// Jumps forward through `nav_history` inside the active TUI buffer.
+    pub fn jump_forward(&mut self) -> bool {
+        let Some(entry) = self.nav_history.forward().map(str::to_owned) else {
+            return false;
+        };
+        self.apply_nav_entry(&entry)
+    }
+
+    fn apply_nav_entry(&mut self, entry: &str) -> bool {
+        let Some((path, offset_str)) = entry.rsplit_once(':') else {
+            return false;
+        };
+        if path != self.rel_path {
+            self.status_message = format!("Nav target: {entry}");
+            return true;
+        }
+        let max_ch = self.session.buffer.len_chars().0;
+        let ch = CharOffset(offset_str.parse::<u64>().unwrap_or(0).min(max_ch));
+        self.session.cursors = MultiCursorState::new(CursorSelection::caret(ch));
+        self.status_message = format!("Jumped to {entry}");
+        true
     }
 
     /// Jumps to matching bracket (`select == false`) or expands selection to enclosing brackets.
@@ -1782,6 +1842,21 @@ impl TuiEditorState {
             | "editor.prev_tab" => {
                 self.status_message = format!("Requested {cmd_id}.");
             }
+            "editor.subword_left" => {
+                let _ = self.move_subword(false, false);
+            }
+            "editor.subword_right" => {
+                let _ = self.move_subword(true, false);
+            }
+            "editor.jump_back" => {
+                let _ = self.jump_back();
+            }
+            "editor.jump_forward" => {
+                let _ = self.jump_forward();
+            }
+            "editor.switch_header_source" | "find.replace_in_files" => {
+                self.status_message = format!("Requested {cmd_id}.");
+            }
             _ => return Ok(None),
         }
         Ok(Some(cmd_id))
@@ -2425,6 +2500,22 @@ ensure_newline_at_eof_on_save = true
         assert_eq!(mac_report.skipped_commands, vec!["exec"]);
         assert!(ed.play_recorded_macro()? >= 1);
         assert_eq!(ed.text(), "ok");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5n_subword_and_nav_history() -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("main.rs", "HTTPServer_fooBar");
+        ed.record_nav_position();
+        assert!(ed.move_subword(true, false));
+        assert_eq!(ed.session.cursors.selections[0].head, CharOffset(4));
+        ed.record_nav_position();
+        assert!(ed.move_subword(true, false));
+        assert_eq!(ed.session.cursors.selections[0].head, CharOffset(10));
+        assert!(ed.jump_back());
+        assert_eq!(ed.session.cursors.selections[0].head, CharOffset(0));
+        assert!(ed.jump_forward());
+        assert_eq!(ed.session.cursors.selections[0].head, CharOffset(4));
         Ok(())
     }
 }

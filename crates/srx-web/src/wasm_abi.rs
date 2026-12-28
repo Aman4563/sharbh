@@ -83,6 +83,7 @@ pub const CMD_SMART_BACKSPACE: u32 = 31;
 pub const CMD_FOLD_ALL: u32 = 32;
 pub const CMD_UNFOLD_ALL: u32 = 33;
 pub const CMD_FOLD_LEVEL: u32 = 34;
+pub const CMD_MOVE_SUBWORD: u32 = 35;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1384,6 +1385,17 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     u32::try_from(island.fold_level(arg as usize)).unwrap_or(u32::MAX);
                 Ok(None)
             }
+            CMD_MOVE_SUBWORD => {
+                let forward = (arg & 1) != 0;
+                let extend = (arg & 2) != 0;
+                island
+                    .move_subword(forward, extend)
+                    .map(|b| {
+                        host.last_count = u32::from(b);
+                        None
+                    })
+                    .map_err(|e| e.to_string())
+            }
             _ => return RC_OUT_OF_RANGE,
         };
         match res {
@@ -1869,6 +1881,7 @@ mod tests {
             srx_web_editor_exec_command(CMD_DELETE_TO_LINE_BOUNDARY, 1),
             RC_OK
         );
+        assert_eq!(srx_web_editor_exec_command(CMD_MOVE_SUBWORD, 1), RC_OK);
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

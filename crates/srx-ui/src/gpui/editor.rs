@@ -1106,6 +1106,30 @@ impl SharbhDesktopView {
                 self.execute_palette_action("editor: prev tab")?;
                 Ok(true)
             }
+            "editor.subword_left" => {
+                let _ = self.move_cursor_subword(false, false)?;
+                Ok(true)
+            }
+            "editor.subword_right" => {
+                let _ = self.move_cursor_subword(true, false)?;
+                Ok(true)
+            }
+            "editor.switch_header_source" => {
+                let _ = self.switch_header_source()?;
+                Ok(true)
+            }
+            "editor.jump_back" => {
+                let _ = self.jump_back()?;
+                Ok(true)
+            }
+            "editor.jump_forward" => {
+                let _ = self.jump_forward()?;
+                Ok(true)
+            }
+            "find.replace_in_files" => {
+                self.execute_palette_action("find: replace in files")?;
+                Ok(true)
+            }
             _ => Ok(false),
         }
     }
@@ -2473,6 +2497,9 @@ impl SharbhDesktopView {
         if matches!(kind, FilePreviewKind::Code | FilePreviewKind::Markdown) {
             self.notify_lsp_did_open_if_active(rel_path);
         }
+        if !self.nav_jumping {
+            self.record_nav_position();
+        }
         Ok(())
     }
 
@@ -3096,5 +3123,132 @@ impl SharbhDesktopView {
             report.skipped_commands.len()
         );
         Ok(report)
+    }
+
+    /// Records the active editor document and cursor position in `nav_history`.
+    pub fn record_nav_position(&mut self) {
+        let Some(doc) = self.workspace.active_doc.as_ref() else {
+            return;
+        };
+        let loc = format!("{}:{}:{}", doc.rel_path, doc.cursor_line, doc.cursor_col);
+        let cur = self
+            .nav_history
+            .entries
+            .get(self.nav_history.cursor)
+            .map(String::as_str);
+        if cur != Some(loc.as_str()) {
+            self.nav_history.push(loc);
+        }
+    }
+
+    fn open_nav_entry(&mut self, entry: &str) -> Result<(), SurfaceError> {
+        // Parse `<rel_path>:<line>:<col>` from the right so Windows/colons stay safe.
+        let (rest, col_str) = entry.rsplit_once(':').unwrap_or((entry, "0"));
+        let (rel_path, line_str) = rest.rsplit_once(':').unwrap_or((rest, "0"));
+        let line = line_str.parse::<usize>().unwrap_or(0);
+        let col = col_str.parse::<usize>().unwrap_or(0);
+        let prev_jumping = self.nav_jumping;
+        self.nav_jumping = true;
+        let open_res = self.open_workspace_file(rel_path);
+        self.nav_jumping = prev_jumping;
+        open_res?;
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let max_line = doc.line_count().saturating_sub(1);
+            doc.cursor_line = line.min(max_line);
+            doc.cursor_col = col;
+            doc.sync_cursor_state_from_line_col();
+            self.workspace.sync_active_doc_into_map();
+        }
+        Ok(())
+    }
+
+    /// Jumps backward through `nav_history` (`Ctrl+-`).
+    pub fn jump_back(&mut self) -> Result<bool, SurfaceError> {
+        let Some(target) = self.nav_history.back().map(str::to_owned) else {
+            self.status_message = "Already at earliest navigation entry.".to_owned();
+            return Ok(false);
+        };
+        self.open_nav_entry(&target)?;
+        self.status_message = format!("Jumped back to {target}.");
+        Ok(true)
+    }
+
+    /// Jumps forward through `nav_history` (`Ctrl+Shift+-`).
+    pub fn jump_forward(&mut self) -> Result<bool, SurfaceError> {
+        let Some(target) = self.nav_history.forward().map(str::to_owned) else {
+            self.status_message = "Already at latest navigation entry.".to_owned();
+            return Ok(false);
+        };
+        self.open_nav_entry(&target)?;
+        self.status_message = format!("Jumped forward to {target}.");
+        Ok(true)
+    }
+
+    /// Moves every cursor by one subword boundary (`camelCase`, `HTTPServer`, `snake_case`).
+    pub fn move_cursor_subword(
+        &mut self,
+        forward: bool,
+        extend: bool,
+    ) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let moved = doc.move_cursor_subword_with_extend(forward, extend);
+        if moved {
+            self.workspace.sync_active_doc_into_map();
+        }
+        Ok(moved)
+    }
+
+    /// Switches between companion header/source or source/test files (`Alt+O`).
+    pub fn switch_header_source(&mut self) -> Result<Option<String>, SurfaceError> {
+        let Some(active) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let mut candidates: Vec<String> = self
+            .workspace
+            .files
+            .iter()
+            .map(|f| f.rel_path.clone())
+            .collect();
+        for tab in &self.open_tabs {
+            if !candidates.iter().any(|c| c == tab) {
+                candidates.push(tab.clone());
+            }
+        }
+        let Some(companion) = srx_editor::find_companion_file(&active, &candidates) else {
+            self.status_message = format!("No companion file found for {active}.");
+            return Ok(None);
+        };
+        self.open_workspace_file(&companion)?;
+        self.status_message = format!("Switched to companion {companion}.");
+        Ok(Some(companion))
+    }
+
+    /// Replaces `query` with `replacement` across confined workspace files (atomic, secret-checked).
+    pub fn replace_in_workspace_files(
+        &mut self,
+        query: &str,
+        replacement: &str,
+    ) -> Result<(usize, usize), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let (files_mod, count) =
+            self.workspace
+                .replace_in_workspace_files(query, replacement, kiosk)?;
+        self.status_message =
+            format!("Replaced {count} match(es) across {files_mod} workspace file(s).");
+        Ok((files_mod, count))
     }
 }

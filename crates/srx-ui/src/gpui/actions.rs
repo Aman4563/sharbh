@@ -244,6 +244,12 @@ impl SharbhDesktopView {
             ("Editor: Toggle Replace Preserve Case", "Ab", "search"),
             ("Editor: Goto Symbol", "Cmd+R", "code"),
             ("Editor: Goto Line", "Ctrl+G", "list"),
+            ("Navigate: Jump Back", "Ctrl+-", "chevron-left"),
+            ("Navigate: Jump Forward", "Ctrl+Shift+-", "chevron-right"),
+            ("Navigate: Switch Header / Source", "Alt+O", "file"),
+            ("Editor: Subword Left", "Ctrl+Alt+Left", "chevron-left"),
+            ("Editor: Subword Right", "Ctrl+Alt+Right", "chevron-right"),
+            ("Search: Replace in Files", "Cmd+Shift+H", "search"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -996,6 +1002,30 @@ impl SharbhDesktopView {
             }
             "Editor: Jump to Matching Bracket" => {
                 let res = self.execute_palette_action("editor: jump to matching bracket");
+                self.apply_action_status(res);
+            }
+            "Navigate: Jump Back" => {
+                let res = self.execute_palette_action("navigate: jump back");
+                self.apply_action_status(res);
+            }
+            "Navigate: Jump Forward" => {
+                let res = self.execute_palette_action("navigate: jump forward");
+                self.apply_action_status(res);
+            }
+            "Navigate: Switch Header / Source" => {
+                let res = self.execute_palette_action("navigate: switch header source");
+                self.apply_action_status(res);
+            }
+            "Editor: Subword Left" => {
+                let res = self.execute_palette_action("editor: subword left");
+                self.apply_action_status(res);
+            }
+            "Editor: Subword Right" => {
+                let res = self.execute_palette_action("editor: subword right");
+                self.apply_action_status(res);
+            }
+            "Search: Replace in Files" => {
+                let res = self.execute_palette_action("find: replace in files");
                 self.apply_action_status(res);
             }
             "Editor: Add Cursor Above" => {
@@ -2128,6 +2158,27 @@ impl SharbhDesktopView {
             "editor: move tab right" => {
                 let _ = self.move_active_tab(1);
             }
+            "navigate: jump back" => {
+                let _ = self.jump_back()?;
+            }
+            "navigate: jump forward" => {
+                let _ = self.jump_forward()?;
+            }
+            "navigate: switch header source" => {
+                let _ = self.switch_header_source()?;
+            }
+            "editor: subword left" => {
+                let _ = self.move_cursor_subword(false, false)?;
+            }
+            "editor: subword right" => {
+                let _ = self.move_cursor_subword(true, false)?;
+            }
+            "find: replace in files" => {
+                self.active_stage_overlay = None;
+                self.active_input = crate::gpui_app::InputTarget::WorkspaceSearch;
+                self.status_message =
+                    "Replace in files active. Enter query and replacement.".to_owned();
+            }
             "workspace: toggle bottom dock" => {
                 self.workspace.splits.toggle_dock(
                     srx_kit::DockSide::Bottom,
@@ -2696,10 +2747,8 @@ impl SharbhDesktopView {
                         "limit": 50
                     });
                     let _ = self.dispatch_bg_ipc(move || {
-                        let result = DesktopDaemonClient::new(dir).frontier_call_json(
-                            srx_proto::rpc_kind::CMD_REPLAY_TAPE_INSPECT,
-                            &req,
-                        );
+                        let result = DesktopDaemonClient::new(dir)
+                            .frontier_call_json(srx_proto::rpc_kind::CMD_REPLAY_TAPE_INSPECT, &req);
                         Box::new(move |view| {
                             view.status_message = match result {
                                 Ok(v) => format!(

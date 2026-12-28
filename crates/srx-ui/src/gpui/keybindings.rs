@@ -691,6 +691,26 @@ impl SharbhDesktopView {
                 self.apply_action_status(res);
                 return true;
             }
+            if !mod_primary && alt && !shift && lower_key == "o" {
+                let res = self.switch_header_source().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && !platform && !shift && !alt && (lower_key == "-" || lower_key == "minus") {
+                let res = self.jump_back().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl
+                && !platform
+                && shift
+                && !alt
+                && (lower_key == "-" || lower_key == "_" || lower_key == "minus")
+            {
+                let res = self.jump_forward().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
             if mod_primary && alt && !shift && (lower_key == "[" || lower_key == "bracketleft") {
                 let res = self.fold_current().map(|_| ());
                 self.apply_action_status(res);
@@ -1408,6 +1428,16 @@ impl SharbhDesktopView {
                     } else {
                         self.active_input = InputTarget::None;
                     }
+                    return true;
+                }
+                "left" if ctrl && alt && !platform => {
+                    let res = self.move_cursor_subword(false, shift).map(|_| ());
+                    self.apply_action_status(res);
+                    return true;
+                }
+                "right" if ctrl && alt && !platform => {
+                    let res = self.move_cursor_subword(true, shift).map(|_| ());
+                    self.apply_action_status(res);
                     return true;
                 }
                 "left" if !mod_primary => {

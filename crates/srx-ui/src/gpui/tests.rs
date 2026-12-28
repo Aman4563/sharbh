@@ -8408,3 +8408,117 @@ fn workbench_wave3_surface_config_persistence_streaming_cancel_and_live_drain() 
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gpui_sublime_wave5n_nav_history_subword_switch_header_and_replace_in_files()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5n-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::create_dir_all(dir.join("include"))?;
+    std::fs::write(dir.join("src/engine.cpp"), "HTTPServer_fooBar old_tok\n")?;
+    std::fs::write(dir.join("include/engine.hpp"), "int old_tok();\n")?;
+    std::fs::write(dir.join("src/app.rs"), "fn main() {}\n")?;
+    std::fs::write(dir.join("src/app_test.rs"), "fn t() {}\n")?;
+    std::fs::write(dir.join(".env"), "KEY=old_tok\n")?;
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_workspace_file("src/engine.cpp")?;
+    view.open_workspace_file("src/app.rs")?;
+
+    // Jump Back (Ctrl+-) and Jump Forward (Ctrl+Shift+-).
+    assert!(view.handle_key_input_full("-", None, true, false, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
+        Some("src/engine.cpp")
+    );
+    assert!(view.handle_key_input_full("-", None, true, false, true, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
+        Some("src/app.rs")
+    );
+
+    // Switch Header / Source (Alt+O) on Rust test pair and C++ header/source pair.
+    assert!(view.handle_key_input_full("o", None, false, false, false, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
+        Some("src/app_test.rs")
+    );
+    view.open_workspace_file("src/engine.cpp")?;
+    assert!(view.handle_key_input_full("o", None, false, false, false, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
+        Some("include/engine.hpp")
+    );
+
+    // Subword navigation (Ctrl+Alt+Right / Shift / Left) inside EditorCanvas.
+    view.open_workspace_file("src/engine.cpp")?;
+    view.active_input = InputTarget::EditorCanvas;
+    assert!(view.handle_key_input_full("right", None, true, false, false, true));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_col),
+        Some(4)
+    );
+    assert!(view.handle_key_input_full("right", None, true, false, true, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].head.0),
+        Some(10)
+    );
+    assert!(view.handle_key_input_full("left", None, true, false, false, true));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_col),
+        Some(4)
+    );
+
+    // Workspace replace-in-files updates non-sensitive files atomically and skips `.env`.
+    let (files_mod, count) = view.replace_in_workspace_files("old_tok", "new_tok")?;
+    assert_eq!(files_mod, 2);
+    assert_eq!(count, 2);
+    assert!(std::fs::read_to_string(dir.join("src/engine.cpp"))?.contains("new_tok"));
+    assert!(std::fs::read_to_string(dir.join("include/engine.hpp"))?.contains("new_tok"));
+    assert_eq!(std::fs::read_to_string(dir.join(".env"))?, "KEY=old_tok\n");
+
+    // Secret replacement blocked.
+    let secret = format!("ghp_{}{}", "1234567890abcdef", "1234567890abcdef1234");
+    assert!(matches!(
+        view.replace_in_workspace_files("new_tok", &secret),
+        Err(SurfaceError::SecretBlocked)
+    ));
+
+    // TV kiosk refuses replace-in-files.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(matches!(
+        kiosk.replace_in_workspace_files("new_tok", "x"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

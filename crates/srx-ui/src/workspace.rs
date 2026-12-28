@@ -1745,6 +1745,19 @@ impl EditorDocument {
         moved
     }
 
+    /// Moves every cursor by one subword boundary (`camelCase`, `HTTPServer`, `snake_case`).
+    pub fn move_cursor_subword_with_extend(&mut self, forward: bool, extend: bool) -> bool {
+        self.sync_single_caret_if_line_col_moved();
+        let moved = self
+            .cursors
+            .move_subword(&self.buffer, forward, extend)
+            .unwrap_or(false);
+        if moved {
+            self.sync_cursor_line_col_from_state();
+        }
+        moved
+    }
+
     /// Moves the primary cursor to the start (`to_end == false`) or end of the document.
     pub fn move_cursor_doc_boundary(&mut self, to_end: bool, extend: bool) {
         self.sync_single_caret_if_line_col_moved();
@@ -3233,6 +3246,91 @@ impl WorkspaceWorkbenchState {
             self.splits.root.set_dirty_all(&rel_path, true);
         }
         Ok(report)
+    }
+
+    /// Searches and replaces `query` with `replacement` across confined, non-sensitive workspace
+    /// files, saving each modified file atomically via `EditorDocument::save_confined`.
+    ///
+    /// Returns `(files_modified, total_replacements)`.
+    pub fn replace_in_workspace_files(
+        &mut self,
+        query: &str,
+        replacement: &str,
+        kiosk_tv: bool,
+    ) -> Result<(usize, usize), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if query.is_empty() {
+            return Ok((0, 0));
+        }
+        let matcher = LinearSecretMatcher::default();
+        if let ScrubStatus::SecretFound { .. } = matcher.scan(replacement.as_bytes()) {
+            return Err(SurfaceError::SecretBlocked);
+        }
+        let Some(root) = self.root.clone() else {
+            return Err(SurfaceError::Platform(
+                "no workspace directory configured".to_owned(),
+            ));
+        };
+        self.workspace_search_query = query.to_owned();
+        let _ = self.search_workspace()?;
+
+        let mut seen = std::collections::BTreeSet::new();
+        let paths: Vec<String> = self
+            .workspace_search_matches
+            .iter()
+            .filter(|m| {
+                !is_sensitive_search_path(&m.rel_path) && !is_protected_write_path(&m.rel_path)
+            })
+            .filter_map(|m| seen.insert(m.rel_path.clone()).then(|| m.rel_path.clone()))
+            .collect();
+
+        let case_sensitive = self.project_replace_case_sensitive;
+        let whole_word = self.project_replace_whole_word;
+        let preserve_case = self.project_replace_preserve_case;
+        let mut files_modified = 0usize;
+        let mut total_replacements = 0usize;
+
+        for rel_path in paths {
+            let mut doc = if self
+                .active_doc
+                .as_ref()
+                .is_some_and(|d| d.rel_path == rel_path)
+            {
+                let Some(d) = self.active_doc.clone() else {
+                    continue;
+                };
+                d
+            } else if let Some(d) = self.open_docs.get(&rel_path) {
+                d.clone()
+            } else {
+                EditorDocument::open_confined(&root, &rel_path)?
+            };
+            let count = doc.replace_all_matches(
+                query,
+                replacement,
+                case_sensitive,
+                whole_word,
+                false,
+                preserve_case,
+                kiosk_tv,
+            )?;
+            if count > 0 {
+                let _ = doc.save_confined(&root, kiosk_tv)?;
+                self.open_docs.insert(rel_path.clone(), doc.clone());
+                if self
+                    .active_doc
+                    .as_ref()
+                    .is_some_and(|d| d.rel_path == rel_path)
+                {
+                    self.active_doc = Some(doc);
+                }
+                files_modified = files_modified.saturating_add(1);
+                total_replacements = total_replacements.saturating_add(count);
+            }
+        }
+        Ok((files_modified, total_replacements))
     }
 
     /// Extracts lightweight outline entries from the active document for the Outline dock.

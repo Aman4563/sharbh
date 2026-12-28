@@ -1025,6 +1025,14 @@ impl WebEditorIsland {
         self.folds.fold_level(level.clamp(1, 9))
     }
 
+    /// Moves every cursor by one subword boundary (`camelCase`, `HTTPServer`, `snake_case`).
+    pub fn move_subword(&mut self, forward: bool, extend: bool) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .move_subword(&self.session.buffer, forward, extend)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
     /// Undoes the active transaction.
     pub fn undo(&mut self) -> Result<bool, WebError> {
         let changed = self
@@ -1777,6 +1785,13 @@ mod issue_1291_tests {
         set_cursors(&mut line_island, vec![sel(5, 5)]);
         line_island.delete_to_line_boundary(true)?;
         assert_eq!(line_island.text(), "hello");
+
+        let mut sw = WebEditorIsland::open_text("sw.rs", "HTTPServer_fooBar");
+        set_cursors(&mut sw, vec![sel(0, 0)]);
+        assert!(sw.move_subword(true, false)?);
+        assert_eq!(anchors_and_heads(&sw), vec![(4, 4)]);
+        assert!(sw.move_subword(true, true)?);
+        assert_eq!(anchors_and_heads(&sw), vec![(4, 10)]);
         Ok(())
     }
 }
