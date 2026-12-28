@@ -69,7 +69,7 @@ These Phase 0A items remain open until executed on an `ubuntu-latest` GitHub Act
 * `CiTier 1` runner-minute delta and GitHub `10 GB` cache usage baseline.
 * Exact Clippy `disallowed_methods` count per crate after Phase 1 adds root `clippy.toml`.
 
-## 5. Live CI and Mutation Baseline Updates (2026-12-26 to 2026-12-27)
+## 5. Live CI and Mutation Baseline Updates (2026-12-26 to 2026-12-28)
 
 These measured values update pending Phase 0A items from live CI runs and local checks.
 
@@ -77,13 +77,17 @@ These measured values update pending Phase 0A items from live CI runs and local 
 | :--- | :--- | :--- |
 | `supply-chain` `cargo deny` (`srx-ui --features gpui-headless` and `4` excluded arcade/island crates) | Pass | All checks passed on `ubuntu-latest` (runs `51954706683`, `52059352979`, and post-`zbus 6.9.0` run `52163059428`, job `161300367685`) |
 | `tdd-replay` (`merge_base + ΔT` replay) | Pass | Passed on `ubuntu-latest` (runs `52107509824`, `52163059428`, job `161300367554`) |
-| `audit-main.yml` (push audit) | Pass | `15/15` consecutive passes on `ubuntu-latest` (`0` failures, `23–38s`) |
+| `audit-main.yml` (push audit) | Pass | `20/20` consecutive passes on `ubuntu-latest` (`0` failures) |
 | `cargo xtask validate --k-inv-15` (`4740bbbf7`) | Pass | `0` errors across all `44` workspace crates |
 | `cargo xtask tdd clippy-ratchet --offline` (`6a1d82f16`) | Pass | `live=790`, `baseline=817`, `headroom=27` (`17s` warm) |
-| `cargo-mutants` `srx-policy` (`52107542027`, `8/8` shards, `38–44 min`) | Measured | `1,129` caught, `419` missed, `80` unviable, `18` timeouts (`1,646` tested, `72.9%` caught/(caught+missed)) |
-| `cargo-mutants` `srx-proto` (`52107542027`, `6/6` shards, `36–49 min`) | Measured | `823` caught, `463` missed, `72` unviable, `6` timeouts (`1,364` tested, `64.0%` caught/(caught+missed)) |
-| `cargo-mutants` `srx-sandbox` (`52107542027`, `4/4` shards, `8–18 min`, default features) | Measured | `467` caught, `1,392` missed, `39` unviable, `3` timeouts (`1,901` tested, `25.1%` caught/(caught+missed)) |
-| `cargo-mutants` `srx-sandbox` (`52176056513`, shard `0/6`, `24 min`, `proxy,jail,oci-fetch`) | Measured | `154` caught, `153` missed, `13` unviable, `3` timeouts (`50.2%` caught/(caught+missed)); SSRF reserved-range mutants killed in `crates/srx-sandbox/tests/ssrf_blob.rs` |
+| `srx-tui` and `srx-web` `srx-sys` burn-down (`fb76a11a0`) | Pass | `srx-tui` = `0` disallowed methods, `srx-web` = `1`, `srx-verify scan-allow` = `0` violations |
+| Prior `cargo-mutants` `srx-policy` (`52107542027`, `8/8` shards, `38–44 min`) | Measured | `1,129` caught, `419` missed, `80` unviable, `18` timeouts (`1,646` tested, `72.9%` caught/(caught+missed)) |
+| Prior `cargo-mutants` `srx-proto` (`52107542027`, `6/6` shards, `36–49 min`) | Measured | `823` caught, `463` missed, `72` unviable, `6` timeouts (`1,364` tested, `64.0%` caught/(caught+missed)) |
+| Prior `cargo-mutants` `srx-sandbox` (`52107542027`, `4/4` shards, `8–18 min`, default features) | Measured | `467` caught, `1,392` missed, `39` unviable, `3` timeouts (`1,901` tested, `25.1%` caught/(caught+missed)) |
+| `cargo-mutants` `srx-sandbox` (`52226604319`, `10/10` shards, `8–41 min`, `proxy,jail,oci-fetch`) | Measured | `1,035` caught, `645` missed, `157` unviable, `65` timeouts (`1,902` tested, `61.6%` caught/(caught+missed)) |
+| `cargo-mutants` `srx-proto` (`52226604319`, `8/8` shards, `20–53 min`) | Measured | `825` caught, `902` missed, `72` unviable, `6` timeouts (`1,805` tested, `47.8%` caught/(caught+missed)) |
+| `cargo-mutants` `srx-policy` (`52226604319`, `7/8` shards, `38–55 min`, `4/8` timed out) | Measured | `914` caught, `385` missed, `66` unviable, `18` timeouts (`1,383` tested, `70.4%` caught/(caught+missed)) |
+| `cargo-mutants` `srxd` (`52226604319`, `8/10` shards, `43–55 min`, `3/10` and `9/10` timed out) | Measured | `596` caught, `437` missed, `94` unviable, `1` timeout (`1,128` tested, `57.7%` caught/(caught+missed)) |
 
-Workflow `nightly-mutants.yml` now runs `36` shards across all `4` Tier-0 security crates (`srx-sandbox` `10`, `srx-proto` `8`, `srx-policy` `8`, `srxd` `10` with `--cargo-arg` and `-- -- --skip`).
+Workflow `nightly-mutants.yml` now runs `42` shards across all `4` Tier-0 security crates (`srx-sandbox` `10`, `srx-proto` `8`, `srx-policy` `10`, `srxd` `14`).
 Linux `gpui-headless` and `journeys_desktop` timings remain pending until `ubuntu-latest` clears upstream format drift and completes Step 33.
