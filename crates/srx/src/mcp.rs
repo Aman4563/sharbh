@@ -256,6 +256,14 @@ fn hash_pinned_binary(path: &Path) -> Result<(String, String), String> {
     {
         return Err("MCP binary path contains invalid control or BiDi characters".to_owned());
     }
+    let raw_meta = fs::symlink_metadata(path)
+        .map_err(|e| format!("cannot stat binary '{}': {e}", path.display()))?;
+    if raw_meta.file_type().is_symlink() || !raw_meta.file_type().is_file() {
+        return Err(format!(
+            "binary '{}' must be a regular non-symlink file",
+            path.display()
+        ));
+    }
     let canonical = fs::canonicalize(path)
         .map_err(|e| format!("cannot resolve binary '{}': {e}", path.display()))?;
     let path_str = canonical
@@ -319,7 +327,9 @@ fn hash_pinned_binary(path: &Path) -> Result<(String, String), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if (file_meta.dev(), file_meta.ino()) != (meta.dev(), meta.ino()) {
+        if (file_meta.dev(), file_meta.ino()) != (meta.dev(), meta.ino())
+            || (file_meta.dev(), file_meta.ino()) != (raw_meta.dev(), raw_meta.ino())
+        {
             return Err(format!(
                 "binary '{}' changed between stat and open",
                 canonical.display()
