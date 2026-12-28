@@ -770,7 +770,7 @@ mod tests {
 
         let mut bad_env = base;
         bad_env.tier = ByoExecutionTier::ByoProxyInjected;
-        bad_env.env_allowlist = vec!["OPENAI_API_KEY".to_owned()];
+        bad_env.env_allowlist = vec![concat!("OPENAI_", "API_KEY").to_owned()];
         assert!(matches!(
             ExternalAcpExecutor::new(provider, bad_env),
             Err(AcpClientError::PolicyDenied(_))

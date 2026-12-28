@@ -554,6 +554,9 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/toolkit.md](./design/toolkit.md) — Sharbh-to-Prangri GUI toolkit parity and post-`G14` trigger.
 * [design/bots.md](./design/bots.md) — Multi-profile bots and approval-gated automations (Phase 0 `L4` fixes and lean `v0.2`).
 * [design/frontier.md](./design/frontier.md) — Frontier-defeat ADE north-star architecture (`B1`–`B4`, five-plane closed loop).
+* [design/hardening.md](./design/hardening.md) — `v0.1.0` security and protocol fixes across SQLite WAL, replay, mobile, PTY, and preview isolation.
+* [design/spaces.md](./design/spaces.md) — Multi-principal team Spaces (`ADR-0036`), cross-device supervision, and `14 d` `BlindMailbox` (`v0.3`).
+* [design/browser.md](./design/browser.md) — Split-tier browser takeover and `Mandrh` `Tier1MicroVm` viewport protocol (`v0.4`).
 * [brand/DESIGN.md](./brand/DESIGN.md) — Visual design system, OKLCH themes, typography, and Safety Capsule rules.
 * [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) — Brand rules, color tokens, first-party `Apache-2.0` vector IR icons, and TUI glyph fallbacks.
 * [brand/VOICE.md](./brand/VOICE.md) — Verbal Identity Kit, locked surface copy, pronunciation, and Apache-2.0 copy guardrails.
