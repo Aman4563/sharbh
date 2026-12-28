@@ -33,6 +33,7 @@ srx-icons = { workspace = true }
 srx-web = { workspace = true }
 srx-mobile = { workspace = true }
 srx-policy = { workspace = true }
+srx-sys = { workspace = true }
 srx-kernel = { workspace = true }
 srx-webview = { workspace = true }
 srx-wit = { workspace = true }

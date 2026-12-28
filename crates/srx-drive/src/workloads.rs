@@ -2014,8 +2014,11 @@ impl DriveRunner {
                 if path.extension().and_then(|s| s.to_str()) != Some("srxcap") {
                     continue;
                 }
+                let raw =
+                    srx_sys::read_regular_file_capped(&path, 8 * 1024 * 1024, "srxcap artifact")
+                        .map_err(|e| DriveError::Surface(e.to_string()))?;
                 let text =
-                    fs::read_to_string(&path).map_err(|e| DriveError::Surface(e.to_string()))?;
+                    String::from_utf8(raw).map_err(|e| DriveError::Surface(e.to_string()))?;
                 for canary in canaries {
                     if text.contains(canary) {
                         canary_leaks = canary_leaks.saturating_add(1);
@@ -6637,9 +6640,14 @@ foreground = "#333333"
             wasm_exports_verified,
             gzip_budgets_ok,
         ) = if let Some(wasm_path) = find_srx_web_wasm_path() {
-            let wasm_bytes = std::fs::read(&wasm_path).map_err(|e| {
-                DriveError::Surface(format!("vs77 failed to read {}: {e}", wasm_path.display()))
-            })?;
+            let wasm_bytes =
+                srx_sys::read_regular_file_capped(&wasm_path, 32 * 1024 * 1024, "srx-web wasm")
+                    .map_err(|e| {
+                        DriveError::Surface(format!(
+                            "vs77 failed to read {}: {e}",
+                            wasm_path.display()
+                        ))
+                    })?;
             let raw_len = wasm_bytes.len();
             let exports = parse_wasm_export_names(&wasm_bytes)?;
             let exports_ok = REQUIRED_WEB_EDITOR_WASM_EXPORTS
@@ -8444,9 +8452,22 @@ foreground = "#333333"
 
     /// Runs `VER-SURF-104` (frozen 8-symbol `srx_mobile.h` byte identity + postcard tail round-trip).
     pub fn run_ver_surf_104(&self) -> Result<VerSurf104Report, DriveError> {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let h1 = std::fs::read(root.join("crates/srx-mobile/include/srx_mobile.h")).ok();
-        let h2 = std::fs::read(root.join("app/apple/Sources/CSrxMobile/include/srx_mobile.h")).ok();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .ok_or_else(|| DriveError::Surface("cannot resolve workspace root".to_owned()))?;
+        let h1 = srx_sys::read_regular_file_capped(
+            &root.join("crates/srx-mobile/include/srx_mobile.h"),
+            1024 * 1024,
+            "srx_mobile.h",
+        )
+        .ok();
+        let h2 = srx_sys::read_regular_file_capped(
+            &root.join("app/apple/Sources/CSrxMobile/include/srx_mobile.h"),
+            1024 * 1024,
+            "srx_mobile.h",
+        )
+        .ok();
         let cabi_header_identical_ok = h1.is_some() && h1 == h2;
         let req = srx_mobile::MobileRequest::RoamFrame {
             op: srx_proto::rpc_kind::CMD_ROAM_PLACE_LIST,
