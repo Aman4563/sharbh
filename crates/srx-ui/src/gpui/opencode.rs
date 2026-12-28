@@ -92,7 +92,11 @@ impl SharbhDesktopView {
         self.status_message = "Offline: connect with --state-dir to sync srxd.".to_owned();
     }
 
-    pub(crate) fn oc_create_session(&mut self) {
+    pub fn oc_create_session(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return;
+        }
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
             let agent_mode = self.oc.agent_mode.clone();
@@ -572,8 +576,17 @@ impl SharbhDesktopView {
         self.status_message = "Offline: select a live session to rename.".to_owned();
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn oc_unarchive_session(&mut self, session_id: String) {
+    pub fn oc_unarchive_session(&mut self, session_id: String) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return;
+        }
+        self.oc.archived_session_ids.remove(&session_id);
+        for s in &mut self.oc.sessions {
+            if s.session_id == session_id {
+                s.archived = false;
+            }
+        }
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
             let show_archived = self.oc.show_archived;
@@ -604,13 +617,20 @@ impl SharbhDesktopView {
             });
             return;
         }
-        self.status_message = "Offline: connect with --state-dir to restore sessions.".to_owned();
+        self.status_message = format!("Restored session {session_id}.");
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn oc_toggle_show_archived(&mut self) {
+    pub fn oc_toggle_show_archived(&mut self) {
         self.oc.show_archived = !self.oc.show_archived;
-        self.oc_refresh_all();
+        if self.shell.daemon_state_dir().is_some() {
+            self.oc_refresh_all();
+        } else {
+            self.status_message = if self.oc.show_archived {
+                "Showing archived sessions.".to_owned()
+            } else {
+                "Hiding archived sessions.".to_owned()
+            };
+        }
     }
 
     #[allow(dead_code)]
@@ -654,11 +674,19 @@ impl SharbhDesktopView {
         self.status_message = "Offline: connect with --state-dir to import sessions.".to_owned();
     }
 
-    pub(crate) fn submit_chat_composer_live(&mut self) {
+    pub fn submit_chat_composer_live(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return;
+        }
         let raw = self.oc.chat_composer.input.trim().to_owned();
         let local_status = self.oc.submit_chat_composer();
         if self.shell.daemon_state_dir().is_some() && !raw.is_empty() {
             match raw.as_str() {
+                "/new" => {
+                    self.oc_create_session();
+                    return;
+                }
                 "/compact" => {
                     self.oc_compact();
                     return;
@@ -675,6 +703,34 @@ impl SharbhDesktopView {
                     self.oc_revert(srx_proto::RevertPhaseDto::Redo);
                     return;
                 }
+                "/stage-revert" => {
+                    self.oc_revert(srx_proto::RevertPhaseDto::Stage);
+                    return;
+                }
+                "/clear-revert" => {
+                    self.oc_revert(srx_proto::RevertPhaseDto::Clear);
+                    return;
+                }
+                "/commit-revert" => {
+                    self.oc_revert(srx_proto::RevertPhaseDto::Commit);
+                    return;
+                }
+                "/export" => {
+                    self.oc_export_session();
+                    return;
+                }
+                "/pin" => {
+                    if let Some(sid) = self.oc.active_session_id.clone() {
+                        self.oc_toggle_pin(sid);
+                        return;
+                    }
+                }
+                "/unarchive" | "/restore" => {
+                    if let Some(sid) = self.oc.active_session_id.clone() {
+                        self.oc_unarchive_session(sid);
+                        return;
+                    }
+                }
                 "/archive" => {
                     self.oc_archive_session();
                     return;
@@ -684,6 +740,15 @@ impl SharbhDesktopView {
                     return;
                 }
                 _ => {}
+            }
+            if let Some(sid) = raw
+                .strip_prefix("/unarchive ")
+                .or_else(|| raw.strip_prefix("/restore "))
+                .map(str::trim)
+                && !sid.is_empty()
+            {
+                self.oc_unarchive_session(sid.to_owned());
+                return;
             }
             if let Some(t) = raw.strip_prefix("/rename ").map(str::trim)
                 && !t.is_empty()
@@ -721,12 +786,9 @@ impl SharbhDesktopView {
         self.status_message = local_status;
     }
 
-    /// Toggles pin state for `session_id` locally and syncs the updated order to `srxd` when connected.
-    pub fn oc_toggle_pin(&mut self, session_id: String) -> Vec<String> {
-        let updated = self.oc.toggle_pin_local(&session_id);
+    fn sync_pins_to_daemon(&mut self, ids: Vec<String>) {
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
-            let ids = updated.clone();
             let _ = self.dispatch_bg_ipc(move || {
                 let client = DesktopDaemonClient::new(sd);
                 let res = client.sync_pins(&srx_proto::PinSyncReq {
@@ -739,6 +801,37 @@ impl SharbhDesktopView {
                 })
             });
         }
+        #[cfg(not(unix))]
+        let _ = ids;
+    }
+
+    /// Toggles pin state for `session_id` locally and syncs the updated order to `srxd` when connected.
+    pub fn oc_toggle_pin(&mut self, session_id: String) -> Vec<String> {
+        if self.shell.is_kiosk_tv() {
+            return self.oc.pinned_ids.clone();
+        }
+        let updated = self.oc.toggle_pin_local(&session_id);
+        self.sync_pins_to_daemon(updated.clone());
+        updated
+    }
+
+    /// Moves a pinned session one position earlier and syncs the updated order to `srxd` when connected.
+    pub fn oc_move_pin_up(&mut self, session_id: String) -> Vec<String> {
+        if self.shell.is_kiosk_tv() {
+            return self.oc.pinned_ids.clone();
+        }
+        let updated = self.oc.move_pin_up(&session_id);
+        self.sync_pins_to_daemon(updated.clone());
+        updated
+    }
+
+    /// Moves a pinned session one position later and syncs the updated order to `srxd` when connected.
+    pub fn oc_move_pin_down(&mut self, session_id: String) -> Vec<String> {
+        if self.shell.is_kiosk_tv() {
+            return self.oc.pinned_ids.clone();
+        }
+        let updated = self.oc.move_pin_down(&session_id);
+        self.sync_pins_to_daemon(updated.clone());
         updated
     }
 
@@ -1048,7 +1141,7 @@ impl SharbhDesktopView {
         self.status_message = "Offline: select a live session to fork.".to_owned();
     }
 
-    pub(crate) fn oc_export_session(&mut self) {
+    pub fn oc_export_session(&mut self) {
         #[cfg(unix)]
         if let (Some(sd), Some(sid)) = (
             self.shell.daemon_state_dir(),
@@ -1076,7 +1169,11 @@ impl SharbhDesktopView {
         self.status_message = "Offline: select a live session to export.".to_owned();
     }
 
-    pub(crate) fn oc_archive_session(&mut self) {
+    pub fn oc_archive_session(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return;
+        }
         if !self.oc.can_mutate_active_session(None) {
             self.status_message =
                 "Session switch refresh in progress; retry once synced.".to_owned();
@@ -1087,11 +1184,12 @@ impl SharbhDesktopView {
             self.shell.daemon_state_dir(),
             self.oc.active_session_id.clone(),
         ) {
+            let show_archived = self.oc.show_archived;
             let _ = self.dispatch_bg_ipc(move || {
                 let client = DesktopDaemonClient::new(sd);
                 let result = client
                     .delete_chat_session(&sid)
-                    .map(|()| client.list_chat_sessions().ok());
+                    .map(|()| client.list_chat_sessions_with_archived(show_archived).ok());
                 Box::new(move |view| match result {
                     Ok(sessions) => {
                         view.oc.active_session_id = None;

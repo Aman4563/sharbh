@@ -427,12 +427,23 @@ pub fn render_rail(
         for (idx, sess) in visible_sessions.into_iter().take(32).enumerate() {
             let sid = sess.session_id.clone();
             let pin_sid = sid.clone();
+            let up_sid = sid.clone();
+            let down_sid = sid.clone();
+            let restore_sid = sid.clone();
             let is_sel = view.oc.active_session_id.as_deref() == Some(sid.as_str());
-            let is_pinned = view.oc.pinned_ids.iter().any(|p| p == &sid);
+            let is_archived = sess.archived || view.oc.archived_session_ids.contains(&sid);
+            let pin_pos = view.oc.pinned_ids.iter().position(|p| p == &sid);
+            let pin_count = view.oc.pinned_ids.len();
+            let is_pinned = pin_pos.is_some();
             let title = if sess.title.is_empty() {
                 sid.clone()
             } else {
                 sess.title.clone()
+            };
+            let subtitle = if is_archived {
+                format!("{} · Archived", sess.agent_mode)
+            } else {
+                sess.agent_mode.clone()
             };
             let bg = if is_sel {
                 chrome.bg_selection
@@ -478,33 +489,104 @@ pub fn render_rail(
                                 div()
                                     .text_xs()
                                     .text_color(rgba8(chrome.fg_muted))
-                                    .child(sess.agent_mode.clone()),
+                                    .child(subtitle),
                             ),
                     )
                     .when(!kiosk, |el| {
-                        el.child(
-                            div()
-                                .id(SharedString::from(format!("rail-sess-pin-{idx}")))
-                                .debug_selector(move || format!("rail-sess-pin-{idx}"))
-                                .flex_shrink_0()
-                                .px_1()
-                                .py_0p5()
-                                .rounded(px(chip_r))
-                                .text_xs()
-                                .text_color(rgba8(if is_pinned {
-                                    chrome.accent_primary
-                                } else {
-                                    chrome.fg_muted
-                                }))
-                                .hover(|s| s.bg(rgba8(chrome.bg_selection)))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.oc_toggle_pin(pin_sid.clone());
-                                    cx.notify();
-                                }))
-                                .child(if is_pinned { "Pinned" } else { "Pin" }),
-                        )
+                        let mut actions = div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .flex_shrink_0()
+                            .gap_1();
+                        if is_archived {
+                            actions = actions.child(
+                                div()
+                                    .id(SharedString::from(format!("rail-sess-restore-{idx}")))
+                                    .debug_selector(move || format!("rail-sess-restore-{idx}"))
+                                    .flex_shrink_0()
+                                    .px_1()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_selection)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.oc_unarchive_session(restore_sid.clone());
+                                        cx.notify();
+                                    }))
+                                    .child("Restore"),
+                            );
+                        } else {
+                            if pin_pos.is_some_and(|p| p > 0) && pin_count > 1 {
+                                actions = actions.child(
+                                    div()
+                                        .id(SharedString::from(format!("rail-sess-pin-up-{idx}")))
+                                        .debug_selector(move || format!("rail-sess-pin-up-{idx}"))
+                                        .flex_shrink_0()
+                                        .px_1()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.fg_muted))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_selection)))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.oc_move_pin_up(up_sid.clone());
+                                            cx.notify();
+                                        }))
+                                        .child("↑"),
+                                );
+                            }
+                            if pin_pos.is_some_and(|p| p + 1 < pin_count) && pin_count > 1 {
+                                actions = actions.child(
+                                    div()
+                                        .id(SharedString::from(format!("rail-sess-pin-down-{idx}")))
+                                        .debug_selector(move || format!("rail-sess-pin-down-{idx}"))
+                                        .flex_shrink_0()
+                                        .px_1()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.fg_muted))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_selection)))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.oc_move_pin_down(down_sid.clone());
+                                            cx.notify();
+                                        }))
+                                        .child("↓"),
+                                );
+                            }
+                            actions = actions.child(
+                                div()
+                                    .id(SharedString::from(format!("rail-sess-pin-{idx}")))
+                                    .debug_selector(move || format!("rail-sess-pin-{idx}"))
+                                    .flex_shrink_0()
+                                    .px_1()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .text_xs()
+                                    .text_color(rgba8(if is_pinned {
+                                        chrome.accent_primary
+                                    } else {
+                                        chrome.fg_muted
+                                    }))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_selection)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.oc_toggle_pin(pin_sid.clone());
+                                        cx.notify();
+                                    }))
+                                    .child(if is_pinned { "Pinned" } else { "Pin" }),
+                            );
+                        }
+                        el.child(actions)
                     }),
             );
         }
@@ -773,6 +855,7 @@ pub fn render_rail(
                                 .child(
                                     div()
                                         .id("rail-toggle-archived")
+                                        .debug_selector(|| "rail-toggle-archived".to_owned())
                                         .px_1()
                                         .py_0p5()
                                         .rounded(px(chip_r))

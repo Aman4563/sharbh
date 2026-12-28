@@ -624,6 +624,114 @@ mod unix_ui_opencode_tests {
         let _ = fs::remove_dir_all(&state_dir);
         let _ = fs::remove_dir_all(&work_dir);
     }
+
+    #[cfg(any(feature = "gpui-headless", feature = "gpui-native"))]
+    #[test]
+    fn wave12_live_pin_reorder_and_session_archive_restore_roundtrip() {
+        use srx_icons::theme::ThemeId;
+        use srx_ui::gpui_app::SharbhDesktopView;
+
+        let srxd_bin = find_srxd();
+        let state_dir = temp_dir("ui-w12-s");
+        let work_dir = temp_dir("ui-w12-w");
+
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args(["--state-dir"])
+                .arg(&state_dir)
+                .args(["--workspace"])
+                .arg(&work_dir)
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+
+        let sock = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !sock.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(sock.exists(), "srxd client.sock did not appear");
+
+        let client = DesktopDaemonClient::new(state_dir.clone());
+        let s1 = client
+            .create_chat_session(&ChatSessionCreateReq::default())
+            .unwrap_or_else(|e| panic!("create s1: {e}"))
+            .session_id;
+        let s2 = client
+            .create_chat_session(&ChatSessionCreateReq::default())
+            .unwrap_or_else(|e| panic!("create s2: {e}"))
+            .session_id;
+
+        let mut view = SharbhDesktopView::with_workspace_deferred(
+            Some(state_dir.clone()),
+            Some(work_dir.clone()),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+        view.oc_toggle_pin(s1.clone());
+        view.oc_toggle_pin(s2.clone());
+        let moved = view.oc_move_pin_up(s2.clone());
+        assert_eq!(moved, vec![s2.clone(), s1.clone()]);
+
+        let pin_deadline = Instant::now() + Duration::from_secs(5);
+        let mut pins_synced = false;
+        while Instant::now() < pin_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if let Ok(p) = client.sync_pins(&PinSyncReq::default())
+                && p.pinned_ids == vec![s2.clone(), s1.clone()]
+            {
+                pins_synced = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(pins_synced, "srxd did not persist reordered pin list");
+
+        // Select s1, clear stale-mutation lock, and archive via live slash command.
+        let _ = view.oc_switch_session(s1.clone());
+        assert!(
+            view.oc
+                .complete_session_refresh(&s1, "rev-w12".to_owned(), Vec::new(), None)
+        );
+        view.oc.chat_composer.input = "/archive".to_owned();
+        view.submit_chat_composer_live();
+
+        let arch_deadline = Instant::now() + Duration::from_secs(5);
+        let mut archived_ok = false;
+        while Instant::now() < arch_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if let Ok(rows) = client.list_chat_sessions_with_archived(true)
+                && rows.iter().any(|r| r.session_id == s1 && r.archived)
+            {
+                archived_ok = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(archived_ok, "srxd did not archive {s1} via /archive");
+
+        // Restore via live slash command.
+        view.oc.chat_composer.input = format!("/restore {s1}");
+        view.submit_chat_composer_live();
+
+        let restore_deadline = Instant::now() + Duration::from_secs(5);
+        let mut restored_ok = false;
+        while Instant::now() < restore_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if let Ok(rows) = client.list_chat_sessions_with_archived(true)
+                && rows.iter().any(|r| r.session_id == s1 && !r.archived)
+            {
+                restored_ok = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(restored_ok, "srxd did not restore {s1} via /restore");
+
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+    }
 }
 
 #[test]

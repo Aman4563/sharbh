@@ -2401,3 +2401,134 @@ fn status_bar_overflow_bar_drops_low_priority_chips_on_narrow_viewport() {
         "low-priority shortcut-hint must drop cleanly at 640 px"
     );
 }
+
+#[test]
+fn wave12_rail_pin_reorder_archived_restore_and_kiosk_guard_headless_e2e() {
+    fn seed_session(id: &str, title: &str, archived: bool) -> srx_proto::ChatSessionRecord {
+        srx_proto::ChatSessionRecord {
+            session_id: id.to_owned(),
+            parent_session_id: None,
+            repo_id: "sharbh".to_owned(),
+            title: title.to_owned(),
+            agent_mode: "Build".to_owned(),
+            autonomy_mode: "Manual".to_owned(),
+            sandbox_tier: "Standard".to_owned(),
+            egress_tier: "AirgapLocal".to_owned(),
+            tainted: false,
+            archived,
+            created_ns: 0,
+            updated_ns: 0,
+            worktree_id: None,
+            terminal_session_id: None,
+            browser_profile_id: None,
+        }
+    }
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        v.sidebar_collapsed = false;
+        v.oc.sessions = vec![
+            seed_session("sess-a", "Session A", false),
+            seed_session("sess-b", "Session B", false),
+            seed_session("sess-arch", "Archived Session", true),
+        ];
+        v.oc_toggle_pin("sess-a".to_owned());
+        v.oc_toggle_pin("sess-b".to_owned());
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    assert!(vcx.debug_bounds("rail-sess-pin-down-0").is_some());
+    assert!(vcx.debug_bounds("rail-sess-pin-up-1").is_some());
+    assert!(vcx.debug_bounds("rail-toggle-archived").is_some());
+    assert!(vcx.debug_bounds("rail-sess-restore-2").is_none());
+
+    view.update(vcx, |v, cx| {
+        let reordered = v.oc_move_pin_up("sess-b".to_owned());
+        assert_eq!(reordered, vec!["sess-b".to_owned(), "sess-a".to_owned()]);
+        let first = v
+            .oc
+            .filtered_sessions()
+            .first()
+            .map(|s| s.session_id.clone());
+        assert_eq!(first.as_deref(), Some("sess-b"));
+        v.oc_toggle_show_archived();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    assert!(vcx.debug_bounds("rail-sess-restore-2").is_some());
+    view.update(vcx, |v, cx| {
+        v.oc_unarchive_session("sess-arch".to_owned());
+        let arch_now = v
+            .oc
+            .sessions
+            .iter()
+            .find(|s| s.session_id == "sess-arch")
+            .map(|s| s.archived);
+        assert_eq!(arch_now, Some(false));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("rail-sess-restore-2").is_none());
+
+    // TV Kiosk hides pin/reorder/restore/new controls and blocks mutations.
+    let mut kcx = TestAppContext::single();
+    let (kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace_deferred(
+            None,
+            None,
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        v.sidebar_collapsed = false;
+        v.oc.show_archived = true;
+        v.oc.sessions = vec![
+            seed_session("sess-a", "Session A", false),
+            seed_session("sess-b", "Session B", false),
+            seed_session("sess-arch", "Archived Session", true),
+        ];
+        v.oc.pinned_ids = vec!["sess-a".to_owned(), "sess-b".to_owned()];
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("rail-sess-pin-0").is_none());
+    assert!(kvcx.debug_bounds("rail-sess-pin-down-0").is_none());
+    assert!(kvcx.debug_bounds("rail-sess-pin-up-1").is_none());
+    assert!(kvcx.debug_bounds("rail-sess-restore-2").is_none());
+    assert!(kvcx.debug_bounds("rail-new-session").is_none());
+
+    kview.update(kvcx, |v, _| {
+        assert_eq!(
+            v.oc_toggle_pin("sess-arch".to_owned()),
+            vec!["sess-a".to_owned(), "sess-b".to_owned()]
+        );
+        assert_eq!(
+            v.oc_move_pin_up("sess-b".to_owned()),
+            vec!["sess-a".to_owned(), "sess-b".to_owned()]
+        );
+        assert_eq!(
+            v.oc_move_pin_down("sess-a".to_owned()),
+            vec!["sess-a".to_owned(), "sess-b".to_owned()]
+        );
+        v.oc_unarchive_session("sess-arch".to_owned());
+        assert!(
+            v.oc.sessions
+                .iter()
+                .any(|s| s.session_id == "sess-arch" && s.archived)
+        );
+    });
+}
