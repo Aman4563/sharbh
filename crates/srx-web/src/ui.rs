@@ -6577,19 +6577,35 @@ pub fn render_plugin_catalog_html(
     if plugins.is_empty() {
         out.push_str("<p>No plugins installed.</p>");
     } else {
-        out.push_str("<ul>");
-        for p in plugins {
-            out.push_str(&format!(
-                "<li data-plugin-id=\"{}\" data-state=\"{}\" data-crl=\"{}\"><strong>{}</strong> <span>{}</span> <code>{}</code></li>",
-                html_escape(&p.plugin_id),
-                html_escape(p.state.as_str()),
-                html_escape(p.crl_state.as_cedar_str()),
-                html_escape(&p.plugin_id),
-                html_escape(p.license_spdx.as_str()),
-                html_escape(&p.bundle_cas_digest),
-            ));
-        }
-        out.push_str("</ul>");
+        let cols = vec![
+            srx_kit::TableColumn::new(1, "Plugin", 24),
+            srx_kit::TableColumn::new(2, "State", 12),
+            srx_kit::TableColumn::new(3, "CRL", 14),
+            srx_kit::TableColumn::new(4, "License", 12),
+            srx_kit::TableColumn::new(5, "Digest", 20),
+        ];
+        let rows: Vec<srx_kit::TableRow> = plugins
+            .iter()
+            .enumerate()
+            .map(|(idx, p)| {
+                srx_kit::TableRow::new(
+                    idx as u64 + 1,
+                    vec![
+                        p.plugin_id.clone(),
+                        p.state.as_str().to_owned(),
+                        p.crl_state.as_cedar_str().to_owned(),
+                        p.license_spdx.clone(),
+                        p.bundle_cas_digest.clone(),
+                    ],
+                )
+            })
+            .collect();
+        let table = srx_kit::DataTableModel::new(1, "Plugins", cols, rows);
+        out.push_str(&crate::widgets::render_data_table_html(
+            "plugin-catalog",
+            &table,
+            64,
+        ));
     }
     for slot in slots {
         if let Ok(rendered) = srx_kit::render_ui_slot_tree_html(slot) {
@@ -6984,6 +7000,9 @@ mod plugin_ui_tests {
         }];
         let catalog = render_plugin_catalog_html(true, &plugins, &slots);
         assert!(catalog.contains("data-safe-mode=\"true\""));
+        assert!(catalog.contains("data-widget-id=\"plugin-catalog\""));
+        assert!(catalog.contains("srx-widget-table"));
+        assert!(!catalog.contains("style="));
         assert!(!catalog.contains("<script>"));
         assert!(catalog.contains("acme/&lt;lint&gt;"));
 
@@ -9328,8 +9347,8 @@ mod issue_1291_ui_tests {
             "github",
             "onedark",
         ] {
-            let (validated_ref, _) =
-                crate::security::validate_theme_slug(slug).expect("validate_theme_slug");
+            let (validated_ref, _) = crate::security::validate_theme_slug(slug)
+                .unwrap_or_else(|e| panic!("validate_theme_slug failed for {slug}: {e}"));
             assert!(matches!(
                 validated_ref,
                 srx_icons::community::ThemeRef::Community(_)
