@@ -301,6 +301,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `vmware-tanzu/carvel-kapp-controller` | [kapp-controller](./kapp-controller/README.md) | Transferred to `carvel-dev/kapp-controller` (verified 2026-12-27) |
 | `vmware-tanzu/carvel-imgpkg` | [imgpkg](./imgpkg/README.md) | Transferred to `carvel-dev/imgpkg` (verified 2026-12-27) |
 | `vmware-tanzu/carvel-vendir` | [vendir](./vendir/README.md) | Transferred to `carvel-dev/vendir` (verified 2026-12-28) |
+| `vmware-tanzu/carvel-kbld` | [kbld](./kbld/README.md) | Transferred to `carvel-dev/kbld` (verified 2026-12-28) |
+| `kubernetes-incubator/cri-tools` | [cri-tools](./cri-tools/README.md) | Transferred to `kubernetes-sigs/cri-tools` (verified 2026-12-28) |
 
 ---
 

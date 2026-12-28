@@ -1182,6 +1182,14 @@
 | **Cluster API Operator** (`cluster-api-operator`) | Open-source, **Apache-2.0** | Go operator + plugin | CAPI providers (`v0.30.1`, `.krew.yaml`, `11` issues, `294` stars). | **Interop** | Remote mgmt-cluster operator only (see [cluster-api-operator](../dossiers/cluster-api-operator/README.md)). |
 | **cert-manager CSI Driver** (`cert-manager-csi-driver`) | Open-source, **Apache-2.0** | Go DaemonSet | Ephemeral TLS CSI (`v0.16.1`, `LICENSES/`, `252` stars). | **Interop** | Remote node TLS driver only (see [cert-manager-csi-driver](../dossiers/cert-manager-csi-driver/README.md)). |
 | **cmctl** (`cmctl`) | Open-source, **Apache-2.0** | Go CLI | `cert-manager` CLI (`v2.7.0`, no `SECURITY.md`, `5` issues, `112` stars). | **Interop** | External TLS CLI only (see [cmctl](../dossiers/cmctl/README.md)). |
+| **Kargo** (`kargo`) | Open-source, **Apache-2.0** | Go + Web UI | GitOps promotion (`v1.12.10`, `24` advisories, `3,872` stars). | **Interop** | Remote promotion engine only (see [kargo](../dossiers/kargo/README.md)). |
+| **KubeLinter** (`kube-linter`) | Open-source, **Apache-2.0** | Go CLI | Static YAML lint (`v0.8.3`, ~9.5mo gap, `3,542` stars). | **Interop** | External manifest linter only (see [kube-linter](../dossiers/kube-linter/README.md)). |
+| **kubeconform** (`kubeconform`) | Open-source, **Apache-2.0** | Go CLI | Offline schema check (`v0.8.0`, ~6.5mo gap, no `SECURITY.md`, `3,297` stars). | **Interop** | External schema validator only (see [kubeconform](../dossiers/kubeconform/README.md)). |
+| **CRI Tools** (`cri-tools`) | Open-source, **Apache-2.0** | Go CLI | `crictl`/`critest` (`v1.38.0`, `SECURITY_CONTACTS`, `4` issues, `2,041` stars). | **Interop** | Break-glass node CLI only (see [cri-tools](../dossiers/cri-tools/README.md)). |
+| **KEDA HTTP Add-on** (`keda-http-add-on`) | Open-source, **Apache-2.0** | Go op + proxy | HTTP zero-scale (`v0.16.1`, `20` issues, `562` stars). | **Interop** | Remote autoscaler add-on only (see [keda-http-add-on](../dossiers/keda-http-add-on/README.md)). |
+| **Carvel kbld** (`kbld`) | Open-source, **Apache-2.0** | Go CLI | Digest lock CLI (`v0.50.0`, `vendor/`, `330` stars). | **Interop** | External digest resolver only (see [kbld](../dossiers/kbld/README.md)). |
+| **CSI external-attacher** (`external-attacher`) | Open-source, **Apache-2.0** | Go CSI sidecar | VolumeAttachment (`v4.13.1`, `SECURITY_CONTACTS`, `209` forks, `196` stars). | **Interop** | Remote CSI sidecar only (see [external-attacher](../dossiers/external-attacher/README.md)). |
+| **cert-manager approver-policy** (`approver-policy`) | Open-source, **Apache-2.0** | Go controller | Cert approval policy (`v0.29.0`, `LICENSES`, `15` issues, `91` stars). | **Interop** | Remote TLS policy controller only (see [approver-policy](../dossiers/approver-policy/README.md)). |
 
 ---
 

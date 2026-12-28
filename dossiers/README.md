@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1004 (7 manual source-level audits + 997 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 545 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1012 (7 manual source-level audits + 1005 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 553 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 36 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1215,3 +1215,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Cluster API Operator | [cluster-api-operator](./cluster-api-operator/README.md) | Open-source, **Apache-2.0** *(Cluster API provider lifecycle operator)* | **Interop** |
 | cert-manager CSI Driver | [cert-manager-csi-driver](./cert-manager-csi-driver/README.md) | Open-source, **Apache-2.0** *(ephemeral pod X.509 CSI driver)* | **Interop** |
 | cmctl | [cmctl](./cmctl/README.md) | Open-source, **Apache-2.0** *(cert-manager companion CLI)* | **Interop** |
+| Kargo | [kargo](./kargo/README.md) | Open-source, **Apache-2.0** *(multi-stage GitOps promotion engine)* | **Interop** |
+| KubeLinter | [kube-linter](./kube-linter/README.md) | Open-source, **Apache-2.0** *(static K8s YAML & Helm linter)* | **Interop** |
+| kubeconform | [kubeconform](./kubeconform/README.md) | Open-source, **Apache-2.0** *(offline K8s OpenAPI schema validator)* | **Interop** |
+| CRI Tools | [cri-tools](./cri-tools/README.md) | Open-source, **Apache-2.0** *(crictl & critest CRI CLIs)* | **Interop** |
+| KEDA HTTP Add-on | [keda-http-add-on](./keda-http-add-on/README.md) | Open-source, **Apache-2.0** *(HTTP scale-to-zero KEDA add-on)* | **Interop** |
+| Carvel kbld | [kbld](./kbld/README.md) | Open-source, **Apache-2.0** *(immutable image-digest resolver CLI)* | **Interop** |
+| CSI external-attacher | [external-attacher](./external-attacher/README.md) | Open-source, **Apache-2.0** *(CSI VolumeAttachment sidecar)* | **Interop** |
+| cert-manager approver-policy | [approver-policy](./approver-policy/README.md) | Open-source, **Apache-2.0** *(CertificateRequest approval controller)* | **Interop** |
