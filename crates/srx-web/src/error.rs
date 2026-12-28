@@ -32,6 +32,15 @@ pub enum WebError {
     /// Static asset path escaped the confined root directory.
     #[error("Forbidden: {0}")]
     Forbidden(String),
+    /// Request body failed semantic or secret-scrubbing validation (HTTP 422).
+    #[error("Unprocessable entity: {0}")]
+    UnprocessableEntity(String),
+    /// Conflict or duplicate request decision (HTTP 409).
+    #[error("Conflict: {0}")]
+    Conflict(String),
+    /// Pending queue or rate limit reached (HTTP 429).
+    #[error("Too many requests: {0}")]
+    TooManyRequests(String),
     /// Policy engine error.
     #[error("Policy error: {0}")]
     Policy(String),
@@ -53,6 +62,9 @@ impl WebError {
             Self::BadRequest(_) => "SRX-WEB-BAD-REQUEST",
             Self::Unauthorized(_) => "SRX-WEB-UNAUTHORIZED",
             Self::Forbidden(_) => "SRX-WEB-FORBIDDEN",
+            Self::UnprocessableEntity(_) => "SRX-WEB-UNPROCESSABLE",
+            Self::Conflict(_) => "SRX-WEB-CONFLICT",
+            Self::TooManyRequests(_) => "SRX-WEB-RATE-LIMITED",
             Self::Policy(_) => "SRX-WEB-POLICY",
             Self::Io(_) => "SRX-WEB-IO",
         }
@@ -67,7 +79,9 @@ impl WebError {
             Self::RelayConnectBlocked(_)
             | Self::InnerE2eeHandshakeFailed(_)
             | Self::Forbidden(_) => 403,
-            Self::CameraAccessAborted(_) => 409,
+            Self::CameraAccessAborted(_) | Self::Conflict(_) => 409,
+            Self::UnprocessableEntity(_) => 422,
+            Self::TooManyRequests(_) => 429,
             Self::Policy(_) | Self::Io(_) => 500,
         }
     }

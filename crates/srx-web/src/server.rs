@@ -5031,6 +5031,121 @@ fn dispatch(
                 .map(String::as_str)
                 .unwrap_or("")
                 .to_owned();
+            if let Some(step) = form.get("step").map(String::as_str) {
+                match step {
+                    "preview" => {
+                        let edited_patch =
+                            form.get("edited_patch").map(String::as_str).unwrap_or("");
+                        let action_digest_hex =
+                            form.get("action_digest").map(String::as_str).unwrap_or("");
+                        let requires_step_up = form
+                            .get("risk")
+                            .map(String::as_str)
+                            .is_some_and(|r| r.eq_ignore_ascii_case("external_mutation"));
+                        let staged = match auth.lock() {
+                            Ok(mut a) => a.stage_pending_edit(
+                                token,
+                                &approval_id,
+                                action_digest_hex,
+                                edited_patch,
+                                requires_step_up,
+                                now_ns,
+                            ),
+                            Err(_) => {
+                                Err(WebError::Io(std::io::Error::other("auth lock poisoned")))
+                            }
+                        };
+                        match staged {
+                            Ok(slot) => {
+                                let step_up_field = if slot.requires_step_up {
+                                    "<label>Signed ApprovalReceipt hex (required for ExternalMutation): <input name=\"step_up_receipt\" type=\"text\" required></label>"
+                                } else {
+                                    ""
+                                };
+                                let html = format!(
+                                    "<!doctype html><html><head><meta charset=\"utf-8\"><title>Confirm Approval Edit</title></head><body><h1>Confirm Approval Edit</h1><pre>{}</pre><p>edited_patch_sha256: <code>{}</code></p><form method=\"post\" action=\"/workspace/daemon/approval\"><input type=\"hidden\" name=\"session_token\" value=\"{}\"><input type=\"hidden\" name=\"approval_id\" value=\"{}\"><input type=\"hidden\" name=\"step\" value=\"confirm\"><input type=\"hidden\" name=\"edited_patch_sha256\" value=\"{}\">{step_up_field}<button type=\"submit\">Confirm Edit</button></form></body></html>",
+                                    crate::ui::html_escape(&slot.edited_patch),
+                                    crate::ui::html_escape(&slot.edited_patch_sha256_hex),
+                                    crate::ui::html_escape(token),
+                                    crate::ui::html_escape(&slot.request_id),
+                                    crate::ui::html_escape(&slot.edited_patch_sha256_hex),
+                                );
+                                return HttpResponse::html(200, html);
+                            }
+                            Err(e) => {
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "daemon_approval_preview",
+                                    &session.role,
+                                    &approval_id,
+                                    "DENY",
+                                );
+                                return HttpResponse::err_html(cfg.egress, &e);
+                            }
+                        }
+                    }
+                    "confirm" => {
+                        let expected_digest = form
+                            .get("edited_patch_sha256")
+                            .map(String::as_str)
+                            .unwrap_or("");
+                        let step_up_receipt = form
+                            .get("step_up_receipt")
+                            .map(String::as_str)
+                            .filter(|s| !s.trim().is_empty());
+                        let confirmed = match auth.lock() {
+                            Ok(mut a) => a.confirm_pending_edit(
+                                token,
+                                &approval_id,
+                                expected_digest,
+                                step_up_receipt,
+                                now_ns,
+                            ),
+                            Err(_) => {
+                                Err(WebError::Io(std::io::Error::other("auth lock poisoned")))
+                            }
+                        };
+                        match confirmed {
+                            Ok(slot) => {
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "daemon_approval_edit_confirm",
+                                    &session.role,
+                                    &slot.request_id,
+                                    "OK",
+                                );
+                                let html = format!(
+                                    "<!doctype html><html><head><meta charset=\"utf-8\"><title>Approval Edit Confirmed</title></head><body><h1>Approval Edit Confirmed</h1><p>Request: <code>{}</code></p><p>edited_patch_sha256: <code>{}</code></p></body></html>",
+                                    crate::ui::html_escape(&slot.request_id),
+                                    crate::ui::html_escape(&slot.edited_patch_sha256_hex),
+                                );
+                                return HttpResponse::html(200, html);
+                            }
+                            Err(e) => {
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "daemon_approval_edit_confirm",
+                                    &session.role,
+                                    &approval_id,
+                                    "DENY",
+                                );
+                                return HttpResponse::err_html(cfg.egress, &e);
+                            }
+                        }
+                    }
+                    _ => {
+                        return HttpResponse::err_html(
+                            cfg.egress,
+                            &WebError::BadRequest(
+                                "Invalid step value (expected preview or confirm).".to_owned(),
+                            ),
+                        );
+                    }
+                }
+            }
             let allow = match form.get("allow").map(String::as_str) {
                 Some("1") => Ok(true),
                 Some("0") => Ok(false),

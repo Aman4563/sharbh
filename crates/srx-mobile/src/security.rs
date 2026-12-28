@@ -19,6 +19,11 @@ pub use srx_proto::{
 
 /// Maximum single-use pairing nonces and receipts stored in [`PairingGuard`].
 pub const MAX_TRACKED_NONCES: usize = 8_192;
+/// Domain separator for edited approval digests (`ADR-0036`, keeping `ABI v1` frozen).
+pub const EDIT_APPROVAL_DIGEST_DOMAIN: &[u8] = b"srx.assert.edit.v1";
+/// Additive `ExtTlvEntry` tag carrying `(space_id[16], edited_patch_sha256[32])`.
+pub const EXT_TAG_SPACE_EDIT_META: u16 = 0x0010;
+const SPACE_EDIT_META_LEN: usize = 16 + 32;
 /// Maximum session grant lifetime for `ApprovalDecision::AllowForSession` (`24 h`).
 pub const MAX_SESSION_GRANT_TTL_SECS: u32 = 86_400;
 const MAX_CARD_SCOPE_BYTES: usize = 4_096;
@@ -733,9 +738,123 @@ impl ApprovalVerifier {
     }
 }
 
+fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for i in 0..32 {
+        diff |= a[i] ^ b[i];
+    }
+    diff == 0
+}
+
+/// Validates and hashes an operator-edited approval patch (`ADR-0036`).
+///
+/// Rejects control/BiDi characters and known secret prefixes before hashing.
+pub fn canonical_edited_patch_sha256(edited_patch_utf8: &str) -> Result<[u8; 32], MobileError> {
+    if edited_patch_utf8.is_empty() || edited_patch_utf8.len() > MAX_CARD_SCOPE_BYTES {
+        return Err(MobileError::BlastRadiusMissing);
+    }
+    if edited_patch_utf8.chars().any(|c| {
+        (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || is_bidi_or_invisible_control(c)
+    }) {
+        return Err(MobileError::BlastRadiusMissing);
+    }
+    let matcher = LinearSecretMatcher::new();
+    if matches!(
+        matcher.scan(edited_patch_utf8.as_bytes()),
+        ScrubStatus::SecretFound { .. }
+    ) {
+        return Err(MobileError::SecretBlocked);
+    }
+    let digest = Sha256::digest(edited_patch_utf8.as_bytes());
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    Ok(out)
+}
+
+/// Computes the domain-separated digest for an edited approval (`srx.assert.edit.v1`).
+pub fn edited_approval_action_digest(
+    base_action_digest: &[u8; 32],
+    edited_patch_sha256: &[u8; 32],
+    approval_nonce: &[u8; 32],
+) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(EDIT_APPROVAL_DIGEST_DOMAIN);
+    hasher.update(base_action_digest);
+    hasher.update(edited_patch_sha256);
+    hasher.update(approval_nonce);
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
+/// Encodes `(space_id, edited_patch_sha256)` into an additive `ExtTlvEntry` payload.
+pub fn encode_space_edit_meta_tlv(
+    space_id: &[u8; 16],
+    edited_patch_sha256: &[u8; 32],
+    must_understand: bool,
+) -> Result<Vec<u8>, MobileError> {
+    let mut value = Vec::with_capacity(SPACE_EDIT_META_LEN);
+    value.extend_from_slice(space_id);
+    value.extend_from_slice(edited_patch_sha256);
+    let entry = ExtTlvEntry {
+        tag: EXT_TAG_SPACE_EDIT_META,
+        flags: if must_understand {
+            EXT_TLV_MUST_UNDERSTAND
+        } else {
+            0
+        },
+        value,
+    };
+    encode_ext_tlv(&[entry]).map_err(|_| MobileError::InvalidSignature)
+}
+
+/// Decodes `(space_id, edited_patch_sha256)` from an additive `ExtTlvEntry` payload.
+pub fn decode_space_edit_meta_tlv(raw: &[u8]) -> Result<([u8; 16], [u8; 32]), MobileError> {
+    let entries = decode_ext_tlv(raw, &[EXT_TAG_SPACE_EDIT_META])
+        .map_err(|_| MobileError::InvalidSignature)?;
+    for entry in entries {
+        if entry.tag == EXT_TAG_SPACE_EDIT_META && entry.value.len() == SPACE_EDIT_META_LEN {
+            let mut space_id = [0u8; 16];
+            let mut patch_sha = [0u8; 32];
+            space_id.copy_from_slice(&entry.value[..16]);
+            patch_sha.copy_from_slice(&entry.value[16..SPACE_EDIT_META_LEN]);
+            return Ok((space_id, patch_sha));
+        }
+    }
+    Err(MobileError::BlastRadiusMissing)
+}
+
+/// Verifies an edited [`ApprovalReceipt`] bound to `srx.assert.edit.v1` and consumes its nonce once.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_edited_approval_receipt(
+    guard: &mut PairingGuard,
+    receipt: &ApprovalReceipt,
+    card: &MobileApprovalCard,
+    device_pubkey: &[u8],
+    base_action_digest: &[u8; 32],
+    edited_patch_sha256: &[u8; 32],
+    now_ns: i64,
+) -> Result<(), MobileError> {
+    ApprovalVerifier::validate_card(card)?;
+    if receipt.request_id != card.request_id {
+        return Err(MobileError::BlastRadiusMissing);
+    }
+    let expected = edited_approval_action_digest(
+        base_action_digest,
+        edited_patch_sha256,
+        &receipt.challenge_nonce,
+    );
+    if !ct_eq_32(&receipt.action_digest.0, &expected) {
+        return Err(MobileError::InvalidSignature);
+    }
+    ApprovalVerifier::verify_receipt_once(guard, receipt, device_pubkey, now_ns)
+}
+
 #[cfg(test)]
 mod mobile_security_hardening_tests {
     use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
 
     #[test]
     fn verify_hardware_sig_rejects_weak_ed25519_and_malformed_p256_keys() {
@@ -756,6 +875,104 @@ mod mobile_security_hardening_tests {
         non_zero_p256[0] = 0x04;
         assert!(
             ApprovalVerifier::verify_hardware_sig(&oversized_der, &non_zero_p256, &digest).is_err()
+        );
+    }
+
+    #[test]
+    fn edited_approval_digest_tlv_and_receipt_preserve_abi_v1() {
+        assert_eq!(crate::SRX_MOBILE_ABI_VERSION, 1);
+
+        // Secret and BiDi characters rejected before hashing.
+        assert!(canonical_edited_patch_sha256("token=ghp_1234567890abcdefghijklmnop").is_err());
+        assert!(canonical_edited_patch_sha256("bad\u{202E}patch").is_err());
+        let patch_sha = canonical_edited_patch_sha256("branch=main\n")
+            .unwrap_or_else(|e| panic!("valid patch: {e}"));
+
+        // ExtTlvEntry round-trip with MUST_UNDERSTAND flag.
+        let space_id = [0x22u8; 16];
+        let encoded = encode_space_edit_meta_tlv(&space_id, &patch_sha, true)
+            .unwrap_or_else(|e| panic!("encode tlv: {e}"));
+        let (dec_space, dec_patch) =
+            decode_space_edit_meta_tlv(&encoded).unwrap_or_else(|e| panic!("decode tlv: {e}"));
+        assert_eq!(dec_space, space_id);
+        assert_eq!(dec_patch, patch_sha);
+
+        // Domain separation: srx.assert.edit.v1 differs from unedited digest and reacts to nonce.
+        let base_digest = [0x11u8; 32];
+        let nonce = [0x33u8; 32];
+        let edited_digest = edited_approval_action_digest(&base_digest, &patch_sha, &nonce);
+        assert_ne!(edited_digest, base_digest);
+        assert_ne!(
+            edited_digest,
+            edited_approval_action_digest(&base_digest, &patch_sha, &[0x34u8; 32])
+        );
+
+        let key = SigningKey::from_bytes(&[0x44u8; 32]);
+        let pk = key.verifying_key().to_bytes();
+        let card = MobileApprovalCard {
+            request_id: [0x55u8; 16],
+            scope_summary: "Update branch target".to_owned(),
+            impacted_files: 1,
+            impacted_symbols: 1,
+            prompt_options: vec!["Approve".to_owned(), "Deny".to_owned()],
+            risk_badge: "ExternalMutation".to_owned(),
+            reversible: false,
+        };
+        let mut receipt = ApprovalReceipt {
+            receipt_id: [0x66u8; 16],
+            host_node_id: [0x77u8; 32],
+            device_id: [0x88u8; 16],
+            session_id: SessionId([0x99u8; 16]),
+            request_id: card.request_id,
+            challenge_nonce: nonce,
+            card_display_digest: Sha256Digest([0xAAu8; 32]),
+            action_digest: ContentDigest(edited_digest),
+            decision: ApprovalDecision::ApproveOnce,
+            expires_ns: 2_000_000_000,
+            signature: HardwareSig::Ed25519([0u8; 64]),
+        };
+        let msg = approval_receipt_digest(&receipt);
+        receipt.signature = HardwareSig::Ed25519(key.sign(&msg).to_bytes());
+
+        let mut guard = PairingGuard::default();
+        assert!(
+            verify_edited_approval_receipt(
+                &mut guard,
+                &receipt,
+                &card,
+                &pk,
+                &base_digest,
+                &patch_sha,
+                1_000_000_000,
+            )
+            .is_ok()
+        );
+        // Replay rejected.
+        assert!(
+            verify_edited_approval_receipt(
+                &mut guard,
+                &receipt,
+                &card,
+                &pk,
+                &base_digest,
+                &patch_sha,
+                1_000_000_001,
+            )
+            .is_err()
+        );
+        // Mismatched patch digest rejected.
+        let mut fresh = PairingGuard::default();
+        assert!(
+            verify_edited_approval_receipt(
+                &mut fresh,
+                &receipt,
+                &card,
+                &pk,
+                &base_digest,
+                &[0xFFu8; 32],
+                1_000_000_000,
+            )
+            .is_err()
         );
     }
 }

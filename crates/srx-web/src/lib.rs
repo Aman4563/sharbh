@@ -67,11 +67,12 @@ pub use market::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use security::{
-    MAX_AUDIT_EVENTS, MAX_PAIRING_PER_IP, MAX_PAIRING_TTL_NS, MAX_SLUG_ENTRIES, WebAuditEvent,
-    WebAuthState, WebSecurityConfig, WebSession, WebSessionKey, WebSessionSummary,
-    compute_sas_code, document_headers, editor_document_headers, is_loopback_bind,
-    mint_signed_ticket, pairing_ticket_signing_bytes, parse_ui_density, system_now_ns,
-    theme_family_slug, validate_config, validate_morph_profile, validate_theme_slug,
+    MAX_AUDIT_EVENTS, MAX_DECIDED_APPROVAL_REQUESTS, MAX_PAIRING_PER_IP, MAX_PAIRING_TTL_NS,
+    MAX_PENDING_EDIT_SLOTS, MAX_SLUG_ENTRIES, PENDING_EDIT_TTL_NS, PendingApprovalEdit,
+    PendingEditStore, WebAuditEvent, WebAuthState, WebSecurityConfig, WebSession, WebSessionKey,
+    WebSessionSummary, compute_sas_code, document_headers, editor_document_headers,
+    is_loopback_bind, mint_signed_ticket, pairing_ticket_signing_bytes, parse_ui_density,
+    system_now_ns, theme_family_slug, validate_config, validate_morph_profile, validate_theme_slug,
     worker_headers,
 };
 #[cfg(not(target_arch = "wasm32"))]

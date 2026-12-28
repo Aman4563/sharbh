@@ -9,7 +9,7 @@ use srx_kit::{UiDensity, WebGpuFailoverState};
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{EgressTier, PairingTicket, PeerRole, SurfaceKind};
 use std::collections::hash_map::RandomState;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::hash::{BuildHasher, Hasher};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -35,6 +35,12 @@ pub const MAX_ACTIVE_SESSIONS: usize = 256;
 pub const MAX_IP_RATE_BUCKETS: usize = 4096;
 /// Maximum in-memory audit events retained by `WebAuthState`.
 pub const MAX_AUDIT_EVENTS: usize = 64;
+/// Maximum concurrent pending `"Edit Before Approve"` slots (`ADR-0036`).
+pub const MAX_PENDING_EDIT_SLOTS: usize = 64;
+/// Maximum pending approval edit lifetime (`120 s`, `ADR-0036`).
+pub const PENDING_EDIT_TTL_NS: i64 = 120 * 1_000_000_000;
+/// Maximum decided approval request IDs retained for single-use CAS (`ADR-0036`).
+pub const MAX_DECIDED_APPROVAL_REQUESTS: usize = 4_096;
 pub use crate::csp::{
     DOCUMENT_CSP, EDITOR_DOCUMENT_CSP, MAX_RELAY_URL_BYTES, STATIC_NO_JS_CSP, validate_relay_url,
 };
@@ -452,6 +458,148 @@ pub struct WebAuthState {
     counter: u64,
     initial_ui_density: UiDensity,
     initial_morph_profile: String,
+    pending_edits: PendingEditStore,
+}
+
+/// Staged two-step `0 B JS` `"Edit Before Approve"` preview slot (`ADR-0036`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingApprovalEdit {
+    pub session_id: String,
+    pub request_id: String,
+    pub action_digest_hex: String,
+    pub edited_patch: String,
+    pub edited_patch_sha256_hex: String,
+    pub requires_step_up: bool,
+    pub expires_ns: i64,
+}
+
+/// Bounded in-memory pending-edit registry with atomic single-use `request_id` CAS (`ADR-0036`).
+#[derive(Debug, Default)]
+pub struct PendingEditStore {
+    slots: BTreeMap<(String, String), PendingApprovalEdit>,
+    decided_requests: BTreeSet<String>,
+}
+
+fn ct_eq_str(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.bytes().zip(b.bytes()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+impl PendingEditStore {
+    /// Stages a secret-scanned, BiDi-checked edit preview slot (`HTTP 422` zero-echo on secret).
+    pub fn stage_preview(
+        &mut self,
+        session_id: &str,
+        request_id: &str,
+        action_digest_hex: &str,
+        edited_patch: &str,
+        requires_step_up: bool,
+        now_ns: i64,
+    ) -> Result<PendingApprovalEdit, WebError> {
+        if session_id.trim().is_empty() || request_id.trim().is_empty() {
+            return Err(WebError::BadRequest(
+                "session_id and request_id are required.".to_owned(),
+            ));
+        }
+        if edited_patch.is_empty() || edited_patch.len() > 16 * 1024 {
+            return Err(WebError::BadRequest(
+                "edited_patch must be between 1 and 16384 bytes.".to_owned(),
+            ));
+        }
+        if self.decided_requests.contains(request_id) {
+            return Err(WebError::Conflict(
+                "Approval request was already decided.".to_owned(),
+            ));
+        }
+        if edited_patch.chars().any(|c| {
+            (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                || srx_proto::is_bidi_override(c)
+                || srx_proto::is_invisible_format(c)
+        }) {
+            return Err(WebError::UnprocessableEntity(
+                "Edited patch contains forbidden control or BiDi characters.".to_owned(),
+            ));
+        }
+        let matcher = LinearSecretMatcher::new();
+        if matches!(
+            matcher.scan(edited_patch.as_bytes()),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            return Err(WebError::UnprocessableEntity(
+                "Edited patch contains a detected secret and was rejected.".to_owned(),
+            ));
+        }
+        self.slots.retain(|_, slot| slot.expires_ns > now_ns);
+        let key = (session_id.to_owned(), request_id.to_owned());
+        if !self.slots.contains_key(&key) && self.slots.len() >= MAX_PENDING_EDIT_SLOTS {
+            return Err(WebError::TooManyRequests(
+                "Pending approval edit slot cap (64) reached.".to_owned(),
+            ));
+        }
+        let digest = Sha256::digest(edited_patch.as_bytes());
+        let entry = PendingApprovalEdit {
+            session_id: session_id.to_owned(),
+            request_id: request_id.to_owned(),
+            action_digest_hex: action_digest_hex.to_owned(),
+            edited_patch: edited_patch.to_owned(),
+            edited_patch_sha256_hex: hex_encode(&digest),
+            requires_step_up,
+            expires_ns: now_ns.saturating_add(PENDING_EDIT_TTL_NS),
+        };
+        self.slots.insert(key, entry.clone());
+        Ok(entry)
+    }
+
+    /// Confirms a staged preview slot with constant-time digest check, step-up gate, and single-use CAS.
+    pub fn confirm_edit(
+        &mut self,
+        session_id: &str,
+        request_id: &str,
+        expected_digest_hex: &str,
+        step_up_receipt_hex: Option<&str>,
+        now_ns: i64,
+    ) -> Result<PendingApprovalEdit, WebError> {
+        self.slots.retain(|_, slot| slot.expires_ns > now_ns);
+        if self.decided_requests.contains(request_id) {
+            return Err(WebError::Conflict(
+                "Approval request was already decided.".to_owned(),
+            ));
+        }
+        let key = (session_id.to_owned(), request_id.to_owned());
+        let Some(slot) = self.slots.get(&key) else {
+            return Err(WebError::BadRequest(
+                "Pending approval edit preview is missing or expired.".to_owned(),
+            ));
+        };
+        if !ct_eq_str(&slot.edited_patch_sha256_hex, expected_digest_hex.trim()) {
+            return Err(WebError::Conflict(
+                "Confirmed edited_patch_sha256 does not match preview.".to_owned(),
+            ));
+        }
+        if slot.requires_step_up && step_up_receipt_hex.is_none_or(|s| s.trim().is_empty()) {
+            return Err(WebError::Forbidden(
+                "ActionRisk::ExternalMutation requires out-of-band signed ApprovalReceipt step-up."
+                    .to_owned(),
+            ));
+        }
+        let confirmed = self
+            .slots
+            .remove(&key)
+            .ok_or_else(|| WebError::Conflict("Approval request already consumed.".to_owned()))?;
+        if self.decided_requests.len() >= MAX_DECIDED_APPROVAL_REQUESTS
+            && let Some(oldest) = self.decided_requests.pop_first()
+        {
+            let _ = oldest;
+        }
+        self.decided_requests.insert(request_id.to_owned());
+        Ok(confirmed)
+    }
 }
 
 impl Default for WebAuthState {
@@ -476,7 +624,46 @@ impl WebAuthState {
             counter: 1,
             initial_ui_density: UiDensity::Normal,
             initial_morph_profile: "auto".to_owned(),
+            pending_edits: PendingEditStore::default(),
         }
+    }
+
+    /// Stages a two-step `0 B JS` `"Edit Before Approve"` preview slot.
+    pub fn stage_pending_edit(
+        &mut self,
+        session_id: &str,
+        request_id: &str,
+        action_digest_hex: &str,
+        edited_patch: &str,
+        requires_step_up: bool,
+        now_ns: i64,
+    ) -> Result<PendingApprovalEdit, WebError> {
+        self.pending_edits.stage_preview(
+            session_id,
+            request_id,
+            action_digest_hex,
+            edited_patch,
+            requires_step_up,
+            now_ns,
+        )
+    }
+
+    /// Confirms a staged `"Edit Before Approve"` preview slot with atomic single-use CAS.
+    pub fn confirm_pending_edit(
+        &mut self,
+        session_id: &str,
+        request_id: &str,
+        expected_digest_hex: &str,
+        step_up_receipt_hex: Option<&str>,
+        now_ns: i64,
+    ) -> Result<PendingApprovalEdit, WebError> {
+        self.pending_edits.confirm_edit(
+            session_id,
+            request_id,
+            expected_digest_hex,
+            step_up_receipt_hex,
+            now_ns,
+        )
     }
 
     /// Seeds initial density and morph profile applied to newly created sessions.
@@ -958,5 +1145,111 @@ mod tests {
         assert_eq!(cfg.bind, "127.0.0.1:3773");
         assert!(is_loopback_bind(&cfg.bind));
         assert!(validate_config(&cfg).is_ok());
+    }
+
+    #[test]
+    fn pending_edit_store_enforces_secret_422_bidi_ttl_cap_step_up_and_cas() {
+        let mut store = PendingEditStore::default();
+        let now = 1_000_000_000i64;
+
+        // Secret match rejected with HTTP 422 and zero secret echo.
+        let secret = "ghp_1234567890abcdefghijklmnop";
+        let Some(err) = store
+            .stage_preview("s1", "r1", "aa", secret, false, now)
+            .err()
+        else {
+            panic!("secret must fail");
+        };
+        assert_eq!(err.http_status(), 422);
+        assert!(!err.to_string().contains(secret));
+
+        // BiDi override rejected with HTTP 422.
+        let Some(bidi) = store
+            .stage_preview("s1", "r1", "aa", "ok\u{202E}bad", false, now)
+            .err()
+        else {
+            panic!("bidi must fail");
+        };
+        assert_eq!(bidi.http_status(), 422);
+
+        // ExternalMutation requires out-of-band signed ApprovalReceipt step-up.
+        let staged = store
+            .stage_preview("s1", "req-ext", "aa", "branch=release\n", true, now)
+            .unwrap_or_else(|e| panic!("stage ext: {e}"));
+        let Some(no_step_up) = store
+            .confirm_edit(
+                "s1",
+                "req-ext",
+                &staged.edited_patch_sha256_hex,
+                None,
+                now + 1,
+            )
+            .err()
+        else {
+            panic!("missing step-up must fail");
+        };
+        assert_eq!(no_step_up.http_status(), 403);
+        let Some(bad_digest) = store
+            .confirm_edit("s1", "req-ext", "0000", Some("deadbeef"), now + 1)
+            .err()
+        else {
+            panic!("bad digest must fail");
+        };
+        assert_eq!(bad_digest.http_status(), 409);
+        assert!(
+            store
+                .confirm_edit(
+                    "s1",
+                    "req-ext",
+                    &staged.edited_patch_sha256_hex,
+                    Some("signed-receipt"),
+                    now + 1,
+                )
+                .is_ok()
+        );
+        // Atomic single-use CAS rejects second confirm.
+        let Some(replay) = store
+            .confirm_edit(
+                "s1",
+                "req-ext",
+                &staged.edited_patch_sha256_hex,
+                Some("signed-receipt"),
+                now + 2,
+            )
+            .err()
+        else {
+            panic!("replay must fail");
+        };
+        assert_eq!(replay.http_status(), 409);
+
+        // 120 s TTL expiration.
+        let exp = store
+            .stage_preview("s1", "req-exp", "bb", "ok\n", false, now)
+            .unwrap_or_else(|e| panic!("stage exp: {e}"));
+        assert!(
+            store
+                .confirm_edit(
+                    "s1",
+                    "req-exp",
+                    &exp.edited_patch_sha256_hex,
+                    None,
+                    now + PENDING_EDIT_TTL_NS,
+                )
+                .is_err()
+        );
+
+        // 64-slot cap enforced.
+        for i in 0..MAX_PENDING_EDIT_SLOTS {
+            store
+                .stage_preview("s1", &format!("cap-{i}"), "cc", "ok\n", false, now)
+                .unwrap_or_else(|e| panic!("slot {i}: {e}"));
+        }
+        let Some(overflow) = store
+            .stage_preview("s1", "cap-overflow", "cc", "ok\n", false, now)
+            .err()
+        else {
+            panic!("overflow must fail");
+        };
+        assert_eq!(overflow.http_status(), 429);
     }
 }

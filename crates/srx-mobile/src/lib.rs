@@ -51,10 +51,13 @@ pub use outliner::{
     MAX_MOBILE_OUTLINER_PAGES, MAX_MOBILE_OUTLINER_QUERY_BYTES, MobileOutlinerStore,
 };
 pub use security::{
-    ApprovalVerifier, EXT_TLV_MUST_UNDERSTAND, ExtTlvEntry, MAX_APPROVAL_TTL_NS,
-    MAX_EXT_TLV_ENTRIES, MAX_PAIRING_TTL_NS, MAX_SESSION_GRANT_TTL_SECS, MAX_TRACKED_NONCES,
-    PairingGuard, approval_receipt_digest, biometric_assertion_digest, decode_ext_tlv,
-    encode_ext_tlv, pairing_ticket_signing_bytes, plugin_approval_action_digest,
+    ApprovalVerifier, EDIT_APPROVAL_DIGEST_DOMAIN, EXT_TAG_SPACE_EDIT_META,
+    EXT_TLV_MUST_UNDERSTAND, ExtTlvEntry, MAX_APPROVAL_TTL_NS, MAX_EXT_TLV_ENTRIES,
+    MAX_PAIRING_TTL_NS, MAX_SESSION_GRANT_TTL_SECS, MAX_TRACKED_NONCES, PairingGuard,
+    approval_receipt_digest, biometric_assertion_digest, canonical_edited_patch_sha256,
+    decode_ext_tlv, decode_space_edit_meta_tlv, edited_approval_action_digest, encode_ext_tlv,
+    encode_space_edit_meta_tlv, pairing_ticket_signing_bytes, plugin_approval_action_digest,
+    verify_edited_approval_receipt,
 };
 pub use srx_kit::{
     AirgapSurfaceView, EvalCaseSummary, EvalGateStatus, EvalGateView, MeshBannerState,
