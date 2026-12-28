@@ -469,9 +469,10 @@ async fn live_uds_header_fallback_and_reconciled_quota_sync_updates_summary_and_
     .await
     .unwrap_or_else(|e| panic!("blocking task panicked: {e}"));
 
+    shutdown.notify_waiters();
     let _ = tokio::time::timeout(Duration::from_secs(5), server_task).await;
     drop(rt);
-    let db = srx_store::KernelStore::open(&state_dir.join("srx-kernel.db"))
+    let db = srx_store::KernelStore::open_read_only(&state_dir.join("srx-kernel.db"))
         .unwrap_or_else(|e| panic!("reopen kernel_db: {e}"));
     let rows = db
         .list_llm_account_quota_states()
