@@ -3268,7 +3268,128 @@ fn capture_diff_stat(cwd: &Path) -> Result<String, DaemonError> {
     Ok(stat)
 }
 
-fn is_blocked_worktreeinclude_path(rel: &str) -> bool {
+const fn is_invisible_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
+#[cfg(unix)]
+const fn orch_unix_o_nofollow() -> i32 {
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        0x0100
+    }
+    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+    {
+        0o100000
+    }
+    #[cfg(all(
+        target_os = "linux",
+        not(any(target_arch = "aarch64", target_arch = "arm"))
+    ))]
+    {
+        0o400000
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    )))]
+    {
+        0
+    }
+}
+
+#[cfg(unix)]
+const fn orch_unix_o_nonblock() -> i32 {
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    {
+        0x0004
+    }
+    #[cfg(target_os = "linux")]
+    {
+        0x0800
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        target_os = "linux"
+    )))]
+    {
+        0
+    }
+}
+
+fn open_regular_nofollow_read(path: &Path) -> Option<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(orch_unix_o_nofollow() | orch_unix_o_nonblock());
+    }
+    let file = opts.open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
+    Some(file)
+}
+
+fn write_new_file_nofollow(dst: &Path, bytes: &[u8]) -> bool {
+    use std::io::Write as _;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.custom_flags(orch_unix_o_nofollow());
+    }
+    let Ok(mut file) = opts.open(dst) else {
+        return false;
+    };
+    let Ok(meta) = file.metadata() else {
+        return false;
+    };
+    if !meta.file_type().is_file() {
+        return false;
+    }
+    file.write_all(bytes).is_ok()
+}
+
+fn is_safe_worktree_rel_path(rel: &str) -> bool {
     const MAX_PATH_BYTES: usize = 1_024;
     if rel.is_empty()
         || rel.len() > MAX_PATH_BYTES
@@ -3278,19 +3399,35 @@ fn is_blocked_worktreeinclude_path(rel: &str) -> bool {
         || rel.contains('\0')
         || rel.contains(':')
         || rel.bytes().any(|b| b < 0x20 || b == 0x7f)
-        || rel.chars().any(char::is_control)
+        || rel
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format_char(c))
     {
+        return false;
+    }
+    !rel.split('/')
+        .any(|seg| seg.is_empty() || seg == "." || seg == ".." || seg.eq_ignore_ascii_case(".git"))
+}
+
+fn is_blocked_worktreeinclude_path(rel: &str) -> bool {
+    if !is_safe_worktree_rel_path(rel) {
         return true;
     }
     let lower = rel.to_ascii_lowercase();
     for seg in lower.split('/') {
-        if seg.is_empty() || seg == "." || seg == ".." || seg == ".git" {
+        if seg == ".srx" {
             return true;
         }
     }
     let file_name = lower.rsplit('/').next().unwrap_or(&lower);
     file_name == ".env"
         || file_name.starts_with(".env.")
+        || file_name == ".netrc"
+        || file_name == ".npmrc"
+        || file_name == ".pypirc"
+        || file_name == ".git-credentials"
+        || file_name == ".pgpass"
+        || file_name == ".my.cnf"
         || file_name.starts_with("id_rsa")
         || file_name.starts_with("id_ed25519")
         || file_name.starts_with("id_ecdsa")
@@ -3299,6 +3436,9 @@ fn is_blocked_worktreeinclude_path(rel: &str) -> bool {
         || (file_name.starts_with("service-account") && file_name.ends_with(".json"))
         || file_name.ends_with(".pem")
         || file_name.ends_with(".key")
+        || file_name.ends_with(".p8")
+        || file_name.ends_with(".jwk")
+        || file_name.ends_with(".age")
         || file_name.ends_with(".p12")
         || file_name.ends_with(".pfx")
         || file_name.ends_with(".jks")
@@ -3402,20 +3542,38 @@ fn apply_committed_worktreeinclude(src_root: &Path, dst_root: &Path) {
         {
             continue;
         }
-        let Ok(file) = std::fs::File::open(&src_path) else {
+        let Some(file) = open_regular_nofollow_read(&src_path) else {
             continue;
         };
+        let Ok(opened_meta) = file.metadata() else {
+            continue;
+        };
+        if opened_meta.len() > MAX_FILE_BYTES
+            || copied_total.saturating_add(opened_meta.len()) > MAX_TOTAL_BYTES
+        {
+            continue;
+        }
         let mut bytes = Vec::new();
         if file
             .take(MAX_FILE_BYTES.saturating_add(1))
             .read_to_end(&mut bytes)
             .is_err()
             || bytes.len() as u64 > MAX_FILE_BYTES
+            || copied_total.saturating_add(bytes.len() as u64) > MAX_TOTAL_BYTES
         {
             continue;
         }
         if matcher.scan(&bytes) != ScrubStatus::Clean {
             continue;
+        }
+        if let Ok(text) = std::str::from_utf8(&bytes) {
+            let stripped: String = text
+                .chars()
+                .filter(|&c| !c.is_control() && !is_invisible_format_char(c))
+                .collect();
+            if matcher.scan(stripped.as_bytes()) != ScrubStatus::Clean {
+                continue;
+            }
         }
         let dst_path = dst_root.join(&rel);
         if std::fs::symlink_metadata(&dst_path).is_ok() {
@@ -3426,7 +3584,7 @@ fn apply_committed_worktreeinclude(src_root: &Path, dst_root: &Path) {
         {
             continue;
         }
-        if std::fs::write(&dst_path, &bytes).is_ok() {
+        if write_new_file_nofollow(&dst_path, &bytes) {
             copied_total = copied_total.saturating_add(bytes.len() as u64);
         }
     }
@@ -3478,26 +3636,39 @@ fn seed_git_worktree_cow(src_root: &Path, dst_root: &Path) -> bool {
         let Ok(rel) = std::str::from_utf8(raw) else {
             return false;
         };
-        if dirty.contains(rel) || rel == ".git" || rel.starts_with(".git/") {
+        if dirty.contains(rel) || !is_safe_worktree_rel_path(rel) {
             continue;
         }
         if has_symlink_component(src_root, rel) || has_symlink_component(dst_root, rel) {
             continue;
         }
         let src_path = src_root.join(rel);
-        let Ok(meta) = std::fs::symlink_metadata(&src_path) else {
+        let Some(mut src_file) = open_regular_nofollow_read(&src_path) else {
             continue;
         };
-        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-            continue;
-        }
         let dst_path = dst_root.join(rel);
         if let Some(parent) = dst_path.parent()
             && std::fs::create_dir_all(parent).is_err()
         {
             return false;
         }
-        if std::fs::copy(&src_path, &dst_path).is_err() {
+        if std::fs::symlink_metadata(&dst_path).is_ok() {
+            continue;
+        }
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.custom_flags(orch_unix_o_nofollow());
+        }
+        let Ok(mut dst_file) = opts.open(&dst_path) else {
+            return false;
+        };
+        if !dst_file.metadata().is_ok_and(|m| m.file_type().is_file()) {
+            return false;
+        }
+        if std::io::copy(&mut src_file, &mut dst_file).is_err() {
             return false;
         }
     }
@@ -4150,7 +4321,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("write .gitignore: {e}"));
         std::fs::write(
             repo.join(".worktreeinclude"),
-            "local/dev.txt\nlocal/has_secret.txt\n.env.local\n../escape.txt\n",
+            "local/dev.txt\nlocal/has_secret.txt\nlocal/bidi_secret.txt\n.npmrc\n.srx/keys.bin\n.env.local\n../escape.txt\n",
         )
         .unwrap_or_else(|e| panic!("write .worktreeinclude: {e}"));
         std::fs::write(repo.join("README.md"), "hello\n")
@@ -4168,6 +4339,16 @@ mod tests {
             "token=ghp_1234567890abcdefghijklmnopqrstuvwxyz1234\n",
         )
         .unwrap_or_else(|e| panic!("write has_secret.txt: {e}"));
+        std::fs::write(
+            repo.join("local/bidi_secret.txt"),
+            "token=ghp_\u{202E}1234567890abcdefghijklmnopqrstuvwxyz1234\n",
+        )
+        .unwrap_or_else(|e| panic!("write bidi_secret.txt: {e}"));
+        std::fs::write(repo.join(".npmrc"), "ok=1\n")
+            .unwrap_or_else(|e| panic!("write .npmrc: {e}"));
+        std::fs::create_dir_all(repo.join(".srx")).unwrap_or_else(|e| panic!("mkdir .srx: {e}"));
+        std::fs::write(repo.join(".srx/keys.bin"), b"keydata")
+            .unwrap_or_else(|e| panic!("write keys.bin: {e}"));
         std::fs::write(repo.join(".env.local"), "API_KEY=secret\n")
             .unwrap_or_else(|e| panic!("write .env.local: {e}"));
         // Dirty uncommitted edit to .worktreeinclude must be ignored.
@@ -4196,6 +4377,9 @@ mod tests {
         );
         assert!(!wt_path.join("local/dirty-only.txt").exists());
         assert!(!wt_path.join("local/has_secret.txt").exists());
+        assert!(!wt_path.join("local/bidi_secret.txt").exists());
+        assert!(!wt_path.join(".npmrc").exists());
+        assert!(!wt_path.join(".srx/keys.bin").exists());
         assert!(!wt_path.join(".env.local").exists());
 
         let _ = std::fs::remove_dir_all(&dir);
