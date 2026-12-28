@@ -22,24 +22,10 @@ pub const MAX_ACP_PROMPT_BYTES: usize = 512 * 1024;
 /// Maximum UTF-8 byte length allowed for a browser navigation URL.
 pub const MAX_ACP_URL_BYTES: usize = 4_096;
 
-fn is_unsafe_acp_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-        )
-}
+use srx_proto::is_invisible_or_control as is_unsafe_acp_char;
 
 fn is_unsafe_prompt_char(c: char) -> bool {
-    c == '\0'
-        || matches!(
-            c,
-            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        )
+    c == '\0' || srx_proto::is_invisible_format(c)
 }
 
 fn validate_acp_path(field: &str, raw: &str) -> Result<String, String> {
@@ -2476,5 +2462,32 @@ mod tests {
             server.handle_line(&ok_sm.to_string())[0]["result"]["found"],
             false
         );
+    }
+
+    #[test]
+    fn acp_char_guards_match_canonical_invisible_scalars_and_prompt_allows_newlines() {
+        assert!(!is_unsafe_prompt_char('\n'));
+        assert!(!is_unsafe_prompt_char('\t'));
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{180E}',
+            '\u{200B}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_unsafe_acp_char(ch),
+                "expected unsafe ACP char for U+{:04X}",
+                ch as u32
+            );
+            assert!(
+                is_unsafe_prompt_char(ch),
+                "expected unsafe prompt char for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }

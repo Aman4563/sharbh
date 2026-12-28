@@ -684,7 +684,7 @@ fn sanitize_markdown_cell(raw: &str) -> String {
     let clean = strip_terminal_hazards(raw);
     let mut out = String::with_capacity(clean.len());
     for ch in clean.chars() {
-        if matches!(ch, '\u{FEFF}' | '\u{E0000}'..='\u{E007F}') {
+        if srx_proto::is_invisible_format(ch) {
             continue;
         }
         match ch {
@@ -706,7 +706,7 @@ fn sanitize_markdown_fence_line(raw: &str) -> String {
     let clean = strip_terminal_hazards(raw);
     let mut out = String::with_capacity(clean.len());
     for ch in clean.chars() {
-        if matches!(ch, '\u{FEFF}' | '\u{E0000}'..='\u{E007F}') {
+        if srx_proto::is_invisible_format(ch) {
             continue;
         }
         match ch {
@@ -1136,5 +1136,12 @@ mod tests {
         let _ = fs::remove_dir_all(&ext);
         let _ = fs::remove_dir_all(&ws);
         let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn markdown_sanitizers_strip_canonical_invisible_format_scalars() {
+        let dirty = "a\u{00AD}\u{034F}\u{200B}\u{3164}\u{FFF9}\u{E0001}b";
+        assert_eq!(sanitize_markdown_cell(dirty), "ab");
+        assert_eq!(sanitize_markdown_fence_line(dirty), "ab");
     }
 }

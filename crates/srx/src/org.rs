@@ -439,14 +439,7 @@ struct OrgVerifyReport {
     override_count: Option<usize>,
 }
 
-fn is_bidi_or_control(c: char) -> bool {
-    c == '\0'
-        || c.is_control()
-        || matches!(
-            c,
-            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        )
-}
+use srx_proto::is_invisible_or_control as is_bidi_or_control;
 
 fn validate_path_clean(path: &Path, label: &str) -> Result<(), String> {
     if path.as_os_str().is_empty() || path.to_string_lossy().chars().any(is_bidi_or_control) {
@@ -2221,7 +2214,8 @@ pub fn cmd_policy_import(args: PolicyImportArgs) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        PolicyImportArgs, cmd_policy_import, ensure_non_symlink_dir, write_bytes_atomic_0600,
+        PolicyImportArgs, cmd_policy_import, ensure_non_symlink_dir, validate_path_clean,
+        write_bytes_atomic_0600,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -2308,5 +2302,17 @@ mod tests {
         .unwrap_or_else(|| panic!("expected weak key error"));
         assert!(err.contains("weak"), "unexpected error: {err}");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn validate_path_clean_rejects_canonical_invisible_format_scalars() {
+        for ch in ['\u{00AD}', '\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            let p = PathBuf::from(format!("/tmp/org{ch}pol.toml"));
+            assert!(
+                validate_path_clean(&p, "policy").is_err(),
+                "expected path rejection for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }

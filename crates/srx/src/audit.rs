@@ -1912,17 +1912,7 @@ pub(crate) fn sanitize_terminal_text(raw: &str) -> String {
             }
             continue;
         }
-        if matches!(
-            ch,
-            '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{200E}'
-                | '\u{200F}'
-                | '\u{061C}'
-                | '\u{00AD}'
-                | '\u{200B}'..='\u{200D}'
-                | '\u{FEFF}'
-        ) {
+        if srx_proto::is_invisible_format(ch) {
             continue;
         }
         match ch {
@@ -2584,5 +2574,16 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
         }
         AuditAction::Roi(args) => cmd_audit_roi(*args),
         AuditAction::PrReceipt(args) => cmd_audit_pr_receipt(*args),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_terminal_text_strips_canonical_invisibles_and_collapses_whitespace() {
+        let dirty = "a\u{034F}\u{180E}\u{3164}\u{FFA0}\u{FFF9}\u{E0001}\n\tb";
+        assert_eq!(sanitize_terminal_text(dirty), "a  b");
     }
 }

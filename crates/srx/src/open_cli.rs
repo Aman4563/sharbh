@@ -534,16 +534,7 @@ pub fn execute_open_plan(
     Ok(ExitCode::from(exit_code))
 }
 
-fn is_bidi_or_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_or_invisible;
 
 fn has_forbidden_chars(s: &str) -> bool {
     s.chars()
@@ -1170,5 +1161,25 @@ mod tests {
         let file = OpenTarget::parse("srx-ref://file/wt1/src/lib.rs:10")?;
         assert_eq!(file.note_target(), None);
         Ok(())
+    }
+
+    #[test]
+    fn has_forbidden_chars_rejects_canonical_invisible_format_scalars() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{180E}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            let s = format!("a{ch}b");
+            assert!(
+                has_forbidden_chars(&s),
+                "expected forbidden char match for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }

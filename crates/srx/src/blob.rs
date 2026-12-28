@@ -60,17 +60,7 @@ const MAX_USER_CONFIG_TOML_BYTES: u64 = 256 * 1024;
 
 static NEXT_BLOB_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
-fn is_unsafe_blob_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-        )
-}
+use srx_proto::is_invisible_or_control as is_unsafe_blob_char;
 
 fn validate_parent_not_symlink(parent: &Path, label: &str) -> Result<(), String> {
     if parent != Path::new(".")
@@ -480,15 +470,7 @@ fn validate_lower_hex_32_nonzero(raw: &str, label: &str) -> Result<String, Strin
 }
 
 fn is_unsafe_room_peer_file_char(c: char) -> bool {
-    (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-        )
+    (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || srx_proto::is_invisible_format(c)
 }
 
 fn validate_anchor_dir_path(path: &Path, label: &str) -> Result<String, String> {
@@ -3706,5 +3688,32 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn blob_char_guards_match_canonical_invisible_scalars_and_allow_peer_whitespace() {
+        for allowed in ['\n', '\r', '\t'] {
+            assert!(!is_unsafe_room_peer_file_char(allowed));
+        }
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{180E}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_unsafe_blob_char(ch),
+                "expected unsafe blob char for U+{:04X}",
+                ch as u32
+            );
+            assert!(
+                is_unsafe_room_peer_file_char(ch),
+                "expected unsafe room peer file char for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }

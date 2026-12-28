@@ -41,12 +41,7 @@ fn parse_proto_error(err: ProtoError) -> RpcClientError {
     }
 }
 
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
-    )
-}
+use srx_proto::is_invisible_format as is_bidi_override;
 
 fn validate_cli_dir(path: &Path, label: &str) -> Result<(), String> {
     if path.as_os_str().is_empty()
@@ -342,4 +337,21 @@ pub fn ensure_daemon_running(state_dir: &Path, workspace_root: &Path) -> Result<
 fn find_srxd_binary() -> PathBuf {
     srx_sys::resolve_helper_bin("srxd")
         .unwrap_or_else(|| PathBuf::from(srx_sys::platform_bin_name("srxd")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_cli_dir_rejects_canonical_invisible_format_scalars() {
+        for ch in ['\u{00AD}', '\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            let p = PathBuf::from(format!("/tmp/srx{ch}dir"));
+            assert!(
+                validate_cli_dir(&p, "--state-dir").is_err(),
+                "expected cli dir rejection for U+{:04X}",
+                ch as u32
+            );
+        }
+    }
 }
