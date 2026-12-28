@@ -2,9 +2,9 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Implemented
 * **Standard:** ASD-STE100 Issue 9
-* **Date:** `2026-12-27`
+* **Date:** `2026-12-28`
 * **References:** [Design Index](./README.md) | [UI Reliability](./reliability.md) | [GUI Audit Pointer](./gui.md) | [P-12](../principles/toolkit.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0020](../adr/0020-commercial.md) | [ADR-0021](../adr/0021-morph.md) | [ADR-0026](../adr/0026-tdd.md) | [ADR-0028](../adr/0028-testing.md) | [Workspace Rules](../AGENTS.md)
 
 ---
@@ -65,7 +65,7 @@ Three facts define the cross-repository UI boundary today:
 * Add zero-dependency `SplitMix64` differential tests (`1,000+` boundary inputs) in `prangri` CI to test Rust versus `.sn` equality beyond static vectors.
 * Keep zero external `crates.io` packages in `prangri/Cargo.lock`, keep `prangri/deny.toml` (`all-features = true`) intact, and pass all `20/20` Prangri gates.
 * Preserve `srx-mobile` (`<= 12 MiB` iOS NSE), `srx-web` (`<= 2.0 MiB` gzip WASM, `0 B` JS on core routes), and zero-dependency `srx-font` builds.
-* Consolidate `K-INV-15` enforcement into pure-Rust `crates/srx-xtask` ([ADR-0028](../adr/0028-testing.md) Decision #4) and lock four post-`G14` exit triggers.
+* Consolidate `K-INV-15` enforcement into pure-Rust `tools/srx-xtask` ([ADR-0028](../adr/0028-testing.md) Decision #4) and lock four post-`G14` exit triggers.
 
 ---
 
@@ -201,8 +201,8 @@ Static vectors alone miss boundary regressions. Therefore, `prangri/crates/pn-sh
 
 Per [ADR-0028](../adr/0028-testing.md) Decision #4, `.github/workflows/ci.yml` already calls `cargo xtask validate --k-inv-15` and `cargo xtask gui wall`. Enforce both rules exclusively in pure Rust:
 
-* **`K-INV-15a` (`crates/srx-xtask/src/validate.rs`):** Forbid Track A Cargo edges into `./shulni/`, `srx-sn`, `sn-base`, `sn-sys`, and all twelve `./prangri/` crates (`pn-core`, `pn-diff`, `pn-ffi`, `pn-layout`, `pn-platform`, `pn-render`, `pn-sbc`, `pn-seam`, `pn-shell`, `pn-web`, `pn-widgets`, `pn-xtask`).
-* **`K-INV-15b` (`crates/srx-xtask/src/gui.rs`):** Verify `srx-ui --features gpui-native` excludes `test-support`, `postage`, and `futures-concurrency`.
+* **`K-INV-15a` (`tools/srx-xtask/src/validate.rs`):** Forbid Track A Cargo edges into `./shulni/`, `srx-sn`, `sn-base`, `sn-sys`, and all twelve `./prangri/` crates (`pn-core`, `pn-diff`, `pn-ffi`, `pn-layout`, `pn-platform`, `pn-render`, `pn-sbc`, `pn-seam`, `pn-shell`, `pn-web`, `pn-widgets`, `pn-xtask`). `check_k_inv_15_manifest_walls` scans root `Cargo.toml`, `crates/*/Cargo.toml`, and `tools/*/Cargo.toml`.
+* **`K-INV-15b` (`tools/srx-xtask/src/gui.rs`):** Verify `srx-ui --features gpui-native` excludes `test-support`, `postage`, and `futures-concurrency`.
 
 ### 4. Four-Gate Post-`G14` Extraction Trigger (Future Path 2)
 
@@ -246,7 +246,7 @@ Do not open a live Track A to `./prangri/` Cargo-dependency ADR until all four c
 | **Golden-vector drift between `sharbh` and `prangri`** | Medium | Run `golden_parity.rs` and `SplitMix64` (`1,000+` inputs) in `prangri` CI on every pull request. |
 | **Small pure-math duplication during Act-1** | Low | Limit overlap to pure functions (`text`, `dock`, `morph`) locked by shared YAML vectors. Keep ADE models only in `srx-kit`. |
 | **`pn-xtask sbom --check` ignores `Cargo.lock`** | Medium | Add explicit `Cargo.lock` zero-external-crate validation in `prangri/crates/pn-xtask/src/abi.rs`. |
-| **Accidental Track A to Track B Cargo edge** | High | Enforce single-source pure-Rust `K-INV-15a/b` in `crates/srx-xtask/src/validate.rs` and `gui.rs`. |
+| **Accidental Track A to Track B Cargo edge** | High | Enforce single-source pure-Rust `K-INV-15a/b` in `tools/srx-xtask/src/validate.rs` and `tools/srx-xtask/src/gui.rs`. |
 | **Scope creep if `G14` passes** | Medium | Lock the four exit triggers and two-crate zero-`serde`, zero-brand, zero-`SrxDisplayList` ceiling in Section 4. |
 
 ---
@@ -285,7 +285,7 @@ Do not open a live Track A to `./prangri/` Cargo-dependency ADR until all four c
 
 * `crates/srx-kit/tests/fixtures/layout_golden_vectors.yaml` (`Modify`): Extend the 13-vector pipe-delimited fixture with `cjk_zwj_zero_width`, `utf16_offsets`, and `expand_tabs` (19 total vectors).
 * `crates/srx-kit/tests/phase2a_layout.rs` (`Modify`): Parse `\t`, `\n`, `\r`, and `\\` escapes and verify `utf16_offsets` and `expand_tabs` in `golden_vectors_yaml_matches_srx_kit_helpers`.
-* `crates/srx-xtask/src/validate.rs` (`Modify`): Ban all twelve `pn-*` crates plus `srx-sn`, `sn-base`, and `sn-sys` in `K_INV_15_TRACK_B_BANNED`, add `Cargo.toml` path-edge checks, and add `k_inv_15a_rejects_prangri_and_shulni_edges`.
+* `tools/srx-xtask/src/validate.rs` (`Modify`): Ban all twelve `pn-*` crates plus `srx-sn`, `sn-base`, and `sn-sys` in `K_INV_15_TRACK_B_BANNED`, scan `Cargo.toml`, `crates/*/Cargo.toml`, and `tools/*/Cargo.toml`, and add `k_inv_15a_rejects_prangri_and_shulni_edges`.
 * `prangri/crates/pn-shell/tests/golden_parity.rs` (`Create`): Verify synced YAML vectors (`layout_golden_vectors.yaml`, `morph_golden_vectors.yaml`) and run `SplitMix64` (`1,000+` inputs) Rust-versus-`.sn` differential tests.
 * `prangri/crates/pn-xtask/src/abi.rs` (`Modify`): Extend `sbom --check` to verify `prangri/Cargo.lock` contains zero external `crates.io` packages.
 * `design/README.md` (`Modify`): Already updated in this commit to match this Act-1 parity and post-`G14` trigger scope.
@@ -293,7 +293,7 @@ Do not open a live Track A to `./prangri/` Cargo-dependency ADR until all four c
 ### Mandatory Test Cases
 
 1. **`golden_vectors_yaml_matches_srx_kit_helpers` (`crates/srx-kit/tests/phase2a_layout.rs`):** Assert all nineteen pipe-delimited vectors for dock collapse, CJK width, ZWJ, combining marks, UTF-16 roundtrip, `\t` expansion, and overflow priority drop.
-2. **`k_inv_15a_rejects_prangri_and_shulni_edges` (`crates/srx-xtask/src/validate.rs`):** Verify synthetic `Cargo.toml` fixtures for `pn-core`, `pn-sbc`, `pn-seam`, `pn-widgets`, and `srx-sn` fail validation.
+2. **`k_inv_15a_rejects_prangri_and_shulni_edges` (`tools/srx-xtask/src/validate.rs`):** Verify synthetic `Cargo.toml` fixtures for `pn-core`, `pn-sbc`, `pn-seam`, `pn-widgets`, `pn-xtask`, and `srx-sn` fail validation across `crates/` and `tools/`.
 3. **`prangri_golden_and_seeded_differential_parity` (`prangri/crates/pn-shell/tests/golden_parity.rs`):** Assert exact YAML vector matches and bit-exact `SplitMix64` (`1,000+` boundary cases) equality between Rust `pn-*` and `.sn` outputs.
 4. **`prangri_lockfile_has_zero_external_crates` (`prangri/crates/pn-xtask/src/abi.rs`):** Verify a synthetic `crates.io` package entry in `Cargo.lock` triggers `sbom --check` failure.
 
@@ -310,6 +310,20 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 * `cargo xtask docs sync && cargo xtask docs check && cargo xtask flow agents check`
 * `cargo xtask tdd verify-range --base origin/main` ([ADR-0028](../adr/0028-testing.md) staging gate)
 * `cd prangri && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo deny check && cargo run -p pn-shell --bin srx-gui -- gates --json && cargo run --manifest-path crates/pn-xtask/Cargo.toml -- sbom --check`
+
+---
+
+## Delivery Ledger
+
+| Repository | Commit | Summary |
+| :--- | :--- | :--- |
+| `Tantrh/sharbh` | `e1859c622` | Updated rule files so drafts and RFCs stay inside `design/`. |
+| `Tantrh/sharbh` | `955e20ec7` | Added Path 1 parity spec and post-`G14` trigger in `design/toolkit.md`. |
+| `Tantrh/sharbh` | `ceb67277c` | Extended `layout_golden_vectors.yaml` to nineteen vectors for ZWJ, UTF-16, and tabs. |
+| `Tantrh/sharbh` | `92cde9452` | Added twelve-crate Prangri and Shulni `K-INV-15a` tree and manifest walls. |
+| `Tantrh/prangri` | `01adeab` | Added `Cargo.lock` zero-external-crate validation to `pn-xtask sbom --check`. |
+| `Tantrh/prangri` | `8618a35` | Synced nineteen layout vectors and added `SplitMix64` differential tests in `pn-shell`. |
+| `Tantrh/prangri` | `90e9a54` | Added exhaustive Unicode width and wrap dual-run parity tests in `pn-ffi`. |
 
 ---
 
