@@ -45,16 +45,34 @@ cmd: srx|blob verify|srx-blob-verify|shipped|--json,--pubkey-hex|Verify a `.srx/
 cmd: srx|bots|srx-bots|shipped||Manage self-hosted bots, imports, webhooks, upkeep, and offline bot-eval
 cmd: srx|bots eval|srx-bots-eval|shipped|--fixture,--json|Run deterministic offline bot-eval safety fixtures
 cmd: srx|bots import|srx-bots-import|shipped|--format,--from,--json,--to|Import OpenClaw, Hermes, or OpenBot definitions with secret scrubbing
+cmd: srx|bots memory|srx-bots-memory|shipped||Inspect or promote profile-scoped three-lane memory entries
+cmd: srx|bots memory list|srx-bots-memory-list|shipped|--json,--min-rank,--state-dir|Show memory entries by trust lane and excluded unverified count
+cmd: srx|bots memory promote|srx-bots-memory-promote|shipped|--json,--receipt-file,--state-dir,--verify-key-hex|Promote one entry to Verified with a signed receipt
+cmd: srx|bots profile|srx-bots-profile|shipped||Manage isolated ADR-0031 bot profile spaces
+cmd: srx|bots profile create|srx-bots-profile-create|shipped|--json,--state-dir|Create a 0700 profile directory and srx-bots.db
+cmd: srx|bots profile list|srx-bots-profile-list|shipped|--json,--state-dir|List valid ADR-0031 profile slugs and active quotas
+cmd: srx|bots profile transfer|srx-bots-profile-transfer|shipped|--json,--receipt-file,--state-dir,--verify-key-hex|Copy one file between profiles after secret scan and receipt check
+cmd: srx|bots routine|srx-bots-routine|shipped||Inspect, resume, or reconcile durable approval-gated routines
+cmd: srx|bots routine reconcile|srx-bots-routine-reconcile|shipped|--json,--outcome,--state-dir|Mark an AmbiguousInFlight intent Committed or Aborted
+cmd: srx|bots routine resume|srx-bots-routine-resume|shipped|--json,--state-dir|Recover crashed intents and check whether a routine run can resume
+cmd: srx|bots routine status|srx-bots-routine-status|shipped|--json,--state-dir|Show routine intent counts and AmbiguousInFlight status
 cmd: srx|bots templates|srx-bots-templates|shipped|--json|List the 24 built-in declarative bot templates
 cmd: srx|bots upkeep|srx-bots-upkeep|shipped|--json,--max-tokens,--memory|Run zero-tool Memory Upkeep compaction on a MEMORY.md file
 cmd: srx|bots verify-webhook|srx-bots-verify-webhook|shipped|--body-file,--json,--nonce,--now,--secret-file,--signature,--timestamp|Verify a webhook HMAC-SHA256 signature in constant time from a secret file
+cmd: srx|bots webhook|srx-bots-webhook|shipped||Inspect configured webhook profiles and dead-letter queue entries
+cmd: srx|bots webhook dlq|srx-bots-webhook-dlq|shipped|--json,--limit,--state-dir|Inspect failed webhook deliveries stored in srx-bots.db
+cmd: srx|bots webhook list|srx-bots-webhook-list|shipped|--json,--state-dir|Show configured webhook provider profiles
 cmd: srx|brainstorm|srx-brainstorm|shipped|--budget,--dry-run,--epic,--json,--max-rounds,--state-dir|Run srx brainstorm.
 cmd: srx|browser|srx-browser|shipped||Control isolated out-of-process browser profiles (blocks password-manager vault domains)
 cmd: srx|browser act|srx-browser-act|shipped|--action-json,--frame-epoch,--profile,--state-dir|Invoke an action against a validated `@eN` element handle
 cmd: srx|browser add-to-chat|srx-browser-add-to-chat|shipped|--frame-epoch,--profile,--state-dir|Select a secret-scrubbed `@eN` element for chat context
+cmd: srx|browser close|srx-browser-close|shipped|--profile,--state-dir|Close an isolated browser profile
+cmd: srx|browser history|srx-browser-history|shipped|--profile,--state-dir|Navigate browser session history (`back`, `forward`, or `reload`)
+cmd: srx|browser input|srx-browser-input|shipped|--frame-epoch,--kind,--payload-json,--profile,--state-dir|Dispatch a validated pointer/keyboard/scroll input event
 cmd: srx|browser logs|srx-browser-logs|shipped|--profile,--state-dir|Inspect bounded console and network logs for a browser profile
 cmd: srx|browser navigate|srx-browser-navigate|shipped|--profile,--state-dir|Navigate an isolated browser profile (blocks vault domains)
 cmd: srx|browser open|srx-browser-open|shipped|--preview-proxy-only,--profile,--state-dir|Open or update an isolated browser profile
+cmd: srx|browser resize|srx-browser-resize|shipped|--height,--profile,--state-dir,--width|Resize the isolated browser viewport
 cmd: srx|browser snapshot|srx-browser-snapshot|shipped|--max-tokens,--profile,--state-dir|Snapshot `@eN` accessibility refs for the current frame
 cmd: srx|bundle|srx-bundle|shipped||Export, inspect, import, promote, or discard offline `.srx-depot/` bundles
 cmd: srx|bundle discard|srx-bundle-discard|shipped|--json,--state-dir|Delete a staged quarantine import and mark it `Discarded`
@@ -97,13 +115,17 @@ cmd: srx|delta worktrees|srx-delta-worktrees|shipped|--json,--state-dir|List vir
 cmd: srx|demo|srx-demo|shipped|--bin-dir,--card,--json,--keep-evidence,--lab,--live,--out,--pack,--report,--share-url|Run the offline 4-layer containment proof (alias for srx verify drill)
 cmd: srx|depot|srx-depot|shipped||Synchronize offline `.srx-depot/` directories with Lane A pin auto-promotion
 cmd: srx|depot sync|srx-depot-sync|shipped|--crl-fresh,--in,--json,--local-cargo-lock,--min-crl-epoch,--revoked-keys,--state-dir,--to,--verifying-key|Import a `.srx-depot/` bundle and auto-promote Lane A exact local-pin entries
+cmd: srx|design|srx-design|shipped||Toggle Design Mode overlays (`A`/`G`/`D`) and resolve workspace Source Map v3 locations
+cmd: srx|design overlay|srx-design-overlay|shipped|--grid-baseline-px,--grid-columns,--grid-gutter-px,--grid-margin-px,--json,--reset,--state-dir,--toggle|Query or toggle Design Mode overlays (`A`/`G`/`D`) and grid metrics
+cmd: srx|design sourcemap|srx-design-sourcemap|shipped|--generated-column,--generated-line,--json,--state-dir,--worktree-id|Resolve a generated location through a workspace-confined Source Map v3
 cmd: srx|diag|srx-diag|shipped||Emit strict-allowlist diagnostic bundles for air-gap inspection
+cmd: srx|diag bots|srx-diag-bots|shipped|--json,--state-dir|Print bot profile count, DLQ depth, and ambiguous-intent counters
 cmd: srx|diag bundle|srx-diag-bundle|shipped|--inspect,--out,--state-dir,--via-daemon|Emit a strict-allowlist diagnostic bundle without paths, prompts, or secrets
 cmd: srx|diff-comments|srx-diff-comments|shipped||List or add hash-anchored inline diff comments
 cmd: srx|diff-comments add|srx-diff-comments-add|shipped|--author,--body,--content-hash,--file,--json,--line-end,--line-start,--state-dir|Add a hash-anchored inline diff comment
 cmd: srx|diff-comments list|srx-diff-comments-list|shipped|--file,--json,--state-dir|List persisted inline diff comments
 cmd: srx|diff-comments resolve|srx-diff-comments-resolve|shipped|--json,--reopen,--state-dir|Mark a hash-anchored inline diff comment resolved or reopened
-cmd: srx|doctor|srx-doctor|shipped|--advisory,--airgap,--bundle,--identity,--json,--out,--redact,--sarif,--state-dir,--verify-local|Run non-destructive host sandbox and policy diagnostics
+cmd: srx|doctor|srx-doctor|shipped|--advisory,--airgap,--bots,--bundle,--identity,--json,--out,--redact,--sarif,--state-dir,--verify-local|Run non-destructive host sandbox and policy diagnostics
 cmd: srx|edit|srx-edit|shipped|--add,--diff,--new,--state-dir,--wait|Open files, diffs, stdin, or remote URIs in the Sharbh editor
 cmd: srx|font|srx-font|shipped||Inspect, verify, preview, or install Sharbh Apache-2.0 Nerd Fonts
 cmd: srx|font check|srx-font-check|shipped|--dir,--json,--profile|Verify clean-room Apache-2.0 license, checksums, and SHA-256 parity
@@ -228,6 +250,7 @@ cmd: srx|mcp grants|srx-mcp-grants|shipped|--json,--server,--session,--state-dir
 cmd: srx|mcp probe|srx-mcp-probe|shipped|--json,--server,--state-dir|Run live pinned stdio MCP probes through srxd
 cmd: srx|mcp remove|srx-mcp-remove|shipped|--json,--state-dir|Remove a registered stdio MCP server from state_dir/mcp-servers.json
 cmd: srx|mcp revoke|srx-mcp-revoke|shipped|--json,--server,--state-dir,--tool|Revoke active MCP tool grants for a session
+cmd: srx|mcp serve|srx-mcp-serve|shipped|--allow-mutations,--caller-id,--enable,--state-dir,--workspace|Serve Sharbh tools, resources, and prompts as an inbound MCP 2025-11-25 stdio server
 cmd: srx|mcp serve-ptc|srx-mcp-serve-ptc|shipped|--caller-id,--state-dir,--workspace|Serve opt-in inbound BYO MCP (search_tools, execute_code) over NDJSON stdin/stdout
 cmd: srx|mcp status|srx-mcp-status|shipped|--json,--state-dir|Query read-only MCP stdio server diagnostics from srxd
 cmd: srx|media|srx-media|shipped||Inspect or rasterize workspace media previews via `srx-webview --mode media`
@@ -319,7 +342,7 @@ cmd: srx|plugin hooks|srx-plugin-hooks|shipped|--json,--list,--workspace|Display
 cmd: srx|plugin import|srx-plugin-import|shipped|--dry-run,--from,--json|Scan a foreign bundle offline with zero execution (v0.2.0)
 cmd: srx|plugin init|srx-plugin-init|shipped|--dir,--json,--template|Scaffold a local plugin bundle
 cmd: srx|plugin install|srx-plugin-install|shipped|--activate,--allow-wasi-plugins,--bypass-age-gate,--egress-tier,--json,--mirror-index,--now-utc,--pqc-strict-tls,--proxy-bin,--reason,--root,--sigstore-bundle,--sigstore-root,--snapshot,--state-dir,--tap-first-seen-secs,--tap-id,--via-daemon|Verify and record a local plugin bundle or signed Hub coordinate in srx-kernel.db
-cmd: srx|plugin invoke-hub-wasi|srx-plugin-invoke-hub-wasi|shipped|--args-json,--bin-dir,--cwasm-cache-dir,--export,--json|Execute an exported function of a verified Hub `WasiPlugin` via sibling `srx-wasm` (`FF-172`)
+cmd: srx|plugin invoke-hub-wasi|srx-plugin-invoke-hub-wasi|shipped|--args-json,--bin-dir,--cwasm-cache-dir,--export,--json,--require-sigstore|Execute an exported function of a verified Hub `WasiPlugin` via sibling `srx-wasm` (`FF-172`)
 cmd: srx|plugin list|srx-plugin-list|shipped|--json,--state-dir,--via-daemon|List installed plugins from the local kernel store
 cmd: srx|plugin lock|srx-plugin-lock|shipped|--json,--out|Generate or update a canonical plugins.lock entry for a verified bundle (FF-167)
 cmd: srx|plugin mirror|srx-plugin-mirror|shipped|--config,--json|Resolve an upstream HTTPS URL through [plugins.mirrors] longest-prefix rules (FF-170)
@@ -336,7 +359,7 @@ cmd: srx|plugin tap list|srx-plugin-tap-list|shipped|--json,--state-dir|List syn
 cmd: srx|plugin tap sync|srx-plugin-tap-sync|shipped|--allow-wasi-plugins,--json,--now-utc,--root,--snapshot,--state-dir,--tap-id|Verify a signed static Sharbh Hub snapshot and persist monotonic tap state
 cmd: srx|plugin unquarantine|srx-plugin-unquarantine|shipped|--json,--state-dir,--via-daemon|Clear quarantine for a plugin bundle and return it to Active
 cmd: srx|plugin validate|srx-plugin-validate|shipped|--json|Validate plugin.toml, SPDX license, and regular-file BLAKE3 Merkle root
-cmd: srx|plugin verify-hub-wasi|srx-plugin-verify-hub-wasi|shipped|--bin-dir,--json|Verify a Hub `WasiPlugin` spec out-of-process via sibling `srx-wasm` (`FF-172`)
+cmd: srx|plugin verify-hub-wasi|srx-plugin-verify-hub-wasi|shipped|--bin-dir,--json,--require-sigstore|Verify a Hub `WasiPlugin` spec out-of-process via sibling `srx-wasm` (`FF-172`)
 cmd: srx|plugin verify-lock|srx-plugin-verify-lock|shipped|--json|Verify a plugin bundle against its pinned plugins.lock entry (FF-167)
 cmd: srx|plugin verify-repo|srx-plugin-verify-repo|shipped|--json,--reconcile,--require-committed-head,--state-dir|Validate repository .srx/plugins.toml pins against approvals and revocations
 cmd: srx|plugin verify-sigstore|srx-plugin-verify-sigstore|shipped|--artifact-sha256,--bundle,--json,--trusted-root|Verify an offline Sigstore/Rekor bundle against a pinned TrustedRoot (`FF-172`)
@@ -372,18 +395,22 @@ cmd: srx|report validate|srx-report-validate|shipped|--body,--body-file,--bug,--
 cmd: srx|research|srx-research|shipped||Run Sharbh academic research sweeps, catalog checks, and citation audits inside the repository
 cmd: srx|roam|srx-roam|shipped||Pi Roam multiplayer workspace DX commands (`list`, `paths`, `place`, `invite`, `inbox`, `search-msg`, `handoff`, `onboard`, `config-check`, `apply`)
 cmd: srx|roam apply|srx-roam-apply|shipped|--json,--state-dir|Hot-reload report placeholder (verifies daemon ping)
+cmd: srx|roam canvas|srx-roam-canvas|shipped|--json,--place,--state-dir,--text|List, add, or undo collaborative Canvas operations
 cmd: srx|roam config-check|srx-roam-config-check|shipped|--json,--public-host|Validate config files and optional `--public-host` DNS-rebinding entries
 cmd: srx|roam docs|srx-roam-docs|shipped|--doc,--json,--outline,--section,--state-dir|List or read built-in and installed plugin documentation
 cmd: srx|roam handoff|srx-roam-handoff|shipped|--json,--state-dir|Create a transcript-preserving secret-scrubbed Handoff summary
-cmd: srx|roam inbox|srx-roam-inbox|shipped|--decision,--id,--json,--state-dir,--text|List or respond to Unified Request Inbox items
-cmd: srx|roam invite|srx-roam-invite|shipped|--id,--json,--max-uses,--place,--role,--state-dir,--ttl-secs|List, create, or revoke scoped Invite links
+cmd: srx|roam inbox|srx-roam-inbox|shipped|--decision,--id,--json,--kind,--place,--state-dir,--text,--title|List, create, or respond to Unified Request Inbox items
+cmd: srx|roam invite|srx-roam-invite|shipped|--id,--json,--max-uses,--place,--principal,--role,--slug,--state-dir,--ttl-secs|List, create, redeem, or revoke scoped Invite links
 cmd: srx|roam list|srx-roam-list|shipped|--json|List local named Sharbh instances
 cmd: srx|roam onboard|srx-roam-onboard|shipped|--json,--reset,--state-dir,--step|Show or advance the 12-step Craft Your Sharbh onboarding checklist
 cmd: srx|roam paths|srx-roam-paths|shipped|--json|Print canonical config, data, state, log, cache, and plugin directories
 cmd: srx|roam place|srx-roam-place|shipped|--all-things,--dry-run,--id,--json,--state-dir,--target,--title|List, create, move, archive, or restore Places
-cmd: srx|roam plugin|srx-roam-plugin|shipped|--dir,--json,--name,--state-dir|Manage Roam plugins (`list`, `info`, `on`, `off`, `apply`, `new`)
+cmd: srx|roam plugin|srx-roam-plugin|shipped|--dir,--json,--name,--state-dir|Manage Roam plugins (`list`, `info`, `on`, `off`, `apply`, `new`, `validate`)
+cmd: srx|roam presence|srx-roam-presence|shipped|--json,--session,--state-dir|List live Presence participants in a session
 cmd: srx|roam role-set|srx-roam-role-set|shipped|--json,--receipt,--state-dir|Set a Place role (Admin requires `--receipt`)
 cmd: srx|roam search-msg|srx-roam-search-msg|shipped|--json,--place,--state-dir|Search committed scrubbed message text across sessions
+cmd: srx|roam steps|srx-roam-steps|shipped|--json,--session,--state-dir|Inspect agent Steps and 6-tab Session Info
+cmd: srx|roam thing|srx-roam-thing|shipped|--id,--inherit-mode,--json,--kind,--payload,--place,--state-dir,--title|Create or update a Thing inside a Place
 cmd: srx|route|srx-route|shipped||Inspect local-first routing decisions via srxd
 cmd: srx|route explain|srx-route-explain|shipped|--egress,--intent,--json,--state-dir|Explain how srxd routes one intent and egress tier
 cmd: srx|run|srx-run|shipped||Manage multi-agent orchestration runs
@@ -403,7 +430,7 @@ cmd: srx|serve|srx-serve|shipped|--host,--lan,--no-browser,--port,--public-host,
 cmd: srx|session|srx-session|shipped||Spawn and control live OS PTY sessions
 cmd: srx|session kill|srx-session-kill|shipped|--json,--state-dir|Terminate a live PTY session
 cmd: srx|session list|srx-session-list|shipped|--json,--state-dir|List live PTY sessions
-cmd: srx|session read|srx-session-read|shipped|--after,--json,--state-dir|Read sequenced output chunks from a live PTY session
+cmd: srx|session read|srx-session-read|shipped|--after,--generation,--json,--state-dir|Read sequenced output chunks from a live PTY session
 cmd: srx|session send|srx-session-send|shipped|--json,--state-dir|Write UTF-8 input to a live PTY session
 cmd: srx|session spawn|srx-session-spawn|shipped|--cwd,--json,--program,--state-dir,--worktree|Spawn a live interactive OS PTY session inside `srxd`
 cmd: srx|sessions|srx-sessions|shipped||Manage durable chat sessions (list, show, delete, move, export, import, revert, compact)
@@ -423,13 +450,18 @@ cmd: srx|sessions show|srx-sessions-show|shipped|--find,--json,--state-dir|Show 
 cmd: srx|sessions unarchive|srx-sessions-unarchive|shipped|--json,--state-dir|Restore an archived chat session
 cmd: srx|settings|srx-settings|shipped||Inspect or update persisted Antigravity ADE settings via srxd
 cmd: srx|settings catalog|srx-settings-catalog|shipped|--json|Show the 14-category OpenCode settings and 16 slash-command parity catalog
-cmd: srx|settings set|srx-settings-set|shipped|--agent-mode,--auto-checkpoint,--browser-allow,--byo-quota-telemetry,--command-allow,--command-deny,--compaction-buffer,--control-plane-port,--control-plane-port-offset,--diff-mode,--file-access,--internet-access,--json,--keep-awake,--keymap-mode,--model,--notifications,--pr-base,--preset,--project-scoped,--prompt-delivery,--require-device-approval,--roam-a2a-enabled,--roam-backup-target,--roam-canvas-follow-enabled,--roam-chat-mode-default,--roam-onboarding-completed,--roam-place-inherit-default,--roam-public-host,--roam-show-all-things,--roam-start-app,--roam-text-zoom-pct,--roam-transcript-detail-level,--roam-widgets-sandbox-only,--sandbox,--show-thinking,--state-dir,--t3-untrusted-hooks-blocked,--theme,--thinking,--thread-env,--thread-provider,--two-phase-revert,--voice-safety-gate|Update persisted Antigravity ADE settings in srxd
+cmd: srx|settings set|srx-settings-set|shipped|--agent-mode,--auto-checkpoint,--browser-allow,--browser-tab-muted,--byo-quota-telemetry,--command-allow,--command-deny,--compaction-buffer,--control-plane-port,--control-plane-port-offset,--diff-mode,--file-access,--internet-access,--json,--keep-awake,--keymap-mode,--model,--notifications,--pr-base,--preset,--project-scoped,--prompt-delivery,--require-device-approval,--roam-a2a-enabled,--roam-backup-target,--roam-canvas-follow-enabled,--roam-chat-mode-default,--roam-onboarding-completed,--roam-place-inherit-default,--roam-public-host,--roam-show-all-things,--roam-start-app,--roam-text-zoom-pct,--roam-transcript-detail-level,--roam-widgets-sandbox-only,--sandbox,--show-thinking,--state-dir,--t3-untrusted-hooks-blocked,--theme,--thinking,--thread-env,--thread-provider,--two-phase-revert,--voice-safety-gate,--work-mode|Update persisted Antigravity ADE settings in srxd
 cmd: srx|settings show|srx-settings-show|shipped|--json,--state-dir|Show persisted Antigravity ADE settings from srxd
 cmd: srx|shell-init|srx-shell-init|shipped||Print zero-edit shell integration script for OSC 133 marks
 cmd: srx|skill|srx-skill|shipped||List or verify local SKILL.md entries
 cmd: srx|skill get|srx-skill-get|shipped|--json|Print live-binary skill discovery documentation or a local `SKILL.md` by topic
 cmd: srx|skill list|srx-skill-list|shipped|--json|List local `.agents/skills` and `.srx/skills` entries
 cmd: srx|skill verify|srx-skill-verify|shipped||Verify a `SKILL.md` file exists as a regular non-symlink file and passes secret checks
+cmd: srx|space|srx-space|shipped||Manage multi-principal Team Spaces via `srxd` (`ADR-0036`)
+cmd: srx|space confirm-edit|srx-space-confirm-edit|shipped|--action-digest,--actor,--edited-patch-sha256,--id,--json,--request-id,--state-dir|Confirm an edited approval request via atomic single-use CAS in `srxd`
+cmd: srx|space create|srx-space-create|shipped|--id,--json,--seed-hex,--state-dir|Create a new Team Space and sign its genesis DAG node
+cmd: srx|space list|srx-space-list|shipped|--json,--limit,--state-dir|List active Team Spaces managed by `srxd`
+cmd: srx|space sync|srx-space-sync|shipped|--id,--json,--known,--state-dir|Sync missing DAG nodes and detached epoch header from `srxd`
 cmd: srx|stats|srx-stats|shipped|--json,--state-dir|Show token and spend usage statistics
 cmd: srx|status|srx-status|shipped|--json,--state-dir|Show live daemon, thread, worktree, session, device, and usage status
 cmd: srx|surface|srx-surface|shipped|--json,--kiosk-tv,--tui,--ui,--web|Resolve automatic surface selection across CLI, TUI, GUI, Web, and TV
