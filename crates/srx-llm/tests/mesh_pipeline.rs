@@ -197,6 +197,7 @@ fn gqa_stage_validates_bounds_and_quantized_handoff_shape() -> Result<(), Box<dy
         qk_norm_full_proj: false,
         no_rope_layer_step: None,
         attn_temp_scale: None,
+        use_layer_norm: false,
     };
 
     let stages = plan_pipeline_stages(32, &[8_192, 8_192])?;

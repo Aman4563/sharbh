@@ -39,6 +39,7 @@ const INSTRUCT_EOT_TOKENS: &[&str] = &[
     "<|end_of_text|>",
     "<end_of_turn>",
     "<|end|>",
+    "[|endofturn|]",
 ];
 
 fn is_supported_gguf_arch(arch: &str) -> bool {
@@ -60,6 +61,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "mistral3"
             | "glm4"
             | "glm4moe"
+            | "starcoder2"
+            | "exaone4"
     )
 }
 
@@ -251,6 +254,7 @@ enum ChatTemplateStyle {
     Gemma,
     Granite,
     Olmo,
+    Exaone,
     Mistral,
     Raw,
 }
@@ -1101,7 +1105,7 @@ fn collect_stop_tokens(
     (stops, eot)
 }
 
-/// Detects `ChatML`, `Llama-3`, `Glm4`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
+/// Detects `ChatML`, `Llama-3`, `Glm4`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Exaone`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
 fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateStyle, bool) {
     let has_tok = |t: &str| tokenizer.token_to_id(t).is_some_and(|id| id < vocab_u32);
     let has_think = has_tok("<think>") && has_tok("</think>");
@@ -1129,6 +1133,8 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         && has_tok("<|end_of_text|>")
     {
         (ChatTemplateStyle::Granite, has_think)
+    } else if has_tok("[|user|]") && has_tok("[|assistant|]") && has_tok("[|endofturn|]") {
+        (ChatTemplateStyle::Exaone, has_think)
     } else if has_tok("[INST]") && has_tok("[/INST]") {
         (ChatTemplateStyle::Mistral, has_think)
     } else {
@@ -1201,6 +1207,22 @@ fn format_instruct_prompt<'a>(
                 std::borrow::Cow::Borrowed(prompt)
             } else {
                 std::borrow::Cow::Owned(format!("<|user|>\n{prompt}\n<|assistant|>\n"))
+            }
+        }
+        ChatTemplateStyle::Exaone => {
+            if prompt.contains("[|user|]") || prompt.contains("[|assistant|]") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else if has_think_tags
+                && matches!(
+                    grammar,
+                    GrammarConstraint::JsonSchema(_) | GrammarConstraint::Ebnf(_)
+                )
+            {
+                std::borrow::Cow::Owned(format!(
+                    "[|user|]{prompt}\n[|assistant|]<think>\n</think>\n"
+                ))
+            } else {
+                std::borrow::Cow::Owned(format!("[|user|]{prompt}\n[|assistant|]"))
             }
         }
         ChatTemplateStyle::Mistral => {
@@ -1454,6 +1476,8 @@ fn load_weights_on_device(
         "mistral3" => Some("mistral3"),
         "glm4" => Some("glm4"),
         "glm4moe" => Some("glm4moe"),
+        "starcoder2" => Some("starcoder2"),
+        "exaone4" => Some("exaone4"),
         _ => None,
     };
     let n_expert = prefix
@@ -1476,6 +1500,8 @@ fn load_weights_on_device(
                     | "mistral3"
                     | "glm4"
                     | "glm4moe"
+                    | "starcoder2"
+                    | "exaone4"
             )
             || n_expert > 1)
     {
@@ -1859,6 +1885,13 @@ mod tests {
         let (g_stops, g_eot) = collect_stop_tokens(&g_stop_tok, 0, 2);
         assert_eq!(g_stops, vec![0, 1]);
         assert_eq!(g_eot, Some(1));
+        let mut ex_stop_vocab = Vocab::default();
+        ex_stop_vocab.insert("hi".to_owned(), 0u32);
+        ex_stop_vocab.insert("[|endofturn|]".to_owned(), 1u32);
+        let ex_stop_tok = Tokenizer::new(BPE::new(ex_stop_vocab, Vec::new()));
+        let (ex_stops, ex_eot) = collect_stop_tokens(&ex_stop_tok, 0, 2);
+        assert_eq!(ex_stops, vec![0, 1]);
+        assert_eq!(ex_eot, Some(1));
     }
 
     #[test]
@@ -2003,6 +2036,18 @@ mod tests {
         assert_eq!(
             detect_chat_template(&glm4_tok, 7),
             (ChatTemplateStyle::Glm4, true)
+        );
+
+        let mut exaone_vocab = Vocab::default();
+        exaone_vocab.insert("[|user|]".to_owned(), 0u32);
+        exaone_vocab.insert("[|assistant|]".to_owned(), 1u32);
+        exaone_vocab.insert("[|endofturn|]".to_owned(), 2u32);
+        exaone_vocab.insert("<think>".to_owned(), 3u32);
+        exaone_vocab.insert("</think>".to_owned(), 4u32);
+        let exaone_tok = Tokenizer::new(BPE::new(exaone_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&exaone_tok, 5),
+            (ChatTemplateStyle::Exaone, true)
         );
 
         let mut raw_vocab = Vocab::default();
@@ -2296,6 +2341,47 @@ mod tests {
                 &wrapped_glm4_g
             ),
             wrapped_glm4_g
+        );
+
+        // Exaone wrapping, EditPredict raw preservation, schema/EBNF <think> suppression, and idempotency.
+        let schema_g = GrammarConstraint::JsonSchema(r#"{"type":"object"}"#.to_owned());
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Exaone,
+                true,
+                ModelIntent::EditPredict,
+                &schema_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_ex_g = format_instruct_prompt(
+            ChatTemplateStyle::Exaone,
+            true,
+            ModelIntent::Quick,
+            &schema_g,
+            "hi",
+        );
+        assert_eq!(wrapped_ex_g, "[|user|]hi\n[|assistant|]<think>\n</think>\n");
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Exaone,
+                true,
+                ModelIntent::Quick,
+                &GrammarConstraint::None,
+                "hi"
+            ),
+            "[|user|]hi\n[|assistant|]"
+        );
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Exaone,
+                true,
+                ModelIntent::Quick,
+                &schema_g,
+                &wrapped_ex_g
+            ),
+            wrapped_ex_g
         );
     }
 
