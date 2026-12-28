@@ -51,6 +51,13 @@ impl ControlStyle {
             focus_modality: FocusModality::Pointer,
         }
     }
+
+    /// Overrides the active [`FocusModality`] for modality-aware focus rings.
+    #[must_use]
+    pub const fn with_focus_modality(mut self, focus_modality: FocusModality) -> Self {
+        self.focus_modality = focus_modality;
+        self
+    }
 }
 
 /// Renders an [`ActionListModel`] honoring orientation, disabled items, filtering, and targets.

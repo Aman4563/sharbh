@@ -1350,6 +1350,10 @@ impl SharbhDesktopView {
         if !self.shell.overlays.contains(OverlayKind::ApprovalCard) {
             self.shell.overlays.push(OverlayKind::ApprovalCard);
         }
+        self.active_resize = None;
+        self.term_dragging = false;
+        let now_ms = self.morph_now_ms();
+        self.shell.notify_approval_modal_mounted(now_ms);
         self.approval_capsule_open = true;
         self.approval_esc_hint_visible = false;
         self.approval_selected = 0;
@@ -1362,6 +1366,7 @@ impl SharbhDesktopView {
     pub fn minimize_approval_capsule(&mut self) {
         if self.approval_capsule_open {
             self.shell.overlays.dismiss(OverlayKind::ApprovalCard);
+            self.shell.notify_approval_modal_dismissed();
             self.approval_capsule_open = false;
             self.approval_esc_hint_visible = false;
             self.approval_dwell_started_at = None;

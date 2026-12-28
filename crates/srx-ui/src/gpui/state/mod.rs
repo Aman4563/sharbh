@@ -753,6 +753,14 @@ impl SharbhDesktopView {
         let _ = save_quota_panel_file(&dir.join(QUOTA_PANEL_FILENAME), &self.quota_panel);
     }
 
+    const fn resize_handle_owner_id(handle: crate::gpui::splits::ResizeHandle) -> u64 {
+        match handle {
+            crate::gpui::splits::ResizeHandle::Rail => 1,
+            crate::gpui::splits::ResizeHandle::Inspector => 2,
+            crate::gpui::splits::ResizeHandle::CenterSplit => 3,
+        }
+    }
+
     pub(crate) fn begin_resize(
         &mut self,
         handle: crate::gpui::splits::ResizeHandle,
@@ -760,6 +768,12 @@ impl SharbhDesktopView {
     ) {
         use crate::gpui::splits::ResizeHandle;
         self.active_resize = Some(handle);
+        self.shell.focus_modality = srx_kit::FocusModality::Pointer;
+        self.shell.pointer_capture.begin_capture(
+            Self::resize_handle_owner_id(handle),
+            f32::from(pos.x).round() as i32,
+            f32::from(pos.y).round() as i32,
+        );
         match handle {
             ResizeHandle::Rail => {
                 self.resize_origin_px = f32::from(pos.x);
@@ -785,6 +799,12 @@ impl SharbhDesktopView {
         let Some(handle) = self.active_resize else {
             return false;
         };
+        if !self.shell.pointer_capture.update_pointer(
+            f32::from(pos.x).round() as i32,
+            f32::from(pos.y).round() as i32,
+        ) {
+            return false;
+        }
         match handle {
             ResizeHandle::Rail => {
                 let dx = f32::from(pos.x) - self.resize_origin_px;
@@ -817,6 +837,7 @@ impl SharbhDesktopView {
     }
 
     pub(crate) fn finish_resize(&mut self) -> bool {
+        self.shell.pointer_capture.end_capture();
         if self.active_resize.take().is_some() {
             self.persist_workbench_layout();
             return true;
@@ -832,6 +853,7 @@ impl SharbhDesktopView {
             ResizeHandle::CenterSplit => self.split_ratio = DEFAULT_SPLIT_RATIO,
         }
         self.active_resize = None;
+        self.shell.pointer_capture.end_capture();
         self.persist_workbench_layout();
     }
 

@@ -181,7 +181,8 @@ pub fn render_settings(
     let shadows_allowed = allows_elevation_shadow_for_intent_ref(theme_id, intent);
     let hc = theme_id.is_high_contrast();
     let kiosk = view.shell.is_kiosk_tv();
-    let ctrl_style = crate::gpui::widgets::ControlStyle::from_chrome(chrome, card_r, hc, kiosk);
+    let ctrl_style = crate::gpui::widgets::ControlStyle::from_chrome(chrome, card_r, hc, kiosk)
+        .with_focus_modality(view.shell.focus_modality);
     let sections: [(SettingsSection, &str); 11] = [
         (SettingsSection::Appearance, "Appearance"),
         (SettingsSection::Editor, "Editor"),
@@ -1522,12 +1523,18 @@ pub fn render_settings(
                         srx_icons::theme::ThemeId::SharbhDark
                     }
                 };
-                let theme_picker = srx_kit::ThemePickerModel::new(
+                let mut theme_picker = srx_kit::ThemePickerModel::new(
                     1,
                     "Active Theme",
                     active_builtin,
                     view.shell.is_cvd_safe(),
                 );
+                let polarity = match view.zed_delta.settings.theme.mode {
+                    srx_kit::ZedThemeMode::System => srx_kit::ThemePolarityMode::System,
+                    srx_kit::ZedThemeMode::Light => srx_kit::ThemePolarityMode::Light,
+                    srx_kit::ZedThemeMode::Dark => srx_kit::ThemePolarityMode::Dark,
+                };
+                theme_picker.set_polarity(polarity);
                 let cvd_toggle =
                     srx_kit::ToggleModel::switch(2, "CVD-Safe Palette", view.shell.is_cvd_safe());
                 div()

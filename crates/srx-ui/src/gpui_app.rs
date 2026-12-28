@@ -31,9 +31,9 @@ use crate::zed_runtime::{
     DapWorkbenchModel, ExtensionWorkbenchModel, RemoteWorkbenchModel, ReplWorkbenchModel,
 };
 use gpui::{
-    Bounds, ClipboardItem, Context, FocusHandle, KeyDownEvent, MouseButton, MouseMoveEvent,
-    MouseUpEvent, Pixels, ScrollHandle, SharedString, Subscription, Task, UniformListScrollHandle,
-    Window, canvas, div, prelude::*, relative,
+    Bounds, ClipboardItem, Context, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, ScrollHandle, SharedString, Subscription, Task,
+    UniformListScrollHandle, Window, canvas, div, prelude::*, relative,
 };
 #[cfg(test)]
 use gpui::{WindowBackgroundAppearance, point};
@@ -1079,6 +1079,12 @@ impl Render for SharbhDesktopView {
             .when(
                 self.shell.font_profile().effective != DesktopFontProfile::SystemNative,
                 |el| el.font_family(SharedString::from(self.shell.font_profile().ui_family)),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _ev: &MouseDownEvent, _, _cx| {
+                    this.shell.focus_modality = srx_kit::FocusModality::Pointer;
+                }),
             )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
                 if this.update_resize(ev.position) {

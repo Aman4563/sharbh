@@ -6175,7 +6175,11 @@ fn zed_phase22_lsp_actions_populate_overlays_and_enforce_kiosk() {
     kiosk
         .open_workspace_file("lib.rs")
         .unwrap_or_else(|e| panic!("kiosk open: {e}"));
-    for cmd in ["lsp: start server", "lsp: code actions", "lsp: format document"] {
+    for cmd in [
+        "lsp: start server",
+        "lsp: code actions",
+        "lsp: format document",
+    ] {
         assert!(
             matches!(
                 kiosk.execute_palette_action(cmd),
@@ -6185,8 +6189,74 @@ fn zed_phase22_lsp_actions_populate_overlays_and_enforce_kiosk() {
         );
     }
     assert!(kiosk.execute_palette_action("lsp: hover").is_ok());
-    assert!(kiosk.execute_palette_action("lsp: document symbols").is_ok());
+    assert!(
+        kiosk
+            .execute_palette_action("lsp: document symbols")
+            .is_ok()
+    );
     assert!(kiosk.execute_palette_action("lsp: dismiss popups").is_ok());
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn prangri_live_pointer_capture_deadzone_modal_abort_and_focus_modality() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let _ = view.handle_key_input_full("x", Some("x"), false, false, false, false);
+    assert_eq!(view.shell.focus_modality, srx_kit::FocusModality::Keyboard);
+
+    view.begin_resize(
+        crate::gpui::splits::ResizeHandle::Rail,
+        point(px(248.0), px(100.0)),
+    );
+    assert_eq!(view.shell.focus_modality, srx_kit::FocusModality::Pointer);
+    assert!(!view.update_resize(point(px(250.0), px(101.0))));
+    assert!(view.update_resize(point(px(300.0), px(100.0))));
+    assert!(view.shell.pointer_capture.is_dragging());
+
+    view.open_approval_capsule();
+    assert!(view.active_resize.is_none());
+    assert!(!view.shell.pointer_capture.is_dragging());
+    assert!(
+        view.shell
+            .pointer_capture
+            .modal_cooldown_until_ms()
+            .is_some()
+    );
+
+    view.minimize_approval_capsule();
+    assert!(
+        view.shell
+            .pointer_capture
+            .modal_cooldown_until_ms()
+            .is_none()
+    );
+}
+
+#[test]
+fn prangri_live_escape_cancels_ime_preedit_before_closing_overlays() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.palette_open = true;
+    view.ime_state.preedit = Some(srx_editor::ImePreedit {
+        anchor: srx_proto::CharOffset(0),
+        text: "あ".to_owned(),
+        cursor_range: None,
+    });
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert!(view.ime_state.preedit.is_none());
+    assert!(view.palette_open);
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert!(!view.palette_open);
+
+    view.settings_open = true;
+    view.ime_state.preedit = Some(srx_editor::ImePreedit {
+        anchor: srx_proto::CharOffset(0),
+        text: "い".to_owned(),
+        cursor_range: None,
+    });
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert!(view.ime_state.preedit.is_none());
+    assert!(view.settings_open);
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert!(!view.settings_open);
 }

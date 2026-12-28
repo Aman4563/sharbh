@@ -136,6 +136,7 @@ impl SharbhDesktopView {
         alt: bool,
     ) -> bool {
         let lower_key = key.to_ascii_lowercase();
+        self.shell.focus_modality = srx_kit::FocusModality::Keyboard;
 
         // Read-only TV kiosk permits directional D-pad navigation and read-only search focus (`INV-SURF-10`).
         if self.shell.is_kiosk_tv() {
@@ -239,7 +240,20 @@ impl SharbhDesktopView {
         // Zone-0 thread deep-link confirmation modal traps keyboard input until confirmed or cancelled.
         if let Some(pending) = self.pending_thread_join.clone() {
             match lower_key.as_str() {
-                "escape" => self.cancel_pending_thread_join(),
+                "escape" => {
+                    let (outcome, _) = self.shell.resolve_escape(
+                        false,
+                        false,
+                        self.ime_state.preedit.is_some(),
+                        false,
+                        false,
+                    );
+                    if outcome == srx_kit::EscOutcome::CancelledPreedit {
+                        self.ime_state.clear();
+                    } else {
+                        self.cancel_pending_thread_join();
+                    }
+                }
                 "enter" if !ctrl && !platform && !alt && !self.shell.is_kiosk_tv() => {
                     let elapsed_ms =
                         u64::try_from(pending.opened_at.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -254,7 +268,20 @@ impl SharbhDesktopView {
         // Modal overlays own keyboard input until dismissed with Escape.
         if self.palette_open {
             match lower_key.as_str() {
-                "escape" => self.close_overlays(),
+                "escape" => {
+                    let (outcome, _) = self.shell.resolve_escape(
+                        false,
+                        false,
+                        self.ime_state.preedit.is_some(),
+                        false,
+                        false,
+                    );
+                    if outcome == srx_kit::EscOutcome::CancelledPreedit {
+                        self.ime_state.clear();
+                    } else {
+                        self.close_overlays();
+                    }
+                }
                 "up" => self.palette_selected = self.palette_selected.saturating_sub(1),
                 "down" => {
                     let count = self.filtered_palette_entries().len();
@@ -357,7 +384,18 @@ impl SharbhDesktopView {
         if self.settings_open {
             match lower_key.as_str() {
                 "escape" => {
-                    self.close_overlays();
+                    let (outcome, _) = self.shell.resolve_escape(
+                        false,
+                        false,
+                        self.ime_state.preedit.is_some(),
+                        false,
+                        false,
+                    );
+                    if outcome == srx_kit::EscOutcome::CancelledPreedit {
+                        self.ime_state.clear();
+                    } else {
+                        self.close_overlays();
+                    }
                     return true;
                 }
                 "backspace" => {
