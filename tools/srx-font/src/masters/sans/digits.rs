@@ -1,12 +1,12 @@
-//! Tabular lining figures `'0'..='9'` (`adv = 1080`) for Proportional UI-Sans.
+//! Tabular lining figures `'0'..='9'` (`adv = 1140`) for Proportional UI-Sans.
 
 use super::SansMetrics;
 use crate::masters::{MasterGlyph, digits};
 
 /// Uniform tabular advance width for UI-Sans digits `'0'..='9'`.
-pub const SANS_DIGIT_ADVANCE: u16 = 1080;
+pub const SANS_DIGIT_ADVANCE: u16 = 1140;
 
-/// Builds the point-compatible tabular lining digit master for `'0'..='9'` at `adv = 1080`.
+/// Builds the point-compatible tabular lining digit master for `'0'..='9'` at `adv = 1140`.
 #[must_use]
 pub fn build_digit(ch: char, m: SansMetrics) -> MasterGlyph {
     let frame = m.as_frame(f64::from(SANS_DIGIT_ADVANCE));

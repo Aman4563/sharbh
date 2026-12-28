@@ -3,34 +3,32 @@
 
 use std::f64::consts::PI;
 
-use super::SansMetrics;
+use super::{SANS_BOWL_K, SansMetrics};
 use crate::masters::geom::{
-    SQUIRCLE_K, arch_stem_contour, circle_contour, diagonal_cross_contour, line_intersect,
-    open_bowl_contour, poly_contour, push_ellipse_arc, rect_contour, s_curve_contour,
-    superellipse_contour, u_bowl_contour,
+    arch_stem_contour, circle_contour, diagonal_cross_contour, line_intersect, open_bowl_contour,
+    poly_contour, push_ellipse_arc, rect_contour, s_curve_contour, superellipse_contour,
+    u_bowl_contour,
 };
 use crate::masters::{MasterContour, MasterGlyph};
 use crate::outline::PathCmd;
 
-/// Proportional neo-grotesque advance width for lowercase `'a'..='z'`.
+/// Proportional geometric UI-Sans advance width for lowercase `'a'..='z'`.
 #[must_use]
 pub const fn lower_advance(ch: char) -> f64 {
     match ch {
-        'i' | 'l' => 410.0,
-        'j' => 440.0,
-        'f' => 640.0,
-        'r' => 660.0,
-        't' => 680.0,
-        's' | 'z' => 970.0,
-        'c' => 990.0,
-        'v' | 'x' | 'y' => 1000.0,
-        'k' => 1020.0,
-        'a' => 1030.0,
-        'e' => 1050.0,
-        'n' | 'h' | 'u' | 'b' | 'd' | 'g' | 'o' | 'p' | 'q' => 1080.0,
-        'w' => 1460.0,
-        'm' => 1580.0,
-        _ => 1060.0,
+        'i' | 'l' => 430.0,
+        'j' => 460.0,
+        'f' => 680.0,
+        'r' => 700.0,
+        't' => 720.0,
+        's' | 'z' => 1020.0,
+        'c' | 'v' | 'x' | 'y' | 'k' => 1080.0,
+        'a' => 1120.0,
+        'e' | 'n' | 'h' | 'u' => 1140.0,
+        'b' | 'd' | 'g' | 'o' | 'p' | 'q' => 1180.0,
+        'w' => 1580.0,
+        'm' => 1680.0,
+        _ => 1120.0,
     }
 }
 
@@ -47,8 +45,8 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
     let ov = m.ov;
     let trap = m.trap;
     let cx = w * 0.5;
-    let pad = 92.0;
-    let rpad = 72.0;
+    let pad = 96.0;
+    let rpad = 74.0;
 
     let contours = match (ch, cursive) {
         ('a', false) => lower_a_double(rpad, w - pad, xh, v, h, ov),
@@ -61,8 +59,8 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
             xh * 0.5 + ov,
             (w * 0.5 - rpad + 8.0 - v * 0.96).max(120.0),
             (xh * 0.5 + ov - h * 0.96).max(120.0),
-            0.58,
-            2.0 * PI - 0.58,
+            0.62,
+            2.0 * PI - 0.62,
             6,
         )],
         ('d', _) => lower_d(rpad, w - pad, cap, xh, v, h, ov),
@@ -92,13 +90,13 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
             let rx_o = w * 0.5 - rpad;
             let ry_o = xh * 0.5 + ov;
             vec![
-                superellipse_contour(cx, xh * 0.5, rx_o, ry_o, SQUIRCLE_K, true),
+                superellipse_contour(cx, xh * 0.5, rx_o, ry_o, SANS_BOWL_K, true),
                 superellipse_contour(
                     cx,
                     xh * 0.5,
                     (rx_o - v * 0.98).max(110.0),
                     (ry_o - h * 0.98).max(110.0),
-                    0.56,
+                    0.558,
                     false,
                 ),
             ]
@@ -281,7 +279,7 @@ fn lower_a_cursive(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<Ma
     let cy = xh * 0.5;
     let rx_o = (stem_x0 + v - x0) * 0.5;
     let ry_o = xh * 0.5 + ov;
-    let k = 0.58;
+    let k = 0.565;
     let tail_r = x1 + 40.0;
     let outer = MasterContour {
         cmds: vec![
@@ -326,7 +324,7 @@ fn lower_b(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<
     let ry_o = xh * 0.5 + ov;
     let bow_cx = (sx1 + x1) * 0.5 - 30.0;
     let rx_o = (x1 - bow_cx).max(160.0);
-    let k = 0.58;
+    let k = 0.565;
     let outer = MasterContour {
         cmds: vec![
             PathCmd::Move(x0, 0.0),
@@ -375,7 +373,7 @@ fn lower_d(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<
     let ry_o = xh * 0.5 + ov;
     let bow_cx = (x0 + sx0) * 0.5 + 30.0;
     let rx_o = (bow_cx - x0).max(160.0);
-    let k = 0.58;
+    let k = 0.565;
     let outer = MasterContour {
         cmds: vec![
             PathCmd::Move(x0, cy),
@@ -442,7 +440,17 @@ fn lower_e(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<MasterCont
     let mut outer = Vec::with_capacity(14);
     outer.push(PathCmd::Move(x1, bar_y0_c));
     outer.push(PathCmd::Line(x1, cy + 40.0));
-    push_ellipse_arc(&mut outer, cx, cy, rx_o, ry_o, 0.08, PI, 2, Some(0.58));
+    push_ellipse_arc(
+        &mut outer,
+        cx,
+        cy,
+        rx_o,
+        ry_o,
+        0.08,
+        PI,
+        2,
+        Some(SANS_BOWL_K),
+    );
     push_ellipse_arc(
         &mut outer,
         cx,
@@ -452,7 +460,7 @@ fn lower_e(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<MasterCont
         PI,
         2.0 * PI + a_open,
         2,
-        Some(0.58),
+        Some(SANS_BOWL_K),
     );
     outer.push(PathCmd::Line(
         cx + rx_i * crate::math::cos(a_open),
@@ -624,7 +632,7 @@ fn lower_g_single(
     let bow_cx = (x0 + sx0) * 0.5 + 30.0;
     let rx_o = (bow_cx - x0).max(150.0);
     let hook_l = x0 + 48.0;
-    let k = 0.58;
+    let k = 0.565;
     let hook_y = desc + 10.0;
     let outer = MasterContour {
         cmds: vec![
@@ -945,7 +953,7 @@ fn lower_q(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec
     let ry_o = xh * 0.5 + ov;
     let bow_cx = (x0 + sx0) * 0.5 + 30.0;
     let rx_o = (bow_cx - x0).max(160.0);
-    let k = 0.58;
+    let k = 0.565;
     let outer = MasterContour {
         cmds: vec![
             PathCmd::Move(x0, cy),

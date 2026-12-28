@@ -2,32 +2,32 @@
 
 use std::f64::consts::PI;
 
-use super::SansMetrics;
+use super::{SANS_BOWL_K, SansMetrics};
 use crate::masters::geom::{
-    SQUIRCLE_K, diagonal_cross_contour, line_intersect, open_bowl_contour, poly_contour,
-    push_ellipse_arc, rect_contour, s_curve_contour, superellipse_contour, u_bowl_contour,
+    diagonal_cross_contour, line_intersect, open_bowl_contour, poly_contour, push_ellipse_arc,
+    rect_contour, s_curve_contour, superellipse_contour, u_bowl_contour,
 };
 use crate::masters::{MasterContour, MasterGlyph};
 use crate::outline::PathCmd;
 
-/// Proportional neo-grotesque advance width for uppercase `'A'..='Z'`.
+/// Proportional geometric UI-Sans advance width for uppercase `'A'..='Z'`.
 #[must_use]
 pub const fn upper_advance(ch: char) -> f64 {
     match ch {
-        'I' => 440.0,
-        'J' => 920.0,
-        'L' => 980.0,
-        'F' => 1040.0,
-        'E' => 1080.0,
-        'T' => 1120.0,
-        'P' | 'Z' | 'S' => 1140.0,
-        'B' | 'R' | 'K' | 'X' | 'Y' => 1200.0,
-        'C' | 'V' => 1240.0,
-        'A' | 'D' | 'H' | 'N' | 'U' => 1280.0,
-        'G' | 'O' | 'Q' => 1320.0,
-        'M' => 1560.0,
-        'W' => 1700.0,
-        _ => 1200.0,
+        'I' => 460.0,
+        'J' => 980.0,
+        'L' => 1040.0,
+        'F' => 1080.0,
+        'E' => 1140.0,
+        'T' => 1180.0,
+        'P' | 'Z' | 'S' => 1220.0,
+        'B' | 'R' | 'K' | 'X' | 'Y' => 1280.0,
+        'C' | 'V' => 1360.0,
+        'A' | 'D' | 'H' | 'N' | 'U' => 1380.0,
+        'G' | 'O' | 'Q' => 1460.0,
+        'M' => 1680.0,
+        'W' => 1820.0,
+        _ => 1280.0,
     }
 }
 
@@ -41,8 +41,8 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
     let d = m.d;
     let ov = m.ov;
     let cx = w * 0.5;
-    let pad = 104.0;
-    let rpad = 80.0;
+    let pad = 108.0;
+    let rpad = 82.0;
 
     let contours = match ch {
         'A' => upper_a(w, cap, h, d),
@@ -54,8 +54,8 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
             cap * 0.5 + ov,
             (w * 0.5 - rpad + 8.0 - v * 0.96).max(160.0),
             (cap * 0.5 + ov - h * 0.96).max(240.0),
-            0.58,
-            2.0 * PI - 0.58,
+            0.60,
+            2.0 * PI - 0.60,
             6,
         )],
         'D' => upper_d(pad, w - rpad, cap, v, h),
@@ -130,13 +130,13 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
             let rx_o = w * 0.5 - rpad;
             let ry_o = cap * 0.5 + ov;
             vec![
-                superellipse_contour(cx, cap * 0.5, rx_o, ry_o, SQUIRCLE_K, true),
+                superellipse_contour(cx, cap * 0.5, rx_o, ry_o, SANS_BOWL_K, true),
                 superellipse_contour(
                     cx,
                     cap * 0.5,
                     (rx_o - v * 0.98).max(140.0),
                     (ry_o - h * 0.98).max(180.0),
-                    0.56,
+                    0.558,
                     false,
                 ),
             ]
@@ -368,7 +368,7 @@ fn upper_d(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         PI * 0.5,
         -PI * 0.5,
         2,
-        Some(SQUIRCLE_K),
+        Some(SANS_BOWL_K),
     );
     outer.push(PathCmd::Close);
 
@@ -388,7 +388,7 @@ fn upper_d(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         -PI * 0.5,
         PI * 0.5,
         2,
-        Some(0.57),
+        Some(0.558),
     );
     inner.push(PathCmd::Line(inner_x0, cap - h * 0.96));
     inner.push(PathCmd::Close);
@@ -677,13 +677,33 @@ fn upper_q(cx: f64, cap: f64, rpad: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec
 
     let mut outer = Vec::with_capacity(14);
     outer.push(PathCmd::Move(cx - rx_o, cy));
-    push_ellipse_arc(&mut outer, cx, cy, rx_o, ry_o, PI, 0.0, 2, Some(SQUIRCLE_K));
+    push_ellipse_arc(
+        &mut outer,
+        cx,
+        cy,
+        rx_o,
+        ry_o,
+        PI,
+        0.0,
+        2,
+        Some(SANS_BOWL_K),
+    );
     push_ellipse_arc(&mut outer, cx, cy, rx_o, ry_o, 0.0, a_tail_r, 1, None);
     outer.push(PathCmd::Line(tail_r_base.0, tail_r_base.1));
     outer.push(PathCmd::Line(tail_tip_r.0, tail_tip_r.1));
     outer.push(PathCmd::Line(tail_tip_l.0, tail_tip_l.1));
     outer.push(PathCmd::Line(tail_l_base.0, tail_l_base.1));
-    push_ellipse_arc(&mut outer, cx, cy, rx_o, ry_o, a_tail_l, -PI, 2, Some(0.58));
+    push_ellipse_arc(
+        &mut outer,
+        cx,
+        cy,
+        rx_o,
+        ry_o,
+        a_tail_l,
+        -PI,
+        2,
+        Some(SANS_BOWL_K),
+    );
     outer.push(PathCmd::Close);
 
     let inner = superellipse_contour(
@@ -691,7 +711,7 @@ fn upper_q(cx: f64, cap: f64, rpad: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec
         cy,
         (rx_o - v * 0.98).max(140.0),
         (ry_o - h * 0.98).max(180.0),
-        0.56,
+        0.558,
         false,
     );
     vec![

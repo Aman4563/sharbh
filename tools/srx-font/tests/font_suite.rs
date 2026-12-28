@@ -1537,7 +1537,7 @@ fn wave8_all_glyphs_and_styles_unification() {
         .iter()
         .find(|g| g.codepoints.contains(&0x00ED))
         .unwrap_or_else(|| panic!("missing iacute U+00ED"));
-    assert_eq!(i_up.advance, 410);
+    assert_eq!(i_up.advance, 430);
     assert_eq!(i_acute.advance, i_up.advance);
     let pts_up: usize = i_up.outline.contours.iter().map(|c| c.0.len()).sum();
     let pts_it: usize = i_it.outline.contours.iter().map(|c| c.0.len()).sum();
@@ -2356,7 +2356,7 @@ fn wave9_phase2_declarative_sans_zero_overlap_point_compat_and_metrics() {
     assert_eq!(s_reg.xh, 1096.0);
     assert_eq!(s_bold.xh, 1096.0);
     assert_eq!(s_reg.cap, 1496.0);
-    assert_eq!(SANS_DIGIT_ADVANCE, 1080);
+    assert_eq!(SANS_DIGIT_ADVANCE, 1140);
     assert!((170.0..=184.0).contains(&s_reg.v));
     assert!((258.0..=274.0).contains(&s_bold.v));
 
@@ -2443,7 +2443,7 @@ fn wave9_phase2_declarative_sans_zero_overlap_point_compat_and_metrics() {
         assert_eq!(
             adv(d),
             SANS_DIGIT_ADVANCE,
-            "UI-Sans digit '{d}' advance != 1080"
+            "UI-Sans digit '{d}' advance != 1140"
         );
     }
 

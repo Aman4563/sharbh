@@ -9,6 +9,9 @@ use super::{MasterGlyph, MonoMetrics, compile_master_upright};
 use crate::latin::FontWeight;
 use crate::outline::{CAP_HEIGHT, GlyphOutline, OVERSHOOT};
 
+/// Circular-geometric bowl tension inspired by Google Sans (wider, rounder curves than Mono).
+pub const SANS_BOWL_K: f64 = 0.568;
+
 /// Neo-grotesque Proportional UI-Sans metrics (`xh = 1096`, `53.5%` UPM).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SansMetrics {

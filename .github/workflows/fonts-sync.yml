@@ -412,6 +412,106 @@ jobs:
             https://api.github.com/repos/Tantrh/mandrh/dispatches \
             -d '{"event_type":"sharbh-fonts-updated"}'
 
+  sync-tantrh:
+    needs: [build-fonts]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Sharbh webfont subsets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sharbh-web-fonts
+          path: target/web-fonts
+
+      - name: Checkout Tantrh/tantrh
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Tantrh/tantrh
+          ref: main
+          path: tantrh-repo
+          fetch-depth: 0
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache Tantrh Rust artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: tantrh-repo/crates/tn-site
+
+      - name: Build Tantrh website with updated Sharbh webfonts
+        working-directory: tantrh-repo
+        run: |
+          cargo run --release --manifest-path crates/tn-site/Cargo.toml -- check
+          cargo run --release --manifest-path crates/tn-site/Cargo.toml -- stage-fonts \
+            --site site \
+            --fonts-dir ../target/web-fonts \
+            --out dist/website
+          ls dist/website/assets/fonts/*.woff >/dev/null
+
+      - name: Deploy updated tantrh.com via Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+              echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID."
+              exit 1
+            fi
+            echo "::warning::Cloudflare secrets unavailable; skipping tantrh.com deploy."
+            exit 0
+          fi
+          tantrh_sha="$(git -C tantrh-repo rev-parse HEAD)"
+          npx --yes wrangler@3 pages deploy tantrh-repo/dist/website \
+            --project-name=tantrh-web \
+            --branch=main \
+            --commit-hash="${tantrh_sha}" \
+            --commit-dirty=true
+
+      - name: Verify live tantrh.com webfonts
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            exit 0
+          fi
+          set -euo pipefail
+          base="https://tantrh.com"
+          headers=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/")
+          echo "$headers" | grep -iq "font-src 'self'"
+          for wf_path in tantrh-repo/dist/website/assets/fonts/*.woff; do
+            [ -f "$wf_path" ] || continue
+            wf="$(basename "$wf_path")"
+            code="000"
+            for wf_try in 1 2 3 4 5 6; do
+              code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/assets/fonts/${wf}")
+              echo "${base}/assets/fonts/${wf} -> HTTP ${code} (attempt ${wf_try})"
+              if [ "$code" -eq 200 ]; then
+                break
+              fi
+              sleep 5
+            done
+            test "$code" -eq 200
+            wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/assets/fonts/${wf}")
+            echo "$wf_hdrs" | grep -iq "content-type: font/woff"
+            echo "$wf_hdrs" | grep -iq "immutable"
+          done
+
+      - name: Dispatch tantrh rebuild (optional)
+        env:
+          TRINITY_DISPATCH_TOKEN: ${{ secrets.TRINITY_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TRINITY_DISPATCH_TOKEN" ]; then
+            echo "TRINITY_DISPATCH_TOKEN not configured; skipping Tantrh/tantrh repository_dispatch."
+            exit 0
+          fi
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${TRINITY_DISPATCH_TOKEN}" \
+            https://api.github.com/repos/Tantrh/tantrh/dispatches \
+            -d '{"event_type":"sharbh-fonts-updated"}'
+
   dispatch-hub:
     needs: [build-fonts]
     runs-on: ubuntu-latest

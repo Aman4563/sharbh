@@ -13,7 +13,7 @@ This directory stores deterministic font manifests, never binary `.ttf`, `.otf`,
 
 Run `cargo xtask font build` to emit fourteen deterministic `Apache-2.0` TrueType binaries into gitignored `dist/fonts/` with Wave 9 Stage 2 semantic Y-only TrueType hinting (`gasp = 0x000F`, `head.flags = 0x000F`, `MIAP`/`MIRP`/`IP`/`IUP[0]`, `< 22 ppem` overshoot suppression, `OVERLAP_SIMPLE = 0x40`, `MONO_ADVANCE = 1228`), OpenType `GDEF` v1.0 (`ClassDefFormat2`), `GPOS` (`kern` + `mark` + `mkmk`), Extended Latin/IAST, full Greek, Mathematical Operators, `93` Devanagari glyphs plus `15` `GSUB` conjuncts/rakar forms, `16` `half` forms, `pres` wide `ि`, and `rphf`/`blwf`/`vatu` shaping (`dev2`/`deva`), and `516` PUA icons:
 
-* **Normal (proportional UI sans + `Normal`-width icons + `kern`):**
+* **Normal (proportional geometric UI sans + `Normal`-width icons + `kern`):**
   * `SharbhNerdFont-Regular.ttf`, `SharbhNerdFont-Bold.ttf`, `SharbhNerdFont-Italic.ttf`, `SharbhNerdFont-BoldItalic.ttf`
 * **Mono (coding monospace + `Normal`-width icons + `GSUB` ligatures):**
   * `SharbhMonoNerdFont-Regular.ttf`, `SharbhMonoNerdFont-Bold.ttf`, `SharbhMonoNerdFont-Italic.ttf`, `SharbhMonoNerdFont-BoldItalic.ttf`
@@ -88,4 +88,4 @@ mode = "nerd-font"              # enables U+E900..=U+E936 Sharbh PUA glyphs
 * Route `/fonts/` serves a zero-JS live specimen with family, weight (`Regular`, `Medium`, `Bold`), italic, size, and ligature controls.
 * Both `sharbh.dev` and `gh-pages` enforce `font-src 'self'` and immutable `/assets/fonts/*` cache headers.
 * `.github/workflows/pages.yml` and `.github/workflows/website.yml` rebuild webfonts automatically when `crates/srx-font/**`, `crates/srx-icons/**`, or `brand/**` change.
-* `.github/workflows/fonts-sync.yml` rebuilds all `21` slices and deploys `shulni.dev`, `prangri.dev`, and `mandrh.dev` automatically on font changes.
+* `.github/workflows/fonts-sync.yml` rebuilds all `21` slices and deploys `shulni.dev`, `prangri.dev`, `mandrh.dev`, and `tantrh.com` automatically on font changes (with `sharbh.dev` deployed by `website.yml`).
