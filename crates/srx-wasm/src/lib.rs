@@ -9,6 +9,7 @@ pub mod aot;
 pub mod archive;
 pub mod codemode;
 pub mod error;
+pub mod eval_v1;
 pub mod hub;
 pub mod module;
 pub mod ptc;
@@ -30,6 +31,10 @@ pub use codemode::{
     CodemodePolicyChecker, CodemodeToolHandler, DefaultCodemodePolicyGate, PtcRuntime,
 };
 pub use error::WasmError;
+pub use eval_v1::{
+    EVAL_V1_ABI_NAME, EvalV1Backend, EvalV1Outcome, MAX_EVAL_V1_PAYLOAD_BYTES, run_eval_v1,
+    validate_eval_v1_module,
+};
 pub use hub::{
     CedarWasiV2PolicyGate, HubWasiActivation, HubWasiActivationRequest, activate_hub_wasi_plugin,
     verify_hub_wasi_sigstore,

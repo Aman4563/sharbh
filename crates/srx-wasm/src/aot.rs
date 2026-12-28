@@ -1264,6 +1264,112 @@ impl WasmtimeAotHost {
             memory_pages,
         })
     }
+
+    /// Executes a zero-import `srx_eval_v1` verifier module under strict fuel and memory caps.
+    pub fn execute_eval_v1(
+        &self,
+        wasm_bytes: &[u8],
+        payload: &[u8],
+        limits: &ExtensionLimits,
+    ) -> Result<crate::eval_v1::EvalV1Outcome, WasmError> {
+        limits
+            .validate()
+            .map_err(|e| WasmError::InvalidModule(format!("invalid extension limits: {e}")))?;
+        if payload.len() > crate::eval_v1::MAX_EVAL_V1_PAYLOAD_BYTES {
+            return Err(WasmError::InvalidModule(format!(
+                "srx_eval_v1 payload length {} exceeds {}",
+                payload.len(),
+                crate::eval_v1::MAX_EVAL_V1_PAYLOAD_BYTES
+            )));
+        }
+        let parsed = ParsedWasmModule::parse(wasm_bytes)?;
+        crate::eval_v1::validate_eval_v1_module(&parsed)?;
+        let module = Module::new(&self.engine, wasm_bytes)
+            .map_err(|e| WasmError::InvalidModule(format!("wasmtime compile failed: {e}")))?;
+
+        let mem_limit = usize::try_from(limits.max_linear_memory_bytes).unwrap_or(usize::MAX);
+        let store_limits: StoreLimits = StoreLimitsBuilder::new()
+            .memory_size(mem_limit)
+            .table_elements(limits.max_table_elements as usize)
+            .instances(1)
+            .memories(1)
+            .tables(1)
+            .build();
+        let mut store = Store::new(&self.engine, store_limits);
+        store.limiter(|s| s);
+        store.set_epoch_deadline(1);
+        store
+            .set_fuel(limits.fuel_budget)
+            .map_err(|e| WasmError::InvalidModule(format!("wasmtime set_fuel failed: {e}")))?;
+
+        let linker = Linker::new(&self.engine);
+        let instance = linker.instantiate(&mut store, &module).map_err(|e| {
+            WasmError::UndeclaredCapability(format!("wasmtime instantiate rejected: {e}"))
+        })?;
+        let memory = instance.get_memory(&mut store, "memory").ok_or_else(|| {
+            WasmError::InvalidModule("srx_eval_v1 module missing export 'memory'".to_owned())
+        })?;
+        let cabi_realloc = instance
+            .get_typed_func::<(i32, i32, i32, i32), i32>(&mut store, "cabi_realloc")
+            .map_err(|e| {
+                WasmError::InvalidModule(format!(
+                    "srx_eval_v1 cabi_realloc signature mismatch: {e}"
+                ))
+            })?;
+        let eval_check = instance
+            .get_typed_func::<(i32, i32), i32>(&mut store, "eval_check")
+            .map_err(|e| {
+                WasmError::InvalidModule(format!("srx_eval_v1 eval_check signature mismatch: {e}"))
+            })?;
+        let payload_len_i32 = i32::try_from(payload.len()).map_err(|_| {
+            WasmError::InvalidModule("srx_eval_v1 payload length overflow".to_owned())
+        })?;
+
+        let ptr_i32 = cabi_realloc
+            .call(&mut store, (0, 0, 1, payload_len_i32))
+            .map_err(map_wasmtime_call_err)?;
+        let ptr = u32::try_from(ptr_i32).map_err(|_| WasmError::MemoryLimitExceeded)?;
+        if ptr == 0 && !payload.is_empty() {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        let ptr_usize = ptr as usize;
+        let end = ptr_usize
+            .checked_add(payload.len())
+            .ok_or(WasmError::MemoryLimitExceeded)?;
+        if end > memory.data_size(&store) {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        memory
+            .write(&mut store, ptr_usize, payload)
+            .map_err(|_| WasmError::MemoryLimitExceeded)?;
+
+        let status_i32 = eval_check
+            .call(&mut store, (ptr_i32, payload_len_i32))
+            .map_err(map_wasmtime_call_err)?;
+        let status_code = status_i32 as u32;
+        let fuel_left = store.get_fuel().unwrap_or(0);
+        let fuel_used = limits.fuel_budget.saturating_sub(fuel_left);
+        let memory_pages = u32::try_from(memory.size(&store)).unwrap_or(u32::MAX);
+        Ok(crate::eval_v1::EvalV1Outcome {
+            status_code,
+            passed: status_code == 0,
+            fuel_used,
+            memory_pages,
+            backend: crate::eval_v1::EvalV1Backend::WasmtimeAot,
+        })
+    }
+}
+
+fn map_wasmtime_call_err(err: wasmtime::Error) -> WasmError {
+    if let Some(trap) = err.downcast_ref::<Trap>() {
+        return match trap {
+            Trap::OutOfFuel => WasmError::FuelExhausted,
+            Trap::Interrupt => WasmError::Timeout,
+            Trap::MemoryOutOfBounds | Trap::HeapMisaligned => WasmError::MemoryLimitExceeded,
+            other => WasmError::GuestTrap(format!("{other:?}")),
+        };
+    }
+    WasmError::GuestTrap(err.to_string())
 }
 
 #[cfg(test)]

@@ -4,22 +4,25 @@
 //! `srx-dream` offline self-refine worker CLI supporting `--self-test`, `--version`, and `--help`.
 
 use srx_dream::{
-    CandidateProposal, CandidateProposer, DeterministicVerifier, DreamBudget, DreamError,
-    DreamLedger, DreamRunConfig, DreamWorker, RoundContext, StopReason, compute_prompt_digest,
+    CandidateProposal, CandidateProposer, DEFAULT_MIN_RULE_TRUST_RANK, DeterministicVerifier,
+    DreamBudget, DreamError, DreamLedger, DreamRunConfig, DreamWorker, IdleResourceGate,
+    MAX_LOCAL_RULE_BYTES, RoundContext, StopReason, compute_prompt_digest, default_rules_dir,
+    persist_local_ast_rule,
 };
 use srx_oracle::{
     AuthorView, EvalUtc, HoldoutProbe, LocalOracleBarrier, OracleError, OracleStore, ProbeLiveness,
     ProbeRunOutcome, walk_tree_custody,
 };
 use srx_proto::{
-    AssuranceRank, Bucket, ChangeId, ContentDigest, Disposition, EvidenceTier, Oid, ProtoVersion,
-    RepoHashAlgo, Sha384Digest, Verdict, VerificationEnvelope, VerificationStatus, VerifyLane,
+    AssuranceRank, Bucket, ChangeId, ContentDigest, Disposition, EvidenceTier, LocalAstRuleRecord,
+    LocalRuleState, Oid, ProtoVersion, RepoHashAlgo, Sha384Digest, TrustRank, Verdict,
+    VerificationEnvelope, VerificationStatus, VerifyLane,
 };
 use srx_verify::{CacheKey, FailureAttribution, VerifyReport};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -167,9 +170,245 @@ fn print_help() {
     println!("srx-dream - Offline self-refine worker for Sharbh");
     println!();
     println!("USAGE:");
+    println!("  srx-dream --run-idle [OPTIONS]");
     println!("  srx-dream --self-test");
     println!("  srx-dream --help");
     println!("  srx-dream --version");
+    println!();
+    println!("IDLE OPTIONS:");
+    println!(
+        "  --rules-dir <path>             Target rule directory (default: $XDG_STATE_HOME/srx/rules)"
+    );
+    println!("  --candidate-rule <json-path>   Candidate LocalAstRuleRecord JSON file");
+    println!(
+        "  --min-trust-rank <0..=4>       Minimum TrustRank for rule persistence (default: 3)"
+    );
+    println!("  --idle-secs <u64>              Current system idle time in seconds");
+    println!("  --min-idle-secs <u64>          Required minimum idle time in seconds");
+    println!("  --available-ram-mib <u64>      Available RAM headroom in MiB");
+    println!("  --required-headroom-mib <u64>  Required RAM headroom in MiB");
+    println!("  --active-sessions <u32>        Active foreground session count");
+    println!("  --json                         Print structured JSON output");
+}
+
+struct IdleCliArgs {
+    rules_dir: Option<PathBuf>,
+    candidate_rule: Option<PathBuf>,
+    min_trust_rank: TrustRank,
+    gate: IdleResourceGate,
+    json_output: bool,
+}
+
+fn parse_trust_rank(raw: &str) -> Result<TrustRank, String> {
+    match raw {
+        "0" => Ok(TrustRank::UntrustedExternal),
+        "1" => Ok(TrustRank::RepoUnverified),
+        "2" => Ok(TrustRank::ToolOutput),
+        "3" => Ok(TrustRank::VerifiedArtifact),
+        "4" => Ok(TrustRank::OperatorSigned),
+        other => Err(format!(
+            "invalid --min-trust-rank '{other}'; expected 0..=4"
+        )),
+    }
+}
+
+fn parse_idle_args(args: &[&str]) -> Result<IdleCliArgs, String> {
+    let mut rules_dir = None;
+    let mut candidate_rule = None;
+    let mut min_trust_rank = DEFAULT_MIN_RULE_TRUST_RANK;
+    let mut gate = IdleResourceGate::default();
+    let mut json_output = false;
+    let mut idx = 0usize;
+    while idx < args.len() {
+        match args[idx] {
+            "--rules-dir" => {
+                let val = args
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --rules-dir".to_owned())?;
+                rules_dir = Some(PathBuf::from(val));
+                idx += 2;
+            }
+            "--candidate-rule" => {
+                let val = args
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --candidate-rule".to_owned())?;
+                candidate_rule = Some(PathBuf::from(val));
+                idx += 2;
+            }
+            "--min-trust-rank" => {
+                let val = args
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --min-trust-rank".to_owned())?;
+                min_trust_rank = parse_trust_rank(val)?;
+                idx += 2;
+            }
+            "--idle-secs" => {
+                let val = args
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --idle-secs".to_owned())?;
+                gate.idle_secs = val
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --idle-secs '{val}': {e}"))?;
+                idx += 2;
+            }
+            "--min-idle-secs" => {
+                let val = args
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --min-idle-secs".to_owned())?;
+                gate.min_idle_secs = val
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --min-idle-secs '{val}': {e}"))?;
+                idx += 2;
+            }
+            "--available-ram-mib" => {
+                let val = args
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --available-ram-mib".to_owned())?;
+                gate.available_ram_mib = val
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --available-ram-mib '{val}': {e}"))?;
+                idx += 2;
+            }
+            "--required-headroom-mib" => {
+                let val = args
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --required-headroom-mib".to_owned())?;
+                gate.required_headroom_mib = val
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --required-headroom-mib '{val}': {e}"))?;
+                idx += 2;
+            }
+            "--active-sessions" => {
+                let val = args
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --active-sessions".to_owned())?;
+                gate.active_foreground_sessions = val
+                    .parse::<u32>()
+                    .map_err(|e| format!("invalid --active-sessions '{val}': {e}"))?;
+                idx += 2;
+            }
+            "--json" => {
+                json_output = true;
+                idx += 1;
+            }
+            other => {
+                return Err(format!("unknown flag '{other}' for --run-idle"));
+            }
+        }
+    }
+    Ok(IdleCliArgs {
+        rules_dir,
+        candidate_rule,
+        min_trust_rank,
+        gate,
+        json_output,
+    })
+}
+
+fn run_idle_worker_for_receipt() -> Result<[u8; 16], String> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("srx-dream-idle-{}-{nanos}", std::process::id()));
+    fs::create_dir(&dir).map_err(|e| format!("mkdir idle dir: {e}"))?;
+    let tree = dir.join("workspace");
+    fs::create_dir(&tree).map_err(|e| format!("mkdir workspace: {e}"))?;
+    write_new_regular_nofollow(&tree.join("lib.rs"), b"pub fn ok() -> bool { true }\n")
+        .map_err(|e| format!("write lib.rs: {e}"))?;
+
+    let result = (|| -> Result<[u8; 16], String> {
+        let (tree_sha, _) = walk_tree_custody(&tree).map_err(|e| e.to_string())?;
+        let now_ns = 1_766_318_400_000_000_000i64;
+        let store = Arc::new(
+            OracleStore::open(&dir.join("srx-oracle.db"), now_ns).map_err(|e| e.to_string())?,
+        );
+        store
+            .register_budget("dream-idle-suite", [11u8; 16], [12u8; 32], 4, now_ns)
+            .map_err(|e| e.to_string())?;
+        let barrier =
+            LocalOracleBarrier::new(tree.clone(), Arc::clone(&store), SelfTestOracleProbe);
+        let ledger = DreamLedger::open(dir.join("dream.jsonl")).map_err(|e| e.to_string())?;
+        let mut worker = DreamWorker::new(
+            SelfTestProposer {
+                tree_sha384: tree_sha,
+                sent: false,
+            },
+            SelfTestVerifier,
+            barrier,
+            Some(ledger),
+        );
+        let summary = worker
+            .run(&DreamRunConfig {
+                run_id: *Uuid::now_v7().as_bytes(),
+                task_id: "idle-dispatch".to_owned(),
+                suite_id: "dream-idle-suite".to_owned(),
+                eval_utc: EvalUtc("2026-12-21T12:00:00Z".to_owned()),
+                budget: DreamBudget::default(),
+            })
+            .map_err(|e| e.to_string())?;
+        if summary.stop_reason != StopReason::Admitted {
+            return Err(format!("unexpected stop reason: {:?}", summary.stop_reason));
+        }
+        summary
+            .admitted_receipt_id
+            .ok_or_else(|| "idle dream run admitted without receipt_id".to_owned())
+    })();
+
+    let _ = fs::remove_dir_all(&dir);
+    result
+}
+
+fn run_idle_dispatch(args: &IdleCliArgs) -> Result<(), String> {
+    args.gate.check_admitted().map_err(|e| e.to_string())?;
+    let rules_dir = match &args.rules_dir {
+        Some(dir) => dir.clone(),
+        None => default_rules_dir().map_err(|e| e.to_string())?,
+    };
+    let rule: LocalAstRuleRecord = match &args.candidate_rule {
+        Some(path) => {
+            let text = read_regular_utf8_capped(path, MAX_LOCAL_RULE_BYTES as u64)?;
+            serde_json::from_str(&text)
+                .map_err(|e| format!("parse candidate rule {}: {e}", path.display()))?
+        }
+        None => {
+            let receipt_id = run_idle_worker_for_receipt()?;
+            let now_ns = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+                .unwrap_or(1_766_318_400_000_000_000);
+            LocalAstRuleRecord {
+                rule_id: "dream-no-unwrap".to_owned(),
+                state: LocalRuleState::Active,
+                trust_rank: TrustRank::VerifiedArtifact,
+                source_envelope_ids: vec![receipt_id],
+                ast_pattern: "fn $NAME($$$) { unwrap() }".to_owned(),
+                created_ns: now_ns,
+                updated_ns: now_ns,
+            }
+        }
+    };
+    let dest = persist_local_ast_rule(&rules_dir, &rule, args.min_trust_rank)
+        .map_err(|e| e.to_string())?;
+    if args.json_output {
+        let payload = serde_json::json!({
+            "status": "persisted",
+            "rule_id": rule.rule_id,
+            "rule_path": dest.display().to_string(),
+            "trust_rank": rule.trust_rank as u8,
+            "state": rule.state.as_str(),
+        });
+        let rendered = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+        println!("{rendered}");
+    } else {
+        println!(
+            "srx-dream idle: status=persisted rule_id={} state={} path={}",
+            rule.rule_id,
+            rule.state.as_str(),
+            dest.display()
+        );
+    }
+    Ok(())
 }
 
 struct SelfTestProposer {
@@ -366,6 +605,20 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     match refs.as_slice() {
+        ["--run-idle", rest @ ..] => match parse_idle_args(rest) {
+            Ok(parsed) => match run_idle_dispatch(&parsed) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("srx-dream idle dispatch failed: {err}");
+                    ExitCode::FAILURE
+                }
+            },
+            Err(err) => {
+                eprintln!("invalid arguments: {err}");
+                print_help();
+                ExitCode::FAILURE
+            }
+        },
         ["--self-test"] => match run_self_test() {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {

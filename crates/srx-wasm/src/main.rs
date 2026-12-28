@@ -1034,6 +1034,163 @@ fn parse_invoke_hub_plugin_args<'a>(args: &'a [&'a str]) -> Result<InvokeHubCliA
     })
 }
 
+struct EvalV1CliArgs<'a> {
+    wasm_path: &'a str,
+    input_path: &'a str,
+    fuel_override: Option<u64>,
+    max_mem_override: Option<u64>,
+    json_output: bool,
+}
+
+fn parse_eval_v1_args<'a>(args: &'a [&'a str]) -> Result<EvalV1CliArgs<'a>, String> {
+    let Some((&wasm_path, rest)) = args.split_first() else {
+        return Err("missing <wasm-path> for --eval-v1".to_owned());
+    };
+    if wasm_path.starts_with('-') || is_unsafe_path_str(wasm_path) {
+        return Err("invalid <wasm-path> for --eval-v1".to_owned());
+    }
+    let mut input_path: Option<&'a str> = None;
+    let mut fuel_override: Option<u64> = None;
+    let mut max_mem_override: Option<u64> = None;
+    let mut json_output = false;
+    let mut idx = 0usize;
+    while idx < rest.len() {
+        match rest[idx] {
+            "--input" => {
+                if input_path.is_some() {
+                    return Err("duplicate --input flag".to_owned());
+                }
+                let val = rest
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --input".to_owned())?;
+                if is_unsafe_path_str(val) {
+                    return Err("invalid --input path".to_owned());
+                }
+                input_path = Some(val);
+                idx += 2;
+            }
+            "--fuel" => {
+                if fuel_override.is_some() {
+                    return Err("duplicate --fuel flag".to_owned());
+                }
+                let val = rest
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --fuel".to_owned())?;
+                let parsed = val
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --fuel value '{val}': {e}"))?;
+                fuel_override = Some(parsed);
+                idx += 2;
+            }
+            "--max-mem-bytes" => {
+                if max_mem_override.is_some() {
+                    return Err("duplicate --max-mem-bytes flag".to_owned());
+                }
+                let val = rest
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --max-mem-bytes".to_owned())?;
+                let parsed = val
+                    .parse::<u64>()
+                    .map_err(|e| format!("invalid --max-mem-bytes value '{val}': {e}"))?;
+                max_mem_override = Some(parsed);
+                idx += 2;
+            }
+            "--json" => {
+                if json_output {
+                    return Err("duplicate --json flag".to_owned());
+                }
+                json_output = true;
+                idx += 1;
+            }
+            other => {
+                return Err(format!("unknown flag '{other}' for --eval-v1"));
+            }
+        }
+    }
+    let input_path = input_path.ok_or_else(|| "missing required --input <path> flag".to_owned())?;
+    Ok(EvalV1CliArgs {
+        wasm_path,
+        input_path,
+        fuel_override,
+        max_mem_override,
+        json_output,
+    })
+}
+
+fn read_regular_bytes_capped(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
+    if is_unsafe_path_str(&path.to_string_lossy()) {
+        return Err("unsafe or empty input path rejected".to_owned());
+    }
+    let meta =
+        fs::symlink_metadata(path).map_err(|e| format!("cannot stat '{}': {e}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("symlink rejected: '{}'", path.display()));
+    }
+    if !meta.file_type().is_file() {
+        return Err(format!("non-regular file rejected: '{}'", path.display()));
+    }
+    let max_u64 = max_bytes as u64;
+    if meta.len() > max_u64 {
+        return Err(format!(
+            "input exceeds max size ({max_bytes} bytes): '{}'",
+            path.display()
+        ));
+    }
+    let file = srx_sys::open_regular_read_nofollow(path)
+        .map_err(|e| format!("cannot open '{}': {e}", path.display()))?;
+    let opened_meta = file
+        .metadata()
+        .map_err(|e| format!("cannot stat opened '{}': {e}", path.display()))?;
+    if !opened_meta.file_type().is_file() {
+        return Err(format!("non-regular file rejected: '{}'", path.display()));
+    }
+    let mut buf = Vec::new();
+    file.take(max_u64.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+    if buf.len() > max_bytes {
+        return Err(format!(
+            "input exceeds max size ({max_bytes} bytes): '{}'",
+            path.display()
+        ));
+    }
+    Ok(buf)
+}
+
+fn run_eval_v1_cli(args: &EvalV1CliArgs<'_>) -> Result<bool, String> {
+    let wasm_bytes = read_portable_wasm_nofollow(Path::new(args.wasm_path))?;
+    let payload = read_regular_bytes_capped(
+        Path::new(args.input_path),
+        srx_wasm::MAX_EVAL_V1_PAYLOAD_BYTES,
+    )?;
+    let mut limits = ExtensionLimits::default();
+    if let Some(fuel) = args.fuel_override {
+        limits.fuel_budget = fuel;
+    }
+    if let Some(max_mem) = args.max_mem_override {
+        limits.max_linear_memory_bytes = max_mem;
+    }
+    limits
+        .validate()
+        .map_err(|e| format!("invalid extension limits: {e}"))?;
+    let outcome = srx_wasm::run_eval_v1(&wasm_bytes, &payload, &limits)
+        .map_err(|e| format!("srx_eval_v1 execution failed: {e}"))?;
+    if args.json_output {
+        let rendered = serde_json::to_string_pretty(&outcome).map_err(|e| e.to_string())?;
+        println!("{rendered}");
+    } else {
+        println!(
+            "srx_eval_v1: passed={} status_code={} fuel_used={} memory_pages={} backend={:?}",
+            outcome.passed,
+            outcome.status_code,
+            outcome.fuel_used,
+            outcome.memory_pages,
+            outcome.backend
+        );
+    }
+    Ok(outcome.passed)
+}
+
 fn run_invoke_hub_plugin(
     spec_path: &str,
     export_name: &str,
@@ -1904,6 +2061,26 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        ["--eval-v1", rest @ ..] => {
+            let parsed = match parse_eval_v1_args(rest) {
+                Ok(p) => p,
+                Err(err) => {
+                    eprintln!("ERROR: {err}");
+                    eprintln!(
+                        "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--require-sigstore] [--json]|--invoke-hub-plugin <spec.json> --export <name> [--args-json <json>] [--cwasm-cache-dir <dir>] [--require-sigstore] [--json]|--eval-v1 <wasm> --input <path> [--fuel <u64>] [--max-mem-bytes <u64>] [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
+                    );
+                    std::process::exit(2);
+                }
+            };
+            match run_eval_v1_cli(&parsed) {
+                Ok(true) => {}
+                Ok(false) => std::process::exit(1),
+                Err(err) => {
+                    eprintln!("ERROR: {err}");
+                    std::process::exit(1);
+                }
+            }
+        }
         ["--worker-ptc", "--worker-fd", fd] | ["--worker-fd", fd, "--worker-ptc"] => {
             match run_worker_ptc(fd, false) {
                 Ok(code) => std::process::exit(code),
@@ -1924,7 +2101,7 @@ fn main() {
         },
         _ => {
             eprintln!(
-                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--require-sigstore] [--json]|--invoke-hub-plugin <spec.json> --export <name> [--args-json <json>] [--cwasm-cache-dir <dir>] [--require-sigstore] [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
+                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--require-sigstore] [--json]|--invoke-hub-plugin <spec.json> --export <name> [--args-json <json>] [--cwasm-cache-dir <dir>] [--require-sigstore] [--json]|--eval-v1 <wasm> --input <path> [--fuel <u64>] [--max-mem-bytes <u64>] [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
             );
             std::process::exit(2);
         }

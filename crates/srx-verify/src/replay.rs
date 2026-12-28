@@ -242,3 +242,269 @@ pub fn replay_tape_offline(
         elapsed_ms,
     })
 }
+
+/// Current schema version for [`ReplayTapeV2`].
+pub const REPLAY_TAPE_V2_SCHEMA_VERSION: u32 = 2;
+/// Maximum number of pre-injection `shadow_outbox` entries accepted inside one [`ReplayTapeV2`].
+pub const MAX_SHADOW_OUTBOX_ENTRIES: usize = 512;
+const MAX_OUTBOX_TOOL_NAME_BYTES: usize = 256;
+
+/// Tamper-evident offline replay tape (`v2`) over [`srx_proto::ReplayTurnRecordV2`] and
+/// pre-injection [`srx_proto::ShadowOutboxEntry`] records (`ADR-0040`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplayTapeV2 {
+    pub schema_version: u32,
+    pub tape_id: String,
+    pub airgap_only: bool,
+    pub turns: Vec<srx_proto::ReplayTurnRecordV2>,
+    pub shadow_outbox: Vec<srx_proto::ShadowOutboxEntry>,
+    pub tape_blake3: [u8; 32],
+}
+
+/// Verification summary emitted by [`verify_replay_tape_v2`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplayV2Outcome {
+    pub turn_count: u32,
+    pub stub_replayed_turns: u32,
+    pub live_re_executed_turns: u32,
+    pub trapped_outbox_count: u32,
+    pub tape_blake3: [u8; 32],
+}
+
+/// Computes the domain-separated `BLAKE3` commitment over a [`ReplayTapeV2`].
+pub fn compute_replay_tape_v2_blake3(
+    tape_id: &str,
+    airgap_only: bool,
+    turns: &[srx_proto::ReplayTurnRecordV2],
+    shadow_outbox: &[srx_proto::ShadowOutboxEntry],
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"srx.verify.replay/v2\0");
+    hasher.update(&REPLAY_TAPE_V2_SCHEMA_VERSION.to_be_bytes());
+    hasher.update(&(tape_id.len() as u32).to_be_bytes());
+    hasher.update(tape_id.as_bytes());
+    hasher.update(&[u8::from(airgap_only)]);
+    hasher.update(&(turns.len() as u32).to_be_bytes());
+    for turn in turns {
+        hasher.update(&turn.turn_id);
+        hasher.update(&turn.session_id);
+        match turn.parent_turn_id {
+            None => {
+                hasher.update(&[0u8]);
+            }
+            Some(parent_id) => {
+                hasher.update(&[1u8]);
+                hasher.update(&parent_id);
+            }
+        }
+        hasher.update(&turn.turn_seq.to_be_bytes());
+        let mode = turn.exec_mode.as_str();
+        hasher.update(&(mode.len() as u32).to_be_bytes());
+        hasher.update(mode.as_bytes());
+        hasher.update(&turn.worktree_oid);
+        hasher.update(&turn.tape_cas_digest);
+        hasher.update(&turn.env_canon_sha256);
+        hasher.update(&turn.created_ns.to_be_bytes());
+    }
+    hasher.update(&(shadow_outbox.len() as u32).to_be_bytes());
+    for entry in shadow_outbox {
+        hasher.update(&entry.outbox_id);
+        hasher.update(&entry.session_id);
+        hasher.update(&entry.branch_id);
+        hasher.update(&entry.idempotency_key);
+        hasher.update(&(entry.tool_name.len() as u32).to_be_bytes());
+        hasher.update(entry.tool_name.as_bytes());
+        hasher.update(&[u8::from(entry.mcp_read_only_hint_ignored)]);
+        hasher.update(&entry.payload_cas_digest);
+        hasher.update(&entry.payload_blake3);
+        let state = entry.state.as_str();
+        hasher.update(&(state.len() as u32).to_be_bytes());
+        hasher.update(state.as_bytes());
+        match entry.approval_receipt_id {
+            None => {
+                hasher.update(&[0u8]);
+            }
+            Some(approval_id) => {
+                hasher.update(&[1u8]);
+                hasher.update(&approval_id);
+            }
+        }
+        hasher.update(&entry.created_ns.to_be_bytes());
+        hasher.update(&entry.updated_ns.to_be_bytes());
+    }
+    *hasher.finalize().as_bytes()
+}
+
+fn validate_replay_v2_records(
+    turns: &[srx_proto::ReplayTurnRecordV2],
+    shadow_outbox: &[srx_proto::ShadowOutboxEntry],
+    airgap_local: bool,
+) -> Result<(), VerifyError> {
+    if turns.is_empty() || turns.len() > MAX_REPLAY_TURNS {
+        return Err(VerifyError::InvalidInput(format!(
+            "replay v2 turn count {} out of bounds (1..={MAX_REPLAY_TURNS})",
+            turns.len()
+        )));
+    }
+    let mut prev_seq: Option<u64> = None;
+    for turn in turns {
+        if let Some(prev) = prev_seq
+            && turn.turn_seq <= prev
+        {
+            return Err(VerifyError::InvalidInput(format!(
+                "replay v2 turn_seq {} must be strictly greater than previous {prev}",
+                turn.turn_seq
+            )));
+        }
+        prev_seq = Some(turn.turn_seq);
+        if turn.turn_id == [0u8; 16] {
+            return Err(VerifyError::InvalidInput(
+                "replay v2 turn_id must not be all-zero".to_owned(),
+            ));
+        }
+        if turn.session_id == [0u8; 16] {
+            return Err(VerifyError::InvalidInput(
+                "replay v2 session_id must not be all-zero".to_owned(),
+            ));
+        }
+        if turn.tape_cas_digest == [0u8; 32] {
+            return Err(VerifyError::InvalidInput(
+                "replay v2 tape_cas_digest must not be all-zero".to_owned(),
+            ));
+        }
+    }
+
+    if shadow_outbox.len() > MAX_SHADOW_OUTBOX_ENTRIES {
+        return Err(VerifyError::InvalidInput(format!(
+            "shadow_outbox count {} exceeds {MAX_SHADOW_OUTBOX_ENTRIES}",
+            shadow_outbox.len()
+        )));
+    }
+    let matcher = LinearSecretMatcher::default();
+    for entry in shadow_outbox {
+        if entry.outbox_id == [0u8; 16] {
+            return Err(VerifyError::InvalidInput(
+                "shadow_outbox outbox_id must not be all-zero".to_owned(),
+            ));
+        }
+        if entry.session_id == [0u8; 16] {
+            return Err(VerifyError::InvalidInput(
+                "shadow_outbox session_id must not be all-zero".to_owned(),
+            ));
+        }
+        if entry.tool_name.trim().is_empty()
+            || entry.tool_name.len() > MAX_OUTBOX_TOOL_NAME_BYTES
+            || entry.tool_name.chars().any(char::is_control)
+        {
+            return Err(VerifyError::InvalidInput(
+                "shadow_outbox tool_name invalid (empty, oversize, or control char)".to_owned(),
+            ));
+        }
+        if matches!(
+            matcher.scan(entry.tool_name.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        ) {
+            return Err(VerifyError::SandboxViolation(
+                "shadow_outbox tool_name contains secret material".to_owned(),
+            ));
+        }
+        if !entry.mcp_read_only_hint_ignored {
+            return Err(VerifyError::PolicyDenied(
+                "shadow_outbox entry must ignore mcp readOnlyHint".to_owned(),
+            ));
+        }
+        if matches!(
+            entry.state,
+            srx_proto::ShadowOutboxState::Promoted | srx_proto::ShadowOutboxState::Promoting
+        ) {
+            if airgap_local {
+                return Err(VerifyError::PolicyDenied(
+                    "promoted shadow_outbox entry forbidden under AirgapLocal".to_owned(),
+                ));
+            }
+            if entry.approval_receipt_id.is_none() {
+                return Err(VerifyError::PolicyDenied(
+                    "promoted shadow_outbox entry requires approval_receipt_id".to_owned(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Records a tamper-evident [`ReplayTapeV2`] after enforcing turn and `shadow_outbox` invariants.
+pub fn record_replay_tape_v2(
+    tape_id: &str,
+    airgap_only: bool,
+    turns: Vec<srx_proto::ReplayTurnRecordV2>,
+    shadow_outbox: Vec<srx_proto::ShadowOutboxEntry>,
+) -> Result<ReplayTapeV2, VerifyError> {
+    validate_tape_id(tape_id)?;
+    validate_replay_v2_records(&turns, &shadow_outbox, airgap_only)?;
+    let tape_blake3 = compute_replay_tape_v2_blake3(tape_id, airgap_only, &turns, &shadow_outbox);
+    Ok(ReplayTapeV2 {
+        schema_version: REPLAY_TAPE_V2_SCHEMA_VERSION,
+        tape_id: tape_id.to_owned(),
+        airgap_only,
+        turns,
+        shadow_outbox,
+        tape_blake3,
+    })
+}
+
+/// Verifies a [`ReplayTapeV2`] digest, turn ordering, airgap posture, and `shadow_outbox` traps.
+pub fn verify_replay_tape_v2(
+    tape: &ReplayTapeV2,
+    airgap_local: bool,
+) -> Result<ReplayV2Outcome, VerifyError> {
+    if tape.schema_version != REPLAY_TAPE_V2_SCHEMA_VERSION {
+        return Err(VerifyError::InvalidInput(format!(
+            "unsupported replay tape v2 schema_version {}",
+            tape.schema_version
+        )));
+    }
+    if airgap_local && !tape.airgap_only {
+        return Err(VerifyError::PolicyDenied(
+            "non-airgap replay tape v2 forbidden under AirgapLocal".to_owned(),
+        ));
+    }
+    validate_tape_id(&tape.tape_id)?;
+    validate_replay_v2_records(&tape.turns, &tape.shadow_outbox, airgap_local)?;
+    let expected = compute_replay_tape_v2_blake3(
+        &tape.tape_id,
+        tape.airgap_only,
+        &tape.turns,
+        &tape.shadow_outbox,
+    );
+    if expected != tape.tape_blake3 {
+        return Err(VerifyError::InvalidInput(
+            "replay tape v2 digest mismatch (tampering detected)".to_owned(),
+        ));
+    }
+    let mut stub_replayed_turns = 0u32;
+    let mut live_re_executed_turns = 0u32;
+    for turn in &tape.turns {
+        match turn.exec_mode {
+            srx_proto::ReplayExecMode::StubReplayed => {
+                stub_replayed_turns = stub_replayed_turns.saturating_add(1);
+            }
+            srx_proto::ReplayExecMode::ReExecutedLive => {
+                live_re_executed_turns = live_re_executed_turns.saturating_add(1);
+            }
+        }
+    }
+    let trapped_outbox_count = tape
+        .shadow_outbox
+        .iter()
+        .filter(|e| e.state == srx_proto::ShadowOutboxState::Trapped)
+        .count() as u32;
+    Ok(ReplayV2Outcome {
+        turn_count: tape.turns.len() as u32,
+        stub_replayed_turns,
+        live_re_executed_turns,
+        trapped_outbox_count,
+        tape_blake3: expected,
+    })
+}

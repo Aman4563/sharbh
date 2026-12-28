@@ -6,6 +6,7 @@
 pub mod budget;
 pub mod ledger;
 pub mod redact;
+pub mod rules;
 pub mod worker;
 
 pub(crate) use srx_proto::is_invisible_format;
@@ -19,6 +20,11 @@ pub use redact::{
     CandidateProposal, FORBIDDEN_PROMPT_KEYS, MAX_CANDIDATE_ID_BYTES, MAX_DIFF_SUMMARY_BYTES,
     MAX_METADATA_ENTRIES, MAX_METADATA_KEY_BYTES, MAX_METADATA_VALUE_BYTES, compute_prompt_digest,
     sanitize_proposal_for_admission,
+};
+pub use rules::{
+    DEFAULT_MIN_RULE_TRUST_RANK, IdleResourceGate, MAX_AST_PATTERN_BYTES, MAX_LOCAL_RULE_BYTES,
+    MAX_RULE_ID_BYTES, default_rules_dir, load_local_ast_rules, persist_local_ast_rule,
+    validate_local_ast_rule,
 };
 pub use worker::{
     CandidateProposer, DeterministicVerifier, DreamRunConfig, DreamRunSummary, DreamWorker,

@@ -73,6 +73,7 @@ pub struct ParsedWasmModule {
     exports: BTreeMap<String, u32>,
     bodies: Vec<FuncBody>,
     has_memory: bool,
+    memory_exported: bool,
     initial_memory_pages: u32,
     max_memory_pages: Option<u32>,
     table_elements: u32,
@@ -335,6 +336,7 @@ impl ParsedWasmModule {
         let mut exports = BTreeMap::new();
         let mut bodies = Vec::new();
         let mut has_memory = false;
+        let mut memory_exported = false;
         let mut initial_memory_pages = 0u32;
         let mut max_memory_pages = None;
         let mut table_elements = 0u32;
@@ -538,7 +540,8 @@ impl ParsedWasmModule {
                         if desc == 0x00 {
                             exports.insert(name, index);
                         } else if desc == 0x02 && name == "memory" && index == 0 && has_memory {
-                            // Linear memory export required by WASI v2 hub plugins.
+                            // Linear memory export required by WASI v2 hub plugins and srx_eval_v1.
+                            memory_exported = true;
                         } else {
                             return Err(WasmError::InvalidModule(format!(
                                 "unsupported wasm export kind 0x{desc:02x}"
@@ -650,6 +653,7 @@ impl ParsedWasmModule {
             exports,
             bodies,
             has_memory,
+            memory_exported,
             initial_memory_pages,
             max_memory_pages,
             table_elements,
@@ -664,6 +668,113 @@ impl ParsedWasmModule {
     /// Returns all exported function names and indices declared by this module.
     pub fn exports(&self) -> &BTreeMap<String, u32> {
         &self.exports
+    }
+
+    /// Returns `true` when the module exports linear memory `"memory"` (index `0`).
+    pub fn has_exported_memory(&self) -> bool {
+        self.memory_exported
+    }
+
+    /// Returns the function signature for an exported function name.
+    pub fn export_signature(&self, name: &str) -> Result<FuncType, WasmError> {
+        let func_idx = *self
+            .exports
+            .get(name)
+            .ok_or_else(|| WasmError::InvalidModule(format!("missing export '{name}'")))?;
+        Ok(self.func_type(func_idx)?.clone())
+    }
+
+    /// Executes an `srx_eval_v1` module using the pure-Rust fuel- and memory-capped interpreter.
+    pub fn execute_eval_v1(
+        &self,
+        payload: &[u8],
+        limits: &ExtensionLimits,
+    ) -> Result<crate::eval_v1::EvalV1Outcome, WasmError> {
+        limits
+            .validate()
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        if payload.len() > crate::eval_v1::MAX_EVAL_V1_PAYLOAD_BYTES {
+            return Err(WasmError::InvalidModule(format!(
+                "srx_eval_v1 payload length {} exceeds {}",
+                payload.len(),
+                crate::eval_v1::MAX_EVAL_V1_PAYLOAD_BYTES
+            )));
+        }
+        crate::eval_v1::validate_eval_v1_module(self)?;
+        if self.table_elements > limits.max_table_elements {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        let initial_bytes = u64::from(self.initial_memory_pages).saturating_mul(WASM_PAGE_BYTES);
+        if initial_bytes > limits.max_linear_memory_bytes {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        let alloc_bytes =
+            usize::try_from(initial_bytes).map_err(|_| WasmError::MemoryLimitExceeded)?;
+        let payload_len_i32 = i32::try_from(payload.len()).map_err(|_| {
+            WasmError::InvalidModule("srx_eval_v1 payload length overflow".to_owned())
+        })?;
+        let realloc_idx = *self.exports.get("cabi_realloc").ok_or_else(|| {
+            WasmError::InvalidModule("srx_eval_v1 module missing export 'cabi_realloc'".to_owned())
+        })?;
+        let eval_idx = *self.exports.get("eval_check").ok_or_else(|| {
+            WasmError::InvalidModule("srx_eval_v1 module missing export 'eval_check'".to_owned())
+        })?;
+
+        let mut memory = vec![0u8; alloc_bytes];
+        let mut fuel_remaining = limits.fuel_budget;
+        let deadline = Instant::now() + limits.wall_timeout();
+        let mut null_host = NullHostDispatcher;
+
+        let mut realloc_stack = vec![0, 0, 1, payload_len_i32];
+        self.exec_func(
+            realloc_idx,
+            &mut realloc_stack,
+            &mut memory,
+            &mut fuel_remaining,
+            deadline,
+            limits,
+            &mut null_host,
+            0,
+        )?;
+        let ptr_i32 = realloc_stack.pop().ok_or_else(|| {
+            WasmError::GuestTrap("srx_eval_v1 cabi_realloc returned no value".to_owned())
+        })?;
+        let ptr = u32::try_from(ptr_i32).map_err(|_| WasmError::MemoryLimitExceeded)?;
+        if ptr == 0 && !payload.is_empty() {
+            return Err(WasmError::MemoryLimitExceeded);
+        }
+        let ptr_usize = ptr as usize;
+        let end = ptr_usize
+            .checked_add(payload.len())
+            .ok_or(WasmError::MemoryLimitExceeded)?;
+        let slice = memory
+            .get_mut(ptr_usize..end)
+            .ok_or(WasmError::MemoryLimitExceeded)?;
+        slice.copy_from_slice(payload);
+
+        let mut eval_stack = vec![ptr_i32, payload_len_i32];
+        self.exec_func(
+            eval_idx,
+            &mut eval_stack,
+            &mut memory,
+            &mut fuel_remaining,
+            deadline,
+            limits,
+            &mut null_host,
+            0,
+        )?;
+        let status_i32 = eval_stack.pop().ok_or_else(|| {
+            WasmError::GuestTrap("srx_eval_v1 eval_check returned no value".to_owned())
+        })?;
+        let status_code = status_i32 as u32;
+        let memory_pages = u32::try_from(memory.len() as u64 / WASM_PAGE_BYTES).unwrap_or(0);
+        Ok(crate::eval_v1::EvalV1Outcome {
+            status_code,
+            passed: status_code == 0,
+            fuel_used: limits.fuel_budget.saturating_sub(fuel_remaining),
+            memory_pages,
+            backend: crate::eval_v1::EvalV1Backend::PureRustInterpreter,
+        })
     }
 
     /// Validates imports, initial linear memory, and table bounds BEFORE instantiation.
@@ -1368,6 +1479,97 @@ pub mod asm_fixture {
         code.extend_from_slice(&body);
         push_section(&mut out, 10, &code);
         out
+    }
+
+    fn push_leb_i32(out: &mut Vec<u8>, mut val: i32) {
+        loop {
+            let mut b = (val & 0x7f) as u8;
+            val >>= 7;
+            let done = (val == 0 && (b & 0x40) == 0) || (val == -1 && (b & 0x40) != 0);
+            if !done {
+                b |= 0x80;
+            }
+            out.push(b);
+            if done {
+                break;
+            }
+        }
+    }
+
+    fn build_eval_v1_module(realloc_body: &[u8], eval_body: &[u8]) -> Vec<u8> {
+        let mut out = WASM_MAGIC.to_vec();
+        // Type 0: (i32, i32, i32, i32) -> i32; Type 1: (i32, i32) -> i32.
+        push_section(
+            &mut out,
+            1,
+            &[
+                2, 0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f, 0x60, 2, 0x7f, 0x7f, 1, 0x7f,
+            ],
+        );
+        // Functions: func 0 (cabi_realloc) -> type 0, func 1 (eval_check) -> type 1.
+        push_section(&mut out, 3, &[2, 0, 1]);
+        // Memory: min 1 page.
+        push_section(&mut out, 5, &[1, 0x00, 1]);
+        // Exports: "memory", "cabi_realloc", "eval_check".
+        let mut exp = vec![3];
+        push_name(&mut exp, "memory");
+        exp.extend_from_slice(&[0x02, 0]);
+        push_name(&mut exp, "cabi_realloc");
+        exp.extend_from_slice(&[0x00, 0]);
+        push_name(&mut exp, "eval_check");
+        exp.extend_from_slice(&[0x00, 1]);
+        push_section(&mut out, 7, &exp);
+        // Code bodies.
+        let mut code = vec![2];
+        push_leb_u32(&mut code, realloc_body.len() as u32);
+        code.extend_from_slice(realloc_body);
+        push_leb_u32(&mut code, eval_body.len() as u32);
+        code.extend_from_slice(eval_body);
+        push_section(&mut out, 10, &code);
+        out
+    }
+
+    /// Builds a valid `srx_eval_v1` module returning `0` iff `len >= 4` and prefix is `b"OK\0\0"`.
+    pub fn eval_v1_header_check_module() -> Vec<u8> {
+        // cabi_realloc: if new_size >= 60000 { 0 } else { 1024 }
+        let mut realloc_body = vec![0, 0x20, 3, 0x41];
+        push_leb_i32(&mut realloc_body, 60_000);
+        realloc_body.extend_from_slice(&[0x4f, 0x04, 0x7f, 0x41, 0, 0x05, 0x41]);
+        push_leb_i32(&mut realloc_body, 1_024);
+        realloc_body.extend_from_slice(&[0x0b, 0x0b]);
+
+        // eval_check: if len < 4 { 2 } else if load_i32(ptr) == 0x4b4f { 0 } else { 1 }
+        let mut eval_body = vec![
+            0, 0x20, 1, 0x41, 4, 0x49, 0x04, 0x7f, 0x41, 2, 0x05, 0x20, 0, 0x28, 2, 0, 0x41,
+        ];
+        push_leb_i32(&mut eval_body, 0x4b4f);
+        eval_body.extend_from_slice(&[0x46, 0x04, 0x7f, 0x41, 0, 0x05, 0x41, 1, 0x0b, 0x0b, 0x0b]);
+        build_eval_v1_module(&realloc_body, &eval_body)
+    }
+
+    /// Builds a valid `srx_eval_v1` module whose `eval_check` enters an infinite loop.
+    pub fn eval_v1_spin_module() -> Vec<u8> {
+        let mut realloc_body = vec![0, 0x20, 3, 0x41];
+        push_leb_i32(&mut realloc_body, 60_000);
+        realloc_body.extend_from_slice(&[0x4f, 0x04, 0x7f, 0x41, 0, 0x05, 0x41]);
+        push_leb_i32(&mut realloc_body, 1_024);
+        realloc_body.extend_from_slice(&[0x0b, 0x0b]);
+
+        let eval_body = [0, 0x03, 0x40, 0x0c, 0, 0x0b, 0x41, 0, 0x0b];
+        build_eval_v1_module(&realloc_body, &eval_body)
+    }
+
+    /// Builds a valid `srx_eval_v1` module whose `cabi_realloc` attempts to grow beyond 1 page.
+    pub fn eval_v1_oom_module() -> Vec<u8> {
+        // cabi_realloc: if memory.grow(4) == -1 { 0 } else { 1024 }
+        let mut realloc_body = vec![
+            0, 0x41, 4, 0x40, 0x00, 0x41, 0x7f, 0x46, 0x04, 0x7f, 0x41, 0, 0x05, 0x41,
+        ];
+        push_leb_i32(&mut realloc_body, 1_024);
+        realloc_body.extend_from_slice(&[0x0b, 0x0b]);
+
+        let eval_body = [0, 0x41, 0, 0x0b];
+        build_eval_v1_module(&realloc_body, &eval_body)
     }
 }
 
