@@ -574,6 +574,7 @@ impl ProximitySupervisor {
                 .filter(|id| {
                     !id.is_empty()
                         && id.len() <= 64
+                        && id.as_bytes()[0].is_ascii_alphanumeric()
                         && id
                             .bytes()
                             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -630,6 +631,7 @@ impl ProximitySupervisor {
         }
         let fp = req.peer_short_fingerprint.as_str();
         if !(4..=64).contains(&fp.len())
+            || !fp.as_bytes()[0].is_ascii_alphanumeric()
             || !fp.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         {
             return Err("invalid peer_short_fingerprint".to_owned());
@@ -901,5 +903,51 @@ mod tests {
             );
         }
         assert!(!is_invisible_format('a'));
+    }
+
+    #[test]
+    fn proximity_rejects_leading_dash_change_id_and_peer_fingerprint() -> Result<(), String> {
+        let mut sup = ProximitySupervisor::new();
+        let now_mono = Instant::now();
+        let now_wall = 1_700_000_000_000_000_000i64;
+        let _ = sup.enable(EgressTier::LanVpnMesh, 600, now_mono, now_wall, None)?;
+
+        let err = sup
+            .enqueue(
+                EgressTier::LanVpnMesh,
+                &ProximityEnqueueReq {
+                    byte_len: PROXIMITY_HARD_PAYLOAD_BYTES + 1,
+                    confirm_large: true,
+                    change_id: Some("-rf".to_owned()),
+                },
+                now_mono,
+                now_wall,
+                None,
+            )
+            .err()
+            .unwrap_or_default();
+        assert!(
+            err.contains("srx bundle export --change <id>"),
+            "unexpected oversize hint: {err}"
+        );
+
+        for bad_fp in ["-abcd", "----"] {
+            assert_eq!(
+                sup.pair(
+                    EgressTier::LanVpnMesh,
+                    &ProximityPairReq {
+                        peer_short_fingerprint: bad_fp.to_owned(),
+                        foreground_manual: true,
+                    },
+                    now_mono,
+                    now_wall,
+                    None,
+                )
+                .err()
+                .as_deref(),
+                Some("invalid peer_short_fingerprint")
+            );
+        }
+        Ok(())
     }
 }
