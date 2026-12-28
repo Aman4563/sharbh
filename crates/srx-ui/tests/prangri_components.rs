@@ -308,4 +308,44 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
     let _ = render_alert_banner("test-banner-open", &banner, &style);
     let _ = banner.dismiss();
     let _ = render_alert_banner("test-banner-dismissed", &banner, &style);
+
+    use srx_kit::{
+        ComboboxModel, KpiStatCardModel, SegmentItem, SegmentedControlModel, TextAreaModel,
+        TooltipPopoverModel,
+    };
+    use srx_ui::gpui::widgets::{
+        render_combobox, render_kpi_stat_card, render_segmented_control, render_text_area,
+        render_tooltip_popover,
+    };
+
+    let area = TextAreaModel::new(25, "Notes", "Type...").with_text("line1\nline2");
+    let _ = render_text_area("test-area", &area, 4, &style);
+
+    let mut combo = ComboboxModel::new(
+        26,
+        "Font",
+        "Pick...",
+        vec![ActionItemModel::new(1, "Sharbh Go", "")],
+    );
+    combo.open();
+    let _ = render_combobox("test-combo-open", &combo, 4, false, &style);
+    let _ = render_combobox("test-combo-sealed", &combo, 4, true, &style);
+
+    let seg = SegmentedControlModel::new(
+        27,
+        "EOL",
+        vec![SegmentItem::new(1, "LF"), SegmentItem::new(2, "CRLF")],
+    )
+    .with_selected(0);
+    let _ = render_segmented_control("test-seg", &seg, &style);
+
+    let tip = TooltipPopoverModel::new(28, "Tip", "Body", 0, 0, true);
+    let _ = render_tooltip_popover("test-tip-open", &tip, false, &style);
+    let _ = render_tooltip_popover("test-tip-sealed", &tip, true, &style);
+
+    let mut kpi = KpiStatCardModel::new(29, "p95", "1.8", ToastSeverity::Pass)
+        .with_unit("ms")
+        .with_delta_bps(-120);
+    kpi.push_sample(2_000);
+    let _ = render_kpi_stat_card("test-kpi", &kpi, &style);
 }

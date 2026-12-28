@@ -4,6 +4,7 @@ pub mod bars;
 pub mod catalog;
 pub mod catalog_batch3;
 pub mod catalog_batch4;
+pub mod catalog_batch5;
 pub mod composites;
 pub mod controls;
 pub mod input;
@@ -26,6 +27,11 @@ pub use catalog_batch4::{
     render_alert_banner, render_alert_banner_div, render_pagination_bar, render_pagination_bar_div,
     render_property_inspector, render_property_inspector_div, render_radio_group,
     render_radio_group_div, render_range_slider, render_range_slider_div,
+};
+pub use catalog_batch5::{
+    render_combobox, render_combobox_div, render_kpi_stat_card, render_kpi_stat_card_div,
+    render_segmented_control, render_segmented_control_div, render_text_area, render_text_area_div,
+    render_tooltip_popover, render_tooltip_popover_div,
 };
 pub use composites::{
     render_select, render_status_toast_bar, render_theme_picker, render_theme_picker_div,

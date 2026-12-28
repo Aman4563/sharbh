@@ -3410,3 +3410,93 @@ fn wave14_inbox_cancel_two_phase_revert_and_export_banner_headless_e2e() {
         assert_eq!(v.status_message, "TV Kiosk is read-only.");
     });
 }
+
+#[test]
+fn prangri_m3b_batch5_presenters_render_in_settings() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    let assert_horiz_contained = |inner: Bounds<Pixels>, outer: Bounds<Pixels>, label: &str| {
+        let inner_right = inner.origin.x + inner.size.width;
+        let outer_right = outer.origin.x + outer.size.width;
+        assert!(
+            inner.origin.x + eps >= outer.origin.x && inner_right <= outer_right + eps,
+            "{label} must fit horizontally within settings-card (eps={eps:?}): inner={inner:?} outer={outer:?}"
+        );
+    };
+    vcx.simulate_resize(size(px(1280.0), px(800.0)));
+
+    // Editor: SegmentedControl
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Editor);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card editor");
+    let seg = must_some(
+        vcx.debug_bounds("segmented-control:editor-eol-mode"),
+        "segmented-control:editor-eol-mode",
+    );
+    assert_non_zero_bounds(seg, "segmented-control:editor-eol-mode");
+    assert_horiz_contained(seg, card, "segmented-control:editor-eol-mode");
+
+    // Appearance: Combobox + TooltipPopover
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Appearance);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card appearance",
+    );
+    let combo = must_some(
+        vcx.debug_bounds("combobox:appearance-font-family"),
+        "combobox:appearance-font-family",
+    );
+    let tip = must_some(
+        vcx.debug_bounds("tooltip-popover:appearance-hint"),
+        "tooltip-popover:appearance-hint",
+    );
+    assert_non_zero_bounds(combo, "combobox:appearance-font-family");
+    assert_non_zero_bounds(tip, "tooltip-popover:appearance-hint");
+    assert_horiz_contained(combo, card, "combobox:appearance-font-family");
+    assert_horiz_contained(tip, card, "tooltip-popover:appearance-hint");
+
+    // Diagnostics: KpiStatCard
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card diagnostics",
+    );
+    let kpi = must_some(
+        vcx.debug_bounds("kpi-stat-card:diagnostics-frame-kpi"),
+        "kpi-stat-card:diagnostics-frame-kpi",
+    );
+    assert_non_zero_bounds(kpi, "kpi-stat-card:diagnostics-frame-kpi");
+    assert_horiz_contained(kpi, card, "kpi-stat-card:diagnostics-frame-kpi");
+
+    // Report: TextArea
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Report);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card report");
+    let area = must_some(
+        vcx.debug_bounds("text-area:report-notes"),
+        "text-area:report-notes",
+    );
+    assert_non_zero_bounds(area, "text-area:report-notes");
+    assert_horiz_contained(area, card, "text-area:report-notes");
+}

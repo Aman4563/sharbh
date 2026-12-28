@@ -12,6 +12,8 @@ pub mod catalog_batch3;
 pub mod catalog_batch3_streams;
 pub mod catalog_batch4;
 pub mod catalog_batch4_composites;
+pub mod catalog_batch5;
+pub mod catalog_batch5_composites;
 pub mod components;
 pub mod composites;
 pub mod controls;
@@ -96,6 +98,14 @@ pub use catalog_batch4::{
 pub use catalog_batch4_composites::{
     AlertBannerModel, MAX_ALERT_TEXT_BYTES, MAX_INSPECTOR_ROWS, MAX_INSPECTOR_TEXT_BYTES,
     PropertyEntry, PropertyInspectorModel,
+};
+pub use catalog_batch5::{
+    ComboboxModel, MAX_COMBOBOX_OPTIONS, MAX_COMBOBOX_QUERY_BYTES, MAX_SEGMENT_LABEL_BYTES,
+    MAX_SEGMENTS, MAX_TEXT_AREA_LINE_BYTES, MAX_TEXT_AREA_LINES, MAX_TEXT_AREA_TOTAL_BYTES,
+    SegmentItem, SegmentedControlModel, TextAreaModel,
+};
+pub use catalog_batch5_composites::{
+    KpiStatCardModel, MAX_STAT_SAMPLES, MAX_STAT_TEXT_BYTES, MAX_TOOLTIP_BYTES, TooltipPopoverModel,
 };
 pub use components::{
     APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,

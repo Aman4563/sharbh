@@ -669,6 +669,23 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let eol_seg = srx_kit::SegmentedControlModel::new(
+                            24,
+                            "Line Endings",
+                            vec![
+                                srx_kit::SegmentItem::new(1, "LF"),
+                                srx_kit::SegmentItem::new(2, "CRLF"),
+                                srx_kit::SegmentItem::new(3, "Auto"),
+                            ],
+                        )
+                        .with_selected(0);
+                        crate::gpui::widgets::render_segmented_control_div(
+                            "editor-eol-mode",
+                            &eol_seg,
+                            &ctrl_style,
+                        )
+                    }))
                     .into_any_element()
             }
             SettingsSection::Agent => div()
@@ -1916,6 +1933,43 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let mut font_combo = srx_kit::ComboboxModel::new(
+                            25,
+                            "Font Preset",
+                            "Search fonts...",
+                            vec![
+                                srx_kit::ActionItemModel::new(1, "Sharbh Go", "BSD-3"),
+                                srx_kit::ActionItemModel::new(2, "JetBrains Mono", "OFL"),
+                                srx_kit::ActionItemModel::new(3, "System Mono", "OS"),
+                            ],
+                        )
+                        .with_selected(0);
+                        font_combo.open();
+                        crate::gpui::widgets::render_combobox_div(
+                            "appearance-font-family",
+                            &font_combo,
+                            4,
+                            view.approval_capsule_open,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let hint_tip = srx_kit::TooltipPopoverModel::new(
+                            26,
+                            "Adaptive Scrim",
+                            "High-contrast mode locks solid surfaces.",
+                            0,
+                            0,
+                            true,
+                        );
+                        crate::gpui::widgets::render_tooltip_popover_div(
+                            "appearance-hint",
+                            &hint_tip,
+                            view.approval_capsule_open,
+                            &ctrl_style,
+                        )
+                    }))
                     .into_any_element()
             }
             SettingsSection::Pairing => {
@@ -2800,6 +2854,24 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let mut kpi = srx_kit::KpiStatCardModel::new(
+                            27,
+                            "Frame p95",
+                            "1.8",
+                            srx_kit::ToastSeverity::Pass,
+                        )
+                        .with_unit("ms")
+                        .with_delta_bps(-120);
+                        for sample in [2_400u16, 2_100, 1_950, 1_850, 1_800, 1_780] {
+                            kpi.push_sample(sample);
+                        }
+                        crate::gpui::widgets::render_kpi_stat_card_div(
+                            "diagnostics-frame-kpi",
+                            &kpi,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(
                         div()
                             .flex()
@@ -2942,6 +3014,19 @@ pub fn render_settings(
                             &ctrl_style,
                         ),
                     ))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let notes = srx_kit::TextAreaModel::new(
+                            28,
+                            "Incident Notes",
+                            "Describe diagnostic findings...",
+                        );
+                        crate::gpui::widgets::render_text_area_div(
+                            "report-notes",
+                            &notes,
+                            4,
+                            &ctrl_style,
+                        )
+                    }))
                     .into_any_element()
             }
         }

@@ -705,3 +705,84 @@ fn m3b_batch4_slider_radio_pagination_inspector_and_alert() {
     banner.reopen();
     assert!(!banner.is_dismissed());
 }
+
+#[test]
+fn m3b_batch5_textarea_combobox_segmented_tooltip_and_kpi() {
+    use srx_kit::{
+        ActionItemModel, ComboboxModel, KpiStatCardModel, MAX_STAT_SAMPLES,
+        MAX_TEXT_AREA_LINE_BYTES, SegmentItem, SegmentedControlModel, TextAreaModel, ToastSeverity,
+        TooltipPopoverModel,
+    };
+
+    // TextArea: multi-line set, newline, backspace merge, RO/disabled, byte cap.
+    let mut area = TextAreaModel::new(40, "Notes", "Type...").with_text("hi");
+    assert!(area.insert_char('\n'));
+    assert!(area.insert_char('!'));
+    assert_eq!(area.text(), "hi\n!");
+    assert!(area.backspace());
+    assert!(area.backspace());
+    assert_eq!(area.text(), "hi");
+    let mut ro = area.clone().with_read_only(true);
+    assert!(!ro.insert_char('x'));
+    let mut dis = area.clone().with_disabled(true);
+    assert!(!dis.insert_newline());
+    let long = "a".repeat(MAX_TEXT_AREA_LINE_BYTES + 40);
+    area.set_text(&long);
+    assert_eq!(area.lines()[0].len(), MAX_TEXT_AREA_LINE_BYTES);
+
+    // Combobox: folded filter, disabled skip, commit closes dropdown.
+    let mut combo = ComboboxModel::new(
+        41,
+        "Font",
+        "Search...",
+        vec![
+            ActionItemModel::new(1, "Disabled Alpha", "").with_disabled(true),
+            ActionItemModel::new(2, "Sharbh Go", ""),
+            ActionItemModel::new(3, "JetBrains Mono", ""),
+        ],
+    );
+    combo.open();
+    combo.set_query("mono");
+    assert_eq!(combo.filtered_indices(), &[2]);
+    assert_eq!(combo.commit_active(), Some(2));
+    assert!(!combo.is_open());
+    assert_eq!(combo.selected_index(), Some(2));
+    combo.set_query("");
+    assert_eq!(combo.active_filtered_index(), Some(1)); // skips disabled index 0
+    assert_eq!(combo.move_next(), Some(2));
+
+    // SegmentedControl: disabled skip and canonical ASCII markers.
+    let mut seg = SegmentedControlModel::new(
+        42,
+        "EOL",
+        vec![
+            SegmentItem::new(1, "LF"),
+            SegmentItem::new(2, "Legacy").with_disabled(true),
+            SegmentItem::new(3, "CRLF"),
+        ],
+    )
+    .with_selected(0);
+    assert_eq!(seg.items()[0].format_marker(true), "[*LF*]");
+    assert_eq!(seg.items()[1].format_marker(false), "[-] Legacy");
+    assert_eq!(seg.move_next(), Some(2));
+    assert_eq!(seg.select_active(), Some(2));
+    assert_eq!(seg.selected_index(), Some(2));
+
+    // TooltipPopover: origin clamping and open/close.
+    let mut tip = TooltipPopoverModel::new(43, "Hint", "Body", 900, -10, true);
+    assert_eq!(tip.clamped_origin(200, 100, 50, 20), (150, 0));
+    tip.set_open(false);
+    assert!(!tip.is_open());
+
+    // KpiStatCard: delta clamping/formatting and sparkline ring eviction.
+    let mut kpi = KpiStatCardModel::new(44, "p95", "1.8", ToastSeverity::Pass)
+        .with_unit("ms")
+        .with_delta_bps(-120);
+    assert_eq!(kpi.format_delta(), "[-1.2%]");
+    assert_eq!(kpi.format_summary(), "p95: 1.8ms [-1.2%]");
+    for i in 0..(MAX_STAT_SAMPLES + 5) {
+        kpi.push_sample((i * 100) as u16);
+    }
+    assert_eq!(kpi.samples().len(), MAX_STAT_SAMPLES);
+    assert_eq!(kpi.samples().front().copied(), Some(500));
+}
