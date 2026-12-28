@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Implemented (v0.4 Track A Complete; Tier B Mandrh Deferred)
+* **Status:** Implemented (v0.4 Track A Complete; Tier B Mandrh Server Landed)
 * **Date:** `2026-12-28`
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Bots Phase 0/1](./bots.md) | [Team Spaces (`v0.3`)](./spaces.md) | [Frontier Brief](./frontier.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0037](../adr/0037-browser.md)
@@ -293,7 +293,7 @@ All `v0.4` Track A deliverables landed on `origin/main` with zero new root crate
 | `884ae2350` | Tier A CDP pipe (`srx-webview`, `srxd`) | Pure-Rust `--remote-debugging-pipe` `CdpPipeTransport`, `TierACdpChildSession`, `cdp-mock`, `srxd` delegation, `cdp_pipe_e2e`, and 3-process `viewport_daemon_e2e`. |
 | `19ce399d5` | Web supervision (`srx-web`) | `0 B JS` `GET /browser` and `POST /browser/*` takeover view and 4-process `browser_takeover_web_e2e`. |
 
-`Tier B` guest execution (the `virtio-vsock` dirty-rect viewport server and SSRF-deny egress tunnel) remains deferred to `Tantrh/mandrh`. See the `Exit Trigger` section in [ADR-0037](../adr/0037-browser.md).
+`Tantrh/mandrh` commit `7610d73` (tracked via `./mandrh`) ships the pure-Rust `Tier B` `virtio-vsock` dirty-rect viewport server (`VSOCK_PORT_VIEWPORT = 9403`). It enforces `EXT_TAG_MANDRH_ATTEST` admission, SSRF and vault-domain egress checks, `ViewportRpcRouter` (`0x0DA0..=0x0DA5`), and `mn viewport-check --json`. Track A keeps zero Cargo dependency on `./mandrh/`. Live `srxd`-to-`mn` `AF_UNIX` transport wiring and macOS `bhyve` or Windows WHP parity remain open per [ADR-0037](../adr/0037-browser.md).
 
 ---
 
