@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1069 (7 manual source-level audits + 1062 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 609 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1077 (7 manual source-level audits + 1070 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 617 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1280,3 +1280,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Azure Disk CSI Driver | [azuredisk-csi-driver](./azuredisk-csi-driver/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI driver for Azure Managed Disks)* | **Interop** |
 | CSI Livenessprobe | [livenessprobe](./livenessprobe/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI health-monitoring sidecar)* | **Interop** |
 | cert-manager CSI Driver SPIFFE | [csi-driver-spiffe](./csi-driver-spiffe/README.md) | Open-source, **Apache-2.0** *(cert-manager CSI driver for SPIFFE X.509 SVIDs)* | **Interop** |
+| NFS Subdir External Provisioner | [nfs-subdir-external-provisioner](./nfs-subdir-external-provisioner/README.md) | Open-source, **Apache-2.0** *(Kubernetes legacy dynamic NFS subdirectory provisioner)* | **Interop** |
+| NFS CSI Driver | [csi-driver-nfs](./csi-driver-nfs/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI driver for NFSv3/NFSv4 servers)* | **Interop** |
+| Local Volume Static Provisioner | [sig-storage-local-static-provisioner](./sig-storage-local-static-provisioner/README.md) | Open-source, **Apache-2.0** *(Kubernetes static local PersistentVolume provisioner)* | **Interop** |
+| SMB CSI Driver | [csi-driver-smb](./csi-driver-smb/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI driver for SMB on Linux and Windows)* | **Interop** |
+| Secrets Store CSI Driver Provider AWS | [secrets-store-csi-driver-provider-aws](./secrets-store-csi-driver-provider-aws/README.md) | Open-source, **Apache-2.0** *(AWS Secrets Manager and SSM provider for Secrets Store CSI)* | **Interop** |
+| Secrets Store CSI Driver Provider Azure | [secrets-store-csi-driver-provider-azure](./secrets-store-csi-driver-provider-azure/README.md) | Open-source, **MIT** *(Azure Key Vault provider for Secrets Store CSI)* | **Interop** |
+| Secrets Store CSI Driver Provider GCP | [secrets-store-csi-driver-provider-gcp](./secrets-store-csi-driver-provider-gcp/README.md) | Open-source, **Apache-2.0** *(Google Secret Manager provider for Secrets Store CSI)* | **Interop** |
+| AWS FSx for Lustre CSI Driver | [aws-fsx-csi-driver](./aws-fsx-csi-driver/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI driver for Amazon FSx for Lustre)* | **Interop** |

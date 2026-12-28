@@ -30,33 +30,33 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 
 | Metric | Count |
 | :--- | ---: |
-| Total `dossiers/` entries | 1069 |
-| Sources with GitHub `owner/repo` | 989 |
+| Total `dossiers/` entries | 1077 |
+| Sources with GitHub `owner/repo` | 997 |
 | Verdict `Supersede` | 276 |
 | Verdict `Foundation` | 64 |
-| Verdict `Interop` | 609 |
+| Verdict `Interop` | 617 |
 | Verdict `Disqualified` | 120 |
 | Poll tier `tier1-submodule` | 0 |
 | Poll tier `tier2-supersede` | 243 |
 | Poll tier `tier3-foundation` | 58 |
-| Poll tier `tier4-interop` | 569 |
+| Poll tier `tier4-interop` | 577 |
 | Poll tier `none` | 199 |
 
 ### 1.2 Tracked Items by Kind and Status
 
 | Kind | Pending | Approved | In Progress | Implemented | Deferred | Rejected | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `feature` | 10344 | 3597 | 0 | 0 | 1875 | 158 | 15974 |
-| `pain-point` | 3896 | 4821 | 0 | 0 | 1 | 39 | 8757 |
+| `feature` | 10409 | 3597 | 0 | 0 | 1875 | 158 | 16039 |
+| `pain-point` | 3944 | 4821 | 0 | 0 | 1 | 39 | 8805 |
 | `feature-request` | 0 | 160 | 0 | 0 | 85 | 18 | 263 |
 | `anti-feature` | 0 | 0 | 0 | 0 | 0 | 18 | 18 |
-| **Total** | **14240** | **8578** | **0** | **0** | **1961** | **233** | **25012** |
+| **Total** | **14353** | **8578** | **0** | **0** | **1961** | **233** | **25125** |
 
 ---
 
 ## 2. Pending Approval Queue
 
-14240 items wait for maintainer approval before implementation.
+14353 items wait for maintainer approval before implementation.
 Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track reject <ID> --note <reason>` to reject it.
 
 | ID | Kind | Source | Title | Origin | Approve Command |
@@ -3564,6 +3564,14 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-AWS-EFS-CSI-DRIVER-010` | `feature` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Complements aws-ebs-csi-driver, external-provisioner, & node-driver-registrar | `dossier` | `cargo xtask track approve FEAT-AWS-EFS-CSI-DRIVER-010` |
 | `FEAT-AWS-EFS-CSI-DRIVER-011` | `feature` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-AWS-EFS-CSI-DRIVER-011` |
 | `FEAT-AWS-EFS-CSI-DRIVER-012` | `feature` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Provides the official Apache-2.0 Amazon EFS CSI driver (v4.0.1, 807 stars, 622 forks, 8... | `dossier` | `cargo xtask track approve FEAT-AWS-EFS-CSI-DRIVER-012` |
+| `FEAT-AWS-FSX-CSI-DRIVER-001` | `feature` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Amazon FSx for Lustre CSI driver (pkg/driver, pkg/cloud) | `dossier` | `cargo xtask track approve FEAT-AWS-FSX-CSI-DRIVER-001` |
+| `FEAT-AWS-FSX-CSI-DRIVER-002` | `feature` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Split operating modes (--mode) | `dossier` | `cargo xtask track approve FEAT-AWS-FSX-CSI-DRIVER-002` |
+| `FEAT-AWS-FSX-CSI-DRIVER-003` | `feature` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | TLS-capable Prometheus metrics (pkg/metrics) | `dossier` | `cargo xtask track approve FEAT-AWS-FSX-CSI-DRIVER-003` |
+| `FEAT-AWS-FSX-CSI-DRIVER-004` | `feature` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Resource tagging (--extra-tags) | `dossier` | `cargo xtask track approve FEAT-AWS-FSX-CSI-DRIVER-004` |
+| `FEAT-AWS-FSX-CSI-DRIVER-005` | `feature` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Structured JSON logging (logsapi.JSONLogFormat) | `dossier` | `cargo xtask track approve FEAT-AWS-FSX-CSI-DRIVER-005` |
+| `FEAT-AWS-FSX-CSI-DRIVER-006` | `feature` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | AWS SDK v2 (v1.47.8, service/fsx v1.74.11, feature/ec2/imds v1.20.8) | `dossier` | `cargo xtask track approve FEAT-AWS-FSX-CSI-DRIVER-006` |
+| `FEAT-AWS-FSX-CSI-DRIVER-007` | `feature` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-AWS-FSX-CSI-DRIVER-007` |
+| `FEAT-AWS-FSX-CSI-DRIVER-008` | `feature` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Offers the official Apache-2.0 FSx for Lustre CSI driver (v1.12.0, 145 stars, 106 forks... | `dossier` | `cargo xtask track approve FEAT-AWS-FSX-CSI-DRIVER-008` |
 | `FEAT-AWS-LOAD-BALANCER-CONTROLLER-001` | `feature` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | Kubernetes LB reconciliation (main.go, apis/, controllers/, pkg/) | `dossier` | `cargo xtask track approve FEAT-AWS-LOAD-BALANCER-CONTROLLER-001` |
 | `FEAT-AWS-LOAD-BALANCER-CONTROLLER-002` | `feature` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | Admission webhooks (webhooks/) | `dossier` | `cargo xtask track approve FEAT-AWS-LOAD-BALANCER-CONTROLLER-002` |
 | `FEAT-AWS-LOAD-BALANCER-CONTROLLER-003` | `feature` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | Helm and Kustomize packaging (helm/, config/) | `dossier` | `cargo xtask track approve FEAT-AWS-LOAD-BALANCER-CONTROLLER-003` |
@@ -4442,6 +4450,22 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-CROWDSEC-010` | `feature` | [crowdsec](../dossiers/crowdsec/README.md) | Active RC testing discipline (v1.8.3-rc1, rc2) | `dossier` | `cargo xtask track approve FEAT-CROWDSEC-010` |
 | `FEAT-CROWDSEC-011` | `feature` | [crowdsec](../dossiers/crowdsec/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-CROWDSEC-011` |
 | `FEAT-CROWDSEC-012` | `feature` | [crowdsec](../dossiers/crowdsec/README.md) | Offers a mature MIT IDS/IPS, WAF, and bot-defense engine (16,343 stars, 822 forks) with... | `dossier` | `cargo xtask track approve FEAT-CROWDSEC-012` |
+| `FEAT-CSI-DRIVER-NFS-001` | `feature` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | CSI plugin (nfs.csi.k8s.io, spec v1.11.0, csi-lib-utils v0.9.0) | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-NFS-001` |
+| `FEAT-CSI-DRIVER-NFS-002` | `feature` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Dynamic subdirectory provisioning & lifecycle | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-NFS-002` |
+| `FEAT-CSI-DRIVER-NFS-003` | `feature` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Snapshot & cloning support | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-NFS-003` |
+| `FEAT-CSI-DRIVER-NFS-004` | `feature` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | fsGroupPolicy configuration | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-NFS-004` |
+| `FEAT-CSI-DRIVER-NFS-005` | `feature` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Deletion policy controls | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-NFS-005` |
+| `FEAT-CSI-DRIVER-NFS-006` | `feature` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Container scan & Go hygiene (.trivyignore, .golangci.yml, vendor/) | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-NFS-006` |
+| `FEAT-CSI-DRIVER-NFS-007` | `feature` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-NFS-007` |
+| `FEAT-CSI-DRIVER-NFS-008` | `feature` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Delivers a GA Apache-2.0 CSI driver (v4.13.6, 1352 stars, 328 forks, 3 open issues) for... | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-NFS-008` |
+| `FEAT-CSI-DRIVER-SMB-001` | `feature` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Dual-OS CSI plugin (smb.csi.k8s.io) | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-SMB-001` |
+| `FEAT-CSI-DRIVER-SMB-002` | `feature` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Dynamic SMB subdirectory provisioning | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-SMB-002` |
+| `FEAT-CSI-DRIVER-SMB-003` | `feature` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Windows encryption default (--require-privacy-for-global-mapping) | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-SMB-003` |
+| `FEAT-CSI-DRIVER-SMB-004` | `feature` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Kerberos authentication support | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-SMB-004` |
+| `FEAT-CSI-DRIVER-SMB-005` | `feature` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Unmount cleanup (--remove-smb-mapping-during-unmount) | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-SMB-005` |
+| `FEAT-CSI-DRIVER-SMB-006` | `feature` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Go compatibility (godebug winsymlink=0) | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-SMB-006` |
+| `FEAT-CSI-DRIVER-SMB-007` | `feature` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-SMB-007` |
+| `FEAT-CSI-DRIVER-SMB-008` | `feature` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Offers a GA Apache-2.0 dual-OS CSI driver (v1.20.4, 678 stars, 176 forks, 3 open issues... | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-SMB-008` |
 | `FEAT-CSI-DRIVER-SPIFFE-001` | `feature` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | Ephemeral SPIFFE SVID mounting (cmd/, internal/) | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-SPIFFE-001` |
 | `FEAT-CSI-DRIVER-SPIFFE-002` | `feature` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | No private keys in etcd | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-SPIFFE-002` |
 | `FEAT-CSI-DRIVER-SPIFFE-003` | `feature` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | Approver & trust integration | `dossier` | `cargo xtask track approve FEAT-CSI-DRIVER-SPIFFE-003` |
@@ -7296,6 +7320,15 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-NETBOX-010` | `feature` | [netbox](../dossiers/netbox/README.md) | Commercial cloud option without lock-in | `dossier` | `cargo xtask track approve FEAT-NETBOX-010` |
 | `FEAT-NETBOX-011` | `feature` | [netbox](../dossiers/netbox/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-NETBOX-011` |
 | `FEAT-NETBOX-012` | `feature` | [netbox](../dossiers/netbox/README.md) | Sets the Apache-2.0 industry standard (22,215 stars, 3,223 forks) for IPAM/DCIM with TH... | `dossier` | `cargo xtask track approve FEAT-NETBOX-012` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-001` | `feature` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | External provisioner library (sigs.k8s.io/sig-storage-lib-external-provisioner/v6/contr... | `dossier` | `cargo xtask track approve FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-001` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-002` | `feature` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Subdirectory naming (cmd/nfs-subdir-external-provisioner/provisioner.go) | `dossier` | `cargo xtask track approve FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-002` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-003` | `feature` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Path pattern interpolation | `dossier` | `cargo xtask track approve FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-003` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-004` | `feature` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Multi-arch container packaging (Dockerfile, Dockerfile.multiarch, cloudbuild.yaml) | `dossier` | `cargo xtask track approve FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-004` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-005` | `feature` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Helm chart distribution (charts/nfs-subdir-external-provisioner/) | `dossier` | `cargo xtask track approve FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-005` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-006` | `feature` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Maintenance cadence (go 1.26 vs. 4.0.18 tag) | `dossier` | `cargo xtask track approve FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-006` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-007` | `feature` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Testing gap | `dossier` | `cargo xtask track approve FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-007` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-008` | `feature` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-008` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-009` | `feature` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Provides a widely adopted Apache-2.0 external provisioner (3054 stars, 835 forks, 4 ope... | `dossier` | `cargo xtask track approve FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-009` |
 | `FEAT-NGINX-001` | `feature` | [nginx](../dossiers/nginx/README.md) | Event-driven C worker loop (src/) | `dossier` | `cargo xtask track approve FEAT-NGINX-001` |
 | `FEAT-NGINX-002` | `feature` | [nginx](../dossiers/nginx/README.md) | Six memory-safety fixes (release-1.31.11) | `dossier` | `cargo xtask track approve FEAT-NGINX-002` |
 | `FEAT-NGINX-003` | `feature` | [nginx](../dossiers/nginx/README.md) | DNS resolver hardening (release-1.31.11) | `dossier` | `cargo xtask track approve FEAT-NGINX-003` |
@@ -8355,6 +8388,30 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-SECRETS-STORE-CSI-DRIVER-010` | `feature` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | SIG governance (OWNERS, PROJECT, SECURITY_CONTACTS, code-of-conduct.md) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-010` |
 | `FEAT-SECRETS-STORE-CSI-DRIVER-011` | `feature` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-011` |
 | `FEAT-SECRETS-STORE-CSI-DRIVER-012` | `feature` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | Provides the standard Apache-2.0 Kubernetes CSI secrets driver (v1.6.2, v1.5.7, 1,579 s... | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-012` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-001` | `feature` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | gRPC provider (sigs.k8s.io/secrets-store-csi-driver/provider/v1alpha1) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-001` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-002` | `feature` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | AWS Secrets Manager & SSM Parameter Store | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-002` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-003` | `feature` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | EKS identity integration | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-003` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-004` | `feature` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Private networking & STS FIPS (4.0.0) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-004` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-005` | `feature` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | API rate tuning (--qps, --burst) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-005` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-006` | `feature` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Write delegation (--driver-writes-secrets) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-006` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-007` | `feature` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-007` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-008` | `feature` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Ships the official Apache-2.0 AWS provider (4.0.0, 601 stars, 177 forks, 28 open issues... | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-008` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-001` | `feature` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | gRPC provider (sigs.k8s.io/secrets-store-csi-driver/provider/v1alpha1) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-001` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-002` | `feature` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Azure Key Vault integration (azcore, azidentity, azcertificates) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-002` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-003` | `feature` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Sovereign cloud selector (--cloud-name) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-003` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-004` | `feature` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | PEM chain & certificate splitting | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-004` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-005` | `feature` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Pod context & socket hardening (v1.8.1) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-005` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-006` | `feature` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Health & telemetry | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-006` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-007` | `feature` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-007` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-008` | `feature` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Delivers a well-governed MIT Key Vault provider (v1.8.2, 465 stars, 222 forks, 31 open ... | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-008` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-001` | `feature` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | gRPC provider (sigs.k8s.io/secrets-store-csi-driver/provider/v1alpha1) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-001` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-002` | `feature` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | GKE Workload Identity authentication (auth/, cloud.google.com/go/iam/credentials/apiv1) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-002` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-003` | `feature` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Connection pooling | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-003` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-004` | `feature` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Regional Artifact Registry distribution (v1.23.0) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-004` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-005` | `feature` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Observability (csrmetrics/, otel/exporters/prometheus) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-005` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-006` | `feature` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Go toolchain currency (go 1.27.5) | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-006` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-007` | `feature` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-007` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-008` | `feature` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Offers the official Apache-2.0 GCP provider (v1.23.0, 266 stars, 70 forks, 23 open issu... | `dossier` | `cargo xtask track approve FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-008` |
 | `FEAT-SECURITY-BENCHMARKS-005` | `feature` | [security-benchmarks](../dossiers/security-benchmarks/README.md) | Defensive safety suites (PurpleLlama) | `dossier` | `cargo xtask track approve FEAT-SECURITY-BENCHMARKS-005` |
 | `FEAT-SECURITY-BENCHMARKS-006` | `feature` | [security-benchmarks](../dossiers/security-benchmarks/README.md) | Containerized CTF suites (Cybench, CTF-Dojo) | `dossier` | `cargo xtask track approve FEAT-SECURITY-BENCHMARKS-006` |
 | `FEAT-SECURITY-BENCHMARKS-007` | `feature` | [security-benchmarks](../dossiers/security-benchmarks/README.md) | Real-world bounty suites (BountyBench) | `dossier` | `cargo xtask track approve FEAT-SECURITY-BENCHMARKS-007` |
@@ -8410,6 +8467,14 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-SGLANG-017` | `feature` | [sglang](../dossiers/sglang/README.md) | OpenAI-compatible REST API | `dossier` | `cargo xtask track approve FEAT-SGLANG-017` |
 | `FEAT-SGLANG-018` | `feature` | [sglang](../dossiers/sglang/README.md) | Benchmark and test harnesses | `dossier` | `cargo xtask track approve FEAT-SGLANG-018` |
 | `FEAT-SGLANG-019` | `feature` | [sglang](../dossiers/sglang/README.md) | Sharbh Interop boundary | `dossier` | `cargo xtask track approve FEAT-SGLANG-019` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-001` | `feature` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Static local PV discovery (pkg/watcher, pkg/controller) | `dossier` | `cargo xtask track approve FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-001` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-002` | `feature` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | No dynamic provisioning | `dossier` | `cargo xtask track approve FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-002` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-003` | `feature` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Disk cleanup & deletion (pkg/deleter) | `dossier` | `cargo xtask track approve FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-003` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-004` | `feature` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Prometheus metrics endpoint (pkg/metrics, pkg/metrics/collectors) | `dossier` | `cargo xtask track approve FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-004` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-005` | `feature` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Windows compatibility (github.com/kubernetes-csi/csi-proxy/client v1.0.2) | `dossier` | `cargo xtask track approve FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-005` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-006` | `feature` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | GA maturity | `dossier` | `cargo xtask track approve FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-006` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-007` | `feature` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Why Sharbh uses it as Interop | `dossier` | `cargo xtask track approve FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-007` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-008` | `feature` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Provides the official GA Apache-2.0 static local PV provisioner (v2.10.0, 1213 stars, 3... | `dossier` | `cargo xtask track approve FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-008` |
 | `FEAT-SKAFFOLD-001` | `feature` | [skaffold](../dossiers/skaffold/README.md) | Single skaffold.yaml pipeline | `dossier` | `cargo xtask track approve FEAT-SKAFFOLD-001` |
 | `FEAT-SKAFFOLD-002` | `feature` | [skaffold](../dossiers/skaffold/README.md) | Continuous skaffold dev loop | `dossier` | `cargo xtask track approve FEAT-SKAFFOLD-002` |
 | `FEAT-SKAFFOLD-003` | `feature` | [skaffold](../dossiers/skaffold/README.md) | Deterministic image tagging | `dossier` | `cargo xtask track approve FEAT-SKAFFOLD-003` |
@@ -9599,6 +9664,12 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `PAIN-AWS-EFS-CSI-DRIVER-004` | `pain-point` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Passing unsanitized user-controlled fields directly into privileged host mount invocati... | `dossier` | `cargo xtask track approve PAIN-AWS-EFS-CSI-DRIVER-004` |
 | `PAIN-AWS-EFS-CSI-DRIVER-005` | `pain-point` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Allowing multi-tenant pods to attach unverified external storage access points. | `dossier` | `cargo xtask track approve PAIN-AWS-EFS-CSI-DRIVER-005` |
 | `PAIN-AWS-EFS-CSI-DRIVER-006` | `pain-point` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Embedding cloud CSI drivers inside Sharbh's pure-Rust core runtime. | `dossier` | `cargo xtask track approve PAIN-AWS-EFS-CSI-DRIVER-006` |
+| `PAIN-AWS-FSX-CSI-DRIVER-001` | `pain-point` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | FSx for Lustre CSI vs. aws-efs-csi-driver | `dossier` | `cargo xtask track approve PAIN-AWS-FSX-CSI-DRIVER-001` |
+| `PAIN-AWS-FSX-CSI-DRIVER-002` | `pain-point` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | AWS-only lock-in | `dossier` | `cargo xtask track approve PAIN-AWS-FSX-CSI-DRIVER-002` |
+| `PAIN-AWS-FSX-CSI-DRIVER-003` | `pain-point` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | External Interop vs. embedded runtime | `dossier` | `cargo xtask track approve PAIN-AWS-FSX-CSI-DRIVER-003` |
+| `PAIN-AWS-FSX-CSI-DRIVER-004` | `pain-point` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Provisioning high-cost dynamic cloud filesystems without mandatory cost-allocation tags... | `dossier` | `cargo xtask track approve PAIN-AWS-FSX-CSI-DRIVER-004` |
+| `PAIN-AWS-FSX-CSI-DRIVER-005` | `pain-point` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Exposing unencrypted Prometheus endpoints or lacking a root README.md / SECURITY.md. | `dossier` | `cargo xtask track approve PAIN-AWS-FSX-CSI-DRIVER-005` |
+| `PAIN-AWS-FSX-CSI-DRIVER-006` | `pain-point` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Embedding cloud-specific Go CSI drivers inside Sharbh's pure-Rust core runtime. | `dossier` | `cargo xtask track approve PAIN-AWS-FSX-CSI-DRIVER-006` |
 | `PAIN-AWS-LOAD-BALANCER-CONTROLLER-001` | `pain-point` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | Cloud-native ELB controller vs. portable proxy (Envoy Gateway) | `dossier` | `cargo xtask track approve PAIN-AWS-LOAD-BALANCER-CONTROLLER-001` |
 | `PAIN-AWS-LOAD-BALANCER-CONTROLLER-002` | `pain-point` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | Annotation-heavy Ingress vs. Gateway API | `dossier` | `cargo xtask track approve PAIN-AWS-LOAD-BALANCER-CONTROLLER-002` |
 | `PAIN-AWS-LOAD-BALANCER-CONTROLLER-003` | `pain-point` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | External Interop vs. embedded runtime | `dossier` | `cargo xtask track approve PAIN-AWS-LOAD-BALANCER-CONTROLLER-003` |
@@ -9975,6 +10046,18 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `PAIN-CROWDSEC-004` | `pain-point` | [crowdsec](../dossiers/crowdsec/README.md) | Enabling automated IP banning without mandatory admin/CI allowlists. | `dossier` | `cargo xtask track approve PAIN-CROWDSEC-004` |
 | `PAIN-CROWDSEC-005` | `pain-point` | [crowdsec](../dossiers/crowdsec/README.md) | Sending outbound telemetry automatically from air-gapped or private clusters. | `dossier` | `cargo xtask track approve PAIN-CROWDSEC-005` |
 | `PAIN-CROWDSEC-006` | `pain-point` | [crowdsec](../dossiers/crowdsec/README.md) | Storing LAPI or bouncer API keys in plaintext configuration files. | `dossier` | `cargo xtask track approve PAIN-CROWDSEC-006` |
+| `PAIN-CSI-DRIVER-NFS-001` | `pain-point` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | CSI driver (nfs.csi.k8s.io) vs. legacy nfs-subdir-external-provisioner | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-NFS-001` |
+| `PAIN-CSI-DRIVER-NFS-002` | `pain-point` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Linux-only nodes | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-NFS-002` |
+| `PAIN-CSI-DRIVER-NFS-003` | `pain-point` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | External Interop vs. embedded runtime | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-NFS-003` |
+| `PAIN-CSI-DRIVER-NFS-004` | `pain-point` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Leaving default unbounded (0) snapshot archive limits in multi-tenant environments. | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-NFS-004` |
+| `PAIN-CSI-DRIVER-NFS-005` | `pain-point` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Ignoring .trivyignore entries across patch releases. | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-NFS-005` |
+| `PAIN-CSI-DRIVER-NFS-006` | `pain-point` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Embedding Go CSI daemons inside Sharbh's pure-Rust core runtime. | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-NFS-006` |
+| `PAIN-CSI-DRIVER-SMB-001` | `pain-point` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | SMB CSI driver vs. csi-driver-nfs | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-SMB-001` |
+| `PAIN-CSI-DRIVER-SMB-002` | `pain-point` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Kerberos vs. static Secrets | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-SMB-002` |
+| `PAIN-CSI-DRIVER-SMB-003` | `pain-point` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | External Interop vs. embedded runtime | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-SMB-003` |
+| `PAIN-CSI-DRIVER-SMB-004` | `pain-point` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Disabling SMB encryption (--require-privacy-for-global-mapping=false) on Windows HostPr... | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-SMB-004` |
+| `PAIN-CSI-DRIVER-SMB-005` | `pain-point` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Relying on long-lived static SMB passwords when Kerberos is available. | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-SMB-005` |
+| `PAIN-CSI-DRIVER-SMB-006` | `pain-point` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Embedding Go CSI drivers inside Sharbh's pure-Rust core runtime. | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-SMB-006` |
 | `PAIN-CSI-DRIVER-SPIFFE-001` | `pain-point` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | csi-driver-spiffe vs. spire | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-SPIFFE-001` |
 | `PAIN-CSI-DRIVER-SPIFFE-002` | `pain-point` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | Go CSI driver vs. pure Rust | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-SPIFFE-002` |
 | `PAIN-CSI-DRIVER-SPIFFE-003` | `pain-point` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | External Interop vs. embedded runtime | `dossier` | `cargo xtask track approve PAIN-CSI-DRIVER-SPIFFE-003` |
@@ -11201,6 +11284,12 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `PAIN-NETBOX-004` | `pain-point` | [netbox](../dossiers/netbox/README.md) | Granting long-lived write tokens to local developer tools or agents. | `dossier` | `cargo xtask track approve PAIN-NETBOX-004` |
 | `PAIN-NETBOX-005` | `pain-point` | [netbox](../dossiers/netbox/README.md) | Allowing unreviewed third-party plugins to execute arbitrary Python. | `dossier` | `cargo xtask track approve PAIN-NETBOX-005` |
 | `PAIN-NETBOX-006` | `pain-point` | [netbox](../dossiers/netbox/README.md) | Requiring PostgreSQL and Redis daemons for lightweight local lookups. | `dossier` | `cargo xtask track approve PAIN-NETBOX-006` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-001` | `pain-point` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Legacy external provisioner vs. CSI driver (csi-driver-nfs) | `dossier` | `cargo xtask track approve PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-001` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-002` | `pain-point` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Go controller vs. pure Rust | `dossier` | `cargo xtask track approve PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-002` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-003` | `pain-point` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Shared root NFS export vs. isolated per-volume auth | `dossier` | `cargo xtask track approve PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-003` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-004` | `pain-point` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Operating unversioned production controllers across multi-year release tag gaps. | `dossier` | `cargo xtask track approve PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-004` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-005` | `pain-point` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Sharing a single flat parent NFS export across untrusted tenants without ACL isolation. | `dossier` | `cargo xtask track approve PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-005` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-006` | `pain-point` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Embedding legacy Go Kubernetes provisioners inside Sharbh's pure-Rust core runtime. | `dossier` | `cargo xtask track approve PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-006` |
 | `PAIN-NGINX-001` | `pain-point` | [nginx](../dossiers/nginx/README.md) | Battle-tested speed vs. C memory unsafety | `dossier` | `cargo xtask track approve PAIN-NGINX-001` |
 | `PAIN-NGINX-002` | `pain-point` | [nginx](../dossiers/nginx/README.md) | Memory-safe core | `dossier` | `cargo xtask track approve PAIN-NGINX-002` |
 | `PAIN-NGINX-003` | `pain-point` | [nginx](../dossiers/nginx/README.md) | Manual C pointer/buffer management causing recurring UAFs and heap overflows (release-1... | `dossier` | `cargo xtask track approve PAIN-NGINX-003` |
@@ -11655,6 +11744,24 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `PAIN-SECRETS-STORE-CSI-DRIVER-004` | `pain-point` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | Silently duplicating ephemeral secrets back into etcd stores by default. | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-004` |
 | `PAIN-SECRETS-STORE-CSI-DRIVER-005` | `pain-point` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | Shipping node-wide privileged DaemonSets without pinned digests or .trivyignore reviews. | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-005` |
 | `PAIN-SECRETS-STORE-CSI-DRIVER-006` | `pain-point` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | Relying on cluster CSI mounts for local developer laptop secret isolation. | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-006` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-001` | `pain-point` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | CSI secret mounts vs. Sharbh srx-secrets | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-001` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-002` | `pain-point` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | DaemonSet plugin vs. External Secrets Operator | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-002` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-003` | `pain-point` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | External Interop vs. embedded runtime | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-003` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-004` | `pain-point` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Mounting plaintext secret files directly where untrusted child processes or coding agen... | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-004` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-005` | `pain-point` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Shipping cloud security plugins without a root SECURITY.md or SECURITY_CONTACTS file. | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-005` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-006` | `pain-point` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime. | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-006` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-001` | `pain-point` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Azure Key Vault CSI provider vs. Sharbh srx-secrets | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-001` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-002` | `pain-point` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | v1.8.2 cadence (go 1.25.11) | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-002` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-003` | `pain-point` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | External Interop vs. embedded runtime | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-003` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-004` | `pain-point` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Exposing decrypted secrets as files readable by arbitrary child processes inside a cont... | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-004` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-005` | `pain-point` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Leaving profiling endpoints (--enable-pprof) enabled inside production deployments. | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-005` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-006` | `pain-point` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime. | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-006` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-001` | `pain-point` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | GCP Secret Manager CSI provider vs. Sharbh srx-secrets | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-001` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-002` | `pain-point` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Fast release churn (v1.18.0 -> v1.23.0 in 3 months) | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-002` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-003` | `pain-point` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | External Interop vs. embedded runtime | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-003` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-004` | `pain-point` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Exposing decrypted secret payloads as container files readable by child processes. | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-004` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-005` | `pain-point` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Shipping cloud security plugins without a root SECURITY.md or SECURITY_CONTACTS file. | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-005` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-006` | `pain-point` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime. | `dossier` | `cargo xtask track approve PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-006` |
 | `PAIN-SENPI-006` | `pain-point` | [senpi](../dossiers/senpi/README.md) | TypeScript and Bun overhead | `dossier` | `cargo xtask track approve PAIN-SENPI-006` |
 | `PAIN-SENPI-007` | `pain-point` | [senpi](../dossiers/senpi/README.md) | Fork drift risk | `dossier` | `cargo xtask track approve PAIN-SENPI-007` |
 | `PAIN-SENPI-008` | `pain-point` | [senpi](../dossiers/senpi/README.md) | No native OS sandbox | `dossier` | `cargo xtask track approve PAIN-SENPI-008` |
@@ -11666,6 +11773,12 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `PAIN-SGLANG-001` | `pain-point` | [sglang](../dossiers/sglang/README.md) | Multi-gigabyte CUDA/PyTorch container overhead on developer laptops. | `dossier` | `cargo xtask track approve PAIN-SGLANG-001` |
 | `PAIN-SGLANG-002` | `pain-point` | [sglang](../dossiers/sglang/README.md) | CUDA 13.2 vs 13.4 wheel skew and 9,489-issue churn inside the core ADE runtime. | `dossier` | `cargo xtask track approve PAIN-SGLANG-002` |
 | `PAIN-SGLANG-003` | `pain-point` | [sglang](../dossiers/sglang/README.md) | Unauthenticated or unencrypted LAN inference traffic. | `dossier` | `cargo xtask track approve PAIN-SGLANG-003` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-001` | `pain-point` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Static local provisioner vs. dynamic local-path-provisioner | `dossier` | `cargo xtask track approve PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-001` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-002` | `pain-point` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Host-pinned node affinity vs. network storage | `dossier` | `cargo xtask track approve PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-002` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-003` | `pain-point` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | External Interop vs. embedded runtime | `dossier` | `cargo xtask track approve PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-003` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-004` | `pain-point` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Granting broad host disk discovery mounts without explicit directory allowlists. | `dossier` | `cargo xtask track approve PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-004` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-005` | `pain-point` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Operating local-only stateful clusters without application-level replication or backup ... | `dossier` | `cargo xtask track approve PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-005` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-006` | `pain-point` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Embedding privileged Go storage DaemonSets inside Sharbh's pure-Rust core runtime. | `dossier` | `cargo xtask track approve PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-006` |
 | `PAIN-SKAFFOLD-001` | `pain-point` | [skaffold](../dossiers/skaffold/README.md) | Executing unreviewed YAML custom build hooks with ambient developer credentials. | `dossier` | `cargo xtask track approve PAIN-SKAFFOLD-001` |
 | `PAIN-SKAFFOLD-002` | `pain-point` | [skaffold](../dossiers/skaffold/README.md) | Combining registry push tokens and production cluster credentials in local loops. | `dossier` | `cargo xtask track approve PAIN-SKAFFOLD-002` |
 | `PAIN-SKAFFOLD-003` | `pain-point` | [skaffold](../dossiers/skaffold/README.md) | Recommending unverified curl + sudo mv binary installs without checksum checks. | `dossier` | `cargo xtask track approve PAIN-SKAFFOLD-003` |
@@ -17670,7 +17783,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-ZOT-011` | [zot](../dossiers/zot/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-policy` |
 | `FEAT-ZOT-012` | [zot](../dossiers/zot/README.md) | Packs strict OCI Distribution compliance, Trivy v0.77.0 scanning, GraphQL search, and m... | `Interop` | `pending-approval` | `srx-policy` |
 
-### 3.4 Token Optimization (526 features)
+### 3.4 Token Optimization (528 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -18122,6 +18235,8 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-SCION-011` | [scion](../dossiers/scion/README.md) | Built-in privacy filtering | `Interop` | `pending-approval` | `srx-telemetry` |
 | `FEAT-SCION-018` | [scion](../dossiers/scion/README.md) | Clean Apache-2.0 Google Cloud testbed (2,237 stars) separating Hub control plane from R... | `Interop` | `pending-approval` | `srx-telemetry` |
 | `FEAT-SEC-BENCH-012` | [sec-bench](../dossiers/sec-bench/README.md) | Credential environment variables | `Interop` | `pending-approval` | `srx-agent` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-004` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Private networking & STS FIPS (4.0.0) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-008` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Ships the official Apache-2.0 AWS provider (4.0.0, 601 stars, 177 forks, 28 open issues... | `Interop` | `pending-approval` | `unassigned` |
 | `FEAT-SERENA-002` | [serena](../dossiers/serena/README.md) | Precision retrieval | `Supersede` | `approved` | `srx-editor` |
 | `FEAT-SERENA-006` | [serena](../dossiers/serena/README.md) | Proves symbol-level retrieval and atomic edits cut wasted tokens and reduce patch failu... | `Supersede` | `approved` | `srx-editor` |
 | `FEAT-SERENA-010` | [serena](../dossiers/serena/README.md) | Precision symbol lookup | `Supersede` | `pending-approval` | `srx-editor` |
@@ -26197,7 +26312,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-XCODE-MCPBRIDGE-017` | [xcode-mcpbridge](../dossiers/xcode-mcpbridge/README.md) | Strict macOS + Apple Silicon boundary | `Interop` | `pending-approval` | `srx-ui` |
 | `FEAT-XCODE-MCPBRIDGE-018` | [xcode-mcpbridge](../dossiers/xcode-mcpbridge/README.md) | Closed EULA license boundary | `Interop` | `pending-approval` | `srx-ui` |
 
-### 3.15 Ecosystem and Interop (4155 features)
+### 3.15 Ecosystem and Interop (4218 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -26512,6 +26627,14 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-AWS-EFS-CSI-DRIVER-010` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Complements aws-ebs-csi-driver, external-provisioner, & node-driver-registrar | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-AWS-EFS-CSI-DRIVER-011` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-AWS-EFS-CSI-DRIVER-012` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Provides the official Apache-2.0 Amazon EFS CSI driver (v4.0.1, 807 stars, 622 forks, 8... | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-AWS-FSX-CSI-DRIVER-001` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Amazon FSx for Lustre CSI driver (pkg/driver, pkg/cloud) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-AWS-FSX-CSI-DRIVER-002` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Split operating modes (--mode) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-AWS-FSX-CSI-DRIVER-003` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | TLS-capable Prometheus metrics (pkg/metrics) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-AWS-FSX-CSI-DRIVER-004` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Resource tagging (--extra-tags) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-AWS-FSX-CSI-DRIVER-005` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Structured JSON logging (logsapi.JSONLogFormat) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-AWS-FSX-CSI-DRIVER-006` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | AWS SDK v2 (v1.47.8, service/fsx v1.74.11, feature/ec2/imds v1.20.8) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-AWS-FSX-CSI-DRIVER-007` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-AWS-FSX-CSI-DRIVER-008` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Offers the official Apache-2.0 FSx for Lustre CSI driver (v1.12.0, 145 stars, 106 forks... | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-AWS-LOAD-BALANCER-CONTROLLER-001` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | Kubernetes LB reconciliation (main.go, apis/, controllers/, pkg/) | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-AWS-LOAD-BALANCER-CONTROLLER-002` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | Admission webhooks (webhooks/) | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-AWS-LOAD-BALANCER-CONTROLLER-003` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | Helm and Kustomize packaging (helm/, config/) | `Interop` | `pending-approval` | `srx-verify` |
@@ -27181,6 +27304,22 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-CROWDSEC-010` | [crowdsec](../dossiers/crowdsec/README.md) | Active RC testing discipline (v1.8.3-rc1, rc2) | `Interop` | `pending-approval` | `srxd` |
 | `FEAT-CROWDSEC-011` | [crowdsec](../dossiers/crowdsec/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srxd` |
 | `FEAT-CROWDSEC-012` | [crowdsec](../dossiers/crowdsec/README.md) | Offers a mature MIT IDS/IPS, WAF, and bot-defense engine (16,343 stars, 822 forks) with... | `Interop` | `pending-approval` | `srxd` |
+| `FEAT-CSI-DRIVER-NFS-001` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | CSI plugin (nfs.csi.k8s.io, spec v1.11.0, csi-lib-utils v0.9.0) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-NFS-002` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Dynamic subdirectory provisioning & lifecycle | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-NFS-003` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Snapshot & cloning support | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-NFS-004` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | fsGroupPolicy configuration | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-NFS-005` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Deletion policy controls | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-NFS-006` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Container scan & Go hygiene (.trivyignore, .golangci.yml, vendor/) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-NFS-007` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-NFS-008` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Delivers a GA Apache-2.0 CSI driver (v4.13.6, 1352 stars, 328 forks, 3 open issues) for... | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-SMB-001` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Dual-OS CSI plugin (smb.csi.k8s.io) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-SMB-002` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Dynamic SMB subdirectory provisioning | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-SMB-003` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Windows encryption default (--require-privacy-for-global-mapping) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-SMB-004` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Kerberos authentication support | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-SMB-005` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Unmount cleanup (--remove-smb-mapping-during-unmount) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-SMB-006` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Go compatibility (godebug winsymlink=0) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-SMB-007` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-CSI-DRIVER-SMB-008` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Offers a GA Apache-2.0 dual-OS CSI driver (v1.20.4, 678 stars, 176 forks, 3 open issues... | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-CSI-DRIVER-SPIFFE-001` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | Ephemeral SPIFFE SVID mounting (cmd/, internal/) | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-CSI-DRIVER-SPIFFE-002` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | No private keys in etcd | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-CSI-DRIVER-SPIFFE-003` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | Approver & trust integration | `Interop` | `pending-approval` | `srx-verify` |
@@ -29024,6 +29163,15 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-NETBOX-009` | [netbox](../dossiers/netbox/README.md) | Comprehensive documentation (docs/, mkdocs.yml, .readthedocs.yaml) | `Interop` | `pending-approval` | `unassigned` |
 | `FEAT-NETBOX-010` | [netbox](../dossiers/netbox/README.md) | Commercial cloud option without lock-in | `Interop` | `pending-approval` | `unassigned` |
 | `FEAT-NETBOX-012` | [netbox](../dossiers/netbox/README.md) | Sets the Apache-2.0 industry standard (22,215 stars, 3,223 forks) for IPAM/DCIM with TH... | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-001` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | External provisioner library (sigs.k8s.io/sig-storage-lib-external-provisioner/v6/contr... | `Interop` | `pending-approval` | `srx-policy` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-002` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Subdirectory naming (cmd/nfs-subdir-external-provisioner/provisioner.go) | `Interop` | `pending-approval` | `srx-policy` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-003` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Path pattern interpolation | `Interop` | `pending-approval` | `srx-policy` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-004` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Multi-arch container packaging (Dockerfile, Dockerfile.multiarch, cloudbuild.yaml) | `Interop` | `pending-approval` | `srx-policy` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-005` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Helm chart distribution (charts/nfs-subdir-external-provisioner/) | `Interop` | `pending-approval` | `srx-policy` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-006` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Maintenance cadence (go 1.26 vs. 4.0.18 tag) | `Interop` | `pending-approval` | `srx-policy` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-007` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Testing gap | `Interop` | `pending-approval` | `srx-policy` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-008` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-policy` |
+| `FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-009` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Provides a widely adopted Apache-2.0 external provisioner (3054 stars, 835 forks, 4 ope... | `Interop` | `pending-approval` | `srx-policy` |
 | `FEAT-NIMBALYST-015` | [nimbalyst](../dossiers/nimbalyst/README.md) | No TUI, Web, TV, or proofs | `Supersede` | `pending-approval` | `unassigned` |
 | `FEAT-NODE-DRIVER-REGISTRAR-001` | [node-driver-registrar](../dossiers/node-driver-registrar/README.md) | Kubelet plugin registration (cmd/, pkg/) | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-NODE-DRIVER-REGISTRAR-002` | [node-driver-registrar](../dossiers/node-driver-registrar/README.md) | Cross-OS containers (Dockerfile, Dockerfile.Windows) | `Interop` | `pending-approval` | `srx-verify` |
@@ -29749,8 +29897,38 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-SECRETS-STORE-CSI-DRIVER-010` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | SIG governance (OWNERS, PROJECT, SECURITY_CONTACTS, code-of-conduct.md) | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-SECRETS-STORE-CSI-DRIVER-011` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-SECRETS-STORE-CSI-DRIVER-012` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | Provides the standard Apache-2.0 Kubernetes CSI secrets driver (v1.6.2, v1.5.7, 1,579 s... | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-001` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | gRPC provider (sigs.k8s.io/secrets-store-csi-driver/provider/v1alpha1) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-002` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | AWS Secrets Manager & SSM Parameter Store | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-003` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | EKS identity integration | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-005` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | API rate tuning (--qps, --burst) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-006` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Write delegation (--driver-writes-secrets) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-007` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-001` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | gRPC provider (sigs.k8s.io/secrets-store-csi-driver/provider/v1alpha1) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-002` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Azure Key Vault integration (azcore, azidentity, azcertificates) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-003` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Sovereign cloud selector (--cloud-name) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-004` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | PEM chain & certificate splitting | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-005` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Pod context & socket hardening (v1.8.1) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-006` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Health & telemetry | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-007` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-008` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Delivers a well-governed MIT Key Vault provider (v1.8.2, 465 stars, 222 forks, 31 open ... | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-001` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | gRPC provider (sigs.k8s.io/secrets-store-csi-driver/provider/v1alpha1) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-002` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | GKE Workload Identity authentication (auth/, cloud.google.com/go/iam/credentials/apiv1) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-003` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Connection pooling | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-004` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Regional Artifact Registry distribution (v1.23.0) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-005` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Observability (csrmetrics/, otel/exporters/prometheus) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-006` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Go toolchain currency (go 1.27.5) | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-007` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `unassigned` |
+| `FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-008` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Offers the official Apache-2.0 GCP provider (v1.23.0, 266 stars, 70 forks, 23 open issu... | `Interop` | `pending-approval` | `unassigned` |
 | `FEAT-SHANNON-003` | [shannon](../dossiers/shannon/README.md) | [v3.7.0] plugin: prepare Shannon plugin for Claude and OpenAI directory listings (#545)... | `Interop` | `deferred` | `unassigned` |
 | `FEAT-SHANNON-004` | [shannon](../dossiers/shannon/README.md) | [v3.7.0] worker: verify xAI cyber access before the scan (#552) (ccd96a2) | `Interop` | `deferred` | `unassigned` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-001` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Static local PV discovery (pkg/watcher, pkg/controller) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-002` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | No dynamic provisioning | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-003` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Disk cleanup & deletion (pkg/deleter) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-004` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Prometheus metrics endpoint (pkg/metrics, pkg/metrics/collectors) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-005` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Windows compatibility (github.com/kubernetes-csi/csi-proxy/client v1.0.2) | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-006` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | GA maturity | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-007` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Why Sharbh uses it as Interop | `Interop` | `pending-approval` | `srx-verify` |
+| `FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-008` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Provides the official GA Apache-2.0 static local PV provisioner (v2.10.0, 1213 stars, 3... | `Interop` | `pending-approval` | `srx-verify` |
 | `FEAT-SIGSTORE-001` | [sigstore](../dossiers/sigstore/README.md) | Mixed permissive licensing (audit per sub-crate) | `Foundation` | `approved` | `srx-agent` |
 | `FEAT-SIGSTORE-002` | [sigstore](../dossiers/sigstore/README.md) | Keyless & offline bundle verification | `Foundation` | `approved` | `srx-agent` |
 | `FEAT-SIGSTORE-003` | [sigstore](../dossiers/sigstore/README.md) | Core artifact targets | `Foundation` | `approved` | `srx-verify` |
@@ -30361,7 +30539,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 
 ## 4. Unified ADE Pain-Points Register
 
-This register lists 8757 pain points across analyzed ADEs, community reports, and upstream bug issues.
+This register lists 8805 pain points across analyzed ADEs, community reports, and upstream bug issues.
 
 | ID | Source | Pain Point | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- |
@@ -31033,6 +31211,12 @@ This register lists 8757 pain points across analyzed ADEs, community reports, an
 | `PAIN-AWS-EFS-CSI-DRIVER-004` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Passing unsanitized user-controlled fields directly into privileged host mount invocati... | `pending-approval` | `srx-verify` |
 | `PAIN-AWS-EFS-CSI-DRIVER-005` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Allowing multi-tenant pods to attach unverified external storage access points. | `pending-approval` | `srx-verify` |
 | `PAIN-AWS-EFS-CSI-DRIVER-006` | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | Embedding cloud CSI drivers inside Sharbh's pure-Rust core runtime. | `pending-approval` | `srx-verify` |
+| `PAIN-AWS-FSX-CSI-DRIVER-001` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | FSx for Lustre CSI vs. aws-efs-csi-driver | `pending-approval` | `srx-verify` |
+| `PAIN-AWS-FSX-CSI-DRIVER-002` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | AWS-only lock-in | `pending-approval` | `srx-verify` |
+| `PAIN-AWS-FSX-CSI-DRIVER-003` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | External Interop vs. embedded runtime | `pending-approval` | `srx-verify` |
+| `PAIN-AWS-FSX-CSI-DRIVER-004` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Provisioning high-cost dynamic cloud filesystems without mandatory cost-allocation tags... | `pending-approval` | `srx-verify` |
+| `PAIN-AWS-FSX-CSI-DRIVER-005` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Exposing unencrypted Prometheus endpoints or lacking a root README.md / SECURITY.md. | `pending-approval` | `srx-verify` |
+| `PAIN-AWS-FSX-CSI-DRIVER-006` | [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | Embedding cloud-specific Go CSI drivers inside Sharbh's pure-Rust core runtime. | `pending-approval` | `srx-verify` |
 | `PAIN-AWS-LOAD-BALANCER-CONTROLLER-001` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | Cloud-native ELB controller vs. portable proxy (Envoy Gateway) | `pending-approval` | `srx-verify` |
 | `PAIN-AWS-LOAD-BALANCER-CONTROLLER-002` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | Annotation-heavy Ingress vs. Gateway API | `pending-approval` | `srx-verify` |
 | `PAIN-AWS-LOAD-BALANCER-CONTROLLER-003` | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | External Interop vs. embedded runtime | `pending-approval` | `srx-verify` |
@@ -32362,6 +32546,18 @@ This register lists 8757 pain points across analyzed ADEs, community reports, an
 | `PAIN-CRYSTAL-NIMBALYST-010` | [crystal-nimbalyst](../dossiers/crystal-nimbalyst/README.md) | Zero reusable Rust crates | `approved` | `srx-kernel` |
 | `PAIN-CRYSTAL-NIMBALYST-011` | [crystal-nimbalyst](../dossiers/crystal-nimbalyst/README.md) | Depending on a repository deprecated in February 2026. | `approved` | `srx-kernel` |
 | `PAIN-CRYSTAL-NIMBALYST-012` | [crystal-nimbalyst](../dossiers/crystal-nimbalyst/README.md) | Bundling Electron, Monaco, node-pty, and WASM-hosted Postgres (PGLite) inside a local w... | `approved` | `srx-kernel` |
+| `PAIN-CSI-DRIVER-NFS-001` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | CSI driver (nfs.csi.k8s.io) vs. legacy nfs-subdir-external-provisioner | `pending-approval` | `srx-verify` |
+| `PAIN-CSI-DRIVER-NFS-002` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Linux-only nodes | `pending-approval` | `srx-verify` |
+| `PAIN-CSI-DRIVER-NFS-003` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | External Interop vs. embedded runtime | `pending-approval` | `srx-verify` |
+| `PAIN-CSI-DRIVER-NFS-004` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Leaving default unbounded (0) snapshot archive limits in multi-tenant environments. | `pending-approval` | `srx-verify` |
+| `PAIN-CSI-DRIVER-NFS-005` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Ignoring .trivyignore entries across patch releases. | `pending-approval` | `srx-verify` |
+| `PAIN-CSI-DRIVER-NFS-006` | [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | Embedding Go CSI daemons inside Sharbh's pure-Rust core runtime. | `pending-approval` | `srx-verify` |
+| `PAIN-CSI-DRIVER-SMB-001` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | SMB CSI driver vs. csi-driver-nfs | `pending-approval` | `srx-verify` |
+| `PAIN-CSI-DRIVER-SMB-002` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Kerberos vs. static Secrets | `pending-approval` | `srx-verify` |
+| `PAIN-CSI-DRIVER-SMB-003` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | External Interop vs. embedded runtime | `pending-approval` | `srx-verify` |
+| `PAIN-CSI-DRIVER-SMB-004` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Disabling SMB encryption (--require-privacy-for-global-mapping=false) on Windows HostPr... | `pending-approval` | `srx-verify` |
+| `PAIN-CSI-DRIVER-SMB-005` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Relying on long-lived static SMB passwords when Kerberos is available. | `pending-approval` | `srx-verify` |
+| `PAIN-CSI-DRIVER-SMB-006` | [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | Embedding Go CSI drivers inside Sharbh's pure-Rust core runtime. | `pending-approval` | `srx-verify` |
 | `PAIN-CSI-DRIVER-SPIFFE-001` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | csi-driver-spiffe vs. spire | `pending-approval` | `srx-verify` |
 | `PAIN-CSI-DRIVER-SPIFFE-002` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | Go CSI driver vs. pure Rust | `pending-approval` | `srx-verify` |
 | `PAIN-CSI-DRIVER-SPIFFE-003` | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | External Interop vs. embedded runtime | `pending-approval` | `srx-verify` |
@@ -35719,6 +35915,12 @@ This register lists 8757 pain points across analyzed ADEs, community reports, an
 | `PAIN-NETBOX-004` | [netbox](../dossiers/netbox/README.md) | Granting long-lived write tokens to local developer tools or agents. | `pending-approval` | `unassigned` |
 | `PAIN-NETBOX-005` | [netbox](../dossiers/netbox/README.md) | Allowing unreviewed third-party plugins to execute arbitrary Python. | `pending-approval` | `unassigned` |
 | `PAIN-NETBOX-006` | [netbox](../dossiers/netbox/README.md) | Requiring PostgreSQL and Redis daemons for lightweight local lookups. | `pending-approval` | `unassigned` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-001` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Legacy external provisioner vs. CSI driver (csi-driver-nfs) | `pending-approval` | `srx-policy` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-002` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Go controller vs. pure Rust | `pending-approval` | `srx-policy` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-003` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Shared root NFS export vs. isolated per-volume auth | `pending-approval` | `srx-policy` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-004` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Operating unversioned production controllers across multi-year release tag gaps. | `pending-approval` | `srx-policy` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-005` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Sharing a single flat parent NFS export across untrusted tenants without ACL isolation. | `pending-approval` | `srx-policy` |
+| `PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-006` | [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | Embedding legacy Go Kubernetes provisioners inside Sharbh's pure-Rust core runtime. | `pending-approval` | `srx-policy` |
 | `PAIN-NGINX-001` | [nginx](../dossiers/nginx/README.md) | Battle-tested speed vs. C memory unsafety | `pending-approval` | `srx-verify` |
 | `PAIN-NGINX-002` | [nginx](../dossiers/nginx/README.md) | Memory-safe core | `pending-approval` | `srx-verify` |
 | `PAIN-NGINX-003` | [nginx](../dossiers/nginx/README.md) | Manual C pointer/buffer management causing recurring UAFs and heap overflows (release-1... | `pending-approval` | `srx-verify` |
@@ -37406,6 +37608,24 @@ This register lists 8757 pain points across analyzed ADEs, community reports, an
 | `PAIN-SECRETS-STORE-CSI-DRIVER-004` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | Silently duplicating ephemeral secrets back into etcd stores by default. | `pending-approval` | `srx-verify` |
 | `PAIN-SECRETS-STORE-CSI-DRIVER-005` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | Shipping node-wide privileged DaemonSets without pinned digests or .trivyignore reviews. | `pending-approval` | `srx-verify` |
 | `PAIN-SECRETS-STORE-CSI-DRIVER-006` | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | Relying on cluster CSI mounts for local developer laptop secret isolation. | `pending-approval` | `srx-verify` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-001` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | CSI secret mounts vs. Sharbh srx-secrets | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-002` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | DaemonSet plugin vs. External Secrets Operator | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-003` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | External Interop vs. embedded runtime | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-004` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Mounting plaintext secret files directly where untrusted child processes or coding agen... | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-005` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Shipping cloud security plugins without a root SECURITY.md or SECURITY_CONTACTS file. | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-006` | [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime. | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-001` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Azure Key Vault CSI provider vs. Sharbh srx-secrets | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-002` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | v1.8.2 cadence (go 1.25.11) | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-003` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | External Interop vs. embedded runtime | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-004` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Exposing decrypted secrets as files readable by arbitrary child processes inside a cont... | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-005` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Leaving profiling endpoints (--enable-pprof) enabled inside production deployments. | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-006` | [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime. | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-001` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | GCP Secret Manager CSI provider vs. Sharbh srx-secrets | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-002` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Fast release churn (v1.18.0 -> v1.23.0 in 3 months) | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-003` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | External Interop vs. embedded runtime | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-004` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Exposing decrypted secret payloads as container files readable by child processes. | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-005` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Shipping cloud security plugins without a root SECURITY.md or SECURITY_CONTACTS file. | `pending-approval` | `unassigned` |
+| `PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-006` | [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime. | `pending-approval` | `unassigned` |
 | `PAIN-SECURITY-BENCHMARKS-001` | [security-benchmarks](../dossiers/security-benchmarks/README.md) | Safety and containment risk | `approved` | `srx-verify` |
 | `PAIN-SECURITY-BENCHMARKS-002` | [security-benchmarks](../dossiers/security-benchmarks/README.md) | Unverified license metadata | `approved` | `srx-verify` |
 | `PAIN-SECURITY-BENCHMARKS-003` | [security-benchmarks](../dossiers/security-benchmarks/README.md) | Benchmark saturation and drift | `approved` | `srx-verify` |
@@ -37490,6 +37710,12 @@ This register lists 8757 pain points across analyzed ADEs, community reports, an
 | `PAIN-SHERPA-ONNX-012` | [sherpa-onnx](../dossiers/sherpa-onnx/README.md) | Bundling prebuilt TTS archives containing statically linked GPL-3.0 espeak-ng. | `approved` | `srx-voice` |
 | `PAIN-SHERPA-ONNX-013` | [sherpa-onnx](../dossiers/sherpa-onnx/README.md) | Loading ONNX Runtime into the core <50 MB srxd process at startup. | `approved` | `srxd` |
 | `PAIN-SHERPA-ONNX-014` | [sherpa-onnx](../dossiers/sherpa-onnx/README.md) | Relying on cloud speech APIs for private voice dictation. | `approved` | `srx-voice` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-001` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Static local provisioner vs. dynamic local-path-provisioner | `pending-approval` | `srx-verify` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-002` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Host-pinned node affinity vs. network storage | `pending-approval` | `srx-verify` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-003` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | External Interop vs. embedded runtime | `pending-approval` | `srx-verify` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-004` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Granting broad host disk discovery mounts without explicit directory allowlists. | `pending-approval` | `srx-verify` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-005` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Operating local-only stateful clusters without application-level replication or backup ... | `pending-approval` | `srx-verify` |
+| `PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-006` | [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | Embedding privileged Go storage DaemonSets inside Sharbh's pure-Rust core runtime. | `pending-approval` | `srx-verify` |
 | `PAIN-SIGNOZ-001` | [signoz](../dossiers/signoz/README.md) | All-in-one OTel UI vs. split EE & SQLi surface | `pending-approval` | `srx-telemetry` |
 | `PAIN-SIGNOZ-002` | [signoz](../dossiers/signoz/README.md) | Open-protocol Interop | `pending-approval` | `srx-telemetry` |
 | `PAIN-SIGNOZ-003` | [signoz](../dossiers/signoz/README.md) | Mixing proprietary Enterprise directories (ee/, cmd/enterprise/) inside an OSS repository. | `pending-approval` | `srx-telemetry` |
@@ -39424,7 +39650,7 @@ Sharbh rejects these 18 patterns based on developer feedback and security rules.
 
 ---
 
-## 7. Complete 1069-Tool Design Coverage Matrix
+## 7. Complete 1077-Tool Design Coverage Matrix
 
 Every analyzed dossier in `dossiers/` has one row below with live counts from `features/ledger.yaml`.
 
@@ -39509,6 +39735,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [aws-cao](../dossiers/aws-cao/README.md) | `Supersede` | [awslabs/cli-agent-orchestrator](https://github.com/awslabs/cli-agent-orchestrator) | `tier2-supersede` | 17 | 10 | 0 | 11 | 16 |
 | [aws-ebs-csi-driver](../dossiers/aws-ebs-csi-driver/README.md) | `Interop` | [kubernetes-sigs/aws-ebs-csi-driver](https://github.com/kubernetes-sigs/aws-ebs-csi-driver) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
 | [aws-efs-csi-driver](../dossiers/aws-efs-csi-driver/README.md) | `Interop` | [kubernetes-sigs/aws-efs-csi-driver](https://github.com/kubernetes-sigs/aws-efs-csi-driver) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
+| [aws-fsx-csi-driver](../dossiers/aws-fsx-csi-driver/README.md) | `Interop` | [kubernetes-sigs/aws-fsx-csi-driver](https://github.com/kubernetes-sigs/aws-fsx-csi-driver) | `tier4-interop` | 8 | 6 | 0 | 14 | 0 |
 | [aws-load-balancer-controller](../dossiers/aws-load-balancer-controller/README.md) | `Interop` | [kubernetes-sigs/aws-load-balancer-controller](https://github.com/kubernetes-sigs/aws-load-balancer-controller) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
 | [axolotl](../dossiers/axolotl/README.md) | `Interop` | [axolotl-ai-cloud/axolotl](https://github.com/axolotl-ai-cloud/axolotl) | `tier4-interop` | 18 | 13 | 0 | 7 | 13 |
 | [azuredisk-csi-driver](../dossiers/azuredisk-csi-driver/README.md) | `Interop` | [kubernetes-sigs/azuredisk-csi-driver](https://github.com/kubernetes-sigs/azuredisk-csi-driver) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
@@ -39662,6 +39889,8 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [crowdsec](../dossiers/crowdsec/README.md) | `Interop` | [crowdsecurity/crowdsec](https://github.com/crowdsecurity/crowdsec) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
 | [crush](../dossiers/crush/README.md) | `Disqualified` | [charmbracelet/crush](https://github.com/charmbracelet/crush) | `none` | 16 | 12 | 0 | 20 | 7 |
 | [crystal-nimbalyst](../dossiers/crystal-nimbalyst/README.md) | `Disqualified` | [stravu/crystal](https://github.com/stravu/crystal) | `none` | 15 | 12 | 0 | 0 | 25 |
+| [csi-driver-nfs](../dossiers/csi-driver-nfs/README.md) | `Interop` | [kubernetes-csi/csi-driver-nfs](https://github.com/kubernetes-csi/csi-driver-nfs) | `tier4-interop` | 8 | 6 | 0 | 14 | 0 |
+| [csi-driver-smb](../dossiers/csi-driver-smb/README.md) | `Interop` | [kubernetes-csi/csi-driver-smb](https://github.com/kubernetes-csi/csi-driver-smb) | `tier4-interop` | 8 | 6 | 0 | 14 | 0 |
 | [csi-driver-spiffe](../dossiers/csi-driver-spiffe/README.md) | `Interop` | [cert-manager/csi-driver-spiffe](https://github.com/cert-manager/csi-driver-spiffe) | `tier4-interop` | 11 | 6 | 0 | 17 | 0 |
 | [cua](../dossiers/cua/README.md) | `Interop` | [trycua/cua](https://github.com/trycua/cua) | `tier4-interop` | 18 | 7 | 0 | 10 | 7 |
 | [cube](../dossiers/cube/README.md) | `Interop` | [cube-js/cube](https://github.com/cube-js/cube) | `tier4-interop` | 12 | 5 | 0 | 17 | 0 |
@@ -40106,6 +40335,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [nessie](../dossiers/nessie/README.md) | `Interop` | [projectnessie/nessie](https://github.com/projectnessie/nessie) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
 | [netbird](../dossiers/netbird/README.md) | `Disqualified` | [netbirdio/netbird](https://github.com/netbirdio/netbird) | `none` | 13 | 5 | 0 | 18 | 0 |
 | [netbox](../dossiers/netbox/README.md) | `Interop` | [netbox-community/netbox](https://github.com/netbox-community/netbox) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
+| [nfs-subdir-external-provisioner](../dossiers/nfs-subdir-external-provisioner/README.md) | `Interop` | [kubernetes-sigs/nfs-subdir-external-provisioner](https://github.com/kubernetes-sigs/nfs-subdir-external-provisioner) | `tier4-interop` | 9 | 6 | 0 | 15 | 0 |
 | [nginx](../dossiers/nginx/README.md) | `Interop` | [nginx/nginx](https://github.com/nginx/nginx) | `tier4-interop` | 11 | 5 | 0 | 16 | 0 |
 | [nifi](../dossiers/nifi/README.md) | `Interop` | — | `none` | 12 | 5 | 0 | 17 | 0 |
 | [nightmail](../dossiers/nightmail/README.md) | `Disqualified` | [anomalyco/nightmail](https://github.com/anomalyco/nightmail) | `none` | 14 | 13 | 0 | 1 | 24 |
@@ -40307,6 +40537,9 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [seaweedfs](../dossiers/seaweedfs/README.md) | `Interop` | [seaweedfs/seaweedfs](https://github.com/seaweedfs/seaweedfs) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
 | [sec-bench](../dossiers/sec-bench/README.md) | `Interop` | [SEC-bench/SEC-bench](https://github.com/SEC-bench/SEC-bench) | `tier4-interop` | 16 | 6 | 0 | 22 | 0 |
 | [secrets-store-csi-driver](../dossiers/secrets-store-csi-driver/README.md) | `Interop` | [kubernetes-sigs/secrets-store-csi-driver](https://github.com/kubernetes-sigs/secrets-store-csi-driver) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
+| [secrets-store-csi-driver-provider-aws](../dossiers/secrets-store-csi-driver-provider-aws/README.md) | `Interop` | [aws/secrets-store-csi-driver-provider-aws](https://github.com/aws/secrets-store-csi-driver-provider-aws) | `tier4-interop` | 8 | 6 | 0 | 14 | 0 |
+| [secrets-store-csi-driver-provider-azure](../dossiers/secrets-store-csi-driver-provider-azure/README.md) | `Interop` | [Azure/secrets-store-csi-driver-provider-azure](https://github.com/Azure/secrets-store-csi-driver-provider-azure) | `tier4-interop` | 8 | 6 | 0 | 14 | 0 |
+| [secrets-store-csi-driver-provider-gcp](../dossiers/secrets-store-csi-driver-provider-gcp/README.md) | `Interop` | [GoogleCloudPlatform/secrets-store-csi-driver-provider-gcp](https://github.com/GoogleCloudPlatform/secrets-store-csi-driver-provider-gcp) | `tier4-interop` | 8 | 6 | 0 | 14 | 0 |
 | [security-benchmarks](../dossiers/security-benchmarks/README.md) | `Interop` | [meta-llama/purplellama](https://github.com/meta-llama/purplellama) | `tier4-interop` | 14 | 9 | 0 | 10 | 9 |
 | [semgrep](../dossiers/semgrep/README.md) | `Interop` | [semgrep/semgrep](https://github.com/semgrep/semgrep) | `tier4-interop` | 21 | 12 | 0 | 8 | 12 |
 | [senpi](../dossiers/senpi/README.md) | `Interop` | [code-yeongyu/senpi](https://github.com/code-yeongyu/senpi) | `tier4-interop` | 23 | 13 | 0 | 26 | 5 |
@@ -40316,6 +40549,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [shannon](../dossiers/shannon/README.md) | `Interop` | [KeygraphHQ/shannon](https://github.com/KeygraphHQ/shannon) | `tier4-interop` | 19 | 14 | 0 | 0 | 14 |
 | [shell-gpt](../dossiers/shell-gpt/README.md) | `Supersede` | [TheR1D/shell_gpt](https://github.com/TheR1D/shell_gpt) | `tier2-supersede` | 15 | 6 | 0 | 21 | 0 |
 | [sherpa-onnx](../dossiers/sherpa-onnx/README.md) | `Foundation` | [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | `tier3-foundation` | 19 | 14 | 0 | 5 | 28 |
+| [sig-storage-local-static-provisioner](../dossiers/sig-storage-local-static-provisioner/README.md) | `Interop` | [kubernetes-sigs/sig-storage-local-static-provisioner](https://github.com/kubernetes-sigs/sig-storage-local-static-provisioner) | `tier4-interop` | 8 | 6 | 0 | 14 | 0 |
 | [signoz](../dossiers/signoz/README.md) | `Disqualified` | [SigNoz/signoz](https://github.com/SigNoz/signoz) | `none` | 12 | 5 | 0 | 17 | 0 |
 | [sigstore](../dossiers/sigstore/README.md) | `Foundation` | [sigstore/sigstore](https://github.com/sigstore/sigstore) | `tier3-foundation` | 20 | 14 | 0 | 8 | 26 |
 | [silero-vad](../dossiers/silero-vad/README.md) | `Foundation` | [snakers4/silero-vad](https://github.com/snakers4/silero-vad) | `tier3-foundation` | 18 | 13 | 0 | 5 | 26 |

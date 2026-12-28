@@ -314,6 +314,7 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `IBM/argocd-vault-plugin` | [argocd-vault-plugin](./argocd-vault-plugin/README.md) | Transferred to `argoproj-labs/argocd-vault-plugin` (verified 2026-12-28) |
 | `Sheridan/smartctl_exporter` | [smartctl-exporter](./smartctl-exporter/README.md) | Transferred to `prometheus-community/smartctl_exporter` (verified 2026-12-28) |
 | `povilasv/systemd_exporter` | [systemd-exporter](./systemd-exporter/README.md) | Transferred to `prometheus-community/systemd_exporter` (verified 2026-12-28) |
+| `aws/aws-fsx-csi-driver` | [aws-fsx-csi-driver](./aws-fsx-csi-driver/README.md) | Transferred to `kubernetes-sigs/aws-fsx-csi-driver` (verified 2026-12-28) |
 
 ---
 

@@ -948,6 +948,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: aws-fsx-csi-driver
+    name: AWS FSx for Lustre CSI Driver
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/aws-fsx-csi-driver/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/aws-fsx-csi-driver
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: aws-load-balancer-controller
     name: AWS Load Balancer Controller
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -2781,6 +2793,30 @@ sources:
     local_checkout: null
     upstream_repo: stravu/crystal
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: csi-driver-nfs
+    name: NFS CSI Driver
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/csi-driver-nfs/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-csi/csi-driver-nfs
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: csi-driver-smb
+    name: SMB CSI Driver
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/csi-driver-smb/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-csi/csi-driver-smb
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -8112,6 +8148,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: nfs-subdir-external-provisioner
+    name: NFS Subdir External Provisioner
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/nfs-subdir-external-provisioner/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/nfs-subdir-external-provisioner
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: nginx
     name: NGINX
     track: "Section 16B. Cloud-Native Container, Orchestration & Infrastructure Targets"
@@ -10524,6 +10572,42 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: secrets-store-csi-driver-provider-aws
+    name: Secrets Store CSI Driver Provider AWS
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/secrets-store-csi-driver-provider-aws/README.md
+    local_checkout: null
+    upstream_repo: aws/secrets-store-csi-driver-provider-aws
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: secrets-store-csi-driver-provider-azure
+    name: Secrets Store CSI Driver Provider Azure
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE verified)"
+    dossier_path: dossiers/secrets-store-csi-driver-provider-azure/README.md
+    local_checkout: null
+    upstream_repo: Azure/secrets-store-csi-driver-provider-azure
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: secrets-store-csi-driver-provider-gcp
+    name: Secrets Store CSI Driver Provider GCP
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/secrets-store-csi-driver-provider-gcp/README.md
+    local_checkout: null
+    upstream_repo: GoogleCloudPlatform/secrets-store-csi-driver-provider-gcp
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: security-benchmarks
     name: Security Benchmarks and Red-Team Harnesses
     track: "Section 6. Security, Vulnerability and Code-Review Agentic Harnesses"
@@ -10629,6 +10713,18 @@ sources:
     local_checkout: null
     upstream_repo: k2-fsa/sherpa-onnx
     poll_tier: tier3-foundation
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: sig-storage-local-static-provisioner
+    name: Local Volume Static Provisioner
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/sig-storage-local-static-provisioner/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/sig-storage-local-static-provisioner
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -37829,6 +37925,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 980de8b4d62db701
+  - id: FEAT-AWS-FSX-CSI-DRIVER-001
+    kind: feature
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Amazon FSx for Lustre CSI driver (pkg/driver, pkg/cloud)"
+    summary: "Implements the CSI specification to provision, mount, and delete high-throughput POSIX FSx for Lustre filesystems for HPC and ML/AI workloads on Kubernetes."
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb2b408661eb334e
+  - id: FEAT-AWS-FSX-CSI-DRIVER-002
+    kind: feature
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Split operating modes (--mode)
+    summary: "Runs in all, controller, or node mode via pflag options (cmd/options/server_options.go)."
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2884652deae4dd81
+  - id: FEAT-AWS-FSX-CSI-DRIVER-003
+    kind: feature
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: TLS-capable Prometheus metrics (pkg/metrics)
+    summary: Serves /metrics on --http-endpoint with optional TLS via --metrics-cert-file and --metrics-key-file; controller mode registers AWS API metrics.
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 362d1d6aa8d2f6d2
+  - id: FEAT-AWS-FSX-CSI-DRIVER-004
+    kind: feature
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Resource tagging (--extra-tags)
+    summary: Attaches custom AWS tags to dynamically provisioned FSx filesystems for cost allocation and governance.
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8fb7eaa4189900d3
+  - id: FEAT-AWS-FSX-CSI-DRIVER-005
+    kind: feature
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Structured JSON logging (logsapi.JSONLogFormat)
+    summary: Supports structured JSON logs alongside Kubernetes featuregate integration (cmd/main.go).
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3f60e09b9ec10239
+  - id: FEAT-AWS-FSX-CSI-DRIVER-006
+    kind: feature
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "AWS SDK v2 (v1.47.8, service/fsx v1.74.11, feature/ec2/imds v1.20.8)"
+    summary: Uses modern AWS SDK v2 clients on go 1.27.0.
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0342087add7a9998
+  - id: FEAT-AWS-FSX-CSI-DRIVER-007
+    kind: feature
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 AWS FSx for Lustre CSI Driver strictly as an optional external AWS HPC/ML storage Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c94739a9b1b1bb1f
+  - id: FEAT-AWS-FSX-CSI-DRIVER-008
+    kind: feature
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 FSx for Lustre CSI driver (v1.12.0, 145 stars, 106 forks..."
+    summary: "Offers the official Apache-2.0 FSx for Lustre CSI driver (v1.12.0, 145 stars, 106 forks, 9 open issues) with AWS SDK v2, Go 1.27.0, TLS-capable /metrics, JSON logging, --extra-t..."
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 305db98561ec5d99
   - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-001
     kind: feature
     source_slug: aws-load-balancer-controller
@@ -84649,6 +84905,326 @@ items:
     approved_at: 2026-12-20
     decision_note: "Approved clean-room MIT pure-Rust concept from Disqualified dossier; zero code, prompt, or schema reuse."
     fingerprint: f9922445d16335e2
+  - id: FEAT-CSI-DRIVER-NFS-001
+    kind: feature
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CSI plugin (nfs.csi.k8s.io, spec v1.11.0, csi-lib-utils v0.9.0)"
+    summary: GA driver supporting Kubernetes 1.21+ on Linux worker nodes against existing NFSv3 or NFSv4 servers.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 955896d2f9d879bb
+  - id: FEAT-CSI-DRIVER-NFS-002
+    kind: feature
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dynamic subdirectory provisioning & lifecycle
+    summary: "Creates, mounts, and deletes volume subdirectories beneath configured NFS exports via StorageClass parameters (docs/driver-parameters.md)."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ee6882fe788a1e16
+  - id: FEAT-CSI-DRIVER-NFS-003
+    kind: feature
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Snapshot & cloning support
+    summary: "Supports CSI snapshots and volume cloning with optional tar-based archiving, compression (--enable-snapshot-compression), and size/file bounds (--max-snapshot-archive-size, --ma..."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 79d379b3b6632b3e
+  - id: FEAT-CSI-DRIVER-NFS-004
+    kind: feature
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: fsGroupPolicy configuration
+    summary: Made configurable in the v4.13.6 Helm chart so workloads align mount ownership with pod security contexts.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d464b6ebac8faa7b
+  - id: FEAT-CSI-DRIVER-NFS-005
+    kind: feature
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Deletion policy controls
+    summary: Supports --default-ondelete-policy and --remove-archived-volume-path to govern archival versus removal on DeleteVolume.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7199e443b293c805
+  - id: FEAT-CSI-DRIVER-NFS-006
+    kind: feature
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container scan & Go hygiene (.trivyignore, .golangci.yml, vendor/)"
+    summary: Pins dependencies in vendor/ and tracks explicit Trivy scan ignores across releases.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f563065514903178
+  - id: FEAT-CSI-DRIVER-NFS-007
+    kind: feature
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 NFS CSI Driver strictly as an optional external Kubernetes RWX storage Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b32785ed09850663
+  - id: FEAT-CSI-DRIVER-NFS-008
+    kind: feature
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers a GA Apache-2.0 CSI driver (v4.13.6, 1352 stars, 328 forks, 3 open issues) for..."
+    summary: "Delivers a GA Apache-2.0 CSI driver (v4.13.6, 1352 stars, 328 forks, 3 open issues) for NFSv3/NFSv4 with snapshots, cloning, configurable fsGroupPolicy, and rapid 2026 CVE patch..."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e05a0244306602d3
+  - id: FEAT-CSI-DRIVER-SMB-001
+    kind: feature
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dual-OS CSI plugin (smb.csi.k8s.io)
+    summary: GA driver supporting Kubernetes 1.21+ across both Linux and Windows worker nodes (via csi-proxy v0.2.2+ or Windows HostProcess containers).
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ac3946989e055f2b
+  - id: FEAT-CSI-DRIVER-SMB-002
+    kind: feature
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dynamic SMB subdirectory provisioning
+    summary: Creates and mounts subdirectories beneath existing SMB shares via Kubernetes PVCs.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3cb873235cae04cf
+  - id: FEAT-CSI-DRIVER-SMB-003
+    kind: feature
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Windows encryption default (--require-privacy-for-global-mapping)
+    summary: "Defaults to true, passing -RequirePrivacy $true to New-SmbGlobalMapping on Windows HostProcess nodes to encrypt SMB traffic."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7f3c00858aa1b32a
+  - id: FEAT-CSI-DRIVER-SMB-004
+    kind: feature
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Kerberos authentication support
+    summary: Configures --krb5-cache-directory and --krb5-prefix for domain-joined SMB environments.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 086fcd62e58bc7ba
+  - id: FEAT-CSI-DRIVER-SMB-005
+    kind: feature
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Unmount cleanup (--remove-smb-mapping-during-unmount)
+    summary: Defaults to true to clear stale Windows SMB mappings during pod teardown.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f4aebb951ec1595b
+  - id: FEAT-CSI-DRIVER-SMB-006
+    kind: feature
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go compatibility (godebug winsymlink=0)
+    summary: Pins Windows symlink behavior explicitly inside go.mod.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 276698de577f57d2
+  - id: FEAT-CSI-DRIVER-SMB-007
+    kind: feature
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 SMB CSI Driver strictly as an optional external cross-OS file-storage Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d9cfde2539033298
+  - id: FEAT-CSI-DRIVER-SMB-008
+    kind: feature
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a GA Apache-2.0 dual-OS CSI driver (v1.20.4, 678 stars, 176 forks, 3 open issues..."
+    summary: "Offers a GA Apache-2.0 dual-OS CSI driver (v1.20.4, 678 stars, 176 forks, 3 open issues) covering Linux and Windows with Kerberos flags, SMB encryption defaults, and active 2026..."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 073aa42fe640af2c
   - id: FEAT-CSI-DRIVER-SPIFFE-001
     kind: feature
     source_slug: csi-driver-spiffe
@@ -213049,6 +213625,186 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c4e87ce03336ac93
+  - id: FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-001
+    kind: feature
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External provisioner library (sigs.k8s.io/sig-storage-lib-external-provisioner/v6/contr...
+    summary: Watches Kubernetes PersistentVolumeClaim objects and creates PersistentVolume objects against an existing NFS server.
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L40
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b9beedf14e88619f
+  - id: FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-002
+    kind: feature
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Subdirectory naming (cmd/nfs-subdir-external-provisioner/provisioner.go)
+    summary: "Provisions directories formatted as ${namespace}-${pvcName}-${pvName} under /persistentvolumes."
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L41
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 132fee0c647fdc05
+  - id: FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-003
+    kind: feature
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Path pattern interpolation
+    summary: "Parses ${.PVC.(labels/annotations).*/...} expressions via regular expression matching to construct custom directory templates."
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L42
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cf872c23a6dccd12
+  - id: FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-004
+    kind: feature
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-arch container packaging (Dockerfile, Dockerfile.multiarch, cloudbuild.yaml)"
+    summary: Builds container images for multiple architectures with vendored dependencies under vendor/.
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L43
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dc3e9e039b0eaacd
+  - id: FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-005
+    kind: feature
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Helm chart distribution (charts/nfs-subdir-external-provisioner/)
+    summary: "Installs StorageClass, RBAC, Deployment, and NFS server settings cleanly."
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L44
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eba9b0e93011ff3b
+  - id: FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-006
+    kind: feature
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Maintenance cadence (go 1.26 vs. 4.0.18 tag)
+    summary: "Dependency updates push to master through 2026-11-16, while the latest tagged release stays at 2023-03-13."
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L45
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e94c81fea5f84994
+  - id: FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-007
+    kind: feature
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Testing gap
+    summary: Upstream README.md notes automated end-to-end tests remain pending after the migration from kubernetes-incubator/external-storage.
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L46
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a4e75295e2668fcf
+  - id: FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-008
+    kind: feature
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 NFS Subdir External Provisioner strictly as an optional legacy external Interop storage target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L47
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 76bf3d5d06c630c5
+  - id: FEAT-NFS-SUBDIR-EXTERNAL-PROVISIONER-009
+    kind: feature
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides a widely adopted Apache-2.0 external provisioner (3054 stars, 835 forks, 4 ope..."
+    summary: "Provides a widely adopted Apache-2.0 external provisioner (3054 stars, 835 forks, 4 open issues) that turns any existing NFS export into dynamic Kubernetes PVCs with minimal setup."
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L196
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cc7ba6d6f755ccf0
   - id: FEAT-NGINX-001
     kind: feature
     source_slug: nginx
@@ -275609,6 +276365,486 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d0c930c3764a178a
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-001
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: gRPC provider (sigs.k8s.io/secrets-store-csi-driver/provider/v1alpha1)
+    summary: Listens on a Unix socket inside --provider-volume (/var/run/secrets-store-csi-providers) and serves secret payloads to secrets-store-csi-driver.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L39
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1b039c3b2812c77e
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-002
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: AWS Secrets Manager & SSM Parameter Store
+    summary: Fetches secrets and hierarchical parameters for pod inline CSI volumes.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L40
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2a6dc2ba9009f105
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-003
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: EKS identity integration
+    summary: "Supports IRSA and EKS Pod Identity (EKS 1.24+) plus assumeRoleArn inside SecretProviderClass (3.2.0), running on EC2 node groups (EKS 1.17+; Fargate node groups are not supported)."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L41
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5fb4823b3d82ae2c
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-004
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Token Optimization
+    title: Private networking & STS FIPS (4.0.0)
+    summary: "Adds a private networking flag (PR #735) and restores STS FIPS endpoints during service-account token exchange."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L42
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 65fce6191ba92ed4
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-005
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "API rate tuning (--qps, --burst)"
+    summary: Queries the Kubernetes API server to resolve pod region and service-account IAM role ARN; operators tune --qps (5) and --burst (10) to prevent client-side throttling.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L43
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: abc813db098102da
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-006
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Write delegation (--driver-writes-secrets)
+    summary: Defaults to false (plugin writes files directly); optional flag delegates secret file writing back to the CSI driver.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L44
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d009a87d11ad971f
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-007
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps secrets outside child processes inside pure-Rust srx-vault / srx-secrets and classifies Apache-2.0 Secrets Store CSI Driver Provider AWS strictly as an optional ext...
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L45
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0cc066ceda3f69d7
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-008
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Token Optimization
+    title: "Ships the official Apache-2.0 AWS provider (4.0.0, 601 stars, 177 forks, 28 open issues..."
+    summary: "Ships the official Apache-2.0 AWS provider (4.0.0, 601 stars, 177 forks, 28 open issues) with private networking, STS FIPS token exchange, assumeRoleArn, and zero published advi..."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L197
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: abdebdc6e6c9a432
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-001
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: gRPC provider (sigs.k8s.io/secrets-store-csi-driver/provider/v1alpha1)
+    summary: Listens on --endpoint (unix:///tmp/azure.sock) with gRPC health checks (grpc_health_v1).
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L39
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9f25260b6335616c
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-002
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Azure Key Vault integration (azcore, azidentity, azcertificates)"
+    summary: "Mounts secrets, keys, and certificates into pod inline CSI volumes across Linux, Windows (windows.Dockerfile), and Azure Arc (arc/)."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L40
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9afcb14a2091272b
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-003
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Sovereign cloud selector (--cloud-name)
+    summary: "Supports AzurePublicCloud (default), AzureUSGovernmentCloud, AzureChinaCloud, AzureGermanCloud, and AzureStackCloud."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L41
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b8afc259604eb5d
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-004
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: PEM chain & certificate splitting
+    summary: "--construct-pem-chain (true) rebuilds SERVER, INTERMEDIATE, ROOT chains; --write-cert-and-key-in-separate-files writes <secret-name>.crt and <secret-name>.key alongside the comb..."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L42
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f1469dd00c9131a3
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-005
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Pod context & socket hardening (v1.8.1)
+    summary: "Validates pod context and secures Unix socket permissions with umask (PR #1981)."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L43
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 01dbff76547e4cf0
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-006
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Health & telemetry
+    summary: "Serves /healthz on --healthz-port (8989), Prometheus metrics on --prometheus-port (8898), and optional pprof on --pprof-port (6060)."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L44
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 05644658e562e280
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-007
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local secrets outside child processes inside pure-Rust srx-vault / srx-secrets and classifies MIT Secrets Store CSI Driver Provider Azure strictly as an optional ex...
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L45
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ef416b5dd57e7299
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-008
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers a well-governed MIT Key Vault provider (v1.8.2, 465 stars, 222 forks, 31 open ..."
+    summary: "Delivers a well-governed MIT Key Vault provider (v1.8.2, 465 stars, 222 forks, 31 open issues) with root SECURITY.md, sovereign cloud flags, Windows/Arc support, and v1.8.1 Unix..."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L195
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 88977a5336b41f9c
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-001
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: gRPC provider (sigs.k8s.io/secrets-store-csi-driver/provider/v1alpha1)
+    summary: Requires secrets-store-csi-driver v1.0.1+ and serves Secret Manager and Parameter Manager payloads to pods.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L39
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 256b279d462a1557
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-002
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "GKE Workload Identity authentication (auth/, cloud.google.com/go/iam/credentials/apiv1)"
+    summary: "Authenticates requests using the pod's bound Google service account rather than static JSON key files."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L40
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 153a9e3987d871ef
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-003
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Connection pooling
+    summary: Tunes Secret Manager and IAM gRPC client pools separately via --sm_connection_pool_size (5) and --iam_connection_pool_size (5).
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L41
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 42f9d8bc8327eae8
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-004
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Regional Artifact Registry distribution (v1.23.0)
+    summary: "Publishes plugin images across us-docker.pkg.dev, europe-docker.pkg.dev, and asia-docker.pkg.dev."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L42
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 621f2560294321d0
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-005
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Observability (csrmetrics/, otel/exporters/prometheus)"
+    summary: Exposes Prometheus metrics on --metrics_addr (:8095) with JSON structured logging enabled by default (--log-format-json=true).
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L43
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f8375d7db0feea10
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-006
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go toolchain currency (go 1.27.5)
+    summary: Ships aggressive monthly releases keeping gRPC and Go versions current (v1.18.0 through v1.23.0 across Q3–Q4 2026).
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L44
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 505915d67c153449
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-007
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps local secrets outside child processes inside pure-Rust srx-vault / srx-secrets and classifies Apache-2.0 Secrets Store CSI Driver Provider GCP strictly as an option...
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L45
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d5b61151949001d8
+  - id: FEAT-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-008
+    kind: feature
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 GCP provider (v1.23.0, 266 stars, 70 forks, 23 open issu..."
+    summary: "Offers the official Apache-2.0 GCP provider (v1.23.0, 266 stars, 70 forks, 23 open issues) with fast monthly updates, Go 1.27.5, regional Artifact Registry images, OTel Promethe..."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L196
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 346055abcff99366
   - id: FEAT-SECURITY-BENCHMARKS-001
     kind: feature
     source_slug: security-benchmarks
@@ -278789,6 +280025,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 30a2f860df4db54c
+  - id: FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-001
+    kind: feature
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Static local PV discovery (pkg/watcher, pkg/controller)"
+    summary: Scans configured host discovery directories every --discovery-period (10s) and registers pre-allocated Filesystem mounts or Block devices as Kubernetes PersistentVolume objects ...
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 950e93308fb4d587
+  - id: FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-002
+    kind: feature
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: No dynamic provisioning
+    summary: Explicitly requires administrators to pre-format or pre-allocate local host disks before discovery.
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 681e523c9d5b92d1
+  - id: FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-003
+    kind: feature
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Disk cleanup & deletion (pkg/deleter)
+    summary: "Wipes and releases local volumes when PVCs are released, paired with the companion node-cleanup-controller Helm chart."
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 44cd2af80651c462
+  - id: FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-004
+    kind: feature
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Prometheus metrics endpoint (pkg/metrics, pkg/metrics/collectors)"
+    summary: Serves discovery and volume state metrics plus readiness checks at --listen-address (:8080) and --metrics-path (/metrics).
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cde3b75106a18c20
+  - id: FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-005
+    kind: feature
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Windows compatibility (github.com/kubernetes-csi/csi-proxy/client v1.0.2)
+    summary: Includes client hooks for local storage integration alongside Linux nodes.
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f746846a9f95d7e7
+  - id: FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-006
+    kind: feature
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: GA maturity
+    summary: "General Availability since Kubernetes 1.14, with active pushes through 2026-12-23."
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd2b255751ec5775
+  - id: FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-007
+    kind: feature
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Local Volume Static Provisioner strictly as an optional external bare-metal/local-disk Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2c60cd0a94348178
+  - id: FEAT-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-008
+    kind: feature
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the official GA Apache-2.0 static local PV provisioner (v2.10.0, 1213 stars, 3..."
+    summary: "Provides the official GA Apache-2.0 static local PV provisioner (v2.10.0, 1213 stars, 348 forks, 11 open issues) covering both Filesystem and raw Block disks with zero published..."
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L195
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2b5ef33c250ea2e7
   - id: FEAT-SIGNOZ-001
     kind: feature
     source_slug: signoz
@@ -345669,6 +347065,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 1352eba30f318555
+  - id: PAIN-AWS-FSX-CSI-DRIVER-001
+    kind: pain-point
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: FSx for Lustre CSI vs. aws-efs-csi-driver
+    summary: Optimized for high-throughput parallel POSIX ML/HPC workloads rather than general-purpose elastic NFS shares.
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 671a64efeab4f1a1
+  - id: PAIN-AWS-FSX-CSI-DRIVER-002
+    kind: pain-point
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: AWS-only lock-in
+    summary: Coupled directly to Amazon FSx APIs (service/fsx v1.74.11) and EC2/EKS networking.
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c88ca4a2c16baa3b
+  - id: PAIN-AWS-FSX-CSI-DRIVER-003
+    kind: pain-point
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b3ddc41a2a102621
+  - id: PAIN-AWS-FSX-CSI-DRIVER-004
+    kind: pain-point
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Provisioning high-cost dynamic cloud filesystems without mandatory cost-allocation tags...
+    summary: Provisioning high-cost dynamic cloud filesystems without mandatory cost-allocation tags (--extra-tags).
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9f14df2b78ba0c13
+  - id: PAIN-AWS-FSX-CSI-DRIVER-005
+    kind: pain-point
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing unencrypted Prometheus endpoints or lacking a root README.md / SECURITY.md.
+    summary: Exposing unencrypted Prometheus endpoints or lacking a root README.md / SECURITY.md.
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6ebc5f7f98602b2b
+  - id: PAIN-AWS-FSX-CSI-DRIVER-006
+    kind: pain-point
+    source_slug: aws-fsx-csi-driver
+    source_name: AWS FSx for Lustre CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding cloud-specific Go CSI drivers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding cloud-specific Go CSI drivers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/aws-fsx-csi-driver/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c23dab4b4734d69a
   - id: PAIN-AWS-LOAD-BALANCER-CONTROLLER-001
     kind: pain-point
     source_slug: aws-load-balancer-controller
@@ -372249,6 +373765,246 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 8a5865f777907524
+  - id: PAIN-CSI-DRIVER-NFS-001
+    kind: pain-point
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: CSI driver (nfs.csi.k8s.io) vs. legacy nfs-subdir-external-provisioner
+    summary: "Adds CSI snapshots, cloning, fsGroupPolicy, and active 2026 CVE patching, while running both controller and node DaemonSet pods."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d6f1d26ef1085f08
+  - id: PAIN-CSI-DRIVER-NFS-002
+    kind: pain-point
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Linux-only nodes
+    summary: Targets Linux nodes (NFSv3/NFSv4); mixed Linux/Windows deployments pair with csi-driver-smb (v1.20.4).
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ceef91370a0723d1
+  - id: PAIN-CSI-DRIVER-NFS-003
+    kind: pain-point
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d7e6cdc94b42419
+  - id: PAIN-CSI-DRIVER-NFS-004
+    kind: pain-point
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Leaving default unbounded (0) snapshot archive limits in multi-tenant environments.
+    summary: Leaving default unbounded (0) snapshot archive limits in multi-tenant environments.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 29ccc48514272fc5
+  - id: PAIN-CSI-DRIVER-NFS-005
+    kind: pain-point
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Ignoring .trivyignore entries across patch releases.
+    summary: Ignoring .trivyignore entries across patch releases.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8a9625b9e8cf0780
+  - id: PAIN-CSI-DRIVER-NFS-006
+    kind: pain-point
+    source_slug: csi-driver-nfs
+    source_name: NFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go CSI daemons inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go CSI daemons inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-nfs/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0c96cdcd9ef88aed
+  - id: PAIN-CSI-DRIVER-SMB-001
+    kind: pain-point
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: SMB CSI driver vs. csi-driver-nfs
+    summary: "Supports both Linux and Windows worker nodes, at the cost of csi-proxy/HostProcess complexity and SMB credential lifecycle management."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a815284d3c7ab67f
+  - id: PAIN-CSI-DRIVER-SMB-002
+    kind: pain-point
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Kerberos vs. static Secrets
+    summary: Kerberos reduces static password sprawl but demands domain-joined ticket rotation (--krb5-cache-directory).
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f818a094d5d8e646
+  - id: PAIN-CSI-DRIVER-SMB-003
+    kind: pain-point
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb7550d3bc38e500
+  - id: PAIN-CSI-DRIVER-SMB-004
+    kind: pain-point
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Disabling SMB encryption (--require-privacy-for-global-mapping=false) on Windows HostPr...
+    summary: Disabling SMB encryption (--require-privacy-for-global-mapping=false) on Windows HostProcess nodes.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 51f5845a396618c7
+  - id: PAIN-CSI-DRIVER-SMB-005
+    kind: pain-point
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on long-lived static SMB passwords when Kerberos is available.
+    summary: Relying on long-lived static SMB passwords when Kerberos is available.
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 42f8e5d23725f870
+  - id: PAIN-CSI-DRIVER-SMB-006
+    kind: pain-point
+    source_slug: csi-driver-smb
+    source_name: SMB CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go CSI drivers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go CSI drivers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/csi-driver-smb/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 01e43424dafc3fb0
   - id: PAIN-CSI-DRIVER-SPIFFE-001
     kind: pain-point
     source_slug: csi-driver-spiffe
@@ -439389,6 +441145,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a2879be315e94dcc
+  - id: PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-001
+    kind: pain-point
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Legacy external provisioner vs. CSI driver (csi-driver-nfs)
+    summary: "Simpler single-Deployment setup for existing NFS shares, but lacks CSI snapshots, cloning, and active tagged releases."
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L104
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9f2f42f20360d75e
+  - id: PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-002
+    kind: pain-point
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go controller vs. pure Rust
+    summary: "Kept strictly outside Sharbh's pure-Rust runtime (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L105
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 71328db9de4d9761
+  - id: PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-003
+    kind: pain-point
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shared root NFS export vs. isolated per-volume auth
+    summary: All dynamic subdirectories live beneath one mounted export path (/persistentvolumes).
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L106
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 79d2c159b8605d31
+  - id: PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-004
+    kind: pain-point
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Operating unversioned production controllers across multi-year release tag gaps.
+    summary: Operating unversioned production controllers across multi-year release tag gaps.
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L206
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2165f9a545ea390c
+  - id: PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-005
+    kind: pain-point
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Sharing a single flat parent NFS export across untrusted tenants without ACL isolation.
+    summary: Sharing a single flat parent NFS export across untrusted tenants without ACL isolation.
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L207
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3ff710b729e9b46d
+  - id: PAIN-NFS-SUBDIR-EXTERNAL-PROVISIONER-006
+    kind: pain-point
+    source_slug: nfs-subdir-external-provisioner
+    source_name: NFS Subdir External Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding legacy Go Kubernetes provisioners inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding legacy Go Kubernetes provisioners inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/nfs-subdir-external-provisioner/README.md#L208
+    sharbh_owner: srx-policy
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a64c39d37d126c8b
   - id: PAIN-NGINX-001
     kind: pain-point
     source_slug: nginx
@@ -473129,6 +475005,366 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3b41109d629870d8
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-001
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: CSI secret mounts vs. Sharbh srx-secrets
+    summary: "Bridges existing applications expecting mounted files in EKS, while exposing secret bytes inside container filesystems rather than keeping secrets outside child processes."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L105
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 087c1e59ab2e17ac
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-002
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: DaemonSet plugin vs. External Secrets Operator
+    summary: "Avoids persisting plain Kubernetes Secret objects by default, at the cost of requiring a node DaemonSet and EC2 node groups."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L106
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 77053f54487f8732
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-003
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L107
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d668ad7036173f13
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-004
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Mounting plaintext secret files directly where untrusted child processes or coding agen...
+    summary: Mounting plaintext secret files directly where untrusted child processes or coding agents can inspect them.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L207
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9ef412ee26a6762d
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-005
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping cloud security plugins without a root SECURITY.md or SECURITY_CONTACTS file.
+    summary: Shipping cloud security plugins without a root SECURITY.md or SECURITY_CONTACTS file.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L208
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b1b15cdda678b005
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AWS-006
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-aws
+    source_name: Secrets Store CSI Driver Provider AWS
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-aws/README.md#L209
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1be4ff47ab03e725
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-001
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Azure Key Vault CSI provider vs. Sharbh srx-secrets
+    summary: "Integrates cleanly with AKS, Windows, and sovereign Azure clouds, while placing decrypted secret bytes on pod-readable filesystems."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L103
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 575877da961fedc3
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-002
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: v1.8.2 cadence (go 1.25.11)
+    summary: Slightly slower release tempo in the second half of 2026 compared with AWS (4.0.0) and GCP (v1.23.0).
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L104
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bd8794fa6ab39b44
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-003
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L105
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9dd9e2601564f941
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-004
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing decrypted secrets as files readable by arbitrary child processes inside a cont...
+    summary: Exposing decrypted secrets as files readable by arbitrary child processes inside a container.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L205
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 699376a7e322c1ec
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-005
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Leaving profiling endpoints (--enable-pprof) enabled inside production deployments.
+    summary: Leaving profiling endpoints (--enable-pprof) enabled inside production deployments.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L206
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 22b5ec84d7f8cb32
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-AZURE-006
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-azure
+    source_name: Secrets Store CSI Driver Provider Azure
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-azure/README.md#L207
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e334c1be0ccb7743
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-001
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: GCP Secret Manager CSI provider vs. Sharbh srx-secrets
+    summary: "Gives GKE workloads Workload Identity access to Secret Manager and Parameter Manager, while placing plaintext secret files inside container filesystems."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L104
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31e5e2986bfd9f19
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-002
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Fast release churn (v1.18.0 -> v1.23.0 in 3 months)
+    summary: Keeps Go and gRPC current but demands regular DaemonSet rollouts.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L105
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 07195c2760a697f9
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-003
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L106
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4d5a4b523b9867c2
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-004
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing decrypted secret payloads as container files readable by child processes.
+    summary: Exposing decrypted secret payloads as container files readable by child processes.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L206
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e547808160ebd82b
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-005
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping cloud security plugins without a root SECURITY.md or SECURITY_CONTACTS file.
+    summary: Shipping cloud security plugins without a root SECURITY.md or SECURITY_CONTACTS file.
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L207
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d6167c85e8ac4b8
+  - id: PAIN-SECRETS-STORE-CSI-DRIVER-PROVIDER-GCP-006
+    kind: pain-point
+    source_slug: secrets-store-csi-driver-provider-gcp
+    source_name: Secrets Store CSI Driver Provider GCP
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding cloud-specific Go DaemonSets inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/secrets-store-csi-driver-provider-gcp/README.md#L208
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fd6d90073b029966
   - id: PAIN-SECURITY-BENCHMARKS-001
     kind: pain-point
     source_slug: security-benchmarks
@@ -474809,6 +477045,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 75ee2842e55c1c43
+  - id: PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-001
+    kind: pain-point
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Static local provisioner vs. dynamic local-path-provisioner
+    summary: "Eliminates directory-quota surprises on pre-formatted raw/NVMe disks, but gives up dynamic provisioning."
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 85f9bcf67d33d198
+  - id: PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-002
+    kind: pain-point
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Host-pinned node affinity vs. network storage
+    summary: "Maximizes local disk throughput, while losing pod mobility if a node fails."
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f53a23fa7d8ca6f5
+  - id: PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-003
+    kind: pain-point
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b5d145eb8d5c8484
+  - id: PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-004
+    kind: pain-point
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Granting broad host disk discovery mounts without explicit directory allowlists.
+    summary: Granting broad host disk discovery mounts without explicit directory allowlists.
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L205
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e27cd357ea4a1247
+  - id: PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-005
+    kind: pain-point
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Operating local-only stateful clusters without application-level replication or backup ...
+    summary: Operating local-only stateful clusters without application-level replication or backup testing.
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 441c466c9203c0b3
+  - id: PAIN-SIG-STORAGE-LOCAL-STATIC-PROVISIONER-006
+    kind: pain-point
+    source_slug: sig-storage-local-static-provisioner
+    source_name: Local Volume Static Provisioner
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding privileged Go storage DaemonSets inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding privileged Go storage DaemonSets inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/sig-storage-local-static-provisioner/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: da129a7795cdfedf
   - id: PAIN-SIGNOZ-001
     kind: pain-point
     source_slug: signoz
