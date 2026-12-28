@@ -845,3 +845,73 @@ async fn reconciled_relay_unique_hardening_guards() -> Result<(), Box<dyn std::e
     assert!(limiter.check_and_record("ip\u{200B}1", 100).is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn ff003_wildcard_preview_sni_validates_opaque_labels_and_forwards_ciphertext()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_relay::{build_test_client_hello, is_valid_opaque_preview_sni};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    let base = "preview.example.dev";
+    let valid_sni = "f-0123456789abcdef01234567.preview.example.dev";
+    assert!(is_valid_opaque_preview_sni(valid_sni, base).is_ok());
+
+    for bad in [
+        "feature-branch.preview.example.dev",
+        "a.f-0123456789abcdef01234567.preview.example.dev",
+        "f-0123456789abcdef0123456.preview.example.dev",
+        "f-0123456789abcdef01234567.other.example.dev",
+        "f-0123456789abcdef0123456g.preview.example.dev",
+    ] {
+        assert!(
+            is_valid_opaque_preview_sni(bad, base).is_err(),
+            "expected rejection for {bad}"
+        );
+    }
+
+    let backend = TcpListener::bind("127.0.0.1:0").await?;
+    let backend_addr = backend.local_addr()?;
+    let relay = BlindTlsRelayServer::new(RelayConfig::default())?;
+    assert!(
+        relay
+            .register_wildcard_preview_route("branch-leak.preview.example.dev", base, backend_addr)
+            .await
+            .is_err()
+    );
+    relay
+        .register_wildcard_preview_route(valid_sni, base, backend_addr)
+        .await?;
+
+    let hello = build_test_client_hello(valid_sni);
+    let expected = hello.clone();
+    let backend_task = tokio::spawn(async move {
+        let (mut sock, _) = backend.accept().await?;
+        let mut received = vec![0u8; expected.len()];
+        sock.read_exact(&mut received).await?;
+        assert_eq!(received, expected);
+        sock.write_all(b"OK_OPAQUE").await?;
+        Ok::<(), std::io::Error>(())
+    });
+
+    let relay_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let relay_addr = relay_listener.local_addr()?;
+    let relay_clone = relay.clone();
+    let relay_task = tokio::spawn(async move {
+        let (inbound, _) = relay_listener
+            .accept()
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        relay_clone.handle_stream(inbound).await
+    });
+
+    let mut client = TcpStream::connect(relay_addr).await?;
+    client.write_all(&hello).await?;
+    let mut ack = [0u8; 9];
+    client.read_exact(&mut ack).await?;
+    assert_eq!(&ack, b"OK_OPAQUE");
+    drop(client);
+    backend_task.await??;
+    let _ = relay_task.await;
+    Ok(())
+}

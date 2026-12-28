@@ -92,6 +92,40 @@ pub fn validate_sni_hostname(host: &str) -> Result<(), RelayError> {
     Ok(())
 }
 
+/// Validates an opaque single-label `FF-003` preview SNI (`f-<24hex>.<base_domain>`).
+pub fn is_valid_opaque_preview_sni(sni: &str, base_domain: &str) -> Result<(), RelayError> {
+    validate_sni_hostname(sni)?;
+    validate_sni_hostname(base_domain)?;
+    let sni_lower = sni.to_ascii_lowercase();
+    let base_lower = base_domain.to_ascii_lowercase();
+    let suffix = format!(".{base_lower}");
+    let Some(prefix) = sni_lower.strip_suffix(&suffix) else {
+        return Err(RelayError::ConfigInvalid {
+            detail: "preview SNI does not match configured wildcard base domain".to_owned(),
+        });
+    };
+    if prefix.contains('.') {
+        return Err(RelayError::ConfigInvalid {
+            detail: "preview SNI must use exactly one opaque label under base domain".to_owned(),
+        });
+    }
+    let Some(hex_part) = prefix.strip_prefix("f-") else {
+        return Err(RelayError::ConfigInvalid {
+            detail: "preview SNI label must start with 'f-'".to_owned(),
+        });
+    };
+    if hex_part.len() != 24
+        || !hex_part
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(RelayError::ConfigInvalid {
+            detail: "preview SNI label must be 'f-' followed by 24 lowercase hex digits".to_owned(),
+        });
+    }
+    Ok(())
+}
+
 enum ClientHelloState {
     Complete(String),
     NeedMoreBytes,
@@ -428,6 +462,17 @@ impl BlindTlsRelayServer {
         }
         guard.insert(key, target);
         Ok(())
+    }
+
+    /// Registers a validated opaque `FF-003` wildcard preview SNI route.
+    pub async fn register_wildcard_preview_route(
+        &self,
+        sni: &str,
+        base_domain: &str,
+        target: SocketAddr,
+    ) -> Result<(), RelayError> {
+        is_valid_opaque_preview_sni(sni, base_domain)?;
+        self.register_route(sni, target).await
     }
 
     /// Removes a previously registered SNI route.

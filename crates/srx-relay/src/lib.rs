@@ -60,7 +60,7 @@ pub use push::{
 };
 pub use sni::{
     BlindTlsRelayServer, MAX_SNI_ROUTES, build_test_client_hello, build_test_pqc_client_hello,
-    parse_client_hello_sni, validate_sni_hostname,
+    is_valid_opaque_preview_sni, parse_client_hello_sni, validate_sni_hostname,
 };
 
 /// Typed errors emitted by `srx-relay` (`specs/collab.md` Section 6.2).

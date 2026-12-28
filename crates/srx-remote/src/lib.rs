@@ -9,6 +9,7 @@ pub mod archive;
 pub mod cloud;
 pub mod devcontainer;
 pub mod dispatch;
+pub mod forward;
 pub mod layout;
 pub mod oauth;
 pub mod ssh;
@@ -40,6 +41,10 @@ pub use dispatch::{
     MeshRetryTracker, PeerProbeCandidate, PeerRateLimiter, PipelineGangCoordinator, StageHoldSlot,
     TeamVerifyPayload, check_donor_ram_prefilter, compute_mesh_cache_key, encode_hop_trailer,
     plan_mesh_cache_lru_eviction, prepare_team_verify_payload, verify_toolchain_parity,
+};
+pub use forward::{
+    MAX_FORWARD_TTL_SECS, MAX_WILDCARD_FORWARDS, MIN_FORWARD_PORT, RemoteForwardLease,
+    RemoteForwardPolicy, RemoteForwardRegistry, RemoteForwardRequest, WildcardHttpsZone,
 };
 pub use layout::{
     MAX_LAYOUT_DEPTH, MAX_LAYOUT_JSON_BYTES, MAX_LAYOUT_PANES, PaneLayoutNode, PaneSplitDirection,
