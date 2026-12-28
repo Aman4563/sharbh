@@ -221,7 +221,7 @@ impl SharbhDesktopView {
             } => {
                 let render_rel = payload.rel_path.clone();
                 let zoom_pct = (self.media_preview_zoom * 100.0).round() as u32;
-                let cached_key = format!("media::{}", payload.rel_path);
+                let cached_key = Self::media_preview_cache_key("", &payload.rel_path, 0);
                 let cache_hit = self.raster_cache.peek(&cached_key).is_some();
                 let worker_summary = self
                     .last_media_preview
@@ -605,27 +605,168 @@ impl SharbhDesktopView {
                 }
                 panel
             }
-            PreviewRenderOutput::RawFallback { reason, bytes_len } => div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_3()
-                .rounded(px(card_r))
-                .bg(rgba8_to_gpui(chrome.bg_recessed))
-                .border_1()
-                .border_color(rgba8_to_gpui(chrome.border_subtle))
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgba8_to_gpui(chrome.status_warn))
-                        .child(format!("Raw Fallback: {reason}")),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgba8_to_gpui(chrome.fg_muted))
-                        .child(format!("Payload size: {bytes_len} B")),
-                ),
+            PreviewRenderOutput::RawFallback { reason, bytes_len } => {
+                let lower_rel = payload.rel_path.to_ascii_lowercase();
+                let is_svg = lower_rel.ends_with(".svg") || lower_rel.ends_with(".svgz");
+                let mut panel = div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .rounded(px(card_r))
+                    .bg(rgba8_to_gpui(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgba8_to_gpui(chrome.status_warn))
+                            .child(format!("Raw Fallback: {reason}")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_muted))
+                            .child(format!("Payload size: {bytes_len} B")),
+                    );
+                if is_svg {
+                    let render_rel = payload.rel_path.clone();
+                    let zoom_pct = (self.media_preview_zoom * 100.0).round() as u32;
+                    let cached_key = Self::media_preview_cache_key("", &payload.rel_path, 0);
+                    let cache_hit = self.raster_cache.peek(&cached_key).is_some();
+                    let worker_summary = self
+                        .last_media_preview
+                        .as_ref()
+                        .filter(|p| p.rel_path == payload.rel_path)
+                        .map(|p| {
+                            let short_hash: String = p.blake3_hex.chars().take(12).collect();
+                            format!(
+                                "Worker: {} {}x{} | {} B | blake3:{} | cache:{} | zoom:{}%",
+                                p.format,
+                                p.width,
+                                p.height,
+                                p.png_bytes,
+                                short_hash,
+                                if cache_hit { "hit" } else { "miss" },
+                                zoom_pct
+                            )
+                        });
+                    panel = panel.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("btn-media-render-worker-svg")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(ctrl_r))
+                                    .bg(rgba8_to_gpui(chrome.accent_primary))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.accent_on_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let _ = this.render_workspace_media_async(
+                                            "",
+                                            render_rel.clone(),
+                                            512,
+                                            512,
+                                        );
+                                        cx.notify();
+                                    }))
+                                    .child("Render via Worker"),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-media-zoom-out-svg")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(ctrl_r))
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let _ = this.zoom_media_preview(0.8);
+                                        cx.notify();
+                                    }))
+                                    .child("-"),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-media-zoom-reset-svg")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(ctrl_r))
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let _ = this.reset_media_preview_zoom();
+                                        cx.notify();
+                                    }))
+                                    .child(format!("{zoom_pct}%")),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-media-zoom-in-svg")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(ctrl_r))
+                                    .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                    .text_xs()
+                                    .text_color(rgba8_to_gpui(chrome.fg_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let _ = this.zoom_media_preview(1.25);
+                                        cx.notify();
+                                    }))
+                                    .child("+"),
+                            ),
+                    );
+                    if let Some(decoded) = self.raster_cache.peek(&cached_key)
+                        && let Some(render_img) = decoded_raster_to_render_image(decoded)
+                    {
+                        let display_w =
+                            (decoded.width as f32 * self.media_preview_zoom).clamp(16.0, 1024.0);
+                        let aspect = decoded.height as f32 / (decoded.width.max(1) as f32);
+                        let display_h = (display_w * aspect).clamp(16.0, 1024.0);
+                        panel = panel.child(
+                            div()
+                                .p_2()
+                                .rounded(px(ctrl_r))
+                                .bg(rgba8_to_gpui(chrome.bg_canvas))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .child(img(render_img).w(px(display_w)).h(px(display_h))),
+                        );
+                    }
+                    if let Some(summary) = worker_summary {
+                        panel = panel.child(
+                            div()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.status_pass))
+                                .child(summary),
+                        );
+                    }
+                }
+                panel
+            }
         };
 
         div()

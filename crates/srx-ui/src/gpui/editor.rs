@@ -2396,7 +2396,16 @@ impl SharbhDesktopView {
 
     /// Opens a confined workspace file and switches to `Editor` or `Preview`.
     pub fn open_workspace_file(&mut self, rel_path: &str) -> Result<(), SurfaceError> {
+        let prev_path = self
+            .workspace
+            .active_preview
+            .as_ref()
+            .map(|p| p.rel_path.clone())
+            .or_else(|| self.workspace.active_doc.as_ref().map(|d| d.rel_path.clone()));
         let kind = self.workspace.open_file(rel_path)?;
+        if prev_path.as_deref() != Some(rel_path) {
+            self.media_pdf_page = 0;
+        }
         if !self.open_tabs.iter().any(|p| p == rel_path) {
             if self.open_tabs.len() >= 12 {
                 self.open_tabs.remove(0);

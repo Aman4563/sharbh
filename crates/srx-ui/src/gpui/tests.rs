@@ -5353,6 +5353,61 @@ fn live_composer_dispatches_design_media_and_browser_commands() {
 }
 
 #[test]
+fn open_workspace_file_resets_media_pdf_page_on_file_switch() {
+    let root = std::env::temp_dir().join(format!(
+        "srx-ui-pdf-reset-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(std::fs::create_dir_all(&root).is_ok());
+    assert!(std::fs::write(root.join("a.pdf"), b"%PDF-1.7\n").is_ok());
+    assert!(std::fs::write(root.join("b.pdf"), b"%PDF-1.7\n").is_ok());
+    assert!(
+        std::fs::write(
+            root.join("diagram.svg"),
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"/>"
+        )
+        .is_ok()
+    );
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(root.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("a.pdf").is_ok());
+    assert_eq!(view.media_pdf_page, 0);
+    assert_eq!(view.step_media_pdf_page(3), 3);
+    assert_eq!(view.media_pdf_page, 3);
+
+    // Re-opening the same file preserves the active PDF page.
+    assert!(view.open_workspace_file("a.pdf").is_ok());
+    assert_eq!(view.media_pdf_page, 3);
+
+    // Switching to a different PDF resets media_pdf_page to 0.
+    assert!(view.open_workspace_file("b.pdf").is_ok());
+    assert_eq!(view.media_pdf_page, 0);
+
+    // Switching to an SVG also resets media_pdf_page and exposes canonical cache key.
+    assert_eq!(view.step_media_pdf_page(2), 2);
+    assert!(view.open_workspace_file("diagram.svg").is_ok());
+    assert_eq!(view.media_pdf_page, 0);
+    assert!(matches!(
+        view.workspace.active_preview.as_ref().map(|p| &p.output),
+        Some(crate::security::PreviewRenderOutput::RawFallback { reason, .. })
+            if reason.contains("SVG")
+    ));
+    assert_eq!(
+        SharbhDesktopView::media_preview_cache_key("", "diagram.svg", 0),
+        "media::diagram.svg"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn orca_gpui_methods_enforce_tv_kiosk_readonly_and_preview_import_fail_closed() {
     let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
     assert_eq!(

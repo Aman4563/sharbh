@@ -1769,6 +1769,27 @@ fn map_antigravity_settings_json(
             req.browser_allowlist = Some(domains);
         }
     }
+    if let Some(wm) = val
+        .get("workMode")
+        .or_else(|| val.get("work_mode"))
+        .and_then(serde_json::Value::as_str)
+    {
+        let norm = match wm.trim().to_ascii_lowercase().as_str() {
+            "software_engineering" | "software-engineering" => Some("software_engineering"),
+            "knowledge_work" | "knowledge-work" => Some("knowledge_work"),
+            _ => None,
+        };
+        if let Some(mode) = norm {
+            req.work_mode = Some(mode.to_owned());
+        }
+    }
+    if let Some(muted) = val
+        .get("browserTabMuted")
+        .or_else(|| val.get("browser_tab_muted"))
+        .and_then(serde_json::Value::as_bool)
+    {
+        req.browser_tab_muted = Some(muted);
+    }
     Ok(req)
 }
 
@@ -1943,7 +1964,9 @@ mod tests {
             "terminalSandbox": false,
             "nonWorkspaceFileAccess": "allow",
             "internetAccessPolicy": "ask",
-            "browserAllowlist": ["Example.COM", "docs.rs"]
+            "browserAllowlist": ["Example.COM", "docs.rs"],
+            "workMode": "knowledge-work",
+            "browserTabMuted": true
         }"#;
         let untrusted = map_antigravity_settings_json(raw, false)?;
         assert!(untrusted.project_scoped);
@@ -1956,6 +1979,18 @@ mod tests {
             untrusted.browser_allowlist,
             Some(vec!["example.com".to_owned(), "docs.rs".to_owned()])
         );
+        assert_eq!(untrusted.work_mode.as_deref(), Some("knowledge_work"));
+        assert_eq!(untrusted.browser_tab_muted, Some(true));
+
+        let invalid_wm = map_antigravity_settings_json(r#"{"workMode": "invalid"}"#, false)?;
+        assert_eq!(invalid_wm.work_mode, None);
+
+        let snake = map_antigravity_settings_json(
+            r#"{"work_mode": "software_engineering", "browser_tab_muted": false}"#,
+            false,
+        )?;
+        assert_eq!(snake.work_mode.as_deref(), Some("software_engineering"));
+        assert_eq!(snake.browser_tab_muted, Some(false));
 
         let trusted = map_antigravity_settings_json(raw, true)?;
         assert!(!trusted.project_scoped);
