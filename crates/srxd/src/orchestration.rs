@@ -965,10 +965,11 @@ impl OrchestrationStore {
                 "run name cannot be empty".to_owned(),
             ));
         }
+        let (clean_name, _) = LinearSecretMatcher::new().redact(&req.name);
         let max_depth = req.max_depth.unwrap_or(4).clamp(1, 8);
         let rec = RunRecord {
             id: uuid::Uuid::now_v7().to_string(),
-            name: req.name.clone(),
+            name: clean_name,
             worktree_id: req.worktree_id.clone(),
             max_depth,
             status: "active".to_owned(),
@@ -4486,14 +4487,25 @@ mod tests {
         std::fs::create_dir_all(&repo).unwrap_or_else(|e| panic!("mkdir repo: {e}"));
         let store = OrchestrationStore::open(&db, repo)
             .unwrap_or_else(|e| panic!("OrchestrationStore::open: {e}"));
+        let secret = concat!("ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
         let run = store
             .run_create(&RunCreateReq {
-                name: "redact-all-run".to_owned(),
+                name: format!("redact-all-run {secret}"),
                 worktree_id: None,
                 max_depth: Some(2),
             })
             .unwrap_or_else(|e| panic!("run_create: {e}"));
-        let secret = concat!("ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
+        assert!(!run.name.contains(secret), "run name leaked secret");
+        assert!(
+            run.name.contains("[REDACTED"),
+            "expected redaction marker in run name: {}",
+            run.name
+        );
+        let runs = store.run_list().unwrap_or_else(|e| panic!("run_list: {e}"));
+        assert!(
+            runs.iter().all(|r| !r.name.contains(secret)),
+            "stored run_list leaked secret"
+        );
 
         let created_task = store
             .task_create(&TaskCreateReq {

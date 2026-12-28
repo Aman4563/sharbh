@@ -1878,6 +1878,7 @@ private fun ApprovalsScreen(
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val coroutineScope = rememberCoroutineScope()
     var gates by remember { mutableStateOf<List<GateRecord>>(emptyList()) }
+    var tasks by remember { mutableStateOf<List<TaskRecord>>(emptyList()) }
     var gateError by remember { mutableStateOf<String?>(null) }
 
     fun refreshGates() {
@@ -1885,8 +1886,12 @@ private fun ApprovalsScreen(
             val loaded = runs.flatMap { run ->
                 runCatching { client.listGates(run.id) }.getOrDefault(emptyList())
             }
+            val loadedTasks = runs.flatMap { run ->
+                runCatching { client.listTasks(run.id) }.getOrDefault(emptyList())
+            }.take(128)
             mainHandler.post {
                 gates = loaded
+                tasks = loadedTasks
             }
         }
     }
@@ -1975,10 +1980,67 @@ private fun ApprovalsScreen(
                 }
             }
         }
+        item {
+            Text("Orca Tasks (${tasks.size})", style = MaterialTheme.typography.titleLarge)
+        }
+        if (tasks.isEmpty()) {
+            item {
+                Text("No orchestration tasks.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        items(tasks) { task ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(task.title, style = MaterialTheme.typography.titleMedium)
+                    val noteLabel = task.note?.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
+                    Text("ID: ${task.id} · Status: ${task.status}$noteLabel", style = MaterialTheme.typography.bodySmall)
+                    if (!client.tvKiosk && task.status != "completed") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        val res = runCatching { client.updateTask(task.id, "completed") }
+                                        mainHandler.post {
+                                            res
+                                                .onSuccess {
+                                                    gateError = null
+                                                    refreshGates()
+                                                    onRefresh()
+                                                }
+                                                .onFailure { gateError = it.message ?: "Update task failed" }
+                                        }
+                                    }
+                                },
+                            ) { Text("Complete") }
+                            if (task.status != "blocked") {
+                                OutlinedButton(
+                                    onClick = {
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            val res = runCatching { client.updateTask(task.id, "blocked") }
+                                            mainHandler.post {
+                                                res
+                                                    .onSuccess {
+                                                        gateError = null
+                                                        refreshGates()
+                                                        onRefresh()
+                                                    }
+                                                    .onFailure { gateError = it.message ?: "Block task failed" }
+                                            }
+                                        }
+                                    },
+                                ) { Text("Block") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (!client.tvKiosk) {
             item {
                 var orcaRunId by remember { mutableStateOf(runs.firstOrNull()?.id.orEmpty()) }
                 var orcaTaskId by remember { mutableStateOf("") }
+                var orcaTaskTitle by remember { mutableStateOf("") }
+                var orcaGateQuestion by remember { mutableStateOf("") }
                 var orcaAgent by remember { mutableStateOf("claude") }
                 var orcaTargetServer by remember { mutableStateOf("") }
                 var orcaInjectPrompt by remember { mutableStateOf("") }
@@ -2013,6 +2075,46 @@ private fun ApprovalsScreen(
                             },
                         ) { Text("Create CoW Worktree") }
                         OutlinedTextField(value = orcaRunId, onValueChange = { orcaRunId = it }, label = { Text("Run ID") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = orcaTaskTitle, onValueChange = { orcaTaskTitle = it }, label = { Text("Task title") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedButton(
+                            onClick = {
+                                coroutineScope.launch(Dispatchers.IO) {
+                                    val res = runCatching {
+                                        client.createTask(orcaRunId.trim(), orcaTaskTitle.trim())
+                                    }
+                                    mainHandler.post {
+                                        res
+                                            .onSuccess {
+                                                orcaTaskTitle = ""
+                                                orcaStatus = "Created task ${it.id}"
+                                                refreshGates()
+                                                onRefresh()
+                                            }
+                                            .onFailure { orcaStatus = it.message ?: "Create task failed" }
+                                    }
+                                }
+                            },
+                        ) { Text("Create Task") }
+                        OutlinedTextField(value = orcaGateQuestion, onValueChange = { orcaGateQuestion = it }, label = { Text("Decision gate question") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedButton(
+                            onClick = {
+                                coroutineScope.launch(Dispatchers.IO) {
+                                    val res = runCatching {
+                                        client.createGate(orcaRunId.trim(), orcaGateQuestion.trim(), listOf("approve", "reject"))
+                                    }
+                                    mainHandler.post {
+                                        res
+                                            .onSuccess {
+                                                orcaGateQuestion = ""
+                                                orcaStatus = "Created gate ${it.id}"
+                                                refreshGates()
+                                                onRefresh()
+                                            }
+                                            .onFailure { orcaStatus = it.message ?: "Create gate failed" }
+                                    }
+                                }
+                            },
+                        ) { Text("Create Gate") }
                         OutlinedTextField(value = orcaTaskId, onValueChange = { orcaTaskId = it }, label = { Text("Task ID") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = orcaAgent, onValueChange = { orcaAgent = it }, label = { Text("Agent") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = orcaTargetServer, onValueChange = { orcaTargetServer = it }, label = { Text("Target Server (--on, optional)") }, modifier = Modifier.fillMaxWidth())

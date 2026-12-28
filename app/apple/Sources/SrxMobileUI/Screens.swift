@@ -923,6 +923,8 @@ struct ApprovalsScreen: View {
     @State private var gateError: String?
     @State private var orcaRunId = ""
     @State private var orcaTaskId = ""
+    @State private var orcaTaskTitle = ""
+    @State private var orcaGateQuestion = ""
     @State private var orcaAgent = "claude"
     @State private var orcaTargetServer = ""
     @State private var orcaInjectPrompt = ""
@@ -1005,6 +1007,40 @@ struct ApprovalsScreen: View {
                         }
                     }
                 }
+                Section("Orca Tasks (\(store.orcaTasks.count))") {
+                    if store.orcaTasks.isEmpty {
+                        Text("No orchestration tasks.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(store.orcaTasks) { task in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(task.title).font(.headline)
+                                Text("ID: \(task.id) · Status: \(task.status)\(task.note.map { " · \($0)" } ?? "")")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                if !store.client.tvKiosk && task.status != "completed" {
+                                    HStack {
+                                        Button("Done") {
+                                            Task {
+                                                await store.updateOrcaTask(taskId: task.id, status: "completed")
+                                            }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        if task.status != "blocked" {
+                                            Button("Block") {
+                                                Task {
+                                                    await store.updateOrcaTask(taskId: task.id, status: "blocked")
+                                                }
+                                            }
+                                            .buttonStyle(.bordered)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if !store.client.tvKiosk {
                     Section("Orca Orchestration") {
                         HStack {
@@ -1017,6 +1053,26 @@ struct ApprovalsScreen: View {
                             .buttonStyle(.bordered)
                         }
                         TextField("Run ID", text: $orcaRunId)
+                        HStack {
+                            TextField("Task title", text: $orcaTaskTitle)
+                            Button("Create Task") {
+                                Task {
+                                    await store.createOrcaTask(runId: orcaRunId, title: orcaTaskTitle)
+                                    orcaTaskTitle = ""
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        HStack {
+                            TextField("Decision gate question", text: $orcaGateQuestion)
+                            Button("Create Gate") {
+                                Task {
+                                    await store.createOrcaGate(runId: orcaRunId, question: orcaGateQuestion)
+                                    orcaGateQuestion = ""
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
                         TextField("Task ID", text: $orcaTaskId)
                         TextField("Agent (claude)", text: $orcaAgent)
                         TextField("Target Server (--on, optional)", text: $orcaTargetServer)

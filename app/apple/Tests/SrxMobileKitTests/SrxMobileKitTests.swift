@@ -1509,6 +1509,12 @@ final class SrxMobileKitTests: XCTestCase {
             XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
         }
         do {
+            _ = try await client.updateTask(taskId: "t1", status: "blocked", note: "wait")
+            XCTFail("Expected readOnlyTvKiosk for updateTask")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
             _ = try await client.startWorker(
                 runId: "r1",
                 taskId: "t1",

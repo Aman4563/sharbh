@@ -2000,4 +2000,367 @@ done\n",
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
     }
+
+    #[tokio::test]
+    async fn live_srxd_orca_gateway_full_lifecycle_redaction_and_kiosk_guards() {
+        let Some(srxd_bin) = find_srxd() else {
+            eprintln!("skipping orca gateway e2e: sibling srxd binary not yet built");
+            return;
+        };
+
+        let short_id = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        let base = std::env::temp_dir().join(format!("srx-ogw-{short_id}"));
+        let state_dir = base.join("s");
+        let work_dir = base.join("w");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state: {e}"));
+        std::fs::create_dir_all(work_dir.join("local"))
+            .unwrap_or_else(|e| panic!("mkdir local: {e}"));
+
+        let git = |args: &[&str]| {
+            let st = Command::new("git")
+                .arg("-C")
+                .arg(&work_dir)
+                .args(args)
+                .status()
+                .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+            assert!(st.success(), "git {args:?} failed");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.name", "Sharbh Test"]);
+        git(&["config", "user.email", "test@sharbh.dev"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        std::fs::write(work_dir.join(".gitignore"), "local/\n.env\n")
+            .unwrap_or_else(|e| panic!("write .gitignore: {e}"));
+        std::fs::write(work_dir.join(".worktreeinclude"), "local/ok.txt\n.env\n")
+            .unwrap_or_else(|e| panic!("write .worktreeinclude: {e}"));
+        std::fs::write(work_dir.join("README.md"), "orca gw\n")
+            .unwrap_or_else(|e| panic!("write README: {e}"));
+        git(&["add", ".gitignore", ".worktreeinclude", "README.md"]);
+        git(&["commit", "-q", "-m", "init"]);
+        std::fs::write(work_dir.join("local/ok.txt"), "safe-seed\n")
+            .unwrap_or_else(|e| panic!("write local/ok.txt: {e}"));
+        std::fs::write(work_dir.join(".env"), "API_KEY=secret\n")
+            .unwrap_or_else(|e| panic!("write .env: {e}"));
+
+        let state_str = state_dir.to_string_lossy().into_owned();
+        let work_str = work_dir.to_string_lossy().into_owned();
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args(["--state-dir", &state_str, "--workspace", &work_str])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+
+        let sock = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !sock.exists() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(sock.exists(), "srxd did not bind {}", sock.display());
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| panic!("bind http: {e}"));
+        let port = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("local addr: {e}"))
+            .port();
+        let root_token = "wave19-orca-root-token";
+        let mut cfg = GatewayConfig::loopback(state_dir.clone());
+        cfg.listen_addr = format!("127.0.0.1:{port}");
+        cfg.bearer_token = Some(root_token.to_owned());
+        let shutdown = Arc::new(Notify::new());
+        let srv = tokio::spawn(serve_gateway(cfg, listener, Arc::clone(&shutdown)));
+
+        // Pair and approve a TV kiosk token.
+        let (tv_head, tv_body) = http_post(
+            port,
+            "/api/v1/pairs",
+            root_token,
+            r#"{"surface":"tv","ttl_secs":120}"#,
+        )
+        .await;
+        assert!(
+            tv_head.starts_with("HTTP/1.1 200 OK"),
+            "tv pair head={tv_head} body={tv_body}"
+        );
+        let tv_json: Value = serde_json::from_str(&tv_body).unwrap_or_default();
+        let tv_id = tv_json["id"].as_str().unwrap_or("").to_owned();
+        let tv_token = tv_json["ticket_code"].as_str().unwrap_or("").to_owned();
+        assert!(!tv_token.is_empty(), "empty tv token: {tv_body}");
+        let (ap_head, ap_body) = http_post(
+            port,
+            "/api/v1/pairs/approve",
+            root_token,
+            &format!(r#"{{"device_id":"{tv_id}","approve":true,"actor":"operator"}}"#),
+        )
+        .await;
+        assert!(
+            ap_head.starts_with("HTTP/1.1 200 OK"),
+            "tv approve head={ap_head} body={ap_body}"
+        );
+
+        // 1. CoW worktree creation seeds committed safe file and excludes .env.
+        let (wt_head, wt_body) = http_post(
+            port,
+            "/api/v1/worktrees",
+            root_token,
+            r#"{"slug":"orca-gw","cow_seed":true}"#,
+        )
+        .await;
+        assert!(
+            wt_head.starts_with("HTTP/1.1 200 OK"),
+            "worktree head={wt_head} body={wt_body}"
+        );
+        let wt_json: Value = serde_json::from_str(&wt_body).unwrap_or_default();
+        let wt_path = PathBuf::from(wt_json["path"].as_str().unwrap_or(""));
+        assert!(
+            wt_path.join("local/ok.txt").is_file(),
+            "missing local/ok.txt"
+        );
+        assert!(!wt_path.join(".env").exists(), ".env must be excluded");
+
+        // 2. Create run with synthetic secret in name -> redacted in response and list.
+        let run_secret = concat!("ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
+        let (rn_head, rn_body) = http_post(
+            port,
+            "/api/v1/runs",
+            root_token,
+            &json!({ "name": format!("orca-gw {run_secret}"), "max_depth": 2 }).to_string(),
+        )
+        .await;
+        assert!(
+            rn_head.starts_with("HTTP/1.1 200 OK"),
+            "run head={rn_head} body={rn_body}"
+        );
+        assert!(!rn_body.contains(run_secret), "run response leaked secret");
+        let run_json: Value = serde_json::from_str(&rn_body).unwrap_or_default();
+        let run_id = run_json["id"].as_str().unwrap_or("").to_owned();
+        let (rl_head, rl_body) = http_get(port, "/api/v1/runs", Some(root_token)).await;
+        assert!(rl_head.starts_with("HTTP/1.1 200 OK"), "{rl_head}");
+        assert!(!rl_body.contains(run_secret), "run list leaked secret");
+
+        // 3. Create task, list tasks, and update task status.
+        let (tk_head, tk_body) = http_post(
+            port,
+            "/api/v1/tasks",
+            root_token,
+            &json!({ "run_id": run_id, "title": "gw-task", "spec": "check", "depends_on": [] })
+                .to_string(),
+        )
+        .await;
+        assert!(
+            tk_head.starts_with("HTTP/1.1 200 OK"),
+            "task head={tk_head} body={tk_body}"
+        );
+        let task_json: Value = serde_json::from_str(&tk_body).unwrap_or_default();
+        let task_id = task_json["id"].as_str().unwrap_or("").to_owned();
+        let (tl_head, tl_body) = http_get(
+            port,
+            &format!("/api/v1/tasks?run_id={run_id}"),
+            Some(root_token),
+        )
+        .await;
+        assert!(tl_head.starts_with("HTTP/1.1 200 OK"), "{tl_head}");
+        assert!(tl_body.contains(&task_id), "{tl_body}");
+        let (tu_head, tu_body) = http_post(
+            port,
+            "/api/v1/tasks/update",
+            root_token,
+            &json!({ "task_id": task_id, "status": "blocked", "note": "waiting" }).to_string(),
+        )
+        .await;
+        assert!(
+            tu_head.starts_with("HTTP/1.1 200 OK"),
+            "task update head={tu_head} body={tu_body}"
+        );
+        assert!(tu_body.contains("\"status\":\"blocked\""), "{tu_body}");
+
+        // 4. Start worker with target_server and inject_prompt.
+        let (ws_head, ws_body) = http_post(
+            port,
+            "/api/v1/workers/start",
+            root_token,
+            &json!({
+                "run_id": run_id,
+                "task_id": task_id,
+                "agent": "claude",
+                "command": [],
+                "parent_depth": 0,
+                "target_server": "local",
+                "inject_prompt": "run checks"
+            })
+            .to_string(),
+        )
+        .await;
+        assert!(
+            ws_head.starts_with("HTTP/1.1 200 OK"),
+            "worker start head={ws_head} body={ws_body}"
+        );
+        let disp_json: Value = serde_json::from_str(&ws_body).unwrap_or_default();
+        let dispatch_id = disp_json["dispatch_id"].as_str().unwrap_or("").to_owned();
+        assert!(!dispatch_id.is_empty(), "{ws_body}");
+
+        // 5. Send mailbox message containing a synthetic secret.
+        let msg_secret = concat!("sk-", "1234567890abcdefghijklmnop");
+        let (ms_head, ms_body) = http_post(
+            port,
+            "/api/v1/inbox/send",
+            root_token,
+            &json!({
+                "run_id": run_id,
+                "sender": "gw-op",
+                "recipient": "@all",
+                "body": format!("token {msg_secret}")
+            })
+            .to_string(),
+        )
+        .await;
+        assert!(
+            ms_head.starts_with("HTTP/1.1 200 OK"),
+            "inbox send head={ms_head} body={ms_body}"
+        );
+        assert!(!ms_body.contains(msg_secret), "inbox send leaked secret");
+
+        // 6. TV Kiosk enforcement: read-only GET tasks & unread inbox/check ok; mutations 403.
+        let (kt_head, kt_body) = http_get(
+            port,
+            &format!("/api/v1/tasks?run_id={run_id}"),
+            Some(&tv_token),
+        )
+        .await;
+        assert!(
+            kt_head.starts_with("HTTP/1.1 200 OK"),
+            "kiosk GET tasks={kt_head} {kt_body}"
+        );
+        let (ki_ok_head, ki_ok_body) = http_post(
+            port,
+            "/api/v1/inbox/check",
+            &tv_token,
+            &json!({ "run_id": run_id, "recipient": "@all", "mark_read": false }).to_string(),
+        )
+        .await;
+        assert!(
+            ki_ok_head.starts_with("HTTP/1.1 200 OK"),
+            "kiosk unread inbox={ki_ok_head} {ki_ok_body}"
+        );
+        assert!(ki_ok_body.contains("gw-op"), "{ki_ok_body}");
+        assert!(
+            !ki_ok_body.contains(msg_secret),
+            "kiosk inbox leaked secret"
+        );
+        let (ki_mark_head, _) = http_post(
+            port,
+            "/api/v1/inbox/check",
+            &tv_token,
+            &json!({ "run_id": run_id, "recipient": "@all", "mark_read": true }).to_string(),
+        )
+        .await;
+        assert!(
+            ki_mark_head.starts_with("HTTP/1.1 403"),
+            "expected kiosk mark_read=true 403, got {ki_mark_head}"
+        );
+        let (ktu_head, _) = http_post(
+            port,
+            "/api/v1/tasks/update",
+            &tv_token,
+            &json!({ "task_id": task_id, "status": "completed" }).to_string(),
+        )
+        .await;
+        assert!(
+            ktu_head.starts_with("HTTP/1.1 403"),
+            "expected kiosk tasks/update 403, got {ktu_head}"
+        );
+        let (kg_head, _) = http_post(
+            port,
+            "/api/v1/gates",
+            &tv_token,
+            &json!({ "run_id": run_id, "question": "nope", "options": ["yes"] }).to_string(),
+        )
+        .await;
+        assert!(
+            kg_head.starts_with("HTTP/1.1 403"),
+            "expected kiosk gates POST 403, got {kg_head}"
+        );
+
+        // 7. Create, list, and resolve decision gate.
+        let (gc_head, gc_body) = http_post(
+            port,
+            "/api/v1/gates",
+            root_token,
+            &json!({
+                "run_id": run_id,
+                "task_id": task_id,
+                "question": "ship gw?",
+                "options": ["approve", "reject"]
+            })
+            .to_string(),
+        )
+        .await;
+        assert!(
+            gc_head.starts_with("HTTP/1.1 200 OK"),
+            "gate create={gc_head} {gc_body}"
+        );
+        let gate_json: Value = serde_json::from_str(&gc_body).unwrap_or_default();
+        let gate_id = gate_json["id"].as_str().unwrap_or("").to_owned();
+        let (gl_head, gl_body) = http_get(
+            port,
+            &format!("/api/v1/gates?run_id={run_id}"),
+            Some(root_token),
+        )
+        .await;
+        assert!(gl_head.starts_with("HTTP/1.1 200 OK"), "{gl_head}");
+        assert!(gl_body.contains(&gate_id), "{gl_body}");
+        let (gr_head, gr_body) = http_post(
+            port,
+            "/api/v1/gates/resolve",
+            root_token,
+            &json!({ "gate_id": gate_id, "actor": "gw-op", "decision": "approve" }).to_string(),
+        )
+        .await;
+        assert!(
+            gr_head.starts_with("HTTP/1.1 200 OK"),
+            "gate resolve={gr_head} {gr_body}"
+        );
+
+        // 8. Settle worker and confirm task status == completed.
+        let (wd_head, wd_body) = http_post(
+            port,
+            "/api/v1/workers/done",
+            root_token,
+            &json!({
+                "task_id": task_id,
+                "dispatch_id": dispatch_id,
+                "outcome": "completed",
+                "summary": "green"
+            })
+            .to_string(),
+        )
+        .await;
+        assert!(
+            wd_head.starts_with("HTTP/1.1 200 OK"),
+            "worker done={wd_head} {wd_body}"
+        );
+        let (tl2_head, tl2_body) = http_get(
+            port,
+            &format!("/api/v1/tasks?run_id={run_id}"),
+            Some(root_token),
+        )
+        .await;
+        assert!(tl2_head.starts_with("HTTP/1.1 200 OK"), "{tl2_head}");
+        let tasks2: Value = serde_json::from_str(&tl2_body).unwrap_or_default();
+        let final_status = tasks2
+            .as_array()
+            .and_then(|arr| arr.iter().find(|t| t["id"] == task_id.as_str()))
+            .and_then(|t| t["status"].as_str());
+        assert_eq!(final_status, Some("completed"), "{tl2_body}");
+
+        shutdown.notify_waiters();
+        let _ = tokio::time::timeout(Duration::from_secs(2), srv).await;
+        drop(_srxd);
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

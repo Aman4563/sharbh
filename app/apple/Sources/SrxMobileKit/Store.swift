@@ -25,6 +25,7 @@ public final class SharbhStore: ObservableObject {
     @Published public var sessions: [LiveSessionInfo] = []
     @Published public var approvals: [PendingApprovalRecord] = []
     @Published public var gates: [GateRecord] = []
+    @Published public var orcaTasks: [TaskRecord] = []
     @Published public var inboxPreview: String = ""
     @Published public var orcaNotice: String?
     @Published public var pairs: [PairedDeviceRecord] = []
@@ -381,6 +382,16 @@ public final class SharbhStore: ObservableObject {
                 }
             }
             gates = Array(allGates.prefix(128))
+            var allTasks: [TaskRecord] = []
+            for run in runsRes {
+                if allTasks.count >= 128 { break }
+                do {
+                    allTasks.append(contentsOf: try await client.listTasks(runId: run.id))
+                } catch {
+                    statusBanner = "Tasks refresh degraded: \(error.localizedDescription)"
+                }
+            }
+            orcaTasks = Array(allTasks.prefix(128))
             do { planItems = try await client.listPlanItems().items } catch {
                 statusBanner = "Plan items unavailable: \(error.localizedDescription)"
             }
@@ -1570,6 +1581,30 @@ public final class SharbhStore: ObservableObject {
                 return "\(from): \(text)"
             }.joined(separator: " | ")
             orcaNotice = "Checked \(msgs.count) message(s) for \(recipient)"
+        } catch {
+            orcaNotice = error.localizedDescription
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func createOrcaTask(runId: String, title: String, spec: String = "") async {
+        guard !client.tvKiosk else { return }
+        do {
+            let task = try await client.createTask(runId: runId, title: title, spec: spec)
+            orcaNotice = "Created task \(task.id)"
+            await refresh()
+        } catch {
+            orcaNotice = error.localizedDescription
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func updateOrcaTask(taskId: String, status: String, note: String? = nil) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let task = try await client.updateTask(taskId: taskId, status: status, note: note)
+            orcaNotice = "Updated task \(task.id) -> \(task.status)"
+            await refresh()
         } catch {
             orcaNotice = error.localizedDescription
             lastErrorMessage = error.localizedDescription
