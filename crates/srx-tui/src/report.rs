@@ -113,8 +113,10 @@ impl ReportComposerModal {
         self.invalidate_confirmation();
     }
 
-    /// Clears stale digest confirmation and exported bundle state after any edit.
+    /// Clears stale preview, digest confirmation, and exported bundle state after any edit (`#810`).
     fn invalidate_confirmation(&mut self) {
+        self.preview_markdown = None;
+        self.preview_sha256 = None;
         self.confirmed_sha256 = None;
         self.last_bundle = None;
     }
@@ -178,6 +180,7 @@ impl ReportComposerModal {
                     self.preview_markdown = None;
                     self.preview_sha256 = None;
                     self.confirmed_sha256 = None;
+                    self.secret_redaction_count = 0;
                     self.last_bundle = None;
                     return Err(TuiError::ReportRejected { detail });
                 }
@@ -191,6 +194,7 @@ impl ReportComposerModal {
         self.confirmed_sha256 = None;
         self.last_bundle = None;
         self.path_redaction_count = validated.redaction_count;
+        self.secret_redaction_count = 0;
         self.warnings = validated.warnings;
         self.last_error = None;
         Ok(hex)
@@ -294,12 +298,15 @@ impl ReportComposerModal {
 
 fn scrub_draft_secrets(draft: &ReportDraft, matcher: &dyn SecretMatcher) -> (ReportDraft, u32) {
     let mut total: u32 = 0;
-    let (title, n1) = matcher.redact(&draft.title);
+    let title_clean = crate::app::sanitize_terminal_text(&draft.title);
+    let (title, n1) = matcher.redact(&title_clean);
     total = total.saturating_add(n1);
-    let (rendered_body, n2) = matcher.redact(&draft.rendered_body);
+    let body_clean = crate::app::sanitize_terminal_text(&draft.rendered_body);
+    let (rendered_body, n2) = matcher.redact(&body_clean);
     total = total.saturating_add(n2);
     let crate_scope = draft.crate_scope.as_deref().map(|scope| {
-        let (clean, n) = matcher.redact(scope);
+        let scope_clean = crate::app::sanitize_terminal_text(scope);
+        let (clean, n) = matcher.redact(&scope_clean);
         total = total.saturating_add(n);
         clean
     });
@@ -307,7 +314,8 @@ fn scrub_draft_secrets(draft: &ReportDraft, matcher: &dyn SecretMatcher) -> (Rep
         .labels
         .iter()
         .map(|label| {
-            let (clean, n) = matcher.redact(label);
+            let label_clean = crate::app::sanitize_terminal_text(label);
+            let (clean, n) = matcher.redact(&label_clean);
             total = total.saturating_add(n);
             clean
         })
@@ -347,4 +355,37 @@ fn digests_eq_ct(a: &Sha256Digest, b: &Sha256Digest) -> bool {
         diff |= core::hint::black_box(*x ^ *y);
     }
     core::hint::black_box(diff) == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use srx_policy::LinearSecretMatcher;
+
+    #[test]
+    fn report_edit_invalidates_preview_and_scrubs_ansi_before_redact_810() {
+        let matcher = LinearSecretMatcher::new();
+        let mut modal = ReportComposerModal::open(ReportKind::Bug, PathRedactionContext::default());
+        modal.set_title("Initial title");
+        modal.set_body("tok=ghp_\x1b[31m\u{200B}\u{E0041}123456789012345678901234567890123456");
+        let hex = modal
+            .prepare_preview(&matcher)
+            .unwrap_or_else(|e| panic!("prepare_preview failed: {e}"));
+        assert!(modal.secret_redaction_count >= 1);
+        let preview = modal.preview_markdown.as_deref().unwrap_or("");
+        assert!(!preview.contains("123456789012345678901234567890123456"));
+        assert!(!preview.contains('\x1b'));
+        assert!(!preview.contains('\u{E0041}'));
+
+        modal.set_title("Edited title");
+        assert!(modal.preview_markdown.is_none());
+        assert!(modal.preview_sha256.is_none());
+        assert!(modal.confirm_digest(&hex).is_err());
+
+        modal.set_body("Clean body text");
+        let _ = modal
+            .validate_strict(&matcher)
+            .unwrap_or_else(|e| panic!("validate_strict failed: {e}"));
+        assert_eq!(modal.secret_redaction_count, 0);
+    }
 }

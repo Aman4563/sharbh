@@ -474,3 +474,45 @@ mod unix_daemon_hardening_tests {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+#[test]
+fn aux_pane_oob_index_and_overlay_header_scrubbing_442() {
+    let mut app = TuiApp::new();
+    app.aux_tab_index = 999;
+    app.active_model = "m\x1b[31mx".to_owned();
+    app.thinking_level = "hi\x1b]0;pwn\x07".to_owned();
+    app.overlay = srx_tui::TuiOverlay::AuxPane;
+    app.proximity_view.radio_active = true;
+    app.proximity_view.badge_label = "pr\x1b[31mox".to_owned();
+
+    let backend = TestBackend::new(120, 32);
+    let mut terminal = Terminal::new(backend).unwrap_or_else(|e| panic!("terminal: {e}"));
+    terminal
+        .draw(|f| render_app(f, &app))
+        .unwrap_or_else(|e| panic!("aux draw: {e}"));
+    let aux_text = buffer_text(&terminal);
+    assert!(!aux_text.contains('\x1b'));
+    assert!(!aux_text.contains("[31m"));
+
+    app.overlay = srx_tui::TuiOverlay::AskQuestion;
+    app.pending_question = Some(srx_tui::antigravity::PendingQuestionState {
+        question: "Pick?".to_owned(),
+        options: vec!["ok\x1b[31mopt".to_owned()],
+        selected: 0,
+    });
+    terminal
+        .draw(|f| render_app(f, &app))
+        .unwrap_or_else(|e| panic!("question draw: {e}"));
+    let q_text = buffer_text(&terminal);
+    assert!(!q_text.contains('\x1b'));
+    assert!(!q_text.contains("[31m"));
+
+    app.overlay = srx_tui::TuiOverlay::Settings;
+    app.settings_model.default_thread_provider = "p\x1b[31mrov".to_owned();
+    terminal
+        .draw(|f| render_app(f, &app))
+        .unwrap_or_else(|e| panic!("settings draw: {e}"));
+    let s_text = buffer_text(&terminal);
+    assert!(!s_text.contains('\x1b'));
+    assert!(!s_text.contains("[31m"));
+}

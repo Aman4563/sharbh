@@ -259,7 +259,7 @@ fn build_header_line<'a>(
     }
     if app.proximity_view.radio_active && !app.proximity_view.badge_label.is_empty() {
         p2_warnings.push((
-            format!("[{}]", app.proximity_view.badge_label),
+            format!("[{}]", app.scrub_text(&app.proximity_view.badge_label)),
             safety_badge_style_for_palette(spec, true, app.output_cap),
         ));
         if app.airgap_view.egress_tier != srx_proto::EgressTier::AirgapLocal
@@ -267,20 +267,20 @@ fn build_header_line<'a>(
             && let Some(summary) = app.proximity_view.dtn_spool_summary()
         {
             p2_warnings.push((
-                summary,
+                app.scrub_text(&summary),
                 safety_badge_style_for_palette(spec, true, app.output_cap),
             ));
         }
     }
     if let Some(label) = app.mesh_banner.badge_label() {
         p2_warnings.push((
-            format!("[{label}]"),
+            format!("[{}]", app.scrub_text(&label)),
             safety_badge_style_for_palette(spec, !app.mesh_banner.is_alert(), app.output_cap),
         ));
     }
     if let Some(label) = app.identity_view.badge_label() {
         p2_warnings.push((
-            format!("[{label}]"),
+            format!("[{}]", app.scrub_text(&label)),
             safety_badge_style_for_palette(
                 spec,
                 !app.identity_view.is_airgap_paused(),
@@ -290,7 +290,7 @@ fn build_header_line<'a>(
     }
     if let Some(label) = app.blob_view.badge_label() {
         p2_warnings.push((
-            format!("[{label}]"),
+            format!("[{}]", app.scrub_text(&label)),
             safety_badge_style_for_palette(spec, !app.blob_view.truncated, app.output_cap),
         ));
     }
@@ -317,7 +317,10 @@ fn build_header_line<'a>(
     if include_usage
         && (!app.zed_delta.ops.is_empty() || !app.zed_delta.ignored_unsafe_keys.is_empty())
     {
-        p4_meta.push((app.zed_delta.header_badge(), Style::default()));
+        p4_meta.push((
+            app.scrub_text(&app.zed_delta.header_badge()),
+            Style::default(),
+        ));
     }
 
     let mut spans: Vec<Span<'a>> = Vec::new();
@@ -1430,8 +1433,11 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         crate::app::TuiOverlay::Settings => (
             "Settings (Esc to close)",
             vec![
-                Line::from(format!("Mode: {}", app.active_mode)),
-                Line::from(format!("Theme: {}", theme_header_label(app))),
+                Line::from(format!("Mode: {}", app.scrub_text(&app.active_mode))),
+                Line::from(format!(
+                    "Theme: {}",
+                    app.scrub_text(&theme_header_label(app))
+                )),
                 Line::from(format!(
                     "Morph Level: {} (Left/Right or /morph)",
                     app.morph_slider_bar()
@@ -1444,17 +1450,17 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 Line::from("--- T3 Code Thread Hub ---"),
                 Line::from(format!(
                     "Default Provider: {} | Default Env: {}",
-                    app.settings_model.default_thread_provider,
-                    app.settings_model.default_thread_env_mode
+                    app.scrub_text(&app.settings_model.default_thread_provider),
+                    app.scrub_text(&app.settings_model.default_thread_env_mode)
                 )),
                 Line::from(format!(
                     "Prompt Mode: {} | Auto Checkpoint: {}",
-                    app.settings_model.default_prompt_delivery,
+                    app.scrub_text(&app.settings_model.default_prompt_delivery),
                     app.settings_model.auto_checkpoint_per_turn
                 )),
                 Line::from(format!(
                     "PR Base: {} | Control-Plane Port: {} (+{})",
-                    app.settings_model.default_pr_base_branch,
+                    app.scrub_text(&app.settings_model.default_pr_base_branch),
                     app.settings_model.control_plane_port,
                     app.settings_model.control_plane_port_offset
                 )),
@@ -1470,8 +1476,8 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 Line::from("--- Pi Roam Parity (12 Settings) ---"),
                 Line::from(format!(
                     "Start App: {} | Chat Mode: {} | Detail: {} | Zoom: {}%",
-                    app.settings_model.roam_start_app,
-                    app.settings_model.roam_chat_mode_default,
+                    app.scrub_text(&app.settings_model.roam_start_app),
+                    app.scrub_text(&app.settings_model.roam_chat_mode_default),
                     app.settings_model.roam_transcript_detail_level,
                     app.settings_model.roam_text_zoom_pct
                 )),
@@ -1486,7 +1492,7 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     "Canvas Follow: {} | Widgets Sandbox: {} | Backup: {} | Onboarded: {}",
                     app.settings_model.roam_canvas_follow_enabled,
                     app.settings_model.roam_widgets_sandbox_only,
-                    app.settings_model.roam_backup_target,
+                    app.scrub_text(&app.settings_model.roam_backup_target),
                     app.settings_model.roam_onboarding_completed
                 )),
                 Line::from(
@@ -1513,15 +1519,23 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             ("Side Questions (/btw read-only, Esc to close)", lines)
         }
         crate::app::TuiOverlay::AuxPane => {
-            let tab = crate::antigravity::TUI_AUX_TABS[app.aux_tab_index];
+            let tab = crate::antigravity::TUI_AUX_TABS
+                .get(app.aux_tab_index)
+                .copied()
+                .unwrap_or_else(|| {
+                    crate::antigravity::TUI_AUX_TABS
+                        .first()
+                        .copied()
+                        .unwrap_or("Subagents")
+                });
             let lines = vec![
                 Line::from(format!("Active Tab: {tab} (/aux to cycle)")),
                 Line::from(format!(
                     "Subagents: {}/16 | Attachments: {} | Model: {} ({})",
                     app.subagents.len(),
                     app.attachments.len(),
-                    app.active_model,
-                    app.thinking_level
+                    app.scrub_text(&app.active_model),
+                    app.scrub_text(&app.thinking_level)
                 )),
                 Line::from(
                     "Tabs: Subagents | BackgroundTasks | Artifacts | FilesChanged | Terminals",
@@ -1535,7 +1549,11 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 lines.push(Line::from(app.scrub_text(&q.question)));
                 for (i, opt) in q.options.iter().enumerate() {
                     let marker = if i == q.selected { ">" } else { " " };
-                    lines.push(Line::from(format!("{marker} [{}] {}", i + 1, opt)));
+                    lines.push(Line::from(format!(
+                        "{marker} [{}] {}",
+                        i + 1,
+                        app.scrub_text(opt)
+                    )));
                 }
             } else {
                 lines.push(Line::from("No pending question."));
