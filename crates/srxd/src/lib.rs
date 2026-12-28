@@ -9,6 +9,7 @@ pub mod bots;
 pub mod collab;
 pub mod dap;
 pub mod delta;
+pub mod frontier;
 pub mod identity;
 mod index_worker;
 pub mod market;
@@ -1152,6 +1153,7 @@ pub struct DaemonRuntime {
     index_worker: Mutex<index_worker::LazyIndexWorker>,
     inline_edit_sessions: Mutex<BTreeMap<String, InlineEditSessionState>>,
     pub(crate) viewport_sessions: Mutex<viewport::ViewportSessionRegistry>,
+    pub(crate) frontier_state: Mutex<frontier::FrontierState>,
 }
 
 struct InlineEditSessionState {
@@ -1576,6 +1578,7 @@ impl DaemonRuntime {
             index_worker: Mutex::new(index_worker::LazyIndexWorker::new(index_db_path)),
             inline_edit_sessions: Mutex::new(BTreeMap::new()),
             viewport_sessions: Mutex::new(viewport::ViewportSessionRegistry::new()),
+            frontier_state: Mutex::new(frontier::FrontierState::new()),
         })
     }
 
@@ -4795,6 +4798,100 @@ impl DaemonRuntime {
                 }
                 let req: srx_proto::ViewportSessionCloseReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_viewport_session_close(&req)?)
+            }
+            rpc_kind::CMD_REPLAY_BRANCH_FORK => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_REPLAY_BRANCH_FORK,
+                    ));
+                }
+                let req: frontier::ReplayBranchForkReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_replay_branch_fork(&req)?)
+            }
+            rpc_kind::CMD_REPLAY_TAPE_INSPECT => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_REPLAY_TAPE_INSPECT,
+                    ));
+                }
+                let req: frontier::ReplayTapeInspectReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_replay_tape_inspect(&req)?)
+            }
+            rpc_kind::CMD_OUTBOX_LIST => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_OUTBOX_LIST));
+                }
+                let req: frontier::OutboxListReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_outbox_list(&req)?)
+            }
+            rpc_kind::CMD_OUTBOX_PROMOTE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_OUTBOX_PROMOTE));
+                }
+                let req: frontier::OutboxPromoteReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_outbox_promote(&req)?)
+            }
+            rpc_kind::CMD_OUTBOX_DISCARD => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_OUTBOX_DISCARD));
+                }
+                let req: frontier::OutboxDiscardReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_outbox_discard(&req)?)
+            }
+            rpc_kind::CMD_CONTEXT_IR_EXPORT => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_CONTEXT_IR_EXPORT,
+                    ));
+                }
+                let req: frontier::ContextIrExportReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_context_ir_export(&req)?)
+            }
+            rpc_kind::CMD_CACHE_EXPLAIN => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_CACHE_EXPLAIN));
+                }
+                let req: frontier::CacheExplainReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_cache_explain(&req)?)
+            }
+            rpc_kind::CMD_CACHE_LEASE_PIN => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_CACHE_LEASE_PIN));
+                }
+                let req: frontier::CacheLeasePinReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_cache_lease_pin(&req)?)
+            }
+            rpc_kind::CMD_RULE_LIST => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_RULE_LIST));
+                }
+                let req: frontier::RuleListReq = if env.body_bytes.is_empty() {
+                    frontier::RuleListReq::default()
+                } else {
+                    decode_json(&env.body_bytes)?
+                };
+                encode_json(&self.handle_rule_list(&req)?)
+            }
+            rpc_kind::CMD_RULE_INSPECT => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_RULE_INSPECT));
+                }
+                let req: frontier::RuleInspectReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_rule_inspect(&req)?)
+            }
+            rpc_kind::CMD_RULE_PROMOTE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_RULE_PROMOTE));
+                }
+                let req: frontier::RulePromoteReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_rule_promote(&req)?)
+            }
+            rpc_kind::CMD_RULE_QUARANTINE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_RULE_QUARANTINE));
+                }
+                let req: frontier::RuleQuarantineReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_rule_quarantine(&req)?)
             }
             srx_proto::CMD_SPACE_CREATE => {
                 if plane == SocketPlane::Worker {
