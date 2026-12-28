@@ -588,7 +588,7 @@ strong { color: var(--srx-ink); }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
   min-height: 34px; padding: var(--srx-btn-pad);
-  border-radius: var(--srx-r-ctrl); font-weight: 600; font-size: var(--srx-btn-fs); line-height: 1.25; text-decoration: none;
+  border-radius: var(--srx-r-pill); font-weight: 600; font-size: var(--srx-btn-fs); line-height: 1.25; text-decoration: none;
   border: 1px solid var(--srx-border); color: var(--srx-ink); background: var(--srx-panel);
   box-shadow: inset 0 1px 0 var(--srx-specular), 0 1px 2px rgba(0, 0, 0, 0.08);
   cursor: pointer; white-space: nowrap; position: relative; overflow: hidden;
@@ -664,10 +664,10 @@ strong { color: var(--srx-ink); }
 .apple-hero .btn-row { justify-content: center; gap: 0.45rem; margin: 0 0 0.6rem; }
 .apple-hero > .btn-row .btn { min-height: 36px; padding: var(--srx-hero-btn-pad); }
 .hero-lanes {
-  max-width: min(68ch, 100%); margin: 0 auto 0.55rem; padding: 0.3rem 0.65rem;
+  max-width: min(68ch, 100%); width: fit-content; box-sizing: border-box; margin: 0 auto 0.55rem; padding: 0.3rem 0.65rem;
   border-radius: var(--srx-r-ctrl); border: 1px solid var(--srx-border);
   background: color-mix(in srgb, var(--srx-ink) 4%, var(--srx-panel));
-  font-size: 0.84rem; line-height: 1.6; text-align: center; overflow-wrap: anywhere;
+  font-size: 0.84rem; line-height: 1.6; text-align: center; white-space: normal; overflow-wrap: anywhere;
 }
 .hero-lanes a { text-decoration: none; font-weight: 600; color: var(--srx-accent-hi); }
 .hero-lanes a:hover, .hero-lanes a:focus-visible { text-decoration: underline; }
@@ -2042,7 +2042,7 @@ main :is(.nx-bento-card, .nx-step-pane, .nx-island-stage) {
 :root:has(#morph-f2:checked) .card:hover,
 :root:has(#morph-f2:checked) .card-link:hover,
 :root:has(#morph-f2:checked) .game-card:hover { transform: none; box-shadow: none; border-color: var(--srx-border-strong); }
-:root:has(#morph-f2:checked) .btn { border-radius: var(--srx-r-sm); box-shadow: none; transform: none; }
+:root:has(#morph-f2:checked) .btn { box-shadow: none; transform: none; }
 :root:has(#morph-f2:checked) .btn-primary { background: var(--srx-accent); color: var(--srx-accent-ink); box-shadow: none; }
 :root:has(#morph-f2:checked) .btn-primary:hover { background: var(--srx-accent-hi); }
 
