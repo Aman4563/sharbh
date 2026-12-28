@@ -159,6 +159,7 @@ pub enum InlineSpan {
     EmbedPage(String),
     EmbedBlock(String),
     Url(String),
+    ExternalLink { label: String, url: String },
 }
 
 /// Single parsed block inside a [`BlockTree`].
@@ -550,6 +551,30 @@ fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
                 spans.push(InlineSpan::WikiLink(target.to_owned()));
                 i = i + 1 + mid + 4 + end_rel + 3;
                 continue;
+            }
+        }
+        // Markdown labeled external link: [label](https://...) or [label](http://...)
+        if bytes[i] == b'['
+            && !text[i..].starts_with("[[")
+            && !(i > 0 && bytes[i - 1] == b'!')
+            && let Some(mid) = text[i + 1..].find("](")
+        {
+            let label = &text[i + 1..i + 1 + mid];
+            if !label.is_empty()
+                && !label.contains(']')
+                && !label.contains('\n')
+                && let Some(end_rel) = text[i + 1 + mid + 2..].find(')')
+            {
+                let url = text[i + 1 + mid + 2..i + 1 + mid + 2 + end_rel].trim();
+                if is_safe_property_url(url) && !url.contains(char::is_whitespace) {
+                    flush_plain(&mut plain, &mut spans);
+                    spans.push(InlineSpan::ExternalLink {
+                        label: label.to_owned(),
+                        url: url.to_owned(),
+                    });
+                    i = i + 1 + mid + 2 + end_rel + 1;
+                    continue;
+                }
             }
         }
         // Multi-word tag: #[[multi word tag]]
@@ -1143,11 +1168,10 @@ fn parse_org_inline(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
             && let Some(close_rel) = text[i + 2..].find("]]")
         {
             let inner = &text[i + 2..i + 2 + close_rel];
-            let target_raw = inner
-                .split_once("][")
-                .map(|(t, _)| t)
-                .unwrap_or(inner)
-                .trim();
+            let (target_raw, label_opt) = match inner.split_once("][") {
+                Some((t, l)) => (t.trim(), Some(l.trim()).filter(|s| !s.is_empty())),
+                None => (inner.trim(), None),
+            };
             flush(&mut buf, &mut spans, &mut links);
             if let Some(id) = target_raw.strip_prefix("id:") {
                 let id_clean = id.trim();
@@ -1180,7 +1204,14 @@ fn parse_org_inline(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
                     spans.push(InlineSpan::WikiLink(slug.to_owned()));
                 }
             } else if is_safe_property_url(target_raw) {
-                spans.push(InlineSpan::Url(target_raw.to_owned()));
+                if let Some(label) = label_opt {
+                    spans.push(InlineSpan::ExternalLink {
+                        label: label.to_owned(),
+                        url: target_raw.to_owned(),
+                    });
+                } else {
+                    spans.push(InlineSpan::Url(target_raw.to_owned()));
+                }
             } else if !target_raw.is_empty() {
                 let link = OutlinerLink {
                     kind: OutlinerLinkKind::Page,
@@ -2367,6 +2398,56 @@ mod tests {
                 .any(|l| l.kind == OutlinerLinkKind::Page && l.target == "proto")
         );
         assert!(!h.links.iter().any(|l| l.target.contains("][")));
+    }
+
+    #[test]
+    fn labeled_external_links_parse_safely_in_markdown_and_org() {
+        let md = "- Read [Sharbh Docs](https://sharbh.dev) and [note] see [API](http://localhost:8080/api) not [bad](javascript:alert(1)) or [local](file:///etc/passwd) or ![img](https://example.com/a.png)\n";
+        let tree = parse_outliner("journals/2026_12_28.md", true, md);
+        let spans = &tree.blocks[0].spans;
+        assert!(spans.iter().any(|s| {
+            matches!(
+                s,
+                InlineSpan::ExternalLink { label, url }
+                    if label == "Sharbh Docs" && url == "https://sharbh.dev"
+            )
+        }));
+        assert!(spans.iter().any(|s| {
+            matches!(
+                s,
+                InlineSpan::ExternalLink { label, url }
+                    if label == "API" && url == "http://localhost:8080/api"
+            )
+        }));
+        assert!(
+            spans
+                .iter()
+                .any(|s| matches!(s, InlineSpan::Text(t) if t.contains("[note] see ")))
+        );
+        assert!(
+            !spans
+                .iter()
+                .any(|s| matches!(s, InlineSpan::ExternalLink { url, .. } if url.contains("javascript:") || url.contains("file:") || url.contains("a.png")))
+        );
+        assert!(!spans.iter().any(
+            |s| matches!(s, InlineSpan::Url(u) if u.contains("javascript:") || u.contains("file:"))
+        ));
+
+        let org = "* See [[https://sharbh.dev][Sharbh Org]] and [[https://example.org]]\n";
+        let org_tree = parse_outliner("pages/links.org", true, org);
+        let org_spans = &org_tree.blocks[0].spans;
+        assert!(org_spans.iter().any(|s| {
+            matches!(
+                s,
+                InlineSpan::ExternalLink { label, url }
+                    if label == "Sharbh Org" && url == "https://sharbh.dev"
+            )
+        }));
+        assert!(
+            org_spans
+                .iter()
+                .any(|s| matches!(s, InlineSpan::Url(u) if u == "https://example.org"))
+        );
     }
 
     #[test]

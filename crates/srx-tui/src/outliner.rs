@@ -1549,6 +1549,7 @@ fn spans_to_plain(spans: &[InlineSpan]) -> String {
             InlineSpan::EmbedCode(s) => out.push_str(&format!("[embed-code: {s}]")),
             InlineSpan::EmbedThread(s) => out.push_str(&format!("[embed-thread: {s}]")),
             InlineSpan::EmbedTerminal(s) => out.push_str(&format!("[embed-terminal: {s}]")),
+            InlineSpan::ExternalLink { label, url } => out.push_str(&format!("{label} ({url})")),
         }
     }
     out

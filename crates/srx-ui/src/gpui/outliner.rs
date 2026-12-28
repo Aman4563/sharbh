@@ -1670,6 +1670,7 @@ fn render_spans_plain(spans: &[InlineSpan]) -> String {
                 out.push_str(s);
                 out.push(']');
             }
+            InlineSpan::ExternalLink { label, .. } => out.push_str(label),
         }
     }
     out
@@ -2939,6 +2940,13 @@ fn render_inline_spans(
                     div()
                         .text_color(rgba8(chrome.accent_primary))
                         .child(u.clone()),
+                );
+            }
+            InlineSpan::ExternalLink { label, .. } => {
+                row = row.child(
+                    div()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(label.clone()),
                 );
             }
             InlineSpan::WikiLink(target) => {

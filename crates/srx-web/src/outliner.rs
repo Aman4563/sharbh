@@ -677,6 +677,19 @@ fn render_inline_spans_html(spans: &[srx_editor::outliner::InlineSpan]) -> Strin
                     out.push_str(&html_escape(trimmed));
                 }
             }
+            InlineSpan::ExternalLink { label, url } => {
+                let trimmed = url.trim();
+                let lower = trimmed.to_ascii_lowercase();
+                if lower.starts_with("https://") || lower.starts_with("http://") {
+                    out.push_str(&format!(
+                        "<a href=\"{}\" rel=\"noreferrer noopener\">{}</a>",
+                        html_escape(trimmed),
+                        html_escape(label)
+                    ));
+                } else {
+                    out.push_str(&html_escape(label));
+                }
+            }
         }
     }
     out
@@ -782,6 +795,34 @@ pub fn render_outliner_blocks_html(
 <input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
 <input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
 <button type=\"submit\">→</button></form>",
+                    html_escape(tok),
+                    html_escape(rel_path),
+                    html_escape(blake3_hex)
+                ));
+            }
+            if idx > 0 {
+                out.push_str(&format!(
+                    " <form method=\"post\" action=\"/outliner/block/move\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
+<input type=\"hidden\" name=\"direction\" value=\"up\">\
+<button type=\"submit\">↑</button></form>",
+                    html_escape(tok),
+                    html_escape(rel_path),
+                    html_escape(blake3_hex)
+                ));
+            }
+            if idx + 1 < tree.blocks.len() {
+                out.push_str(&format!(
+                    " <form method=\"post\" action=\"/outliner/block/move\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
+<input type=\"hidden\" name=\"direction\" value=\"down\">\
+<button type=\"submit\">↓</button></form>",
                     html_escape(tok),
                     html_escape(rel_path),
                     html_escape(blake3_hex)
@@ -1882,7 +1923,7 @@ mod tests {
 
     #[test]
     fn rich_blocks_render_wikilinks_tags_safe_urls_and_operator_task_toggles() {
-        let md = "alias:: mvp\n- TODO Review [[Arch]] #core SCHEDULED: <2026-12-28 Mon> javascript:alert(1) https://sharbh.dev\n  collapsed:: true\n  - Child note\n";
+        let md = "alias:: mvp\n- TODO Review [[Arch]] #core SCHEDULED: <2026-12-28 Mon> javascript:alert(1) https://sharbh.dev [Sharbh Docs](https://sharbh.dev) [bad](javascript:alert(1))\n  collapsed:: true\n  - Child note\n";
         let op_html = render_journal_page_interactive(
             "journals/2026_12_28.md",
             md,
@@ -1899,11 +1940,15 @@ mod tests {
         assert!(op_html.contains("href=\"/notes/arch\""));
         assert!(op_html.contains("href=\"/agenda?q=%28tag%20core%29\""));
         assert!(op_html.contains("href=\"https://sharbh.dev\""));
+        assert!(op_html.contains(
+            "<a href=\"https://sharbh.dev\" rel=\"noreferrer noopener\">Sharbh Docs</a>"
+        ));
         assert!(!op_html.contains("href=\"javascript:"));
         assert!(op_html.contains("action=\"/outliner/task/toggle\""));
         assert!(op_html.contains("action=\"/outliner/priority/cycle\""));
         assert!(op_html.contains("action=\"/outliner/block/indent\""));
         assert!(op_html.contains("action=\"/outliner/block/outdent\""));
+        assert!(op_html.contains("action=\"/outliner/block/move\""));
         assert!(op_html.contains("action=\"/outliner/block/delete\""));
         assert!(op_html.contains("Raw Markdown"));
 
@@ -1923,6 +1968,7 @@ mod tests {
         assert!(!obs_html.contains("action=\"/outliner/priority/cycle\""));
         assert!(!obs_html.contains("action=\"/outliner/block/indent\""));
         assert!(!obs_html.contains("action=\"/outliner/block/outdent\""));
+        assert!(!obs_html.contains("action=\"/outliner/block/move\""));
         assert!(!obs_html.contains("action=\"/outliner/block/delete\""));
     }
 

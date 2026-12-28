@@ -1504,6 +1504,120 @@ mod unix_web_outliner_live_e2e {
         let disk_after_out = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
             .unwrap_or_else(|e| panic!("read after outdent: {e}"));
         assert_eq!(disk_after_out, disk_after_prio);
+
+        // Wave 25: Operator-only 0 B JS POST /outliner/block/move up/down + labeled external link.
+        let move_initial = "- First\n- Second\n";
+        fs::write(vault.0.join("pages/move_e2e.md"), move_initial)
+            .unwrap_or_else(|e| panic!("write move_e2e: {e}"));
+        let mv_hash =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(move_initial));
+        let mut mv_hex = String::with_capacity(64);
+        for b in mv_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut mv_hex, "{b:02x}");
+        }
+        let obs_mv = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/move",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/move_e2e.md&expected_blake3={mv_hex}&block_idx=1&direction=up",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_mv.status, 403);
+
+        let bad_dir = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/move",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/move_e2e.md&expected_blake3={mv_hex}&block_idx=1&direction=sideways",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_eq!(bad_dir.status, 400);
+
+        let op_mv_noop = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/move",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/move_e2e.md&expected_blake3={mv_hex}&block_idx=0&direction=up",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_mv_noop, "POST /outliner/block/move top noop");
+        assert!(op_mv_noop.body.contains("Block cannot move further."));
+        let disk_after_noop = fs::read_to_string(vault.0.join("pages/move_e2e.md"))
+            .unwrap_or_else(|e| panic!("read after move noop: {e}"));
+        assert_eq!(disk_after_noop, move_initial);
+
+        let op_mv_up = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/move",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/move_e2e.md&expected_blake3={mv_hex}&block_idx=1&direction=up",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_mv_up, "POST /outliner/block/move up");
+        assert!(op_mv_up.body.contains("Moved block up."));
+        let disk_after_up = fs::read_to_string(vault.0.join("pages/move_e2e.md"))
+            .unwrap_or_else(|e| panic!("read after move up: {e}"));
+        assert_eq!(disk_after_up, "- Second\n- First\n");
+
+        let dn_hash =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(&disk_after_up));
+        let mut dn_hex = String::with_capacity(64);
+        for b in dn_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut dn_hex, "{b:02x}");
+        }
+        let op_mv_dn = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/move",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/move_e2e.md&expected_blake3={dn_hex}&block_idx=0&direction=down",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_mv_dn, "POST /outliner/block/move down");
+        assert!(op_mv_dn.body.contains("Moved block down."));
+        let disk_after_dn = fs::read_to_string(vault.0.join("pages/move_e2e.md"))
+            .unwrap_or_else(|e| panic!("read after move down: {e}"));
+        assert_eq!(disk_after_dn, move_initial);
+
+        fs::write(
+            vault.0.join("pages/extlinks.md"),
+            "- See [Sharbh Docs](https://sharbh.dev) and [bad](javascript:alert(1))\n",
+        )
+        .unwrap_or_else(|e| panic!("write extlinks: {e}"));
+        let ext_res = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/journal?path=pages/extlinks.md",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&ext_res, "GET /journal?path=pages/extlinks.md");
+        assert!(ext_res.body.contains(
+            "<a href=\"https://sharbh.dev\" rel=\"noreferrer noopener\">Sharbh Docs</a>"
+        ));
+        assert!(!ext_res.body.contains("href=\"javascript:"));
     }
 
     #[test]
