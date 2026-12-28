@@ -534,6 +534,11 @@ enum OpsCommands {
         #[command(subcommand)]
         action: Box<workers::RelayAction>,
     },
+    /// Inspect and run out-of-process protocol workers (A2A, AG-UI, DAP, H3, MCP UI).
+    Protocols {
+        #[command(subcommand)]
+        action: Box<workers::ProtocolsAction>,
+    },
     /// Register, pin, inspect, and probe stdio MCP servers via srxd.
     Mcp {
         #[command(subcommand)]
@@ -2304,6 +2309,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             OpsCommands::Wrap(args) => Ok(wrap::cmd_wrap(*args)),
             OpsCommands::Init(args) => Ok(init::cmd_init(*args)),
             OpsCommands::Relay { action } => workers::cmd_relay(*action),
+            OpsCommands::Protocols { action } => workers::cmd_protocols(*action),
             OpsCommands::Mcp { action } => mcp::cmd_mcp(*action),
             OpsCommands::Ptc { action } => ptc::cmd_ptc(*action),
             OpsCommands::Audit { action } => {
@@ -6407,13 +6413,12 @@ fn cmd_llm_pool(action: LlmPoolAction) -> ExitCode {
                     }
                 }
             } else {
-                let qsum: Option<srx_proto::QuotaSummaryResp> =
-                    client::rpc_call_empty_structured(
-                        &dir,
-                        srx_proto::SocketPlane::Client,
-                        srx_proto::rpc_kind::CMD_QUOTA_SUMMARY,
-                    )
-                    .ok();
+                let qsum: Option<srx_proto::QuotaSummaryResp> = client::rpc_call_empty_structured(
+                    &dir,
+                    srx_proto::SocketPlane::Client,
+                    srx_proto::rpc_kind::CMD_QUOTA_SUMMARY,
+                )
+                .ok();
                 let sys_now_ns = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .ok()
