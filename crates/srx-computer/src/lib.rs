@@ -10,6 +10,7 @@ mod backend;
 mod controller;
 mod emulator;
 mod guard;
+mod overlay;
 mod types;
 
 pub use backend::{AccessibilityBackend, DryRunAccessibilityBackend, NativeOsAccessibilityBackend};
@@ -22,6 +23,11 @@ pub use emulator::{
 pub use guard::{
     ChordGuard, ComputerSessionGate, MAX_ALLOWLIST_ENTRIES, MAX_GRANT_ID_BYTES, MAX_POINTER_COORD,
     authorize_computer_policy, is_blocked_window,
+};
+pub use overlay::{
+    DEFAULT_OVERLAY_TTL_NS, MAX_OVERLAY_ANNOTATIONS, MAX_OVERLAY_LABEL_BYTES, MAX_OVERLAY_TTL_NS,
+    OverlayAnnotation, OverlayAnnotationKind, OverlayRect, OverlayScene, OverlayTracker,
+    sanitize_overlay_label,
 };
 pub use types::{
     ComputerControl, ComputerError, EmulatorKind, InputEvent, KEY_A, KEY_DELETE, KEY_ESC, KEY_F4,

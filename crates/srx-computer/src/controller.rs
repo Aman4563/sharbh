@@ -5,6 +5,7 @@ use crate::emulator::{
     DEFAULT_ALLOWLISTED_ORIGINS, EmulatorRunner, verify_helper_binary_under, verify_helper_manifest,
 };
 use crate::guard::{ChordGuard, ComputerSessionGate, authorize_computer_policy};
+use crate::overlay::{DEFAULT_OVERLAY_TTL_NS, OverlayRect, OverlayScene, OverlayTracker};
 use crate::types::{
     ComputerControl, ComputerError, EmulatorKind, InputEvent, MAX_CAPTURE_FRAME_BYTES,
     MAX_HELPER_BINARY_BYTES, SignedHelperManifest, WindowInfo,
@@ -18,6 +19,7 @@ use std::sync::Mutex;
 struct ControllerState {
     gate: ComputerSessionGate,
     chord_guard: ChordGuard,
+    overlay: OverlayTracker,
     policy_ctx: PolicyContext,
     now_ns: i64,
 }
@@ -52,6 +54,7 @@ where
             state: Mutex::new(ControllerState {
                 gate: ComputerSessionGate::new(),
                 chord_guard: ChordGuard::new(),
+                overlay: OverlayTracker::new(),
                 policy_ctx,
                 now_ns,
             }),
@@ -82,13 +85,19 @@ where
     /// Enables computer control after explicit operator opt-in.
     pub fn enable_with_operator_opt_in(&self, grant_id: String) -> Result<(), ComputerError> {
         let mut st = self.lock_state()?;
-        st.gate.enable_with_operator_opt_in(grant_id)
+        let badge = grant_id.clone();
+        st.gate.enable_with_operator_opt_in(grant_id)?;
+        let now_ns = st.now_ns;
+        st.overlay.set_active(&badge, now_ns);
+        Ok(())
     }
 
     /// Disables computer control and revokes the active operator grant.
     pub fn disable(&self) -> Result<(), ComputerError> {
         let mut st = self.lock_state()?;
         st.gate.disable();
+        let now_ns = st.now_ns;
+        st.overlay.set_disabled(now_ns);
         Ok(())
     }
 
@@ -120,6 +129,7 @@ where
         } else {
             st.gate.notify_cedar_modal_closed();
         }
+        st.overlay.set_cedar_modal_paused(open);
         Ok(())
     }
 
@@ -128,6 +138,8 @@ where
         let mut st = self.lock_state()?;
         st.gate.trigger_emergency_stop();
         st.chord_guard.release_all_mods();
+        let now_ns = st.now_ns;
+        st.overlay.latch_emergency_stop(now_ns);
         Ok(())
     }
 
@@ -135,7 +147,32 @@ where
     pub fn reset_emergency_stop_by_human(&self) -> Result<(), ComputerError> {
         let mut st = self.lock_state()?;
         st.gate.reset_emergency_stop_by_human();
+        st.overlay.clear_emergency_stop();
         Ok(())
+    }
+
+    /// Registers one redacted window region on the visual overlay surface.
+    pub fn register_redacted_window(
+        &self,
+        window: &WindowInfo,
+        rect: OverlayRect,
+    ) -> Result<u64, ComputerError> {
+        let mut st = self.lock_state()?;
+        let now_ns = st.now_ns;
+        st.overlay.register_redacted_window(window, rect, now_ns)
+    }
+
+    /// Removes any redaction mask bound to `window_id`.
+    pub fn clear_redacted_window(&self, window_id: u64) -> Result<(), ComputerError> {
+        let mut st = self.lock_state()?;
+        st.overlay.clear_redacted_window(window_id);
+        Ok(())
+    }
+
+    /// Returns a pruned snapshot of the current visual overlay scene at `now_ns`.
+    pub fn overlay_scene(&self, now_ns: i64) -> Result<OverlayScene, ComputerError> {
+        let mut st = self.lock_state()?;
+        Ok(st.overlay.snapshot(now_ns))
     }
 
     /// Replaces the active `Cedar` policy context and timestamp.
@@ -188,6 +225,8 @@ where
                 Err(ComputerError::EmergencyStopped) => {
                     st.gate.trigger_emergency_stop();
                     st.chord_guard.release_all_mods();
+                    let now_ns = st.now_ns;
+                    st.overlay.latch_emergency_stop(now_ns);
                     return Err(ComputerError::EmergencyStopped);
                 }
                 Err(err) => return Err(err),
@@ -204,7 +243,14 @@ where
             let st = self.lock_state()?;
             st.gate.check_active_and_window(&window)?;
         }
-        self.backend.dispatch_input(target_window_id, &event)
+        self.backend.dispatch_input(target_window_id, &event)?;
+        {
+            let mut st = self.lock_state()?;
+            let now_ns = st.now_ns;
+            st.overlay
+                .record_input_event(target_window_id, &event, now_ns, DEFAULT_OVERLAY_TTL_NS);
+        }
+        Ok(())
     }
 
     /// Synchronous guarded frame capture bounded by [`MAX_CAPTURE_FRAME_BYTES`].
