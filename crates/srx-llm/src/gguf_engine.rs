@@ -40,6 +40,8 @@ const INSTRUCT_EOT_TOKENS: &[&str] = &[
     "<end_of_turn>",
     "<|end|>",
     "[|endofturn|]",
+    "<|return|>",
+    "<seed:eos>",
 ];
 
 fn is_supported_gguf_arch(arch: &str) -> bool {
@@ -63,6 +65,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "glm4moe"
             | "starcoder2"
             | "exaone4"
+            | "gpt-oss"
+            | "seed_oss"
     )
 }
 
@@ -251,11 +255,13 @@ enum ChatTemplateStyle {
     ChatMl,
     Llama3,
     Glm4,
+    Harmony,
     Phi3,
     Gemma,
     Granite,
     Olmo,
     Exaone,
+    SeedOss,
     Mistral,
     Raw,
 }
@@ -1106,7 +1112,7 @@ fn collect_stop_tokens(
     (stops, eot)
 }
 
-/// Detects `ChatML`, `Llama-3`, `Glm4`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Exaone`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
+/// Detects `ChatML`, `Llama-3`, `Glm4`, `Harmony`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Exaone`, `SeedOss`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
 fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateStyle, bool) {
     let has_tok = |t: &str| tokenizer.token_to_id(t).is_some_and(|id| id < vocab_u32);
     let has_think = has_tok("<think>") && has_tok("</think>");
@@ -1123,6 +1129,12 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         && has_tok("<|assistant|>")
     {
         (ChatTemplateStyle::Glm4, has_think)
+    } else if has_tok("<|start|>")
+        && has_tok("<|channel|>")
+        && has_tok("<|message|>")
+        && has_tok("<|end|>")
+    {
+        (ChatTemplateStyle::Harmony, has_think)
     } else if has_tok("<|user|>") && has_tok("<|assistant|>") && has_tok("<|end|>") {
         (ChatTemplateStyle::Phi3, has_think)
     } else if has_tok("<|user|>") && has_tok("<|assistant|>") && has_tok("<|endoftext|>") {
@@ -1136,6 +1148,8 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         (ChatTemplateStyle::Granite, has_think)
     } else if has_tok("[|user|]") && has_tok("[|assistant|]") && has_tok("[|endofturn|]") {
         (ChatTemplateStyle::Exaone, has_think)
+    } else if has_tok("<seed:bos>") && has_tok("<seed:eos>") {
+        (ChatTemplateStyle::SeedOss, has_think)
     } else if has_tok("[INST]") && has_tok("[/INST]") {
         (ChatTemplateStyle::Mistral, has_think)
     } else {
@@ -1242,6 +1256,24 @@ fn format_instruct_prompt<'a>(
                 ))
             } else {
                 std::borrow::Cow::Owned(format!("[gMASK]<sop><|user|>\n{prompt}<|assistant|>\n"))
+            }
+        }
+        ChatTemplateStyle::Harmony => {
+            if prompt.contains("<|start|>") || prompt.contains("<|message|>") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else {
+                std::borrow::Cow::Owned(format!(
+                    "<|start|>user<|message|>{prompt}<|end|><|start|>assistant"
+                ))
+            }
+        }
+        ChatTemplateStyle::SeedOss => {
+            if prompt.contains("<seed:bos>") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else {
+                std::borrow::Cow::Owned(format!(
+                    "<seed:bos>user\n{prompt}<seed:eos><seed:bos>assistant\n"
+                ))
             }
         }
     }
@@ -1479,6 +1511,8 @@ fn load_weights_on_device(
         "glm4moe" => Some("glm4moe"),
         "starcoder2" => Some("starcoder2"),
         "exaone4" => Some("exaone4"),
+        "gpt-oss" => Some("gpt-oss"),
+        "seed_oss" => Some("seed_oss"),
         _ => None,
     };
     let n_expert = prefix
@@ -1503,6 +1537,8 @@ fn load_weights_on_device(
                     | "glm4moe"
                     | "starcoder2"
                     | "exaone4"
+                    | "gpt-oss"
+                    | "seed_oss"
             )
             || n_expert > 1)
     {
@@ -1893,6 +1929,14 @@ mod tests {
         let (ex_stops, ex_eot) = collect_stop_tokens(&ex_stop_tok, 0, 2);
         assert_eq!(ex_stops, vec![0, 1]);
         assert_eq!(ex_eot, Some(1));
+        let mut h_stop_vocab = Vocab::default();
+        h_stop_vocab.insert("hi".to_owned(), 0u32);
+        h_stop_vocab.insert("<|return|>".to_owned(), 1u32);
+        h_stop_vocab.insert("<seed:eos>".to_owned(), 2u32);
+        let h_stop_tok = Tokenizer::new(BPE::new(h_stop_vocab, Vec::new()));
+        let (h_stops, h_eot) = collect_stop_tokens(&h_stop_tok, 0, 3);
+        assert_eq!(h_stops, vec![0, 1, 2]);
+        assert_eq!(h_eot, Some(1));
     }
 
     #[test]
@@ -2049,6 +2093,28 @@ mod tests {
         assert_eq!(
             detect_chat_template(&exaone_tok, 5),
             (ChatTemplateStyle::Exaone, true)
+        );
+
+        let mut harmony_vocab = Vocab::default();
+        harmony_vocab.insert("<|start|>".to_owned(), 0u32);
+        harmony_vocab.insert("<|channel|>".to_owned(), 1u32);
+        harmony_vocab.insert("<|message|>".to_owned(), 2u32);
+        harmony_vocab.insert("<|end|>".to_owned(), 3u32);
+        harmony_vocab.insert("<|user|>".to_owned(), 4u32);
+        harmony_vocab.insert("<|assistant|>".to_owned(), 5u32);
+        let harmony_tok = Tokenizer::new(BPE::new(harmony_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&harmony_tok, 6),
+            (ChatTemplateStyle::Harmony, false)
+        );
+
+        let mut seed_vocab = Vocab::default();
+        seed_vocab.insert("<seed:bos>".to_owned(), 0u32);
+        seed_vocab.insert("<seed:eos>".to_owned(), 1u32);
+        let seed_tok = Tokenizer::new(BPE::new(seed_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&seed_tok, 2),
+            (ChatTemplateStyle::SeedOss, false)
         );
 
         let mut raw_vocab = Vocab::default();
@@ -2383,6 +2449,72 @@ mod tests {
                 &wrapped_ex_g
             ),
             wrapped_ex_g
+        );
+
+        // Harmony wrapping, EditPredict raw preservation, and idempotency.
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Harmony,
+                false,
+                ModelIntent::EditPredict,
+                &json_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_harm = format_instruct_prompt(
+            ChatTemplateStyle::Harmony,
+            false,
+            ModelIntent::Quick,
+            &json_g,
+            "hi",
+        );
+        assert_eq!(
+            wrapped_harm,
+            "<|start|>user<|message|>hi<|end|><|start|>assistant"
+        );
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Harmony,
+                false,
+                ModelIntent::Quick,
+                &json_g,
+                &wrapped_harm
+            ),
+            wrapped_harm
+        );
+
+        // SeedOss wrapping, EditPredict raw preservation, and idempotency.
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::SeedOss,
+                false,
+                ModelIntent::EditPredict,
+                &json_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_seed = format_instruct_prompt(
+            ChatTemplateStyle::SeedOss,
+            false,
+            ModelIntent::Quick,
+            &json_g,
+            "hi",
+        );
+        assert_eq!(
+            wrapped_seed,
+            "<seed:bos>user\nhi<seed:eos><seed:bos>assistant\n"
+        );
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::SeedOss,
+                false,
+                ModelIntent::Quick,
+                &json_g,
+                &wrapped_seed
+            ),
+            wrapped_seed
         );
     }
 
