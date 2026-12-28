@@ -7,7 +7,6 @@ use srx_proto::{CMD_PING, ErrorPayload, LocalRpcClient, ProtoError, SocketPlane}
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
 /// Structured RPC error preserving `ErrorPayload.code` for CLI exit-code mapping.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -262,76 +261,78 @@ pub fn rpc_call_empty<Resp: DeserializeOwned>(
 }
 
 /// Starts `srxd` in the background if `client.sock` is not already reachable.
+///
+/// Coordinates concurrent launches through `srx_sys::ensure_daemon_ready` (`srxd-boot.lock`),
+/// reaps stale sockets when `srxd.lock` is released, and logs scrubbed bootstrap lines to `srxd.log`.
 pub fn ensure_daemon_running(state_dir: &Path, workspace_root: &Path) -> Result<PathBuf, String> {
     validate_cli_dir(state_dir, "state_dir")?;
     validate_cli_dir(workspace_root, "workspace_root")?;
-    match std::fs::symlink_metadata(state_dir) {
-        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
-            return Err(format!(
-                "state_dir '{}' must be a regular non-symlink directory",
-                state_dir.display()
-            ));
-        }
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => {
-            return Err(format!(
-                "cannot stat state_dir '{}': {e}",
-                state_dir.display()
-            ));
-        }
-    }
     let sock = state_dir.join("client.sock");
+    let opts = srx_sys::DaemonBootOptions::for_state_dir(state_dir.to_path_buf());
+    let log = srx_sys::RotatingPrivateLog::for_state_dir(state_dir);
+    let ws = workspace_root.to_path_buf();
+    let scrub = |line: &str| {
+        use srx_policy::SecretMatcher;
+        let matcher = srx_policy::LinearSecretMatcher::new();
+        matcher.redact(line).0
+    };
+    let outcome = srx_sys::ensure_daemon_ready(
+        &opts,
+        probe_daemon_ready,
+        |dir| {
+            let srxd_bin = find_srxd_binary();
+            let mut cmd = Command::new(&srxd_bin);
+            cmd.arg("--state-dir")
+                .arg(dir)
+                .arg("--workspace")
+                .arg(&ws)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            for key in srx_sandbox_sys::PROVIDER_API_KEY_ENV {
+                cmd.env_remove(key);
+            }
+            match cmd.spawn() {
+                Ok(_child) => {
+                    let _ = log.append_line(
+                        &format!(
+                            "srxd spawned workspace={} bin={}",
+                            ws.display(),
+                            srxd_bin.display()
+                        ),
+                        Some(&scrub),
+                    );
+                    Ok(())
+                }
+                Err(e) => {
+                    let msg = format!("failed to spawn {}: {e}", srxd_bin.display());
+                    let _ = log.append_line(&msg, Some(&scrub));
+                    Err(srx_sys::SysError::Io(msg))
+                }
+            }
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    if outcome == srx_sys::DaemonBootOutcome::ReapedStaleAndStarted {
+        let _ = log.append_line("reaped stale srxd sockets before start", Some(&scrub));
+    }
+    Ok(sock)
+}
+
+fn probe_daemon_ready(state_dir: &Path) -> bool {
     #[cfg(unix)]
-    if sock.exists()
-        && LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .and_then(|mut c| c.call_raw(CMD_PING, Vec::new()))
-            .is_ok()
     {
-        return Ok(sock);
-    }
-
-    let srxd_bin = find_srxd_binary();
-    #[cfg(unix)]
-    let created = !state_dir.exists();
-    std::fs::create_dir_all(state_dir).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    if created {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(state_dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| format!("cannot chmod state_dir '{}': {e}", state_dir.display()))?;
-    }
-    let mut cmd = Command::new(&srxd_bin);
-    cmd.arg("--state-dir")
-        .arg(state_dir)
-        .arg("--workspace")
-        .arg(workspace_root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    for key in srx_sandbox_sys::PROVIDER_API_KEY_ENV {
-        cmd.env_remove(key);
-    }
-    let _child = cmd
-        .spawn()
-        .map_err(|e| format!("failed to spawn {}: {e}", srxd_bin.display()))?;
-
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline {
-        #[cfg(unix)]
-        if sock.exists()
+        let sock = state_dir.join("client.sock");
+        sock.exists()
             && LocalRpcClient::connect(&sock, SocketPlane::Client)
                 .and_then(|mut c| c.call_raw(CMD_PING, Vec::new()))
                 .is_ok()
-        {
-            return Ok(sock);
-        }
-        std::thread::sleep(Duration::from_millis(25));
     }
-    Err(format!(
-        "srxd did not become ready at {} within 3 s",
-        sock.display()
-    ))
+    #[cfg(not(unix))]
+    {
+        let _ = state_dir;
+        false
+    }
 }
 
 fn find_srxd_binary() -> PathBuf {
@@ -353,5 +354,45 @@ mod tests {
                 ch as u32
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn daemon_boot_reaps_stale_client_socket_before_spawn() {
+        use std::os::unix::net::UnixListener;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+        let dir = std::env::temp_dir().join(format!(
+            "srx-cli-boot-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let stale = dir.join("client.sock");
+        let listener = UnixListener::bind(&stale);
+        assert!(listener.is_ok());
+        drop(listener);
+        assert!(stale.exists());
+        let ready = Arc::new(AtomicBool::new(false));
+        let rp = Arc::clone(&ready);
+        let rs = Arc::clone(&ready);
+        let opts = srx_sys::DaemonBootOptions {
+            state_dir: dir.clone(),
+            startup_timeout: Duration::from_secs(2),
+            initial_backoff: Duration::from_millis(5),
+            max_backoff: Duration::from_millis(20),
+        };
+        let out = srx_sys::ensure_daemon_ready(
+            &opts,
+            move |_| rp.load(Ordering::Acquire),
+            move |_| {
+                assert!(!dir.join("client.sock").exists());
+                rs.store(true, Ordering::Release);
+                Ok(())
+            },
+        );
+        assert_eq!(out.ok(), Some(srx_sys::DaemonBootOutcome::ReapedStaleAndStarted));
+        let _ = std::fs::remove_dir_all(&opts.state_dir);
     }
 }
