@@ -17,6 +17,10 @@ fn byok_route_guard_allows_only_inference_post_and_blocks_files_uploads_batches(
         validate_byok_inference_route("post", "/v1/responses"),
         ByokRouteDecision::Allow
     );
+    assert_eq!(
+        validate_byok_inference_route("POST", "/v1/chat/completions"),
+        ByokRouteDecision::Allow
+    );
 
     for (method, path) in [
         ("GET", "/v1/messages"),

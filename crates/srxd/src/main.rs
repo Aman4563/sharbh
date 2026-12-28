@@ -26,6 +26,7 @@ fn is_safe_cli_path(raw: &str) -> bool {
 }
 
 fn main() -> ExitCode {
+    srx_sandbox_sys::unset_provider_secrets();
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

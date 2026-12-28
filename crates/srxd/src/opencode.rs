@@ -942,13 +942,22 @@ impl DaemonRuntime {
         })?;
         let user_nid = *uuid::Uuid::now_v7().as_bytes();
 
-        let assistant_text = format!(
-            "[{} | {} | {:?}] Accepted prompt ({} chars) via {delivery}. Configure an active provider endpoint or local GGUF model to stream live tokens.",
-            req.agent_mode,
-            model_id,
-            self.axes.egress,
-            prompt_redacted.chars().count(),
-        );
+        if req.delivery == InboxDeliveryMode::Steer && self.cuj1_turn_in_flight(&req.session_id) {
+            self.cuj1_push_steer(&req.session_id, &prompt_redacted)?;
+            return Ok(ChatPromptResp {
+                session_id: req.session_id.clone(),
+                inbox_id: Some(inbox_id),
+                delivery: delivery.to_owned(),
+                btw: false,
+                assistant_text: "Steered immediately".to_owned(),
+                turn_index: Some(next_turn),
+                model_id,
+                tainted: false,
+            });
+        }
+
+        let assistant_text =
+            self.cuj1_run_live_turn(&req.session_id, &prompt_redacted, &model_id)?;
         let asst_cas = self.write_chat_cas(&StoredNodePayload {
             role: "assistant".to_owned(),
             content: assistant_text.clone(),
@@ -1029,6 +1038,7 @@ impl DaemonRuntime {
     /// Records a cooperative turn interrupt event (`CMD_CHAT_INTERRUPT`).
     pub fn handle_chat_interrupt(&self, req: &ChatSessionIdReq) -> Result<bool, DaemonError> {
         let _ = parse_uuid16(&req.session_id, "session_id")?;
+        self.cuj1_request_cancel(&req.session_id)?;
         self.append_oc_audit(
             "srxd:chat",
             "chat_interrupt",

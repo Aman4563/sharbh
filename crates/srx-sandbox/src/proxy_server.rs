@@ -470,6 +470,8 @@ pub struct ProxyRunConfig {
     pub allow_lan_rfc1918: bool,
     #[serde(default)]
     pub pqc_strict_tls: bool,
+    #[serde(default)]
+    pub byok_inference_only: bool,
 }
 
 /// Parsed upstream target for `srx-proxy`.
@@ -823,6 +825,7 @@ struct ProxyState {
     aggregator_policy: AggregatorGuardPolicy,
     allow_lan_rfc1918: bool,
     pqc_strict_tls: bool,
+    byok_inference_only: bool,
     pubkey: [u8; 32],
     resolver: Option<Arc<dyn BrokerSecretResolver>>,
     tls_config: Option<Arc<rustls::ClientConfig>>,
@@ -938,6 +941,19 @@ async fn handle_proxy_request(
             "target not in pinned allowlist",
         ));
     };
+    if state.byok_inference_only {
+        let method = req.method().as_str();
+        let clean = raw_path.split(['?', '#']).next().unwrap_or(&raw_path);
+        if !matches!(
+            crate::validate_byok_inference_route(method, clean),
+            crate::ByokRouteDecision::Allow
+        ) {
+            return Ok(full_status_response(
+                StatusCode::FORBIDDEN,
+                "BYOK inference allowlist rejected this route",
+            ));
+        }
+    }
     let scheme = matched_rule.scheme.to_ascii_lowercase();
     let clean_path = raw_path.split(['?', '#']).next().unwrap_or(&raw_path);
     let expected_scope = if host.contains(':') {
@@ -1604,6 +1620,8 @@ pub async fn run_proxy_with_options(
         aggregator_policy: run_cfg.aggregator_policy,
         allow_lan_rfc1918: run_cfg.allow_lan_rfc1918,
         pqc_strict_tls: run_cfg.pqc_strict_tls,
+        byok_inference_only: run_cfg.byok_inference_only
+            || std::env::var("SRX_BYOK_INFERENCE").ok().as_deref() == Some("1"),
         pubkey,
         resolver,
         tls_config,
@@ -2017,6 +2035,7 @@ mod scrub_tests {
             aggregator_policy: Default::default(),
             allow_lan_rfc1918: false,
             pqc_strict_tls: false,
+            byok_inference_only: false,
         };
 
         let (tx, rx) = tokio::sync::oneshot::channel();

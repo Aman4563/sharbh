@@ -1083,7 +1083,20 @@ pub fn handle_key_event(
                 if text.starts_with('/') {
                     return dispatch_submitted_line(app, &text, ctx, workspace_root, bridge);
                 }
-                app.push_chat_line(&format!("[steer] {text}"));
+                if let Some(b) = bridge {
+                    match b.send_chat_prompt(&text, srx_proto::InboxDeliveryMode::Steer, false) {
+                        Ok(resp) => {
+                            if resp.assistant_text == "Steered immediately" {
+                                app.push_chat_line("Steered immediately");
+                            } else {
+                                app.push_chat_line(&resp.assistant_text);
+                            }
+                        }
+                        Err(err) => app.push_chat_line(&format!("[chat error] {err}")),
+                    }
+                } else {
+                    app.push_chat_line(&format!("[steer] {text}"));
+                }
             }
         }
         (KeyCode::Enter, _) => {
@@ -1093,7 +1106,12 @@ pub fn handle_key_event(
         }
         (KeyCode::Esc, _) => {
             if let Some(SubmitAction::CancelTurn) = app.composer.tap_escape() {
-                app.push_chat_line("[turn] Cancel requested.");
+                if let Some(b) = bridge
+                    && let Some(sid) = app.active_chat_session_id.as_deref()
+                {
+                    let _ = b.interrupt_chat(sid);
+                }
+                app.push_chat_line("[turn] Cancel requested. Quick Check skipped.");
             }
         }
         (KeyCode::Backspace, _) => {

@@ -166,3 +166,36 @@ pub fn scrub_child_env(explicit: &BTreeMap<String, String>) -> BTreeMap<String, 
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
 }
+
+/// Provider keys harvested once at process start (`ADR-0034` `CUJ 1`).
+pub const PROVIDER_API_KEY_ENV: &[&str] = &[
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
+    "HF_TOKEN",
+    "HUGGING_FACE_HUB_TOKEN",
+];
+
+/// Removes one process environment key after a single harvest.
+///
+/// Call this before worker threads start. Rust `2024` marks [`std::env::remove_var`]
+/// as unsafe because concurrent environment reads race.
+pub fn unset_process_env(key: &str) {
+    if key.is_empty() || key.contains('=') || key.contains('\0') {
+        return;
+    }
+    // SAFETY: callers invoke this at process start, before worker threads spawn.
+    #[allow(unsafe_code)]
+    unsafe {
+        std::env::remove_var(key);
+    }
+}
+
+/// Unsets every harvested provider key and blocked secret suffix from this process.
+pub fn unset_provider_secrets() {
+    for key in PROVIDER_API_KEY_ENV {
+        unset_process_env(key);
+    }
+}

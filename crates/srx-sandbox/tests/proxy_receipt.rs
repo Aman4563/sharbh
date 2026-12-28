@@ -446,6 +446,7 @@ async fn proxy_outbound_tls_broker_injection_and_aggregator_guard() {
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
         pqc_strict_tls: false,
+        byok_inference_only: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -871,6 +872,7 @@ async fn srx_proxy_gateway_passthrough_forwards_idempotency_key_preserves_attest
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
         pqc_strict_tls: false,
+        byok_inference_only: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -1129,6 +1131,7 @@ async fn srx_proxy_streams_sse_incrementally_scrubs_injected_secret_and_preserve
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
         pqc_strict_tls: false,
+        byok_inference_only: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -1390,6 +1393,7 @@ async fn proxy_blocks_non_utf8_non_sse_response_containing_injected_secret() {
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
         pqc_strict_tls: false,
+        byok_inference_only: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -1518,6 +1522,7 @@ async fn srx_proxy_rejects_duplicate_and_unsafe_correlation_headers_before_upstr
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
         pqc_strict_tls: false,
+        byok_inference_only: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -1639,6 +1644,7 @@ async fn srx_proxy_allows_bodyless_gateway_get_models_and_blocks_smuggled_get_bo
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
         pqc_strict_tls: false,
+        byok_inference_only: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();
@@ -1756,6 +1762,7 @@ async fn srx_proxy_rejects_weak_receipt_key_lan_flag_mismatch_and_excess_request
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: allow_lan,
         pqc_strict_tls: false,
+        byok_inference_only: false,
     };
 
     // 1. Weak small-order Ed25519 receipt verification key rejected before bind.

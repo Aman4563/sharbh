@@ -230,11 +230,102 @@ pub trait LlmTransport: Send + Sync + 'static {
 }
 
 /// Lightweight loopback-only HTTP/1.1 TCP client for `srx-agent` CLI and live tests (zero `hyper`).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct LoopbackProxyTransport {
     host: String,
     port: u16,
     protocol: WireProtocol,
+    upstream_host: Option<String>,
+    receipt_seed: Option<[u8; 32]>,
+}
+
+impl fmt::Debug for LoopbackProxyTransport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LoopbackProxyTransport")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("protocol", &self.protocol)
+            .field("upstream_host", &self.upstream_host)
+            .field(
+                "receipt_seed",
+                &self.receipt_seed.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
+}
+
+fn b64url_encode(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    let mut i = 0;
+    while i < data.len() {
+        let b0 = data[i];
+        let b1 = if i + 1 < data.len() { data[i + 1] } else { 0 };
+        let b2 = if i + 2 < data.len() { data[i + 2] } else { 0 };
+        out.push(TABLE[(b0 >> 2) as usize] as char);
+        out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+        if i + 1 < data.len() {
+            out.push(TABLE[(((b1 & 0x0F) << 2) | (b2 >> 6)) as usize] as char);
+        }
+        if i + 2 < data.len() {
+            out.push(TABLE[(b2 & 0x3F) as usize] as char);
+        }
+        i += 3;
+    }
+    out
+}
+
+fn sign_loopback_receipt(seed: &[u8; 32], body: &[u8], scope: &str) -> Result<String, LlmError> {
+    use ed25519_dalek::{Signer, SigningKey};
+    use srx_policy::{
+        ActionRisk, ContentDigest, DeclassificationReceipt, canonical_declassification_bytes,
+    };
+
+    let mut receipt_id = [0u8; 16];
+    getrandom::fill(&mut receipt_id).map_err(|e| LlmError::TransportFailed {
+        detail: format!("receipt nonce failed: {e}"),
+    })?;
+    if receipt_id == [0u8; 16] {
+        receipt_id[0] = 1;
+    }
+    let now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    let mut receipt = DeclassificationReceipt {
+        receipt_id,
+        source_digest: ContentDigest(*blake3::hash(body).as_bytes()),
+        destination_scope: scope.to_owned(),
+        action_risk: ActionRisk::ExternalMutation,
+        approved_by: "srx-agent".to_owned(),
+        expires_ns: now_ns.saturating_add(60_000_000_000),
+        signature: [0u8; 64],
+    };
+    let msg = canonical_declassification_bytes(&receipt);
+    receipt.signature = SigningKey::from_bytes(seed).sign(&msg).to_bytes();
+    let json = serde_json::to_vec(&receipt).map_err(|e| LlmError::TransportFailed {
+        detail: format!("receipt json failed: {e}"),
+    })?;
+    Ok(b64url_encode(&json))
+}
+
+fn loopback_host_header(connect_host: &str, port: u16, upstream_host: Option<&str>) -> String {
+    if let Some(host) = upstream_host {
+        return host.to_owned();
+    }
+    if connect_host.contains(':') {
+        format!("[{connect_host}]:{port}")
+    } else {
+        format!("{connect_host}:{port}")
+    }
+}
+
+fn loopback_request_path(protocol: WireProtocol) -> &'static str {
+    match protocol {
+        WireProtocol::AnthropicMessages => "/v1/messages",
+        WireProtocol::OpenAiResponses => "/v1/responses",
+        WireProtocol::OpenAiChat | WireProtocol::SrxRaw => "/v1/chat/completions",
+    }
 }
 
 fn hex_32(bytes: &[u8; 32]) -> String {
@@ -305,17 +396,9 @@ fn validate_loopback_request(
         });
     }
     let addr = std::net::SocketAddr::new(ip, port);
-    let path = match protocol {
-        WireProtocol::AnthropicMessages => "/v1/messages",
-        WireProtocol::OpenAiResponses => "/v1/responses",
-        WireProtocol::OpenAiChat | WireProtocol::SrxRaw => "/v1/chat/completions",
-    };
+    let path = loopback_request_path(protocol);
     let body = build_loopback_request_body(protocol, req, stream)?;
-    let host_hdr = if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    };
+    let host_hdr = loopback_host_header(host, port, None);
     let anth_hdr = if protocol == WireProtocol::AnthropicMessages {
         format!("anthropic-version: {ANTHROPIC_API_VERSION}\r\n")
     } else {
@@ -1032,6 +1115,8 @@ impl LoopbackProxyTransport {
             host: host.to_owned(),
             port,
             protocol: WireProtocol::OpenAiChat,
+            upstream_host: None,
+            receipt_seed: None,
         })
     }
 
@@ -1039,6 +1124,59 @@ impl LoopbackProxyTransport {
     pub fn with_protocol(mut self, protocol: WireProtocol) -> Self {
         self.protocol = protocol;
         self
+    }
+
+    /// Sets the pinned upstream `Host` header used when talking to `srx-proxy`.
+    pub fn with_upstream_host(mut self, host: &str) -> Result<Self, LlmError> {
+        if host.is_empty()
+            || host.len() > 253
+            || host.contains(['/', ':', '@', ' ', '\\'])
+            || host.chars().any(|c| c.is_control() || is_bidi_or_tag(c))
+        {
+            return Err(LlmError::TransportFailed {
+                detail: "invalid upstream host".to_owned(),
+            });
+        }
+        self.upstream_host = Some(host.to_ascii_lowercase());
+        Ok(self)
+    }
+
+    /// Attaches a receipt signing seed for `srx-proxy` declassification checks.
+    pub fn with_receipt_seed(mut self, seed: [u8; 32]) -> Self {
+        self.receipt_seed = Some(seed);
+        self
+    }
+
+    fn build_http_request(
+        &self,
+        account: &AccountHandle,
+        req: &LlmRequest,
+        stream: bool,
+    ) -> Result<(std::net::SocketAddr, String), LlmError> {
+        let (addr, _) =
+            validate_loopback_request(&self.host, self.port, self.protocol, account, req, stream)?;
+        let path = loopback_request_path(self.protocol);
+        let body = build_loopback_request_body(self.protocol, req, stream)?;
+        let host_hdr = loopback_host_header(&self.host, self.port, self.upstream_host.as_deref());
+        let anth_hdr = if self.protocol == WireProtocol::AnthropicMessages {
+            format!("anthropic-version: {ANTHROPIC_API_VERSION}\r\n")
+        } else {
+            String::new()
+        };
+        let receipt_hdr = if let Some(seed) = self.receipt_seed.as_ref() {
+            let scope_host = self.upstream_host.as_deref().unwrap_or(self.host.as_str());
+            let scope = format!("https://{scope_host}{path}");
+            let receipt = sign_loopback_receipt(seed, body.as_bytes(), &scope)?;
+            format!("X-Srx-Declassification-Receipt: {receipt}\r\n")
+        } else {
+            String::new()
+        };
+        let http_req = format!(
+            "POST {path} HTTP/1.1\r\nHost: {host_hdr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{anth_hdr}{receipt_hdr}X-Srx-Account: {}\r\n\r\n{body}",
+            body.len(),
+            account.0
+        );
+        Ok((addr, http_req))
     }
 
     async fn send_http(
@@ -1059,35 +1197,7 @@ impl LoopbackProxyTransport {
                 detail: "invalid, control, or bidi/tag character in account handle".to_owned(),
             });
         }
-        let addr = std::net::SocketAddr::new(
-            self.host
-                .parse()
-                .map_err(|_| LlmError::NonLoopbackRejected {
-                    endpoint: format!("{}:{}", self.host, self.port),
-                })?,
-            self.port,
-        );
-        let path = match self.protocol {
-            WireProtocol::AnthropicMessages => "/v1/messages",
-            WireProtocol::OpenAiResponses => "/v1/responses",
-            WireProtocol::OpenAiChat | WireProtocol::SrxRaw => "/v1/chat/completions",
-        };
-        let body = build_loopback_request_body(self.protocol, req, stream)?;
-        let host_hdr = if self.host.contains(':') {
-            format!("[{}]:{}", self.host, self.port)
-        } else {
-            format!("{}:{}", self.host, self.port)
-        };
-        let anth_hdr = if self.protocol == WireProtocol::AnthropicMessages {
-            format!("anthropic-version: {ANTHROPIC_API_VERSION}\r\n")
-        } else {
-            String::new()
-        };
-        let http_req = format!(
-            "POST {path} HTTP/1.1\r\nHost: {host_hdr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{anth_hdr}X-Srx-Account: {}\r\n\r\n{body}",
-            body.len(),
-            account.0
-        );
+        let (addr, http_req) = self.build_http_request(account, req, stream)?;
         const MAX_BODY: usize = 4 * 1024 * 1024;
         let raw = tokio::time::timeout(
             std::time::Duration::from_millis(LOOPBACK_HTTP_TIMEOUT_MS),
@@ -1398,8 +1508,7 @@ impl LlmTransport for LoopbackProxyTransport {
         cancel: CancelToken,
     ) -> Result<AgentStreamHandle, LlmError> {
         use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
-        let (addr, http_req) =
-            validate_loopback_request(&self.host, self.port, self.protocol, account, &req, true)?;
+        let (addr, http_req) = self.build_http_request(account, &req, true)?;
         let (tx, rx) = tokio::sync::mpsc::channel(DEFAULT_AGENT_STREAM_CAPACITY);
         let task_cancel = cancel.clone();
 
@@ -2465,5 +2574,34 @@ mod tools_json_tests {
             serde_json::from_str(&encoded).unwrap_or_else(|e| panic!("parse json: {e}"));
         assert_eq!(val["store"], false);
         assert!(val.get("input").is_some());
+    }
+
+    #[test]
+    fn loopback_proxy_transport_signs_receipts_for_pinned_upstream_host() {
+        let transport = LoopbackProxyTransport::new("127.0.0.1", 9)
+            .unwrap_or_else(|e| panic!("transport: {e}"))
+            .with_upstream_host("api.openai.com")
+            .unwrap_or_else(|e| panic!("host: {e}"))
+            .with_receipt_seed([0x11; 32]);
+        let req = LlmRequest {
+            session: SessionId([1u8; 16]),
+            idempotency_key: IdempotencyKey([2u8; 16]),
+            prefix_hash: BlobDigest(ContentDigest([3u8; 32])),
+            model_id: "gpt-5".to_owned(),
+            intent: ModelIntent::Standard,
+            cache_retention: CacheRetention::None,
+            grammar: GrammarConstraint::None,
+            max_output_tokens: 64,
+            messages_json: r#"[{"role":"user","content":"ping"}]"#.to_owned(),
+            tools_json: None,
+            trace_ctx: None,
+        };
+        let account = AccountHandle("acct".to_owned());
+        let (_addr, http_req) = transport
+            .build_http_request(&account, &req, false)
+            .unwrap_or_else(|e| panic!("request: {e}"));
+        assert!(http_req.contains("Host: api.openai.com\r\n"));
+        assert!(http_req.contains("X-Srx-Declassification-Receipt: "));
+        assert!(!http_req.to_ascii_lowercase().contains("authorization:"));
     }
 }

@@ -383,6 +383,7 @@ async fn proxy_startup_with_pqc_strict_tls_fails_closed_when_unlinked() -> Resul
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
         pqc_strict_tls: true,
+        byok_inference_only: false,
     };
 
     let bound = Arc::new(AtomicBool::new(false));
@@ -489,6 +490,7 @@ async fn live_scoped_reverse_proxy_negotiates_x25519mlkem768_and_rejects_tls12_u
         aggregator_policy: AggregatorGuardPolicy::default(),
         allow_lan_rfc1918: false,
         pqc_strict_tls: true,
+        byok_inference_only: false,
     };
 
     let (addr_tx, addr_rx) = oneshot::channel();

@@ -20,29 +20,29 @@ use srx_verify::{
     HybridReleaseManifest, HybridSignerKey, MAX_SARIF_BYTES, MLDSA65_SIG_BYTES, MLDSA65_VK_BYTES,
     MigrationCheck, MiriBoundarySample, MlDsa65Verifier, MutationReport, NonCargoComponent,
     NonceReplayStore, OID_MLDSA65_ED25519_SHA512, PQC_RELEASE_MANIFEST_SCHEMA_V1,
-    PqcConstantTimeSample, RawTurnInput, ReachabilityGap, ReachabilityState, ReleaseArtifactDigest,
-    ReleaseAttestationPredicate, ReplayTokenRunSample, Rp2350BudgetSample, Rp2350Isa,
-    Rp2350PqcRole, SmtOutcome, SmtPolicyProofSample, SmtSolverKind, SqliteNonceReplayStore,
-    SqliteVerifyCache, SteLintBackend, SupplyChainError, SuppressionActor, SuppressionEvent,
-    TrustRoot, TrustRootSigner, UnsafeSafetyAuditReport, VerifierBackend, VerifyError,
-    VerifyReport, VerifyRequest, VerifyScheduler, VerusOutcome, VerusProofSample,
+    PqcConstantTimeSample, QUICK_CHECK_MAX_MS, RawTurnInput, ReachabilityGap, ReachabilityState,
+    ReleaseArtifactDigest, ReleaseAttestationPredicate, ReplayTokenRunSample, Rp2350BudgetSample,
+    Rp2350Isa, Rp2350PqcRole, SmtOutcome, SmtPolicyProofSample, SmtSolverKind,
+    SqliteNonceReplayStore, SqliteVerifyCache, SteLintBackend, SupplyChainError, SuppressionActor,
+    SuppressionEvent, TrustRoot, TrustRootSigner, UnsafeSafetyAuditReport, VerifierBackend,
+    VerifyError, VerifyReport, VerifyRequest, VerifyScheduler, VerusOutcome, VerusProofSample,
     audit_spdx_expression, audit_symbol_table, audit_unsafe_leaf_safety_comments,
     canonical_manifest_signing_bytes, check_deferred_ratchet, composite_mldsa65_ed25519_prehash,
-    compute_file_assertion_delta, decode_base64_strict, emit_cedar_invariants_smt2, encode_base64,
-    evaluate_ade_bench, evaluate_adebench_memory, evaluate_ademark, evaluate_assertion_balance,
-    evaluate_bug_refutation, evaluate_diff_scope, evaluate_lean4_proof_report,
-    evaluate_migration_sql, evaluate_miri_boundary, evaluate_mutation_report,
-    evaluate_mutation_report_envelope, evaluate_new_code_gate, evaluate_pqc_constant_time,
-    evaluate_replay_token_run, evaluate_rp2350_pqc_budget, evaluate_sca_reachability,
-    evaluate_smt_policy_proof, evaluate_suppression_event, evaluate_verus_proof,
-    export_offline_proof_bundle, export_release_attestation_bundle_json,
+    compute_file_assertion_delta, decode_base64_strict, detect_quick_check_plan,
+    emit_cedar_invariants_smt2, encode_base64, evaluate_ade_bench, evaluate_adebench_memory,
+    evaluate_ademark, evaluate_assertion_balance, evaluate_bug_refutation, evaluate_diff_scope,
+    evaluate_lean4_proof_report, evaluate_migration_sql, evaluate_miri_boundary,
+    evaluate_mutation_report, evaluate_mutation_report_envelope, evaluate_new_code_gate,
+    evaluate_pqc_constant_time, evaluate_replay_token_run, evaluate_rp2350_pqc_budget,
+    evaluate_sca_reachability, evaluate_smt_policy_proof, evaluate_suppression_event,
+    evaluate_verus_proof, export_offline_proof_bundle, export_release_attestation_bundle_json,
     extract_tree_borrows_advisories, generate_cyclonedx_16_sbom_json,
     generate_workspace_cyclonedx_16_sbom_json, hash_confined_tree_sha384, ingest_incident_alert,
     ingest_sarif_bytes, is_valid_rfc3339_utc, normalized_code_token_hash,
     parse_cargo_metadata_components, parse_deferred_register, record_replay_tape,
     replay_tape_offline, run_cedar_invariant_witness_checks, run_cvc5_formal_proof,
-    scan_disallowed_method_allows, scan_secrets_lane0, sign_suppression_event,
-    validate_lean4_proof_source, verify_hybrid_release_manifest,
+    scan_disallowed_method_allows, scan_patch_antigaming, scan_secrets_lane0,
+    sign_suppression_event, validate_lean4_proof_source, verify_hybrid_release_manifest,
     verify_hybrid_release_manifest_persistent, verify_offline_proof_bundle,
     verify_release_attestation_bundle_json,
 };
@@ -50,8 +50,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::process::ExitCode;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_CLI_FILES: usize = 256;
 const MAX_CLI_FILE_BYTES: u64 = 256 * 1024;
@@ -135,6 +135,7 @@ fn print_help() {
     println!(
         "  srx-verify pqc --emit-manifest --release-version <semver> --artifacts-dir <dir> --sha256sums <path> --out-manifest <path> --out-signer-key <path> --out-trust-root <path> (--ed25519-seed-env <VAR> --mldsa65-seed-env <VAR> | --ephemeral-test-key) [--key-id <id>] [--context <ctx>] [--nonce <nonce>] [--eval-utc <rfc3339>] [--eval-now-ns <i64>] [--trust-root-version <u64>] [--json]"
     );
+    println!("  srx-verify quick-check --workspace <dir> [--diff <path>] [--json]");
     println!("  srx-verify --self-test");
     println!("  srx-verify --help");
     println!("  srx-verify --version");
@@ -2134,6 +2135,99 @@ fn run_cli_lane2(args: &[String]) -> Result<ExitCode, String> {
     })
 }
 
+fn run_cli_quick_check(args: &[String]) -> Result<ExitCode, String> {
+    let mut workspace = PathBuf::from(".");
+    let mut diff_path: Option<PathBuf> = None;
+    let mut json = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--workspace" => {
+                i += 1;
+                workspace = PathBuf::from(
+                    args.get(i)
+                        .ok_or_else(|| "missing value for --workspace".to_owned())?,
+                );
+            }
+            "--diff" => {
+                i += 1;
+                diff_path = Some(PathBuf::from(
+                    args.get(i)
+                        .ok_or_else(|| "missing value for --diff".to_owned())?,
+                ));
+            }
+            "--json" => json = true,
+            other => return Err(format!("unknown quick-check flag '{other}'")),
+        }
+        i += 1;
+    }
+    if let Some(path) = diff_path.as_ref() {
+        let diff = fs::read_to_string(path).map_err(|e| format!("read --diff: {e}"))?;
+        let report = scan_patch_antigaming(&diff);
+        if report.rejected {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "passed": false,
+                        "rejected": true,
+                        "findings": report.findings.len(),
+                    })
+                );
+            }
+            return Ok(ExitCode::FAILURE);
+        }
+    }
+    let plan = detect_quick_check_plan(&workspace, None);
+    if plan.command.is_empty() {
+        return Err("quick-check plan has an empty command".to_owned());
+    }
+    let mut cmd = Command::new(&plan.command[0]);
+    cmd.args(&plan.command[1..])
+        .current_dir(&workspace)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("spawn quick-check: {e}"))?;
+    let timeout = Duration::from_millis(plan.timeout_ms.min(QUICK_CHECK_MAX_MS));
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("quick-check timed out".to_owned());
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(format!("wait quick-check: {e}")),
+        }
+    };
+    let passed = status.success();
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "passed": passed,
+                "tier": format!("{:?}", plan.tier),
+                "timeout_ms": plan.timeout_ms,
+                "esc_skip_enabled": plan.esc_skip_enabled,
+            })
+        );
+    } else if passed {
+        println!("quick-check passed");
+    } else {
+        println!("quick-check failed");
+    }
+    Ok(if passed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -2151,6 +2245,13 @@ fn main() -> ExitCode {
                 println!("{line}");
                 ExitCode::SUCCESS
             }
+            Err(e) => {
+                eprintln!("ERROR: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        ["quick-check", ..] => match run_cli_quick_check(&args[1..]) {
+            Ok(code) => code,
             Err(e) => {
                 eprintln!("ERROR: {e}");
                 ExitCode::FAILURE

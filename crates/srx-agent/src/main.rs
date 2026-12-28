@@ -39,7 +39,7 @@ fn print_help() {
         "  srx-agent mode-check <build|plan|general|explore> <tool_name> [--path <rel>] [--tainted] [--json]"
     );
     println!(
-        "  srx-agent run --workspace <dir> --port <p> --model <m> --prompt <text> [--host 127.0.0.1] [--protocol openai|anthropic|srx] [--max-turns 8] [--json]"
+        "  srx-agent run --workspace <dir> --port <p> --model <m> --prompt <text> [--host 127.0.0.1] [--protocol openai|anthropic|srx] [--upstream-host <host>] [--receipt-stdin] [--steer-file <path>] [--cancel-file <path>] [--max-turns 8] [--json]"
     );
     println!("  srx-agent hyperplan --stdin-json [--llm-port <p> --model <m> [--host 127.0.0.1]]");
     println!("  srx-agent work-wave --stdin-json");
@@ -272,17 +272,65 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
         .unwrap_or("8")
         .parse()
         .map_err(|_| "invalid --max-turns".to_owned())?;
+    let steer_file = parse_flag(args, "--steer-file")?.map(PathBuf::from);
+    let cancel_file = parse_flag(args, "--cancel-file")?.map(PathBuf::from);
+    let upstream_host = parse_flag(args, "--upstream-host")?;
+    let receipt_stdin = args.iter().any(|a| a == "--receipt-stdin");
 
-    let transport = LoopbackProxyTransport::new(host, port)
+    let mut transport = LoopbackProxyTransport::new(host, port)
         .map_err(|e| e.to_string())?
         .with_protocol(protocol);
+    if let Some(up_host) = upstream_host {
+        transport = transport
+            .with_upstream_host(up_host)
+            .map_err(|e| e.to_string())?;
+    }
+    if receipt_stdin {
+        let mut raw = String::new();
+        std::io::stdin()
+            .read_to_string(&mut raw)
+            .map_err(|e| format!("read --receipt-stdin: {e}"))?;
+        let hex = raw.trim();
+        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("--receipt-stdin requires 64 hex characters".to_owned());
+        }
+        let mut seed = [0u8; 32];
+        for (i, chunk) in hex.as_bytes().chunks(2).enumerate() {
+            let hi = (chunk[0] as char)
+                .to_digit(16)
+                .ok_or_else(|| "invalid --receipt-stdin hex".to_owned())?;
+            let lo = (chunk[1] as char)
+                .to_digit(16)
+                .ok_or_else(|| "invalid --receipt-stdin hex".to_owned())?;
+            seed[i] = u8::try_from((hi << 4) | lo).unwrap_or(0);
+        }
+        transport = transport.with_receipt_seed(seed);
+    }
     let mut cfg = AgentLoopConfig::for_workspace(workspace, model);
     cfg.max_turns = max_turns;
     let mut runner = AgentLoopRunner::new(transport, cfg)
         .map_err(|e| e.to_string())?
         .with_command_runner(std::sync::Arc::new(srx_agent::OsCommandRunner));
+    let cancel = CancelToken::new();
+    let steer = runner.steer_handle();
+    let cancel_watch = cancel.clone();
+    let steer_watch = steer.clone();
     let outcome = runner
-        .run_prompt(&prompt, CancelToken::new(), |ev| {
+        .run_prompt(&prompt, cancel, |ev| {
+            if let Some(path) = cancel_file.as_ref()
+                && path.is_file()
+            {
+                cancel_watch.cancel();
+            }
+            if let Some(path) = steer_file.as_ref()
+                && let Ok(text) = std::fs::read_to_string(path)
+            {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    steer_watch.push_steer(trimmed);
+                    let _ = std::fs::remove_file(path);
+                }
+            }
             if !as_json && let AgentTurnEvent::AssistantDelta { text, .. } = ev {
                 print!("{text}");
             }

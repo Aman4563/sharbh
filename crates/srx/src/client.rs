@@ -306,14 +306,18 @@ pub fn ensure_daemon_running(state_dir: &Path, workspace_root: &Path) -> Result<
         std::fs::set_permissions(state_dir, std::fs::Permissions::from_mode(0o700))
             .map_err(|e| format!("cannot chmod state_dir '{}': {e}", state_dir.display()))?;
     }
-    let _child = Command::new(&srxd_bin)
-        .arg("--state-dir")
+    let mut cmd = Command::new(&srxd_bin);
+    cmd.arg("--state-dir")
         .arg(state_dir)
         .arg("--workspace")
         .arg(workspace_root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    for key in srx_sandbox_sys::PROVIDER_API_KEY_ENV {
+        cmd.env_remove(key);
+    }
+    let _child = cmd
         .spawn()
         .map_err(|e| format!("failed to spawn {}: {e}", srxd_bin.display()))?;
 

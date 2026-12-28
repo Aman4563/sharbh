@@ -1704,19 +1704,12 @@ fn theme_telemetry_json(ctx: &CliThemeContext) -> serde_json::Value {
 
 fn run(cli: Cli) -> Result<ExitCode, String> {
     let Some(command) = cli.command else {
+        let interactive_tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+        let sd = cli.state_dir.clone().unwrap_or_else(default_state_dir);
         if cli.cloud || cli.offline || cli.save_default {
-            let interactive_tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-            let mode = init::resolve_inference_mode(
-                cli.cloud,
-                cli.offline,
-                interactive_tty,
-                init::is_ci_env(),
-                init::is_airgap_env(),
-                false,
-            )?;
+            let mode = init::resolve_first_run_mode(cli.cloud, cli.offline, interactive_tty, &sd)?;
             let mut saved = false;
             if cli.save_default {
-                let sd = cli.state_dir.clone().unwrap_or_else(default_state_dir);
                 let _ = init::save_default_mode(&sd, mode)?;
                 saved = true;
             }
@@ -1725,6 +1718,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 return Ok(ExitCode::SUCCESS);
             }
         }
+        let _ = init::harvest_and_isolate_provider_keys(&sd);
         if cli.wait || cli.add || cli.new_window || !cli.diff.is_empty() || !cli.targets.is_empty()
         {
             let plan = match open_cli::build_open_dispatch_plan(
@@ -1958,6 +1952,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             return Ok(ExitCode::SUCCESS);
         }
         if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+            let sd = cli.state_dir.clone().unwrap_or_else(default_state_dir);
+            let _ = init::resolve_first_run_mode(cli.cloud, cli.offline, true, &sd)?;
+            let _ = init::harvest_and_isolate_provider_keys(&sd);
             srx_tui::run_interactive(&srx_tui::TuiRunOptions {
                 mini: cli.mini,
                 theme: cli.theme,

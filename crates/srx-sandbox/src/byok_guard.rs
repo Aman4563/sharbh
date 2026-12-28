@@ -5,7 +5,8 @@ use srx_proto::{is_bidi_override, is_invisible_format};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Inference paths allowed across the isolated BYOK proxy socket.
-pub const ALLOWED_INFERENCE_PATHS: &[&str] = &["/v1/messages", "/v1/responses"];
+pub const ALLOWED_INFERENCE_PATHS: &[&str] =
+    &["/v1/messages", "/v1/responses", "/v1/chat/completions"];
 
 /// Exfiltration-prone API prefixes denied unconditionally on the BYOK socket.
 pub const BLOCKED_EXFIL_PREFIXES: &[&str] = &["/v1/files", "/v1/uploads", "/v1/batches"];

@@ -7,6 +7,7 @@ pub mod antigravity;
 pub mod blob;
 pub mod bots;
 pub mod collab;
+pub mod cuj1;
 pub mod dap;
 pub mod delta;
 pub mod frontier;
@@ -120,10 +121,10 @@ pub use srx_proto::{
     CMD_INLINE_EDIT_CHUNK, CMD_INLINE_EDIT_START, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
     CMD_LSP_CODE_ACTIONS, CMD_LSP_COMPLETION, CMD_LSP_DEFINITION, CMD_LSP_DIAGNOSTICS,
     CMD_LSP_DID_CHANGE, CMD_LSP_DID_OPEN, CMD_LSP_DOC_SYMBOLS, CMD_LSP_FORMAT, CMD_LSP_HOVER,
-    CMD_LSP_INLAY_HINTS, CMD_LSP_REFERENCES, CMD_LSP_RENAME, CMD_LSP_SIGNATURE_HELP,
-    CMD_LSP_START, CMD_LSP_STOP, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK,
-    CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE,
-    CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_RENDER_PREVIEW, CMD_MEDIA_STAT_RANGE, CMD_ORG_FREEZE,
+    CMD_LSP_INLAY_HINTS, CMD_LSP_REFERENCES, CMD_LSP_RENAME, CMD_LSP_SIGNATURE_HELP, CMD_LSP_START,
+    CMD_LSP_STOP, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
+    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
+    CMD_MCP_STATUS, CMD_MEDIA_RENDER_PREVIEW, CMD_MEDIA_STAT_RANGE, CMD_ORG_FREEZE,
     CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE, CMD_OUTLINER_PATCH_FILE,
     CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE,
     CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH,
@@ -1508,7 +1509,7 @@ impl DaemonRuntime {
         let org_quorum_pending = load_org_quorum_pending(&config.state_dir)?;
         let delta_state = delta::DeltaDaemonState::load_or_init(&config.state_dir)?;
         let index_db_path = config.state_dir.join("srx-index.db");
-        Ok(Self {
+        let runtime = Self {
             config,
             delta_state: Mutex::new(delta_state),
             collab_state: Mutex::new(collab::CollabDaemonState::default()),
@@ -1579,7 +1580,9 @@ impl DaemonRuntime {
             inline_edit_sessions: Mutex::new(BTreeMap::new()),
             viewport_sessions: Mutex::new(viewport::ViewportSessionRegistry::new()),
             frontier_state: Mutex::new(frontier::FrontierState::new()),
-        })
+        };
+        cuj1::reap_worktree_leases(&runtime);
+        Ok(runtime)
     }
 
     /// Increments and returns the monotonic `quota_revision` counter and publishes a zero-PII
@@ -2397,7 +2400,9 @@ impl DaemonRuntime {
             }
             CMD_WORKTREE_CREATE => {
                 let req: WorktreeCreateReq = decode_json(&env.body_bytes)?;
-                encode_json(&self.orch.worktree_create(&req)?)
+                let rec = self.orch.worktree_create(&req)?;
+                cuj1::acquire_lease_public(self, &rec.path);
+                encode_json(&rec)
             }
             CMD_WORKTREE_LIST => encode_json(&self.orch.worktree_list()?),
             CMD_WORKTREE_STATUS => {
@@ -4432,10 +4437,20 @@ impl DaemonRuntime {
                     .call(env.kind, &env.body_bytes)?;
                 Ok((resp_bytes, false))
             }
-            CMD_LSP_START | CMD_LSP_DID_OPEN | CMD_LSP_DID_CHANGE | CMD_LSP_HOVER
-            | CMD_LSP_DEFINITION | CMD_LSP_COMPLETION | CMD_LSP_DIAGNOSTICS
-            | CMD_LSP_CODE_ACTIONS | CMD_LSP_DOC_SYMBOLS | CMD_LSP_FORMAT | CMD_LSP_STOP
-            | CMD_LSP_REFERENCES | CMD_LSP_RENAME | CMD_LSP_SIGNATURE_HELP
+            CMD_LSP_START
+            | CMD_LSP_DID_OPEN
+            | CMD_LSP_DID_CHANGE
+            | CMD_LSP_HOVER
+            | CMD_LSP_DEFINITION
+            | CMD_LSP_COMPLETION
+            | CMD_LSP_DIAGNOSTICS
+            | CMD_LSP_CODE_ACTIONS
+            | CMD_LSP_DOC_SYMBOLS
+            | CMD_LSP_FORMAT
+            | CMD_LSP_STOP
+            | CMD_LSP_REFERENCES
+            | CMD_LSP_RENAME
+            | CMD_LSP_SIGNATURE_HELP
             | CMD_LSP_INLAY_HINTS => {
                 if plane == SocketPlane::Worker {
                     return Err(DaemonError::UnauthorizedPlane(env.kind));
@@ -11333,7 +11348,7 @@ fn sanitize_worker_line(raw: &str, max_bytes: usize) -> String {
     cleaned.trim_end().to_owned()
 }
 
-fn run_worker_json(
+pub(crate) fn run_worker_json(
     bin: &Path,
     args: &[String],
     stdin_bytes: Option<&[u8]>,

@@ -172,5 +172,13 @@ fn onboarding_mode_flags_and_airgap_fail_closed() -> TestResult {
     let body = fs::read_to_string(&mode_file)?;
     assert!(body.contains("mode = \"offline\""));
     assert!(body.contains("egress = \"AirgapLocal\""));
+
+    let noninteractive = Command::new(SRX_BIN)
+        .env("SRX_NONINTERACTIVE", "1")
+        .env_remove("SRX_AIRGAP")
+        .env_remove("CI")
+        .args(["--save-default"])
+        .output()?;
+    assert!(!noninteractive.status.success());
     Ok(())
 }

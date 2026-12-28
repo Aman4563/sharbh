@@ -347,7 +347,7 @@ CREATE TABLE IF NOT EXISTS thread_checkpoints (
 pub struct OrchestrationStore {
     conn: Mutex<Connection>,
     workspace_root: PathBuf,
-    worktrees_dir: PathBuf,
+    pub(crate) worktrees_dir: PathBuf,
     // Keep last so Rust drops `Connection` before releasing `<db_path>.lock`.
     _custody_lock: Option<srx_store::DbCustodyLock>,
 }
@@ -3590,6 +3590,9 @@ fn seed_git_worktree_cow(src_root: &Path, dst_root: &Path) -> bool {
         if std::fs::symlink_metadata(&dst_path).is_ok() {
             continue;
         }
+        if clone_cow_file(&src_path, &dst_path) {
+            continue;
+        }
         let mut opts = std::fs::OpenOptions::new();
         opts.write(true).create_new(true);
         #[cfg(unix)]
@@ -3608,6 +3611,38 @@ fn seed_git_worktree_cow(src_root: &Path, dst_root: &Path) -> bool {
         }
     }
     true
+}
+
+fn clone_cow_file(src_path: &Path, dst_path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("cp")
+            .args(["-c", "-P"])
+            .arg(src_path)
+            .arg(dst_path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("cp")
+            .args(["--reflink=auto", "--no-dereference", "--"])
+            .arg(src_path)
+            .arg(dst_path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (src_path, dst_path);
+        false
+    }
 }
 
 #[cfg(test)]

@@ -9983,6 +9983,9 @@ name = "srx-agent"
 version = "0.0.1"
 dependencies = [
  "async-trait",
+ "blake3",
+ "ed25519-dalek 2.2.0",
+ "getrandom 0.4.4",
  "libc",
  "postcard",
  "proptest",

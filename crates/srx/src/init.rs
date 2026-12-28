@@ -170,8 +170,17 @@ pub fn is_airgap_env() -> bool {
     env_flag_truthy("SRX_AIRGAP")
 }
 
+/// Returns `true` when `SRX_NONINTERACTIVE` forbids a first-run prompt.
+pub fn is_noninteractive_env() -> bool {
+    env_flag_truthy("SRX_NONINTERACTIVE")
+}
+
+/// Returns `true` when the default `OrgMdm` policy file is present.
+pub fn is_org_mdm_active() -> bool {
+    srx_kernel::default_os_mdm_path().is_file()
+}
+
 /// Writes the Two-Vocabulary mode selection prompt and parses one fail-closed answer.
-#[allow(dead_code)]
 pub fn prompt_inference_mode<R: BufRead, W: Write>(
     reader: &mut R,
     writer: &mut W,
@@ -293,6 +302,129 @@ pub fn save_default_mode(state_dir: &Path, mode: InferenceMode) -> Result<PathBu
     file.write_all(content.as_bytes())
         .map_err(|e| format!("failed to write onboarding-mode.toml: {e}"))?;
     Ok(target)
+}
+
+/// Loads a previously saved onboarding mode from `state_dir/onboarding-mode.toml`.
+pub fn load_default_mode(state_dir: &Path) -> Result<Option<InferenceMode>, String> {
+    if has_unsafe_path_chars(state_dir) {
+        return Err("state directory is empty or contains unsafe control characters".to_owned());
+    }
+    let target = state_dir.join("onboarding-mode.toml");
+    let meta = match fs::symlink_metadata(&target) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("cannot inspect onboarding-mode.toml: {e}")),
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err("refusing symlink or non-regular onboarding-mode.toml target".to_owned());
+    }
+    let body = fs::read_to_string(&target)
+        .map_err(|e| format!("failed to read onboarding-mode.toml: {e}"))?;
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("mode") {
+            let value = rest.trim().trim_start_matches('=').trim().trim_matches('"');
+            return match value {
+                "cloud" => Ok(Some(InferenceMode::Cloud)),
+                "offline" => Ok(Some(InferenceMode::Offline)),
+                _ => Err("onboarding-mode.toml mode must be cloud or offline".to_owned()),
+            };
+        }
+    }
+    Err("onboarding-mode.toml is missing mode".to_owned())
+}
+
+/// Resolves first-run inference mode, prompting on a TTY when no saved default exists.
+pub fn resolve_first_run_mode(
+    cloud: bool,
+    offline: bool,
+    interactive_tty: bool,
+    state_dir: &Path,
+) -> Result<InferenceMode, String> {
+    let ci = is_ci_env();
+    let airgap = is_airgap_env();
+    let noninteractive = is_noninteractive_env();
+    let org_mdm = is_org_mdm_active();
+    if (ci || noninteractive || org_mdm) && !cloud && !offline {
+        if let Some(saved) = load_default_mode(state_dir)? {
+            if saved == InferenceMode::Cloud && airgap {
+                return Err("saved cloud mode is forbidden when SRX_AIRGAP=1 is set".to_owned());
+            }
+            return Ok(saved);
+        }
+        if org_mdm {
+            return Err(
+                "OrgMdm is active; pass explicit --cloud or --offline before first run".to_owned(),
+            );
+        }
+        if noninteractive {
+            return Err("non-interactive invocation requires --cloud or --offline".to_owned());
+        }
+    }
+    if !cloud && !offline && interactive_tty && !ci && !noninteractive {
+        if let Some(saved) = load_default_mode(state_dir)? {
+            if saved == InferenceMode::Cloud && airgap {
+                return Ok(InferenceMode::Offline);
+            }
+            return Ok(saved);
+        }
+        let stdin = std::io::stdin();
+        let mut reader = stdin.lock();
+        let mut stdout = std::io::stdout();
+        let mode = prompt_inference_mode(&mut reader, &mut stdout, airgap)?;
+        let _ = save_default_mode(state_dir, mode)?;
+        return Ok(mode);
+    }
+    resolve_inference_mode(
+        cloud,
+        offline,
+        interactive_tty,
+        ci || noninteractive,
+        airgap,
+        false,
+    )
+}
+
+/// Reads provider API keys once, writes `0600` vault files, then unsets process keys.
+pub fn harvest_and_isolate_provider_keys(state_dir: &Path) -> Result<usize, String> {
+    if has_unsafe_path_chars(state_dir) {
+        return Err("state directory is empty or contains unsafe control characters".to_owned());
+    }
+    let vault = state_dir.join("byok");
+    let mut dir_builder = fs::DirBuilder::new();
+    dir_builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        dir_builder.mode(0o700);
+    }
+    dir_builder
+        .create(&vault)
+        .map_err(|e| format!("failed to create BYOK vault: {e}"))?;
+    let mut harvested = 0usize;
+    for key in srx_sandbox_sys::PROVIDER_API_KEY_ENV {
+        if let Ok(val) = std::env::var(key)
+            && !val.is_empty()
+        {
+            let path = vault.join(key);
+            let mut opts = OpenOptions::new();
+            opts.create(true).write(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                opts.mode(0o600);
+                opts.custom_flags(crate::audit::unix_o_nofollow());
+            }
+            let mut file = opts
+                .open(&path)
+                .map_err(|e| format!("failed to open BYOK vault slot: {e}"))?;
+            file.write_all(val.as_bytes())
+                .map_err(|e| format!("failed to write BYOK vault slot: {e}"))?;
+            harvested = harvested.saturating_add(1);
+        }
+        srx_sandbox_sys::unset_process_env(key);
+    }
+    Ok(harvested)
 }
 
 /// CLI arguments for `srx init`.
@@ -684,5 +816,22 @@ mod tests {
             resolve_inference_mode(false, true, false, true, false, false),
             Ok(InferenceMode::Offline)
         );
+    }
+
+    #[test]
+    fn load_default_mode_round_trips_saved_offline() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-onboard-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        save_default_mode(&dir, InferenceMode::Offline)?;
+        assert_eq!(load_default_mode(&dir)?, Some(InferenceMode::Offline));
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }
