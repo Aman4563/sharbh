@@ -12,8 +12,8 @@ use srx_agent::{
 };
 use srx_policy::{
     AgentMode, AutonomyMode, CedarPolicyEngine, EgressTier, PolicyContext, PolicyEngine,
-    PolicyRequest, PolicyVerdict, SandboxTier, ScrubStatus, SecretMatcher, SurfaceKind, TrustRank,
-    classify_agent_tool,
+    PolicyRequest, PolicyVerdict, SandboxTier, ScrubStatus, SecretMatcher,
+    StreamingTokenRedactor, SurfaceKind, TrustRank, classify_agent_tool,
 };
 use srx_proto::{
     ContentDigest, HyperplanWorkerRequest, IdempotencyKey, LoopTickWorkerRequest, PlanOp,
@@ -327,6 +327,72 @@ fn run_mode_check(args: &[String], as_json: bool) -> Result<ExitCode, String> {
     })
 }
 
+fn append_stream_chunk(path: &std::path::Path, chunk: &str) -> Result<(), String> {
+    if chunk.is_empty() {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        match std::fs::symlink_metadata(parent) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+                return Err(format!(
+                    "refusing symlink or non-directory stream parent {}",
+                    parent.display()
+                ));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir_all(parent)
+                    .map_err(|ce| format!("create stream parent {}: {ce}", parent.display()))?;
+            }
+            Err(e) => return Err(format!("stat stream parent {}: {e}", parent.display())),
+        }
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(format!(
+            "refusing symlink or non-regular stream file {}",
+            path.display()
+        ));
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW).mode(0o600);
+    }
+    let mut file = opts
+        .open(path)
+        .map_err(|e| format!("open stream file {}: {e}", path.display()))?;
+    file.write_all(chunk.as_bytes())
+        .map_err(|e| format!("write stream file {}: {e}", path.display()))
+}
+
+fn scrub_delta_and_emit(
+    redactor: &std::sync::Mutex<StreamingTokenRedactor>,
+    delta: &str,
+    as_json: bool,
+    stream_file: Option<&std::path::Path>,
+) {
+    let safe = match redactor.lock() {
+        Ok(mut guard) => guard.push_str(delta),
+        Err(_) => cached_secret_matcher().redact(delta).0,
+    };
+    if safe.is_empty() {
+        return;
+    }
+    if !as_json {
+        print!("{safe}");
+        let _ = std::io::stdout().flush();
+    }
+    if let Some(path) = stream_file {
+        let _ = append_stream_chunk(path, &safe);
+    }
+}
+
 async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     let workspace = PathBuf::from(parse_flag(args, "--workspace")?.unwrap_or("."));
     let host = parse_flag(args, "--host")?.unwrap_or("127.0.0.1");
@@ -392,7 +458,8 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     let steer = runner.steer_handle();
     let cancel_watch = cancel.clone();
     let steer_watch = steer.clone();
-    let outcome = runner
+    let redactor = std::sync::Mutex::new(StreamingTokenRedactor::new());
+    let mut outcome = runner
         .run_prompt(&prompt, cancel, |ev| {
             if let Some(path) = cancel_file.as_ref()
                 && path.is_file()
@@ -409,25 +476,25 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
                 }
             }
             if let AgentTurnEvent::AssistantDelta { text, .. } = ev {
-                if !as_json {
-                    print!("{text}");
-                }
-                if let Some(path) = stream_file.as_ref() {
-                    if let Some(parent) = path.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                    if let Ok(mut file) = std::fs::OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open(path)
-                    {
-                        let _ = file.write_all(text.as_bytes());
-                    }
-                }
+                scrub_delta_and_emit(&redactor, text, as_json, stream_file.as_deref());
             }
         })
         .await
         .map_err(|e| e.to_string())?;
+    let tail = match redactor.lock() {
+        Ok(mut guard) => guard.finish(),
+        Err(_) => String::new(),
+    };
+    if !tail.is_empty() {
+        if !as_json {
+            print!("{tail}");
+            let _ = std::io::stdout().flush();
+        }
+        if let Some(path) = stream_file.as_deref() {
+            let _ = append_stream_chunk(path, &tail);
+        }
+    }
+    outcome.final_text = cached_secret_matcher().redact(&outcome.final_text).0;
     if as_json {
         println!(
             "{}",
@@ -1010,6 +1077,50 @@ mod protocol_cli_tests {
         assert_eq!(ag_ui["status"], "ok");
         assert_eq!(ag_ui["scrubbed"], true);
         assert_eq!(ag_ui["events_verified"], 3);
+        Ok(())
+    }
+
+    #[test]
+    fn stream_file_redacts_split_secret_sets_0600_and_rejects_symlink() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-agent-stream-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let log_path = dir.join("stream.txt");
+        let redactor = std::sync::Mutex::new(StreamingTokenRedactor::new());
+        let part_a = concat!("tok=", "sk-");
+        let part_b = "ant-api03-SUPERSECRETVALUE123456 end";
+        scrub_delta_and_emit(&redactor, part_a, true, Some(&log_path));
+        scrub_delta_and_emit(&redactor, part_b, true, Some(&log_path));
+        let tail = redactor
+            .lock()
+            .map_err(|_| "lock poisoned".to_owned())?
+            .finish();
+        append_stream_chunk(&log_path, &tail)?;
+        let body = std::fs::read_to_string(&log_path).map_err(|e| e.to_string())?;
+        assert!(!body.contains("SUPERSECRETVALUE"));
+        assert!(body.contains("[REDACTED:SRX]"));
+        assert!(body.ends_with(" end"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&log_path)
+                .map_err(|e| e.to_string())?
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+            let link_path = dir.join("link.txt");
+            std::os::unix::fs::symlink(&log_path, &link_path).map_err(|e| e.to_string())?;
+            assert!(append_stream_chunk(&link_path, "evil").is_err());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 }
