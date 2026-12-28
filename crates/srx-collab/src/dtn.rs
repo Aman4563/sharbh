@@ -126,12 +126,42 @@ pub enum ProximityTransportMode {
     L2capCoc,
 }
 
+/// Fixed binary wire length for [`DtnSpoolTelemetry`] matching `shulni::SnDtnSpoolTelemetry`.
+pub const DTN_TELEMETRY_WIRE_BYTES: usize = 1 + 4 * 4;
+/// Wire byte for disabled proximity transport.
+pub const DTN_TRANSPORT_WIRE_DISABLED: u8 = 0;
+/// Wire byte for BLE GATT fallback transport.
+pub const DTN_TRANSPORT_WIRE_GATT: u8 = 1;
+/// Wire byte for BLE L2CAP CoC fast-path transport.
+pub const DTN_TRANSPORT_WIRE_L2CAP_COC: u8 = 2;
+/// Wire format version for [`DtnHaveSummary`] binary frames.
+pub const DTN_HAVE_WIRE_VERSION: u8 = 1;
+/// Wire header length for [`DtnHaveSummary`] (`version: u8` + `count: u16` LE).
+pub const DTN_HAVE_HEADER_BYTES: usize = 3;
+
 impl ProximityTransportMode {
     /// Returns the canonical wire string used by `CMD_PROXIMITY_WORKER_SYNC`.
     pub const fn as_wire_str(self) -> &'static str {
         match self {
             Self::Gatt => "gatt",
             Self::L2capCoc => "l2cap_coc",
+        }
+    }
+
+    /// Encodes this transport mode into its canonical `shulni` wire byte.
+    pub const fn to_wire_byte(self) -> u8 {
+        match self {
+            Self::Gatt => DTN_TRANSPORT_WIRE_GATT,
+            Self::L2capCoc => DTN_TRANSPORT_WIRE_L2CAP_COC,
+        }
+    }
+
+    /// Parses a binary wire byte into an active [`ProximityTransportMode`].
+    pub const fn from_wire_byte(byte: u8) -> Option<Self> {
+        match byte {
+            DTN_TRANSPORT_WIRE_GATT => Some(Self::Gatt),
+            DTN_TRANSPORT_WIRE_L2CAP_COC => Some(Self::L2capCoc),
+            _ => None,
         }
     }
 }
@@ -144,6 +174,80 @@ pub struct DtnSpoolTelemetry {
     pub control_bundles: u32,
     pub bulk_bundles: u32,
     pub tombstones: u32,
+}
+
+impl DtnSpoolTelemetry {
+    /// Encodes this telemetry snapshot into the canonical 17-byte `shulni` binary wire format.
+    pub fn encode_wire(
+        &self,
+        mode: Option<ProximityTransportMode>,
+    ) -> Result<[u8; DTN_TELEMETRY_WIRE_BYTES], CollabError> {
+        if mode.is_none()
+            && (self.queued_bundles | self.control_bundles | self.bulk_bundles | self.tombstones)
+                != 0
+        {
+            return Err(CollabError::Transport(
+                "disabled DTN telemetry must have zero counters".to_owned(),
+            ));
+        }
+        if self.queued_bundles < self.control_bundles.saturating_add(self.bulk_bundles) {
+            return Err(CollabError::Transport(
+                "queued_bundles must be >= control + bulk".to_owned(),
+            ));
+        }
+        let mut out = [0u8; DTN_TELEMETRY_WIRE_BYTES];
+        out[0] = mode.map_or(
+            DTN_TRANSPORT_WIRE_DISABLED,
+            ProximityTransportMode::to_wire_byte,
+        );
+        out[1..5].copy_from_slice(&self.queued_bundles.to_le_bytes());
+        out[5..9].copy_from_slice(&self.control_bundles.to_le_bytes());
+        out[9..13].copy_from_slice(&self.bulk_bundles.to_le_bytes());
+        out[13..17].copy_from_slice(&self.tombstones.to_le_bytes());
+        Ok(out)
+    }
+
+    /// Decodes a 17-byte `shulni` binary telemetry frame fail-closed.
+    pub fn decode_wire(raw: &[u8]) -> Result<(Option<ProximityTransportMode>, Self), CollabError> {
+        if raw.len() != DTN_TELEMETRY_WIRE_BYTES {
+            return Err(CollabError::Transport(
+                "invalid DTN telemetry wire length".to_owned(),
+            ));
+        }
+        let mode = match raw[0] {
+            DTN_TRANSPORT_WIRE_DISABLED => None,
+            DTN_TRANSPORT_WIRE_GATT => Some(ProximityTransportMode::Gatt),
+            DTN_TRANSPORT_WIRE_L2CAP_COC => Some(ProximityTransportMode::L2capCoc),
+            _ => {
+                return Err(CollabError::Transport(
+                    "unknown DTN transport wire byte".to_owned(),
+                ));
+            }
+        };
+        let queued_bundles = u32::from_le_bytes([raw[1], raw[2], raw[3], raw[4]]);
+        let control_bundles = u32::from_le_bytes([raw[5], raw[6], raw[7], raw[8]]);
+        let bulk_bundles = u32::from_le_bytes([raw[9], raw[10], raw[11], raw[12]]);
+        let tombstones = u32::from_le_bytes([raw[13], raw[14], raw[15], raw[16]]);
+        if mode.is_none() && (queued_bundles | control_bundles | bulk_bundles | tombstones) != 0 {
+            return Err(CollabError::Transport(
+                "disabled DTN telemetry must have zero counters".to_owned(),
+            ));
+        }
+        if queued_bundles < control_bundles.saturating_add(bulk_bundles) {
+            return Err(CollabError::Transport(
+                "queued_bundles must be >= control + bulk".to_owned(),
+            ));
+        }
+        Ok((
+            mode,
+            Self {
+                queued_bundles,
+                control_bundles,
+                bulk_bundles,
+                tombstones,
+            },
+        ))
+    }
 }
 
 /// Advertised L2CAP CoC capabilities for one proximity peer.
@@ -1586,6 +1690,59 @@ impl DtnHaveSummary {
         let mut p = [0u8; DTN_HAVE_PREFIX_BYTES];
         p.copy_from_slice(&bundle_id[..DTN_HAVE_PREFIX_BYTES]);
         p
+    }
+
+    /// Encodes this anti-entropy summary into `v1` binary wire format (`3 + 8*N` bytes).
+    pub fn encode_wire(&self) -> Result<Vec<u8>, CollabError> {
+        if self.prefixes.len() > DTN_MAX_SEEN_IDS || self.prefixes.len() > usize::from(u16::MAX) {
+            return Err(CollabError::Transport(
+                "DTN have summary exceeds prefix limit".to_owned(),
+            ));
+        }
+        let count_u16 = u16::try_from(self.prefixes.len())
+            .map_err(|_| CollabError::Transport("DTN have summary count overflow".to_owned()))?;
+        let mut out =
+            Vec::with_capacity(DTN_HAVE_HEADER_BYTES + self.prefixes.len() * DTN_HAVE_PREFIX_BYTES);
+        out.push(DTN_HAVE_WIRE_VERSION);
+        out.extend_from_slice(&count_u16.to_le_bytes());
+        for prefix in &self.prefixes {
+            out.extend_from_slice(prefix);
+        }
+        Ok(out)
+    }
+
+    /// Decodes a `v1` binary [`DtnHaveSummary`] frame fail-closed.
+    pub fn decode_wire(raw: &[u8]) -> Result<Self, CollabError> {
+        if raw.len() < DTN_HAVE_HEADER_BYTES {
+            return Err(CollabError::Transport(
+                "DTN have summary frame too short".to_owned(),
+            ));
+        }
+        if raw[0] != DTN_HAVE_WIRE_VERSION {
+            return Err(CollabError::Transport(
+                "unsupported DTN have summary wire version".to_owned(),
+            ));
+        }
+        let count = usize::from(u16::from_le_bytes([raw[1], raw[2]]));
+        if count > DTN_MAX_SEEN_IDS {
+            return Err(CollabError::Transport(
+                "DTN have summary count exceeds cap".to_owned(),
+            ));
+        }
+        let expected_len = DTN_HAVE_HEADER_BYTES + count * DTN_HAVE_PREFIX_BYTES;
+        if raw.len() != expected_len {
+            return Err(CollabError::Transport(
+                "DTN have summary length mismatch".to_owned(),
+            ));
+        }
+        let mut prefixes = Vec::with_capacity(count);
+        for i in 0..count {
+            let start = DTN_HAVE_HEADER_BYTES + i * DTN_HAVE_PREFIX_BYTES;
+            let mut prefix = [0u8; DTN_HAVE_PREFIX_BYTES];
+            prefix.copy_from_slice(&raw[start..start + DTN_HAVE_PREFIX_BYTES]);
+            prefixes.push(prefix);
+        }
+        Ok(Self { prefixes })
     }
 }
 

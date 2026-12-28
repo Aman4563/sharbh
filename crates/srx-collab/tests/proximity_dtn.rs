@@ -2250,3 +2250,101 @@ fn discovery_beacon_frame_wire_codec_and_fail_closed_revocation_rotation()
     assert!(state.verify_beacon(&b2));
     Ok(())
 }
+
+#[test]
+fn dtn_telemetry_and_have_summary_binary_wire_codecs_match_shulni_and_fail_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::dtn::{
+        DTN_HAVE_HEADER_BYTES, DTN_HAVE_PREFIX_BYTES, DTN_HAVE_WIRE_VERSION,
+        DTN_TELEMETRY_WIRE_BYTES, DTN_TRANSPORT_WIRE_DISABLED, DTN_TRANSPORT_WIRE_GATT,
+        DTN_TRANSPORT_WIRE_L2CAP_COC, DtnHaveSummary, DtnSpoolTelemetry, ProximityTransportMode,
+    };
+
+    // Telemetry wire round-trip: Disabled, GATT, and L2CAP CoC.
+    let disabled = DtnSpoolTelemetry::default();
+    let dis_wire = disabled.encode_wire(None)?;
+    assert_eq!(dis_wire, [0u8; DTN_TELEMETRY_WIRE_BYTES]);
+    assert_eq!(dis_wire[0], DTN_TRANSPORT_WIRE_DISABLED);
+    assert_eq!(DtnSpoolTelemetry::decode_wire(&dis_wire)?, (None, disabled));
+
+    let active = DtnSpoolTelemetry {
+        queued_bundles: 7,
+        control_bundles: 2,
+        bulk_bundles: 4,
+        tombstones: 3,
+    };
+    let l2cap_wire = active.encode_wire(Some(ProximityTransportMode::L2capCoc))?;
+    assert_eq!(l2cap_wire[0], DTN_TRANSPORT_WIRE_L2CAP_COC);
+    assert_eq!(l2cap_wire[1..5], 7u32.to_le_bytes());
+    assert_eq!(l2cap_wire[5..9], 2u32.to_le_bytes());
+    assert_eq!(l2cap_wire[9..13], 4u32.to_le_bytes());
+    assert_eq!(l2cap_wire[13..17], 3u32.to_le_bytes());
+    assert_eq!(
+        DtnSpoolTelemetry::decode_wire(&l2cap_wire)?,
+        (Some(ProximityTransportMode::L2capCoc), active)
+    );
+    let gatt_wire = active.encode_wire(Some(ProximityTransportMode::Gatt))?;
+    assert_eq!(gatt_wire[0], DTN_TRANSPORT_WIRE_GATT);
+    assert_eq!(
+        DtnSpoolTelemetry::decode_wire(&gatt_wire)?,
+        (Some(ProximityTransportMode::Gatt), active)
+    );
+
+    // Telemetry fail-closed rejections.
+    assert!(active.encode_wire(None).is_err());
+    let bad_queued_tel = DtnSpoolTelemetry {
+        queued_bundles: 5,
+        control_bundles: 2,
+        bulk_bundles: 4,
+        tombstones: 0,
+    };
+    assert!(
+        bad_queued_tel
+            .encode_wire(Some(ProximityTransportMode::Gatt))
+            .is_err()
+    );
+    assert!(DtnSpoolTelemetry::decode_wire(&l2cap_wire[..16]).is_err());
+    let mut bad_mode = l2cap_wire;
+    bad_mode[0] = 9;
+    assert!(DtnSpoolTelemetry::decode_wire(&bad_mode).is_err());
+    let mut bad_dis = [0u8; DTN_TELEMETRY_WIRE_BYTES];
+    bad_dis[1..5].copy_from_slice(&1u32.to_le_bytes());
+    assert!(DtnSpoolTelemetry::decode_wire(&bad_dis).is_err());
+    let mut bad_q = l2cap_wire;
+    bad_q[1..5].copy_from_slice(&5u32.to_le_bytes());
+    assert!(DtnSpoolTelemetry::decode_wire(&bad_q).is_err());
+
+    // DtnHaveSummary wire round-trip: empty and multi-prefix.
+    let empty = DtnHaveSummary::default();
+    let empty_wire = empty.encode_wire()?;
+    assert_eq!(empty_wire, vec![DTN_HAVE_WIRE_VERSION, 0, 0]);
+    assert_eq!(DtnHaveSummary::decode_wire(&empty_wire)?, empty);
+
+    let summary = DtnHaveSummary {
+        prefixes: vec![
+            [0x11u8; DTN_HAVE_PREFIX_BYTES],
+            [0x22u8; DTN_HAVE_PREFIX_BYTES],
+            [0x33u8; DTN_HAVE_PREFIX_BYTES],
+        ],
+    };
+    let wire = summary.encode_wire()?;
+    assert_eq!(
+        wire.len(),
+        DTN_HAVE_HEADER_BYTES + 3 * DTN_HAVE_PREFIX_BYTES
+    );
+    assert_eq!(wire[0], DTN_HAVE_WIRE_VERSION);
+    assert_eq!(DtnHaveSummary::decode_wire(&wire)?, summary);
+
+    // DtnHaveSummary fail-closed rejections.
+    assert!(DtnHaveSummary::decode_wire(&wire[..2]).is_err());
+    let mut bad_ver = wire.clone();
+    bad_ver[0] = DTN_HAVE_WIRE_VERSION + 1;
+    assert!(DtnHaveSummary::decode_wire(&bad_ver).is_err());
+    let mut trailing = wire.clone();
+    trailing.push(0);
+    assert!(DtnHaveSummary::decode_wire(&trailing).is_err());
+    let mut huge_count = vec![DTN_HAVE_WIRE_VERSION];
+    huge_count.extend_from_slice(&u16::MAX.to_le_bytes());
+    assert!(DtnHaveSummary::decode_wire(&huge_count).is_err());
+    Ok(())
+}
