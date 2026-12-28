@@ -43,7 +43,7 @@
 * **Inline CI snapshot harness:** Verifies indexer accuracy in CI; `scip snapshot` annotates source lines with symbol definitions and references.
 * **Incremental Merkle alignment:** Maps file-scoped document records to `SHA-256` Merkle trees so `srx-index` skips unchanged subtrees on re-ingest.
 * **Multi-vendor SEP governance:** Coordinates `scip.proto` evolution through public SCIP Enhancement Proposals (`SEP`) under a steering committee (`Sourcegraph`, `Meta`, `Uber`).
-* **Bounded Rust wire decoding:** Reads `index.scip` inside `srx-index` with `prost` and strict byte-size ceilings to bound `srx-index.db` row allocations.
+* **Bounded Rust wire decoding:** Reads `index.scip` inside `srx-index` with a zero-`protoc` pure-Rust wire decoder (`decode_binary_scip_index`, `32 MiB` ceiling) to bound `srx-index.db` row allocations.
 * **Sandboxed indexer execution:** Runs external compilers (`rust-analyzer`, `tsc`, `javac`) inside `srx-sandbox` under `ResourceLeaseBroker` caps to isolate untrusted build scripts.
 * **Hybrid editor and agent query:** Fuses `SCIP` symbol graphs with `tree-sitter` PageRank, `FTS5`, `BM25`, and `LSP 3.18` inside `srx-agent`.
 
@@ -74,7 +74,7 @@ flowchart LR
 | `rust-analyzer scip .` | CLI indexer | Emits `index.scip` from typed HIR analysis | Runs inside `srx-sandbox` under lease caps |
 | `scip convert` | CLI tool | Converts legacy LSIF JSON to binary SCIP | Optional migration helper for old repos |
 | `scip snapshot` | CI harness | Annotates source lines to test indexer accuracy | Optional verification test for indexers |
-| Bounded protobuf decode cap | Reader policy | Rejects oversized `.scip` files before allocation | Enforced inside `srx-index` (`prost`) |
+| Bounded protobuf decode cap | Reader policy | Rejects oversized `.scip` files before allocation | Enforced inside `srx-index` (`MAX_BINARY_SCIP_BYTES = 32 MiB`) |
 | Canonical symbol IDs | Schema field | Encodes manager, package, version, descriptor | Key column inside `srx-index.db` |
 
 ---
@@ -110,7 +110,7 @@ flowchart LR
 * **Batch/static vs. live typing:** Excels at cross-repo/background symbol precision; live unsaved buffer diagnostics still require `LSP 3.18` + `tree-sitter`.
 * **Compiler-heavy indexing:** External indexers demand language toolchains installed and sandboxed inside the workspace environment.
 * **No code-body search:** Complements rather than replaces trigram/FTS5/BM25/vector search (`srx-index.db` / `Zoekt`).
-* **External protobuf dependency:** Decode using minimal pure-Rust protobuf parsing (`prost` / manual wire checks) inside `srx-index` to keep dependencies tight.
+* **Zero-`protoc` protobuf decoder:** Decode with Sharbh's pure-Rust bounded wire decoder (`decode_binary_scip_index`) inside `srx-index` (`srx-index scip-inspect`, `srx index scip-inspect`).
 
 ---
 
@@ -140,7 +140,7 @@ flowchart LR
 | **Idle Footprint** | Static `.scip` on disk (`0 MB` idle) | `LSIF` `~8x` larger disk/parse cost | Compact `srx-index.db` + Merkle cache |
 | **Offline / Air-Gap** | `100%` offline after toolchains install | Cloud hosts require internet | `AirgapLocal` default |
 | **Extensibility** | Multi-language (`rust-analyzer`, TS, Python, C++) | `tree-sitter` syntax-only (no types) | SCIP + `tree-sitter` + `LSP 3.18` |
-| **Governance / License** | `Apache-2.0` (SEP steering committee) | Proprietary cloud indexing | `MIT` core + `prost` wire reader |
+| **Governance / License** | `Apache-2.0` (SEP steering committee) | Proprietary cloud indexing | `Apache-2.0` core + pure-Rust wire decoder |
 
 ---
 
@@ -159,7 +159,7 @@ flowchart LR
 | Category | Attack Vector | Existing Control | Residual Risk |
 | :--- | :--- | :--- | :--- |
 | **Spoofing** | Forged `.scip` artifact lists false definitions | Content-hash provenance in `srx-index.db` | Untrusted CI artifact import |
-| **Tampering** | Crafted protobuf breaks symbol graph state | Bounded `prost` decode + schema validation | Logic bug in malformed ID parser |
+| **Tampering** | Crafted protobuf breaks symbol graph state | Bounded pure-Rust wire decode + schema validation | Logic bug in malformed ID parser |
 | **Repudiation** | Unrecorded external indexer version skew | Store indexer version/digest with index | Stale cached `.scip` after upgrade |
 | **Information Disclosure** | Indexer reads secrets while running build scripts | Run inside `srx-sandbox` with stripped env | Project files readable inside sandbox |
 | **Denial of Service** | Massive `.scip` bomb or compiler runaway | Decode byte cap + `ResourceLeaseBroker` | Heavy CPU during first batch index |
@@ -192,9 +192,9 @@ flowchart LR
 
 ### Sharbh Counter-GTM Playbook
 
-* **Upstream trust and trait attribution:** Adopt `scip.proto` (`Apache-2.0`) as `Foundation` inside `srx-index` (`ADR-0002`, `FF-014`). Ingest `index.scip` via bounded `prost` decoding into `srx-index.db` alongside `tree-sitter` PageRank, `FTS5`/`BM25`, and SHA-256 Merkle invalidation.
+* **Upstream trust and trait attribution:** Adopt `scip.proto` (`Apache-2.0`) as `Foundation` inside `srx-index` (`ADR-0002`, `ADR-0035`, `FF-014`). Ingest `index.scip` via bounded pure-Rust decoding (`decode_binary_scip_index`, `32 MiB` cap) into `srx-index.db` alongside `tree-sitter` PageRank, `FTS5`/`BM25`, and SHA-256 Merkle invalidation.
 * **Fallback hedge and supply-chain governance:** Execute external indexers (`rust-analyzer scip .`, `scip-typescript`) strictly inside `srx-sandbox` under `ResourceLeaseBroker` CPU/RAM caps. Enforce protobuf decode byte limits, and fall back to `tree-sitter` + `FTS5` when a language indexer is absent.
-* **Boundary messaging:** Consume open `scip.proto` as Sharbh's symbol-graph interchange standard instead of a proprietary wire schema. Deliver SaaS-free local navigation inside `MIT` core code.
+* **Boundary messaging:** Consume open `scip.proto` as Sharbh's symbol-graph interchange standard instead of a proprietary wire schema. Deliver SaaS-free local navigation inside `Apache-2.0` core code.
 
 ---
 
@@ -209,7 +209,7 @@ flowchart LR
 
 * **`Foundation` index format (`srx-index`):** Ingests `index.scip` artifacts into SQLite (`srx-index.db`) alongside `tree-sitter` Personalized PageRank repo-maps, FTS5/BM25, vectors, and SHA-256 Merkle subtree invalidation (`ADR-0002`, `FF-014`).
 * **Sandboxed indexer runs:** Executes external language indexers (`rust-analyzer scip`, etc.) strictly inside `srx-sandbox` with `ResourceLeaseBroker` CPU/RAM limits.
-* **Zero SaaS code-host required:** Delivers precise cross-file navigation and symbol context locally to both human editors and `srx-agent`. Core Sharbh code stays `MIT`.
+* **Zero SaaS code-host required:** Delivers precise cross-file navigation and symbol context locally to both human editors and `srx-agent`. Core Sharbh code stays `Apache-2.0`.
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 
@@ -230,6 +230,8 @@ flowchart LR
 
 ## Cross-References
 
+* [Protocol Modernization Design](../../design/protocols.md)
+* [ADR-0035](../../adr/0035-protocols.md)
 * [LSIF / Stack Graphs Dossier](../lsif-stack-graphs/README.md)
 * [LSP / DAP Dossier](../lsp-dap/README.md)
 * [Tree-sitter Dossier](../tree-sitter/README.md)

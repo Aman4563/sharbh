@@ -144,11 +144,11 @@ flowchart LR
 
 | Dimension | MCP (`2026-07-28`) | Direct Rivals (`acp` / `a2a`) | Sharbh (`srx-mcp` Target) |
 | :--- | :--- | :--- | :--- |
-| **Pricing / TCO** | `MIT` / `CC-BY-4.0` open spec; \$0 royalty. Server hosting and SDK maintenance borne by adopters. | `acp`: open agent-to-editor protocol. `a2a`: open agent-to-agent protocol. | `MIT` pure-Rust `srx-mcp` client; zero external gateway fees. |
+| **Pricing / TCO** | `MIT` / `CC-BY-4.0` open spec; \$0 royalty. Server hosting and SDK maintenance borne by adopters. | `acp`: open agent-to-editor protocol. `a2a`: open agent-to-agent protocol. | `Apache-2.0` pure-Rust `srx-mcp` client; zero external gateway fees. |
 | **Idle Footprint** | Protocol spec only; host-side schema inflation is `Unmeasured` until Checkpoint `0C` inside `srx-mcp`. | Lightweight JSON-RPC 2.0 wire contracts. | Lazy schema index keeps Zone 0 `<1,000` tok inside `<50 MB` idle `srxd`. |
 | **Offline / Air-Gap** | Full offline operation over local `stdio` subprocesses or loopback HTTP. | `acp`: full offline `stdio`. `a2a`: typically networked HTTP. | Local sandboxed `stdio` MCP servers run 100% air-gapped. |
 | **Extensibility** | Tools, Resources, Prompts, `server/discover`, MRTR, elicitation, and `MCP Apps`. | `acp`: editor session lifecycle. `a2a`: task delegation across agents. | Combines `MCP` (tools), `ACP` v2 (editor/BYO), and `WASI 0.3` plugins. |
-| **Governance / License** | `MIT` / `CC-BY-4.0` docs (GitHub classifier reports `NOASSERTION`). | Open ecosystem governance specs. | `MIT` core client strictly scoped to permissive dependencies. |
+| **Governance / License** | `MIT` / `CC-BY-4.0` docs (GitHub classifier reports `NOASSERTION`). | Open ecosystem governance specs. | `Apache-2.0` core client strictly scoped to permissive dependencies. |
 
 ## Jobs-to-be-Done, Personas, and Switching Costs
 
@@ -198,7 +198,7 @@ flowchart LR
 
 * **Upstream trust and attribution:** Implement `MCP` `2026-07-28` Streamable HTTP, `stdio`, and `MCP Apps` (`tui_fallback`) inside `srx-mcp` (`ADR-0004`, `FF-030`) with full attribution.
 * **Permissive fork and supply-chain hedge:** Keep a dual-mode adapter for legacy `2025` HTTP+SSE servers. Build `srx-mcp` in pure Rust to eliminate reference SDK bugs (`CVE-2026-115563`, `CVE-2026-119025`) with strict `RFC 9728` issuer pinning.
-* **Boundary messaging:** Sharbh wraps the open `MCP` wire spec instead of inventing proprietary connectors. Sharbh adds mandatory `srx-sandbox` wrapping, lazy schema indexing (Zone 0 `<1,000` tok), and `Cedar` `TrustRank::ToolOutput` rules inside its `MIT` core.
+* **Boundary messaging:** Sharbh wraps the open `MCP` wire spec instead of inventing proprietary connectors. Sharbh adds mandatory `srx-sandbox` wrapping, lazy schema indexing (Zone 0 `<1,000` tok), and `Cedar` `TrustRank::ToolOutput` rules inside its `Apache-2.0` core.
 
 ---
 
@@ -213,7 +213,8 @@ flowchart LR
 
 * **`Foundation` boundary (`srx-mcp`):** Implements `2026-07-28` stateless MCP + Streamable HTTP + legacy `stdio` fallback natively in pure Rust (`ADR-0004`, `FF-030`).
 * **Sandboxed `stdio` + `Cedar` + `TrustRank`:** Confines *every* local MCP server inside `srx-sandbox`, strips bearer tokens via the host egress proxy, validates explicit OAuth issuers (blocking `CVE-2026-115563` and `CVE-2026-119025`), and tags MCP outputs as `TrustRank::ToolOutput`.
-* **Lazy schema loading & `tui_fallback` `MCP Apps`:** Indexes MCP tool catalogs lazily to keep Zone 0 under `1,000` tokens and renders interactive `MCP Apps` with clean `Ratatui` text fallbacks. Core Sharbh code stays `MIT`.
+* **Server, OAuth 2.1, and `ui://` frames (`ADR-0015`, `ADR-0035`):** `srx mcp serve` exposes fail-closed stdio MCP. `srx-proxy` handles Streamable HTTP and local OAuth 2.1 PKCE `S256` (`RFC 8707`/`9728`). `srx-webview` validates `ui://` HTML frames (`text/html;profile=mcp-app`, `allow-scripts` sandbox, `srx protocols mcp-ui-check`).
+* **Lazy schema loading & `tui_fallback` `MCP Apps`:** Indexes MCP tool catalogs lazily to keep Zone 0 under `1,000` tokens and renders interactive `MCP Apps` with clean `Ratatui` text fallbacks. Core Sharbh code stays `Apache-2.0`.
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 
@@ -234,6 +235,8 @@ flowchart LR
 
 ## Cross-References
 
+* [Protocol Modernization Design](../../design/protocols.md)
+* [ADR-0035](../../adr/0035-protocols.md)
 * [ACP Dossier](../acp/README.md)
 * [A2A Dossier](../a2a/README.md)
 * [Goose Dossier](../goose/README.md)

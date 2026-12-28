@@ -47,16 +47,16 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 | Kind | Pending | Approved | In Progress | Implemented | Deferred | Rejected | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `feature` | 10058 | 3597 | 0 | 0 | 1875 | 158 | 15688 |
-| `pain-point` | 3751 | 4821 | 0 | 0 | 1 | 39 | 8612 |
+| `pain-point` | 3752 | 4821 | 0 | 0 | 1 | 39 | 8613 |
 | `feature-request` | 0 | 160 | 0 | 0 | 85 | 18 | 263 |
 | `anti-feature` | 0 | 0 | 0 | 0 | 0 | 18 | 18 |
-| **Total** | **13809** | **8578** | **0** | **0** | **1961** | **233** | **24581** |
+| **Total** | **13810** | **8578** | **0** | **0** | **1961** | **233** | **24582** |
 
 ---
 
 ## 2. Pending Approval Queue
 
-13809 items wait for maintainer approval before implementation.
+13810 items wait for maintainer approval before implementation.
 Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track reject <ID> --note <reason>` to reject it.
 
 | ID | Kind | Source | Title | Origin | Approve Command |
@@ -3197,6 +3197,7 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `PAIN-RMCP-007` | `pain-point` | [rmcp](../dossiers/rmcp/README.md) | No raw rmcp types leak across Sharbh workspace boundaries. | `dossier` | `cargo xtask track approve PAIN-RMCP-007` |
 | `PAIN-RMCP-008` | `pain-point` | [rmcp](../dossiers/rmcp/README.md) | No duplicate standalone MCP proxy stack competes with AgentPolicyGate. | `dossier` | `cargo xtask track approve PAIN-RMCP-008` |
 | `PAIN-RMCP-009` | `pain-point` | [rmcp](../dossiers/rmcp/README.md) | No blind trust in external MCP tool descriptions or unpinned npx/uvx launchers. | `dossier` | `cargo xtask track approve PAIN-RMCP-009` |
+| `PAIN-SCIP-015` | `pain-point` | [scip](../dossiers/scip/README.md) | Zero-protoc protobuf decoder | `dossier` | `cargo xtask track approve PAIN-SCIP-015` |
 | `PAIN-TANTIVY-001` | `pain-point` | [tantivy](../dossiers/tantivy/README.md) | Allowing external processes to mutate or truncate memory-mapped index files. | `dossier` | `cargo xtask track approve PAIN-TANTIVY-001` |
 | `PAIN-TANTIVY-002` | `pain-point` | [tantivy](../dossiers/tantivy/README.md) | Forcing users to run a separate HTTP search daemon (meilisearch, weaviate) for local wo... | `dossier` | `cargo xtask track approve PAIN-TANTIVY-002` |
 | `PAIN-TANTIVY-003` | `pain-point` | [tantivy](../dossiers/tantivy/README.md) | Coupling upper ADE layers directly to pre-1.0 tantivy concrete types. | `dossier` | `cargo xtask track approve PAIN-TANTIVY-003` |
@@ -29644,7 +29645,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 
 ## 4. Unified ADE Pain-Points Register
 
-This register lists 8612 pain points across analyzed ADEs, community reports, and upstream bug issues.
+This register lists 8613 pain points across analyzed ADEs, community reports, and upstream bug issues.
 
 | ID | Source | Pain Point | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- |
@@ -36494,6 +36495,7 @@ This register lists 8612 pain points across analyzed ADEs, community reports, an
 | `PAIN-SCIP-012` | [scip](../dossiers/scip/README.md) | Verbose legacy JSON LSIF graph formats (8x bloat). | `approved` | `srx-sandbox` |
 | `PAIN-SCIP-013` | [scip](../dossiers/scip/README.md) | Running untrusted repo compiler indexers outside srx-sandbox. | `approved` | `srx-sandbox` |
 | `PAIN-SCIP-014` | [scip](../dossiers/scip/README.md) | Unbounded protobuf deserialization on untrusted CI-downloaded .scip files. | `approved` | `srx-sandbox` |
+| `PAIN-SCIP-015` | [scip](../dossiers/scip/README.md) | Zero-protoc protobuf decoder | `pending-approval` | `srx-index` |
 | `PAIN-SCORECARD-001` | [scorecard](../dossiers/scorecard/README.md) | Automated ecosystem-wide risk signals vs. heuristic false positives | `pending-approval` | `srx-verify` |
 | `PAIN-SCORECARD-002` | [scorecard](../dossiers/scorecard/README.md) | External Go CLI vs. pure-Rust srx-verify | `pending-approval` | `srx-verify` |
 | `PAIN-SCORECARD-003` | [scorecard](../dossiers/scorecard/README.md) | Heavy forge REST API rate-limit exposure during routine batch checks. | `pending-approval` | `srx-verify` |
@@ -39413,7 +39415,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [sandbox-runtime](../dossiers/sandbox-runtime/README.md) | `Supersede` | [anthropics/sandbox-runtime](https://github.com/anthropics/sandbox-runtime) | `tier2-supersede` | 24 | 11 | 0 | 16 | 19 |
 | [sccache](../dossiers/sccache/README.md) | `Interop` | [mozilla/sccache](https://github.com/mozilla/sccache) | `tier4-interop` | 29 | 13 | 0 | 25 | 6 |
 | [scion](../dossiers/scion/README.md) | `Interop` | [GoogleCloudPlatform/scion](https://github.com/GoogleCloudPlatform/scion) | `tier4-interop` | 18 | 8 | 0 | 12 | 6 |
-| [scip](../dossiers/scip/README.md) | `Foundation` | [scip-code/scip](https://github.com/scip-code/scip) | `tier3-foundation` | 24 | 14 | 0 | 12 | 26 |
+| [scip](../dossiers/scip/README.md) | `Foundation` | [scip-code/scip](https://github.com/scip-code/scip) | `tier3-foundation` | 24 | 15 | 0 | 13 | 26 |
 | [scorecard](../dossiers/scorecard/README.md) | `Interop` | [ossf/scorecard](https://github.com/ossf/scorecard) | `tier4-interop` | 12 | 5 | 0 | 17 | 0 |
 | [screenpipe](../dossiers/screenpipe/README.md) | `Disqualified` | [screenpipe/screenpipe](https://github.com/screenpipe/screenpipe) | `none` | 11 | 6 | 0 | 17 | 0 |
 | [screenshot-to-code](../dossiers/screenshot-to-code/README.md) | `Supersede` | [abi/screenshot-to-code](https://github.com/abi/screenshot-to-code) | `tier2-supersede` | 17 | 6 | 0 | 23 | 0 |

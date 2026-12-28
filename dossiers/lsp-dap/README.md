@@ -135,7 +135,7 @@ flowchart LR
 | **Idle Footprint** | Heavy if 1 server spawns per worktree | CLI-only tiny RAM, blind edits | Lazy spawn + idle hibernation |
 | **Offline / Air-Gap** | `100%` local `stdio` JSON-RPC 2.0 | Same if servers installed locally | `AirgapLocal` default |
 | **Extensibility** | Covers compilers, `harper-ls`, debuggers | Closed vendor plugin ecosystems | Native `LSP 3.18` + headless `DAP` |
-| **Governance / License** | Open specs (`MIT` / `CC-BY-4.0`) | Per-server licenses vary | `MIT` core + sandboxed servers |
+| **Governance / License** | Open specs (`MIT` / `CC-BY-4.0`) | Per-server licenses vary | `Apache-2.0` core + sandboxed servers |
 
 ---
 
@@ -204,7 +204,8 @@ flowchart LR
 
 * **Native first-class LSP 3.18 + DAP (`srx-index` + `srx-debug`):** Unlike OpenCode `v2.6.4` (schema-only LSP stubs), Sharbh binds real LSP/DAP sessions per worktree behind `ResourceLeaseBroker` RAM limits and idle hibernation (`ADR-0002`, `ADR-0004`, `FF-014`).
 * **Typed offset conversions (`srx-editor`):** Enforces explicit `ByteOffset`, `CharOffset`, and `Utf16UnitOffset` newtypes to eliminate UTF-16 panics permanently.
-* **Sandboxed servers & headless agent DAP:** Confines every spawned language server and debug adapter inside `srx-sandbox` (blocking malicious repo `serverPath`/proc-macro RCE) and exposes structured DAP probes (`W-08`) to `srx-agent`. Core Sharbh code stays `MIT`.
+* **Pure-Rust LSP server and sandboxed DAP worker (`ADR-0035`):** `srx-index` serves `SharbhLspServer` (`srx-index lsp-serve`, `srx index lsp-serve`) and wraps external LSP servers in `SandboxedLspTransport`. `srx-debug-worker` runs isolated DAP sessions (`--stdio-ipc`, `--self-test`, `srx protocols dap-check`).
+* **Sandboxed servers & headless agent DAP:** Confines every spawned language server and debug adapter inside `srx-sandbox` (blocking malicious repo `serverPath`/proc-macro RCE) and exposes structured DAP probes (`W-08`) to `srx-agent`. Core Sharbh code stays `Apache-2.0`.
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 
@@ -225,6 +226,8 @@ flowchart LR
 
 ## Cross-References
 
+* [Protocol Modernization Design](../../design/protocols.md)
+* [ADR-0035](../../adr/0035-protocols.md)
 * [SCIP Dossier](../scip/README.md)
 * [Tree-sitter Dossier](../tree-sitter/README.md)
 * [Harper Dossier](../harper-core/README.md)

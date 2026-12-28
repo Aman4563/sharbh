@@ -137,11 +137,11 @@ flowchart LR
 
 | Dimension | ACP (`schema-v1.39.0` / `v2` preview) | Direct Rivals (`mcp` / `a2a`) | Sharbh (`srx-agent` Target) |
 | :--- | :--- | :--- | :--- |
-| **Pricing / TCO** | `Apache-2.0` open spec; \$0 royalty. BYO vendor subscriptions billed by respective providers. | `mcp`: `MIT`/`CC-BY-4.0` tool spec. `a2a`: open agent-to-agent spec. | `MIT` pure-Rust core; zero license fee with native `srx-llm` or optional BYO ACP. |
+| **Pricing / TCO** | `Apache-2.0` open spec; \$0 royalty. BYO vendor subscriptions billed by respective providers. | `mcp`: `MIT`/`CC-BY-4.0` tool spec. `a2a`: open agent-to-agent spec. | `Apache-2.0` pure-Rust core; zero license fee with native `srx-llm` or optional BYO ACP. |
 | **Idle Footprint** | Protocol spec only; `stdio` framing overhead inside Sharbh remains `Unmeasured` until Checkpoint `0C`. | JSON-RPC 2.0 wire contracts; extra Node/Bun shim adds overhead when wrapping CLIs. | Native `srx-agent` avoids shim overhead; internal IPC uses binary `postcard` (`srx-proto`). |
 | **Offline / Air-Gap** | Transport works 100% offline over local `stdio` or Unix sockets. | `mcp`: offline over `stdio`. `a2a`: mostly HTTP networked. | Full air-gapped native loop; optional local ACP agents run offline. |
 | **Extensibility** | `initialize`, `session/*`, `ACP v2` Session Config Options, background tasks, replay rules. | `mcp`: Tools/Resources/Prompts/`MCP Apps`. `a2a`: multi-agent task handoffs. | Combines native `NativeCedar` loop + `MCP` + optional `ACP v2` escape hatch. |
-| **Governance / License** | `Apache-2.0` co-developed by Zed Industries and JetBrains. | Open ecosystem governance specs. | `MIT` core repository with strict permissive crate allowlist. |
+| **Governance / License** | `Apache-2.0` co-developed by Zed Industries and JetBrains. | Open ecosystem governance specs. | `Apache-2.0` core repository with strict permissive crate allowlist. |
 
 ## Jobs-to-be-Done, Personas, and Switching Costs
 
@@ -191,7 +191,7 @@ flowchart LR
 
 * **Upstream trust and trait-wrapper attribution:** Adopt `ACP v2` (with `v1` fallback) as a `Foundation` BYO-subscription boundary inside `srx-agent` with attribution to Zed and JetBrains stewardship.
 * **Permissive fork and supply-chain hedge:** Isolate every external ACP binary behind `srx-sandbox`, `AgentPolicyGate`, `ByoProxyInjected` (`ToolGate: OsSandboxOnly`), or `ByoOAuthEscrow`. Pin adapter digests, reap process groups, and separate `stdout`/`stderr` strictly.
-* **Boundary messaging:** Sharbh wraps `ACP` only for optional external BYO agents rather than inventing a custom vendor bridge. Sharbh keeps native `srx-agent` (`NativeCedar`) and binary `srx-proto` (`postcard` over `UDS`) primary inside its `MIT` core.
+* **Boundary messaging:** Sharbh wraps `ACP` only for optional external BYO agents rather than inventing a custom vendor bridge. Sharbh keeps native `srx-agent` (`NativeCedar`) and binary `srx-proto` (`postcard` over `UDS`) primary inside its `Apache-2.0` core.
 
 ---
 
@@ -206,7 +206,8 @@ flowchart LR
 
 * **`Foundation` interop contract (`srx-agent` / `srx-proto`):** Sharbh adopts `ACP v2` (with `v1` adapter fallback) strictly as an optional BYO-subscription escape hatch — never as its primary internal IPC (`srx-proto` uses framed binary `postcard` over `UDS`).
 * **Three-tier BYO confinement:** Every external ACP agent runs behind `srx-sandbox` and `AgentPolicyGate` (`ByoProxyInjected` badged `ToolGate: OsSandboxOnly`, or explicit `ByoOAuthEscrow`), blocking ambient secret exposure.
-* **Native Rust engine stays first-class:** `srx-agent` (`NativeCedar`) retains full Task DAG IR, `HolisticCheckpoint`, `TrustRank` memory rules, and `srx-oracle` blind holdouts directly. Core Sharbh code stays `MIT`.
+* **Bidirectional pure-Rust ACP (`ADR-0035`):** `srx acp` serves `protocolVersion: 1` JSON-RPC backed by live `srxd` turns. Outbound `ExternalAcpExecutor` isolates external ACP adapters inside `srx-sandbox`.
+* **Native Rust engine stays first-class:** `srx-agent` (`NativeCedar`) retains full Task DAG IR, `HolisticCheckpoint`, `TrustRank` memory rules, and `srx-oracle` blind holdouts directly. Core Sharbh code stays `Apache-2.0`.
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 
@@ -227,6 +228,8 @@ flowchart LR
 
 ## Cross-References
 
+* [Protocol Modernization Design](../../design/protocols.md)
+* [ADR-0035](../../adr/0035-protocols.md)
 * [MCP Dossier](../mcp/README.md)
 * [Zed Dossier](../zed/README.md)
 * [Claude Code Dossier](../claude-code/README.md)

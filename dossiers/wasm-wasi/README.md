@@ -138,11 +138,11 @@ flowchart LR
 
 | Dimension | WASI `0.3` / `wasmtime 46+` | Direct Rivals (`firecracker` / native scripts) | Sharbh (`srx-wasm` Target) |
 | :--- | :--- | :--- | :--- |
-| **Pricing / TCO** | `Apache-2.0 WITH LLVM-exception`; \$0 license, self-hosted disposable workers. | `firecracker`: Linux KVM microVMs. Native scripts: zero sandbox. | `MIT` core invoking out-of-process `srx-wasm` (`wasmtime 46+`) lazily. |
+| **Pricing / TCO** | `Apache-2.0 WITH LLVM-exception`; \$0 license, self-hosted disposable workers. | `firecracker`: Linux KVM microVMs. Native scripts: zero sandbox. | `Apache-2.0` core invoking out-of-process `srx-wasm` (`wasmtime 48.0.12`) lazily. |
 | **Idle Footprint** | `srx-wasm` cold start and peak RSS remain `Unmeasured` until `v0.1.0` benchmarks. | `firecracker`: `<5 MiB` VMM RSS (Linux only). | Zero `wasmtime` bytes in `<50 MB` idle `srxd`; spawned on demand only. |
 | **Offline / Air-Gap** | 100% offline local component execution and pre-compiled caches. | Both run offline locally. | 100% offline plugin execution with pinned local `.wasm` digests. |
 | **Extensibility** | WIT contracts, `async func`, `stream<T>`, `future<T>`, `wasi:http`, multi-language. | `firecracker`: arbitrary Linux binaries. | `srx:plugin` WIT interface complementing `MCP` and `ACP` v2. |
-| **Governance / License** | `Apache-2.0 WITH LLVM-exception` (`WebAssembly/WASI`, `5,863` stars). | `firecracker`: `Apache-2.0`. | `MIT` core repository with strict permissive crate allowlist. |
+| **Governance / License** | `Apache-2.0 WITH LLVM-exception` (`WebAssembly/WASI`, `5,863` stars). | `firecracker`: `Apache-2.0`. | `Apache-2.0` core repository with strict permissive crate allowlist. |
 
 ## Jobs-to-be-Done, Personas, and Switching Costs
 
@@ -206,7 +206,8 @@ flowchart LR
 ### How Sharbh Outperforms or Uses It
 
 * **`Foundation` plugin ABI (`srx-wasm`):** Keeps `wasmtime` strictly isolated inside disposable `srx-wasm` worker processes (`ADR-0002`, `ADR-0003`, `FF-022`), zero bytes linked into `srxd`, `srx-pty`, or `srx-editor`.
-* **Capability-mapped `Cedar` + fuel limits:** Grants every plugin explicit least-privilege WIT handles backed by `Cedar` policies, CPU fuel/epoch preemption, memory caps, and canonicalized path checks (blocking `CVE-2026-138334`-class traversal). Core Sharbh code stays `MIT`.
+* **Dual-world negotiation and AOT (`ADR-0015`, `ADR-0035`):** `srx-wit` classifies and negotiates `WasiWorldVersion` (`0.3.x` preferred, `0.2.x` fallback) and denies ambient host namespaces across both tracks. `srx-wasm` supports optional `wasmtime 48.0.12` via `aot-wasmtime`.
+* **Capability-mapped `Cedar` + fuel limits:** Grants every plugin explicit least-privilege WIT handles backed by `Cedar` policies, CPU fuel/epoch preemption, memory caps, and canonicalized path checks (blocking `CVE-2026-138334`-class traversal). Core Sharbh code stays `Apache-2.0`.
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 
@@ -227,6 +228,8 @@ flowchart LR
 
 ## Cross-References
 
+* [Protocol Modernization Design](../../design/protocols.md)
+* [ADR-0035](../../adr/0035-protocols.md)
 * [Zellij Dossier](../zellij/README.md)
 * [wasmCloud Dossier](../wasmcloud/README.md)
 * [Cedar Policy Dossier](../cedar-policy/README.md)

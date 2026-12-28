@@ -267488,7 +267488,7 @@ items:
     verdict: Foundation
     domain: Collaboration and CRDT
     title: Bounded Rust wire decoding
-    summary: Reads index.scip inside srx-index with prost and strict byte-size ceilings to bound srx-index.db row allocations.
+    summary: "Reads index.scip inside srx-index with a zero-protoc pure-Rust wire decoder (decode_binary_scip_index, 32 MiB ceiling) to bound srx-index.db row allocations."
     origin: dossier
     origin_ref: dossiers/scip/README.md#L46
     sharbh_owner: srx-index
@@ -326630,7 +326630,7 @@ items:
     title: No default A2A HTTP/gRPC listeners spawned on solo developer laptops.
     summary: No default A2A HTTP/gRPC listeners spawned on solo developer laptops.
     origin: dossier
-    origin_ref: dossiers/a2a/README.md#L206
+    origin_ref: dossiers/a2a/README.md#L207
     sharbh_owner: srx-agent
     sharbh_spec: specs/collab.md
     status: approved
@@ -326650,7 +326650,7 @@ items:
     title: No blind execution of opaque remote agent outputs without taint tracking and policy che...
     summary: No blind execution of opaque remote agent outputs without taint tracking and policy checks.
     origin: dossier
-    origin_ref: dossiers/a2a/README.md#L207
+    origin_ref: dossiers/a2a/README.md#L208
     sharbh_owner: srx-agent
     sharbh_spec: specs/collab.md
     status: approved
@@ -326670,7 +326670,7 @@ items:
     title: No local multi-agent orchestration routed through heavyweight web stacks when UDS suffi...
     summary: No local multi-agent orchestration routed through heavyweight web stacks when UDS suffices.
     origin: dossier
-    origin_ref: dossiers/a2a/README.md#L208
+    origin_ref: dossiers/a2a/README.md#L209
     sharbh_owner: srx-agent
     sharbh_spec: specs/collab.md
     status: approved
@@ -327390,7 +327390,7 @@ items:
     title: Treating external ACP adapters as trusted host processes without OS sandboxing.
     summary: Treating external ACP adapters as trusted host processes without OS sandboxing.
     origin: dossier
-    origin_ref: dossiers/acp/README.md#L213
+    origin_ref: dossiers/acp/README.md#L214
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/sandbox.md
     status: approved
@@ -327410,7 +327410,7 @@ items:
     title: Relying on JSON-RPC stdio as the high-frequency internal daemon-to-UI bus.
     summary: Relying on JSON-RPC stdio as the high-frequency internal daemon-to-UI bus.
     origin: dossier
-    origin_ref: dossiers/acp/README.md#L214
+    origin_ref: dossiers/acp/README.md#L215
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/collab.md
     status: approved
@@ -327430,7 +327430,7 @@ items:
     title: "Mandatory Node/TS adapter shims on Sharbh's default pure-Rust execution path."
     summary: "Mandatory Node/TS adapter shims on Sharbh's default pure-Rust execution path."
     origin: dossier
-    origin_ref: dossiers/acp/README.md#L215
+    origin_ref: dossiers/acp/README.md#L216
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/collab.md
     status: approved
@@ -420750,7 +420750,7 @@ items:
     title: Unbounded parallel LSP instances exhausting host RAM across worktrees.
     summary: Unbounded parallel LSP instances exhausting host RAM across worktrees.
     origin: dossier
-    origin_ref: dossiers/lsp-dap/README.md#L211
+    origin_ref: dossiers/lsp-dap/README.md#L212
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/collab.md
     status: approved
@@ -420770,7 +420770,7 @@ items:
     title: Launching repo-configured LSP/DAP binaries outside OS sandboxes.
     summary: Launching repo-configured LSP/DAP binaries outside OS sandboxes.
     origin: dossier
-    origin_ref: dossiers/lsp-dap/README.md#L212
+    origin_ref: dossiers/lsp-dap/README.md#L213
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/sandbox.md
     status: approved
@@ -420790,7 +420790,7 @@ items:
     title: Mixing raw UTF-8 byte offsets with UTF-16 LSP column coordinates.
     summary: Mixing raw UTF-8 byte offsets with UTF-16 LSP column coordinates.
     origin: dossier
-    origin_ref: dossiers/lsp-dap/README.md#L213
+    origin_ref: dossiers/lsp-dap/README.md#L214
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/collab.md
     status: approved
@@ -422290,7 +422290,7 @@ items:
     title: Running local stdio MCP servers with ambient host privileges and raw .env secrets.
     summary: Running local stdio MCP servers with ambient host privileges and raw .env secrets.
     origin: dossier
-    origin_ref: dossiers/mcp/README.md#L220
+    origin_ref: dossiers/mcp/README.md#L221
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/collab.md
     status: approved
@@ -422310,7 +422310,7 @@ items:
     title: Passing untrusted OAuth endpoint URLs to shell command lines (CVE-2026-119025).
     summary: Passing untrusted OAuth endpoint URLs to shell command lines (CVE-2026-119025).
     origin: dossier
-    origin_ref: dossiers/mcp/README.md#L221
+    origin_ref: dossiers/mcp/README.md#L222
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/collab.md
     status: approved
@@ -422330,7 +422330,7 @@ items:
     title: Dumping dozens of unused MCP tool JSON schemas into every prompt unconditionally.
     summary: Dumping dozens of unused MCP tool JSON schemas into every prompt unconditionally.
     origin: dossier
-    origin_ref: dossiers/mcp/README.md#L222
+    origin_ref: dossiers/mcp/README.md#L223
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/collab.md
     status: approved
@@ -463221,6 +463221,26 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 89226ffe9ce597f7
+  - id: PAIN-SCIP-015
+    kind: pain-point
+    source_slug: scip
+    source_name: SCIP (scip-code/scip)
+    verdict: Foundation
+    domain: Collaboration and CRDT
+    title: Zero-protoc protobuf decoder
+    summary: "Decode with Sharbh's pure-Rust bounded wire decoder (decode_binary_scip_index) inside srx-index (srx-index scip-inspect, srx index scip-inspect)."
+    origin: dossier
+    origin_ref: dossiers/scip/README.md#L113
+    sharbh_owner: srx-index
+    sharbh_spec: ""
+    status: pending-approval
+    priority: medium
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e5cf8d920a8afe77
   - id: PAIN-SCORECARD-001
     kind: pain-point
     source_slug: scorecard
@@ -488270,7 +488290,7 @@ items:
     title: Embedding wasmtime directly inside core daemons (Zellij) or editor syntax engines (RSCo...
     summary: Embedding wasmtime directly inside core daemons (Zellij) or editor syntax engines (RSCode).
     origin: dossier
-    origin_ref: dossiers/wasm-wasi/README.md#L213
+    origin_ref: dossiers/wasm-wasi/README.md#L214
     sharbh_owner: srx-editor
     sharbh_spec: specs/sandbox.md
     status: approved
@@ -488290,7 +488310,7 @@ items:
     title: Exposing uncanonicalized host filesystem exports to untrusted guest plugins.
     summary: Exposing uncanonicalized host filesystem exports to untrusted guest plugins.
     origin: dossier
-    origin_ref: dossiers/wasm-wasi/README.md#L214
+    origin_ref: dossiers/wasm-wasi/README.md#L215
     sharbh_owner: srx-editor
     sharbh_spec: specs/sandbox.md
     status: approved
@@ -488310,7 +488330,7 @@ items:
     title: Running guest plugins without CPU fuel limits or memory ceilings.
     summary: Running guest plugins without CPU fuel limits or memory ceilings.
     origin: dossier
-    origin_ref: dossiers/wasm-wasi/README.md#L215
+    origin_ref: dossiers/wasm-wasi/README.md#L216
     sharbh_owner: srx-editor
     sharbh_spec: specs/sandbox.md
     status: approved

@@ -136,7 +136,7 @@ flowchart LR
 * **Completed Waves `0`, `1A`, `1B`, `2A`, and `2B`:** Record `CapFlags::PROTOCOL_WAVE1_V1` (`1 << 39`) and `CapFlags::PROTOCOL_WAVE2_V1` (`1 << 40`). Keep official `srx acp` and live `srxd` ACP relay.
 * **Completed `v0.2.0` and `v0.4.0` modules:** Land `srx-webview` `ui://` HTML bridge, zero-`protoc` binary `.scip` decoder, pure-Rust `SharbhLspServer`, `A2A v1.0`, `AG-UI` SSE, Git 3.0 binary reftable reader (`srx-vcs`), RFC 9114 HTTP/3 and WebTransport framing (`srx-relay`), `WASI 0.3` dual-world negotiation (`srx-wit`), and `wasmtime 48.0.12` `aot-wasmtime` (`srx-wasm`).
 * **Layer mapping:** `srx-mcp`, `srx-index`, and `srx-debug` ship in `v0.2.0`. `srx-telemetry` ships in `v0.3.0`. `srx-wasm` and `srx-wit` ship in `v0.4.0`.
-* **Remaining protocol work:** Refresh `features/ledger.yaml` from dossiers and bind live UDP/QUIC transport after a QUIC crate clears license audit.
+* **Remaining protocol work:** Bind live UDP/QUIC transport for `srx-relay::h3_wt` after a QUIC crate clears license audit.
 
 ### `v1.0.0` General Availability Graduation
 

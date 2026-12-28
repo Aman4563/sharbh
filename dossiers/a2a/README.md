@@ -129,7 +129,7 @@ flowchart LR
 | Option | License / Cost | Primary Fit | Operational Trade-off |
 | :--- | :--- | :--- | :--- |
 | **`A2A` (`v1.0.1`)** | `Apache-2.0` (`$0` open spec & SDKs) | Cross-vendor, cross-host peer agent delegation with `OAuth 2.0` and `SSE`. | Heavy HTTP/gRPC and card-discovery overhead on one laptop. |
-| **`Sharbh` local `UDS`** | `MIT` (`$0` core software) | Same-machine subagent IPC inside `srxd` and `srx-agent`. | Zero HTTP listener overhead or external auth infrastructure. |
+| **`Sharbh` local `UDS`** | `Apache-2.0` (`$0` core software) | Same-machine subagent IPC inside `srxd` and `srx-agent`. | Zero HTTP listener overhead or external auth infrastructure. |
 | **`MCP` / `ACP`** | Open permissive protocols (`$0` spec) | Tool binding (`MCP`) and editor-to-agent UI (`ACP`). | Complementary contracts; do not replace cross-host agent delegation. |
 
 * **Operational TCO:** Spec and SDKs are free (`Apache-2.0`); enterprise cost centers on operating `OAuth 2.0`, signed Agent Cards, webhooks, and `agentgateway`. Exact `gRPC` vs. local `UDS` throughput remains `Unmeasured`.
@@ -199,8 +199,9 @@ flowchart LR
 
 ### How Sharbh Outperforms or Uses It
 * **Local `UDS` beats A2A on one machine:** Same-machine Sharbh subagents communicate over authenticated Unix Domain Sockets inside `srxd` and `srx-agent` with zero HTTP listener overhead.
+* **Pure-Rust A2A task dispatcher:** `srx-agent` ships `A2aTaskDispatcher` (`srx-agent a2a-serve`, `srx protocols a2a-serve`) and `parse_and_validate_agent_card` under `Apache-2.0` (`ADR-0035`).
 * **Optional enterprise `Interop`:** Exposes outbound and inbound A2A v1.0 delegation strictly behind `AgentPolicyGate`, `Cedar` policies, and optional `agentgateway` egress proxies (single hop, `srx.policy_applied=true`).
-* **Tainted remote artifacts:** Labels all returned A2A messages and artifacts with low `TrustRank` taint tags so outputs pass `VerificationEnvelope` checks before modifying workspace code.
+* **Tainted remote artifacts:** Labels all returned A2A messages and artifacts with `TrustRank::UntrustedExternal` taint tags so outputs pass `VerificationEnvelope` checks before modifying workspace code.
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 * No default A2A HTTP/gRPC listeners spawned on solo developer laptops.
@@ -219,6 +220,8 @@ flowchart LR
 
 ## Cross-References
 
+* [Protocol Modernization Design](../../design/protocols.md)
+* [ADR-0035](../../adr/0035-protocols.md)
 * [ADE Landscape Matrix](../../design/landscape.md) (Section 16A, Section 18.2)
 * [Sharbh Modular Rust ADE Concept Brief](../../design/sharbh.md)
 * [Design Directory Index](../README.md)
