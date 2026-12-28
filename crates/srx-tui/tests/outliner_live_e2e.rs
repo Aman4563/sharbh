@@ -466,6 +466,105 @@ mod unix_tui_outliner_live_e2e {
             "after_tpl={after_tpl:?}"
         );
         assert!(after_tpl.contains("Blockers"), "after_tpl={after_tpl:?}");
+
+        // /template (empty arg) discovers available templates.
+        let discovered = srx_tui::TuiOutlinerState::list_vault_templates(&vault.0);
+        assert!(
+            discovered.iter().any(|t| t.eq_ignore_ascii_case("standup")),
+            "discovered={discovered:?}"
+        );
+        let _ = dispatch_submitted_line(&mut app, "/template", &ctx, Some(&vault.0), Some(&bridge));
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("[template] available:") && l.contains("standup")),
+            "chat_lines={:?}",
+            app.chat_lines
+        );
+
+        // /home opens configured default_home page; /favorite persists and /favorites lists it.
+        fs::write(
+            vault.0.join(".srx/logseq.toml"),
+            "[outliner]\ndefault_home = \"arch\"\n",
+        )
+        .unwrap_or_else(|e| panic!("write logseq.toml: {e}"));
+        let _ = dispatch_submitted_line(&mut app, "/home", &ctx, Some(&vault.0), Some(&bridge));
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("[home] opened pages/arch.md")),
+            "chat_lines={:?}",
+            app.chat_lines
+        );
+        assert_eq!(app.outliner.active_rel_path, "pages/arch.md");
+
+        let _ = dispatch_submitted_line(&mut app, "/favorite", &ctx, Some(&vault.0), Some(&bridge));
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("[favorite] added arch")),
+            "chat_lines={:?}",
+            app.chat_lines
+        );
+        let logseq_toml = fs::read_to_string(vault.0.join(".srx/logseq.toml"))
+            .unwrap_or_else(|e| panic!("read logseq.toml: {e}"));
+        assert!(
+            logseq_toml.contains("favorites = [\"arch\"]"),
+            "logseq_toml={logseq_toml:?}"
+        );
+        let _ =
+            dispatch_submitted_line(&mut app, "/favorites", &ctx, Some(&vault.0), Some(&bridge));
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("[favorites] arch")),
+            "chat_lines={:?}",
+            app.chat_lines
+        );
+
+        // /delete-block removes focused subtree and persists via CAS save.
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/journal 2026-12-27",
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        let before_del = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read before delete: {e}"));
+        assert!(before_del.contains("Blockers"));
+        let blockers_idx = app
+            .outliner
+            .block_tree
+            .blocks
+            .iter()
+            .position(|b| {
+                let s = b.content_range.start.0 as usize;
+                let e = (b.content_range.end.0 as usize).min(app.outliner.source_text.len());
+                app.outliner
+                    .source_text
+                    .get(s..e)
+                    .is_some_and(|t| t.contains("Blockers"))
+            })
+            .unwrap_or_else(|| panic!("expected Blockers block"));
+        app.outliner.focused_block = blockers_idx;
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/delete-block",
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("[outliner] deleted focused subtree")),
+            "chat_lines={:?}",
+            app.chat_lines
+        );
+        let after_del = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read after delete: {e}"));
+        assert!(!after_del.contains("Blockers"), "after_del={after_del:?}");
     }
 
     #[test]

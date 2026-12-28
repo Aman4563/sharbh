@@ -11,11 +11,11 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use srx_editor::TextEdit;
 use srx_editor::outliner::{
-    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, cycle_priority_edit, indent_block_edit,
-    indent_subtree_edit, insert_sibling_block_edit, live_preview_for_block,
-    merge_with_previous_block_edit, move_subtree_down_edit, move_subtree_up_edit,
-    normalize_page_slug, outdent_block_edit, outdent_subtree_edit, parse_outliner,
-    split_block_edit, subtree_end_idx, toggle_task_with_workflow_edit,
+    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, cycle_priority_edit, delete_subtree_edit,
+    extract_templates, indent_block_edit, indent_subtree_edit, insert_sibling_block_edit,
+    live_preview_for_block, merge_with_previous_block_edit, move_subtree_down_edit,
+    move_subtree_up_edit, normalize_page_slug, outdent_block_edit, outdent_subtree_edit,
+    parse_outliner, split_block_edit, subtree_end_idx, toggle_task_with_workflow_edit,
 };
 use srx_editor::{ByteOffset, RopeBuffer, compute_streamed_blake3};
 use srx_icons::theme::OutputCapability;
@@ -260,6 +260,7 @@ pub struct TuiOutlinerState {
     pub include_unlinked: bool,
     pub preferred_workflow_later: bool,
     pub favorites: Vec<String>,
+    pub default_home: Option<String>,
     pub page_list: Vec<GraphPageSummary>,
     pub block_tree: BlockTree,
     pub focused_block: usize,
@@ -302,6 +303,7 @@ impl Default for TuiOutlinerState {
             include_unlinked: false,
             preferred_workflow_later: false,
             favorites: Vec::new(),
+            default_home: None,
             page_list: Vec::new(),
             block_tree: parse_outliner("", false, ""),
             focused_block: 0,
@@ -333,11 +335,12 @@ impl TuiOutlinerState {
             || std::fs::symlink_metadata(&logseq_marker).is_ok_and(|m| m.file_type().is_file())
     }
 
-    /// Syncs `preferred_workflow_later` and `favorites` from `<vault_root>/.srx/logseq.toml`.
+    /// Syncs `preferred_workflow_later`, `favorites`, and `default_home` from `<vault_root>/.srx/logseq.toml`.
     pub fn sync_vault_settings(&mut self, vault_root: &Path) {
         let settings = read_configured_vault_settings(Some(vault_root));
         self.preferred_workflow_later = settings.preferred_workflow_later;
         self.favorites = settings.favorites;
+        self.default_home = settings.default_home;
     }
 
     /// Parses `YYYY_MM_DD` or `YYYY-MM-DD` from a journal relative path stem.
@@ -1078,6 +1081,214 @@ impl TuiOutlinerState {
     /// Exits subtree zoom.
     pub fn unzoom(&mut self) {
         self.zoomed_block = None;
+    }
+
+    /// Deletes the focused block and its descendant subtree with undo support.
+    pub fn delete_focused_subtree(&mut self) -> bool {
+        let Some(edit) = delete_subtree_edit(&self.block_tree, self.focused_block) else {
+            return false;
+        };
+        if self.apply_text_edit(edit).is_err() {
+            return false;
+        }
+        self.focused_block = self
+            .focused_block
+            .min(self.block_tree.blocks.len().saturating_sub(1));
+        if self
+            .zoomed_block
+            .is_some_and(|z| z >= self.block_tree.blocks.len())
+        {
+            self.zoomed_block = None;
+        }
+        true
+    }
+
+    /// Discovers unique `template:: <name>` entries across configured pages and journals directories.
+    pub fn list_vault_templates(vault_root: &Path) -> Vec<String> {
+        const MAX_SCAN_FILES: usize = 64;
+        const MAX_TEMPLATE_FILE_BYTES: u64 = 1_048_576;
+        let settings = read_configured_vault_settings(Some(vault_root));
+        let mut scanned = 0usize;
+        let mut seen = BTreeSet::new();
+        let mut names = Vec::new();
+        for dir_name in [settings.pages_dir.as_str(), settings.journals_dir.as_str()] {
+            let dir_path = vault_root.join(dir_name);
+            let Ok(meta) = std::fs::symlink_metadata(&dir_path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir_path) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                if scanned >= MAX_SCAN_FILES {
+                    break;
+                }
+                let path = entry.path();
+                let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if !file_name.ends_with(".md") && !file_name.ends_with(".org") {
+                    continue;
+                }
+                let Ok(fmeta) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if fmeta.file_type().is_symlink()
+                    || !fmeta.file_type().is_file()
+                    || fmeta.len() > MAX_TEMPLATE_FILE_BYTES
+                {
+                    continue;
+                }
+                scanned += 1;
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let rel = format!("{dir_name}/{file_name}");
+                let tree = parse_outliner(&rel, true, &text);
+                for tpl in extract_templates(&text, &tree) {
+                    let key = tpl.name.to_ascii_lowercase();
+                    if seen.insert(key) {
+                        names.push(tpl.name);
+                        if names.len() >= 64 {
+                            names.sort_by_key(|a| a.to_ascii_lowercase());
+                            return names;
+                        }
+                    }
+                }
+            }
+        }
+        names.sort_by_key(|a| a.to_ascii_lowercase());
+        names
+    }
+
+    /// Toggles the active page in `favorites` and atomically persists `.srx/logseq.toml`.
+    pub fn toggle_favorite_active_page(&mut self, vault_root: &Path) -> Result<bool, String> {
+        let slug = self.active_slug.trim().to_owned();
+        if slug.is_empty() {
+            return Err("no active page".to_owned());
+        }
+        let srx_dir = vault_root.join(".srx");
+        match std::fs::symlink_metadata(&srx_dir) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err("refusing non-directory or symlink .srx path".to_owned());
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(&srx_dir)
+                    .map_err(|err| format!("create .srx failed: {err}"))?;
+            }
+            Err(e) => return Err(format!("stat .srx failed: {e}")),
+        }
+        let cfg_path = srx_dir.join("logseq.toml");
+        let existing = match std::fs::symlink_metadata(&cfg_path) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                    return Err("refusing non-regular or symlink .srx/logseq.toml".to_owned());
+                }
+                let bytes =
+                    srx_sys::read_regular_file_capped(&cfg_path, 64 * 1024, "outliner config")
+                        .map_err(|e| format!("read logseq.toml failed: {e}"))?;
+                String::from_utf8(bytes)
+                    .map_err(|e| format!("invalid utf-8 in logseq.toml: {e}"))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
+        };
+
+        let mut next_favs = self.favorites.clone();
+        let added = if let Some(pos) = next_favs.iter().position(|f| f.eq_ignore_ascii_case(&slug))
+        {
+            next_favs.remove(pos);
+            false
+        } else {
+            if next_favs.len() >= 64 {
+                return Err("favorites limit (64) reached".to_owned());
+            }
+            next_favs.push(slug);
+            true
+        };
+
+        let fav_line = format!(
+            "favorites = [{}]",
+            next_favs
+                .iter()
+                .map(|f| {
+                    let escaped = f.replace('\\', "\\\\").replace('"', "\\\"");
+                    format!("\"{escaped}\"")
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+
+        let mut out_lines: Vec<String> = Vec::new();
+        let mut seen_outliner = false;
+        let mut in_outliner = false;
+        let mut replaced = false;
+        for line in existing.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                if in_outliner && !replaced {
+                    out_lines.push(fav_line.clone());
+                    replaced = true;
+                }
+                in_outliner = trimmed == "[outliner]";
+                if in_outliner {
+                    seen_outliner = true;
+                }
+                out_lines.push(line.to_owned());
+                continue;
+            }
+            if in_outliner {
+                let key = line
+                    .split('#')
+                    .next()
+                    .unwrap_or("")
+                    .split_once('=')
+                    .map(|(k, _)| k.trim());
+                if key == Some("favorites") {
+                    if !replaced {
+                        out_lines.push(fav_line.clone());
+                        replaced = true;
+                    }
+                    continue;
+                }
+            }
+            out_lines.push(line.to_owned());
+        }
+        if in_outliner && !replaced {
+            out_lines.push(fav_line.clone());
+        }
+        if !seen_outliner {
+            if !out_lines.is_empty() && !out_lines.last().is_some_and(String::is_empty) {
+                out_lines.push(String::new());
+            }
+            out_lines.push("[outliner]".to_owned());
+            out_lines.push(fav_line);
+        }
+        let mut rendered = out_lines.join("\n");
+        rendered.push('\n');
+
+        let tmp_name = format!(
+            ".logseq.toml.tmp.{}.{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let tmp_path = srx_dir.join(tmp_name);
+        std::fs::write(&tmp_path, rendered.as_bytes())
+            .map_err(|e| format!("write temp logseq.toml failed: {e}"))?;
+        if let Err(e) = std::fs::rename(&tmp_path, &cfg_path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("rename logseq.toml failed: {e}"));
+        }
+        self.favorites = next_favs;
+        Ok(added)
     }
 
     /// Scans the active buffer and configured `pages_dir` (`<= 128` files) for `template:: <name>`
@@ -2110,6 +2321,88 @@ favorites = ["Arch", "Roadmap"]
             st.journal_rel_path_shifted(Some(&dir), -1),
             "daily/2024_02_27.org"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_focused_subtree_removes_block_and_children_with_undo() {
+        let mut st = TuiOutlinerState::default();
+        st.load_document_from_disk(
+            "pages/Delete.md",
+            "- Parent\n  - Child one\n  - Child two\n- Keep me\n",
+        );
+        st.focused_block = 0;
+        assert!(st.delete_focused_subtree());
+        assert!(!st.source_text.contains("Parent"));
+        assert!(!st.source_text.contains("Child one"));
+        assert!(st.source_text.contains("Keep me"));
+        assert!(st.focused_block < st.block_tree.blocks.len());
+        assert!(st.undo());
+        assert!(st.source_text.contains("Parent"));
+        assert!(st.source_text.contains("Child two"));
+    }
+
+    #[test]
+    fn list_vault_templates_discovers_md_and_org_templates() {
+        let dir = std::env::temp_dir().join(format!("srx-tui-tpl-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".srx")).unwrap_or_else(|e| panic!("mkdir .srx: {e}"));
+        std::fs::create_dir_all(dir.join("pages")).unwrap_or_else(|e| panic!("mkdir pages: {e}"));
+        std::fs::create_dir_all(dir.join("journals"))
+            .unwrap_or_else(|e| panic!("mkdir journals: {e}"));
+        std::fs::write(
+            dir.join("pages/templates.md"),
+            "- Standup\n  template:: standup\n  - Daily focus\n- Dup\n  template:: Standup\n  - Ignored dup\n",
+        )
+        .unwrap_or_else(|e| panic!("write md tpl: {e}"));
+        std::fs::write(
+            dir.join("journals/2026_12_28.org"),
+            "* Meeting\n  :PROPERTIES:\n  :template: meeting\n  :END:\n  ** Agenda\n* Retro\n  template:: retro\n  ** Wins\n",
+        )
+        .unwrap_or_else(|e| panic!("write org tpl: {e}"));
+
+        let templates = TuiOutlinerState::list_vault_templates(&dir);
+        assert_eq!(templates, vec!["meeting".to_owned(), "standup".to_owned()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn toggle_favorite_persists_and_syncs_default_home() {
+        let dir = std::env::temp_dir().join(format!("srx-tui-fav-persist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".srx")).unwrap_or_else(|e| panic!("mkdir .srx: {e}"));
+        std::fs::write(
+            dir.join(".srx/logseq.toml"),
+            "[outliner]\ndefault_home = \"Home\"\npreferred_workflow = \"now\"\n",
+        )
+        .unwrap_or_else(|e| panic!("write logseq.toml: {e}"));
+
+        let mut st = TuiOutlinerState::default();
+        st.sync_vault_settings(&dir);
+        assert_eq!(st.default_home.as_deref(), Some("Home"));
+        st.load_document_from_disk("pages/Arch.md", "- Arch\n");
+        let added = st
+            .toggle_favorite_active_page(&dir)
+            .unwrap_or_else(|e| panic!("toggle add: {e}"));
+        assert!(added);
+        assert!(st.favorites.iter().any(|f| f.eq_ignore_ascii_case("arch")));
+
+        let raw = std::fs::read_to_string(dir.join(".srx/logseq.toml"))
+            .unwrap_or_else(|e| panic!("read logseq.toml: {e}"));
+        assert!(raw.contains("default_home = \"Home\""));
+        assert!(raw.contains("preferred_workflow = \"now\""));
+        assert!(raw.contains("favorites = [\"arch\"]"));
+
+        let mut reloaded = TuiOutlinerState::default();
+        reloaded.sync_vault_settings(&dir);
+        assert_eq!(reloaded.default_home.as_deref(), Some("Home"));
+        assert_eq!(reloaded.favorites, vec!["arch".to_owned()]);
+
+        let removed = st
+            .toggle_favorite_active_page(&dir)
+            .unwrap_or_else(|e| panic!("toggle remove: {e}"));
+        assert!(!removed);
+        assert!(st.favorites.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

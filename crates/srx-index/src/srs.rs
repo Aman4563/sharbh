@@ -224,6 +224,27 @@ fn extract_card_answer(
     cloze.join(" · ")
 }
 
+fn mask_cloze_prompt(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(open) = rest.find("{{cloze ") {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 8..];
+        let Some(close) = after.find("}}") else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        if after[..close].trim().is_empty() {
+            out.push_str(&rest[open..open + 8 + close + 2]);
+        } else {
+            out.push_str("[...]");
+        }
+        rest = &after[close + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Returns due `#card` / `[[card]]` entries for `vault_id` at `now_epoch_s` (`0x0819`).
 pub fn srs_due_list(
     idx: &SqliteSearchIndex,
@@ -393,6 +414,7 @@ pub fn srs_due_list_paged(
     for card in &mut cards {
         card.answer_redacted =
             extract_card_answer(&conn, vault_id, card.block_id, &card.prompt_redacted);
+        card.prompt_redacted = mask_cloze_prompt(&card.prompt_redacted);
     }
 
     let cap_usize = usize::try_from(page_cap).unwrap_or(SRS_MAX_DUE_LIST as usize);
@@ -524,6 +546,7 @@ pub fn srs_record_review(
     .map_err(storage_err)?;
 
     let answer_redacted = extract_card_answer(&conn, vault_id, block_id, &prompt_redacted);
+    let prompt_redacted = mask_cloze_prompt(&prompt_redacted);
     Ok(SrsRecordReviewResp {
         graph_rev: rev,
         card: SrsCardEntry {
@@ -741,5 +764,60 @@ mod tests {
         assert_eq!(raft_after.repetitions, 1);
         assert_eq!(raft_after.interval_days, 1);
         assert_eq!(raft_after.last_rating, Some(SrsRating::Good));
+    }
+
+    #[test]
+    fn cloze_card_masks_prompt_and_extracts_answer() {
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .unwrap_or_else(|e| panic!("open index: {e}"));
+        let vault_id = [0xDDu8; 32];
+        let now = 1_766_000_000i64;
+
+        let doc = "- The capital of France is {{cloze Paris}} #card\n- {{cloze Rust}} edition {{cloze 2024}} #card\n";
+        let digest = *blake3::hash(doc.as_bytes()).as_bytes();
+        index_vault_text(
+            &idx,
+            &vault_id,
+            "pages/Cloze.md",
+            true,
+            doc,
+            1,
+            digest,
+            TrustRank::RepoUnverified,
+        )
+        .unwrap_or_else(|e| panic!("index cloze: {e}"));
+
+        let due = srs_due_list_paged(&idx, &vault_id, now, None, 10)
+            .unwrap_or_else(|e| panic!("due: {e}"));
+        assert_eq!(due.due_total, 2);
+        let france = due
+            .cards
+            .iter()
+            .find(|c| c.prompt_redacted.contains("capital of France"))
+            .unwrap_or_else(|| panic!("france cloze card"));
+        assert_eq!(
+            france.prompt_redacted,
+            "The capital of France is [...] #card"
+        );
+        assert!(!france.prompt_redacted.contains("Paris"));
+        assert_eq!(france.answer_redacted, "Paris");
+
+        let rust_card = due
+            .cards
+            .iter()
+            .find(|c| c.prompt_redacted.contains("edition"))
+            .unwrap_or_else(|| panic!("rust cloze card"));
+        assert_eq!(rust_card.prompt_redacted, "[...] edition [...] #card");
+        assert!(!rust_card.prompt_redacted.contains("2024"));
+        assert_eq!(rust_card.answer_redacted, "Rust · 2024");
+
+        let reviewed = srs_record_review(&idx, &vault_id, france.block_id, SrsRating::Good, now)
+            .unwrap_or_else(|e| panic!("review cloze: {e}"));
+        assert_eq!(
+            reviewed.card.prompt_redacted,
+            "The capital of France is [...] #card"
+        );
+        assert!(!reviewed.card.prompt_redacted.contains("Paris"));
+        assert_eq!(reviewed.card.answer_redacted, "Paris");
     }
 }

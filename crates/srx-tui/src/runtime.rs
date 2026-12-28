@@ -606,6 +606,12 @@ pub fn handle_key_event(
                     let _ = app.outliner.move_subtree_down();
                     return TuiLoopAction::Continue;
                 }
+                KeyCode::Char('D') => {
+                    if app.outliner.delete_focused_subtree() {
+                        app.outliner.status_banner = Some("Deleted subtree".to_owned());
+                    }
+                    return TuiLoopAction::Continue;
+                }
                 KeyCode::Char('u') => {
                     let _ = app.outliner.undo();
                     return TuiLoopAction::Continue;
@@ -1632,7 +1638,23 @@ pub fn dispatch_submitted_line(
         }
         "/template" => {
             if rest.trim().is_empty() {
-                app.push_chat_line("[template] usage: /template <name>");
+                if let Some(root) = workspace_root {
+                    let names = crate::outliner::TuiOutlinerState::list_vault_templates(root);
+                    if names.is_empty() {
+                        app.push_chat_line("[template] none found (usage: /template <name>)");
+                    } else {
+                        let safe: Vec<String> = names
+                            .iter()
+                            .map(|n| crate::outliner::scrub_tui_text(n))
+                            .collect();
+                        app.push_chat_line(&format!(
+                            "[template] available: {} (use /template <name>)",
+                            safe.join(", ")
+                        ));
+                    }
+                } else {
+                    app.push_chat_line("[template] usage: /template <name>");
+                }
             } else if let Some(root) = workspace_root {
                 let tpl_name = rest.trim();
                 match app.outliner.apply_template_from_vault(root, tpl_name) {
@@ -1649,6 +1671,100 @@ pub fn dispatch_submitted_line(
                 }
             } else {
                 app.push_chat_line("[template] no workspace root");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/delete-block" => {
+            if !app.outliner.active {
+                app.push_chat_line("[outliner] open a note first");
+            } else if app.outliner.delete_focused_subtree() {
+                if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                    let _ = app.outliner.save_to_daemon(b, root);
+                }
+                app.push_chat_line("[outliner] deleted focused subtree");
+            } else {
+                app.push_chat_line("[outliner] nothing to delete");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/home" => {
+            if let Some(root) = workspace_root {
+                app.outliner.sync_vault_settings(root);
+                app.outliner.active = true;
+                app.outliner.view_mode = crate::outliner::TuiOutlinerViewMode::Outliner;
+                let res = if let Some(home) = app.outliner.default_home.clone() {
+                    app.outliner.open_slug(root, &home)
+                } else {
+                    let today =
+                        crate::outliner::TuiOutlinerState::today_journal_rel_path(Some(root));
+                    app.outliner
+                        .open_page_by_rel_path(root, &today)
+                        .map(|()| today)
+                };
+                match res {
+                    Ok(rel) => {
+                        refresh_tui_outliner_context(app, workspace_root, bridge);
+                        app.push_chat_line(&format!(
+                            "[home] opened {}",
+                            crate::outliner::scrub_tui_text(&rel)
+                        ));
+                    }
+                    Err(err) => app.push_chat_line(&format!("[home] {err}")),
+                }
+            } else {
+                app.push_chat_line("[home] no workspace root");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/favorites" => {
+            if let Some(root) = workspace_root {
+                app.outliner.sync_vault_settings(root);
+                let target = rest.trim();
+                if target.is_empty() {
+                    if app.outliner.favorites.is_empty() {
+                        app.push_chat_line("[favorites] none configured");
+                    } else {
+                        let safe: Vec<String> = app
+                            .outliner
+                            .favorites
+                            .iter()
+                            .map(|f| crate::outliner::scrub_tui_text(f))
+                            .collect();
+                        app.push_chat_line(&format!("[favorites] {}", safe.join(", ")));
+                    }
+                } else {
+                    app.outliner.active = true;
+                    app.outliner.view_mode = crate::outliner::TuiOutlinerViewMode::Outliner;
+                    match app.outliner.open_slug(root, target) {
+                        Ok(rel) => {
+                            refresh_tui_outliner_context(app, workspace_root, bridge);
+                            app.push_chat_line(&format!(
+                                "[favorites] opened {}",
+                                crate::outliner::scrub_tui_text(&rel)
+                            ));
+                        }
+                        Err(err) => app.push_chat_line(&format!("[favorites] {err}")),
+                    }
+                }
+            } else {
+                app.push_chat_line("[favorites] no workspace root");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/favorite" => {
+            if let Some(root) = workspace_root {
+                match app.outliner.toggle_favorite_active_page(root) {
+                    Ok(added) => {
+                        let verb = if added { "added" } else { "removed" };
+                        app.push_chat_line(&format!(
+                            "[favorite] {verb} {}",
+                            crate::outliner::scrub_tui_text(&app.outliner.active_slug)
+                        ));
+                    }
+                    Err(err) => app.push_chat_line(&format!("[favorite] {err}")),
+                }
+            } else {
+                app.push_chat_line("[favorite] no workspace root");
             }
             return TuiLoopAction::Continue;
         }
