@@ -25,7 +25,7 @@ All front-doors invoke parallel cold EGM Goldfish subagents (`egm-*`, compiled b
 | `/brainstorm` | Run read-only interactive ideation to align scope before planning or drafting. |
 | `/fix` | Run read-only intake, PR review, or Red-First fixes on GitHub issues. |
 | `/hyperplan` | Run read-only two-stage swarm research and blind cold-context planning. |
-| `/land` | Verify, run a cold EGM pre-land audit, commit with DCO, land, and clean up a worktree. |
+| `/land` | Verify, run a cold EGM pre-land audit, commit with DCO, land on origin/main, and clean up a worktree. |
 | `/map` | Build a read-only codebase and dependency map without creating AGENTS.md files. |
 | `/onboard` | Read-only onboarding tour for Sharbh layout, quickstart, and local katas. |
 | `/promote` | Run a cold EGM wave audit and promote a verified Refinery wave to origin/main. |
@@ -33,7 +33,7 @@ All front-doors invoke parallel cold EGM Goldfish subagents (`egm-*`, compiled b
 | `/review` | Run a read-only cold EGM Goldfish swarm review against Sharbh invariants. |
 | `/scout` | Discover ADEs, drill into workflows, and audit dossiers with cold EGM. |
 | `/ship` | Pick a backlog feature, run two-wave EGM review and tests, and release. |
-| `/start` | Start a dedicated Sharbh worktree or fork branch with a cold EGM kickoff check. |
+| `/start` | Start a dedicated detached Sharbh worktree from origin/main with a cold EGM kickoff check. |
 | `/triage` | Triage pending srx-track, plan/, and GitHub issues with an EGM swarm. |
 <!-- srx:sync:end:agent_doors_summary -->
 

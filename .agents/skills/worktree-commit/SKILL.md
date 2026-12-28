@@ -1,34 +1,29 @@
 ---
 name: worktree-commit
 description: >-
-  Creates a dedicated Git worktree under ~/Knowledge/worktrees so work survives
-  restarts, verifies SSH-signed commit identity as Sarvex ☠ Jatasra <sarvex.jatasra@gmail.com>,
-  runs Sharbh pre-commit checks, commits atomic changes, rebases, pushes
-  periodically to origin/main, and removes the worktree once pushed. Use when
-  starting a parallel agent task or committing changes while other sessions
-  edit the repository.
+  Creates a dedicated detached Git worktree under ~/Knowledge/worktrees from
+  origin/main, verifies SSH-signed commit identity as Sarvex ☠ Jatasra
+  <sarvex.jatasra@gmail.com>, runs Sharbh pre-commit checks, commits atomic
+  changes, rebases, lands on origin/main, and removes the worktree once pushed.
+  Use when starting a parallel agent task or committing changes while other
+  sessions edit the repository. Do not create a local branch.
 ---
 
-# Dedicated Worktree Atomic Commit and Push
+# Dedicated Worktree Atomic Commit and Land
 
-Run each Sharbh agent task in a dedicated Git worktree under `~/Knowledge/worktrees/` so work survives restarts and concurrent sessions do not collide on `Cargo.toml`, generated files, or `.githooks/pre-commit`. Do not use `/tmp` for worktrees.
+Run each Sharbh agent task in a dedicated detached Git worktree under `~/Knowledge/worktrees/`. Work then survives restarts. Concurrent sessions do not collide on `Cargo.toml`, generated files, or `.githooks/pre-commit`. Do not use `/tmp` for worktrees. Do not create a local branch.
 
 ## Steps
 
-1. Create a dedicated worktree from `origin/main` under `~/Knowledge/worktrees/` (prefer an Orca-managed worktree when running inside Orca):
+1. Create a dedicated detached worktree from `origin/main` under `~/Knowledge/worktrees/` (prefer an Orca-managed worktree when you run inside Orca):
 
    ```bash
    mkdir -p ~/Knowledge/worktrees
    git fetch origin
-   git worktree add -b task/<slug> ~/Knowledge/worktrees/sharbh-<slug> origin/main
-   ```
-
-   For isolating already-modified files from a dirty primary tree, use a detached worktree at `origin/main`:
-
-   ```bash
-   mkdir -p ~/Knowledge/worktrees
    git worktree add --detach ~/Knowledge/worktrees/sharbh-<slug> origin/main
    ```
+
+   Prefer `cargo xtask flow start <slug>` when `srx-flow` is available. That command creates the same detached worktree. Do not pass `--branch`. Do not run `git worktree add -b`.
 
    Copy only the owned files into `~/Knowledge/worktrees/sharbh-<slug>`.
 
@@ -69,13 +64,15 @@ Run each Sharbh agent task in a dedicated Git worktree under `~/Knowledge/worktr
 
    Do not pass `--no-verify` or `--no-gpg-sign`.
 
-5. Rebase onto `origin/main`, re-run checks if `origin/main` moved, and push periodically without force-push:
+5. Rebase onto `origin/main`, re-run checks if `origin/main` moved, and land on `origin/main` without force-push:
 
    ```bash
    git fetch origin
    git rebase origin/main
    git push origin HEAD:main
    ```
+
+   Do not push a task branch. Do not open a maintainer pull request.
 
 6. Verify the commit signature and author metadata:
 
@@ -100,7 +97,7 @@ Run each Sharbh agent task in a dedicated Git worktree under `~/Knowledge/worktr
 
 ## Parallel Refinery Mode
 
-When running multiple concurrent workers, use `cargo xtask flow` (`tools/srx-flow`, standalone zero-dependency tool):
+When you run multiple concurrent workers, use `cargo xtask flow` (`tools/srx-flow`, standalone zero-dependency tool):
 
 ```bash
 cargo xtask flow start <slug>
@@ -110,4 +107,4 @@ cargo xtask flow promote
 cargo xtask flow cleanup <slug>
 ```
 
-Workers create unsigned local commits inside isolated worktrees under `~/Knowledge/worktrees/sharbh-<slug>`. Refinery verifies candidate batches on `refinery/verified`. A human promotes the verified wave onto `origin/main` with one SSH-signed commit bound to the `promote` manifest.
+Workers create unsigned local commits inside isolated detached worktrees under `~/Knowledge/worktrees/sharbh-<slug>`. Refinery verifies candidate batches on `refinery/verified`. A human promotes the verified wave onto `origin/main` with one SSH-signed commit bound to the `promote` manifest. Do not create a `task/<slug>` branch for this path.

@@ -88,10 +88,10 @@ Follow ASD-STE100 Issue 9 strictly in all Sharbh Markdown documents, ADRs, speci
 * Make small atomic commits right after each verified milestone passes checks. Group each commit around one logical change.
 * Use repo-local name `Sarvex ☠ Jatasra` (`@sarvex`) and email `sarvex.jatasra@gmail.com` for maintainer Sharbh commits, disclosures, and community docs.
 * Keep `user.signingkey`, `gpg.format=ssh`, `commit.gpgsign=true`, and `pull.rebase=true` from `~/.gitconfig`. Do not pass `--no-gpg-sign`.
-* Push verified signed commits to `origin/main` after each logical batch passes checks. Do not force-push `main`.
-* Create a dedicated Git worktree under `~/Knowledge/worktrees/sharbh-<slug>` for each agent session or parallel task. Do not use `/tmp` or share the primary `main` working tree across concurrent sessions.
+* Run each agent session in a dedicated Git worktree under `~/Knowledge/worktrees/sharbh-<slug>`. Create the worktree detached from `origin/main`. Do not create a local branch. Do not pass `--branch`. Do not use `/tmp`. Do not share the primary `main` working tree across concurrent sessions.
+* Land every verified signed commit on `origin/main`. Fetch `origin`. Rebase onto `origin/main`. Push with `git push origin HEAD:main`. Do not push a task branch. Do not open a maintainer pull request. Do not force-push `main`.
 * Verify `git config user.name` and `git config user.email` match the contributor's `Signed-off-by:` DCO identity (or `Sarvex ☠ Jatasra <sarvex.jatasra@gmail.com>` when using the maintainer signing key) inside every Sharbh worktree before each commit.
 * Run `.githooks/pre-commit` and workspace checks inside the dedicated worktree. Do not pass `--no-verify` or `--no-gpg-sign`.
-* Rebase verified atomic commits onto `origin/main` per `pull.rebase=true`, push periodically without force-push, and remove the worktree once pushed.
-* Direct maintainer commits use `commit.gpgsign=true`. Unattended parallel workers inside Refinery create unsigned local commits; one human SSH-signed wave commit promotes them onto `origin/main`.
+* After a successful land, remove the finished worktree. Keep the primary checkout on `main`.
+* Direct maintainer commits use `commit.gpgsign=true`. Unattended parallel workers inside Refinery create unsigned local commits in detached worktrees. One human SSH-signed wave commit promotes them onto `origin/main`.
 * Keep all canonical agent instructions under `.agents/` (`.agents/rules/sharbh.md`, `.agents/doors/*.md`, `.agents/skills/`, and `.agents/hooks.yaml`). Render across the Core 7 agent runtimes with `cargo xtask flow agents render` (or `doors render`), and verify zero drift with `cargo xtask flow agents check`.

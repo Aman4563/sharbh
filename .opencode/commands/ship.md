@@ -25,7 +25,7 @@ Arguments: `$ARGUMENTS` (optional `<key>`, `--epic <key>`, `--milestone <m>`, `-
    - Resolve `CONCERN`/`DAMAGING` items and re-run tests (`Bucket D` governs `Bucket N`; log `AirgapLocal` `AvailabilityHold` if offline).
    - Commit atomic changes in the worktree (SSH-signed, active hooks).
 7. Prepare a guarded release:
-   - Default to `--release none` in `0.0.x`; push via `srx-flow stage-push` for `/promote` (`(tree_oid, base_oid)`). Reserve `/land --direct` for maintainer-only pushes.
+   - Default to `--release none` in `0.0.x`; land on `origin/main` with `git push origin HEAD:main`. Use `/land --refinery` only for unattended parallel workers.
    - For `>= 0.1.0-alpha.1`, pass the Usable ADE gate (`cargo xtask release status`).
    - Run `cargo xtask release prepare --bump <tier> --dry-run` (`patch` pre-ADE, `alpha` after gate).
    - Show tests, EGM, version, changelog, and packager plan. Ask maintainer before write/tag/push. Stop on `--dry-run`.
