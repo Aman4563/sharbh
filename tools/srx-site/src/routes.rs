@@ -4214,7 +4214,7 @@ fn build_website(
 <tr><td><strong>Design Mode (A/G/D)</strong></td><td>Live <code>A</code>/<code>G</code>/<code>D</code> overlay chips &amp; <code>/design</code> sourcemap</td><td>0 B JS overlay &amp; sourcemap forms</td><td><code>MobileDesignOverlayState</code> &amp; guards</td><td><code>srx design</code>, TUI <code>/design</code></td></tr>\
 <tr><td><strong>Settings &amp; Usage</strong></td><td>Global/Project scope, <code>work_mode</code>, tab-mute, allowlists, usage card</td><td>Persisted ADE settings form</td><td>Tighten-only settings &amp; usage</td><td><code>srx settings show|set</code></td></tr>\
 </tbody></table></div>\n\
-<h2>ACP v2 JSON-RPC Reference (35 Methods)</h2>\n\
+<h2>ACP v2 JSON-RPC Reference (37 Methods)</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Group</th><th>Methods</th></tr></thead><tbody>\
 <tr><td>Session</td><td><code>initialize</code>, <code>session/new</code>, <code>session/prompt</code>, <code>session/set_mode</code>, <code>session/set_model</code>, <code>session/list</code>, <code>session/fork</code>, <code>session/cancel</code></td></tr>\
 <tr><td>Settings</td><td><code>settings/get</code>, <code>settings/update</code></td></tr>\
@@ -4223,6 +4223,7 @@ fn build_website(
 <tr><td>Customizations &amp; /learn</td><td><code>customization/list</code>, <code>learn/draft</code>, <code>learn/apply</code></td></tr>\
 <tr><td>Browser</td><td><code>browser/open</code>, <code>browser/navigate</code>, <code>browser/snapshot</code>, <code>browser/act</code>, <code>browser/add_to_chat</code>, <code>browser/logs</code>, <code>browser/resize</code>, <code>browser/input</code>, <code>browser/history</code>, <code>browser/close</code></td></tr>\
 <tr><td>Design Mode</td><td><code>design/overlay</code>, <code>design/sourcemap</code></td></tr>\
+<tr><td>Media Worker</td><td><code>media/stat</code>, <code>media/preview</code></td></tr>\
 <tr><td>Usage</td><td><code>usage/get</code></td></tr>\
 </tbody></table></div>\n\
 <h2>CLI Quick Reference</h2>\n\

@@ -4444,6 +4444,9 @@ fn antigravity_parity_pages_and_schemas_build_zero_js() {
             assert!(ag_html.contains("browser/logs"));
             assert!(ag_html.contains("browser/resize"));
             assert!(ag_html.contains("design/sourcemap"));
+            assert!(ag_html.contains("media/stat"));
+            assert!(ag_html.contains("media/preview"));
+            assert!(ag_html.contains("37 Methods"));
             assert!(ag_html.contains("hayro"));
             assert!(ag_html.contains("srx media preview"));
             assert!(ag_html.contains("srx import-antigravity"));

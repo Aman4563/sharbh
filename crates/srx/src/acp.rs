@@ -166,6 +166,23 @@ fn read_bounded_line<R: BufRead>(
 
 /// JSON-RPC error code: parse error.
 pub const JSONRPC_PARSE_ERROR: i32 = -32700;
+
+fn is_valid_confined_rel_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 4096
+        && !path.starts_with(['/', '\\'])
+        && !path.contains(['\\', ':'])
+        && !path.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
+                )
+        })
+        && !path
+            .split('/')
+            .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+}
 /// JSON-RPC error code: invalid request.
 pub const JSONRPC_INVALID_REQUEST: i32 = -32600;
 /// JSON-RPC error code: method not found.
@@ -875,6 +892,18 @@ impl AcpServer {
                         "Cannot disable server-enforced sandbox",
                     )];
                 }
+                if let Some(ref wm) = update_req.work_mode {
+                    let norm = wm.trim().to_ascii_lowercase();
+                    if !matches!(norm.as_str(), "software_engineering" | "knowledge_work") {
+                        return vec![Self::err_response(
+                            id,
+                            JSONRPC_INVALID_PARAMS,
+                            format!(
+                                "Invalid work_mode '{norm}'; expected software_engineering or knowledge_work"
+                            ),
+                        )];
+                    }
+                }
                 let val = if let Some(ref dir) = self.config.state_dir {
                     crate::client::rpc_call::<_, srx_proto::AntigravitySettingsDto>(
                         dir,
@@ -900,6 +929,12 @@ impl AcpServer {
                     }
                     if let Some(sb) = update_req.sandbox_enabled {
                         dto.sandbox_enabled = sb;
+                    }
+                    if let Some(wm) = update_req.work_mode {
+                        dto.work_mode = wm.trim().to_ascii_lowercase();
+                    }
+                    if let Some(muted) = update_req.browser_tab_muted {
+                        dto.browser_tab_muted = muted;
                     }
                     serde_json::to_value(dto).unwrap_or_else(|_| json!({}))
                 });
@@ -1636,6 +1671,143 @@ impl AcpServer {
                     None
                 }
                 .unwrap_or_else(|| json!({ "found": false }));
+                vec![Self::ok_response(id, val)]
+            }
+            "media/stat" => {
+                let rel_path = req
+                    .params
+                    .get("rel_path")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if !is_valid_confined_rel_path(rel_path) {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "invalid rel_path",
+                    )];
+                }
+                let worktree_id = req
+                    .params
+                    .get("worktree_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let stat_req = srx_proto::MediaStatRangeReq {
+                    worktree_id,
+                    rel_path: rel_path.to_owned(),
+                };
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    crate::client::rpc_call::<_, srx_proto::MediaStatRangeResp>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_MEDIA_STAT_RANGE,
+                        &stat_req,
+                    )
+                    .ok()
+                    .and_then(|r| serde_json::to_value(r).ok())
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| {
+                    json!({
+                        "rel_path": rel_path,
+                        "mime_type": "application/octet-stream",
+                        "size_bytes": 0,
+                        "inline_preview_allowed": false,
+                        "os_handoff_required": true,
+                        "token_id": serde_json::Value::Null
+                    })
+                });
+                vec![Self::ok_response(id, val)]
+            }
+            "media/preview" => {
+                let rel_path = req
+                    .params
+                    .get("rel_path")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if !is_valid_confined_rel_path(rel_path) {
+                    return vec![Self::err_response(
+                        id,
+                        JSONRPC_INVALID_PARAMS,
+                        "invalid rel_path",
+                    )];
+                }
+                let max_width = match req.params.get("max_width").and_then(Value::as_u64) {
+                    Some(v) => match u32::try_from(v) {
+                        Ok(w) if (1..=2048).contains(&w) => w,
+                        _ => {
+                            return vec![Self::err_response(
+                                id,
+                                JSONRPC_INVALID_PARAMS,
+                                "max_width must be in 1..=2048",
+                            )];
+                        }
+                    },
+                    None => 512,
+                };
+                let max_height = match req.params.get("max_height").and_then(Value::as_u64) {
+                    Some(v) => match u32::try_from(v) {
+                        Ok(h) if (1..=2048).contains(&h) => h,
+                        _ => {
+                            return vec![Self::err_response(
+                                id,
+                                JSONRPC_INVALID_PARAMS,
+                                "max_height must be in 1..=2048",
+                            )];
+                        }
+                    },
+                    None => 512,
+                };
+                let page_index = match req.params.get("page_index").and_then(Value::as_u64) {
+                    Some(v) => match usize::try_from(v) {
+                        Ok(p) if p <= 4096 => p,
+                        _ => {
+                            return vec![Self::err_response(
+                                id,
+                                JSONRPC_INVALID_PARAMS,
+                                "page_index must be <= 4096",
+                            )];
+                        }
+                    },
+                    None => 0,
+                };
+                let worktree_id = req
+                    .params
+                    .get("worktree_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let preview_req = srx_proto::MediaRenderPreviewReq {
+                    worktree_id,
+                    rel_path: rel_path.to_owned(),
+                    max_width,
+                    max_height,
+                    page_index,
+                };
+                let val = if let Some(ref dir) = self.config.state_dir {
+                    crate::client::rpc_call::<_, srx_proto::MediaRenderPreviewResp>(
+                        dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::CMD_MEDIA_RENDER_PREVIEW,
+                        &preview_req,
+                    )
+                    .ok()
+                    .and_then(|r| serde_json::to_value(r).ok())
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| {
+                    json!({
+                        "rel_path": rel_path,
+                        "format": "offline",
+                        "width": 0,
+                        "height": 0,
+                        "png_bytes": 0,
+                        "blake3_hex": "",
+                        "os_handoff_required": true
+                    })
+                });
                 vec![Self::ok_response(id, val)]
             }
             "subagent/list" => {
@@ -2462,6 +2634,87 @@ mod tests {
             server.handle_line(&ok_sm.to_string())[0]["result"]["found"],
             false
         );
+    }
+
+    #[test]
+    fn acp_media_stat_preview_and_settings_work_mode_validation() {
+        let mut server = AcpServer::new(AcpServerConfig {
+            state_dir: None,
+            sandbox: true,
+            add_dirs: Vec::new(),
+        });
+
+        let ok_set = json!({
+            "jsonrpc": "2.0",
+            "id": 201,
+            "method": "settings/update",
+            "params": { "work_mode": "knowledge_work", "browser_tab_muted": true }
+        });
+        let res = &server.handle_line(&ok_set.to_string())[0]["result"];
+        assert_eq!(res["work_mode"], "knowledge_work");
+        assert_eq!(res["browser_tab_muted"], true);
+
+        let bad_set = json!({
+            "jsonrpc": "2.0",
+            "id": 202,
+            "method": "settings/update",
+            "params": { "work_mode": "invalid_mode" }
+        });
+        assert_eq!(
+            server.handle_line(&bad_set.to_string())[0]["error"]["code"],
+            JSONRPC_INVALID_PARAMS
+        );
+
+        let ok_stat = json!({
+            "jsonrpc": "2.0",
+            "id": 203,
+            "method": "media/stat",
+            "params": { "rel_path": "docs/spec.pdf" }
+        });
+        let stat_res = &server.handle_line(&ok_stat.to_string())[0]["result"];
+        assert_eq!(stat_res["rel_path"], "docs/spec.pdf");
+        assert_eq!(stat_res["os_handoff_required"], true);
+
+        for bad_path in ["../secret.pdf", "/etc/passwd"] {
+            let bad_stat = json!({
+                "jsonrpc": "2.0",
+                "id": 204,
+                "method": "media/stat",
+                "params": { "rel_path": bad_path }
+            });
+            assert_eq!(
+                server.handle_line(&bad_stat.to_string())[0]["error"]["code"],
+                JSONRPC_INVALID_PARAMS
+            );
+        }
+
+        let ok_prev = json!({
+            "jsonrpc": "2.0",
+            "id": 205,
+            "method": "media/preview",
+            "params": { "rel_path": "docs/spec.pdf", "max_width": 512, "max_height": 512, "page_index": 2 }
+        });
+        let prev_res = &server.handle_line(&ok_prev.to_string())[0]["result"];
+        assert_eq!(prev_res["rel_path"], "docs/spec.pdf");
+        assert_eq!(prev_res["format"], "offline");
+
+        for bad_params in [
+            json!({ "rel_path": "../secret.pdf" }),
+            json!({ "rel_path": "docs/spec.pdf", "max_width": 0 }),
+            json!({ "rel_path": "docs/spec.pdf", "max_height": 9999 }),
+            json!({ "rel_path": "docs/spec.pdf", "page_index": 5000 }),
+        ] {
+            let bad_prev = json!({
+                "jsonrpc": "2.0",
+                "id": 206,
+                "method": "media/preview",
+                "params": bad_params
+            });
+            assert_eq!(
+                server.handle_line(&bad_prev.to_string())[0]["error"]["code"],
+                JSONRPC_INVALID_PARAMS
+            );
+        }
     }
 
     #[test]
