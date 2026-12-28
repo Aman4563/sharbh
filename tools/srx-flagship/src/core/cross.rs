@@ -7,7 +7,8 @@ use crate::core::protocol::{
 };
 use crate::core::scene::{
     HudSnapshot, InstanceDraw, MAT_ASPHALT_WET, MAT_BRUSHED_STEEL, MAT_CARBON, MAT_CHROME,
-    MAT_ENERGY, MAT_LACQUER, SceneFrame, Spark, pack_header_flags, step_sparks,
+    MAT_ENERGY, MAT_LACQUER, SceneFrame, Spark, emit_sparks, neon_palette, pack_header_flags,
+    step_sparks,
 };
 use crate::core::sim::{CrossMutator, FlagshipGame, WorldPack};
 use core::f32::consts::FRAC_PI_2;
@@ -19,99 +20,22 @@ const START_LIVES: i32 = 3;
 const MAX_STAGE: u8 = 3;
 const MAX_SPARKS: usize = 48;
 
-#[derive(Debug, Clone, Copy)]
-struct LaneCfg {
-    speed: f32,
-    count: usize,
-    span: f32,
-    gap: f32,
-}
-
-const LANES: [LaneCfg; ROWS] = [
-    LaneCfg {
-        speed: 0.0,
-        count: 0,
-        span: 0.0,
-        gap: 0.0,
-    },
-    LaneCfg {
-        speed: 3.1,
-        count: 3,
-        span: 1.5,
-        gap: 5.5,
-    },
-    LaneCfg {
-        speed: -4.2,
-        count: 2,
-        span: 2.0,
-        gap: 7.4,
-    },
-    LaneCfg {
-        speed: 3.8,
-        count: 3,
-        span: 1.4,
-        gap: 5.4,
-    },
-    LaneCfg {
-        speed: -5.0,
-        count: 2,
-        span: 1.8,
-        gap: 7.8,
-    },
-    LaneCfg {
-        speed: 4.5,
-        count: 2,
-        span: 1.7,
-        gap: 7.2,
-    },
-    LaneCfg {
-        speed: 0.0,
-        count: 0,
-        span: 0.0,
-        gap: 0.0,
-    },
-    LaneCfg {
-        speed: 2.6,
-        count: 3,
-        span: 2.6,
-        gap: 5.6,
-    },
-    LaneCfg {
-        speed: -3.2,
-        count: 3,
-        span: 2.4,
-        gap: 5.8,
-    },
-    LaneCfg {
-        speed: 3.6,
-        count: 2,
-        span: 3.0,
-        gap: 7.4,
-    },
-    LaneCfg {
-        speed: -2.9,
-        count: 3,
-        span: 2.5,
-        gap: 5.7,
-    },
-    LaneCfg {
-        speed: 3.9,
-        count: 2,
-        span: 2.8,
-        gap: 7.6,
-    },
-    LaneCfg {
-        speed: -6.8,
-        count: 1,
-        span: 3.6,
-        gap: 16.0,
-    },
-    LaneCfg {
-        speed: 0.0,
-        count: 0,
-        span: 0.0,
-        gap: 0.0,
-    },
+// (speed, count, span, gap)
+const LANES: [(f32, usize, f32, f32); ROWS] = [
+    (0.0, 0, 0.0, 0.0),
+    (3.1, 3, 1.5, 5.5),
+    (-4.2, 2, 2.0, 7.4),
+    (3.8, 3, 1.4, 5.4),
+    (-5.0, 2, 1.8, 7.8),
+    (4.5, 2, 1.7, 7.2),
+    (0.0, 0, 0.0, 0.0),
+    (2.6, 3, 2.6, 5.6),
+    (-3.2, 3, 2.4, 5.8),
+    (3.6, 2, 3.0, 7.4),
+    (-2.9, 3, 2.5, 5.7),
+    (3.9, 2, 2.8, 7.6),
+    (-6.8, 1, 3.6, 16.0),
+    (0.0, 0, 0.0, 0.0),
 ];
 
 /// Deterministic pure-Rust 3D Neon Lane-Hopper simulation.
@@ -190,53 +114,31 @@ impl<W: WorldPack> CrossGame<W> {
     }
 
     fn lane_speed(&self, r: usize) -> f32 {
-        LANES[r].speed * (1.0 + f32::from(self.stage) * 0.22)
+        LANES[r].0 * (1.0 + f32::from(self.stage) * 0.22)
     }
 
     fn entity_x(&self, r: usize, idx: usize) -> f32 {
-        let cfg = LANES[r];
-        let wrap = (HALF_W + cfg.span) * 2.0;
-        let phase = (idx as f32) * cfg.gap + (r as f32) * 1.9;
+        let (_, _, span, gap) = LANES[r];
+        let wrap = (HALF_W + span) * 2.0;
+        let phase = (idx as f32) * gap + (r as f32) * 1.9;
         let raw = phase + self.world_t * self.lane_speed(r);
-        raw.rem_euclid(wrap) - (HALF_W + cfg.span)
+        raw.rem_euclid(wrap) - (HALF_W + span)
     }
 
     fn palette(&self) -> [[f32; 3]; 4] {
-        if self.cvd_safe {
-            [
-                [0.0, 0.62, 0.88],
-                [0.95, 0.62, 0.05],
-                [0.85, 0.35, 0.65],
-                [0.10, 0.72, 0.55],
-            ]
-        } else {
-            [
-                [0.08, 0.88, 1.0],
-                [1.0, 0.54, 0.10],
-                [1.0, 0.18, 0.46],
-                [0.16, 0.96, 0.62],
-            ]
-        }
+        neon_palette(self.cvd_safe)
     }
 
     fn spawn_sparks(&mut self, pos: [f32; 3], rgb: [f32; 3], n: usize) {
-        if self.reduced_motion {
-            return;
-        }
-        for _ in 0..n {
-            if self.sparks.len() >= MAX_SPARKS {
-                break;
-            }
-            let ang = self.rng.next_f32() * core::f32::consts::TAU;
-            let spd = 2.0 + self.rng.next_f32() * 4.2;
-            let (s, c) = ang.sin_cos();
-            self.sparks.push((
-                pos,
-                [c * spd, 2.2 + self.rng.next_f32() * 2.8, s * spd],
-                0.35 + self.rng.next_f32() * 0.25,
-                rgb,
-            ));
-        }
+        emit_sparks(
+            &mut self.sparks,
+            &mut self.rng,
+            self.reduced_motion,
+            MAX_SPARKS,
+            pos,
+            rgb,
+            n,
+        );
     }
 
     fn trigger_mutator(&mut self, audio: &mut Vec<u8>) {
@@ -380,10 +282,10 @@ impl<W: WorldPack> FlagshipGame for CrossGame<W> {
 
         // Traffic collision check.
         if Self::is_traffic(self.row) && self.shield_t <= 0.0 {
-            let cfg = LANES[self.row];
-            for idx in 0..cfg.count {
+            let (_, count, span, _) = LANES[self.row];
+            for idx in 0..count {
                 let ex = self.entity_x(self.row, idx);
-                if (self.px - ex).abs() < cfg.span * 0.5 + 0.34 {
+                if (self.px - ex).abs() < span * 0.5 + 0.34 {
                     self.hurt("Traffic impact! Back to start curb.", audio);
                     return;
                 }
@@ -398,11 +300,11 @@ impl<W: WorldPack> FlagshipGame for CrossGame<W> {
                     return;
                 }
             }
-            let cfg = LANES[self.row];
+            let (_, count, span, _) = LANES[self.row];
             let mut on_raft = false;
-            for idx in 0..cfg.count {
+            for idx in 0..count {
                 let rx = self.entity_x(self.row, idx);
-                if (self.px - rx).abs() <= cfg.span * 0.5 + 0.30 {
+                if (self.px - rx).abs() <= span * 0.5 + 0.30 {
                     on_raft = true;
                     if self.freeze_t <= 0.0 {
                         self.px = (self.px + self.lane_speed(self.row) * dt_s).clamp(-6.8, 6.8);
@@ -493,13 +395,13 @@ impl<W: WorldPack> FlagshipGame for CrossGame<W> {
                     MAT_ENERGY,
                 );
             }
-            for idx in 0..cfg.count {
+            for idx in 0..cfg.1 {
                 let ex = self.entity_x(r, idx);
                 if Self::is_river(r) {
                     frame.mat_trs(
                         MeshId::Hoverboard,
                         [ex, 0.06, rz],
-                        [cfg.span * 0.95, 0.26, 0.95],
+                        [cfg.2 * 0.95, 0.26, 0.95],
                         pal[1],
                         0.45,
                         MAT_BRUSHED_STEEL,
@@ -510,16 +412,12 @@ impl<W: WorldPack> FlagshipGame for CrossGame<W> {
                     } else {
                         MeshId::DriftCar
                     };
-                    let yaw = if cfg.speed >= 0.0 {
-                        FRAC_PI_2
-                    } else {
-                        -FRAC_PI_2
-                    };
+                    let yaw = if cfg.0 >= 0.0 { FRAC_PI_2 } else { -FRAC_PI_2 };
                     frame.mat_trrs(
                         mesh,
                         [ex, 0.38, rz],
                         [yaw, 0.0, 0.0],
-                        [0.44, 0.44, cfg.span * 0.45],
+                        [0.44, 0.44, cfg.2 * 0.45],
                         if self.freeze_t > 0.0 { pal[0] } else { pal[2] },
                         if self.freeze_t > 0.0 { 0.85 } else { 0.52 },
                         MAT_LACQUER,

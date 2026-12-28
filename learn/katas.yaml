@@ -34,3 +34,5 @@ kata: 16-cross-lane-guard|developer|beginner|rustc_test|main.rs|guards_lane_boun
 hint: 16-cross-lane-guard|Return lane < lanes && (!vehicle_hit || stasis_active).
 kata: 17-tank-ricochet-cap|developer|beginner|rustc_test|main.rs|caps_ricochet_bounces_and_shell_ttl|Cap Shell Ricochet Bounces and TTL|Reject shells that exceed max_bounces or expire with zero remaining TTL.
 hint: 17-tank-ricochet-cap|Return bounces <= max_bounces && ttl_ms > 0.
+kata: 18-pyramid-coord-guard|developer|beginner|rustc_test|main.rs|guards_pyramid_row_and_col_bounds|Guard Pyramid Row and Column Bounds|Reject negative, out-of-range row, and col > row coordinates fail-closed.
+hint: 18-pyramid-coord-guard|Return rows > 0 && row >= 0 && row < rows && col >= 0 && col <= row.
