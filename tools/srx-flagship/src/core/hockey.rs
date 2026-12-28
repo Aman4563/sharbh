@@ -1,6 +1,6 @@
 //! Pure-Rust 3D Air Hockey (`gid = 11`) across the Sharbh Trinity.
 
-use crate::core::math::{Mat4, format_utc_day};
+use crate::core::math::Mat4;
 use crate::core::protocol::{
     AudioCue, IN_BOARD, IN_JUMP, IN_LEFT, IN_RIGHT, IN_ROLL, IN_STAGE_NEXT, IN_SWAP, InputState,
     MeshId, OPT_CVD_SAFE, OPT_REDUCED_MOTION, OPT_RESTART,
@@ -619,28 +619,27 @@ impl<W: WorldPack> FlagshipGame for HockeyGame<W> {
     }
 
     fn hud(&self) -> HudSnapshot {
-        HudSnapshot {
-            title: self.world.hockey_title(),
-            date_utc: format_utc_day(self.utc_day),
-            score: self.score,
-            metric_a_label: "YOU",
-            metric_a: i64::from(self.player_goals),
-            metric_b_label: "CPU",
-            metric_b: i64::from(self.ai_goals),
-            status: self.caption,
-            game_over: self.game_over,
-            victory: self.victory,
-            board_active: self.guide_on,
-            magnet_active: self.dash_t > 0.0,
-            share_line: format!(
-                "{} {} | Score {} | YOU {} - {} CPU",
-                self.world.hockey_title(),
-                format_utc_day(self.utc_day),
-                self.score,
-                self.player_goals,
-                self.ai_goals
-            ),
-        }
+        let (a, b) = (
+            ("YOU", i64::from(self.player_goals)),
+            ("CPU", i64::from(self.ai_goals)),
+        );
+        let f = [
+            self.game_over,
+            self.victory,
+            self.guide_on,
+            self.dash_t > 0.0,
+        ];
+        let ex = format!("YOU {} - {} CPU", self.player_goals, self.ai_goals);
+        HudSnapshot::make(
+            self.world.hockey_title(),
+            self.utc_day,
+            self.score,
+            a,
+            b,
+            self.caption,
+            f,
+            ex,
+        )
     }
 
     fn header_flags(&self) -> u32 {

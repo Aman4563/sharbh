@@ -1,13 +1,13 @@
 //! Pure-Rust 3D Tactical Tower Defense simulation (`gid = 4`) across the Trinity.
 
-use crate::core::math::{SplitMix64, Vec3, format_utc_day};
+use crate::core::math::{SplitMix64, Vec3};
 use crate::core::protocol::{
     AudioCue, IN_BOARD, IN_JUMP, IN_LEFT, IN_RIGHT, IN_ROLL, IN_STAGE_NEXT, IN_SWAP, InputState,
     MeshId, OPT_CVD_SAFE, OPT_REDUCED_MOTION, OPT_RESTART,
 };
 use crate::core::scene::{
-    HudSnapshot, MAT_ASPHALT_WET, MAT_BRUSHED_STEEL, MAT_CARBON, MAT_CHROME, MAT_ENERGY,
-    SceneFrame, pack_header_flags,
+    HudSnapshot, InstanceDraw, MAT_ASPHALT_WET, MAT_BRUSHED_STEEL, MAT_CARBON, MAT_CHROME,
+    MAT_ENERGY, ParticleDraw, SceneFrame, pack_header_flags,
 };
 use crate::core::sim::{FlagshipGame, TowerMutator, WorldPack};
 
@@ -1116,6 +1116,13 @@ impl<W: WorldPack> FlagshipGame for TowerGame<W> {
             } else {
                 0.08
             };
+            frame.instances.push(InstanceDraw::contact_shadow(
+                [p.x, 0.162, p.z],
+                0.62,
+                0.62,
+                [0.13, 0.17, 0.25],
+                0.72,
+            ));
             frame.trrs(
                 MeshId::BevelCube,
                 [p.x, 0.08 + lv_h * 0.5, p.z],
@@ -1182,6 +1189,13 @@ impl<W: WorldPack> FlagshipGame for TowerGame<W> {
                 rgb
             };
             let rot = if mesh == MeshId::BevelCube { diag } else { 0.0 };
+            frame.instances.push(InstanceDraw::contact_shadow(
+                [e.pos.x, 0.015, e.pos.z],
+                0.40,
+                0.40,
+                [0.16, 0.38, 0.54],
+                0.68,
+            ));
             frame.trrs(
                 mesh,
                 e.pos.to_array(),
@@ -1190,6 +1204,14 @@ impl<W: WorldPack> FlagshipGame for TowerGame<W> {
                 draw_rgb,
                 em,
             );
+        }
+        if self.emp_flash > 0.05 && !self.reduced_motion {
+            frame.particles.push(ParticleDraw::ring(
+                Vec3::new(0.0, 0.18, 0.0),
+                1.6 + (1.0 - self.emp_flash.min(1.0)) * 5.2,
+                [0.24, 0.88, 1.0],
+                self.emp_flash * 1.5,
+            ));
         }
 
         for p in &self.projs {
@@ -1222,37 +1244,32 @@ impl<W: WorldPack> FlagshipGame for TowerGame<W> {
     }
 
     fn hud(&self) -> HudSnapshot {
-        let bp_name = match self.selected {
+        let bp = match self.selected {
             TowerKind::Pulse => "Pulse",
             TowerKind::Prism => "Prism",
             TowerKind::Mortar => "Mortar",
             TowerKind::Relay => "Relay",
         };
-        HudSnapshot {
-            title: self.world.tower_title(),
-            date_utc: format_utc_day(self.utc_day),
-            score: self.score,
-            metric_a_label: "Wave",
-            metric_a: i64::from(self.wave),
-            metric_b_label: "Credits",
-            metric_b: i64::from(self.credits),
-            status: self.caption,
-            game_over: self.game_over,
-            victory: self.victory,
-            board_active: self.emp_flash > 0.05,
-            magnet_active: self.towers.iter().any(|t| t.kind == TowerKind::Relay),
-            share_line: format!(
-                "{} {} | Score {} | Wave {}/{} | Core {}/{} | {}",
-                self.world.tower_title(),
-                format_utc_day(self.utc_day),
-                self.score,
-                self.wave,
-                MAX_WAVES,
-                self.core_hp,
-                MAX_CORE_HP,
-                bp_name
-            ),
-        }
+        let (a, b) = (
+            ("Wave", i64::from(self.wave)),
+            ("Credits", i64::from(self.credits)),
+        );
+        let relay = self.towers.iter().any(|t| t.kind == TowerKind::Relay);
+        let f = [self.game_over, self.victory, self.emp_flash > 0.05, relay];
+        let ex = format!(
+            "Wave {}/{MAX_WAVES} | Core {}/{MAX_CORE_HP} | {bp}",
+            self.wave, self.core_hp
+        );
+        HudSnapshot::make(
+            self.world.tower_title(),
+            self.utc_day,
+            self.score,
+            a,
+            b,
+            self.caption,
+            f,
+            ex,
+        )
     }
 
     fn header_flags(&self) -> u32 {

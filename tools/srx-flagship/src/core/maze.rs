@@ -1,6 +1,5 @@
 //! Pure-Rust 3D Neon Maze (`gid = 13`) across the Sharbh Trinity.
 
-use crate::core::math::format_utc_day;
 use crate::core::protocol::{
     AudioCue, IN_BOARD, IN_JUMP, IN_LEFT, IN_RIGHT, IN_ROLL, IN_STAGE_NEXT, InputState, MeshId,
     OPT_CVD_SAFE, OPT_REDUCED_MOTION, OPT_RESTART,
@@ -640,28 +639,27 @@ impl<W: WorldPack> FlagshipGame for MazeGame<W> {
     }
 
     fn hud(&self) -> HudSnapshot {
-        HudSnapshot {
-            title: self.world.maze_title(),
-            date_utc: format_utc_day(self.utc_day),
-            score: self.score,
-            metric_a_label: "Pellets",
-            metric_a: i64::from(self.pellets_left),
-            metric_b_label: "Lives",
-            metric_b: i64::from(self.lives),
-            status: self.caption,
-            game_over: self.game_over,
-            victory: self.victory,
-            board_active: self.fright_t > 0.0,
-            magnet_active: self.trail_t > 0.0,
-            share_line: format!(
-                "{} {} | Score {} | Left {} | Lives {}",
-                self.world.maze_title(),
-                format_utc_day(self.utc_day),
-                self.score,
-                self.pellets_left,
-                self.lives
-            ),
-        }
+        let (a, b) = (
+            ("Pellets", i64::from(self.pellets_left)),
+            ("Lives", i64::from(self.lives)),
+        );
+        let f = [
+            self.game_over,
+            self.victory,
+            self.fright_t > 0.0,
+            self.trail_t > 0.0,
+        ];
+        let ex = format!("Left {} | Lives {}", self.pellets_left, self.lives);
+        HudSnapshot::make(
+            self.world.maze_title(),
+            self.utc_day,
+            self.score,
+            a,
+            b,
+            self.caption,
+            f,
+            ex,
+        )
     }
 
     fn header_flags(&self) -> u32 {

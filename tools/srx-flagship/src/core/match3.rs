@@ -1,6 +1,6 @@
 //! Complete MVF 8x8/9x9 tactile glass-physics Match-3 board simulation.
 
-use crate::core::math::{SplitMix64, Vec3, format_utc_day};
+use crate::core::math::{SplitMix64, Vec3};
 use crate::core::protocol::{
     AudioCue, IN_STAGE_NEXT, IN_SWAP, InputState, MeshId, OPT_CVD_SAFE, OPT_REDUCED_MOTION,
     OPT_RESTART,
@@ -1030,35 +1030,28 @@ impl<W: WorldPack> FlagshipGame for Match3Game<W> {
     }
 
     fn hud(&self) -> HudSnapshot {
-        let date = format_utc_day(self.utc_day);
-        let (mb_label, mb_val) = if self.world.match3_mutator() == Match3Mutator::ConveyorIngot {
+        let b = if self.world.match3_mutator() == Match3Mutator::ConveyorIngot {
             ("Goals", i64::from(self.seals_left + self.ingots_left))
         } else {
             ("Seals", i64::from(self.seals_left))
         };
-        HudSnapshot {
-            title: self.world.match3_title(),
-            date_utc: date.clone(),
-            score: self.score,
-            metric_a_label: "Moves",
-            metric_a: i64::from(self.moves_left),
-            metric_b_label: mb_label,
-            metric_b: mb_val,
-            status: self.caption,
-            game_over: self.game_over,
-            victory: self.victory,
-            board_active: false,
-            magnet_active: false,
-            share_line: format!(
-                "{} {} S{} | Score {} | {} moves left | {} seals",
-                self.world.match3_title(),
-                date,
-                self.stage + 1,
-                self.score,
-                self.moves_left,
-                self.seals_left
-            ),
-        }
+        let a = ("Moves", i64::from(self.moves_left));
+        let ex = format!(
+            "S{} | {} moves left | {} seals",
+            self.stage + 1,
+            self.moves_left,
+            self.seals_left
+        );
+        HudSnapshot::make(
+            self.world.match3_title(),
+            self.utc_day,
+            self.score,
+            a,
+            b,
+            self.caption,
+            [self.game_over, self.victory, false, false],
+            ex,
+        )
     }
 
     fn header_flags(&self) -> u32 {

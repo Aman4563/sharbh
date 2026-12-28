@@ -1,12 +1,13 @@
 //! Pure-Rust 3D Tactical Pinball / Neon Slingshot simulation (`gid = 5`) across the Trinity.
 
-use crate::core::math::{SplitMix64, Vec3, format_utc_day};
+use crate::core::math::{SplitMix64, Vec3};
 use crate::core::protocol::{
     AudioCue, IN_BOARD, IN_JUMP, IN_LEFT, IN_RIGHT, IN_ROLL, IN_STAGE_NEXT, InputState, MeshId,
     OPT_CVD_SAFE, OPT_REDUCED_MOTION, OPT_RESTART,
 };
 use crate::core::scene::{
-    HudSnapshot, MAT_CARBON, MAT_CHROME, MAT_ENERGY, ParticleDraw, SceneFrame, pack_header_flags,
+    HudSnapshot, InstanceDraw, MAT_CARBON, MAT_CHROME, MAT_ENERGY, ParticleDraw, SceneFrame,
+    pack_header_flags,
 };
 use crate::core::sim::{FlagshipGame, PinballMutator, WorldPack};
 
@@ -1068,6 +1069,14 @@ impl<W: WorldPack> FlagshipGame for PinballGame<W> {
                 em,
                 MAT_ENERGY,
             );
+            if bm.flash > 0.02 && !self.reduced_motion {
+                frame.particles.push(ParticleDraw::ring(
+                    Vec3::new(bm.x, 0.24, bm.z),
+                    0.85 + (1.0 - bm.flash.min(1.0)) * 1.15,
+                    col,
+                    bm.flash * 1.8,
+                ));
+            }
             frame.gem_trrs(
                 MeshId::CutDiamond,
                 [bm.x, 0.38, bm.z],
@@ -1127,6 +1136,13 @@ impl<W: WorldPack> FlagshipGame for PinballGame<W> {
             } else {
                 [0.94, 0.97, 1.0]
             };
+            frame.instances.push(InstanceDraw::contact_shadow(
+                [b.x, -0.126, b.z],
+                0.30,
+                0.30,
+                [0.09, 0.12, 0.19],
+                0.76,
+            ));
             frame.mat_trs(
                 MeshId::Orb,
                 [b.x, 0.22, b.z],
@@ -1151,29 +1167,29 @@ impl<W: WorldPack> FlagshipGame for PinballGame<W> {
     }
 
     fn hud(&self) -> HudSnapshot {
-        HudSnapshot {
-            title: self.world.pinball_title(),
-            date_utc: format_utc_day(self.utc_day),
-            score: self.score,
-            metric_a_label: "Balls",
-            metric_a: i64::from(self.balls_left),
-            metric_b_label: "Mult",
-            metric_b: i64::from(self.multiplier) * self.multiball_mult(),
-            status: self.caption,
-            game_over: self.game_over,
-            victory: self.victory,
-            board_active: self.overdrive_t > 0.0 || self.ball_save_t > 0.0,
-            magnet_active: self.balls.len() > 1,
-            share_line: format!(
-                "{} {} | Score {} | Balls {} | {}x | Stage {}",
-                self.world.pinball_title(),
-                format_utc_day(self.utc_day),
-                self.score,
-                self.balls_left,
-                i64::from(self.multiplier) * self.multiball_mult(),
-                self.stage + 1
-            ),
-        }
+        let m = i64::from(self.multiplier) * self.multiball_mult();
+        let (a, b) = (("Balls", i64::from(self.balls_left)), ("Mult", m));
+        let f = [
+            self.game_over,
+            self.victory,
+            self.overdrive_t > 0.0 || self.ball_save_t > 0.0,
+            self.balls.len() > 1,
+        ];
+        let ex = format!(
+            "Balls {} | {m}x | Stage {}",
+            self.balls_left,
+            self.stage + 1
+        );
+        HudSnapshot::make(
+            self.world.pinball_title(),
+            self.utc_day,
+            self.score,
+            a,
+            b,
+            self.caption,
+            f,
+            ex,
+        )
     }
 
     fn header_flags(&self) -> u32 {

@@ -1,13 +1,13 @@
 //! Pure-Rust 3D Isometric Billiards / Pool (`gid = 9`) across the Sharbh Trinity.
 
-use crate::core::math::format_utc_day;
+use crate::core::math::Vec3;
 use crate::core::protocol::{
     AudioCue, IN_BOARD, IN_JUMP, IN_LEFT, IN_RIGHT, IN_ROLL, IN_STAGE_NEXT, IN_SWAP, InputState,
     MeshId, OPT_CVD_SAFE, OPT_REDUCED_MOTION, OPT_RESTART,
 };
 use crate::core::scene::{
-    HudSnapshot, MAT_CHROME, MAT_ENERGY, MAT_FELT, MAT_LACQUER, MAT_WOOD, SceneFrame, Spark,
-    pack_header_flags, step_sparks,
+    HudSnapshot, InstanceDraw, MAT_BALL_SOLID, MAT_BALL_STRIPE, MAT_CHROME, MAT_ENERGY, MAT_FELT,
+    MAT_WOOD, ParticleDraw, SceneFrame, Spark, pack_header_flags, step_sparks,
 };
 use crate::core::sim::{FlagshipGame, PoolMutator, WorldPack};
 use core::f32::consts::{FRAC_PI_2, TAU};
@@ -33,6 +33,8 @@ struct Ball {
     z: f32,
     vx: f32,
     vz: f32,
+    rx: f32,
+    rz: f32,
     active: bool,
     is_cue: bool,
     is_eight: bool,
@@ -65,6 +67,7 @@ pub struct PoolGame<W: WorldPack> {
     victory: bool,
     caption: &'static str,
     particles: Vec<Spark>,
+    rings: Vec<([f32; 3], f32, [f32; 3])>,
 }
 
 fn is_near_pocket(x: f32, z: f32) -> bool {
@@ -135,6 +138,8 @@ impl<W: WorldPack> PoolGame<W> {
                 z: 0.0,
                 vx: 0.0,
                 vz: 0.0,
+                rx: 0.0,
+                rz: 0.0,
                 active: false,
                 is_cue: false,
                 is_eight: false,
@@ -159,6 +164,7 @@ impl<W: WorldPack> PoolGame<W> {
             victory: false,
             caption: world.pool_caption_start(),
             particles: Vec::with_capacity(MAX_PARTICLES),
+            rings: Vec::with_capacity(12),
         };
         g.reset_rack();
         g
@@ -198,6 +204,8 @@ impl<W: WorldPack> PoolGame<W> {
             z: 0.0,
             vx: 0.0,
             vz: 0.0,
+            rx: 0.0,
+            rz: 0.0,
             active: true,
             is_cue: true,
             is_eight: false,
@@ -210,6 +218,8 @@ impl<W: WorldPack> PoolGame<W> {
                 z: pts[i].1,
                 vx: 0.0,
                 vz: 0.0,
+                rx: (i as f32) * 0.45,
+                rz: (i as f32) * 0.30,
                 active: true,
                 is_cue: false,
                 is_eight: i + 1 == obj_n,
@@ -232,6 +242,7 @@ impl<W: WorldPack> PoolGame<W> {
         self.victory = false;
         self.caption = self.world.pool_caption_start();
         self.particles.clear();
+        self.rings.clear();
     }
 
     fn settled(&self) -> bool {
@@ -351,6 +362,7 @@ impl<W: WorldPack> PoolGame<W> {
         let mut hit_sfx = false;
         let pal = self.world.match3_gem_palette(self.cvd_safe);
         let mut sparks: Vec<(f32, f32, [f32; 3], usize)> = Vec::new();
+        let mut new_rings: Vec<([f32; 3], [f32; 3])> = Vec::new();
         for _ in 0..4 {
             for b in &mut self.balls[..self.ball_n] {
                 if !b.active {
@@ -358,6 +370,8 @@ impl<W: WorldPack> PoolGame<W> {
                 }
                 b.x += b.vx * sub_dt;
                 b.z += b.vz * sub_dt;
+                b.rx = (b.rx + (b.vz * sub_dt) / BALL_R).rem_euclid(TAU);
+                b.rz = (b.rz - (b.vx * sub_dt) / BALL_R).rem_euclid(TAU);
                 b.vx *= drag;
                 b.vz *= drag;
                 if self.world.pool_mutator() == PoolMutator::RefractBank && !b.is_cue {
@@ -435,6 +449,11 @@ impl<W: WorldPack> PoolGame<W> {
                             if imp > 1.8 {
                                 hit_sfx = true;
                             }
+                            if imp > 4.2 && !self.reduced_motion {
+                                let mx = (self.balls[i].x + self.balls[j].x) * 0.5;
+                                let mz = (self.balls[i].z + self.balls[j].z) * 0.5;
+                                new_rings.push(([mx, 0.22, mz], self.world.runner_courier_visor()));
+                            }
                         }
                     }
                 }
@@ -491,7 +510,11 @@ impl<W: WorldPack> PoolGame<W> {
                         }
                         self.score += pts;
                         self.flash_t = 0.35;
-                        sparks.push((bx, bz, pal[usize::from(cidx) % 6], 10));
+                        let pcol = pal[usize::from(cidx) % 6];
+                        sparks.push((bx, bz, pcol, 10));
+                        if !self.reduced_motion {
+                            new_rings.push(([bx, 0.16, bz], pcol));
+                        }
                         audio.push(if self.combo > 1 {
                             AudioCue::Cascade as u8
                         } else {
@@ -503,6 +526,11 @@ impl<W: WorldPack> PoolGame<W> {
         }
         for (sx, sz, rgb, n) in sparks {
             self.spawn_sparks(sx, sz, rgb, n);
+        }
+        for (pos, rgb) in new_rings {
+            if self.rings.len() < 12 {
+                self.rings.push((pos, 0.0, rgb));
+            }
         }
         if hit_sfx && audio.len() < 12 {
             audio.push(AudioCue::Step as u8);
@@ -593,6 +621,10 @@ impl<W: WorldPack> FlagshipGame for PoolGame<W> {
         }
 
         step_sparks(&mut self.particles, dt, 7.5);
+        self.rings.retain_mut(|r| {
+            r.1 += dt;
+            r.1 < 0.40
+        });
     }
 
     fn build_scene(&self, frame: &mut SceneFrame) {
@@ -622,6 +654,14 @@ impl<W: WorldPack> FlagshipGame for PoolGame<W> {
         frame.set_fx(self.reduced_motion, self.flash_t * 0.22, true);
         frame.push_light([-3.2, 6.5, 0.0], 16.0, [1.0, 0.95, 0.84], 1.8);
         frame.push_light([3.2, 6.5, 0.0], 16.0, [1.0, 0.95, 0.84], 1.8);
+        if self.flash_t > 0.02 {
+            frame.push_light(
+                [self.balls[0].x, 1.8, self.balls[0].z],
+                7.0,
+                accent,
+                self.flash_t * 3.0,
+            );
+        }
 
         frame.mat_trs(
             MeshId::Slab,
@@ -700,25 +740,48 @@ impl<W: WorldPack> FlagshipGame for PoolGame<W> {
             if !b.active {
                 continue;
             }
-            let rgb = if b.is_cue {
-                [0.97, 0.96, 0.92]
+            let (rgb, mat) = if b.is_cue {
+                ([0.97, 0.96, 0.92], MAT_BALL_SOLID)
             } else if b.is_eight {
-                if self.cvd_safe {
+                let c = if self.cvd_safe {
                     [0.98, 0.84, 0.18]
                 } else {
                     [0.08, 0.09, 0.12]
-                }
+                };
+                (c, MAT_BALL_SOLID)
             } else {
-                pal[usize::from(b.color_idx) % 6]
+                let m = if b.color_idx % 2 == 1 {
+                    MAT_BALL_STRIPE
+                } else {
+                    MAT_BALL_SOLID
+                };
+                (pal[usize::from(b.color_idx) % 6], m)
             };
-            frame.mat_trs(
+            frame.instances.push(InstanceDraw::contact_shadow(
+                [b.x, -0.036, b.z],
+                BALL_R * 1.28,
+                BALL_R * 1.28,
+                felt,
+                0.74,
+            ));
+            frame.mat_trrs(
                 MeshId::Orb,
                 [b.x, BALL_R + 0.02, b.z],
+                [0.0, b.rx, b.rz],
                 [BALL_R * 1.06; 3],
                 rgb,
                 0.02,
-                MAT_LACQUER,
+                mat,
             );
+        }
+        for r in &self.rings {
+            let t = r.1 / 0.40;
+            frame.particles.push(ParticleDraw::ring(
+                Vec3::new(r.0[0], r.0[1], r.0[2]),
+                0.42 + t * 1.65,
+                r.2,
+                (1.0 - t) * 1.7,
+            ));
         }
 
         if self.settled() && self.balls[0].active && !self.game_over && !self.victory {
@@ -813,29 +876,32 @@ impl<W: WorldPack> FlagshipGame for PoolGame<W> {
     }
 
     fn hud(&self) -> HudSnapshot {
-        HudSnapshot {
-            title: self.world.pool_title(),
-            date_utc: format_utc_day(self.utc_day),
-            score: self.score,
-            metric_a_label: "Left",
-            metric_a: i64::from(self.balls_left()),
-            metric_b_label: "Shots",
-            metric_b: i64::from(self.shots_left),
-            status: self.caption,
-            game_over: self.game_over,
-            victory: self.victory,
-            board_active: self.spin_lock,
-            magnet_active: !self.settled(),
-            share_line: format!(
-                "{} {} | Score {} | Left {} | Shots {} | Stage {}",
-                self.world.pool_title(),
-                format_utc_day(self.utc_day),
-                self.score,
-                self.balls_left(),
-                self.shots_left,
-                self.stage + 1
-            ),
-        }
+        let l = self.balls_left();
+        let (a, b) = (
+            ("Left", i64::from(l)),
+            ("Shots", i64::from(self.shots_left)),
+        );
+        let f = [
+            self.game_over,
+            self.victory,
+            self.spin_lock,
+            !self.settled(),
+        ];
+        let ex = format!(
+            "Left {l} | Shots {} | Stage {}",
+            self.shots_left,
+            self.stage + 1
+        );
+        HudSnapshot::make(
+            self.world.pool_title(),
+            self.utc_day,
+            self.score,
+            a,
+            b,
+            self.caption,
+            f,
+            ex,
+        )
     }
 
     fn header_flags(&self) -> u32 {

@@ -1,6 +1,6 @@
 //! Pure-Rust 3D Tetromino Stacker (`gid = 12`) across the Sharbh Trinity.
 
-use crate::core::math::{Mat4, format_utc_day};
+use crate::core::math::Mat4;
 use crate::core::protocol::{
     AudioCue, IN_BOARD, IN_JUMP, IN_LEFT, IN_RIGHT, IN_ROLL, IN_STAGE_NEXT, IN_SWAP, InputState,
     MeshId, OPT_CVD_SAFE, OPT_REDUCED_MOTION, OPT_RESTART,
@@ -566,29 +566,27 @@ impl<W: WorldPack> FlagshipGame for StackGame<W> {
     }
 
     fn hud(&self) -> HudSnapshot {
-        HudSnapshot {
-            title: self.world.stack_title(),
-            date_utc: format_utc_day(self.utc_day),
-            score: self.score,
-            metric_a_label: "Lines",
-            metric_a: i64::from(self.lines),
-            metric_b_label: "Level",
-            metric_b: i64::from(self.level),
-            status: self.caption,
-            game_over: self.game_over,
-            victory: self.victory,
-            board_active: self.purge_ready,
-            magnet_active: self.cascade >= 2,
-            share_line: format!(
-                "{} {} | Score {} | Lines {}/{} | Lv {}",
-                self.world.stack_title(),
-                format_utc_day(self.utc_day),
-                self.score,
-                self.lines,
-                TARGET_LINES,
-                self.level
-            ),
-        }
+        let (a, b) = (
+            ("Lines", i64::from(self.lines)),
+            ("Level", i64::from(self.level)),
+        );
+        let f = [
+            self.game_over,
+            self.victory,
+            self.purge_ready,
+            self.cascade >= 2,
+        ];
+        let ex = format!("Lines {}/{TARGET_LINES} | Lv {}", self.lines, self.level);
+        HudSnapshot::make(
+            self.world.stack_title(),
+            self.utc_day,
+            self.score,
+            a,
+            b,
+            self.caption,
+            f,
+            ex,
+        )
     }
 
     fn header_flags(&self) -> u32 {
