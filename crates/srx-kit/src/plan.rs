@@ -420,7 +420,9 @@ pub fn sanitize_mermaid_block(raw: &str) -> Result<String, SurfaceError> {
     let mut kept = Vec::new();
     for line in raw.lines() {
         if line.chars().any(|c| {
-            (c.is_control() && c != '\t') || crate::secret_compat::is_bidi_or_invisible_control(c)
+            (c.is_control() && c != '\t')
+                || crate::secret_compat::is_bidi_or_invisible_control(c)
+                || ('\u{E0000}'..='\u{E007F}').contains(&c)
         }) {
             continue;
         }
@@ -587,10 +589,10 @@ fn find_mermaid_edge_op(line: &str) -> Option<(usize, usize)> {
             continue;
         }
         if !in_quotes {
-            if line[i..].starts_with("-.->") {
+            if bytes[i..].starts_with(b"-.->") {
                 return Some((i, 4));
             }
-            if line[i..].starts_with("-->") || line[i..].starts_with("==>") {
+            if bytes[i..].starts_with(b"-->") || bytes[i..].starts_with(b"==>") {
                 return Some((i, 3));
             }
         }
@@ -680,6 +682,11 @@ fn is_dangerous_mermaid_segment(segment: &str) -> bool {
         || compact.contains("vbscript:")
         || compact.contains("data:")
         || compact.contains("file:")
+        || compact.contains("http://")
+        || compact.contains("https://")
+        || compact.contains("ftp://")
+        || compact.contains("onerror=")
+        || compact.contains("onload=")
         || compact.contains("url(")
         || compact.contains("expression(")
         || compact.contains("@import")
@@ -791,7 +798,9 @@ impl PlanProposalReviewModel {
             let clean: String = raw
                 .chars()
                 .filter(|c| {
-                    !c.is_control() && !crate::secret_compat::is_bidi_or_invisible_control(*c)
+                    !c.is_control()
+                        && !crate::secret_compat::is_bidi_or_invisible_control(*c)
+                        && !('\u{E0000}'..='\u{E007F}').contains(c)
                 })
                 .collect();
             let trimmed = clean.trim();
@@ -1000,13 +1009,17 @@ impl PlanProposalReviewModel {
             let clean_alias: String = alias
                 .chars()
                 .filter(|c| {
-                    !c.is_control() && !crate::secret_compat::is_bidi_or_invisible_control(*c)
+                    !c.is_control()
+                        && !crate::secret_compat::is_bidi_or_invisible_control(*c)
+                        && !('\u{E0000}'..='\u{E007F}').contains(c)
                 })
                 .collect();
             let clean_expanded: String = expanded
                 .chars()
                 .filter(|c| {
-                    !c.is_control() && !crate::secret_compat::is_bidi_or_invisible_control(*c)
+                    !c.is_control()
+                        && !crate::secret_compat::is_bidi_or_invisible_control(*c)
+                        && !('\u{E0000}'..='\u{E007F}').contains(c)
                 })
                 .collect();
             lines.push(format!(
@@ -1173,5 +1186,51 @@ flowchart TD
         assert_eq!(model.selected_count(), 0);
         model.select_all();
         assert_eq!(model.selected_count(), 5);
+    }
+
+    #[test]
+    fn mermaid_edge_utf8_tags_and_dangerous_urls_436() {
+        let utf8 = "flowchart LR\nA[\"🚀 café\"] --> B[\"日本語\"]\nB -.-> C\nC ==> D\n";
+        let board = parse_mermaid_flowchart_to_board(utf8)
+            .unwrap_or_else(|e| panic!("utf8 parse failed: {e}"));
+        assert_eq!(board.edges.len(), 3);
+
+        let bad = [
+            "flowchart TD",
+            "ok --> fine",
+            "hidden\u{E0041} --> dropped",
+            "u1 --> http://evil.example",
+            "u2 --> https://evil.example",
+            "u3 --> ftp://evil.example",
+            "e1[onerror=alert(1)] --> x",
+            "e2[onload=alert(1)] --> x",
+        ]
+        .join("\n");
+        let sanitized =
+            sanitize_mermaid_block(&bad).unwrap_or_else(|e| panic!("sanitize failed: {e}"));
+        assert!(sanitized.contains("ok --> fine"));
+        assert!(!sanitized.contains('\u{E0041}'));
+        assert!(!sanitized.contains("http://"));
+        assert!(!sanitized.contains("https://"));
+        assert!(!sanitized.contains("ftp://"));
+        assert!(!sanitized.contains("onerror="));
+        assert!(!sanitized.contains("onload="));
+
+        let label = PlanProposalReviewModel::entry_label(&srx_proto::PlanProposalEntry {
+            expected_blake3: None,
+            op: srx_proto::PlanOp::CreateTask {
+                id: srx_proto::PlanItemId([1u8; 16]),
+                key: "t-1".to_owned(),
+                kind: srx_proto::PlanKind::Task,
+                title: "Task\u{E0041}Name".to_owned(),
+                priority: None,
+                epic: None,
+                depends_on: Vec::new(),
+                labels: Vec::new(),
+                body_cas: None,
+            },
+        });
+        assert!(!label.contains('\u{E0041}'));
+        assert!(label.contains("TaskName"));
     }
 }

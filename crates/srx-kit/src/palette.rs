@@ -221,6 +221,12 @@ impl Default for CommandPalette {
     }
 }
 
+/// Maximum palette search query length in Unicode scalar values (`#966`).
+pub const MAX_PALETTE_QUERY_CHARS: usize = 256;
+
+/// Maximum number of actions retained in [`CommandPalette`] (`#966`).
+pub const MAX_PALETTE_ACTIONS: usize = 4_096;
+
 impl CommandPalette {
     /// Creates a closed palette pre-loaded with [`builtin_actions`].
     pub fn new() -> Self {
@@ -232,8 +238,11 @@ impl CommandPalette {
         }
     }
 
-    /// Registers an additional action entry.
+    /// Registers an additional action entry, ignoring blank IDs and capping total entries.
     pub fn register(&mut self, entry: ActionEntry) {
+        if entry.id.trim().is_empty() || self.actions.len() >= MAX_PALETTE_ACTIONS {
+            return;
+        }
         if !self.actions.iter().any(|a| a.id == entry.id) {
             self.actions.push(entry);
         }
@@ -269,6 +278,15 @@ impl CommandPalette {
             return Vec::new();
         }
         let trimmed = query.trim();
+        if trimmed.chars().count() > MAX_PALETTE_QUERY_CHARS
+            || trimmed.chars().any(|c| {
+                c.is_control()
+                    || crate::secret_compat::is_bidi_or_invisible_control(c)
+                    || ('\u{E0000}'..='\u{E007F}').contains(&c)
+            })
+        {
+            return Vec::new();
+        }
         let mut results: Vec<(&ActionEntry, i64)> = self
             .actions
             .iter()
@@ -294,8 +312,9 @@ impl CommandPalette {
             self.selected_index = 0;
             return;
         }
-        let cur = self.selected_index.min(result_len - 1) as isize;
-        let next = (cur + delta).rem_euclid(result_len as isize) as usize;
+        let cur = i128::try_from(self.selected_index.min(result_len - 1)).unwrap_or(0);
+        let len = i128::try_from(result_len).unwrap_or(1);
+        let next = (cur + (delta as i128)).rem_euclid(len) as usize;
         self.selected_index = next;
     }
 
@@ -304,5 +323,48 @@ impl CommandPalette {
         let hits = self.search(&self.query, active_flags, DEFAULT_PALETTE_LIMIT);
         let idx = self.selected_index.min(hits.len().saturating_sub(1));
         hits.get(idx).map(|(entry, _)| entry.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palette_move_selection_i128_and_bounds_966() {
+        let mut palette = CommandPalette::new();
+        palette.move_selection(isize::MAX, 5);
+        assert!(palette.selected_index < 5);
+        palette.move_selection(isize::MIN, 5);
+        assert!(palette.selected_index < 5);
+
+        let flags = BTreeSet::new();
+        let long_query = "a".repeat(MAX_PALETTE_QUERY_CHARS + 1);
+        assert!(palette.search(&long_query, &flags, 10).is_empty());
+        assert!(palette.search("open\x1b", &flags, 10).is_empty());
+        assert!(palette.search("open\u{202E}", &flags, 10).is_empty());
+        assert!(palette.search("open\u{E0041}", &flags, 10).is_empty());
+
+        let base_len = palette.actions().len();
+        palette.register(ActionEntry {
+            id: "   ",
+            title: "Blank",
+            category: "Test",
+            keybinding: None,
+            when: None,
+        });
+        assert_eq!(palette.actions().len(), base_len);
+
+        for i in 0..(MAX_PALETTE_ACTIONS + 20) {
+            let id: &'static str = Box::leak(format!("custom.act.{i}").into_boxed_str());
+            palette.register(ActionEntry {
+                id,
+                title: "Custom",
+                category: "Test",
+                keybinding: None,
+                when: None,
+            });
+        }
+        assert_eq!(palette.actions().len(), MAX_PALETTE_ACTIONS);
     }
 }
