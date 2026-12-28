@@ -42,6 +42,8 @@ const MAX_INVOKE_I32_ARGS: usize = 64;
 const MAX_HUB_CAS_INPUTS: usize = 8;
 const MAX_HUB_CAS_INPUT_BYTES: u64 = 64 * 1024;
 const MAX_HUB_OUTLINER_TARGETS: usize = 8;
+const MAX_HUB_OUTLINER_PAGES: usize = 8;
+const MAX_HUB_OUTLINER_PAGE_BYTES: u64 = 64 * 1024;
 
 #[cfg(unix)]
 const fn unix_o_nofollow() -> i32 {
@@ -618,9 +620,17 @@ struct HubOutlinerTargetSpec {
     current_blake3_hex: String,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HubOutlinerPageSpec {
+    slug: String,
+    body_path: String,
+}
+
 struct HubInvocationSeeds {
     cas_inputs: Vec<Vec<u8>>,
     outliner_targets: Vec<(String, [u8; 32])>,
+    outliner_pages: Vec<(String, String)>,
 }
 
 #[derive(serde::Deserialize)]
@@ -642,6 +652,8 @@ struct HubPluginVerifySpec {
     cas_inputs: Vec<String>,
     #[serde(default)]
     outliner_targets: Vec<HubOutlinerTargetSpec>,
+    #[serde(default)]
+    outliner_pages: Vec<HubOutlinerPageSpec>,
 }
 
 fn sanitize_terminal_text(raw: &str) -> String {
@@ -749,6 +761,25 @@ fn load_and_activate_hub_plugin(
             .map_err(|e| format!("invalid outliner target: {e}"))?;
         outliner_targets.push((target.rel_path.clone(), blake3));
     }
+    if spec.outliner_pages.len() > MAX_HUB_OUTLINER_PAGES {
+        return Err(format!(
+            "outliner_pages count exceeds {MAX_HUB_OUTLINER_PAGES}"
+        ));
+    }
+    let mut outliner_pages = Vec::with_capacity(spec.outliner_pages.len());
+    for page in &spec.outliner_pages {
+        let bytes = read_regular_file_nofollow(
+            Path::new(&page.body_path),
+            MAX_HUB_OUTLINER_PAGE_BYTES,
+            "outliner page",
+        )?;
+        let body =
+            String::from_utf8(bytes).map_err(|_| "outliner page must be valid UTF-8".to_owned())?;
+        outliner_validator
+            .register_page(&page.slug, &body)
+            .map_err(|e| format!("invalid outliner page: {e}"))?;
+        outliner_pages.push((page.slug.clone(), body));
+    }
 
     let hub_bytes = read_regular_file_nofollow(
         Path::new(&spec.hub_manifest_path),
@@ -831,6 +862,7 @@ fn load_and_activate_hub_plugin(
         HubInvocationSeeds {
             cas_inputs,
             outliner_targets,
+            outliner_pages,
         },
     ))
 }
@@ -1010,6 +1042,11 @@ fn run_invoke_hub_plugin(
     for (rel_path, blake3) in seeds.outliner_targets {
         ctx.outliner
             .register_target(rel_path, blake3)
+            .map_err(|e| e.to_string())?;
+    }
+    for (slug, body) in seeds.outliner_pages {
+        ctx.outliner
+            .register_page(slug, body)
             .map_err(|e| e.to_string())?;
     }
     let call = srx_wasm::ExtensionCall {

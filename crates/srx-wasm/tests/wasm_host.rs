@@ -2103,3 +2103,318 @@ fn srx_wasm_cli_invoke_hub_plugin_tool_host_fails_closed_and_blocks_cross_world_
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+fn outliner_read_query_probe_wasm() -> Vec<u8> {
+    let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+    let push_sec = |buf: &mut Vec<u8>, id: u8, body: &[u8]| {
+        buf.push(id);
+        let mut n = body.len();
+        loop {
+            let mut byte = (n & 0x7f) as u8;
+            n >>= 7;
+            if n != 0 {
+                byte |= 0x80;
+            }
+            buf.push(byte);
+            if n == 0 {
+                break;
+            }
+        }
+        buf.extend_from_slice(body);
+    };
+    push_sec(
+        &mut out,
+        1,
+        &[
+            5, 0x60, 4, 0x7e, 0x7e, 0x7f, 0x7f, 1, 0x7f, 0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f,
+            0x60, 5, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f, 0x60, 3, 0x7f, 0x7f, 0x7f, 1, 0x7f,
+            0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f,
+        ],
+    );
+    let mut imp = vec![3u8];
+    for (mod_name, fname, ty_idx) in [
+        (&b"sharbh:core/cas-store@2.0.0"[..], &b"read-chunk"[..], 0u8),
+        (
+            &b"sharbh:core/outliner-host@2.0.0"[..],
+            &b"get-page"[..],
+            1u8,
+        ),
+        (
+            &b"sharbh:core/outliner-host@2.0.0"[..],
+            &b"run-query"[..],
+            2u8,
+        ),
+    ] {
+        imp.push(mod_name.len() as u8);
+        imp.extend_from_slice(mod_name);
+        imp.push(fname.len() as u8);
+        imp.extend_from_slice(fname);
+        imp.push(0x00);
+        imp.push(ty_idx);
+    }
+    push_sec(&mut out, 2, &imp);
+    push_sec(&mut out, 3, &[2, 3, 4]);
+    push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+    let mut exp = vec![3u8];
+    exp.push(6);
+    exp.extend_from_slice(b"memory");
+    exp.extend_from_slice(&[0x02, 0x00]);
+    exp.push(9);
+    exp.extend_from_slice(b"read_page");
+    exp.extend_from_slice(&[0x00, 0x03]);
+    exp.push(5);
+    exp.extend_from_slice(b"query");
+    exp.extend_from_slice(&[0x00, 0x04]);
+    push_sec(&mut out, 7, &exp);
+    let body_read: &[u8] = &[
+        0x00, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0x00, 0x41, 0x80, 0x08, 0x10, 0x00, 0x1a, 0x41,
+        0x00, 0x20, 0x01, 0x41, 0x80, 0x08, 0x20, 0x02, 0x10, 0x01, 0x0b,
+    ];
+    let body_query: &[u8] = &[
+        0x00, 0x20, 0x00, 0xad, 0x42, 0x00, 0x41, 0x00, 0x41, 0x80, 0x08, 0x10, 0x00, 0x1a, 0x41,
+        0x00, 0x20, 0x01, 0x20, 0x02, 0x41, 0x80, 0x08, 0x20, 0x03, 0x10, 0x02, 0x0b,
+    ];
+    let mut code = vec![2u8, body_read.len() as u8];
+    code.extend_from_slice(body_read);
+    code.push(body_query.len() as u8);
+    code.extend_from_slice(body_query);
+    push_sec(&mut out, 10, &code);
+    out
+}
+
+#[test]
+fn srx_wasm_cli_invoke_hub_plugin_outliner_read_and_query_enforces_cedar_and_rejects_bad_pages()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-wasm");
+    let dir = std::env::temp_dir().join(format!("srx-wasm-hub-outliner-rq-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+
+    let sk = SigningKey::from_bytes(&[0x91u8; 32]);
+    let pk_hex: String = sk
+        .verifying_key()
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+
+    let wasm = outliner_read_query_probe_wasm();
+    let wasm_digest = sha256(&wasm);
+    let wasm_hex = srx_policy::sha256_hex_lower(&wasm);
+    let world = "sharbh:core/outliner-extension@2.0.0";
+    let cedar_src = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"ReadFile",
+    resource == Srx::File::"private"
+);"#;
+    let outliner_iface = srx_wit::WitInterfaceId::parse("sharbh:core/outliner-host@2.0.0")?;
+    let proof_caps = vec![
+        "sharbh:core/cas-store@2.0.0".to_owned(),
+        "sharbh:core/outliner-host@2.0.0".to_owned(),
+    ];
+
+    let mut plugin_manifest = PluginManifest {
+        plugin_id: "cli-hub-outliner-rq".to_owned(),
+        version: "2.0.0".to_owned(),
+        wit_world: world.to_owned(),
+        wasm_sha256: wasm_digest,
+        declared_capabilities: vec![
+            WitCapability::BlobRead,
+            WitCapability::Custom(outliner_iface),
+        ],
+        limits: ExtensionLimits::default(),
+        sigstore_pin: SigstorePin {
+            oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+            subject: "repo:Tantrh/plugins".to_owned(),
+            repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
+            expected_sha256: wasm_digest,
+        },
+        signer_public_key: [0u8; 32],
+        signature: Vec::new(),
+    };
+    sign_plugin_manifest(&mut plugin_manifest, &sk)?;
+
+    let hub_manifest = srx_proto::HubManifest {
+        schema_version: 1,
+        id: "cli-hub-outliner-rq".to_owned(),
+        class: srx_proto::HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: wasm_hex.clone(),
+        byte_size: wasm.len() as u64,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![wasm_hex],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: proof_caps.clone(),
+            cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+            max_fuel_budget: ExtensionLimits::default().fuel_budget,
+            max_linear_memory_bytes: ExtensionLimits::default().max_linear_memory_bytes,
+            max_wall_timeout_ms: ExtensionLimits::default().wall_timeout_ms,
+            max_table_elements: ExtensionLimits::default().max_table_elements,
+        }),
+    };
+
+    let wasm_path = dir.join("outliner-rq.wasm");
+    let hub_path = dir.join("hub.json");
+    let plugin_path = dir.join("plugin.json");
+    let cedar_path = dir.join("overlay.cedar");
+    let page_arch = dir.join("arch.md");
+    let page_priv = dir.join("private.md");
+    let cas1 = dir.join("cas1.bin");
+    let cas2 = dir.join("cas2.bin");
+    let cas3 = dir.join("cas3.bin");
+    let cas4 = dir.join("cas4.bin");
+    let spec_path = dir.join("spec.json");
+
+    std::fs::write(&wasm_path, &wasm)?;
+    std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
+    std::fs::write(&plugin_path, serde_json::to_vec(&plugin_manifest)?)?;
+    std::fs::write(&cedar_path, cedar_src)?;
+    std::fs::write(
+        &page_arch,
+        "- Overview TODO\n- token ghp_1234567890abcdef1234567890abcdef1234\n",
+    )?;
+    std::fs::write(&page_priv, "- Secret internal note\n")?;
+    std::fs::write(&cas1, b"arch")?;
+    std::fs::write(&cas2, b"private")?;
+    std::fs::write(&cas3, b"TODO")?;
+    std::fs::write(&cas4, b":view (fn [r] r)")?;
+
+    let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
+    let write_spec = |pages: Value| -> Result<(), Box<dyn std::error::Error>> {
+        let obj = json!({
+            "hub_manifest_path": hub_path,
+            "plugin_manifest_path": plugin_path,
+            "wasm_path": wasm_path,
+            "cedar_policy_path": cedar_path,
+            "trusted_signers_hex": [pk_hex],
+            "allowed_capabilities": proof_caps,
+            "allow_wasi_plugins": true,
+            "repo_id": "Tantrh/plugins",
+            "cas_inputs": [cas1, cas2, cas3, cas4],
+            "outliner_pages": pages,
+        });
+        std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
+        Ok(())
+    };
+
+    // 1. Symlinked outliner_pages body_path fails closed.
+    #[cfg(unix)]
+    {
+        let link_page = dir.join("arch-link.md");
+        std::os::unix::fs::symlink(&page_arch, &link_page)?;
+        write_spec(json!([{ "slug": "arch", "body_path": link_page }]))?;
+        let sym_out = Command::new(bin)
+            .args(["--verify-hub-plugin", spec_str, "--json"])
+            .output()?;
+        assert!(!sym_out.status.success());
+    }
+
+    // 2. Traversal slug fails closed.
+    write_spec(json!([{ "slug": "../escape", "body_path": page_arch }]))?;
+    let bad_slug = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(!bad_slug.status.success());
+
+    // 3. Valid pages verify cleanly.
+    write_spec(json!([
+        { "slug": "arch", "body_path": page_arch },
+        { "slug": "private", "body_path": page_priv },
+    ]))?;
+    let verify_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(
+        verify_out.status.success(),
+        "verify-hub-plugin failed: {}",
+        String::from_utf8_lossy(&verify_out.stderr)
+    );
+    let verified: Value = serde_json::from_slice(&verify_out.stdout)?;
+    assert_eq!(verified["verified"], true);
+
+    // 4. Under aot-wasmtime, live invoke enforces Cedar ReadFile overlay and blocks :view lambdas.
+    #[cfg(feature = "aot-wasmtime")]
+    {
+        let read_ok = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "read_page",
+                "--args-json",
+                "[1,4,256]",
+                "--json",
+            ])
+            .output()?;
+        assert!(
+            read_ok.status.success(),
+            "read_page arch failed: {}",
+            String::from_utf8_lossy(&read_ok.stderr)
+        );
+        let read_ok_val: Value = serde_json::from_slice(&read_ok.stdout)?;
+        assert_eq!(read_ok_val["ok"], true);
+        assert!(read_ok_val["values"][0].as_i64().unwrap_or(0) > 0);
+
+        let read_denied = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "read_page",
+                "--args-json",
+                "[2,7,256]",
+                "--json",
+            ])
+            .output()?;
+        assert!(read_denied.status.success());
+        let read_denied_val: Value = serde_json::from_slice(&read_denied.stdout)?;
+        assert_eq!(read_denied_val["ok"], true);
+        assert_eq!(read_denied_val["values"], json!([-1]));
+
+        let query_ok = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "query",
+                "--args-json",
+                "[3,4,10,512]",
+                "--json",
+            ])
+            .output()?;
+        assert!(
+            query_ok.status.success(),
+            "query TODO failed: {}",
+            String::from_utf8_lossy(&query_ok.stderr)
+        );
+        let query_ok_val: Value = serde_json::from_slice(&query_ok.stdout)?;
+        assert_eq!(query_ok_val["ok"], true);
+        assert!(query_ok_val["values"][0].as_i64().unwrap_or(0) > 0);
+
+        let view_denied = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "query",
+                "--args-json",
+                "[4,16,10,512]",
+                "--json",
+            ])
+            .output()?;
+        assert!(view_denied.status.success());
+        let view_denied_val: Value = serde_json::from_slice(&view_denied.stdout)?;
+        assert_eq!(view_denied_val["ok"], true);
+        assert_eq!(view_denied_val["values"], json!([-1]));
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -47,7 +47,9 @@ fn validate_gate_token(field: &str, raw: &str) -> Result<(), WasmError> {
 
 fn map_v2_action_to_cedar(action: &str) -> Option<(&'static str, &'static str, ActionRisk)> {
     match action {
-        "read_cas" => Some(("ReadFile", "File", ActionRisk::ReadOnly)),
+        "read_cas" | "outliner_get_page" | "outliner_run_query" => {
+            Some(("ReadFile", "File", ActionRisk::ReadOnly))
+        }
         "run_hook" => Some(("RunPluginHook", "Plugin", ActionRisk::ReadOnly)),
         "ui_slot_patch" => Some(("MountPluginSlot", "Plugin", ActionRisk::LocalReversible)),
         "write_file" | "outliner_propose_patch" => {
@@ -467,6 +469,52 @@ mod tests {
         assert_eq!(
             revoked_gate.check_action("read_cas", "blob-1")?,
             WitPolicyGateVerdict::Forbid
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cedar_wasi_v2_policy_gate_authorizes_outliner_read_and_query_with_forbid_overlay()
+    -> Result<(), WasmError> {
+        let sk = SigningKey::from_bytes(&[0x44u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let overlay = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"ReadFile",
+    resource == Srx::File::"private"
+);"#;
+        let engine = Arc::new(
+            CedarPolicyEngine::with_forbid_overlays(pk, &[overlay.to_owned()])
+                .map_err(|e| WasmError::PolicyDenied(e.to_string()))?,
+        );
+        let attrs = PluginEntityAttrs {
+            plugin_id: "hub-outliner".to_owned(),
+            cas_digest: "ab".repeat(32),
+            signed: true,
+            revoked: false,
+            quarantined: false,
+            trust_origin: "hub_verified".to_owned(),
+            repo_id: "Tantrh/plugins".to_owned(),
+            granted_caps: BTreeSet::from(["sharbh:core/outliner-host@2.0.0".to_owned()]),
+        };
+        let gate = CedarWasiV2PolicyGate::new(
+            engine,
+            attrs,
+            SessionId([2u8; 16]),
+            PluginCrlState::Fresh,
+            1_000,
+        );
+        assert_eq!(
+            gate.check_action("outliner_get_page", "arch")?,
+            WitPolicyGateVerdict::Permit
+        );
+        assert_eq!(
+            gate.check_action("outliner_get_page", "private")?,
+            WitPolicyGateVerdict::Forbid
+        );
+        assert_eq!(
+            gate.check_action("outliner_run_query", "TODO")?,
+            WitPolicyGateVerdict::Permit
         );
         Ok(())
     }
