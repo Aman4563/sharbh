@@ -1063,6 +1063,49 @@ impl SharbhDesktopView {
                 self.execute_palette_action("view: toggle sidebar")?;
                 Ok(true)
             }
+            "editor.fold_current" => {
+                let _ = self.fold_current()?;
+                Ok(true)
+            }
+            "editor.unfold_current" => {
+                let _ = self.unfold_current()?;
+                Ok(true)
+            }
+            "editor.fold_all" => {
+                self.execute_palette_action("editor: fold all")?;
+                Ok(true)
+            }
+            "editor.unfold_all" => {
+                self.execute_palette_action("editor: unfold all")?;
+                Ok(true)
+            }
+            "editor.fold_level_2" => {
+                let _ = self.fold_level(2)?;
+                Ok(true)
+            }
+            "editor.close_tab" => {
+                if let Some(rel) = self
+                    .workspace
+                    .active_doc
+                    .as_ref()
+                    .map(|d| d.rel_path.clone())
+                {
+                    self.close_editor_tab(&rel);
+                }
+                Ok(true)
+            }
+            "editor.reopen_closed_tab" => {
+                let _ = self.reopen_closed_tab()?;
+                Ok(true)
+            }
+            "editor.next_tab" => {
+                self.execute_palette_action("editor: next tab")?;
+                Ok(true)
+            }
+            "editor.prev_tab" => {
+                self.execute_palette_action("editor: prev tab")?;
+                Ok(true)
+            }
             _ => Ok(false),
         }
     }
@@ -2864,5 +2907,145 @@ impl SharbhDesktopView {
             "Final newline already present.".to_owned()
         };
         Ok(added)
+    }
+
+    /// Collapses the innermost fold range covering the active cursor line.
+    pub fn fold_current(&mut self) -> Result<Option<bool>, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let state = doc.fold_current();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = match state {
+            Some(true) => "Folded current block.".to_owned(),
+            Some(false) => "Current block already folded.".to_owned(),
+            None => "No foldable block at cursor.".to_owned(),
+        };
+        Ok(state)
+    }
+
+    /// Expands the innermost collapsed fold range covering the active cursor line.
+    pub fn unfold_current(&mut self) -> Result<Option<bool>, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let state = doc.unfold_current();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = match state {
+            Some(true) => "Unfolded current block.".to_owned(),
+            Some(false) => "No collapsed block at cursor.".to_owned(),
+            None => "No foldable block at cursor.".to_owned(),
+        };
+        Ok(state)
+    }
+
+    /// Collapses fold ranges at nesting depth `>= level` (1-based) and expands shallower ones.
+    pub fn fold_level(&mut self, level: usize) -> Result<usize, SurfaceError> {
+        let clamped = level.clamp(1, 9);
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let count = doc.fold_level(clamped);
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Folded level {clamped} ({count} range(s) collapsed).");
+        Ok(count)
+    }
+
+    /// Passively imports safe settings and folder report from a `.sublime-project` JSONC string.
+    ///
+    /// Ignores `build_systems` and applies allowlisted `[settings]` live to desktop defaults and
+    /// the active document.
+    pub fn import_sublime_project_text(
+        &mut self,
+        raw_jsonc: &str,
+        allow_external_roots: bool,
+    ) -> Result<(Vec<String>, srx_kit::ImportReport), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let root_str = self
+            .workspace
+            .root
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (folders, settings, report) =
+            srx_kit::import_sublime_project_jsonc(raw_jsonc, &root_str, allow_external_roots)
+                .map_err(|e| {
+                    SurfaceError::Platform(format!("sublime project import failed: {e}"))
+                })?;
+        let prefs = srx_kit::extract_sublime_editor_settings(&settings);
+        if let Some(sz) = prefs.tab_size {
+            self.default_tab_size = sz;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.set_indentation(doc.indentation.use_spaces, sz);
+            }
+        }
+        if let Some(use_spaces) = prefs.translate_tabs_to_spaces {
+            self.default_use_spaces = use_spaces;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.set_indentation(use_spaces, doc.indentation.tab_size);
+            }
+        }
+        if let Some(wrap) = prefs.word_wrap {
+            self.word_wrap = wrap;
+        }
+        if let Some(trim) = prefs.trim_trailing_whitespace_on_save {
+            self.trim_trailing_whitespace_on_save = trim;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.trim_trailing_whitespace_on_save = trim;
+            }
+        }
+        if let Some(eof_nl) = prefs.ensure_newline_at_eof_on_save {
+            self.ensure_newline_at_eof_on_save = eof_nl;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.ensure_newline_at_eof_on_save = eof_nl;
+            }
+        }
+        if self.workspace.active_doc.is_some() {
+            self.workspace.sync_active_doc_into_map();
+        }
+        self.last_sublime_import_report = Some(report.clone());
+        self.status_message = format!(
+            "Sublime project imported: {} folder(s), {} setting(s), {} skipped.",
+            folders.len(),
+            settings.len(),
+            report.skipped_commands.len() + report.rejected_paths.len()
+        );
+        Ok((folders, report))
+    }
+
+    /// Passively imports allowlisted steps from a `.sublime-macro` JSONC string into `last_macro`.
+    pub fn import_sublime_macro_text(
+        &mut self,
+        raw_jsonc: &str,
+        name: &str,
+    ) -> Result<srx_kit::ImportReport, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let (macro_def, report) = srx_kit::import_sublime_macro_jsonc(raw_jsonc, name)
+            .map_err(|e| SurfaceError::Platform(format!("sublime macro import failed: {e}")))?;
+        let step_count = macro_def.steps.len();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.load_macro(macro_def);
+            self.workspace.sync_active_doc_into_map();
+        } else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        }
+        self.last_sublime_import_report = Some(report.clone());
+        self.status_message = format!(
+            "Imported Sublime macro '{name}' ({step_count} step(s), {} skipped).",
+            report.skipped_commands.len()
+        );
+        Ok(report)
     }
 }

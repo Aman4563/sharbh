@@ -7632,7 +7632,10 @@ fn zed_phase26_multifile_workspace_edits_and_workspace_symbols() {
     let _ = std::fs::write(dir.join("extra.rs"), "pub struct GammaWidget;\n");
     assert!(!view.outline_visible);
     view.editor_line_buf.clear();
-    assert!(view.execute_palette_action("lsp: workspace symbols").is_ok());
+    assert!(
+        view.execute_palette_action("lsp: workspace symbols")
+            .is_ok()
+    );
     assert!(view.outline_visible);
     let all_names: Vec<&str> = view
         .shell
@@ -7671,4 +7674,103 @@ fn zed_phase26_multifile_workspace_edits_and_workspace_symbols() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gpui_sublime_wave5m_tab_history_folds_and_project_macro_imports()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5m-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join("a.rs"),
+        "fn outer() {\n    if true {\n        let x = 1;\n    }\n}\n",
+    )?;
+    std::fs::write(dir.join("b.rs"), "fn b() {}\n")?;
+    std::fs::write(dir.join("c.rs"), "fn c() {}\n")?;
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_workspace_file("a.rs")?;
+    view.open_workspace_file("b.rs")?;
+    view.open_workspace_file("c.rs")?;
+    assert_eq!(view.open_tabs, vec!["a.rs", "b.rs", "c.rs"]);
+
+    // Move tab left, close tab, reopen with Primary+Shift+T, close others.
+    assert!(view.move_active_tab(-1));
+    assert_eq!(view.open_tabs, vec!["a.rs", "c.rs", "b.rs"]);
+    view.close_editor_tab("c.rs");
+    assert_eq!(view.open_tabs, vec!["a.rs", "b.rs"]);
+    assert!(view.handle_key_input_full("t", None, false, true, true, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
+        Some("c.rs")
+    );
+    assert_eq!(view.close_other_tabs(), 2);
+    assert_eq!(view.open_tabs, vec!["c.rs"]);
+
+    // Fold level 2, fold/unfold current block via Cmd+Alt+[ / Cmd+Alt+].
+    view.open_workspace_file("a.rs")?;
+    assert_eq!(view.fold_level(2)?, 1);
+    view.select_editor_line(2)?;
+    assert_eq!(view.unfold_current()?, Some(true));
+    assert!(view.handle_key_input_full("[", None, false, true, false, true));
+    assert_eq!(view.fold_current()?, Some(false));
+    assert!(view.handle_key_input_full("]", None, false, true, false, true));
+    assert_eq!(view.unfold_current()?, Some(false));
+
+    // Passive .sublime-project import ignores build_systems and applies settings live.
+    let proj = r#"{
+        "folders": [{ "path": "src" }, { "path": "../escape" }],
+        "build_systems": [{ "cmd": ["sh", "-c", "evil"] }],
+        "settings": { "tab_size": 2, "translate_tabs_to_spaces": true, "word_wrap": "auto" }
+    }"#;
+    let (folders, proj_report) = view.import_sublime_project_text(proj, false)?;
+    assert_eq!(folders, vec!["src"]);
+    assert!(
+        proj_report
+            .skipped_commands
+            .iter()
+            .any(|s| s == "build_systems")
+    );
+    assert_eq!(proj_report.rejected_paths, vec!["../escape"]);
+    assert!(view.word_wrap);
+    assert_eq!(view.default_tab_size, 2);
+
+    // Passive .sublime-macro import loads allowlisted steps and skips unknown ones.
+    let mac = r#"[
+        { "command": "insert", "args": { "characters": "hi" } },
+        { "command": "run_shell_command" }
+    ]"#;
+    let mac_report = view.import_sublime_macro_text(mac, "wave5m")?;
+    assert_eq!(mac_report.skipped_commands, vec!["run_shell_command"]);
+    assert!(view.play_last_macro()? >= 1);
+
+    // TV kiosk refuses project and macro imports.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(matches!(
+        kiosk.import_sublime_project_text(proj, false),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.import_sublime_macro_text(mac, "wave5m"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
 }

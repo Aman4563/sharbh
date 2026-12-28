@@ -440,10 +440,15 @@ impl SharbhDesktopView {
         }
     }
 
-    /// Closes one open editor tab and selects the adjacent tab when present.
+    /// Closes one open editor tab, records it in `closed_tabs`, and selects an adjacent tab.
     pub fn close_editor_tab(&mut self, rel_path: &str) {
         if let Some(pos) = self.open_tabs.iter().position(|p| p == rel_path) {
-            self.open_tabs.remove(pos);
+            let closed = self.open_tabs.remove(pos);
+            self.closed_tabs.retain(|p| p != &closed);
+            if self.closed_tabs.len() >= 32 {
+                self.closed_tabs.remove(0);
+            }
+            self.closed_tabs.push(closed);
             let was_active = self
                 .workspace
                 .active_doc
@@ -461,6 +466,75 @@ impl SharbhDesktopView {
                 }
             }
         }
+    }
+
+    /// Reopens the most recently closed editor tab (`Primary+Shift+T`).
+    pub fn reopen_closed_tab(&mut self) -> Result<Option<String>, SurfaceError> {
+        let Some(rel_path) = self.closed_tabs.pop() else {
+            self.status_message = "No closed tabs to reopen.".to_owned();
+            return Ok(None);
+        };
+        if let Err(err) = self.open_workspace_file(&rel_path) {
+            self.status_message = format!("Could not reopen {rel_path}: {err}");
+            return Err(err);
+        }
+        self.status_message = format!("Reopened tab {rel_path}.");
+        Ok(Some(rel_path))
+    }
+
+    /// Closes every open editor tab except the currently active document.
+    pub fn close_other_tabs(&mut self) -> usize {
+        let Some(active) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return 0;
+        };
+        let to_close: Vec<String> = self
+            .open_tabs
+            .iter()
+            .filter(|p| p.as_str() != active)
+            .cloned()
+            .collect();
+        let count = to_close.len();
+        for rel in to_close {
+            self.close_editor_tab(&rel);
+        }
+        self.status_message = format!("Closed {count} other tab(s).");
+        count
+    }
+
+    /// Moves the active tab left (`delta < 0`) or right (`delta > 0`) in `open_tabs`.
+    pub fn move_active_tab(&mut self, delta: isize) -> bool {
+        if self.open_tabs.len() <= 1 || delta == 0 {
+            return false;
+        }
+        let Some(active) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return false;
+        };
+        let Some(idx) = self.open_tabs.iter().position(|p| p == &active) else {
+            return false;
+        };
+        let len = self.open_tabs.len();
+        let target = if delta < 0 {
+            idx.saturating_sub(delta.unsigned_abs())
+        } else {
+            idx.saturating_add(delta.unsigned_abs()).min(len - 1)
+        };
+        if target == idx {
+            return false;
+        }
+        let item = self.open_tabs.remove(idx);
+        self.open_tabs.insert(target, item);
+        self.status_message = format!("Moved tab {active} to slot {}.", target + 1);
+        true
     }
 
     /// Returns `true` when the active terminal needs a `SIGWINCH` resize RPC.

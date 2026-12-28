@@ -158,8 +158,18 @@ impl SharbhDesktopView {
             ("Editor: Undo", "Cmd+Z", "undo"),
             ("Editor: Redo", "Cmd+Shift+Z", "redo"),
             ("Editor: Toggle Fold", "Fold", "chevron-right"),
+            ("Editor: Fold Current", "Cmd+Alt+[", "chevron-right"),
+            ("Editor: Unfold Current", "Cmd+Alt+]", "chevron-down"),
+            ("Editor: Fold Level 1", "Fold", "chevron-right"),
+            ("Editor: Fold Level 2", "Cmd+K Cmd+2", "chevron-right"),
+            ("Editor: Fold Level 3", "Cmd+K Cmd+3", "chevron-right"),
             ("Editor: Fold All", "Fold", "chevron-right"),
             ("Editor: Unfold All", "Fold", "chevron-down"),
+            ("Editor: Close Tab", "Cmd+W", "x"),
+            ("Editor: Close Other Tabs", "Tab", "x"),
+            ("Editor: Reopen Closed Tab", "Cmd+Shift+T", "undo"),
+            ("Editor: Move Tab Left", "Tab", "chevron-left"),
+            ("Editor: Move Tab Right", "Tab", "chevron-right"),
             ("Editor: Keymap Standard", "Keymap", "code"),
             ("Editor: Keymap Sublime", "Keymap", "code"),
             ("Editor: Show Sublime Snippets", "Sublime", "code"),
@@ -787,6 +797,46 @@ impl SharbhDesktopView {
             }
             "Editor: Toggle Fold" => {
                 let res = self.execute_palette_action("editor: toggle fold");
+                self.apply_action_status(res);
+            }
+            "Editor: Fold Current" => {
+                let res = self.execute_palette_action("editor: fold current");
+                self.apply_action_status(res);
+            }
+            "Editor: Unfold Current" => {
+                let res = self.execute_palette_action("editor: unfold current");
+                self.apply_action_status(res);
+            }
+            "Editor: Fold Level 1" => {
+                let res = self.execute_palette_action("editor: fold level 1");
+                self.apply_action_status(res);
+            }
+            "Editor: Fold Level 2" => {
+                let res = self.execute_palette_action("editor: fold level 2");
+                self.apply_action_status(res);
+            }
+            "Editor: Fold Level 3" => {
+                let res = self.execute_palette_action("editor: fold level 3");
+                self.apply_action_status(res);
+            }
+            "Editor: Close Tab" => {
+                let res = self.execute_palette_action("editor: close tab");
+                self.apply_action_status(res);
+            }
+            "Editor: Close Other Tabs" => {
+                let res = self.execute_palette_action("editor: close other tabs");
+                self.apply_action_status(res);
+            }
+            "Editor: Reopen Closed Tab" => {
+                let res = self.execute_palette_action("editor: reopen closed tab");
+                self.apply_action_status(res);
+            }
+            "Editor: Move Tab Left" => {
+                let res = self.execute_palette_action("editor: move tab left");
+                self.apply_action_status(res);
+            }
+            "Editor: Move Tab Right" => {
+                let res = self.execute_palette_action("editor: move tab right");
                 self.apply_action_status(res);
             }
             "Editor: Fold All" => {
@@ -1949,6 +1999,46 @@ impl SharbhDesktopView {
                     .clone();
                     let _ = self.open_workspace_file(&prev);
                 }
+            }
+            "editor: fold current" => {
+                let _ = self.fold_current()?;
+            }
+            "editor: unfold current" => {
+                let _ = self.unfold_current()?;
+            }
+            "editor: fold level 1" => {
+                let _ = self.fold_level(1)?;
+            }
+            "editor: fold level 2" => {
+                let _ = self.fold_level(2)?;
+            }
+            "editor: fold level 3" => {
+                let _ = self.fold_level(3)?;
+            }
+            "editor: fold level 4" => {
+                let _ = self.fold_level(4)?;
+            }
+            "editor: close tab" => {
+                if let Some(rel) = self
+                    .workspace
+                    .active_doc
+                    .as_ref()
+                    .map(|d| d.rel_path.clone())
+                {
+                    self.close_editor_tab(&rel);
+                }
+            }
+            "editor: close other tabs" => {
+                let _ = self.close_other_tabs();
+            }
+            "editor: reopen closed tab" => {
+                let _ = self.reopen_closed_tab()?;
+            }
+            "editor: move tab left" => {
+                let _ = self.move_active_tab(-1);
+            }
+            "editor: move tab right" => {
+                let _ = self.move_active_tab(1);
             }
             "workspace: toggle bottom dock" => {
                 self.workspace.splits.toggle_dock(

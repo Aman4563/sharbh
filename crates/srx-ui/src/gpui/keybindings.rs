@@ -469,12 +469,24 @@ impl SharbhDesktopView {
                             "Sidebar visible.".to_owned()
                         };
                     }
-                    "0" => {
+                    "0" | "j" => {
                         let res = self.execute_palette_action("editor: unfold all");
                         self.apply_action_status(res);
                     }
                     "1" => {
                         let res = self.execute_palette_action("editor: fold all");
+                        self.apply_action_status(res);
+                    }
+                    "2" => {
+                        let res = self.execute_palette_action("editor: fold level 2");
+                        self.apply_action_status(res);
+                    }
+                    "3" => {
+                        let res = self.execute_palette_action("editor: fold level 3");
+                        self.apply_action_status(res);
+                    }
+                    "4" => {
+                        let res = self.execute_palette_action("editor: fold level 4");
                         self.apply_action_status(res);
                     }
                     "v" => {
@@ -532,6 +544,11 @@ impl SharbhDesktopView {
                 }
                 "j" if !shift => {
                     self.toggle_terminal_drawer();
+                    return true;
+                }
+                "t" if shift && self.active_input != InputTarget::TerminalLive => {
+                    let res = self.reopen_closed_tab().map(|_| ());
+                    self.apply_action_status(res);
                     return true;
                 }
                 "t" if !shift
@@ -659,6 +676,16 @@ impl SharbhDesktopView {
         if self.active_stage_overlay.is_none() && self.active_input != InputTarget::TerminalLive {
             if !mod_primary && alt && !shift && lower_key == "z" {
                 let res = self.toggle_word_wrap().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && alt && !shift && (lower_key == "[" || lower_key == "bracketleft") {
+                let res = self.fold_current().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && alt && !shift && (lower_key == "]" || lower_key == "bracketright") {
+                let res = self.unfold_current().map(|_| ());
                 self.apply_action_status(res);
                 return true;
             }

@@ -8,7 +8,7 @@ pub use crate::csp::{FORBIDDEN_WASM_RUNTIME_TOKENS, validate_bundle_hygiene, val
 use crate::error::WebError;
 use srx_editor::{
     ByteOffset, CaseTransform, CompoundGotoQuery, CopyCutPayload, CursorSelection, EditorSession,
-    FindError, IndentationStyle, LineEnding, LinePermuteOp, MAX_MULTI_CURSOR_LIMIT,
+    FindError, FoldIndex, IndentationStyle, LineEnding, LinePermuteOp, MAX_MULTI_CURSOR_LIMIT,
     MAX_REPLACE_EXPANDED_COMPACT_BYTES, MAX_UNDO_BYTES, MultiCursorState, RopeBuffer,
     SnippetContext, TextBuffer, TextEdit, build_convert_indentation_edits,
     build_ensure_final_newline_edit, build_regex_replace_edits,
@@ -619,6 +619,7 @@ pub struct WebEditorIsland {
     pub indentation: IndentationStyle,
     pub word_wrap: bool,
     pub clipboard: Option<CopyCutPayload>,
+    pub folds: FoldIndex,
     edit_ts_seq: u64,
 }
 
@@ -627,6 +628,8 @@ impl WebEditorIsland {
     pub fn open_text(rel_path: impl Into<String>, text: &str) -> Self {
         let buffer = RopeBuffer::from_str(text);
         let indentation = detect_indentation(&buffer, 4);
+        let mut folds = FoldIndex::new();
+        folds.recompute(&buffer);
         let session = EditorSession::new(
             buffer,
             WEB_MAX_EDITABLE_BYTES,
@@ -642,6 +645,7 @@ impl WebEditorIsland {
             indentation,
             word_wrap: false,
             clipboard: None,
+            folds,
             edit_ts_seq: 1,
         }
     }
@@ -978,6 +982,47 @@ impl WebEditorIsland {
     pub fn toggle_word_wrap(&mut self) -> bool {
         self.word_wrap = !self.word_wrap;
         self.word_wrap
+    }
+
+    /// Deletes from each cursor to the start (`to_end == false`) or end of its line.
+    pub fn delete_to_line_boundary(&mut self, to_end: bool) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_delete_to_line_boundary_edits(&self.session.buffer, to_end)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("delete_to_line_boundary", edits, after, false)
+    }
+
+    /// Deletes an empty auto-closed pair around carets, or falls back to standard backspace.
+    pub fn smart_backspace(&mut self) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_smart_backspace_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if !edits.is_empty() {
+            return self.apply_cursor_edits("smart_backspace", edits, after, false);
+        }
+        self.backspace()
+    }
+
+    /// Recomputes and collapses every fold range in the island buffer.
+    pub fn fold_all(&mut self) {
+        self.folds.recompute(&self.session.buffer);
+        self.folds.fold_all();
+    }
+
+    /// Recomputes and expands every fold range in the island buffer.
+    pub fn unfold_all(&mut self) {
+        self.folds.recompute(&self.session.buffer);
+        self.folds.unfold_all();
+    }
+
+    /// Recomputes folds and collapses ranges at nesting depth `>= level` (1-based).
+    pub fn fold_level(&mut self, level: usize) -> usize {
+        self.folds.recompute(&self.session.buffer);
+        self.folds.fold_level(level.clamp(1, 9))
     }
 
     /// Undoes the active transaction.
@@ -1706,6 +1751,32 @@ mod issue_1291_tests {
         island.transform_case(CaseTransform::Upper)?;
         island.sort_lines(LinePermuteOp::SortAsc)?;
         assert!(island.text().contains("BAR") || island.text().contains("bar"));
+        Ok(())
+    }
+
+    #[test]
+    fn wave5m_web_editor_island_folds_and_line_boundary_ops()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut island = WebEditorIsland::open_text(
+            "main.rs",
+            "fn outer() {\n    if true {\n        let x = 1;\n    }\n}\n",
+        );
+        assert_eq!(island.fold_level(2), 1);
+        assert!(island.folds.is_line_hidden(2));
+        island.unfold_all();
+        assert!(!island.folds.is_line_hidden(2));
+        island.fold_all();
+        assert!(island.folds.is_collapsed(0));
+
+        let mut pair_island = WebEditorIsland::open_text("p.rs", "()");
+        set_cursors(&mut pair_island, vec![sel(1, 1)]);
+        pair_island.smart_backspace()?;
+        assert_eq!(pair_island.text(), "");
+
+        let mut line_island = WebEditorIsland::open_text("l.rs", "hello world");
+        set_cursors(&mut line_island, vec![sel(5, 5)]);
+        line_island.delete_to_line_boundary(true)?;
+        assert_eq!(line_island.text(), "hello");
         Ok(())
     }
 }

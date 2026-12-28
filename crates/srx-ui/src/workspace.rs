@@ -2545,6 +2545,21 @@ impl EditorDocument {
         self.folds.toggle_fold(self.cursor_line as u64)
     }
 
+    /// Collapses the innermost fold range covering the cursor line.
+    pub fn fold_current(&mut self) -> Option<bool> {
+        self.folds.fold_at_line(self.cursor_line as u64)
+    }
+
+    /// Expands the innermost collapsed fold range covering the cursor line.
+    pub fn unfold_current(&mut self) -> Option<bool> {
+        self.folds.unfold_at_line(self.cursor_line as u64)
+    }
+
+    /// Collapses fold ranges at nesting depth `>= level` (1-based) and expands shallower ranges.
+    pub fn fold_level(&mut self, level: usize) -> usize {
+        self.folds.fold_level(level)
+    }
+
     /// Collapses every fold range in this document.
     pub fn fold_all(&mut self) {
         self.folds.fold_all();

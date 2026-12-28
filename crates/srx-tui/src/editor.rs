@@ -15,9 +15,9 @@ use srx_kit::{
     HOT_EXIT_MAX_BUFFER_COMPACT_BYTES, HOT_EXIT_SCHEMA_VERSION, HotExitDeltaEntry, HotExitManifest,
     ImportReport, ImportedSublimeBundle, KeybindingRule, KeymapPreset, SafetyCapsuleLock,
     SublimeColorScheme, SublimeSnippet, import_sublime_color_scheme_jsonc,
-    import_sublime_keymap_jsonc, import_sublime_snippet_xml, load_sublime_bundle_file,
-    parse_imported_sublime_bundle_toml, profile_hash_8hex, read_manifest_or_quarantine,
-    write_manifest_atomic,
+    import_sublime_keymap_jsonc, import_sublime_macro_jsonc, import_sublime_project_jsonc,
+    import_sublime_snippet_xml, load_sublime_bundle_file, parse_imported_sublime_bundle_toml,
+    profile_hash_8hex, read_manifest_or_quarantine, write_manifest_atomic,
 };
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::CharOffset;
@@ -1769,7 +1769,17 @@ impl TuiEditorState {
             "view.toggle_word_wrap" => {
                 let _ = self.toggle_word_wrap();
             }
-            "view.toggle_minimap" | "view.toggle_sidebar" => {
+            "view.toggle_minimap"
+            | "view.toggle_sidebar"
+            | "editor.fold_current"
+            | "editor.unfold_current"
+            | "editor.fold_all"
+            | "editor.unfold_all"
+            | "editor.fold_level_2"
+            | "editor.close_tab"
+            | "editor.reopen_closed_tab"
+            | "editor.next_tab"
+            | "editor.prev_tab" => {
                 self.status_message = format!("Requested {cmd_id}.");
             }
             _ => return Ok(None),
@@ -1797,6 +1807,59 @@ impl TuiEditorState {
             }
             Some(bundle) => Ok(self.apply_imported_sublime_bundle(bundle)),
         }
+    }
+
+    /// Passively imports safe folders and editor settings from `.sublime-project` JSONC.
+    pub fn import_sublime_project(
+        &mut self,
+        raw_jsonc: &str,
+        project_root: &str,
+        allow_external_roots: bool,
+    ) -> Result<(Vec<String>, ImportReport), TuiError> {
+        let (folders, settings, report) =
+            import_sublime_project_jsonc(raw_jsonc, project_root, allow_external_roots).map_err(
+                |e| TuiError::EditorError {
+                    detail: format!("sublime project import failed: {e}"),
+                },
+            )?;
+        let prefs = srx_kit::extract_sublime_editor_settings(&settings);
+        if let Some(sz) = prefs.tab_size {
+            self.indentation.tab_size = sz;
+        }
+        if let Some(use_spaces) = prefs.translate_tabs_to_spaces {
+            self.indentation.use_spaces = use_spaces;
+        }
+        if let Some(wrap) = prefs.word_wrap {
+            self.word_wrap = wrap;
+        }
+        if let Some(trim) = prefs.trim_trailing_whitespace_on_save {
+            self.trim_trailing_whitespace_on_save = trim;
+        }
+        if let Some(eof_nl) = prefs.ensure_newline_at_eof_on_save {
+            self.ensure_newline_at_eof_on_save = eof_nl;
+        }
+        self.status_message = format!(
+            "Sublime project imported: {} folder(s), {} setting(s).",
+            folders.len(),
+            settings.len()
+        );
+        Ok((folders, report))
+    }
+
+    /// Passively imports allowlisted `.sublime-macro` steps into `recorded_macro`.
+    pub fn import_sublime_macro(
+        &mut self,
+        raw_jsonc: &str,
+        name: &str,
+    ) -> Result<ImportReport, TuiError> {
+        let (macro_def, report) =
+            import_sublime_macro_jsonc(raw_jsonc, name).map_err(|e| TuiError::EditorError {
+                detail: format!("sublime macro import failed: {e}"),
+            })?;
+        let count = macro_def.steps.len();
+        self.recorded_macro = Some(macro_def);
+        self.status_message = format!("Imported Sublime macro '{name}' ({count} step(s)).");
+        Ok(report)
     }
 
     /// Returns WCAG AA-verified `(foreground_rgb, background_rgb)` for TrueColor TUI rendering.
@@ -2331,6 +2394,37 @@ ensure_newline_at_eof_on_save = true
         assert!(!ed.word_wrap);
         assert!(ed.trim_trailing_whitespace_on_save);
         assert!(ed.ensure_newline_at_eof_on_save);
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5m_project_and_macro_imports() -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("main.rs", "");
+        let proj = r#"{
+            "folders": [{ "path": "src" }, { "path": "../secret" }],
+            "build_systems": [{ "cmd": ["sh"] }],
+            "settings": { "tab_size": 2, "translate_tabs_to_spaces": true, "word_wrap": true }
+        }"#;
+        let (folders, proj_report) = ed.import_sublime_project(proj, "/ws/app", false)?;
+        assert_eq!(folders, vec!["src"]);
+        assert!(
+            proj_report
+                .skipped_commands
+                .iter()
+                .any(|s| s == "build_systems")
+        );
+        assert_eq!(ed.indentation.tab_size, 2);
+        assert!(ed.indentation.use_spaces);
+        assert!(ed.word_wrap);
+
+        let mac = r#"[
+            { "command": "insert", "args": { "characters": "ok" } },
+            { "command": "exec" }
+        ]"#;
+        let mac_report = ed.import_sublime_macro(mac, "m5")?;
+        assert_eq!(mac_report.skipped_commands, vec!["exec"]);
+        assert!(ed.play_recorded_macro()? >= 1);
+        assert_eq!(ed.text(), "ok");
         Ok(())
     }
 }

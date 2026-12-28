@@ -77,6 +77,12 @@ pub const CMD_SET_LINE_ENDING: u32 = 25;
 pub const CMD_TRIM_TRAILING_WHITESPACE: u32 = 26;
 pub const CMD_ENSURE_FINAL_NEWLINE: u32 = 27;
 pub const CMD_TOGGLE_WORD_WRAP: u32 = 28;
+pub const CMD_DETECT_INDENTATION: u32 = 29;
+pub const CMD_DELETE_TO_LINE_BOUNDARY: u32 = 30;
+pub const CMD_SMART_BACKSPACE: u32 = 31;
+pub const CMD_FOLD_ALL: u32 = 32;
+pub const CMD_UNFOLD_ALL: u32 = 33;
+pub const CMD_FOLD_LEVEL: u32 = 34;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1350,6 +1356,31 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                 host.last_count = u32::from(island.toggle_word_wrap());
                 Ok(None)
             }
+            CMD_DETECT_INDENTATION => {
+                let style = island.detect_indentation();
+                Ok(Some(style.label()))
+            }
+            CMD_DELETE_TO_LINE_BOUNDARY => island
+                .delete_to_line_boundary(arg != 0)
+                .map(|()| None)
+                .map_err(|e| e.to_string()),
+            CMD_SMART_BACKSPACE => island
+                .smart_backspace()
+                .map(|()| None)
+                .map_err(|e| e.to_string()),
+            CMD_FOLD_ALL => {
+                island.fold_all();
+                Ok(None)
+            }
+            CMD_UNFOLD_ALL => {
+                island.unfold_all();
+                Ok(None)
+            }
+            CMD_FOLD_LEVEL => {
+                host.last_count =
+                    u32::try_from(island.fold_level(arg as usize)).unwrap_or(u32::MAX);
+                Ok(None)
+            }
             _ => return RC_OUT_OF_RANGE,
         };
         match res {
@@ -1805,6 +1836,36 @@ mod tests {
         assert_eq!(s2["next_seq"], 1);
         assert_eq!(s2["cursor_col"], 0);
         assert_eq!(s2["cursor_row"], 0);
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave5m_wasm_abi_folds_detect_indent_and_line_boundary() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        assert_eq!(srx_web_editor_abi_version(), 1);
+
+        let src = b"main.rsfn a() {\n  if true {\n    let x = 1;\n  }\n}\n";
+        assert_eq!(wasm_abi_write_input(src), RC_OK);
+        assert_eq!(srx_web_editor_open(7, (src.len() - 7) as u32), RC_OK);
+
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_DETECT_INDENTATION, 0),
+            RC_OK
+        );
+        let label = String::from_utf8(wasm_abi_read_output()).unwrap_or_default();
+        assert_eq!(label, "Spaces: 2");
+        assert_eq!(srx_web_editor_last_count(), label.len() as u32);
+
+        assert_eq!(srx_web_editor_exec_command(CMD_FOLD_LEVEL, 2), RC_OK);
+        assert_eq!(srx_web_editor_last_count(), 1);
+        assert_eq!(srx_web_editor_exec_command(CMD_UNFOLD_ALL, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_FOLD_ALL, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SMART_BACKSPACE, 0), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_DELETE_TO_LINE_BOUNDARY, 1),
+            RC_OK
+        );
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }
