@@ -166,12 +166,65 @@ fn saved_mode_is_offline(state_dir: &Path) -> bool {
     })
 }
 
+fn user_config_egress_is_airgap(config_path: Option<&Path>) -> bool {
+    const MAX_USER_CONFIG_BYTES: u64 = 256 * 1024;
+    let resolved = config_path.map(Path::to_path_buf).or_else(|| {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.join("srx").join("config.toml"))
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(|p| p.join(".config").join("srx").join("config.toml"))
+            })
+    });
+    let Some(path) = resolved else {
+        return false;
+    };
+    let Ok(meta) = fs::symlink_metadata(&path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return false;
+    }
+    if meta.len() > MAX_USER_CONFIG_BYTES {
+        return false;
+    }
+    let Ok(raw) = read_utf8_capped(&path, MAX_USER_CONFIG_BYTES, "user config.toml") else {
+        return false;
+    };
+    matches!(
+        srx_kernel::read_network_egress_tier_from_toml(&raw),
+        Ok(Some(EgressTier::AirgapLocal))
+    )
+}
+
+enum CredentialSource {
+    /// Resolved strictly inside `srx-proxy` via `OsKeychainBrokerResolver` (zero secret bytes in `srxd`).
+    KeychainRef(String),
+    /// Legacy local `state_dir/byok/<ENV>` file fallback.
+    VaultSecret {
+        slot: &'static str,
+        secret: zeroize::Zeroizing<String>,
+    },
+}
+
 struct VaultCredential {
-    slot: &'static str,
-    secret: String,
+    source: CredentialSource,
     upstream_host: &'static str,
     upstream_base: &'static str,
     protocol: &'static str,
+}
+
+impl VaultCredential {
+    fn slot(&self) -> &str {
+        match &self.source {
+            CredentialSource::KeychainRef(uri) => uri.as_str(),
+            CredentialSource::VaultSecret { slot, .. } => slot,
+        }
+    }
 }
 
 fn provider_route(
@@ -203,8 +256,10 @@ fn credential_from_secret(env_key: &str, secret: String) -> Option<VaultCredenti
         return None;
     }
     Some(VaultCredential {
-        slot,
-        secret,
+        source: CredentialSource::VaultSecret {
+            slot,
+            secret: zeroize::Zeroizing::new(secret),
+        },
         upstream_host: host,
         upstream_base: base,
         protocol,
@@ -247,6 +302,18 @@ fn provider_env_for_name(provider: &str) -> Option<&'static str> {
     }
 }
 
+fn keychain_credential_from_ref(env_key: &str, auth_kind: &str) -> Option<VaultCredential> {
+    let (_default_slot, host, base, protocol) = provider_route(env_key)?;
+    let (service, account) = srx_sandbox_sys::parse_os_keyring_ref(auth_kind)?;
+    let canonical_uri = format!("keychain://{service}/{account}");
+    Some(VaultCredential {
+        source: CredentialSource::KeychainRef(canonical_uri),
+        upstream_host: host,
+        upstream_base: base,
+        protocol,
+    })
+}
+
 fn read_keyring_credential(runtime: &DaemonRuntime) -> Option<VaultCredential> {
     let rows = {
         let db = runtime.kernel_db.lock().ok()?;
@@ -256,13 +323,7 @@ fn read_keyring_credential(runtime: &DaemonRuntime) -> Option<VaultCredential> {
         let Some(env_key) = provider_env_for_name(&row.provider) else {
             continue;
         };
-        let Some((service, account)) = srx_sandbox_sys::parse_os_keyring_ref(&row.auth_kind) else {
-            continue;
-        };
-        let Some(secret) = srx_sandbox_sys::read_os_keyring_secret(&service, &account) else {
-            continue;
-        };
-        if let Some(cred) = credential_from_secret(env_key, secret) {
+        if let Some(cred) = keychain_credential_from_ref(env_key, &row.auth_kind) {
             return Some(cred);
         }
     }
@@ -336,7 +397,7 @@ fn spawn_cloud_proxy(
             scheme: "https".to_owned(),
             host: cred.upstream_host.to_owned(),
             path_prefix: "/v1/".to_owned(),
-            credential_slot: cred.slot.to_owned(),
+            credential_slot: cred.slot().to_owned(),
             account_handle_header: None,
             require_cedar_permit: false,
             max_redirects: 0,
@@ -352,7 +413,12 @@ fn spawn_cloud_proxy(
     })
     .to_string();
     write_private_file(&cfg_path, &cfg_json)?;
-    let broker = serde_json::json!({ cred.slot: cred.secret }).to_string();
+    let broker_payload = match &cred.source {
+        CredentialSource::KeychainRef(_) => None,
+        CredentialSource::VaultSecret { slot, secret } => {
+            Some(zeroize::Zeroizing::new(serde_json::json!({ *slot: secret.as_str() }).to_string()))
+        }
+    };
     let mut cmd = Command::new(&proxy_bin);
     cmd.env_clear()
         .args([
@@ -360,11 +426,13 @@ fn spawn_cloud_proxy(
             &hex_encode(&pubkey),
             "--config-json",
         ])
-        .arg(&cfg_path)
-        .arg("--broker-stdin-json")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .arg(&cfg_path);
+    if broker_payload.is_some() {
+        cmd.arg("--broker-stdin-json").stdin(Stdio::piped());
+    } else {
+        cmd.stdin(Stdio::null());
+    }
+    cmd.stdout(Stdio::piped()).stderr(Stdio::null());
     for key in ["PATH", "HOME", "TMPDIR", "LANG"] {
         if let Some(val) = std::env::var_os(key) {
             cmd.env(key, val);
@@ -373,7 +441,9 @@ fn spawn_cloud_proxy(
     let mut child = cmd
         .spawn()
         .map_err(|e| DaemonError::Io(format!("spawn srx-proxy: {e}")))?;
-    if let Some(mut stdin) = child.stdin.take() {
+    if let Some(broker) = broker_payload
+        && let Some(mut stdin) = child.stdin.take()
+    {
         stdin
             .write_all(broker.as_bytes())
             .map_err(|e| DaemonError::Io(format!("write proxy broker FD: {e}")))?;
@@ -584,7 +654,9 @@ impl DaemonRuntime {
             );
         };
         let airgap = env_flag_truthy("SRX_AIRGAP");
-        let offline_mode = saved_mode_is_offline(&self.config.state_dir) || airgap;
+        let offline_mode = saved_mode_is_offline(&self.config.state_dir)
+            || airgap
+            || user_config_egress_is_airgap(None);
         let mut cloud_proxy = None;
         let (host, port, protocol) = if let Some(endpoint) =
             llm_endpoint(&self.config.state_dir, offline_mode)
@@ -1411,6 +1483,41 @@ mod tests {
             super::session_action_bucket(&dir, "sess-sym", false),
             "ready"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn user_config_egress_and_keychain_ref_source_honor_custody_boundary() {
+        let dir = std::env::temp_dir().join(format!("srxd-cuj1-egress-{}", uuid::Uuid::now_v7()));
+        fs::create_dir_all(&dir).ok();
+        let cfg = dir.join("config.toml");
+        assert!(!super::user_config_egress_is_airgap(Some(&cfg)));
+
+        fs::write(&cfg, "[network]\negress_tier = \"airgap-local\"\n").ok();
+        assert!(super::user_config_egress_is_airgap(Some(&cfg)));
+
+        fs::write(&cfg, "[network]\negress_tier = \"cloud-proxy\"\n").ok();
+        assert!(!super::user_config_egress_is_airgap(Some(&cfg)));
+
+        #[cfg(unix)]
+        {
+            let real = dir.join("real.toml");
+            fs::write(&real, "[network]\negress_tier = \"airgap-local\"\n").ok();
+            let link = dir.join("link.toml");
+            std::os::unix::fs::symlink(&real, &link).ok();
+            assert!(!super::user_config_egress_is_airgap(Some(&link)));
+        }
+
+        let keys = srx_sandbox_sys::PROVIDER_API_KEY_ENV;
+        if let Some(anth) = keys.get(1) {
+            let cred = super::keychain_credential_from_ref(anth, "keychain:srx-anthropic/work");
+            assert!(cred.is_some());
+            if let Some(cred) = cred {
+                assert_eq!(cred.slot(), "keychain://srx-anthropic/work");
+                assert!(matches!(cred.source, super::CredentialSource::KeychainRef(_)));
+            }
+            assert!(super::keychain_credential_from_ref(anth, "sk-raw-secret").is_none());
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }
