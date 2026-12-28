@@ -540,6 +540,16 @@ impl IdentityStore {
                 "identity genesis_pk length out of bounds".to_owned(),
             ));
         }
+        if row.genesis_pk.iter().all(|&b| b == 0) {
+            return Err(KernelError::Storage(
+                "identity genesis_pk must not be all-zero".to_owned(),
+            ));
+        }
+        if row.created_ns <= 0 {
+            return Err(KernelError::Storage(
+                "identity created_ns must be positive".to_owned(),
+            ));
+        }
         let conn = self.lock()?;
         let existing: Option<(Vec<u8>, Vec<u8>, Vec<u8>)> = conn
             .query_row(
@@ -620,9 +630,32 @@ impl IdentityStore {
                 "id_log parent_hashes exceeds limit".to_owned(),
             ));
         }
+        let mut seen_parents = std::collections::BTreeSet::new();
+        for parent in &entry.parent_hashes {
+            if *parent == [0u8; 32] {
+                return Err(KernelError::Storage(
+                    "id_log parent hash must not be all-zero".to_owned(),
+                ));
+            }
+            if *parent == entry.entry_hash {
+                return Err(KernelError::Storage(
+                    "id_log entry must not reference itself as parent".to_owned(),
+                ));
+            }
+            if !seen_parents.insert(*parent) {
+                return Err(KernelError::Storage(
+                    "id_log parent_hashes must not contain duplicates".to_owned(),
+                ));
+            }
+        }
         if entry.signer_pk.is_empty() || entry.signer_pk.len() > MAX_IDENTITY_KEY_BYTES {
             return Err(KernelError::Storage(
                 "id_log signer_pk length out of bounds".to_owned(),
+            ));
+        }
+        if entry.signer_pk.iter().all(|&b| b == 0) {
+            return Err(KernelError::Storage(
+                "id_log signer_pk must not be all-zero".to_owned(),
             ));
         }
         if entry.sig.is_empty() || entry.sig.len() > MAX_IDENTITY_KEY_BYTES {
@@ -630,9 +663,19 @@ impl IdentityStore {
                 "id_log signature length out of bounds".to_owned(),
             ));
         }
+        if entry.sig.iter().all(|&b| b == 0) {
+            return Err(KernelError::Storage(
+                "id_log signature must not be all-zero".to_owned(),
+            ));
+        }
         if entry.payload_jcs.len() > MAX_ID_LOG_PAYLOAD_BYTES {
             return Err(KernelError::Storage(
                 "id_log payload_jcs exceeds size cap".to_owned(),
+            ));
+        }
+        if entry.payload_jcs.to_ascii_lowercase().contains("srx-rk1-") {
+            return Err(KernelError::Storage(
+                "id_log payload_jcs must not contain recovery-kit material".to_owned(),
             ));
         }
         let parent_hashes_hex: Vec<String> =
@@ -800,15 +843,26 @@ impl IdentityStore {
                 "vault last_head_hash must not be all-zero".to_owned(),
             ));
         }
+        if updated_ns <= 0 {
+            return Err(KernelError::Storage(
+                "vault updated_ns must be positive".to_owned(),
+            ));
+        }
         if wraps.len() > MAX_VAULT_WRAPS_PER_EPOCH {
             return Err(KernelError::Storage(
                 "vault wraps exceed per-epoch limit".to_owned(),
             ));
         }
+        let mut seen_recipients = std::collections::BTreeSet::new();
         for (recipient_id, stanza_bytes) in wraps {
             if *recipient_id == [0u8; 32] {
                 return Err(KernelError::Storage(
                     "vault wrap recipient_id must not be all-zero".to_owned(),
+                ));
+            }
+            if !seen_recipients.insert(*recipient_id) {
+                return Err(KernelError::Storage(
+                    "vault wraps must not contain duplicate recipient_id".to_owned(),
                 ));
             }
             if stanza_bytes.is_empty() || stanza_bytes.len() > MAX_DEK_STANZA_BYTES {
@@ -1011,6 +1065,11 @@ impl IdentityStore {
         if vault_epoch == 0 {
             return Err(KernelError::Storage(
                 "purge tombstone vault_epoch must be positive".to_owned(),
+            ));
+        }
+        if purged_ns <= 0 {
+            return Err(KernelError::Storage(
+                "purge tombstone purged_ns must be positive".to_owned(),
             ));
         }
         let epoch_i64 = i64::try_from(vault_epoch)

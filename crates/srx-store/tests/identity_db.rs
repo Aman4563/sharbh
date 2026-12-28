@@ -526,3 +526,110 @@ fn identity_db_rejects_malformed_federation_zero_revoke_and_rk_profile_slug() {
     drop(store);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn identity_db_rejects_zero_keys_bad_parents_duplicate_wraps_and_non_positive_timestamps() {
+    let dir = temp_dir("invariants");
+    let path = dir.join("srx-identity.db");
+    let store = IdentityStore::open(&path).unwrap_or_else(|e| panic!("open identity db: {e}"));
+
+    assert!(
+        store
+            .init_root(&IdentityRootRow {
+                srx_id: [0x11; 32],
+                genesis_pk: vec![0u8; 32],
+                pk_rec_x25519: [0x33; 32],
+                min_envelope_ver: 1,
+                created_ns: 1,
+            })
+            .is_err()
+    );
+    for bad_ts in [0, -1] {
+        assert!(
+            store
+                .init_root(&IdentityRootRow {
+                    srx_id: [0x11; 32],
+                    genesis_pk: vec![0x22; 32],
+                    pk_rec_x25519: [0x33; 32],
+                    min_envelope_ver: 1,
+                    created_ns: bad_ts,
+                })
+                .is_err()
+        );
+    }
+
+    store
+        .init_root(&IdentityRootRow {
+            srx_id: [0x11; 32],
+            genesis_pk: vec![0x22; 32],
+            pk_rec_x25519: [0x33; 32],
+            min_envelope_ver: 1,
+            created_ns: 1,
+        })
+        .unwrap_or_else(|e| panic!("init root: {e}"));
+
+    let base_entry = sample_entry(0x55);
+    let bad_entries = [
+        IdLogEntry {
+            signer_pk: vec![0u8; 32],
+            ..base_entry.clone()
+        },
+        IdLogEntry {
+            sig: vec![0u8; 64],
+            ..base_entry.clone()
+        },
+        IdLogEntry {
+            parent_hashes: vec![[0u8; 32]],
+            ..base_entry.clone()
+        },
+        IdLogEntry {
+            parent_hashes: vec![base_entry.entry_hash],
+            ..base_entry.clone()
+        },
+        IdLogEntry {
+            parent_hashes: vec![[0x12; 32], [0x12; 32]],
+            ..base_entry.clone()
+        },
+        IdLogEntry {
+            payload_jcs: "{\"note\":\"SRX-RK1-UPPER\"}".to_owned(),
+            ..base_entry.clone()
+        },
+        IdLogEntry {
+            payload_jcs: "{\"note\":\"srx-rk1-lower\"}".to_owned(),
+            ..base_entry
+        },
+    ];
+    for entry in &bad_entries {
+        assert!(
+            store.append_id_log(entry).is_err(),
+            "expected malformed id_log entry rejected: {entry:?}"
+        );
+    }
+
+    for bad_ts in [0, -5] {
+        assert!(
+            store
+                .rotate_vault_epoch(VaultId::AppearanceWallboard, 1, 1, [0x44; 32], bad_ts, &[])
+                .is_err()
+        );
+    }
+    assert!(
+        store
+            .rotate_vault_epoch(
+                VaultId::AppearanceWallboard,
+                1,
+                1,
+                [0x44; 32],
+                10,
+                &[([0x77; 32], vec![1]), ([0x77; 32], vec![2])],
+            )
+            .is_err()
+    );
+
+    for bad_ts in [0, -10] {
+        assert!(store.record_purge_tombstone([0x88; 32], 1, bad_ts).is_err());
+    }
+
+    drop(store);
+    let _ = fs::remove_dir_all(&dir);
+}
