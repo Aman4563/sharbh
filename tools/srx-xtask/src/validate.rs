@@ -755,23 +755,25 @@ fn check_k_inv_15_manifest_walls(repo_root: &Path, errors: &mut Vec<String>) {
     {
         manifests.push(root_manifest);
     }
-    let crates_dir = repo_root.join("crates");
-    if let Ok(entries) = fs::read_dir(&crates_dir) {
-        let mut crate_dirs: Vec<_> = entries.flatten().map(|e| e.path()).collect();
-        crate_dirs.sort();
-        for dir in crate_dirs {
-            let Ok(dmeta) = fs::symlink_metadata(&dir) else {
-                continue;
-            };
-            if dmeta.file_type().is_symlink() || !dmeta.is_dir() {
-                continue;
-            }
-            let manifest = dir.join("Cargo.toml");
-            if let Ok(mmeta) = fs::symlink_metadata(&manifest)
-                && !mmeta.file_type().is_symlink()
-                && mmeta.is_file()
-            {
-                manifests.push(manifest);
+    for sub_dir_name in ["crates", "tools"] {
+        let sub_dir = repo_root.join(sub_dir_name);
+        if let Ok(entries) = fs::read_dir(&sub_dir) {
+            let mut pkg_dirs: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+            pkg_dirs.sort();
+            for dir in pkg_dirs {
+                let Ok(dmeta) = fs::symlink_metadata(&dir) else {
+                    continue;
+                };
+                if dmeta.file_type().is_symlink() || !dmeta.is_dir() {
+                    continue;
+                }
+                let manifest = dir.join("Cargo.toml");
+                if let Ok(mmeta) = fs::symlink_metadata(&manifest)
+                    && !mmeta.file_type().is_symlink()
+                    && mmeta.is_file()
+                {
+                    manifests.push(manifest);
+                }
             }
         }
     }
@@ -4849,6 +4851,12 @@ mod validate_hardening_tests {
             bad_dir.join("Cargo.toml"),
             "[package]\nname = \"fake-bad\"\n[dependencies]\npn-core = { path = \"../../prangri/crates/pn-core\" }\npn-sbc = \"0.0.1\"\npn-seam = \"0.0.1\"\nui-alias = { package = \"pn-widgets\", version = \"0.0.1\" }\n[dev-dependencies.srx-sn]\npath = \"../../shulni/crates/srx-sn\"\n",
         )?;
+        let bad_tool_dir = dir.join("tools/fake-tool");
+        fs::create_dir_all(&bad_tool_dir)?;
+        fs::write(
+            bad_tool_dir.join("Cargo.toml"),
+            "[package]\nname = \"fake-tool\"\n[dependencies]\npn-xtask = { path = \"../../prangri/crates/pn-xtask\" }\n",
+        )?;
         let mut bad_errs = Vec::new();
         super::check_k_inv_15_manifest_walls(&dir, &mut bad_errs);
         for needle in [
@@ -4859,6 +4867,8 @@ mod validate_hardening_tests {
             "srx-sn",
             "../../prangri/crates/pn-core",
             "../../shulni/crates/srx-sn",
+            "tools/fake-tool/Cargo.toml",
+            "pn-xtask",
         ] {
             assert!(
                 bad_errs.iter().any(|m| m.contains(needle)),
