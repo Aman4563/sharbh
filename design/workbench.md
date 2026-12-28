@@ -187,7 +187,7 @@ flowchart LR
 
 ### 2. Canonical Wire Protocol and Off-Thread Push Streaming
 
-Reuse existing opcodes and add only one client opcode (`0x00F3`) plus one capability flag (`CapFlags::CHAT_STREAM_V1 = 1 << 41` after `PROTOCOL_WAVE2_V1 = 1 << 40`). Mirror all new opcodes in `rpc_kind` inside `crates/srx-proto/src/version.rs`. Carry `EXT_TAG_TRACE_CTX` (`0x0001`, 24 bytes) solely in `RpcEnvelope::ext_bytes` (never duplicated inside DTO payloads).
+Reuse existing opcodes and add only one client opcode (`0x00F3`) plus one capability flag (`CapFlags::CHAT_STREAM_V1 = 1 << 48` after `BROWSER_VIEWPORT_V1 = 1 << 47`). Mirror all new opcodes in `rpc_kind` inside `crates/srx-proto/src/version.rs`. Carry `EXT_TAG_TRACE_CTX` (`0x0001`, 24 bytes) solely in `RpcEnvelope::ext_bytes` (never duplicated inside DTO payloads).
 
 #### Client-Plane Opcodes (`SocketPlane::Client`)
 
@@ -371,7 +371,7 @@ Milestone 1 freezes the wire contract, mock echo seam, and `BackendDriver` trait
 #### Milestone 1: Wire Protocol Freeze, Mock Seam, and Audited Keychain Leaf
 
 1. [crates/srx-proto/src/version.rs](../crates/srx-proto/src/version.rs) (Modify)
-   * Add `CapFlags::CHAT_STREAM_V1 = 1 << 41` after `PROTOCOL_WAVE2_V1 = 1 << 40`.
+   * Add `CapFlags::CHAT_STREAM_V1 = 1 << 48` after `BROWSER_VIEWPORT_V1 = 1 << 47`.
    * Mirror `CMD_CHAT_BACKEND_LIST` (`0x00F3`) and worker opcodes `0x0350..=0x0353` in `rpc_kind`.
 2. [crates/srx-proto/src/daemon_rpc.rs](../crates/srx-proto/src/daemon_rpc.rs) (Modify)
    * Reuse `0x0087`, `0x0089`, `0x0094`, and `0x00CE`; add only `CMD_CHAT_BACKEND_LIST` (`0x00F3`).
