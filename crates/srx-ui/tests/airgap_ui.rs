@@ -457,6 +457,13 @@ fn desktop_shell_preserves_zero_rf_optical_frontier_across_airgap_and_rejects_in
         shell.optical_frontier_summary().as_deref(),
         Some("[QR:3/3 SIG:VERIFIED AIRGAP] ws-airgap-23 @ bbbbbbbbbbbb")
     );
+    let active_badges = shell.posture_badges();
+    assert!(active_badges.contains(&"AIRGAP:LOCAL".to_owned()));
+    assert!(
+        active_badges
+            .contains(&"[QR:3/3 SIG:VERIFIED AIRGAP] ws-airgap-23 @ bbbbbbbbbbbb".to_owned())
+    );
+    assert!(!active_badges.contains(&PROXIMITY_BADGE_ACTIVE.to_owned()));
 
     let bad_ws = srx_kit::OpticalFrontierSurfaceView {
         workspace_id: "ws\u{202E}bad".to_owned(),
@@ -478,5 +485,6 @@ fn desktop_shell_preserves_zero_rf_optical_frontier_across_airgap_and_rejects_in
 
     shell.clear_optical_frontier();
     assert!(shell.optical_frontier_summary().is_none());
+    assert!(!shell.posture_badges().iter().any(|b| b.contains("[QR:")));
     Ok(())
 }

@@ -605,6 +605,9 @@ impl DesktopShell {
         if self.proximity_view.radio_active && !self.proximity_view.badge_label.is_empty() {
             badges.push(self.proximity_view.badge_label.clone());
         }
+        if let Some(ref frontier) = self.optical_frontier {
+            badges.push(frontier.summary_line());
+        }
         if let Some(label) = self.mesh_banner.badge_label() {
             badges.push(label);
         }
