@@ -134,27 +134,16 @@ impl LocalSandboxProvider {
 }
 
 fn locate_srx_wasm_bin() -> Option<std::path::PathBuf> {
-    let exe_name = if cfg!(windows) {
-        "srx-wasm.exe"
-    } else {
-        "srx-wasm"
-    };
-    if let Ok(cur) = std::env::current_exe()
-        && let Some(dir) = cur.parent()
-    {
-        let sibling = dir.join(exe_name);
-        if sibling.is_file() {
-            return Some(sibling);
-        }
-    }
-    let path_var = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path_var) {
-        let candidate = dir.join(exe_name);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    srx_sys::resolve_helper_bin("srx-wasm")
+}
+
+#[cfg(test)]
+fn locate_srx_wasm_bin_from(
+    exe_path: Option<&std::path::Path>,
+    libexec_override: Option<&std::path::Path>,
+    path_var: Option<&std::ffi::OsStr>,
+) -> Option<std::path::PathBuf> {
+    srx_sys::resolve_helper_bin_from("srx-wasm", exe_path, libexec_override, path_var)
 }
 
 impl SandboxProvider for LocalSandboxProvider {
@@ -534,5 +523,46 @@ mod piped_tests {
         let _ = std::fs::remove_dir_all(&tmp);
         let out = res.unwrap_or_else(|e| panic!("pipe io failed: {e}"));
         assert_eq!(out, "hello-piped\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn locate_srx_wasm_resolves_libexec_and_rejects_symlink() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base =
+            std::env::temp_dir().join(format!("srx-sandbox-wasm-libexec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let bin_dir = base.join("bin");
+        let libexec_dir = base.join("libexec/sharbh");
+        let _ = std::fs::create_dir_all(&bin_dir);
+        let _ = std::fs::create_dir_all(&libexec_dir);
+
+        let bin_srx = bin_dir.join("srx");
+        let helper = libexec_dir.join("srx-wasm");
+        std::fs::write(&bin_srx, b"#!/bin/sh\n").unwrap_or_else(|e| panic!("write bin/srx: {e}"));
+        std::fs::write(&helper, b"#!/bin/sh\n")
+            .unwrap_or_else(|e| panic!("write libexec helper: {e}"));
+        std::fs::set_permissions(&bin_srx, std::fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|e| panic!("chmod bin/srx: {e}"));
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|e| panic!("chmod helper: {e}"));
+
+        let resolved = locate_srx_wasm_bin_from(Some(&bin_srx), None, None);
+        let expected = std::fs::canonicalize(&helper).unwrap_or_else(|_| helper.clone());
+        assert_eq!(resolved.as_deref(), Some(expected.as_path()));
+
+        // Symlinked helper must fail closed.
+        let real_target = base.join("real-wasm");
+        std::fs::write(&real_target, b"#!/bin/sh\n")
+            .unwrap_or_else(|e| panic!("write real target: {e}"));
+        std::fs::set_permissions(&real_target, std::fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|e| panic!("chmod real target: {e}"));
+        let _ = std::fs::remove_file(&helper);
+        std::os::unix::fs::symlink(&real_target, &helper)
+            .unwrap_or_else(|e| panic!("symlink helper: {e}"));
+        assert!(locate_srx_wasm_bin_from(Some(&bin_srx), None, None).is_none());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

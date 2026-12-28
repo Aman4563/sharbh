@@ -42,6 +42,7 @@ workspace = true
 [dependencies]
 srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
+srx-sys.workspace = true
 srx-sandbox-sys.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
