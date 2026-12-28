@@ -3101,6 +3101,8 @@ pub struct OutlinerConfig {
     #[serde(default)]
     pub default_home: Option<String>,
     #[serde(default)]
+    pub favorites: Vec<String>,
+    #[serde(default)]
     pub start_of_week: Option<u8>,
     #[serde(default)]
     pub shortcuts: Vec<OutlinerShortcutConfig>,
@@ -3136,6 +3138,7 @@ pub fn load_logseq_overlay(
         &mut base.vault_root_override,
         &mut base.pages_directory,
         &mut base.journals_directory,
+        &mut base.default_home,
     ] {
         if let Some(p) = opt.as_deref()
             && (p.trim().is_empty()
@@ -3146,6 +3149,16 @@ pub fn load_logseq_overlay(
             *opt = None;
         }
     }
+    base.favorites.retain(|f| {
+        let t = f.trim();
+        !t.is_empty()
+            && t.chars().count() <= 128
+            && !t.contains("..")
+            && !t
+                .chars()
+                .any(|c| c.is_control() || crate::is_invisible_format(c))
+    });
+    base.favorites.truncate(64);
     if base
         .startup_view
         .as_deref()
@@ -3167,6 +3180,11 @@ pub fn load_logseq_overlay(
         pages_directory: user.pages_directory.or(base.pages_directory),
         journals_directory: user.journals_directory.or(base.journals_directory),
         default_home: user.default_home.or(base.default_home),
+        favorites: if user.favorites.is_empty() {
+            base.favorites
+        } else {
+            user.favorites
+        },
         start_of_week: user.start_of_week.or(base.start_of_week),
         shortcuts: if user.shortcuts.is_empty() {
             base.shortcuts
@@ -4285,5 +4303,35 @@ command_id = "outliner.palette"
         assert_eq!(merged.shortcuts.len(), 1);
         assert_eq!(merged.shortcuts[0].chord, "cmd+k");
         assert_eq!(merged.shortcuts[0].command_id, "outliner.palette");
+    }
+
+    #[test]
+    fn logseq_overlay_merges_favorites_and_default_home_with_user_precedence() {
+        let overlay = r#"
+[outliner]
+default_home = "Contents"
+favorites = ["Architecture", "../escape", "Roadmap"]
+"#;
+        let merged = load_logseq_overlay(None, Some(overlay));
+        assert_eq!(merged.default_home.as_deref(), Some("Contents"));
+        assert_eq!(
+            merged.favorites,
+            vec!["Architecture".to_owned(), "Roadmap".to_owned()]
+        );
+
+        let user = r#"
+[outliner]
+default_home = "Home"
+favorites = ["Dashboard"]
+"#;
+        let overridden = load_logseq_overlay(Some(user), Some(overlay));
+        assert_eq!(overridden.default_home.as_deref(), Some("Home"));
+        assert_eq!(overridden.favorites, vec!["Dashboard".to_owned()]);
+
+        let unsafe_home = "[outliner]\ndefault_home = \"../../etc\"\n";
+        assert_eq!(
+            load_logseq_overlay(None, Some(unsafe_home)).default_home,
+            None
+        );
     }
 }

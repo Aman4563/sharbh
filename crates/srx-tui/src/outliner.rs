@@ -15,7 +15,7 @@ use srx_editor::outliner::{
     indent_subtree_edit, insert_sibling_block_edit, live_preview_for_block,
     merge_with_previous_block_edit, move_subtree_down_edit, move_subtree_up_edit,
     normalize_page_slug, outdent_block_edit, outdent_subtree_edit, parse_outliner,
-    split_block_edit, subtree_end_idx, toggle_task_edit,
+    split_block_edit, subtree_end_idx, toggle_task_with_workflow_edit,
 };
 use srx_editor::{ByteOffset, RopeBuffer, compute_streamed_blake3};
 use srx_icons::theme::OutputCapability;
@@ -82,20 +82,79 @@ fn hash_text_blake3(text: &str) -> [u8; 32] {
     compute_streamed_blake3(&RopeBuffer::from_str(text))
 }
 
-fn read_configured_vault_dirs(vault_root: Option<&Path>) -> (String, String) {
-    let (mut pages, mut journals) = ("pages".to_owned(), "journals".to_owned());
+pub(crate) struct TuiVaultSettings {
+    pub pages_dir: String,
+    pub journals_dir: String,
+    pub preferred_format: String,
+    pub preferred_workflow_later: bool,
+    pub favorites: Vec<String>,
+    pub default_home: Option<String>,
+}
+
+impl Default for TuiVaultSettings {
+    fn default() -> Self {
+        Self {
+            pages_dir: "pages".to_owned(),
+            journals_dir: "journals".to_owned(),
+            preferred_format: "markdown".to_owned(),
+            preferred_workflow_later: false,
+            favorites: Vec::new(),
+            default_home: None,
+        }
+    }
+}
+
+fn sanitize_overlay_page_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('"').trim_matches('\'');
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 128
+        || trimmed.contains("..")
+        || trimmed.contains('\\')
+        || trimmed.starts_with('/')
+        || trimmed.ends_with('/')
+        || trimmed.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+fn parse_toml_string_array(raw: &str) -> Vec<String> {
+    let Some(inner) = raw
+        .trim()
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in inner.split(',') {
+        if let Some(clean) = sanitize_overlay_page_name(item)
+            && !out.iter().any(|existing: &String| existing == &clean)
+        {
+            out.push(clean);
+            if out.len() >= 64 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn read_configured_vault_settings(vault_root: Option<&Path>) -> TuiVaultSettings {
+    let mut settings = TuiVaultSettings::default();
     let Some(root) = vault_root else {
-        return (pages, journals);
+        return settings;
     };
     let overlay_path = root.join(".srx").join("logseq.toml");
     let Ok(meta) = std::fs::symlink_metadata(&overlay_path) else {
-        return (pages, journals);
+        return settings;
     };
     if !meta.file_type().is_file() || meta.len() > 64 * 1024 {
-        return (pages, journals);
+        return settings;
     }
     let Ok(text) = std::fs::read_to_string(&overlay_path) else {
-        return (pages, journals);
+        return settings;
     };
     let mut in_outliner = false;
     for raw in text.lines() {
@@ -110,6 +169,11 @@ fn read_configured_vault_dirs(vault_root: Option<&Path>) -> (String, String) {
         let Some((k, v)) = line.split_once('=') else {
             continue;
         };
+        let key = k.trim();
+        if key == "favorites" {
+            settings.favorites = parse_toml_string_array(v);
+            continue;
+        }
         let val = v.trim().trim_matches('"').trim_matches('\'');
         if val.is_empty()
             || val.contains("..")
@@ -118,13 +182,29 @@ fn read_configured_vault_dirs(vault_root: Option<&Path>) -> (String, String) {
         {
             continue;
         }
-        match k.trim() {
-            "pages_directory" => pages = val.trim_matches('/').to_owned(),
-            "journals_directory" => journals = val.trim_matches('/').to_owned(),
+        match key {
+            "pages_directory" => settings.pages_dir = val.trim_matches('/').to_owned(),
+            "journals_directory" => settings.journals_dir = val.trim_matches('/').to_owned(),
+            "preferred_format" => settings.preferred_format = val.to_ascii_lowercase(),
+            "preferred_workflow" => {
+                let wf = val.to_ascii_lowercase();
+                settings.preferred_workflow_later = matches!(wf.as_str(), "now" | "later");
+            }
+            "default_home" => settings.default_home = sanitize_overlay_page_name(val),
             _ => {}
         }
     }
-    (pages, journals)
+    settings
+}
+
+fn unix_days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+    let y_adj = i64::from(y) - i64::from(m <= 2);
+    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
+    let yoe = (y_adj - era * 400) as u64;
+    let mp = u64::from(if m > 2 { m - 3 } else { m + 9 });
+    let doy = (153 * mp + 2) / 5 + u64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + (doe as i64) - 719_468
 }
 
 fn civil_ymd_from_unix_secs(secs: i64) -> (i32, u32, u32) {
@@ -180,6 +260,8 @@ pub struct TuiOutlinerState {
     pub redo_stack: Vec<String>,
     pub zoomed_block: Option<usize>,
     pub include_unlinked: bool,
+    pub preferred_workflow_later: bool,
+    pub favorites: Vec<String>,
     pub page_list: Vec<GraphPageSummary>,
     pub block_tree: BlockTree,
     pub focused_block: usize,
@@ -220,6 +302,8 @@ impl Default for TuiOutlinerState {
             redo_stack: Vec::new(),
             zoomed_block: None,
             include_unlinked: false,
+            preferred_workflow_later: false,
+            favorites: Vec::new(),
             page_list: Vec::new(),
             block_tree: parse_outliner("", false, ""),
             focused_block: 0,
@@ -251,29 +335,101 @@ impl TuiOutlinerState {
             || std::fs::symlink_metadata(&logseq_marker).is_ok_and(|m| m.file_type().is_file())
     }
 
-    /// Returns today's journal relative path (`journals/YYYY_MM_DD.md` or configured dir).
+    /// Syncs `preferred_workflow_later` and `favorites` from `<vault_root>/.srx/logseq.toml`.
+    pub fn sync_vault_settings(&mut self, vault_root: &Path) {
+        let settings = read_configured_vault_settings(Some(vault_root));
+        self.preferred_workflow_later = settings.preferred_workflow_later;
+        self.favorites = settings.favorites;
+    }
+
+    /// Parses `YYYY_MM_DD` or `YYYY-MM-DD` from a journal relative path stem.
+    pub fn parse_journal_ymd(rel_path: &str) -> Option<(i32, u32, u32)> {
+        let file = rel_path.rsplit('/').next()?;
+        let stem = file
+            .strip_suffix(".md")
+            .or_else(|| file.strip_suffix(".org"))?;
+        let bytes = stem.as_bytes();
+        if bytes.len() != 10 {
+            return None;
+        }
+        let sep = bytes[4];
+        if (sep != b'_' && sep != b'-') || bytes[7] != sep {
+            return None;
+        }
+        if !bytes[..4].iter().all(u8::is_ascii_digit)
+            || !bytes[5..7].iter().all(u8::is_ascii_digit)
+            || !bytes[8..10].iter().all(u8::is_ascii_digit)
+        {
+            return None;
+        }
+        let y = stem[..4].parse::<i32>().ok()?;
+        let m = stem[5..7].parse::<u32>().ok()?;
+        let d = stem[8..10].parse::<u32>().ok()?;
+        if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+            return None;
+        }
+        Some((y, m, d))
+    }
+
+    /// Builds a journal path for `(y, m, d)` honoring configured dir and `.org`/`.md` format.
+    pub fn journal_rel_path_for_ymd(vault_root: Option<&Path>, y: i32, m: u32, d: u32) -> String {
+        let settings = read_configured_vault_settings(vault_root);
+        let ext = if settings.preferred_format == "org" {
+            "org"
+        } else {
+            "md"
+        };
+        format!("{}/{y:04}_{m:02}_{d:02}.{ext}", settings.journals_dir)
+    }
+
+    /// Returns a journal path shifted by `delta_days` from the active journal date (or today).
+    pub fn journal_rel_path_shifted(&self, vault_root: Option<&Path>, delta_days: i64) -> String {
+        let base_days = Self::parse_journal_ymd(&self.active_rel_path)
+            .map(|(y, m, d)| unix_days_from_civil(y, m, d))
+            .unwrap_or_else(|| {
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|dur| (dur.as_secs() as i64).div_euclid(86_400))
+                    .unwrap_or(0)
+            });
+        let (y, m, d) = civil_ymd_from_unix_secs(base_days.saturating_add(delta_days) * 86_400);
+        Self::journal_rel_path_for_ymd(vault_root, y, m, d)
+    }
+
+    /// Returns today's journal relative path (`journals/YYYY_MM_DD.{md|org}` or configured dir).
     pub fn today_journal_rel_path(vault_root: Option<&Path>) -> String {
-        let (_, journals_dir) = read_configured_vault_dirs(vault_root);
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         let (y, m, d) = civil_ymd_from_unix_secs(secs);
-        format!("{journals_dir}/{y:04}_{m:02}_{d:02}.md")
+        Self::journal_rel_path_for_ymd(vault_root, y, m, d)
     }
 
     /// Lists safe candidate relative paths for a Logseq page slug (namespaces + journals).
     pub fn slug_to_candidate_rel_paths(slug: &str, vault_root: Option<&Path>) -> Vec<String> {
         let norm = normalize_page_slug(slug).unwrap_or_else(|_| slug.trim().to_ascii_lowercase());
-        let (pages_dir, journals_dir) = read_configured_vault_dirs(vault_root);
+        let settings = read_configured_vault_settings(vault_root);
         let encoded_ns = norm.replace('/', "___");
-        let mut out = vec![
-            format!("{pages_dir}/{encoded_ns}.md"),
-            format!("{pages_dir}/{norm}.md"),
-            format!("{journals_dir}/{norm}.md"),
-            format!("{pages_dir}/{encoded_ns}.org"),
-            format!("{pages_dir}/{norm}.org"),
-        ];
+        let mut out = if settings.preferred_format == "org" {
+            vec![
+                format!("{}/{encoded_ns}.org", settings.pages_dir),
+                format!("{}/{norm}.org", settings.pages_dir),
+                format!("{}/{norm}.org", settings.journals_dir),
+                format!("{}/{encoded_ns}.md", settings.pages_dir),
+                format!("{}/{norm}.md", settings.pages_dir),
+                format!("{}/{norm}.md", settings.journals_dir),
+            ]
+        } else {
+            vec![
+                format!("{}/{encoded_ns}.md", settings.pages_dir),
+                format!("{}/{norm}.md", settings.pages_dir),
+                format!("{}/{norm}.md", settings.journals_dir),
+                format!("{}/{encoded_ns}.org", settings.pages_dir),
+                format!("{}/{norm}.org", settings.pages_dir),
+                format!("{}/{norm}.org", settings.journals_dir),
+            ]
+        };
         out.dedup();
         out
     }
@@ -820,10 +976,14 @@ impl TuiOutlinerState {
         false
     }
 
-    /// Cycles task marker on the focused block (`TODO`/`DOING`/`DONE`).
+    /// Cycles task marker on the focused block honoring `preferred_workflow_later`.
     pub fn toggle_task_current(&mut self) -> bool {
-        let Some(edit) = toggle_task_edit(&self.source_text, &self.block_tree, self.focused_block)
-        else {
+        let Some(edit) = toggle_task_with_workflow_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block,
+            self.preferred_workflow_later,
+        ) else {
             return false;
         };
         self.apply_text_edit(edit).is_ok()
@@ -1845,5 +2005,45 @@ mod tests {
         assert!(!rendered.contains('\x1b'));
         assert!(!rendered.contains('\u{202e}'));
         assert!(rendered.contains("Red bidi"));
+    }
+
+    #[test]
+    fn tui_vault_settings_workflow_org_and_journal_date_shift() {
+        let dir = std::env::temp_dir().join(format!("srx-tui-logseq-cfg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".srx")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        std::fs::write(
+            dir.join(".srx/logseq.toml"),
+            r#"
+[outliner]
+journals_directory = "daily"
+preferred_format = "org"
+preferred_workflow = "now"
+favorites = ["Arch", "Roadmap"]
+"#,
+        )
+        .unwrap_or_else(|e| panic!("write logseq.toml: {e}"));
+
+        let mut st = TuiOutlinerState::default();
+        st.sync_vault_settings(&dir);
+        assert!(st.preferred_workflow_later);
+        assert_eq!(st.favorites, vec!["Arch".to_owned(), "Roadmap".to_owned()]);
+        let today = TuiOutlinerState::today_journal_rel_path(Some(&dir));
+        assert!(today.starts_with("daily/") && today.ends_with(".org"));
+
+        st.load_document_from_disk("daily/2024_02_28.org", "* Plain task\n");
+        assert!(st.toggle_task_current());
+        assert!(st.source_text.contains("LATER Plain task"));
+        assert!(st.toggle_task_current());
+        assert!(st.source_text.contains("NOW Plain task"));
+        assert_eq!(
+            st.journal_rel_path_shifted(Some(&dir), 1),
+            "daily/2024_02_29.org"
+        );
+        assert_eq!(
+            st.journal_rel_path_shifted(Some(&dir), -1),
+            "daily/2024_02_27.org"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

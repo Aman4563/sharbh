@@ -1499,18 +1499,41 @@ fn slug_from_rel_path(rel_path: &str) -> String {
 }
 
 fn resolve_vault_slug_rel_path(workspace_dir: &Path, slug: &str) -> String {
+    let settings = crate::outliner::read_web_vault_settings(workspace_dir);
     let lower = slug.to_ascii_lowercase();
-    for candidate in [
-        format!("pages/{lower}.md"),
-        format!("journals/{lower}.md"),
-        format!("pages/{lower}.org"),
-        format!("pages/{slug}.md"),
-    ] {
-        if let Ok(Some(_)) = crate::outliner::safe_read_vault_note(workspace_dir, &candidate) {
-            return candidate;
+    let encoded_ns = lower.replace('/', "___");
+    let candidates = if settings.preferred_format == "org" {
+        [
+            format!("{}/{encoded_ns}.org", settings.pages_dir),
+            format!("{}/{lower}.org", settings.pages_dir),
+            format!("{}/{lower}.org", settings.journals_dir),
+            format!("{}/{encoded_ns}.md", settings.pages_dir),
+            format!("{}/{lower}.md", settings.pages_dir),
+            format!("{}/{lower}.md", settings.journals_dir),
+            format!("pages/{slug}.md"),
+        ]
+    } else {
+        [
+            format!("{}/{encoded_ns}.md", settings.pages_dir),
+            format!("{}/{lower}.md", settings.pages_dir),
+            format!("{}/{lower}.md", settings.journals_dir),
+            format!("{}/{encoded_ns}.org", settings.pages_dir),
+            format!("{}/{lower}.org", settings.pages_dir),
+            format!("{}/{lower}.org", settings.journals_dir),
+            format!("pages/{slug}.md"),
+        ]
+    };
+    for candidate in &candidates {
+        if let Ok(Some(_)) = crate::outliner::safe_read_vault_note(workspace_dir, candidate) {
+            return candidate.clone();
         }
     }
-    format!("pages/{lower}.md")
+    let ext = if settings.preferred_format == "org" {
+        "org"
+    } else {
+        "md"
+    };
+    format!("{}/{encoded_ns}.{ext}", settings.pages_dir)
 }
 
 fn read_redacted_vault_note(
@@ -1727,13 +1750,24 @@ fn dispatch(
             }
         }
         ("GET", "/notes") => {
-            if let Some((state_dir, vault_root)) =
-                authenticated_outliner_ctx(req, cfg, auth, now_ns)
+            let filter_q = req
+                .query
+                .get("q")
+                .map(|s| s.chars().take(256).collect::<String>())
+                .unwrap_or_default();
+            let ns_q = req
+                .query
+                .get("ns")
+                .map(|s| s.trim().chars().take(256).collect::<String>())
+                .unwrap_or_default();
+            let ns_opt = (!ns_q.is_empty()).then(|| ns_q.clone());
+            if let Some((state_dir, workspace_dir, vault_root, _, _)) =
+                authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
                 && let Ok(pages) = crate::daemon::list_daemon_graph_pages(
                     state_dir,
                     &srx_proto::GraphPageListReq {
                         vault_root: vault_root.clone(),
-                        namespace_prefix: None,
+                        namespace_prefix: ns_opt,
                         cursor: None,
                         limit: 100,
                     },
@@ -1744,9 +1778,16 @@ fn dispatch(
                     &srx_proto::GraphStatusReq { vault_root },
                 )
                 .ok();
+                let settings = crate::outliner::read_web_vault_settings(workspace_dir);
                 HttpResponse::html(
                     200,
-                    crate::outliner::render_notes_page(&pages, status.as_ref()),
+                    crate::outliner::render_notes_page_filtered(
+                        &pages,
+                        status.as_ref(),
+                        &filter_q,
+                        &ns_q,
+                        &settings.favorites,
+                    ),
                 )
             } else {
                 let empty_pages = srx_proto::GraphPageListResp {
@@ -1756,20 +1797,35 @@ fn dispatch(
                     has_more: false,
                     cas_overflow_digest: None,
                 };
-                HttpResponse::html(200, crate::outliner::render_notes_page(&empty_pages, None))
+                HttpResponse::html(
+                    200,
+                    crate::outliner::render_notes_page_filtered(
+                        &empty_pages,
+                        None,
+                        &filter_q,
+                        &ns_q,
+                        &[],
+                    ),
+                )
             }
         }
         ("GET", "/journal") => {
+            let now_secs = (now_ns / 1_000_000_000).max(0);
+            let auth_ctx = authenticated_outliner_role_ctx(req, cfg, auth, now_ns);
+            let default_rel = if let Some((_, workspace_dir, _, _, _)) = auth_ctx.as_ref() {
+                crate::outliner::today_journal_rel_path(workspace_dir, now_secs)
+            } else {
+                crate::outliner::default_today_journal_rel_path(now_secs)
+            };
             let rel_path = req
                 .query
                 .get("path")
                 .map(String::as_str)
-                .unwrap_or("journals/today.md");
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(default_rel.as_str());
             match validate_outliner_ssr_path(rel_path) {
                 Ok(safe_path) => {
-                    if let Some((state_dir, workspace_dir, vault_root, role, token)) =
-                        authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
-                    {
+                    if let Some((state_dir, workspace_dir, vault_root, role, token)) = auth_ctx {
                         let markdown = read_redacted_vault_note(workspace_dir, safe_path)
                             .map(|(t, _, _)| t)
                             .unwrap_or_default();
@@ -1810,7 +1866,7 @@ fn dispatch(
             let slug = &path["/notes/".len()..];
             match validate_outliner_slug(slug) {
                 Ok(safe_slug) => {
-                    if let Some((state_dir, workspace_dir, vault_root, _, _)) =
+                    if let Some((state_dir, workspace_dir, vault_root, role, token)) =
                         authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
                     {
                         let rel_path = resolve_vault_slug_rel_path(workspace_dir, safe_slug);
@@ -1830,10 +1886,13 @@ fn dispatch(
                         .ok();
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_journal_page(
+                            crate::outliner::render_journal_page_interactive(
                                 &rel_path,
                                 &markdown,
                                 backlinks.as_ref(),
+                                Some(&token),
+                                None,
+                                role == "Operator",
                             ),
                         )
                     } else {
@@ -1870,7 +1929,10 @@ fn dispatch(
                     },
                 )
             {
-                HttpResponse::html(200, crate::outliner::render_agenda_page(&resp))
+                HttpResponse::html(
+                    200,
+                    crate::outliner::render_agenda_page_with_query(q, &resp),
+                )
             } else {
                 let empty_q = srx_proto::GraphQueryResp {
                     graph_rev: 0,
@@ -1880,7 +1942,10 @@ fn dispatch(
                     cas_overflow_digest: None,
                     diagnostic: None,
                 };
-                HttpResponse::html(200, crate::outliner::render_agenda_page(&empty_q))
+                HttpResponse::html(
+                    200,
+                    crate::outliner::render_agenda_page_with_query(q, &empty_q),
+                )
             }
         }
         ("GET", "/neighbors") => {
@@ -3264,17 +3329,18 @@ fn dispatch(
                     srx_proto::RoamInviteListResp,
                 >(sd, srx_proto::CMD_ROAM_INVITE_LIST, None)
             {
-                let places = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceListResp>(
-                    sd,
-                    srx_proto::CMD_ROAM_PLACE_LIST,
-                    Some(&srx_proto::RoamPlaceListReq {
-                        include_archived: false,
-                        include_config_things: false,
-                        limit: 100,
-                    }),
-                )
-                .map(|r| r.places)
-                .unwrap_or_default();
+                let places =
+                    crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceListResp>(
+                        sd,
+                        srx_proto::CMD_ROAM_PLACE_LIST,
+                        Some(&srx_proto::RoamPlaceListReq {
+                            include_archived: false,
+                            include_config_things: false,
+                            limit: 100,
+                        }),
+                    )
+                    .map(|r| r.places)
+                    .unwrap_or_default();
                 crate::roam::render_roam_invites_live(&resp.invites, &places)
             } else {
                 crate::roam::render_roam_invites()
@@ -3615,18 +3681,15 @@ fn dispatch(
                     }
                     _ => Err(WebError::BadRequest("Plugin name is required.".to_owned())),
                 },
-                "/roam/plugins/apply" => {
-                    crate::daemon::call_daemon_roam_json::<(), srx_proto::RoamPluginApplyResp>(
-                        sd,
-                        srx_proto::CMD_ROAM_PLUGIN_APPLY,
-                        None,
-                    )
-                    .map(|_| "/roam/plugins")
-                }
+                "/roam/plugins/apply" => crate::daemon::call_daemon_roam_json::<
+                    (),
+                    srx_proto::RoamPluginApplyResp,
+                >(
+                    sd, srx_proto::CMD_ROAM_PLUGIN_APPLY, None
+                )
+                .map(|_| "/roam/plugins"),
                 "/roam/onboarding/step" => {
-                    let is_reset = form
-                        .get("reset")
-                        .is_some_and(|v| v == "1" || v == "true");
+                    let is_reset = form.get("reset").is_some_and(|v| v == "1" || v == "true");
                     if is_reset {
                         crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
                             sd,
@@ -3641,7 +3704,10 @@ fn dispatch(
                         .map(|_| "/roam")
                     } else {
                         match form.get("step").and_then(|v| v.parse::<u8>().ok()) {
-                            Some(step) => crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
+                            Some(step) => crate::daemon::call_daemon_roam_json::<
+                                _,
+                                srx_proto::RoamOnboardingDto,
+                            >(
                                 sd,
                                 srx_proto::CMD_ROAM_ONBOARDING_SYNC,
                                 Some(&srx_proto::RoamOnboardingDto {
@@ -3651,7 +3717,10 @@ fn dispatch(
                             )
                             .and_then(|cur| {
                                 let mask = cur.completed_mask | (1u32 << step.min(11));
-                                crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
+                                crate::daemon::call_daemon_roam_json::<
+                                    _,
+                                    srx_proto::RoamOnboardingDto,
+                                >(
                                     sd,
                                     srx_proto::CMD_ROAM_ONBOARDING_SYNC,
                                     Some(&srx_proto::RoamOnboardingDto {
@@ -3696,7 +3765,11 @@ fn dispatch(
                     }
                 }
                 "/roles/set" => {
-                    let place_id = form.get("place_id").map(String::as_str).unwrap_or("").trim();
+                    let place_id = form
+                        .get("place_id")
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .trim();
                     let principal_id = form
                         .get("principal_id")
                         .map(String::as_str)

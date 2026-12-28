@@ -11,10 +11,11 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use srx_editor::outliner::{
-    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, cycle_priority_edit, indent_subtree_edit,
-    insert_sibling_block_edit, live_preview_for_block, merge_with_previous_block_edit,
-    move_subtree_down_edit, move_subtree_up_edit, normalize_page_slug, outdent_subtree_edit,
-    parse_outliner, split_block_edit, subtree_end_idx, toggle_task_with_workflow_edit,
+    BlockPreview, BlockTree, DocumentGrammar, InlineSpan, cycle_priority_edit, delete_subtree_edit,
+    indent_subtree_edit, insert_sibling_block_edit, live_preview_for_block,
+    merge_with_previous_block_edit, move_subtree_down_edit, move_subtree_up_edit,
+    normalize_page_slug, outdent_subtree_edit, parse_outliner, split_block_edit, subtree_end_idx,
+    toggle_task_with_workflow_edit,
 };
 use srx_editor::{ByteOffset, FenwickHeightIndex, TextEdit};
 use srx_kit::{BlockStackRef, BlockStackState, NeighborTreeModel};
@@ -89,6 +90,8 @@ pub struct DesktopOutlinerState {
     pub srs_answer_revealed: bool,
     pub srs_last_rating_note: Option<String>,
     pub preferred_workflow_later: bool,
+    pub favorites: Vec<String>,
+    pub default_home: Option<String>,
     pub force_layout: Option<srx_proto::GraphForceLayoutResp>,
     pub selected_graph_node: Option<String>,
     pub active_whiteboard_slug: Option<String>,
@@ -156,6 +159,8 @@ impl Default for DesktopOutlinerState {
             srs_answer_revealed: false,
             srs_last_rating_note: None,
             preferred_workflow_later: false,
+            favorites: Vec::new(),
+            default_home: None,
             force_layout: None,
             selected_graph_node: None,
             active_whiteboard_slug: None,
@@ -194,20 +199,76 @@ fn page_slug_from_rel_path(rel_path: &str) -> String {
         .unwrap_or_else(|_| stem.rsplit('/').next().unwrap_or(stem).to_ascii_lowercase())
 }
 
-fn read_configured_vault_dirs(vault_root: Option<&Path>) -> (String, String) {
-    let (mut pages, mut journals) = ("pages".to_owned(), "journals".to_owned());
+pub(crate) struct VaultOutlinerSettings {
+    pub pages_dir: String,
+    pub journals_dir: String,
+    pub preferred_format: String,
+    pub preferred_workflow_later: bool,
+    pub favorites: Vec<String>,
+    pub default_home: Option<String>,
+}
+
+impl Default for VaultOutlinerSettings {
+    fn default() -> Self {
+        Self {
+            pages_dir: "pages".to_owned(),
+            journals_dir: "journals".to_owned(),
+            preferred_format: "markdown".to_owned(),
+            preferred_workflow_later: false,
+            favorites: Vec::new(),
+            default_home: None,
+        }
+    }
+}
+
+fn sanitize_overlay_page_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('"').trim_matches('\'');
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 128
+        || trimmed.contains("..")
+        || trimmed.contains('\\')
+        || trimmed.starts_with('/')
+        || trimmed.ends_with('/')
+        || trimmed.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+fn parse_toml_string_array(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim();
+    let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in inner.split(',') {
+        if let Some(clean) = sanitize_overlay_page_name(item)
+            && !out.iter().any(|existing: &String| existing == &clean)
+        {
+            out.push(clean);
+            if out.len() >= 64 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn read_configured_vault_settings(vault_root: Option<&Path>) -> VaultOutlinerSettings {
+    let mut settings = VaultOutlinerSettings::default();
     let Some(root) = vault_root else {
-        return (pages, journals);
+        return settings;
     };
     let overlay_path = root.join(".srx").join("logseq.toml");
     let Ok(meta) = std::fs::symlink_metadata(&overlay_path) else {
-        return (pages, journals);
+        return settings;
     };
     if !meta.file_type().is_file() || meta.len() > 64 * 1024 {
-        return (pages, journals);
+        return settings;
     }
     let Ok(text) = std::fs::read_to_string(&overlay_path) else {
-        return (pages, journals);
+        return settings;
     };
     let mut in_outliner = false;
     for raw in text.lines() {
@@ -222,6 +283,11 @@ fn read_configured_vault_dirs(vault_root: Option<&Path>) -> (String, String) {
         let Some((k, v)) = line.split_once('=') else {
             continue;
         };
+        let key = k.trim();
+        if key == "favorites" {
+            settings.favorites = parse_toml_string_array(v);
+            continue;
+        }
         let val = v.trim().trim_matches('"').trim_matches('\'');
         if val.is_empty()
             || val.contains("..")
@@ -230,13 +296,27 @@ fn read_configured_vault_dirs(vault_root: Option<&Path>) -> (String, String) {
         {
             continue;
         }
-        match k.trim() {
-            "pages_directory" => pages = val.to_owned(),
-            "journals_directory" => journals = val.to_owned(),
+        match key {
+            "pages_directory" => settings.pages_dir = val.trim_matches('/').to_owned(),
+            "journals_directory" => settings.journals_dir = val.trim_matches('/').to_owned(),
+            "preferred_format" => settings.preferred_format = val.to_ascii_lowercase(),
+            "preferred_workflow" => {
+                let wf = val.to_ascii_lowercase();
+                settings.preferred_workflow_later = matches!(wf.as_str(), "now" | "later");
+            }
+            "default_home" => {
+                settings.default_home = sanitize_overlay_page_name(val);
+            }
             _ => {}
         }
     }
-    (pages, journals)
+    settings
+}
+
+#[allow(dead_code)]
+fn read_configured_vault_dirs(vault_root: Option<&Path>) -> (String, String) {
+    let settings = read_configured_vault_settings(vault_root);
+    (settings.pages_dir, settings.journals_dir)
 }
 
 fn civil_ymd_from_unix_secs(secs: i64) -> (i32, u32, u32) {
@@ -296,7 +376,12 @@ impl DesktopOutlinerState {
 
     /// Returns a journal path shifted by `delta_days` from the active journal date (or today).
     pub fn journal_rel_path_shifted(&self, delta_days: i64) -> String {
-        let (_, journals_dir) = read_configured_vault_dirs(self.vault_root.as_deref());
+        let settings = read_configured_vault_settings(self.vault_root.as_deref());
+        let ext = if settings.preferred_format == "org" {
+            "org"
+        } else {
+            "md"
+        };
         let base_days = Self::parse_journal_ymd(&self.active_rel_path)
             .map(|(y, m, d)| unix_days_from_civil(y, m, d))
             .unwrap_or_else(|| {
@@ -306,7 +391,7 @@ impl DesktopOutlinerState {
                     .unwrap_or(0)
             });
         let (y, m, d) = civil_ymd_from_unix_secs(base_days.saturating_add(delta_days) * 86_400);
-        format!("{journals_dir}/{y:04}_{m:02}_{d:02}.md")
+        format!("{}/{y:04}_{m:02}_{d:02}.{ext}", settings.journals_dir)
     }
     /// Returns `true` only when `root` holds a regular non-symlink vault marker.
     pub fn is_marked_vault(root: &Path) -> bool {
@@ -316,31 +401,83 @@ impl DesktopOutlinerState {
             || std::fs::symlink_metadata(&logseq_marker).is_ok_and(|m| m.file_type().is_file())
     }
 
-    /// Returns today's journal relative path (`journals/YYYY_MM_DD.md` or configured dir).
+    /// Returns today's journal relative path (`journals/YYYY_MM_DD.{md|org}` or configured dir).
     pub fn today_journal_rel_path(vault_root: Option<&Path>) -> String {
-        let (_, journals_dir) = read_configured_vault_dirs(vault_root);
+        let settings = read_configured_vault_settings(vault_root);
+        let ext = if settings.preferred_format == "org" {
+            "org"
+        } else {
+            "md"
+        };
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         let (y, m, d) = civil_ymd_from_unix_secs(secs);
-        format!("{journals_dir}/{y:04}_{m:02}_{d:02}.md")
+        format!("{}/{y:04}_{m:02}_{d:02}.{ext}", settings.journals_dir)
     }
 
     /// Lists safe candidate relative paths for a Logseq page slug (namespaces + journals).
     pub fn slug_to_candidate_rel_paths(slug: &str, vault_root: Option<&Path>) -> Vec<String> {
         let norm = normalize_page_slug(slug).unwrap_or_else(|_| slug.trim().to_ascii_lowercase());
-        let (pages_dir, journals_dir) = read_configured_vault_dirs(vault_root);
+        let settings = read_configured_vault_settings(vault_root);
         let encoded_ns = norm.replace('/', "___");
-        let mut out = vec![
-            format!("{pages_dir}/{encoded_ns}.md"),
-            format!("{pages_dir}/{norm}.md"),
-            format!("{journals_dir}/{norm}.md"),
-            format!("{pages_dir}/{encoded_ns}.org"),
-            format!("{pages_dir}/{norm}.org"),
-        ];
+        let mut out = if settings.preferred_format == "org" {
+            vec![
+                format!("{}/{encoded_ns}.org", settings.pages_dir),
+                format!("{}/{norm}.org", settings.pages_dir),
+                format!("{}/{norm}.org", settings.journals_dir),
+                format!("{}/{encoded_ns}.md", settings.pages_dir),
+                format!("{}/{norm}.md", settings.pages_dir),
+                format!("{}/{norm}.md", settings.journals_dir),
+            ]
+        } else {
+            vec![
+                format!("{}/{encoded_ns}.md", settings.pages_dir),
+                format!("{}/{norm}.md", settings.pages_dir),
+                format!("{}/{norm}.md", settings.journals_dir),
+                format!("{}/{encoded_ns}.org", settings.pages_dir),
+                format!("{}/{norm}.org", settings.pages_dir),
+                format!("{}/{norm}.org", settings.journals_dir),
+            ]
+        };
         out.dedup();
         out
+    }
+
+    /// Reads `<vault_root>/.srx/logseq.toml` and syncs workflow, default home, and favorites.
+    pub fn sync_vault_settings(&mut self) {
+        let settings = read_configured_vault_settings(self.vault_root.as_deref());
+        self.preferred_workflow_later = settings.preferred_workflow_later;
+        self.default_home = settings.default_home;
+        for fav in settings.favorites {
+            if self.favorites.len() < 64
+                && !self.favorites.iter().any(|f| f.eq_ignore_ascii_case(&fav))
+            {
+                self.favorites.push(fav);
+            }
+        }
+    }
+
+    /// Toggles `self.active_slug` in the session favorites list (cap 64).
+    pub fn toggle_favorite_active_page(&mut self) -> bool {
+        let slug = self.active_slug.trim().to_owned();
+        if slug.is_empty() {
+            return false;
+        }
+        if let Some(pos) = self
+            .favorites
+            .iter()
+            .position(|f| f.eq_ignore_ascii_case(&slug))
+        {
+            self.favorites.remove(pos);
+            return false;
+        }
+        if self.favorites.len() >= 64 {
+            return false;
+        }
+        self.favorites.push(slug);
+        true
     }
 
     /// Safely reads a regular non-symlink vault file under `<= 600 KiB` cap.
@@ -871,6 +1008,14 @@ impl DesktopOutlinerState {
         if let Some(e) =
             cycle_priority_edit(&self.source_text, &self.block_tree, self.focused_block_idx)
         {
+            self.apply_outliner_edit(e)?;
+        }
+        Ok(())
+    }
+
+    /// Deletes the focused block and its descendant subtree cleanly.
+    pub fn delete_focused_subtree(&mut self) -> Result<(), String> {
+        if let Some(e) = delete_subtree_edit(&self.block_tree, self.focused_block_idx) {
             self.apply_outliner_edit(e)?;
         }
         Ok(())
@@ -1450,6 +1595,44 @@ pub fn render_outliner_stage(
                 )
                 .child(
                     div()
+                        .id("outliner-fav-toggle-btn")
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(
+                            if state
+                                .favorites
+                                .iter()
+                                .any(|f| f.eq_ignore_ascii_case(&state.active_slug))
+                            {
+                                chrome.accent_primary
+                            } else {
+                                chrome.fg_muted
+                            },
+                        ))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.outliner.toggle_favorite_active_page();
+                            cx.notify();
+                        }))
+                        .child(
+                            if state
+                                .favorites
+                                .iter()
+                                .any(|f| f.eq_ignore_ascii_case(&state.active_slug))
+                            {
+                                "★"
+                            } else {
+                                "☆"
+                            },
+                        ),
+                )
+                .child(
+                    div()
                         .id("outliner-pin-page-btn")
                         .px_2()
                         .py_0p5()
@@ -1664,6 +1847,52 @@ pub fn render_outliner_stage(
 
     if state.active_tab == DesktopOutlinerTab::Whiteboard {
         return body.child(crate::gpui::canvas::render_whiteboard_panel(view, cx));
+    }
+
+    if !state.favorites.is_empty() {
+        let mut fav_bar = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child("Favorites:"),
+            );
+        for (idx, fav) in state.favorites.iter().take(12).enumerate() {
+            let fav_slug = fav.clone();
+            let active_fav = fav.eq_ignore_ascii_case(&state.active_slug);
+            fav_bar = fav_bar.child(
+                div()
+                    .id(SharedString::from(format!("outliner-fav-chip-{idx}")))
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(if active_fav {
+                        chrome.bg_selection
+                    } else {
+                        chrome.bg_recessed
+                    }))
+                    .border_1()
+                    .border_color(rgba8(if active_fav {
+                        chrome.accent_primary
+                    } else {
+                        border
+                    }))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_outliner_slug(&fav_slug, None);
+                        cx.notify();
+                    }))
+                    .child(format!("★ {fav}")),
+            );
+        }
+        body = body.child(fav_bar);
     }
 
     if !state.page_list.is_empty() {
@@ -2070,6 +2299,19 @@ pub fn render_outliner_stage(
                             border,
                             cx.listener(move |this, _, _, cx| {
                                 this.outliner.zoom_to_block(idx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(block_action_btn(
+                            SharedString::from(format!("outliner-act-del-{idx}")),
+                            "Del",
+                            chip_r,
+                            chrome,
+                            border,
+                            cx.listener(move |this, _, _, cx| {
+                                this.outliner.focus_block(idx);
+                                let _ = this.outliner.delete_focused_subtree();
                                 cx.stop_propagation();
                                 cx.notify();
                             }),
@@ -2910,5 +3152,60 @@ mod tests {
 
         st.load_document_from_disk("journals/2024_03_01.md", "- Post-leap\n", true);
         assert_eq!(st.journal_rel_path_shifted(-1), "journals/2024_02_29.md");
+    }
+
+    #[test]
+    fn sync_vault_settings_loads_workflow_org_format_favorites_and_home() {
+        let dir = std::env::temp_dir().join(format!("srx-ui-logseq-cfg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".srx")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        std::fs::write(
+            dir.join(".srx/logseq.toml"),
+            r#"
+[outliner]
+pages_directory = "notes"
+journals_directory = "daily"
+preferred_format = "org"
+preferred_workflow = "now"
+default_home = "Contents"
+favorites = ["Architecture", "../escape", "Roadmap"]
+"#,
+        )
+        .unwrap_or_else(|e| panic!("write logseq.toml: {e}"));
+
+        let mut st = DesktopOutlinerState::default();
+        st.vault_root = Some(dir.clone());
+        st.sync_vault_settings();
+        assert!(st.preferred_workflow_later);
+        assert_eq!(st.default_home.as_deref(), Some("Contents"));
+        assert_eq!(
+            st.favorites,
+            vec!["Architecture".to_owned(), "Roadmap".to_owned()]
+        );
+        let today = DesktopOutlinerState::today_journal_rel_path(Some(&dir));
+        assert!(today.starts_with("daily/") && today.ends_with(".org"));
+        let cands = DesktopOutlinerState::slug_to_candidate_rel_paths("arch", Some(&dir));
+        assert_eq!(cands[0], "notes/arch.org");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn toggle_favorite_and_delete_focused_subtree_update_state_and_undo() {
+        let mut st = DesktopOutlinerState::default();
+        st.load_document_from_disk("pages/alpha.md", "- Parent\n  - Child\n- Sibling\n", true);
+        assert!(st.toggle_favorite_active_page());
+        assert_eq!(st.favorites, vec!["alpha".to_owned()]);
+        assert!(!st.toggle_favorite_active_page());
+        assert!(st.favorites.is_empty());
+
+        st.focus_block(0);
+        st.delete_focused_subtree()
+            .unwrap_or_else(|e| panic!("delete subtree: {e}"));
+        assert!(!st.source_text.contains("Parent"));
+        assert!(!st.source_text.contains("Child"));
+        assert!(st.source_text.contains("Sibling"));
+        assert!(st.dirty);
+        assert!(st.undo_outliner_edit());
+        assert!(st.source_text.contains("Parent"));
     }
 }

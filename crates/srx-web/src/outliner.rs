@@ -12,6 +12,221 @@ pub const MAX_WEB_OUTLINER_ASSET_BYTES: usize = 10 * 1024 * 1024;
 /// Maximum vault note file size read for SSR/form outliner routes (`600 KiB`).
 pub const MAX_WEB_OUTLINER_FILE_BYTES: u64 = 600 * 1024;
 
+/// Read-only `[outliner]` settings loaded from `<vault_root>/.srx/logseq.toml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebVaultSettings {
+    pub pages_dir: String,
+    pub journals_dir: String,
+    pub preferred_format: String,
+    pub preferred_workflow_later: bool,
+    pub favorites: Vec<String>,
+    pub default_home: Option<String>,
+}
+
+impl Default for WebVaultSettings {
+    fn default() -> Self {
+        Self {
+            pages_dir: "pages".to_owned(),
+            journals_dir: "journals".to_owned(),
+            preferred_format: "markdown".to_owned(),
+            preferred_workflow_later: false,
+            favorites: Vec::new(),
+            default_home: None,
+        }
+    }
+}
+
+fn sanitize_web_page_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('"').trim_matches('\'');
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 128
+        || trimmed.contains("..")
+        || trimmed.contains('\\')
+        || trimmed.starts_with('/')
+        || trimmed.ends_with('/')
+        || trimmed.chars().any(char::is_control)
+        || trimmed.chars().any(is_bidi_or_tag)
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+fn parse_web_toml_string_array(raw: &str) -> Vec<String> {
+    let Some(inner) = raw
+        .trim()
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in inner.split(',') {
+        if let Some(clean) = sanitize_web_page_name(item)
+            && !out.iter().any(|existing: &String| existing == &clean)
+        {
+            out.push(clean);
+            if out.len() >= 64 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Safely reads `<vault_root>/.srx/logseq.toml` (`<= 64 KiB`, non-symlink) with zero panics.
+pub fn read_web_vault_settings(vault_root: &std::path::Path) -> WebVaultSettings {
+    let mut settings = WebVaultSettings::default();
+    let overlay_path = vault_root.join(".srx").join("logseq.toml");
+    let Ok(meta) = std::fs::symlink_metadata(&overlay_path) else {
+        return settings;
+    };
+    if !meta.file_type().is_file() || meta.len() > 64 * 1024 {
+        return settings;
+    }
+    let Ok(text) = std::fs::read_to_string(&overlay_path) else {
+        return settings;
+    };
+    let mut in_outliner = false;
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') {
+            in_outliner = line == "[outliner]";
+            continue;
+        }
+        if !in_outliner {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        if key == "favorites" {
+            settings.favorites = parse_web_toml_string_array(v);
+            continue;
+        }
+        let val = v.trim().trim_matches('"').trim_matches('\'');
+        if val.is_empty()
+            || val.contains("..")
+            || val.contains('\\')
+            || val.chars().any(char::is_control)
+            || val.chars().any(is_bidi_or_tag)
+        {
+            continue;
+        }
+        match key {
+            "pages_directory" => settings.pages_dir = val.trim_matches('/').to_owned(),
+            "journals_directory" => settings.journals_dir = val.trim_matches('/').to_owned(),
+            "preferred_format" => settings.preferred_format = val.to_ascii_lowercase(),
+            "preferred_workflow" => {
+                let wf = val.to_ascii_lowercase();
+                settings.preferred_workflow_later = matches!(wf.as_str(), "now" | "later");
+            }
+            "default_home" => settings.default_home = sanitize_web_page_name(val),
+            _ => {}
+        }
+    }
+    settings
+}
+
+fn civil_ymd_from_unix_secs(secs: i64) -> (i32, u32, u32) {
+    let days = secs.div_euclid(86_400);
+    let z = days.saturating_add(719_468);
+    let era = if z >= 0 { z } else { z.saturating_sub(146_096) } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = (y + i64::from(m <= 2)) as i32;
+    (year, m as u32, d as u32)
+}
+
+fn unix_days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+    let y_adj = i64::from(y) - i64::from(m <= 2);
+    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
+    let yoe = (y_adj - era * 400) as u64;
+    let mp = u64::from(if m > 2 { m - 3 } else { m + 9 });
+    let doy = (153 * mp + 2) / 5 + u64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + (doe as i64) - 719_468
+}
+
+/// Parses `YYYY_MM_DD` or `YYYY-MM-DD` from a journal relative path stem.
+pub fn parse_journal_ymd(rel_path: &str) -> Option<(i32, u32, u32)> {
+    let file = rel_path.rsplit('/').next()?;
+    let stem = file
+        .strip_suffix(".md")
+        .or_else(|| file.strip_suffix(".org"))?;
+    let bytes = stem.as_bytes();
+    if bytes.len() != 10 {
+        return None;
+    }
+    let sep = bytes[4];
+    if (sep != b'_' && sep != b'-') || bytes[7] != sep {
+        return None;
+    }
+    if !bytes[..4].iter().all(u8::is_ascii_digit)
+        || !bytes[5..7].iter().all(u8::is_ascii_digit)
+        || !bytes[8..10].iter().all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    let y = stem[..4].parse::<i32>().ok()?;
+    let m = stem[5..7].parse::<u32>().ok()?;
+    let d = stem[8..10].parse::<u32>().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    Some((y, m, d))
+}
+
+/// Formats today's dated journal path honoring `.srx/logseq.toml` dir and `.org`/`.md` format.
+pub fn today_journal_rel_path(workspace_dir: &std::path::Path, now_secs: i64) -> String {
+    let settings = read_web_vault_settings(workspace_dir);
+    let ext = if settings.preferred_format == "org" {
+        "org"
+    } else {
+        "md"
+    };
+    let (y, m, d) = civil_ymd_from_unix_secs(now_secs);
+    format!("{}/{y:04}_{m:02}_{d:02}.{ext}", settings.journals_dir)
+}
+
+/// Formats today's UTC default journal path without reading disk.
+pub fn default_today_journal_rel_path(now_secs: i64) -> String {
+    let (y, m, d) = civil_ymd_from_unix_secs(now_secs);
+    format!("journals/{y:04}_{m:02}_{d:02}.md")
+}
+
+/// Shifts a dated journal path by `delta_days`, preserving its directory and extension.
+pub fn shift_journal_rel_path_in_place(rel_path: &str, delta_days: i64) -> Option<String> {
+    let (y, m, d) = parse_journal_ymd(rel_path)?;
+    let (dir, file) = match rel_path.rsplit_once('/') {
+        Some((dir, file)) => (dir, file),
+        None => ("journals", rel_path),
+    };
+    let ext = if file.ends_with(".org") { "org" } else { "md" };
+    let base_days = unix_days_from_civil(y, m, d);
+    let (ny, nm, nd) = civil_ymd_from_unix_secs(base_days.saturating_add(delta_days) * 86_400);
+    Some(format!("{dir}/{ny:04}_{nm:02}_{nd:02}.{ext}"))
+}
+
+fn slug_from_note_rel_path(rel_path: &str) -> String {
+    let file = rel_path.rsplit('/').next().unwrap_or(rel_path);
+    let stem = file
+        .strip_suffix(".md")
+        .or_else(|| file.strip_suffix(".org"))
+        .unwrap_or(file);
+    stem.to_ascii_lowercase()
+}
+
+fn note_href(slug: &str) -> String {
+    format!("/notes/{}", percent_encode_query_value(slug))
+}
+
 /// Safely reads a vault-relative regular note (`<= 600 KiB`), refusing symlinks and traversal.
 pub fn safe_read_vault_note(
     vault_root: &std::path::Path,
@@ -117,6 +332,17 @@ fn ssr_shell(title: &str, body: &str) -> String {
 
 /// Renders the `0 B JS` SSR `/notes` page catalog (`DOCUMENT_CSP`).
 pub fn render_notes_page(pages: &GraphPageListResp, status: Option<&GraphStatusResp>) -> String {
+    render_notes_page_filtered(pages, status, "", "", &[])
+}
+
+/// Renders the `0 B JS` SSR `/notes` page catalog with filter, quick-create, and Favorites.
+pub fn render_notes_page_filtered(
+    pages: &GraphPageListResp,
+    status: Option<&GraphStatusResp>,
+    query: &str,
+    namespace: &str,
+    favorites: &[String],
+) -> String {
     let mut body = String::from("<h1>Notes</h1>");
     if let Some(st) = status {
         body.push_str(&format!(
@@ -135,18 +361,56 @@ pub fn render_notes_page(pages: &GraphPageListResp, status: Option<&GraphStatusR
     } else {
         body.push_str("<p>Graph worker dormant (0 B browser storage).</p>");
     }
+    body.push_str(&format!(
+        "<form method=\"get\" action=\"/notes\">\
+<input type=\"text\" name=\"q\" value=\"{}\" placeholder=\"Filter notes...\">\
+<input type=\"text\" name=\"ns\" value=\"{}\" placeholder=\"Namespace prefix\">\
+<button type=\"submit\">Filter</button></form>\
+<form method=\"get\" action=\"/outliner\">\
+<input type=\"text\" name=\"path\" placeholder=\"pages/new-note.md\">\
+<button type=\"submit\">Open / Create</button></form>",
+        html_escape(query),
+        html_escape(namespace)
+    ));
+    if !favorites.is_empty() {
+        body.push_str("<section><h2>Favorites</h2><ul>");
+        for fav in favorites.iter().take(24) {
+            body.push_str(&format!(
+                "<li><a href=\"{}\">★ {}</a></li>",
+                note_href(&fav.to_ascii_lowercase()),
+                html_escape(fav)
+            ));
+        }
+        body.push_str("</ul></section>");
+    }
+    let needle = query.trim().to_ascii_lowercase();
+    let mut shown = 0usize;
     body.push_str("<ul>");
     for page in &pages.pages {
+        if !needle.is_empty()
+            && !page.title.to_ascii_lowercase().contains(&needle)
+            && !page.slug.to_ascii_lowercase().contains(&needle)
+            && !page.rel_path.to_ascii_lowercase().contains(&needle)
+        {
+            continue;
+        }
+        shown += 1;
         let grammar = if page.grammar == 0 { "bullet" } else { "prose" };
         body.push_str(&format!(
-            "<li><a href=\"/journal?path={}\">{}</a> <small>({})</small></li>",
-            percent_encode_query_value(&page.rel_path),
+            "<li><a href=\"{}\">{}</a> <small>({})</small> · <a href=\"/journal?path={}\">View</a> · <a href=\"/outliner?path={}\">Edit</a></li>",
+            note_href(&page.slug),
             html_escape(&page.title),
-            grammar
+            grammar,
+            percent_encode_query_value(&page.rel_path),
+            percent_encode_query_value(&page.rel_path)
         ));
     }
-    if pages.pages.is_empty() {
-        body.push_str("<li>No indexed pages in this vault.</li>");
+    if shown == 0 {
+        if needle.is_empty() {
+            body.push_str("<li>No indexed pages in this vault.</li>");
+        } else {
+            body.push_str("<li>No indexed pages match this filter.</li>");
+        }
     }
     body.push_str("</ul>");
     ssr_shell("Notes", &body)
@@ -171,6 +435,30 @@ pub fn render_journal_page_interactive(
     is_operator: bool,
 ) -> String {
     let mut body = format!("<h1>{}</h1>", html_escape(rel_path));
+    let slug = slug_from_note_rel_path(rel_path);
+    let mut nav_parts = Vec::new();
+    if let Some(prev) = shift_journal_rel_path_in_place(rel_path, -1) {
+        nav_parts.push(format!(
+            "<a href=\"/journal?path={}\">Prev</a>",
+            percent_encode_query_value(&prev)
+        ));
+        nav_parts.push("<a href=\"/journal\">Today</a>".to_owned());
+    }
+    if let Some(next) = shift_journal_rel_path_in_place(rel_path, 1) {
+        nav_parts.push(format!(
+            "<a href=\"/journal?path={}\">Next</a>",
+            percent_encode_query_value(&next)
+        ));
+    }
+    nav_parts.push(format!(
+        "<a href=\"/outliner?path={}\">Edit in Outliner</a>",
+        percent_encode_query_value(rel_path)
+    ));
+    nav_parts.push(format!(
+        "<a href=\"/neighbors?slug={}\">Neighbors</a>",
+        percent_encode_query_value(&slug)
+    ));
+    body.push_str(&format!("<p>{}</p>", nav_parts.join(" · ")));
     if let Some(msg) = notice {
         body.push_str(&format!("<p role=\"status\">{}</p>", html_escape(msg)));
     }
@@ -196,7 +484,8 @@ pub fn render_journal_page_interactive(
         for hit in &bl.hits {
             let kind = if hit.linked { "linked" } else { "unlinked" };
             body.push_str(&format!(
-                "<li><strong>{}</strong> [{}]: {}</li>",
+                "<li><a href=\"{}\"><strong>{}</strong></a> [{}]: {}</li>",
+                note_href(&hit.src_slug),
                 html_escape(&hit.src_slug),
                 kind,
                 html_escape(&hit.snippet_redacted)
@@ -209,7 +498,15 @@ pub fn render_journal_page_interactive(
 
 /// Renders the `0 B JS` SSR `/agenda` flat query view (`DOCUMENT_CSP`).
 pub fn render_agenda_page(query: &GraphQueryResp) -> String {
-    let mut body = String::from("<h1>Agenda</h1>");
+    render_agenda_page_with_query("(task TODO)", query)
+}
+
+/// Renders the `0 B JS` SSR `/agenda` view with an editable query form and clickable note links.
+pub fn render_agenda_page_with_query(query_expr: &str, query: &GraphQueryResp) -> String {
+    let mut body = format!(
+        "<h1>Agenda</h1><form method=\"get\" action=\"/agenda\"><input type=\"text\" name=\"q\" value=\"{}\" placeholder=\"(task TODO)\"><button type=\"submit\">Run Agenda</button></form>",
+        html_escape(query_expr)
+    );
     if let Some(diag) = &query.diagnostic {
         body.push_str(&format!(
             "<p role=\"alert\">[{}] {}</p>",
@@ -221,8 +518,9 @@ pub fn render_agenda_page(query: &GraphQueryResp) -> String {
     for row in &query.rows {
         let state = row.task_state.as_deref().unwrap_or("NOTE");
         body.push_str(&format!(
-            "<li><strong>{}</strong> · {} — {}</li>",
+            "<li><strong>{}</strong> · <a href=\"{}\">{}</a> — {}</li>",
             html_escape(state),
+            note_href(&row.slug),
             html_escape(&row.slug),
             html_escape(&row.body_redacted)
         ));
@@ -245,8 +543,9 @@ pub fn render_neighbors_page(model: &NeighborTreeModel) -> String {
     );
     for node in &model.nodes {
         body.push_str(&format!(
-            "<li>h{} <strong>{}</strong> ({})</li>",
+            "<li>h{} <a href=\"{}\"><strong>{}</strong></a> ({})</li>",
             node.hop,
+            note_href(&node.slug),
             html_escape(&node.title),
             html_escape(&node.slug)
         ));
@@ -385,13 +684,25 @@ pub fn render_srs_page_interactive(
 /// Renders the `0 B JS` SSR `/graph` page with an escaped static SVG (`DOCUMENT_CSP`, `FF-235`).
 pub fn render_graph_page(layout: &srx_proto::GraphForceLayoutResp) -> String {
     let svg = srx_kit::render_force_graph_svg(layout, 960, 640);
-    let body = format!(
+    let mut body = format!(
         "<h1>Knowledge Graph</h1><p>{} node(s) · {} edge(s) · {} iter(s) · rev {}</p>{svg}",
         layout.nodes.len(),
         layout.edges.len(),
         layout.iterations_run,
         layout.graph_rev
     );
+    if !layout.nodes.is_empty() {
+        body.push_str("<section><h2>Nodes</h2><ul>");
+        for node in layout.nodes.iter().take(128) {
+            body.push_str(&format!(
+                "<li><a href=\"{}\">{}</a> <small>({})</small></li>",
+                note_href(&node.slug),
+                html_escape(&node.title),
+                html_escape(&node.slug)
+            ));
+        }
+        body.push_str("</ul></section>");
+    }
     ssr_shell("Knowledge Graph", &body)
 }
 
@@ -420,8 +731,9 @@ pub fn render_datalog_page(
         for row in &r.rows {
             let state = row.task_state.as_deref().unwrap_or("NOTE");
             body.push_str(&format!(
-                "<li><strong>{}</strong> · {} — {}</li>",
+                "<li><strong>{}</strong> · <a href=\"{}\">{}</a> — {}</li>",
                 html_escape(state),
+                note_href(&row.slug),
                 html_escape(&row.slug),
                 html_escape(&row.body_redacted)
             ));
@@ -935,5 +1247,82 @@ mod tests {
         assert_zero_js_zero_storage(&pdf);
         assert!(pdf.contains("Source PDF read-only"));
         assert!(pdf.contains("&lt;script&gt;p&lt;/script&gt;"));
+    }
+
+    #[test]
+    fn dated_journal_nav_favorites_filter_and_clickable_links_emit_zero_js() {
+        assert_eq!(
+            shift_journal_rel_path_in_place("journals/2024_02_28.md", 1).as_deref(),
+            Some("journals/2024_02_29.md")
+        );
+        assert_eq!(
+            shift_journal_rel_path_in_place("daily/2026_12_31.org", 1).as_deref(),
+            Some("daily/2027_01_01.org")
+        );
+        let j = render_journal_page_interactive(
+            "journals/2026_12_28.md",
+            "- Hello",
+            Some(&GraphBacklinksResp {
+                graph_rev: 1,
+                hits: vec![srx_proto::GraphBacklinkHit {
+                    src_slug: "arch".to_owned(),
+                    src_rel_path: "pages/arch.md".to_owned(),
+                    ord: 0,
+                    explicit_uuid: None,
+                    linked: true,
+                    snippet_redacted: "Ref".to_owned(),
+                    trust_rank: TrustRank::RepoUnverified,
+                }],
+                next_cursor: None,
+                has_more: false,
+                cas_overflow_digest: None,
+            }),
+            Some("tok"),
+            None,
+            true,
+        );
+        assert_zero_js_zero_storage(&j);
+        assert!(j.contains("journals/2026_12_27.md"));
+        assert!(j.contains("journals/2026_12_29.md"));
+        assert!(j.contains("/outliner?path=journals/2026_12_28.md"));
+        assert!(j.contains("href=\"/notes/arch\""));
+
+        let notes = render_notes_page_filtered(
+            &GraphPageListResp {
+                graph_rev: 1,
+                pages: vec![
+                    GraphPageSummary {
+                        slug: "arch".to_owned(),
+                        title: "Architecture".to_owned(),
+                        namespace: None,
+                        grammar: 0,
+                        rel_path: "pages/arch.md".to_owned(),
+                        trust_rank: TrustRank::RepoUnverified,
+                        blake3: [0u8; 32],
+                    },
+                    GraphPageSummary {
+                        slug: "road".to_owned(),
+                        title: "Roadmap".to_owned(),
+                        namespace: None,
+                        grammar: 0,
+                        rel_path: "pages/road.md".to_owned(),
+                        trust_rank: TrustRank::RepoUnverified,
+                        blake3: [0u8; 32],
+                    },
+                ],
+                next_cursor: None,
+                has_more: false,
+                cas_overflow_digest: None,
+            },
+            None,
+            "arch",
+            "",
+            &["Roadmap".to_owned()],
+        );
+        assert_zero_js_zero_storage(&notes);
+        assert!(notes.contains("Favorites"));
+        assert!(notes.contains("href=\"/notes/arch\""));
+        assert!(notes.contains("href=\"/outliner?path=pages/arch.md\""));
+        assert!(!notes.contains("href=\"/outliner?path=pages/road.md\""));
     }
 }

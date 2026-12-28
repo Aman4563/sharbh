@@ -1214,6 +1214,7 @@ impl SharbhDesktopView {
         {
             self.outliner.vault_root = Some(ws_root);
         }
+        self.outliner.sync_vault_settings();
         let rel_path = crate::gpui::outliner::DesktopOutlinerState::today_journal_rel_path(
             self.outliner.vault_root.as_deref(),
         );
@@ -1224,6 +1225,21 @@ impl SharbhDesktopView {
     pub fn open_outliner_page_by_rel_path(&mut self, rel_path: String, block_uuid: Option<String>) {
         self.outliner.active = true;
         self.outliner.active_tab = crate::gpui::outliner::DesktopOutlinerTab::Notes;
+        self.outliner.sync_vault_settings();
+        let settings = crate::gpui::outliner::read_configured_vault_settings(
+            self.outliner.vault_root.as_deref(),
+        );
+        let journal_prefix = format!("{}/", settings.journals_dir.trim_matches('/'));
+        let make_starter = |path: &str| {
+            let is_org = path.ends_with(".org");
+            let is_journal = path.starts_with(&journal_prefix) || path.starts_with("journals/");
+            match (is_org, is_journal) {
+                (true, true) => "* Today\n".to_owned(),
+                (true, false) => "* \n".to_owned(),
+                (false, true) => "- Today\n".to_owned(),
+                (false, false) => "- \n".to_owned(),
+            }
+        };
         if let Some(root) = self.outliner.vault_root.clone() {
             match crate::gpui::outliner::DesktopOutlinerState::safe_read_vault_file(
                 &root, &rel_path,
@@ -1232,11 +1248,7 @@ impl SharbhDesktopView {
                     self.outliner.load_document_from_disk(rel_path, text, true);
                 }
                 Ok(None) => {
-                    let starter = if rel_path.starts_with("journals/") {
-                        "- Today\n".to_owned()
-                    } else {
-                        "- \n".to_owned()
-                    };
+                    let starter = make_starter(&rel_path);
                     self.outliner
                         .load_document_from_disk(rel_path, starter, false);
                 }
@@ -1245,11 +1257,7 @@ impl SharbhDesktopView {
                 }
             }
         } else {
-            let starter = if rel_path.starts_with("journals/") {
-                "- Today\n".to_owned()
-            } else {
-                "- \n".to_owned()
-            };
+            let starter = make_starter(&rel_path);
             self.outliner
                 .load_document_from_disk(rel_path, starter, false);
         }

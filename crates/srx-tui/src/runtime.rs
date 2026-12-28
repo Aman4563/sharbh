@@ -1349,9 +1349,80 @@ pub fn dispatch_submitted_line(
             return TuiLoopAction::Continue;
         }
         "/journal" | "/outliner" => {
+            if cmd == "/journal" && !rest.is_empty() {
+                app.outliner.active = true;
+                app.outliner.view_mode = crate::outliner::TuiOutlinerViewMode::Outliner;
+                if let Some(root) = workspace_root {
+                    app.outliner.sync_vault_settings(root);
+                }
+                let arg = rest.trim();
+                let target_rel = match arg.to_ascii_lowercase().as_str() {
+                    "prev" => app.outliner.journal_rel_path_shifted(workspace_root, -1),
+                    "next" => app.outliner.journal_rel_path_shifted(workspace_root, 1),
+                    "today" => {
+                        crate::outliner::TuiOutlinerState::today_journal_rel_path(workspace_root)
+                    }
+                    _ => match crate::outliner::TuiOutlinerState::parse_journal_ymd(&format!(
+                        "{arg}.md"
+                    )) {
+                        Some((y, m, d)) => {
+                            crate::outliner::TuiOutlinerState::journal_rel_path_for_ymd(
+                                workspace_root,
+                                y,
+                                m,
+                                d,
+                            )
+                        }
+                        None => {
+                            app.push_chat_line(
+                                "[outliner] usage: /journal [today|prev|next|YYYY-MM-DD]",
+                            );
+                            return TuiLoopAction::Continue;
+                        }
+                    },
+                };
+                if let Some(root) = workspace_root {
+                    match crate::outliner::TuiOutlinerState::safe_read_vault_file(root, &target_rel)
+                    {
+                        Ok(Some(text)) => {
+                            app.outliner.vault_root = Some(root.to_path_buf());
+                            app.outliner.load_document_from_disk(&target_rel, text);
+                        }
+                        Ok(None) => {
+                            let starter = if target_rel.ends_with(".org") {
+                                "* Today\n"
+                            } else {
+                                "- Today\n"
+                            };
+                            app.outliner.vault_root = Some(root.to_path_buf());
+                            app.outliner.load_document_from_disk(&target_rel, starter);
+                        }
+                        Err(err) => {
+                            app.push_chat_line(&format!("[outliner] {err}"));
+                            return TuiLoopAction::Continue;
+                        }
+                    }
+                } else {
+                    let starter = if target_rel.ends_with(".org") {
+                        "* Today\n"
+                    } else {
+                        "- Today\n"
+                    };
+                    app.outliner.load_document_from_disk(&target_rel, starter);
+                }
+                refresh_tui_outliner_context(app, workspace_root, bridge);
+                app.push_chat_line(&format!(
+                    "[outliner] active={}",
+                    app.outliner.active_rel_path
+                ));
+                return TuiLoopAction::Continue;
+            }
             app.outliner.active = !app.outliner.active;
             if app.outliner.active {
                 app.outliner.view_mode = crate::outliner::TuiOutlinerViewMode::Outliner;
+                if let Some(root) = workspace_root {
+                    app.outliner.sync_vault_settings(root);
+                }
                 if let Some(root) = workspace_root
                     && crate::outliner::TuiOutlinerState::is_marked_vault(root)
                     && (app.outliner.active_rel_path.is_empty() || cmd == "/journal")
@@ -1380,6 +1451,7 @@ pub fn dispatch_submitted_line(
             if rest.is_empty() {
                 app.push_chat_line("[outliner] usage: /open-note <slug>");
             } else if let Some(root) = workspace_root {
+                app.outliner.sync_vault_settings(root);
                 match app.outliner.open_slug(root, rest) {
                     Ok(rel) => {
                         refresh_tui_outliner_context(app, workspace_root, bridge);
@@ -1389,6 +1461,76 @@ pub fn dispatch_submitted_line(
                 }
             } else {
                 app.push_chat_line("[outliner] no workspace root");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/pages" => {
+            if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                let ns = (!rest.trim().is_empty()).then(|| rest.trim().to_owned());
+                match b.graph_page_list(&srx_proto::GraphPageListReq {
+                    vault_root: root.display().to_string(),
+                    namespace_prefix: ns,
+                    cursor: None,
+                    limit: 50,
+                }) {
+                    Ok(resp) => {
+                        app.outliner.page_list = resp.pages.clone();
+                        app.push_chat_line(&format!(
+                            "[pages] count={} rev={}",
+                            resp.pages.len(),
+                            resp.graph_rev
+                        ));
+                        for page in resp.pages.iter().take(25) {
+                            app.push_chat_line(&format!(
+                                "  {} ({})",
+                                crate::outliner::scrub_tui_text(&page.slug),
+                                crate::outliner::scrub_tui_text(&page.rel_path)
+                            ));
+                        }
+                    }
+                    Err(err) => app.push_chat_line(&format!("[pages] {err}")),
+                }
+            } else {
+                app.push_chat_line("[pages] daemon offline");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/backlinks" => {
+            let target = if rest.trim().is_empty() {
+                app.outliner.active_slug.clone()
+            } else {
+                rest.trim().to_ascii_lowercase()
+            };
+            if target.is_empty() {
+                app.push_chat_line("[backlinks] usage: /backlinks <slug>");
+            } else if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                match b.graph_backlinks(&srx_proto::GraphBacklinksReq {
+                    vault_root: root.display().to_string(),
+                    target_slug: target.clone(),
+                    include_unlinked: true,
+                    cursor: None,
+                    limit: 50,
+                }) {
+                    Ok(resp) => {
+                        app.outliner.backlinks = resp.hits.clone();
+                        app.push_chat_line(&format!(
+                            "[backlinks] target={} hits={}",
+                            crate::outliner::scrub_tui_text(&target),
+                            resp.hits.len()
+                        ));
+                        for hit in resp.hits.iter().take(20) {
+                            let kind = if hit.linked { "linked" } else { "unlinked" };
+                            app.push_chat_line(&format!(
+                                "  [{kind}] {}: {}",
+                                crate::outliner::scrub_tui_text(&hit.src_slug),
+                                crate::outliner::scrub_tui_text(&hit.snippet_redacted)
+                            ));
+                        }
+                    }
+                    Err(err) => app.push_chat_line(&format!("[backlinks] {err}")),
+                }
+            } else {
+                app.push_chat_line("[backlinks] daemon offline");
             }
             return TuiLoopAction::Continue;
         }

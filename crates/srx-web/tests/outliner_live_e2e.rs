@@ -1058,5 +1058,78 @@ mod unix_web_outliner_live_e2e {
         );
         assert_strict_zero_js_csp(&op_pdf_rm, "POST /outliner/pdf/remove");
         assert!(!op_pdf_rm.body.contains("Wave16Annot"));
+
+        // 13. Wave 17: dated GET /journal default nav, /notes filter + Favorites, interactive /notes/:slug, /agenda form, /graph links.
+        fs::write(
+            vault.0.join(".srx/logseq.toml"),
+            "[outliner]\nfavorites = [\"arch\"]\n",
+        )
+        .unwrap_or_else(|e| panic!("write logseq.toml: {e}"));
+
+        let j_default = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/journal",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&j_default, "GET /journal default dated");
+        assert!(j_default.body.contains(">Prev</a>"));
+        assert!(j_default.body.contains(">Today</a>"));
+        assert!(j_default.body.contains(">Next</a>"));
+        assert!(j_default.body.contains("Edit in Outliner"));
+
+        let notes_filtered = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/notes?q=arch",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&notes_filtered, "GET /notes?q=arch");
+        assert!(notes_filtered.body.contains("Favorites"));
+        assert!(notes_filtered.body.contains("href=\"/notes/arch\""));
+        assert!(notes_filtered.body.contains("action=\"/notes\""));
+
+        let note_detail = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/notes/arch",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&note_detail, "GET /notes/arch interactive");
+        assert!(
+            note_detail
+                .body
+                .contains("action=\"/outliner/journal/append\"")
+        );
+        assert!(note_detail.body.contains("Edit in Outliner"));
+
+        let agenda_get = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/agenda?q=%28task%20TODO%29",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&agenda_get, "GET /agenda form");
+        assert!(agenda_get.body.contains("action=\"/agenda\""));
+
+        let graph_get = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/graph",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&graph_get, "GET /graph clickable nodes");
+        assert!(graph_get.body.contains("<svg "));
+        assert!(graph_get.body.contains("href=\"/notes/arch\""));
     }
 }

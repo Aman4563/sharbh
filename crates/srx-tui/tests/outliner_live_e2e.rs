@@ -392,5 +392,51 @@ mod unix_tui_outliner_live_e2e {
             srx_tui::outliner::TuiOutlinerViewMode::Outliner
         );
         assert_eq!(app.outliner.active_slug, expected_slug);
+
+        // /pages, /backlinks arch, /journal prev, and /journal next against live srxd.
+        let _ = dispatch_submitted_line(&mut app, "/pages", &ctx, Some(&vault.0), Some(&bridge));
+        assert!(
+            app.chat_lines.iter().any(|l| l.contains("[pages] count=")),
+            "chat_lines={:?}",
+            app.chat_lines
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/backlinks arch",
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("[backlinks] target=arch")),
+            "chat_lines={:?}",
+            app.chat_lines
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/journal 2026-12-27",
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        assert_eq!(app.outliner.active_rel_path, "journals/2026_12_27.md");
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/journal prev",
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        assert_eq!(app.outliner.active_rel_path, "journals/2026_12_26.md");
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/journal next",
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        assert_eq!(app.outliner.active_rel_path, "journals/2026_12_27.md");
     }
 }

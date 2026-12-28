@@ -92,10 +92,28 @@ pub struct LogseqImportOutcome {
     pub journals_dir: String,
     pub preferred_format: String,
     pub preferred_workflow: String,
+    #[serde(default)]
+    pub favorites: Vec<String>,
+    #[serde(default)]
+    pub default_home: Option<String>,
     pub shortcuts: Vec<KeybindingRule>,
     pub warnings: Vec<String>,
     pub report: ImportReport,
     pub rendered_toml: String,
+}
+
+fn sanitize_logseq_page_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 128
+        || trimmed.contains("..")
+        || trimmed.starts_with('/')
+        || trimmed.ends_with('/')
+        || trimmed.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -441,6 +459,8 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
     let mut journals_dir = "journals".to_owned();
     let mut preferred_format = "markdown".to_owned();
     let mut preferred_workflow = "now".to_owned();
+    let mut favorites: Vec<String> = Vec::new();
+    let mut default_home: Option<String> = None;
     let mut shortcuts = Vec::new();
     let mut warnings = Vec::new();
     let mut report = ImportReport::default();
@@ -498,6 +518,47 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
                 if let EdnValue::Keyword(wf) | EdnValue::Str(wf) = val {
                     preferred_workflow = wf.to_ascii_lowercase();
                     report.imported_count = report.imported_count.saturating_add(1);
+                }
+            }
+            "favorites" => {
+                if let EdnValue::Vec(items) | EdnValue::Set(items) = val {
+                    let mut added_any = false;
+                    for item in items {
+                        let EdnValue::Str(raw_name) = item else {
+                            continue;
+                        };
+                        if let Some(clean) = sanitize_logseq_page_name(&raw_name) {
+                            if favorites.len() < 64 && !favorites.iter().any(|f| f == &clean) {
+                                favorites.push(clean);
+                                added_any = true;
+                            }
+                        } else {
+                            report.rejected_paths.push(raw_name);
+                            warnings.push("rejected unsafe :favorites entry".to_owned());
+                        }
+                    }
+                    if added_any {
+                        report.imported_count = report.imported_count.saturating_add(1);
+                    }
+                }
+            }
+            "default-home" => {
+                let candidate = match val {
+                    EdnValue::Str(s) => Some(s),
+                    EdnValue::Map(pairs) => pairs.into_iter().find_map(|(mk, mv)| match (mk, mv) {
+                        (EdnValue::Keyword(k), EdnValue::Str(s)) if k == "page" => Some(s),
+                        _ => None,
+                    }),
+                    _ => None,
+                };
+                if let Some(raw_home) = candidate {
+                    if let Some(clean) = sanitize_logseq_page_name(&raw_home) {
+                        default_home = Some(clean);
+                        report.imported_count = report.imported_count.saturating_add(1);
+                    } else {
+                        report.rejected_paths.push(raw_home);
+                        warnings.push("rejected unsafe :default-home entry".to_owned());
+                    }
                 }
             }
             "custom.js" | "custom-js" => {
@@ -585,6 +646,17 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
         "preferred_workflow = \"{}\"\n",
         escape_toml_basic(&preferred_workflow)
     ));
+    if let Some(home) = &default_home {
+        rendered_toml.push_str(&format!("default_home = \"{}\"\n", escape_toml_basic(home)));
+    }
+    if !favorites.is_empty() {
+        let escaped_items = favorites
+            .iter()
+            .map(|f| format!("\"{}\"", escape_toml_basic(f)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        rendered_toml.push_str(&format!("favorites = [{escaped_items}]\n"));
+    }
     if !shortcuts.is_empty() {
         rendered_toml.push_str("\n[[outliner.shortcuts]]\n");
         for (idx, rule) in shortcuts.iter().enumerate() {
@@ -604,6 +676,8 @@ pub fn import_logseq_config_edn(raw: &str) -> Result<LogseqImportOutcome, Logseq
         journals_dir,
         preferred_format,
         preferred_workflow,
+        favorites,
+        default_home,
         shortcuts,
         warnings,
         report,
@@ -822,5 +896,35 @@ mod tests {
 
             let _ = std::fs::remove_dir_all(&root);
         }
+    }
+
+    #[test]
+    fn imports_favorites_and_default_home_and_rejects_unsafe_entries() {
+        let raw = r#"
+        {:favorites ["Architecture" "Roadmap" "Architecture" "../etc/passwd" ""]
+         :default-home {:page "Contents"}}
+        "#;
+        let out = import_logseq_config_edn(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(
+            out.favorites,
+            vec!["Architecture".to_owned(), "Roadmap".to_owned()]
+        );
+        assert_eq!(out.default_home.as_deref(), Some("Contents"));
+        assert!(
+            out.report
+                .rejected_paths
+                .contains(&"../etc/passwd".to_owned())
+        );
+        assert!(out.rendered_toml.contains("default_home = \"Contents\""));
+        assert!(
+            out.rendered_toml
+                .contains("favorites = [\"Architecture\", \"Roadmap\"]")
+        );
+
+        let unsafe_home = r#"{:default-home "../secret"}"#;
+        let out2 =
+            import_logseq_config_edn(unsafe_home).unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(out2.default_home, None);
+        assert_eq!(out2.report.rejected_paths, vec!["../secret".to_owned()]);
     }
 }
