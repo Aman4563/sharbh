@@ -9,8 +9,9 @@ use srx_proto::rpc_kind::{
     CMD_POOL_STATUS, CMD_PRESSURE_UPDATE, CMD_PTC_RESUME, CMD_QUOTA_SUMMARY,
     CMD_REPLAY_BRANCH_FORK, CMD_REPLAY_TAPE_INSPECT, CMD_RULE_INSPECT, CMD_RULE_LIST,
     CMD_RULE_PROMOTE, CMD_RULE_QUARANTINE, DAP_RANGE_END, DAP_RANGE_START, LSP_RANGE_END,
-    LSP_RANGE_START, MCP_EXT_RANGE_END, MCP_EXT_RANGE_START, SCIP_RANGE_END, SCIP_RANGE_START,
-    SWARM_LOOP_START, SWARM_WORK_DISPATCH,
+    LSP_RANGE_START, MANDRH_RANGE_END, MANDRH_RANGE_START, MCP_EXT_RANGE_END, MCP_EXT_RANGE_START,
+    REVIEW_RANGE_END, REVIEW_RANGE_START, SCIP_RANGE_END, SCIP_RANGE_START, SDLC_RANGE_END,
+    SDLC_RANGE_START, SWARM_LOOP_START, SWARM_WORK_DISPATCH,
 };
 use srx_proto::{
     CMD_CHAT_BACKEND_LIST, CMD_CHAT_WORKER_EVENT, CMD_CHAT_WORKER_REGISTER, CMD_COLLAB_FOLLOW,
@@ -47,6 +48,12 @@ const AGENT_LANE_PERMITS: u16 = 4;
 const INDEX_LANE_PERMITS: u16 = 2;
 /// Concurrent durable bot/routine resume RPCs isolated from `Serial` (`design/bots.md`).
 const ROUTINE_LANE_PERMITS: u16 = 2;
+/// Concurrent `Mandrh` host substrate sandbox RPCs isolated from `Serial` (`ADR-0040`).
+const SANDBOX_LANE_PERMITS: u16 = 2;
+/// Concurrent review, receipt fetch, eval, and telemetry RPCs isolated from `Serial` (`ADR-0040`).
+const REVIEW_LANE_PERMITS: u16 = 2;
+/// Concurrent two-way SDLC connector RPCs isolated from `Serial` (`ADR-0040`).
+const SDLC_LANE_PERMITS: u16 = 2;
 
 /// The lane that admits one RPC kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +90,12 @@ pub enum Lane {
     Agent,
     /// Concurrent durable routine resume operations isolated from `Serial` (`design/bots.md`).
     Routine,
+    /// Concurrent `Mandrh` host substrate sandbox RPCs isolated from `Serial` (`ADR-0040`).
+    Sandbox,
+    /// Concurrent review, receipt fetch, eval, and telemetry RPCs isolated from `Serial` (`ADR-0040`).
+    Review,
+    /// Concurrent two-way SDLC connector RPCs isolated from `Serial` (`ADR-0040`).
+    Sdlc,
 }
 
 impl Lane {
@@ -120,6 +133,9 @@ impl Lane {
             LSP_RANGE_START..=LSP_RANGE_END | SCIP_RANGE_START..=SCIP_RANGE_END => Self::Lsp,
             DAP_RANGE_START..=DAP_RANGE_END => Self::Debug,
             ACP_RANGE_START..=ACP_RANGE_END => Self::Agent,
+            MANDRH_RANGE_START..=MANDRH_RANGE_END => Self::Sandbox,
+            REVIEW_RANGE_START..=REVIEW_RANGE_END => Self::Review,
+            SDLC_RANGE_START..=SDLC_RANGE_END => Self::Sdlc,
             CMD_WORKTREE_STATUS
             | CMD_WORKTREE_DIFF
             | CMD_WORKTREE_DIFF_SUMMARY
@@ -162,6 +178,9 @@ pub struct RpcLanes {
     debug: Arc<Semaphore>,
     agent: Arc<Semaphore>,
     routine: Arc<Semaphore>,
+    sandbox: Arc<Semaphore>,
+    review: Arc<Semaphore>,
+    sdlc: Arc<Semaphore>,
 }
 
 impl Default for RpcLanes {
@@ -186,6 +205,9 @@ impl RpcLanes {
             debug: Arc::new(Semaphore::new(usize::from(DEBUG_LANE_PERMITS))),
             agent: Arc::new(Semaphore::new(usize::from(AGENT_LANE_PERMITS))),
             routine: Arc::new(Semaphore::new(usize::from(ROUTINE_LANE_PERMITS))),
+            sandbox: Arc::new(Semaphore::new(usize::from(SANDBOX_LANE_PERMITS))),
+            review: Arc::new(Semaphore::new(usize::from(REVIEW_LANE_PERMITS))),
+            sdlc: Arc::new(Semaphore::new(usize::from(SDLC_LANE_PERMITS))),
         }
     }
 
@@ -204,6 +226,9 @@ impl RpcLanes {
             Lane::Debug => &self.debug,
             Lane::Agent => &self.agent,
             Lane::Routine => &self.routine,
+            Lane::Sandbox => &self.sandbox,
+            Lane::Review => &self.review,
+            Lane::Sdlc => &self.sdlc,
         }
     }
 
@@ -225,6 +250,9 @@ impl RpcLanes {
             (&self.debug, DEBUG_LANE_PERMITS),
             (&self.agent, AGENT_LANE_PERMITS),
             (&self.routine, ROUTINE_LANE_PERMITS),
+            (&self.sandbox, SANDBOX_LANE_PERMITS),
+            (&self.review, REVIEW_LANE_PERMITS),
+            (&self.sdlc, SDLC_LANE_PERMITS),
         ];
         let mut held = Vec::with_capacity(lanes.len());
         let _ = tokio::time::timeout(budget, async {
@@ -297,6 +325,12 @@ mod tests {
             (DAP_RANGE_END, Lane::Debug),
             (ACP_RANGE_START, Lane::Agent),
             (ACP_RANGE_END, Lane::Agent),
+            (MANDRH_RANGE_START, Lane::Sandbox),
+            (MANDRH_RANGE_END, Lane::Sandbox),
+            (REVIEW_RANGE_START, Lane::Review),
+            (REVIEW_RANGE_END, Lane::Review),
+            (SDLC_RANGE_START, Lane::Sdlc),
+            (SDLC_RANGE_END, Lane::Sdlc),
             (CMD_PTC_RESUME, Lane::Routine),
             (srx_proto::CMD_OUTLINER_PATCH_FILE, Lane::Serial),
             (srx_proto::CMD_WHITEBOARD_LOAD, Lane::Serial),
@@ -373,6 +407,29 @@ mod tests {
         assert!(lanes.semaphore(Lane::Mcp).is_closed());
         assert!(lanes.semaphore(Lane::Control).is_closed());
         assert!(lanes.semaphore(Lane::Routine).is_closed());
+        assert!(lanes.semaphore(Lane::Sandbox).is_closed());
+        assert!(lanes.semaphore(Lane::Review).is_closed());
+        assert!(lanes.semaphore(Lane::Sdlc).is_closed());
+    }
+
+    #[test]
+    fn convergence_lanes_enforce_two_permits_each() {
+        let lanes = RpcLanes::new();
+        for lane in [Lane::Sandbox, Lane::Review, Lane::Sdlc] {
+            let p1 = lanes
+                .semaphore(lane)
+                .try_acquire()
+                .unwrap_or_else(|e| panic!("permit 1 for {lane:?}: {e}"));
+            let p2 = lanes
+                .semaphore(lane)
+                .try_acquire()
+                .unwrap_or_else(|e| panic!("permit 2 for {lane:?}: {e}"));
+            assert!(
+                lanes.semaphore(lane).try_acquire().is_err(),
+                "expected 2-permit cap for {lane:?}"
+            );
+            drop((p1, p2));
+        }
     }
 
     #[test]

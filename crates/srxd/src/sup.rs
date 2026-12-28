@@ -2071,6 +2071,301 @@ fn resolve_metal_compute_per_buffer(raw: Option<&str>) -> String {
     DEFAULT_METAL_COMPUTE_PER_BUFFER.to_owned()
 }
 
+/// Priority ordering for lazy `L2`–`L4` workers (`Interactive > Verification > Eval > BackgroundBot`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WorkerPriority {
+    BackgroundBot = 0,
+    Eval = 1,
+    Verification = 2,
+    Interactive = 3,
+}
+
+/// Configuration descriptor for one lazy worker slot inside [`LazyWorkerPool`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerPoolEntry {
+    pub binary_name: String,
+    pub cli_args: Vec<String>,
+    pub idle_ttl_secs: u64,
+    pub max_rss_mib: u64,
+    pub spawn_timeout_ms: u64,
+    pub max_restarts: u32,
+    pub priority: WorkerPriority,
+}
+
+/// Lifecycle state tracked for one lazy worker slot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkerSlotState {
+    Stopped,
+    Running {
+        pid: u32,
+        started_at_ns: i64,
+        last_active_ns: i64,
+        rss_mib: u64,
+    },
+    Backoff {
+        failures: u32,
+        next_retry_ns: i64,
+    },
+    Quarantined {
+        failures: u32,
+    },
+}
+
+/// Global lazy worker supervisor enforcing idle TTL reaping, RSS ceilings, priority preemption,
+/// and exponential crash backoff (`ADR-0040`).
+#[derive(Debug)]
+pub struct LazyWorkerPool {
+    global_active_rss_cap_mib: u64,
+    entries: BTreeMap<String, (WorkerPoolEntry, WorkerSlotState)>,
+}
+
+impl LazyWorkerPool {
+    /// Creates an empty pool with `global_active_rss_cap_mib` ceiling.
+    pub fn new(global_active_rss_cap_mib: u64) -> Self {
+        Self {
+            global_active_rss_cap_mib,
+            entries: BTreeMap::new(),
+        }
+    }
+
+    /// Creates the default `v0.1.0` pool with all `L2`–`L4` workers stopped (`0 MiB` boot RSS).
+    pub fn default_v010() -> Self {
+        let mut pool = Self::new(1_024);
+        let defaults = [
+            ("srx-index", 180, 256, WorkerPriority::Interactive),
+            ("srx-mcp", 180, 128, WorkerPriority::Interactive),
+            ("srx-oracle", 120, 192, WorkerPriority::Verification),
+            ("srx-collab-worker", 300, 160, WorkerPriority::Interactive),
+            ("srx-dream", 60, 192, WorkerPriority::BackgroundBot),
+            ("srx-wasm", 60, 256, WorkerPriority::Eval),
+            ("srx-bots", 120, 160, WorkerPriority::BackgroundBot),
+        ];
+        for (name, idle_ttl_secs, max_rss_mib, priority) in defaults {
+            pool.register(WorkerPoolEntry {
+                binary_name: name.to_owned(),
+                cli_args: Vec::new(),
+                idle_ttl_secs,
+                max_rss_mib,
+                spawn_timeout_ms: 5_000,
+                max_restarts: 5,
+                priority,
+            });
+        }
+        pool
+    }
+
+    /// Registers or replaces a worker configuration in `Stopped` state.
+    pub fn register(&mut self, entry: WorkerPoolEntry) {
+        self.entries
+            .insert(entry.binary_name.clone(), (entry, WorkerSlotState::Stopped));
+    }
+
+    /// Returns the current lifecycle state for `binary_name`.
+    pub fn state(&self, binary_name: &str) -> Option<&WorkerSlotState> {
+        self.entries.get(binary_name).map(|(_, st)| st)
+    }
+
+    /// Returns the aggregate RSS in MiB across all `Running` workers (`Stopped` uses `0 MiB`).
+    pub fn active_rss_mib(&self) -> u64 {
+        self.entries
+            .values()
+            .filter_map(|(_, st)| match st {
+                WorkerSlotState::Running { rss_mib, .. } => Some(*rss_mib),
+                _ => None,
+            })
+            .fold(0u64, u64::saturating_add)
+    }
+
+    /// Returns the number of currently `Running` workers.
+    pub fn active_count(&self) -> usize {
+        self.entries
+            .values()
+            .filter(|(_, st)| matches!(st, WorkerSlotState::Running { .. }))
+            .count()
+    }
+
+    /// Plans spawning `binary_name` at `now_ns`, returning lower-priority workers to preempt
+    /// if the global RSS ceiling would be exceeded.
+    pub fn plan_spawn(&self, binary_name: &str, now_ns: i64) -> Result<Vec<String>, String> {
+        let Some((target, target_state)) = self.entries.get(binary_name) else {
+            return Err(format!("unknown lazy worker '{binary_name}'"));
+        };
+        match target_state {
+            WorkerSlotState::Quarantined { failures } => {
+                return Err(format!(
+                    "worker '{binary_name}' is quarantined after {failures} failures"
+                ));
+            }
+            WorkerSlotState::Backoff { next_retry_ns, .. } if now_ns < *next_retry_ns => {
+                return Err(format!(
+                    "worker '{binary_name}' is in crash backoff until {next_retry_ns}"
+                ));
+            }
+            WorkerSlotState::Running { .. } => return Ok(Vec::new()),
+            _ => {}
+        }
+
+        let current_rss = self.active_rss_mib();
+        let projected = current_rss.saturating_add(target.max_rss_mib);
+        if projected <= self.global_active_rss_cap_mib {
+            return Ok(Vec::new());
+        }
+
+        let mut needed = projected.saturating_sub(self.global_active_rss_cap_mib);
+        let mut victims: Vec<(WorkerPriority, i64, String, u64)> = self
+            .entries
+            .values()
+            .filter_map(|(entry, st)| {
+                if entry.binary_name == binary_name || entry.priority >= target.priority {
+                    return None;
+                }
+                match st {
+                    WorkerSlotState::Running {
+                        last_active_ns,
+                        rss_mib,
+                        ..
+                    } => {
+                        let reclaim = (*rss_mib).max(entry.max_rss_mib);
+                        Some((
+                            entry.priority,
+                            *last_active_ns,
+                            entry.binary_name.clone(),
+                            reclaim,
+                        ))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        victims.sort_by_key(|(prio, last_active, name, _)| (*prio, *last_active, name.clone()));
+
+        let mut to_preempt = Vec::new();
+        for (_, _, name, reclaim) in victims {
+            to_preempt.push(name);
+            needed = needed.saturating_sub(reclaim);
+            if needed == 0 {
+                break;
+            }
+        }
+        if needed > 0 {
+            return Err(format!(
+                "insufficient RSS headroom to spawn '{binary_name}' (short by {needed} MiB)"
+            ));
+        }
+        Ok(to_preempt)
+    }
+
+    /// Marks `binary_name` as `Running` with `pid` at `now_ns`.
+    pub fn mark_running(&mut self, binary_name: &str, pid: u32, now_ns: i64) -> Result<(), String> {
+        let Some((entry, st)) = self.entries.get_mut(binary_name) else {
+            return Err(format!("unknown lazy worker '{binary_name}'"));
+        };
+        if pid == 0 {
+            return Err("worker pid must be non-zero".to_owned());
+        }
+        *st = WorkerSlotState::Running {
+            pid,
+            started_at_ns: now_ns,
+            last_active_ns: now_ns,
+            rss_mib: entry.max_rss_mib.min(64),
+        };
+        Ok(())
+    }
+
+    /// Marks `binary_name` as `Stopped` (`0 MiB` active RSS).
+    pub fn mark_stopped(&mut self, binary_name: &str) {
+        if let Some((_, st)) = self.entries.get_mut(binary_name) {
+            *st = WorkerSlotState::Stopped;
+        }
+    }
+
+    /// Refreshes `last_active_ns` for a `Running` worker.
+    pub fn record_activity(&mut self, binary_name: &str, now_ns: i64) {
+        if let Some((_, WorkerSlotState::Running { last_active_ns, .. })) =
+            self.entries.get_mut(binary_name)
+        {
+            *last_active_ns = now_ns;
+        }
+    }
+
+    /// Updates observed RSS for a `Running` worker. Returns `true` if `rss_mib > entry.max_rss_mib`.
+    pub fn record_rss(&mut self, binary_name: &str, rss_mib: u64) -> bool {
+        let Some((entry, st)) = self.entries.get_mut(binary_name) else {
+            return false;
+        };
+        if let WorkerSlotState::Running {
+            rss_mib: cur_rss, ..
+        } = st
+        {
+            *cur_rss = rss_mib;
+            return rss_mib > entry.max_rss_mib;
+        }
+        false
+    }
+
+    /// Transitions idle `Running` workers past `idle_ttl_secs` to `Stopped` and returns `(name, pid)`.
+    pub fn reap_idle(&mut self, now_ns: i64) -> Vec<(String, u32)> {
+        let mut reaped = Vec::new();
+        for (name, (entry, st)) in &mut self.entries {
+            if let WorkerSlotState::Running {
+                pid,
+                last_active_ns,
+                ..
+            } = *st
+            {
+                let ttl_ns = i64::try_from(entry.idle_ttl_secs)
+                    .unwrap_or(i64::MAX)
+                    .saturating_mul(1_000_000_000);
+                if now_ns.saturating_sub(last_active_ns) >= ttl_ns {
+                    *st = WorkerSlotState::Stopped;
+                    reaped.push((name.clone(), pid));
+                }
+            }
+        }
+        reaped
+    }
+
+    /// Records a worker crash using exponential backoff (`1 s` to `60 s`) or quarantines past `max_restarts`.
+    pub fn record_crash(&mut self, binary_name: &str, now_ns: i64) -> Result<i64, String> {
+        let Some((entry, st)) = self.entries.get_mut(binary_name) else {
+            return Err(format!("unknown lazy worker '{binary_name}'"));
+        };
+        let prev_failures = match *st {
+            WorkerSlotState::Backoff { failures, .. }
+            | WorkerSlotState::Quarantined { failures } => failures,
+            _ => 0,
+        };
+        let failures = prev_failures.saturating_add(1);
+        if failures > entry.max_restarts {
+            *st = WorkerSlotState::Quarantined { failures };
+            return Err(format!(
+                "worker '{binary_name}' quarantined after {failures} restarts"
+            ));
+        }
+        let exp = (failures - 1).min(6);
+        let delay_secs = (1u64 << exp).min(60);
+        let next_retry_ns = now_ns.saturating_add(
+            i64::try_from(delay_secs)
+                .unwrap_or(60)
+                .saturating_mul(1_000_000_000),
+        );
+        *st = WorkerSlotState::Backoff {
+            failures,
+            next_retry_ns,
+        };
+        Ok(next_retry_ns)
+    }
+
+    /// Returns non-zero tracked child PIDs that are still alive so `srxd` can reap orphans on startup.
+    pub fn reap_orphan_pids(tracked_pids: &[u32], is_alive: impl Fn(u32) -> bool) -> Vec<u32> {
+        tracked_pids
+            .iter()
+            .copied()
+            .filter(|&pid| pid != 0 && is_alive(pid))
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

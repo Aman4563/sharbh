@@ -10,9 +10,11 @@ pub mod collab;
 pub mod cuj1;
 pub mod dap;
 pub mod delta;
+pub mod eval;
 pub mod frontier;
 pub mod identity;
 mod index_worker;
+pub mod mandrh_rpc;
 pub mod mandrh_viewport;
 pub mod market;
 pub mod mcp_diag;
@@ -24,6 +26,7 @@ pub mod ptc;
 pub mod ptc_crypto;
 pub mod ptc_mcp;
 pub mod pty_mgr;
+pub mod review;
 pub mod roam;
 pub mod rpc_lanes;
 pub mod server;
@@ -1158,6 +1161,9 @@ pub struct DaemonRuntime {
     pub(crate) viewport_sessions: Mutex<viewport::ViewportSessionRegistry>,
     pub(crate) frontier_state: Mutex<frontier::FrontierState>,
     pub(crate) chat_workers: Arc<sup::ChatWorkerRegistry>,
+    pub(crate) worker_pool: Mutex<sup::LazyWorkerPool>,
+    pub(crate) client_telemetry: Mutex<BTreeMap<String, srx_proto::ClientTelemetryPush>>,
+    pub(crate) eval_campaigns: Mutex<BTreeMap<[u8; 16], [u8; 16]>>,
 }
 
 struct InlineEditSessionState {
@@ -1584,9 +1590,28 @@ impl DaemonRuntime {
             viewport_sessions: Mutex::new(viewport::ViewportSessionRegistry::new()),
             frontier_state: Mutex::new(frontier::FrontierState::new()),
             chat_workers: Arc::new(sup::ChatWorkerRegistry::new()),
+            worker_pool: Mutex::new(sup::LazyWorkerPool::default_v010()),
+            client_telemetry: Mutex::new(BTreeMap::new()),
+            eval_campaigns: Mutex::new(BTreeMap::new()),
         };
         cuj1::reap_worktree_leases(&runtime);
         Ok(runtime)
+    }
+
+    /// Returns the number of running lazy `L2`–`L4` workers (`0` on cold boot).
+    pub fn worker_pool_active_count(&self) -> usize {
+        self.worker_pool
+            .lock()
+            .map(|p| p.active_count())
+            .unwrap_or(0)
+    }
+
+    /// Returns aggregate RSS in MiB across running lazy `L2`–`L4` workers (`0` on cold boot).
+    pub fn worker_pool_active_rss_mib(&self) -> u64 {
+        self.worker_pool
+            .lock()
+            .map(|p| p.active_rss_mib())
+            .unwrap_or(0)
     }
 
     /// Increments and returns the monotonic `quota_revision` counter and publishes a zero-PII
@@ -4881,6 +4906,84 @@ impl DaemonRuntime {
                 }
                 let req: srx_proto::ViewportSessionCloseReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_viewport_session_close(&req)?)
+            }
+            rpc_kind::CMD_REVIEW_UNIT_GET => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_REVIEW_UNIT_GET,
+                    ));
+                }
+                let req: srx_proto::ReviewUnitIdReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_review_unit_get(&req)?)
+            }
+            rpc_kind::CMD_REVIEW_UNIT_LIST => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_REVIEW_UNIT_LIST,
+                    ));
+                }
+                let req: srx_proto::ReviewUnitListReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_review_unit_list(&req)?)
+            }
+            rpc_kind::CMD_REVIEW_DISMISS_FEEDBACK => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_REVIEW_DISMISS_FEEDBACK,
+                    ));
+                }
+                let req: srx_proto::DismissedFeedbackRecord = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_review_dismiss_feedback(&req)?)
+            }
+            rpc_kind::CMD_REVIEW_CONFLICTS_CHECK => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_REVIEW_CONFLICTS_CHECK,
+                    ));
+                }
+                let req: srx_proto::ConflictCheckReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_review_conflicts_check(&req)?)
+            }
+            rpc_kind::CMD_RECEIPT_FETCH => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_RECEIPT_FETCH));
+                }
+                let req: srx_proto::CasDigestReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_receipt_fetch(&req)?)
+            }
+            rpc_kind::CMD_EVAL_RUN_START => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_EVAL_RUN_START));
+                }
+                let req: srx_proto::EvalRunSpec = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_eval_run_start(&req)?)
+            }
+            rpc_kind::CMD_EVAL_RUN_STATUS => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_EVAL_RUN_STATUS,
+                    ));
+                }
+                let req: srx_proto::EvalRunIdReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_eval_run_status(&req)?)
+            }
+            rpc_kind::CMD_EVAL_RUN_COMPARE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_EVAL_RUN_COMPARE,
+                    ));
+                }
+                let req: srx_proto::EvalCompareReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_eval_run_compare(&req)?)
+            }
+            rpc_kind::CMD_CLIENT_TELEMETRY_PUSH => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_CLIENT_TELEMETRY_PUSH,
+                    ));
+                }
+                let req: srx_proto::ClientTelemetryPush = decode_json(&env.body_bytes)?;
+                self.handle_client_telemetry_push(&req)?;
+                encode_json(&serde_json::json!({ "ok": true }))
             }
             rpc_kind::CMD_REPLAY_BRANCH_FORK => {
                 if plane == SocketPlane::Worker {
