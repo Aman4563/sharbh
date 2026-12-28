@@ -519,6 +519,8 @@ mod unix_browser_takeover_web_e2e {
         assert_eq!(get_open.status, 200);
         assert!(get_open.body.contains("TierB"));
         assert!(get_open.body.contains("AgentActive"));
+        assert!(get_open.body.contains("<tr><th>dirty_rect_count</th><td>1</td></tr>"));
+        assert!(!get_open.body.contains("<tr><th>byte_len</th><td>0</td></tr>"));
 
         // 3. Pull (0x0DA1).
         let pulled = call(

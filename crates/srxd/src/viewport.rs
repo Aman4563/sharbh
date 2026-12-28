@@ -115,6 +115,7 @@ fn normalize_origin_and_check_vault(url: &str) -> Result<String, DaemonError> {
 struct ViewportSessionEntry {
     dto: ViewportSessionDto,
     last_activity_ns: i64,
+    last_tier_b_tiles: Vec<crate::mandrh_viewport::MandrhDirtyTile>,
 }
 
 /// Daemon-side registry managing Tier A allowlist, `Mandrh` Tier B readiness, and active sessions.
@@ -442,6 +443,7 @@ impl DaemonRuntime {
                 ViewportSessionEntry {
                     dto: dto.clone(),
                     last_activity_ns: ts,
+                    last_tier_b_tiles: Vec::new(),
                 },
             );
             let mandrh = if tier == ViewportTierDto::TierB {
@@ -517,19 +519,21 @@ impl DaemonRuntime {
     ) -> Result<ViewportFramePullResp, DaemonError> {
         let sid = validate_session_id(&req.session_id)?;
         let ts = now_ns();
-        let (tier, takeover_active, mandrh_call) = {
+        let (tier, takeover_active, vp_w, vp_h, mandrh_call) = {
             let mut reg = self
                 .viewport_sessions
                 .lock()
                 .map_err(|_| DaemonError::Io("viewport_sessions lock poisoned".to_owned()))?;
             reg.reap_idle(ts);
-            let (t, ta) = {
+            let (t, ta, w, h) = {
                 let entry = reg.sessions.get(&sid).ok_or_else(|| {
                     DaemonError::BadRequest(format!("viewport session '{sid}' not found"))
                 })?;
                 (
                     entry.dto.tier,
                     entry.dto.state == ViewportTakeoverStateDto::HumanTakeoverActive,
+                    entry.dto.width,
+                    entry.dto.height,
                 )
             };
             let mc = if t == ViewportTierDto::TierB {
@@ -539,7 +543,7 @@ impl DaemonRuntime {
             } else {
                 None
             };
-            (t, ta, mc)
+            (t, ta, w, h, mc)
         };
         self.enforce_viewport_policy(
             tier,
@@ -549,7 +553,7 @@ impl DaemonRuntime {
             req.surface_kind,
             false,
         )?;
-        let (dirty_rect_count, byte_len) = if tier == ViewportTierDto::TierA {
+        let (dirty_rect_count, byte_len, tier_b_tiles) = if tier == ViewportTierDto::TierA {
             let ipc = serde_json::json!({
                 "op": "TierAViewportFramePull",
                 "session_id": sid,
@@ -562,8 +566,9 @@ impl DaemonRuntime {
                     val.get("byte_len")
                         .and_then(serde_json::Value::as_u64)
                         .unwrap_or(0),
+                    None,
                 ),
-                None => (0, 0),
+                None => (0, 0, None),
             }
         } else if let Some((sock, seq)) = mandrh_call {
             let payload = crate::mandrh_viewport::encode_pull_payload(&sid, ts.max(0) as u64)?;
@@ -573,10 +578,10 @@ impl DaemonRuntime {
                 CMD_VIEWPORT_FRAME_PULL,
                 &payload,
             )?;
-            let summary = crate::mandrh_viewport::decode_pull_reply(&reply)?;
-            (summary.dirty_rect_count, summary.total_bytes)
+            let summary = crate::mandrh_viewport::decode_pull_reply(&reply, vp_w, vp_h)?;
+            (summary.dirty_rect_count, summary.total_bytes, Some(summary.tiles))
         } else {
-            (0, 0)
+            (0, 0, None)
         };
         let mut reg = self
             .viewport_sessions
@@ -585,6 +590,12 @@ impl DaemonRuntime {
         let entry = reg.sessions.get_mut(&sid).ok_or_else(|| {
             DaemonError::BadRequest(format!("viewport session '{sid}' not found"))
         })?;
+        if let Some(tiles) = tier_b_tiles {
+            for prev in &mut entry.last_tier_b_tiles {
+                prev.qoi_bytes.fill(0);
+            }
+            entry.last_tier_b_tiles = tiles;
+        }
         entry.dto.frame_seq = entry.dto.frame_seq.saturating_add(1);
         entry.last_activity_ns = ts;
         Ok(ViewportFramePullResp {
@@ -882,7 +893,11 @@ impl DaemonRuntime {
             };
             (rem, mc)
         };
-        if let Some(entry) = &removed {
+        if let Some(mut entry) = removed {
+            for tile in &mut entry.last_tier_b_tiles {
+                tile.qoi_bytes.fill(0);
+            }
+            entry.last_tier_b_tiles.clear();
             if entry.dto.tier == ViewportTierDto::TierA {
                 let ipc = serde_json::json!({
                     "op": "TierAViewportClose",
@@ -900,10 +915,14 @@ impl DaemonRuntime {
                 let _receipt = crate::mandrh_viewport::decode_close_reply(&reply)?;
             }
             self.append_browser_audit("viewport_close", &sid, entry.dto.tier);
+            return Ok(ViewportSessionCloseResp {
+                session_id: sid,
+                closed: true,
+            });
         }
         Ok(ViewportSessionCloseResp {
             session_id: sid,
-            closed: removed.is_some(),
+            closed: false,
         })
     }
 }

@@ -22,12 +22,83 @@ pub const MANDRH_ATTEST_TLV_BYTES: usize = 45;
 
 const MANDRH_ATTEST_PAYLOAD_BYTES: usize = 40;
 
+/// Validated QOI-encoded dirty rectangle streamed over `AF_UNIX` (`ADR-0037`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MandrhDirtyTile {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+    pub qoi_bytes: Vec<u8>,
+}
+
 /// Validated frame summary returned by remote `Mandrh` `FramePull` (`0x0DA1`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MandrhFrameSummary {
     pub dirty_rect_count: usize,
     pub total_bytes: u64,
     pub frame_seq: u64,
+    pub tiles: Vec<MandrhDirtyTile>,
+}
+
+/// Maximum dirty rectangles accepted in one `FramePull` reply (`ADR-0037`).
+pub const MAX_DIRTY_RECTS_PER_FRAME: usize = 64;
+/// Maximum QOI tile width (`1280 px`).
+pub const MAX_QOI_TILE_WIDTH: u16 = 1_280;
+/// Maximum QOI tile height (`720 px`).
+pub const MAX_QOI_TILE_HEIGHT: u16 = 720;
+const QOI_HEADER_BYTES: usize = 14;
+const QOI_END_MARKER: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 1];
+
+/// Validates QOI magic, big-endian dimensions, channels, end marker, and viewport bounds.
+pub fn validate_qoi_tile_frame(
+    tile: &MandrhDirtyTile,
+    viewport_w: u32,
+    viewport_h: u32,
+) -> Result<(), DaemonError> {
+    if tile.width == 0
+        || tile.height == 0
+        || tile.width > MAX_QOI_TILE_WIDTH
+        || tile.height > MAX_QOI_TILE_HEIGHT
+    {
+        return Err(DaemonError::Io(
+            "Mandrh QOI tile dimensions out of bounds".to_owned(),
+        ));
+    }
+    let end_x = u32::from(tile.x).saturating_add(u32::from(tile.width));
+    let end_y = u32::from(tile.y).saturating_add(u32::from(tile.height));
+    if end_x > viewport_w || end_y > viewport_h {
+        return Err(DaemonError::Io(
+            "Mandrh QOI tile rect exceeds viewport bounds".to_owned(),
+        ));
+    }
+    let qoi = &tile.qoi_bytes;
+    if qoi.len() < QOI_HEADER_BYTES + QOI_END_MARKER.len() {
+        return Err(DaemonError::Io(
+            "Mandrh QOI tile buffer truncated".to_owned(),
+        ));
+    }
+    if &qoi[0..4] != b"qoif" {
+        return Err(DaemonError::Io("Mandrh QOI tile invalid magic".to_owned()));
+    }
+    let qw = u32::from_be_bytes([qoi[4], qoi[5], qoi[6], qoi[7]]);
+    let qh = u32::from_be_bytes([qoi[8], qoi[9], qoi[10], qoi[11]]);
+    if qw != u32::from(tile.width) || qh != u32::from(tile.height) {
+        return Err(DaemonError::Io(
+            "Mandrh QOI header dimensions do not match rect".to_owned(),
+        ));
+    }
+    if !(3..=4).contains(&qoi[12]) || qoi[13] > 1 {
+        return Err(DaemonError::Io(
+            "Mandrh QOI tile header channels or colorspace invalid".to_owned(),
+        ));
+    }
+    if !qoi.ends_with(&QOI_END_MARKER) {
+        return Err(DaemonError::Io(
+            "Mandrh QOI tile missing end marker".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// Validated teardown receipt returned by remote `Mandrh` `SessionClose` (`0x0DA5`).
@@ -279,8 +350,12 @@ pub fn encode_pull_payload(session_id: &str, now_ns: u64) -> Result<Vec<u8>, Dae
     Ok(out)
 }
 
-/// Decodes a `FramePull` (`0x0DA1`) reply payload.
-pub fn decode_pull_reply(payload: &[u8]) -> Result<MandrhFrameSummary, DaemonError> {
+/// Decodes and validates a `FramePull` (`0x0DA1`) reply payload including QOI dirty-rect tiles.
+pub fn decode_pull_reply(
+    payload: &[u8],
+    viewport_w: u32,
+    viewport_h: u32,
+) -> Result<MandrhFrameSummary, DaemonError> {
     let mut r = WireReader::new(payload);
     r.skip_session_summary()?;
     let _frame_sid = r.read_len_str()?;
@@ -288,11 +363,48 @@ pub fn decode_pull_reply(payload: &[u8]) -> Result<MandrhFrameSummary, DaemonErr
     let dirty_rect_count = r.read_u32()? as usize;
     let total_bytes = r.read_u64()?;
     let _vsock_chunks = r.read_u32()?;
+    let tile_count = usize::from(r.read_u16()?);
+    if tile_count > MAX_DIRTY_RECTS_PER_FRAME || tile_count != dirty_rect_count {
+        return Err(DaemonError::Io(
+            "Mandrh FramePull tile_count invalid or mismatches dirty_rect_count".to_owned(),
+        ));
+    }
+    let mut tiles = Vec::with_capacity(tile_count);
+    let mut sum_bytes = 0u64;
+    for _ in 0..tile_count {
+        let x = r.read_u16()?;
+        let y = r.read_u16()?;
+        let width = r.read_u16()?;
+        let height = r.read_u16()?;
+        let qoi_len = r.read_u32()? as usize;
+        if qoi_len > MAX_MANDRH_RPC_PAYLOAD_BYTES {
+            return Err(DaemonError::Io(
+                "Mandrh QOI tile payload exceeds 64 KiB".to_owned(),
+            ));
+        }
+        let qoi_bytes = r.take(qoi_len)?.to_vec();
+        let tile = MandrhDirtyTile {
+            x,
+            y,
+            width,
+            height,
+            qoi_bytes,
+        };
+        validate_qoi_tile_frame(&tile, viewport_w, viewport_h)?;
+        sum_bytes = sum_bytes.saturating_add(tile.qoi_bytes.len() as u64);
+        tiles.push(tile);
+    }
+    if sum_bytes != total_bytes {
+        return Err(DaemonError::Io(
+            "Mandrh FramePull tile byte sum mismatches total_bytes".to_owned(),
+        ));
+    }
     r.finish()?;
     Ok(MandrhFrameSummary {
         dirty_rect_count,
         total_bytes,
         frame_seq,
+        tiles,
     })
 }
 
@@ -494,5 +606,90 @@ mod tests {
 
         assert!(validate_mandrh_socket_path(Path::new("/tmp/../bad.sock")).is_err());
         assert_eq!(tier_b_opcodes().len(), 6);
+    }
+
+    fn minimal_qoi(width: u16, height: u16) -> Vec<u8> {
+        let mut out = Vec::with_capacity(23);
+        out.extend_from_slice(b"qoif");
+        out.extend_from_slice(&u32::from(width).to_be_bytes());
+        out.extend_from_slice(&u32::from(height).to_be_bytes());
+        out.push(4);
+        out.push(0);
+        out.push(0xC0); // QOI_OP_RUN length 1
+        out.extend_from_slice(&QOI_END_MARKER);
+        out
+    }
+
+    fn build_pull_reply_payload(tile: &MandrhDirtyTile, claimed_total: u64) -> Vec<u8> {
+        let mut out = Vec::new();
+        // session summary
+        push_len_str(&mut out, "vp-1").unwrap_or_else(|e| panic!("sid: {e}"));
+        push_len_str(&mut out, "https://x.invalid").unwrap_or_else(|e| panic!("orig: {e}"));
+        out.extend_from_slice(&1280u16.to_le_bytes());
+        out.extend_from_slice(&720u16.to_le_bytes());
+        out.push(15);
+        out.extend_from_slice(&1u64.to_le_bytes());
+        out.push(0); // AgentActive
+        out.push(1); // MeasuredBoot
+        // frame summary
+        push_len_str(&mut out, "vp-1").unwrap_or_else(|e| panic!("fsid: {e}"));
+        out.extend_from_slice(&1u64.to_le_bytes());
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&claimed_total.to_le_bytes());
+        out.extend_from_slice(&1u32.to_le_bytes());
+        // tiles
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&tile.x.to_le_bytes());
+        out.extend_from_slice(&tile.y.to_le_bytes());
+        out.extend_from_slice(&tile.width.to_le_bytes());
+        out.extend_from_slice(&tile.height.to_le_bytes());
+        out.extend_from_slice(&(tile.qoi_bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(&tile.qoi_bytes);
+        out
+    }
+
+    #[test]
+    fn validates_and_decodes_qoi_dirty_rect_tiles_fail_closed() {
+        let good = MandrhDirtyTile {
+            x: 0,
+            y: 0,
+            width: 16,
+            height: 16,
+            qoi_bytes: minimal_qoi(16, 16),
+        };
+        let payload = build_pull_reply_payload(&good, good.qoi_bytes.len() as u64);
+        let decoded = decode_pull_reply(&payload, 1280, 720)
+            .unwrap_or_else(|e| panic!("decode valid tile: {e}"));
+        assert_eq!(decoded.dirty_rect_count, 1);
+        assert_eq!(decoded.tiles.len(), 1);
+        assert_eq!(decoded.total_bytes, good.qoi_bytes.len() as u64);
+
+        // Reject bad magic.
+        let mut bad_magic = good.clone();
+        bad_magic.qoi_bytes[0] = b'X';
+        assert!(validate_qoi_tile_frame(&bad_magic, 1280, 720).is_err());
+
+        // Reject missing end marker.
+        let mut bad_end = good.clone();
+        if let Some(last) = bad_end.qoi_bytes.last_mut() {
+            *last = 9;
+        }
+        assert!(validate_qoi_tile_frame(&bad_end, 1280, 720).is_err());
+
+        // Reject header dimension mismatch.
+        let mut bad_dim = good.clone();
+        bad_dim.qoi_bytes[4..8].copy_from_slice(&32u32.to_be_bytes());
+        assert!(validate_qoi_tile_frame(&bad_dim, 1280, 720).is_err());
+
+        // Reject out-of-bounds rect.
+        let oob = MandrhDirtyTile {
+            x: 1270,
+            ..good.clone()
+        };
+        assert!(validate_qoi_tile_frame(&oob, 1280, 720).is_err());
+
+        // Reject total_bytes mismatch.
+        let bad_sum = build_pull_reply_payload(&good, (good.qoi_bytes.len() + 1) as u64);
+        assert!(decode_pull_reply(&bad_sum, 1280, 720).is_err());
     }
 }

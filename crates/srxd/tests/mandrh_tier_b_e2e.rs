@@ -162,6 +162,8 @@ mod unix_tests {
             })
             .unwrap_or_else(|e| panic!("pull: {e}"));
         assert_eq!(pulled.session.frame_seq, 1);
+        assert_eq!(pulled.dirty_rect_count, 1);
+        assert!(pulled.byte_len >= 22, "expected real QOI tile bytes, got {}", pulled.byte_len);
 
         // 3. InputSend (0x0DA2) - maps "type" -> "text"
         let input = rt
