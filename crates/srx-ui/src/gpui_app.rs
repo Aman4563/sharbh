@@ -1494,9 +1494,9 @@ fn default_user_surface_config_path() -> Option<PathBuf> {
 
 impl SharbhDesktopView {
     /// Pastes sanitized plain text into the chat composer, collapsing large pastes into chips.
-    pub fn paste_into_chat_composer(&mut self, raw: &str) -> Result<bool, SurfaceError> {
+    pub fn paste_into_chat_composer(&mut self, raw: &str) -> Result<bool, srx_kit::SurfaceError> {
         if self.shell.is_kiosk_tv() {
-            return Err(SurfaceError::TvKioskReadOnly);
+            return Err(srx_kit::SurfaceError::TvKioskReadOnly);
         }
         let clean = crate::security::DropPasteGuard::new().sanitize_plain_text(raw)?;
         if clean.collapsed_to_chip {

@@ -1249,6 +1249,32 @@ impl IdeWorkbenchController {
     }
 }
 
+/// Formats desktop IDE panel lines for projected A2A, AG-UI, and LSP protocol state.
+#[must_use]
+pub fn format_protocol_panel_lines(state: &srx_proto::ProtocolSurfaceState) -> Vec<String> {
+    let mut lines = vec![format!(
+        "Protocols: a2a={} ag_ui={} lsp={}",
+        state.a2a_tasks.len(),
+        state.ag_ui_events.len(),
+        state.lsp_diags.len()
+    )];
+    for task in &state.a2a_tasks {
+        lines.push(format!(
+            "A2A {} [{} | UntrustedExternal] {}",
+            task.id,
+            task.status.as_label(),
+            task.summary
+        ));
+    }
+    for diag in &state.lsp_diags {
+        lines.push(format!(
+            "LSP sev={} {}:{}:{} {}",
+            diag.severity, diag.uri, diag.line, diag.character, diag.message
+        ));
+    }
+    lines
+}
+
 #[cfg(test)]
 mod sublime_ide_tests {
     use super::*;
@@ -1358,30 +1384,4 @@ mod sublime_ide_tests {
         assert!(lines.iter().any(|l| l.contains("a2a=1 ag_ui=0 lsp=1")));
         assert!(lines.iter().any(|l| l.contains("UntrustedExternal")));
     }
-}
-
-/// Formats desktop IDE panel lines for projected A2A, AG-UI, and LSP protocol state.
-#[must_use]
-pub fn format_protocol_panel_lines(state: &srx_proto::ProtocolSurfaceState) -> Vec<String> {
-    let mut lines = vec![format!(
-        "Protocols: a2a={} ag_ui={} lsp={}",
-        state.a2a_tasks.len(),
-        state.ag_ui_events.len(),
-        state.lsp_diags.len()
-    )];
-    for task in &state.a2a_tasks {
-        lines.push(format!(
-            "A2A {} [{} | UntrustedExternal] {}",
-            task.id,
-            task.status.as_label(),
-            task.summary
-        ));
-    }
-    for diag in &state.lsp_diags {
-        lines.push(format!(
-            "LSP sev={} {}:{}:{} {}",
-            diag.severity, diag.uri, diag.line, diag.character, diag.message
-        ));
-    }
-    lines
 }
