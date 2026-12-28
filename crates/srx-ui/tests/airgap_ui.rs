@@ -429,3 +429,54 @@ fn ui_daemon_bridge_proximity_lifecycle_and_airgap_override() -> Result<(), Stri
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn desktop_shell_preserves_zero_rf_optical_frontier_across_airgap_and_rejects_invalid()
+-> Result<(), String> {
+    let mut shell = DesktopShell::new(
+        Box::new(HeadlessDesktopBackend::default()),
+        false,
+        ThemeId::SharbhDark,
+    );
+    shell.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
+    let sheet = srx_kit::OpticalFrontierSurfaceView::try_new(
+        "ws-airgap-23",
+        "bbbbbbbbbbbb",
+        3,
+        true,
+        false,
+    )?;
+    shell.apply_optical_frontier(sheet)?;
+    assert_eq!(
+        shell.optical_frontier_summary().as_deref(),
+        Some("[QR:3/3 SIG:VERIFIED] ws-airgap-23 @ bbbbbbbbbbbb")
+    );
+
+    shell.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Partial);
+    assert_eq!(
+        shell.optical_frontier_summary().as_deref(),
+        Some("[QR:3/3 SIG:VERIFIED AIRGAP] ws-airgap-23 @ bbbbbbbbbbbb")
+    );
+
+    let bad_ws = srx_kit::OpticalFrontierSurfaceView {
+        workspace_id: "ws\u{202E}bad".to_owned(),
+        repo_head_short: "deadbeef".to_owned(),
+        frame_count: 1,
+        signature_verified: true,
+        airgap_enforced: true,
+    };
+    assert!(shell.apply_optical_frontier(bad_ws).is_err());
+    let over_frames = srx_kit::OpticalFrontierSurfaceView {
+        workspace_id: "ws-01".to_owned(),
+        repo_head_short: "deadbeef".to_owned(),
+        frame_count: 9,
+        signature_verified: true,
+        airgap_enforced: true,
+    };
+    assert!(shell.apply_optical_frontier(over_frames).is_err());
+    assert!(shell.optical_frontier.is_some());
+
+    shell.clear_optical_frontier();
+    assert!(shell.optical_frontier_summary().is_none());
+    Ok(())
+}
