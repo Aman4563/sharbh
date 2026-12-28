@@ -1410,4 +1410,195 @@ done\n",
         let _ = fs::remove_dir_all(&state_dir);
         let _ = fs::remove_dir_all(&work_dir);
     }
+
+    #[test]
+    fn live_srxd_tui_quota_badge_rotation_and_accounts_controls() {
+        let Some(srxd_bin) = find_srxd() else {
+            eprintln!("skipping live_control_e2e quota test: sibling srxd binary not yet built");
+            return;
+        };
+
+        let state_dir = temp_dir("tq-s");
+        let work_dir = temp_dir("tq-w");
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args([
+                    "--state-dir",
+                    state_dir.to_string_lossy().as_ref(),
+                    "--workspace",
+                    work_dir.to_string_lossy().as_ref(),
+                ])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+
+        let client_sock = state_dir.join("client.sock");
+        let admin_sock = state_dir.join("admin.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && (!client_sock.exists() || !admin_sock.exists()) {
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(
+            client_sock.exists() && admin_sock.exists(),
+            "srxd sockets missing"
+        );
+
+        let mut admin = LocalRpcClient::connect(&admin_sock, SocketPlane::Admin)
+            .unwrap_or_else(|e| panic!("connect admin: {e}"));
+        for (label, kref) in [
+            ("work-seat", "keychain:srx-tui-e2e-work"),
+            ("backup-seat", "keychain:srx-tui-e2e-backup"),
+        ] {
+            let body = serde_json::to_vec(&srx_proto::AuthProviderReq {
+                action: "add".to_owned(),
+                provider_id: Some("openai".to_owned()),
+                account_label: Some(label.to_owned()),
+                keyring_ref: Some(kref.to_owned()),
+            })
+            .unwrap_or_else(|e| panic!("encode auth add: {e}"));
+            let _ = admin
+                .call_raw(srx_proto::CMD_AUTH_PROVIDER, body)
+                .unwrap_or_else(|e| panic!("CMD_AUTH_PROVIDER {label}: {e}"));
+        }
+
+        let hydrate_bytes = admin
+            .call_raw(srx_proto::rpc_kind::CMD_LLM_POOL_HYDRATE, Vec::new())
+            .unwrap_or_else(|e| panic!("CMD_LLM_POOL_HYDRATE: {e}"));
+        let hydrated: srx_proto::LlmPoolHydrateResp = serde_json::from_slice(&hydrate_bytes)
+            .unwrap_or_else(|e| panic!("decode hydrate: {e}"));
+        let work_id = srx_proto::canonical_account_id("openai", "work-seat");
+        let work_fp = srx_proto::account_fingerprint(work_id);
+        let backup_id = srx_proto::canonical_account_id("openai", "backup-seat");
+        let backup_fp = srx_proto::account_fingerprint(backup_id);
+
+        let now_ns = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_nanos()).ok())
+            .unwrap_or(1_000_000_000);
+        let sync_payload = serde_json::json!({
+            "account_id": work_id,
+            "account_fp": work_fp,
+            "provider": "openai",
+            "handle_label": "work-seat",
+            "auth_kind": "oauth",
+            "status": "healthy",
+            "reason_code": null,
+            "consecutive_faults": 0u8,
+            "retry_wall_ms": 0u64,
+            "cooldown_until_ns": null,
+            "weight": 100u32,
+            "trust_ring": "org_zdr",
+            "draining": false,
+            "quota_window": {
+                "window_kind": "rolling_5h",
+                "billing_class": "quota_pack",
+                "trust_ring": "org_zdr",
+                "source": "official_header",
+                "draining": false,
+                "limit_requests": 100u64,
+                "remaining_requests": 80u64,
+                "limit_tokens": null,
+                "remaining_tokens": null,
+                "reset_at_ns": now_ns + 3_600_000_000_000i64,
+                "pool_epoch": hydrated.pool_epoch,
+                "header_parse_fallbacks": 0u32
+            }
+        });
+        let sync_body =
+            serde_json::to_vec(&sync_payload).unwrap_or_else(|e| panic!("encode sync: {e}"));
+        let _ = admin
+            .call_raw(srx_proto::rpc_kind::CMD_LLM_POOL_SYNC, sync_body)
+            .unwrap_or_else(|e| panic!("CMD_LLM_POOL_SYNC: {e}"));
+        drop(admin);
+
+        let mut client = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
+            .unwrap_or_else(|e| panic!("connect client: {e}"));
+        let switch_body = serde_json::to_vec(&srx_proto::PoolActionReq {
+            action: "switch".to_owned(),
+            provider: "openai".to_owned(),
+            account_fp: work_fp.clone(),
+            trust_ring: None,
+            expected_token_epoch: None,
+            surface_kind: None,
+        })
+        .unwrap_or_else(|e| panic!("encode switch: {e}"));
+        let _ = client
+            .call_raw(srx_proto::rpc_kind::CMD_POOL_ACTION, switch_body)
+            .unwrap_or_else(|e| panic!("CMD_POOL_ACTION switch: {e}"));
+        drop(client);
+
+        let mut bridge = DaemonBridge::new(state_dir.clone());
+        let mut app = TuiApp::new();
+        app.settings_model.show_byo_quota_telemetry = true;
+        assert!(bridge.sync_into(&mut app));
+        assert_eq!(
+            app.quota_summary
+                .as_ref()
+                .and_then(|q| q.active_account_fp.as_deref()),
+            Some(work_fp.as_str())
+        );
+
+        let backend = ratatui::backend::TestBackend::new(160, 30);
+        let mut terminal =
+            ratatui::Terminal::new(backend).unwrap_or_else(|e| panic!("terminal: {e}"));
+        let _ = terminal.draw(|f| srx_tui::render_app(f, &app));
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<Vec<_>>()
+            .join("");
+        assert!(
+            rendered.contains("Quota: openai/work-seat 80%"),
+            "expected quota badge in rendered TUI header"
+        );
+
+        let ctx = PathRedactionContext::default();
+        dispatch_submitted_line(&mut app, "/quota", &ctx, None, Some(&bridge));
+        assert!(
+            app.chat_lines.iter().any(|l| l.contains("[quota] rev="))
+                && app.chat_lines.iter().any(|l| l.contains("rolling_5h")),
+            "expected /quota output in chat: {:?}",
+            app.chat_lines
+        );
+
+        dispatch_submitted_line(&mut app, "/accounts", &ctx, None, Some(&bridge));
+        assert!(
+            app.chat_lines.iter().any(|l| l.contains("[accounts] rev="))
+                && app.chat_lines.iter().any(|l| l.contains("work-seat"))
+                && app.chat_lines.iter().any(|l| l.contains("backup-seat")),
+            "expected /accounts output in chat: {:?}",
+            app.chat_lines
+        );
+
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/accounts switch openai {backup_fp}"),
+            &ctx,
+            None,
+            Some(&bridge),
+        );
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("[accounts] ok=true switch")),
+            "expected switch confirmation in chat: {:?}",
+            app.chat_lines
+        );
+
+        assert!(bridge.sync_into(&mut app));
+        let expected_rot = format!("[quota] rotated openai/{work_fp} -> openai/{backup_fp}");
+        assert!(
+            app.chat_lines.iter().any(|l| l.contains(&expected_rot)),
+            "expected '{expected_rot}' in chat: {:?}",
+            app.chat_lines
+        );
+
+        drop(_srxd);
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+    }
 }

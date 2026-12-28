@@ -1308,4 +1308,218 @@ mod unix_cli_tests {
         let _ = std::fs::remove_dir_all(&work_dir);
         let _ = std::fs::remove_dir_all(&cfg_dir);
     }
+
+    #[test]
+    fn live_srx_cli_quota_pool_explain_status_eta_and_mutations() {
+        let Some(srxd_bin) = find_srxd() else {
+            eprintln!("skipping live_cli quota test: sibling srxd binary not yet built");
+            return;
+        };
+        struct ChildGuard(std::process::Child);
+        impl Drop for ChildGuard {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let state_dir = temp_dir("quota-s");
+        let work_dir = temp_dir("quota-w");
+        let state_str = state_dir.to_string_lossy().into_owned();
+        let work_str = work_dir.to_string_lossy().into_owned();
+
+        let mut srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args(["--state-dir", &state_str, "--workspace", &work_str])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+
+        let client_sock = state_dir.join("client.sock");
+        let admin_sock = state_dir.join("admin.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && (!client_sock.exists() || !admin_sock.exists()) {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(
+            client_sock.exists() && admin_sock.exists(),
+            "srxd sockets missing"
+        );
+
+        let mut admin = srx_proto::LocalRpcClient::connect(&admin_sock, srx_proto::SocketPlane::Admin)
+            .unwrap_or_else(|e| panic!("connect admin: {e}"));
+        for (label, kref) in [
+            ("work-seat", "keychain:srx-cli-e2e-work"),
+            ("backup-seat", "keychain:srx-cli-e2e-backup"),
+        ] {
+            let body = serde_json::to_vec(&srx_proto::AuthProviderReq {
+                action: "add".to_owned(),
+                provider_id: Some("openai".to_owned()),
+                account_label: Some(label.to_owned()),
+                keyring_ref: Some(kref.to_owned()),
+            })
+            .unwrap_or_else(|e| panic!("encode auth add: {e}"));
+            let _ = admin
+                .call_raw(srx_proto::CMD_AUTH_PROVIDER, body)
+                .unwrap_or_else(|e| panic!("CMD_AUTH_PROVIDER {label}: {e}"));
+        }
+
+        let hydrate_bytes = admin
+            .call_raw(srx_proto::rpc_kind::CMD_LLM_POOL_HYDRATE, Vec::new())
+            .unwrap_or_else(|e| panic!("CMD_LLM_POOL_HYDRATE: {e}"));
+        let hydrated: srx_proto::LlmPoolHydrateResp = serde_json::from_slice(&hydrate_bytes)
+            .unwrap_or_else(|e| panic!("decode hydrate: {e}"));
+        let work_id = srx_proto::canonical_account_id("openai", "work-seat");
+        let work_fp = srx_proto::account_fingerprint(work_id);
+        let backup_id = srx_proto::canonical_account_id("openai", "backup-seat");
+        let backup_fp = srx_proto::account_fingerprint(backup_id);
+
+        let now_ns = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_nanos()).ok())
+            .unwrap_or(1_000_000_000);
+        let sync_payload = serde_json::json!({
+            "account_id": work_id,
+            "account_fp": work_fp,
+            "provider": "openai",
+            "handle_label": "work-seat",
+            "auth_kind": "oauth",
+            "status": "healthy",
+            "reason_code": null,
+            "consecutive_faults": 0u8,
+            "retry_wall_ms": 0u64,
+            "cooldown_until_ns": null,
+            "weight": 100u32,
+            "trust_ring": "org_zdr",
+            "draining": false,
+            "quota_window": {
+                "window_kind": "rolling_5h",
+                "billing_class": "quota_pack",
+                "trust_ring": "org_zdr",
+                "source": "official_header",
+                "draining": false,
+                "limit_requests": 100u64,
+                "remaining_requests": 0u64,
+                "limit_tokens": 10000u64,
+                "remaining_tokens": 0u64,
+                "reset_at_ns": now_ns + 7_200_000_000_000i64,
+                "pool_epoch": hydrated.pool_epoch,
+                "header_parse_fallbacks": 0u32
+            }
+        });
+        let sync_body =
+            serde_json::to_vec(&sync_payload).unwrap_or_else(|e| panic!("encode sync: {e}"));
+        let _ = admin
+            .call_raw(srx_proto::rpc_kind::CMD_LLM_POOL_SYNC, sync_body)
+            .unwrap_or_else(|e| panic!("CMD_LLM_POOL_SYNC: {e}"));
+        drop(admin);
+
+        // Drain backup-seat so pool is exhausted while work-seat waits on 2h reset.
+        let drain_out = run_srx(&[
+            "llm",
+            "pool",
+            "drain",
+            "--provider",
+            "openai",
+            "--account",
+            &backup_fp,
+            "--state-dir",
+            &state_str,
+        ]);
+        assert!(
+            drain_out.status.success(),
+            "drain failed: {}",
+            String::from_utf8_lossy(&drain_out.stderr)
+        );
+
+        let status_out = run_srx(&["llm", "pool", "status", "--state-dir", &state_str]);
+        assert!(
+            status_out.status.success(),
+            "status failed: {}",
+            String::from_utf8_lossy(&status_out.stderr)
+        );
+        let status_txt = String::from_utf8_lossy(&status_out.stdout);
+        assert!(
+            status_txt.contains("EXHAUSTED:") && status_txt.contains("earliest reset in"),
+            "expected EXHAUSTED + earliest reset in, got: {status_txt}"
+        );
+
+        let status_json_out =
+            run_srx(&["llm", "pool", "status", "--state-dir", &state_str, "--json"]);
+        assert!(
+            status_json_out.status.success(),
+            "status --json failed: {}",
+            String::from_utf8_lossy(&status_json_out.stderr)
+        );
+        let json_raw = String::from_utf8_lossy(&status_json_out.stdout);
+        assert!(
+            !json_raw.contains("keychain:srx-cli-e2e"),
+            "raw keychain ref leaked: {json_raw}"
+        );
+        let parsed: srx_proto::PoolStatusResp =
+            serde_json::from_str(&json_raw).unwrap_or_else(|e| panic!("decode PoolStatusResp: {e}"));
+        assert_eq!(parsed.accounts.len(), 2);
+
+        let explain_out = run_srx(&["llm", "pool", "explain", "--state-dir", &state_str]);
+        assert!(
+            explain_out.status.success(),
+            "explain failed: {}",
+            String::from_utf8_lossy(&explain_out.stderr)
+        );
+        let explain_txt = String::from_utf8_lossy(&explain_out.stdout);
+        assert!(
+            explain_txt.contains("rolling_5h")
+                && explain_txt.contains("work-seat")
+                && explain_txt.contains("resets_in="),
+            "unexpected explain output: {explain_txt}"
+        );
+
+        let undrain_out = run_srx(&[
+            "llm",
+            "pool",
+            "drain",
+            "--provider",
+            "openai",
+            "--account",
+            &backup_fp,
+            "--undrain",
+            "--state-dir",
+            &state_str,
+        ]);
+        assert!(
+            undrain_out.status.success(),
+            "undrain failed: {}",
+            String::from_utf8_lossy(&undrain_out.stderr)
+        );
+        let switch_out = run_srx(&[
+            "llm",
+            "pool",
+            "switch",
+            "--provider",
+            "openai",
+            "--account",
+            &backup_fp,
+            "--state-dir",
+            &state_str,
+        ]);
+        assert!(
+            switch_out.status.success(),
+            "switch failed: {}",
+            String::from_utf8_lossy(&switch_out.stderr)
+        );
+        let recovered_out = run_srx(&["llm", "pool", "status", "--state-dir", &state_str]);
+        assert!(recovered_out.status.success());
+        let recovered_txt = String::from_utf8_lossy(&recovered_out.stdout);
+        assert!(
+            !recovered_txt.contains("EXHAUSTED:"),
+            "expected recovered pool, got: {recovered_txt}"
+        );
+
+        let stop_out = run_srx(&["daemon", "stop", "--state-dir", &state_str, "--json"]);
+        assert!(stop_out.status.success());
+        let _ = srxd.0.wait();
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+    }
 }
