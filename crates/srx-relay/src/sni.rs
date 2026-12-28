@@ -48,6 +48,7 @@ pub fn validate_sni_hostname(host: &str) -> Result<(), RelayError> {
         "xoxs-",
         "glpat-",
         "srx-pqc-",
+        "srx-rk1-",
         "eyj",
         "bearer",
     ] {

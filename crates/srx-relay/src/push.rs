@@ -1121,8 +1121,8 @@ fn validate_pairing_hint(hint: &str, ticket: &PairingTicket) -> Result<(), Relay
         }
     }
     for prefix in [
-        "sk-", "ghp_", "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "glpat-", "srx-pqc-", "eyj",
-        "bearer",
+        "sk-", "ghp_", "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "glpat-", "srx-pqc-",
+        "srx-rk1-", "eyj", "bearer",
     ] {
         if lower.contains(prefix) {
             return Err(RelayError::ConfigInvalid {
@@ -2140,6 +2140,24 @@ mod push_hardening_tests {
         };
         ticket.host_sig = key.sign(&pairing_ticket_signing_bytes(&ticket)).to_bytes();
         let mut session = BridgeSession::new(EgressTier::InternetRelay);
+        assert!(
+            session
+                .accept_pairing_ticket(&ticket, 1_000_000_000)
+                .is_err()
+        );
+
+        ticket.lan_hint = Some("https://SRX-RK1-ABCD.example".to_owned());
+        ticket.relay_hint = None;
+        ticket.host_sig = key.sign(&pairing_ticket_signing_bytes(&ticket)).to_bytes();
+        assert!(
+            session
+                .accept_pairing_ticket(&ticket, 1_000_000_000)
+                .is_err()
+        );
+
+        ticket.lan_hint = None;
+        ticket.relay_hint = Some("https://relay.example/srx-rk1-leak".to_owned());
+        ticket.host_sig = key.sign(&pairing_ticket_signing_bytes(&ticket)).to_bytes();
         assert!(
             session
                 .accept_pairing_ticket(&ticket, 1_000_000_000)

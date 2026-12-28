@@ -413,3 +413,97 @@ fn identity_db_migrates_v2_to_v3_and_enforces_federation_and_profile_walls() {
     drop(store);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn identity_db_rejects_malformed_federation_zero_revoke_and_rk_profile_slug() {
+    let dir = temp_dir("federation-bounds");
+    let path = dir.join("srx-identity.db");
+    let store = IdentityStore::open(&path).unwrap_or_else(|e| panic!("open identity db: {e}"));
+    store
+        .init_root(&IdentityRootRow {
+            srx_id: [0x11; 32],
+            genesis_pk: vec![0x22; 32],
+            pk_rec_x25519: [0x33; 32],
+            min_envelope_ver: 1,
+            created_ns: 1,
+        })
+        .unwrap_or_else(|e| panic!("init root: {e}"));
+
+    let base = FederatedBindingRow {
+        attestation_id: [0xAB; 32],
+        kind: FederationKind::OidcJwks,
+        issuer: "https://idp.example.com".to_owned(),
+        subject: "alice".to_owned(),
+        audience: "sharbh-cli".to_owned(),
+        jwks_kid: "kid-1".to_owned(),
+        did_web: Some("did:web:idp.example.com".to_owned()),
+        issued_ns: 100,
+        expires_ns: 200,
+        revoked: false,
+    };
+
+    let bad_rows = [
+        FederatedBindingRow {
+            issuer: "   ".to_owned(),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            subject: String::new(),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            audience: "\t".to_owned(),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            jwks_kid: String::new(),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            issuer: format!("https://idp.example.com/{}", "a".repeat(512)),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            issuer: "https://idp.example.com/\u{202E}evil".to_owned(),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            subject: "alice\u{E0001}".to_owned(),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            issuer: "https://SRX-RK1-SECRET.example.com".to_owned(),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            subject: "srx-rk1-secret".to_owned(),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            did_web: Some("did:web:srx-rk1-secret.example".to_owned()),
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            issued_ns: 0,
+            ..base.clone()
+        },
+        FederatedBindingRow {
+            issued_ns: 200,
+            expires_ns: 200,
+            ..base.clone()
+        },
+    ];
+    for row in &bad_rows {
+        assert!(
+            store.record_federated_binding(row).is_err(),
+            "expected malformed binding rejected: {row:?}"
+        );
+    }
+
+    assert!(store.revoke_federated_binding([0u8; 32]).is_err());
+    assert!(store.update_recovery_key([0x44; 32], 0).is_err());
+    assert!(validate_profile_slug("srx-rk1-leak").is_err());
+
+    drop(store);
+    let _ = fs::remove_dir_all(&dir);
+}

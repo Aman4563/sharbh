@@ -19,6 +19,39 @@ const MAX_ID_LOG_PARENTS: usize = 64;
 const MAX_ID_LOG_PAYLOAD_BYTES: usize = 65_536;
 const MAX_VAULT_WRAPS_PER_EPOCH: usize = 256;
 const MAX_DEK_STANZA_BYTES: usize = 16_384;
+const MAX_FEDERATED_ISSUER_BYTES: usize = 512;
+const MAX_FEDERATED_SUBJECT_BYTES: usize = 256;
+const MAX_FEDERATED_AUDIENCE_BYTES: usize = 256;
+const MAX_FEDERATED_KID_BYTES: usize = 128;
+const MAX_FEDERATED_DID_WEB_BYTES: usize = 512;
+
+fn contains_recovery_kit_prefix(value: &str) -> bool {
+    value.to_ascii_lowercase().contains("srx-rk1-")
+}
+
+fn validate_federated_field(field: &str, value: &str, max_bytes: usize) -> Result<(), KernelError> {
+    if value.trim().is_empty() {
+        return Err(KernelError::Storage(format!(
+            "federated binding {field} must not be empty"
+        )));
+    }
+    if value.len() > max_bytes {
+        return Err(KernelError::Storage(format!(
+            "federated binding {field} exceeds {max_bytes} bytes"
+        )));
+    }
+    if value.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(KernelError::Storage(format!(
+            "federated binding {field} contains forbidden control or invisible characters"
+        )));
+    }
+    if contains_recovery_kit_prefix(value) {
+        return Err(KernelError::Storage(format!(
+            "federated binding {field} must not contain recovery kit material"
+        )));
+    }
+    Ok(())
+}
 
 /// Schema version (`PRAGMA user_version`) for `srx-identity.db` (`ADR-0027`, Vaults `0..=4` + tombstones).
 pub const IDENTITY_V2_USER_VERSION: u32 = 2;
@@ -360,6 +393,12 @@ pub fn validate_profile_slug(slug: &str) -> Result<String, KernelError> {
     {
         return Err(KernelError::Storage(
             "ID_PROFILE_ISOLATION_VIOLATION: profile slug contains forbidden characters".to_owned(),
+        ));
+    }
+    if contains_recovery_kit_prefix(slug) {
+        return Err(KernelError::Storage(
+            "ID_PROFILE_ISOLATION_VIOLATION: profile slug must not contain recovery kit material"
+                .to_owned(),
         ));
     }
     Ok(slug.to_owned())
@@ -925,6 +964,11 @@ impl IdentityStore {
                 "pk_rec_x25519 must not be all-zero".to_owned(),
             ));
         }
+        if min_envelope_ver == 0 {
+            return Err(KernelError::Storage(
+                "min_envelope_ver must be at least 1".to_owned(),
+            ));
+        }
         let conn = self.lock()?;
         let current_ver: Option<i64> = conn
             .query_row(
@@ -1034,6 +1078,18 @@ impl IdentityStore {
                 "federated binding attestation_id must not be all-zero".to_owned(),
             ));
         }
+        validate_federated_field("issuer", &row.issuer, MAX_FEDERATED_ISSUER_BYTES)?;
+        validate_federated_field("subject", &row.subject, MAX_FEDERATED_SUBJECT_BYTES)?;
+        validate_federated_field("audience", &row.audience, MAX_FEDERATED_AUDIENCE_BYTES)?;
+        validate_federated_field("jwks_kid", &row.jwks_kid, MAX_FEDERATED_KID_BYTES)?;
+        if let Some(did_web) = row.did_web.as_deref() {
+            validate_federated_field("did_web", did_web, MAX_FEDERATED_DID_WEB_BYTES)?;
+        }
+        if row.issued_ns <= 0 || row.expires_ns <= row.issued_ns {
+            return Err(KernelError::Storage(
+                "federated binding requires issued_ns > 0 and expires_ns > issued_ns".to_owned(),
+            ));
+        }
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO federated_bindings
@@ -1119,6 +1175,11 @@ impl IdentityStore {
 
     /// Marks a federated binding revoked without deleting it (idempotent).
     pub fn revoke_federated_binding(&self, attestation_id: [u8; 32]) -> Result<bool, KernelError> {
+        if attestation_id == [0u8; 32] {
+            return Err(KernelError::Storage(
+                "federated binding attestation_id must not be all-zero".to_owned(),
+            ));
+        }
         let conn = self.lock()?;
         let changed = conn
             .execute(

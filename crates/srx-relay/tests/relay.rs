@@ -534,6 +534,7 @@ async fn relay_v2_x25519_challenges_clear_v2_sni_and_bridge_hardening()
         "xoxp-123.example",
         "glpat-abc.example",
         "srx-pqc-secret.example",
+        "srx-rk1-secret.example",
         "eyJabc.example",
     ] {
         assert!(validate_sni_hostname(bad).is_err(), "should reject {bad}");
