@@ -1303,6 +1303,22 @@ impl MobileEvalGateState {
     pub fn summary_badge(&self) -> String {
         self.view.summary_badge()
     }
+
+    /// Projects eval gate pass progress onto a tickless [`crate::widgets::MobileProgressView`].
+    #[must_use]
+    pub fn progress_widget(&self) -> crate::widgets::MobileProgressView {
+        let total = self
+            .view
+            .passed_cases
+            .saturating_add(self.view.failed_cases);
+        let bps = u64::from(self.view.passed_cases)
+            .saturating_mul(u64::from(srx_kit::MAX_PROGRESS_BPS))
+            .checked_div(u64::from(total))
+            .unwrap_or(0) as u16;
+        let meter = srx_kit::ProgressMeterModel::new(1, "Eval Gate", bps)
+            .with_status_tag(self.view.status.label());
+        crate::widgets::MobileProgressView::from_model("eval-gate-progress", &meter)
+    }
 }
 
 /// Thin companion wrapper bridging `PtcTraceViewModel` into the frozen `MobileApprovalCard` lane.
@@ -1914,6 +1930,56 @@ impl MobilePostureState {
             lines.push(optical);
         }
         lines
+    }
+
+    /// Projects air-gap and mesh posture onto a [`crate::widgets::MobileStatusToastView`].
+    #[must_use]
+    pub fn status_toast_widget(
+        &self,
+        safety_sealed: bool,
+    ) -> crate::widgets::MobileStatusToastView {
+        let mut segments = Vec::new();
+        if self.airgap.egress_tier == EgressTier::AirgapLocal {
+            segments.push(srx_kit::StatusSegment::new(
+                1,
+                "AIRGAP:LOCAL",
+                srx_kit::ToastSeverity::Warn,
+            ));
+        } else {
+            segments.push(srx_kit::StatusSegment::new(
+                1,
+                "ONLINE",
+                srx_kit::ToastSeverity::Pass,
+            ));
+        }
+        if let Some(mesh_label) = self.mesh_badge_label() {
+            segments.push(srx_kit::StatusSegment::new(
+                2,
+                mesh_label,
+                srx_kit::ToastSeverity::Info,
+            ));
+        }
+        let mut bar = srx_kit::StatusToastBarModel::new(1, "Posture", segments);
+        if self.airgap.egress_tier != EgressTier::AirgapLocal {
+            if let Some(reason) = self.mesh.hold_reason {
+                bar.push_toast(srx_kit::ToastItem::new(
+                    1,
+                    format!("Mesh hold: {reason:?}"),
+                    srx_kit::ToastSeverity::Warn,
+                    0,
+                    0,
+                ));
+            } else if self.mesh.enabled && self.mesh.paused_until_ns.is_some() {
+                bar.push_toast(srx_kit::ToastItem::new(
+                    2,
+                    "Mesh paused",
+                    srx_kit::ToastSeverity::Info,
+                    0,
+                    0,
+                ));
+            }
+        }
+        crate::widgets::MobileStatusToastView::from_model("posture-status", &bar, 0, safety_sealed)
     }
 
     /// Strips ANSI CSI/OSC escapes, controls, and BiDi/invisible chars from Lane B previews.
@@ -3106,6 +3172,38 @@ impl MobilePlanChecklistState {
         self.selected_count() > 0 && (!self.has_tainted_sources || self.declassification_confirmed)
     }
 
+    /// Projects checklist steps onto a [`crate::widgets::MobileActionListView`].
+    #[must_use]
+    pub fn action_list_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileActionListView {
+        let items: Vec<srx_kit::ActionItemModel> = self
+            .steps
+            .iter()
+            .enumerate()
+            .map(|(idx, step)| {
+                srx_kit::ActionItemModel::new(
+                    idx as u64 + 1,
+                    format!("[{}] {}", step.op_tag, step.summary),
+                    step.id.clone(),
+                )
+            })
+            .collect();
+        let mut model = srx_kit::ActionListModel::new(
+            1,
+            "Plan Steps",
+            items,
+            srx_kit::ActionListOrientation::Vertical,
+        );
+        for (idx, step) in self.steps.iter().enumerate() {
+            if step.selected {
+                let _ = model.selection_mut().toggle(idx);
+            }
+        }
+        crate::widgets::MobileActionListView::from_model("plan-checklist", &model, form)
+    }
+
     /// Encodes plan checklist state as UTF-8 JSON bytes.
     pub fn to_json_bytes(&self) -> Result<Vec<u8>, MobileError> {
         serde_json::to_vec(self)
@@ -3964,6 +4062,23 @@ impl MobileAppearanceState {
                 }
             })
             .collect()
+    }
+
+    /// Projects the active theme and CVD toggle onto a [`crate::widgets::MobileThemePickerView`].
+    #[must_use]
+    pub fn theme_picker_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileThemePickerView {
+        let base_theme = match self.theme_ref {
+            srx_icons::community::ThemeRef::Builtin(id) => id,
+            srx_icons::community::ThemeRef::Community(_) => srx_icons::theme::ThemeId::SharbhDark,
+        };
+        let model = srx_kit::ThemePickerModel::new(1, "Theme", base_theme, self.cvd_safe);
+        let mut view =
+            crate::widgets::MobileThemePickerView::from_model("appearance-theme", &model, form);
+        view.selected_slug = self.theme_ref.slug().to_owned();
+        view
     }
 }
 
@@ -5705,5 +5820,68 @@ mod sse_and_escape_tests {
             MobileDesignOverlayState::default().summary_badge(),
             "Design: off (12 col)"
         );
+    }
+
+    #[test]
+    fn companion_states_project_prangri_widget_snapshots_across_forms() {
+        let mut appearance = MobileAppearanceState::new(SurfaceKind::Mobile);
+        let _ = appearance.apply("catppuccin-mocha", true, 1, None);
+        let phone_picker = appearance.theme_picker_widget(crate::widgets::MobileSurfaceForm::Phone);
+        let tv_picker = appearance.theme_picker_widget(crate::widgets::MobileSurfaceForm::Tv10ft);
+        assert_eq!(phone_picker.selected_slug, "catppuccin-mocha");
+        assert!(phone_picker.cvd_safe);
+        assert_eq!(phone_picker.min_target_pt, 44);
+        assert!(!phone_picker.read_only);
+        assert_eq!(tv_picker.min_target_pt, 64);
+        assert!(tv_picker.read_only);
+
+        let mut gate = MobileEvalGateState::new("g1", "deadbeef", 128);
+        assert_eq!(gate.progress_widget().value_bps, 0);
+        gate.record_case("c1", "s1", true, "ok");
+        gate.record_case("c2", "s1", false, "bad");
+        let prog = gate.progress_widget();
+        assert_eq!(prog.value_bps, 5_000);
+        assert_eq!(prog.max_bps, srx_kit::MAX_PROGRESS_BPS);
+
+        let mut posture = MobilePostureState::default();
+        posture.apply_airgap(AirgapSurfaceView {
+            egress_tier: EgressTier::LanVpnMesh,
+            ..Default::default()
+        });
+        posture.apply_mesh(MeshBannerState {
+            enabled: true,
+            paused_until_ns: Some(42),
+            hold_reason: None,
+            peers: Vec::new(),
+        });
+        let unsealed = posture.status_toast_widget(false);
+        let sealed = posture.status_toast_widget(true);
+        assert_eq!(unsealed.toasts.len(), 1);
+        assert!(sealed.toasts.is_empty());
+        assert_eq!(sealed.segments.len(), 2);
+
+        let checklist = MobilePlanChecklistState::new(
+            vec![
+                MobilePlanStep {
+                    id: "step-1".to_owned(),
+                    op_tag: "edit".to_owned(),
+                    summary: "wire widget".to_owned(),
+                    selected: true,
+                },
+                MobilePlanStep {
+                    id: "step-2".to_owned(),
+                    op_tag: "test".to_owned(),
+                    summary: "run suite".to_owned(),
+                    selected: false,
+                },
+            ],
+            false,
+        );
+        let tablet_list = checklist.action_list_widget(crate::widgets::MobileSurfaceForm::Tablet);
+        assert_eq!(tablet_list.items.len(), 2);
+        assert!(tablet_list.items[0].selected);
+        assert!(!tablet_list.items[1].selected);
+        assert_eq!(tablet_list.min_target_pt, 44);
+        assert!(!tablet_list.read_only);
     }
 }
