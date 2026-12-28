@@ -757,27 +757,7 @@ fn validate_try_reserve_req(req: &TryReserveReq) -> Result<(), HoldReason> {
 }
 
 #[cfg(unix)]
-fn is_invisible_or_control(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-        )
-}
+use srx_proto::is_invisible_or_control;
 
 #[cfg(unix)]
 fn validate_worker_sock_path(path: &Path) -> Result<(), CollabError> {
@@ -3051,5 +3031,11 @@ mod tests {
             .is_err()
         );
         Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn validate_worker_sock_path_rejects_tag_scalar() {
+        assert!(validate_worker_sock_path(Path::new("/tmp/srx\u{E0001}.sock")).is_err());
     }
 }

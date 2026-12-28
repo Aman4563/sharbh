@@ -50,27 +50,7 @@ struct MeshCli {
     idle_timeout_s: Option<u64>,
 }
 
-fn is_invisible_or_control(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-        )
-}
+use srx_proto::is_invisible_or_control;
 
 fn validate_clean_dir(raw: &str, flag: &str) -> Result<PathBuf, String> {
     let path = Path::new(raw);
@@ -860,4 +840,14 @@ async fn main() -> ExitCode {
         let _ = owned.shutdown().await;
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_clean_dir_rejects_tag_scalar() {
+        assert!(validate_clean_dir("/tmp/mesh\u{E0001}", "--dir").is_err());
+    }
 }

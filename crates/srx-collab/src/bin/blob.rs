@@ -32,23 +32,7 @@ const MAX_IDLE_TIMEOUT_SECS: u64 = 86_400;
 const MAX_CLI_DIR_BYTES: usize = 4_096;
 const MAX_ANCHOR_CAS_SCAN_ENTRIES: usize = srx_collab::iroh::MAX_HAVE_BLOB_INVENTORY * 4;
 
-const fn is_invisible_cli_char(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+use srx_proto::is_invisible_format as is_invisible_cli_char;
 
 fn sanitize_cli_arg(raw: &str) -> String {
     let cleaned: String = raw
@@ -2032,4 +2016,14 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_cli_arg_strips_hangul_filler_and_annotation() {
+        assert_eq!(sanitize_cli_arg("a\u{3164}\u{FFF9}b"), "ab");
+    }
 }

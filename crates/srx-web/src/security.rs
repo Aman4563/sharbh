@@ -822,6 +822,11 @@ impl WebAuthState {
         }
         let pk = VerifyingKey::from_bytes(&ticket.host_node_id)
             .map_err(|_| WebError::PairingTicketRejected("Invalid host public key.".to_owned()))?;
+        if pk.is_weak() {
+            return Err(WebError::PairingTicketRejected(
+                "Weak host public key.".to_owned(),
+            ));
+        }
         let sig = Signature::from_bytes(&ticket.host_sig);
         let msg = pairing_ticket_signing_bytes(ticket);
         pk.verify_strict(&msg, &sig)

@@ -63,21 +63,7 @@ fn sanitize_terminal_text(raw: &str) -> String {
                     }
                 }
             }
-            '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{17B4}'
-            | '\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}' => {}
+            c if srx_proto::is_invisible_format(c) => {}
             _ => {
                 if !c.is_control() {
                     if out.len().saturating_add(c.len_utf8()) > MAX_TERMINAL_TEXT_BYTES {
@@ -2388,8 +2374,7 @@ mod tests {
 
     #[test]
     fn sanitize_terminal_text_strips_escapes_line_seps_tags_and_caps_length() {
-        let dirty =
-            "ok\x1b[31m\x1b]0;spoof\x07\u{009B}2J\u{2028}\u{2029}\u{202E}\u{206A}\u{E0001}end";
+        let dirty = "ok\x1b[31m\x1b]0;spoof\x07\u{009B}2J\u{2028}\u{2029}\u{202E}\u{206A}\u{FFF9}\u{FFFB}\u{E0001}end";
         assert_eq!(sanitize_terminal_text(dirty), "okend");
 
         let huge = "x".repeat(MAX_TERMINAL_TEXT_BYTES + 128);

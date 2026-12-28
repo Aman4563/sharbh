@@ -20,26 +20,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 const MAX_CLI_ARGS: usize = 32;
 const DISCLOSURE: &str = "OS 0x2A00 Device Name may expose host name during foreground BLE session. Stopping srx-proximity stops Sharbh listeners only, not OS Bluetooth controller power.";
 
-const fn is_invisible_format(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{17B4}'
-            | '\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{FFF9}'..='\u{FFFB}'
-    )
-}
+use srx_proto::is_invisible_format;
 
 fn sanitize_for_stderr(raw: &str) -> String {
     raw.chars()
@@ -867,5 +848,15 @@ fn main() -> ExitCode {
             );
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_for_stderr_strips_tag_scalar() {
+        assert_eq!(sanitize_for_stderr("a\u{E0001}b"), "ab");
     }
 }

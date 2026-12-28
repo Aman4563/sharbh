@@ -21,34 +21,7 @@ pub const MAX_DRIVE_REQUEST_BYTES: usize = 64 * 1024;
 /// Maximum byte length of `DriveResponse.error`.
 pub const MAX_DRIVE_ERROR_BYTES: usize = 4_096;
 
-pub(crate) fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
-
-pub(crate) fn is_invisible_format(c: char) -> bool {
-    is_bidi_override(c)
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200D}'
-                | '\u{2028}'..='\u{2029}'
-                | '\u{2060}'..='\u{2065}'
-                | '\u{206A}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
+pub(crate) use srx_proto::is_invisible_format;
 
 pub(crate) fn sanitize_drive_error(raw: &str) -> String {
     let mut out = String::new();
@@ -907,6 +880,10 @@ mod tests {
 
         let cleaned = sanitize_drive_error("err\u{2028}line\u{206A}end");
         assert_eq!(cleaned, "errlineend");
+        assert_eq!(
+            sanitize_drive_error("err\u{FFF9}mid\u{FFFB}end"),
+            "errmidend"
+        );
 
         let resp = DriveResponse {
             opcode: DriveOpcode::Ping.as_u16(),
@@ -915,6 +892,18 @@ mod tests {
             error: Some("bad\u{2028}sep".to_owned()),
         };
         if let Ok(encoded) = resp.encode() {
+            assert!(matches!(
+                DriveResponse::decode(&encoded),
+                Err(DriveError::Codec(_))
+            ));
+        }
+        let ann_resp = DriveResponse {
+            opcode: DriveOpcode::Ping.as_u16(),
+            ok: false,
+            payload: Vec::new(),
+            error: Some("bad\u{FFF9}ann".to_owned()),
+        };
+        if let Ok(encoded) = ann_resp.encode() {
             assert!(matches!(
                 DriveResponse::decode(&encoded),
                 Err(DriveError::Codec(_))

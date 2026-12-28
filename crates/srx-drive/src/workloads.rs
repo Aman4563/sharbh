@@ -9487,13 +9487,9 @@ mod ver_plug_01_tests {
             .unwrap_or_else(|e| panic!("read scenarios/plugin.yaml: {e}"));
         assert!(!yaml.is_empty());
         assert!(
-            !yaml.chars().any(|c| {
-                c == '\0'
-                    || matches!(
-                        c,
-                        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
-                    )
-            }),
+            !yaml
+                .chars()
+                .any(|c| c == '\0' || srx_proto::is_invisible_format(c)),
             "scenarios/plugin.yaml contains NUL or BiDi control character"
         );
         for token in ["VER-PLUG-01", "scenarios/plugin", "example/showcase"] {

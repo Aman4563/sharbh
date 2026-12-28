@@ -18,28 +18,7 @@ pub const MAX_OUTPUT_CHANNELS: usize = 64;
 pub const MAX_PROCESS_ENTRIES: usize = 512;
 
 fn is_bidi_or_c1_or_control(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{0000}'..='\u{0008}'
-            | '\u{000B}'..='\u{001F}'
-            | '\u{007F}'..='\u{009F}'
-            | '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{17B4}'
-            | '\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{FFF9}'..='\u{FFFB}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+    (ch.is_control() && !matches!(ch, '\t' | '\n')) || srx_proto::is_invisible_format(ch)
 }
 
 fn sanitize_output_line(raw: &str) -> (String, bool) {
@@ -437,6 +416,12 @@ mod tests {
         assert!(line.redacted);
         assert!(!line.text.contains("ghp_"));
         assert!(!line.text.contains("[31m"));
+
+        let cleaned = ring.append(
+            OutputLogLevel::Info,
+            "a\t\u{00AD}\u{034F}\u{3164}\u{FFF9}\u{E0001}b",
+        );
+        assert_eq!(cleaned.text, "a\tb");
 
         let mut reg = OutputChannelRegistry::new();
         assert!(reg.create(" build", OutputChannelKind::Build).is_err());

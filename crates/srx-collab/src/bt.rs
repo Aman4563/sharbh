@@ -68,17 +68,7 @@ pub const MAX_BT_MESSAGE_BYTES: usize = 2 * 1024 * 1024;
 const BT_READ_CHUNK_BYTES: usize = 64 * 1024;
 const BT_STACK_CHUNK_BYTES: usize = 16 * 1024;
 
-fn is_unsafe_path_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
+use srx_proto::is_invisible_or_control as is_unsafe_path_char;
 
 /// Maximum permitted `BEP 52` piece length (`64 MiB`).
 pub const MAX_BT_PIECE_BYTES: u32 = 64 * 1024 * 1024;
@@ -4740,5 +4730,25 @@ mod tests {
         assert_eq!(proof.len(), 1);
         verify_bep52_hash_chunk_proof(root, 1024, 512, 512, &piece_hashes[512..], &proof)
             .unwrap_or_else(|e| panic!("verify_bep52_hash_chunk_proof: {e}"));
+    }
+
+    #[test]
+    fn is_unsafe_path_char_matches_canonical_invisible_scalars() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{061C}',
+            '\u{180E}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_unsafe_path_char(ch),
+                "expected unsafe path char for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }
