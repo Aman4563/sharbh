@@ -9,6 +9,7 @@ pub mod archive;
 pub mod cloud;
 pub mod devcontainer;
 pub mod dispatch;
+pub mod env_sync;
 pub mod forward;
 pub mod layout;
 pub mod oauth;
@@ -41,6 +42,11 @@ pub use dispatch::{
     MeshRetryTracker, PeerProbeCandidate, PeerRateLimiter, PipelineGangCoordinator, StageHoldSlot,
     TeamVerifyPayload, check_donor_ram_prefilter, compute_mesh_cache_key, encode_hop_trailer,
     plan_mesh_cache_lru_eviction, prepare_team_verify_payload, verify_toolchain_parity,
+};
+pub use env_sync::{
+    MAX_SYNC_ENV_KEY_BYTES, MAX_SYNC_ENV_TOTAL_BYTES, MAX_SYNC_ENV_VALUE_BYTES, MAX_SYNC_ENV_VARS,
+    SshEnvDiff, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy, TransactionalSshEnvSyncer,
+    diff_env_snapshots, is_forbidden_ssh_env_key, validate_ssh_env_key, validate_ssh_env_value,
 };
 pub use forward::{
     MAX_FORWARD_TTL_SECS, MAX_WILDCARD_FORWARDS, MIN_FORWARD_PORT, RemoteForwardLease,
