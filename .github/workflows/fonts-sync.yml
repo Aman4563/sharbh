@@ -137,7 +137,7 @@ jobs:
             [ -f "$wf_path" ] || continue
             wf="$(basename "$wf_path")"
             ok=0
-            for wf_try in 1 2 3 4 5 6; do
+            for wf_try in 1 2 3 4 5 6 7 8 9 10 11 12; do
               code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/assets/fonts/${wf}" || echo "000")
               wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/assets/fonts/${wf}" || true)
               echo "${base}/assets/fonts/${wf} -> HTTP ${code} (attempt ${wf_try})"
@@ -259,7 +259,7 @@ jobs:
             [ -f "$wf_path" ] || continue
             wf="$(basename "$wf_path")"
             ok=0
-            for wf_try in 1 2 3 4 5 6; do
+            for wf_try in 1 2 3 4 5 6 7 8 9 10 11 12; do
               code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/assets/fonts/${wf}" || echo "000")
               wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/assets/fonts/${wf}" || true)
               echo "${base}/assets/fonts/${wf} -> HTTP ${code} (attempt ${wf_try})"
@@ -382,7 +382,7 @@ jobs:
             [ -f "$wf_path" ] || continue
             wf="$(basename "$wf_path")"
             ok=0
-            for wf_try in 1 2 3 4 5 6; do
+            for wf_try in 1 2 3 4 5 6 7 8 9 10 11 12; do
               code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/assets/fonts/${wf}" || echo "000")
               wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/assets/fonts/${wf}" || true)
               echo "${base}/assets/fonts/${wf} -> HTTP ${code} (attempt ${wf_try})"
@@ -481,7 +481,7 @@ jobs:
             [ -f "$wf_path" ] || continue
             wf="$(basename "$wf_path")"
             ok=0
-            for wf_try in 1 2 3 4 5 6; do
+            for wf_try in 1 2 3 4 5 6 7 8 9 10 11 12; do
               code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/assets/fonts/${wf}" || echo "000")
               wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/assets/fonts/${wf}" || true)
               echo "${base}/assets/fonts/${wf} -> HTTP ${code} (attempt ${wf_try})"

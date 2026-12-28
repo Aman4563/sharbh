@@ -16,19 +16,21 @@ use crate::outline::PathCmd;
 #[must_use]
 pub const fn lower_advance(ch: char) -> f64 {
     match ch {
-        'i' | 'l' => 430.0,
-        'j' => 460.0,
-        'f' => 680.0,
-        'r' => 700.0,
-        't' => 720.0,
-        's' | 'z' => 1020.0,
-        'c' | 'v' | 'x' | 'y' | 'k' => 1080.0,
-        'a' => 1120.0,
-        'e' | 'n' | 'h' | 'u' => 1140.0,
-        'b' | 'd' | 'g' | 'o' | 'p' | 'q' => 1180.0,
-        'w' => 1580.0,
-        'm' => 1680.0,
-        _ => 1120.0,
+        'i' | 'l' => 500.0,
+        'j' => 530.0,
+        'f' => 780.0,
+        'r' => 810.0,
+        't' => 840.0,
+        's' | 'z' => 1160.0,
+        'v' | 'x' | 'y' => 1220.0,
+        'c' | 'k' => 1240.0,
+        'a' => 1260.0,
+        'n' | 'h' | 'u' => 1280.0,
+        'e' => 1300.0,
+        'b' | 'd' | 'g' | 'o' | 'p' | 'q' => 1340.0,
+        'w' => 1780.0,
+        'm' => 1920.0,
+        _ => 1280.0,
     }
 }
 
@@ -45,8 +47,8 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
     let ov = m.ov;
     let trap = m.trap;
     let cx = w * 0.5;
-    let pad = 96.0;
-    let rpad = 74.0;
+    let pad = 104.0;
+    let rpad = 80.0;
 
     let contours = match (ch, cursive) {
         ('a', false) => lower_a_double(rpad, w - pad, xh, v, h, ov),
@@ -59,8 +61,8 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
             xh * 0.5 + ov,
             (w * 0.5 - rpad + 8.0 - v * 0.96).max(120.0),
             (xh * 0.5 + ov - h * 0.96).max(120.0),
-            0.62,
-            2.0 * PI - 0.62,
+            0.68,
+            2.0 * PI - 0.68,
             6,
         )],
         ('d', _) => lower_d(rpad, w - pad, cap, xh, v, h, ov),
@@ -96,7 +98,7 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
                     xh * 0.5,
                     (rx_o - v * 0.98).max(110.0),
                     (ry_o - h * 0.98).max(110.0),
-                    0.558,
+                    0.552,
                     false,
                 ),
             ]
@@ -279,7 +281,7 @@ fn lower_a_cursive(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<Ma
     let cy = xh * 0.5;
     let rx_o = (stem_x0 + v - x0) * 0.5;
     let ry_o = xh * 0.5 + ov;
-    let k = 0.565;
+    let k = 0.556;
     let tail_r = x1 + 40.0;
     let outer = MasterContour {
         cmds: vec![
@@ -312,7 +314,7 @@ fn lower_a_cursive(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<Ma
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.558,
+        0.552,
         false,
     );
     vec![outer, inner]
@@ -324,7 +326,7 @@ fn lower_b(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<
     let ry_o = xh * 0.5 + ov;
     let bow_cx = (sx1 + x1) * 0.5 - 30.0;
     let rx_o = (x1 - bow_cx).max(160.0);
-    let k = 0.565;
+    let k = 0.556;
     let outer = MasterContour {
         cmds: vec![
             PathCmd::Move(x0, 0.0),
@@ -361,7 +363,7 @@ fn lower_b(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.558,
+        0.552,
         false,
     );
     vec![outer, inner]
@@ -373,7 +375,7 @@ fn lower_d(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<
     let ry_o = xh * 0.5 + ov;
     let bow_cx = (x0 + sx0) * 0.5 + 30.0;
     let rx_o = (bow_cx - x0).max(160.0);
-    let k = 0.565;
+    let k = 0.556;
     let outer = MasterContour {
         cmds: vec![
             PathCmd::Move(x0, cy),
@@ -418,7 +420,7 @@ fn lower_d(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.558,
+        0.552,
         false,
     );
     vec![outer, inner]
@@ -433,7 +435,7 @@ fn lower_e(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<MasterCont
     let bar_y1 = bar_y0 + (h * 0.78).min(188.0);
     let rx_i = (rx_o - v * 0.94).max(80.0);
     let ry_i = (ry_o - h * 0.94).max(80.0);
-    let a_open = -0.46_f64;
+    let a_open = -0.52_f64;
     let bar_y0_c = bar_y0.clamp(cy - ry_i * 0.65, cy - 10.0);
     let inner_bar_a = PI + ((cy - bar_y0_c) / ry_i).asin();
 
@@ -493,7 +495,7 @@ fn lower_e(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<MasterCont
         0.0,
         PI,
         2,
-        Some(0.55),
+        Some(0.552),
     );
     inner.push(PathCmd::Close);
 
@@ -520,11 +522,11 @@ fn lower_f_upright(
 ) -> Vec<MasterContour> {
     let sx0 = cx - v * 0.56;
     let sx1 = sx0 + v;
-    let bar_l = (sx0 - 110.0).max(52.0);
-    let bar_r = (sx1 + 135.0).min(w - 48.0);
+    let bar_l = (sx0 - 135.0).max(56.0);
+    let bar_r = (sx1 + 160.0).min(w - 52.0);
     let bar_y1 = xh;
     let bar_y0 = xh - h * 0.94;
-    let hook_r = (sx1 + 150.0).min(w - 42.0);
+    let hook_r = (sx1 + 185.0).min(w - 46.0);
     let arch_ry = (cap + ov - xh) * 0.90;
     let arch_y = cap + ov - arch_ry;
     vec![MasterContour {
@@ -568,12 +570,12 @@ fn lower_f_cursive(
     let cx = w * 0.5;
     let sx0 = cx - v * 0.50;
     let sx1 = sx0 + v;
-    let bar_l = (sx0 - 110.0).max(52.0);
-    let bar_r = (sx1 + 135.0).min(w - 48.0);
+    let bar_l = (sx0 - 135.0).max(56.0);
+    let bar_r = (sx1 + 160.0).min(w - 52.0);
     let bar_y1 = xh;
     let bar_y0 = xh - h * 0.94;
-    let top_r = (sx1 + 150.0).min(w - 42.0);
-    let bot_l = (sx0 - 150.0).max(42.0);
+    let top_r = (sx1 + 185.0).min(w - 46.0);
+    let bot_l = (sx0 - 185.0).max(46.0);
     let top_y = cap + ov;
     let bot_y = desc + 24.0;
     let top_arch_y = top_y - 310.0;
@@ -632,7 +634,7 @@ fn lower_g_single(
     let bow_cx = (x0 + sx0) * 0.5 + 30.0;
     let rx_o = (bow_cx - x0).max(150.0);
     let hook_l = x0 + 48.0;
-    let k = 0.565;
+    let k = 0.556;
     let hook_y = desc + 10.0;
     let outer = MasterContour {
         cmds: vec![
@@ -687,7 +689,7 @@ fn lower_g_single(
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.558,
+        0.552,
         false,
     );
     vec![outer, inner]
@@ -812,8 +814,8 @@ fn lower_l_cursive(cx: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
 }
 
 fn lower_m(w: f64, xh: f64, v: f64, h: f64, trap: f64) -> Vec<MasterContour> {
-    let x0 = 92.0;
-    let x1 = w - 92.0;
+    let x0 = 104.0;
+    let x1 = w - 104.0;
     let sv = (v * 0.90).min(242.0);
     let sh = (h * 0.88).min(208.0);
     let s1x0 = x0;
@@ -904,7 +906,7 @@ fn lower_p(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec
     let ry_o = xh * 0.5 + ov;
     let bow_cx = (sx1 + x1) * 0.5 - 30.0;
     let rx_o = (x1 - bow_cx).max(160.0);
-    let k = 0.565;
+    let k = 0.556;
     let outer = MasterContour {
         cmds: vec![
             PathCmd::Move(x0, desc),
@@ -941,7 +943,7 @@ fn lower_p(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.558,
+        0.552,
         false,
     );
     vec![outer, inner]
@@ -953,7 +955,7 @@ fn lower_q(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec
     let ry_o = xh * 0.5 + ov;
     let bow_cx = (x0 + sx0) * 0.5 + 30.0;
     let rx_o = (bow_cx - x0).max(160.0);
-    let k = 0.565;
+    let k = 0.556;
     let outer = MasterContour {
         cmds: vec![
             PathCmd::Move(x0, cy),
@@ -998,7 +1000,7 @@ fn lower_q(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.558,
+        0.552,
         false,
     );
     vec![outer, inner]

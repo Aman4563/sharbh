@@ -154,7 +154,7 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 
 <section>
 <h2>1. Sharbh Nerd Font (Proportional UI Sans + kern)</h2>
-<p class="meta">Wave 9 Phase 2: declarative zero-overlap UI-Sans masters (xh 1096, tabular 1140 digits, Bold 264/224/244).</p>
+<p class="meta">Wave 9 Phase 2: declarative zero-overlap UI-Sans masters (xh 1096, tabular 1280 digits, Bold 272/232/252).</p>
 <div class="row" style="font-weight:400;">Regular: AVATAR WAVE To Ty Va We Yo — 0123456789 (slashed zero)</div>
 <div class="row" style="font-weight:700;">Bold: AVATAR WAVE To Ty Va We Yo — 0123456789</div>
 <div class="row" style="font-weight:400;font-style:italic;">Italic: Clean-room Apache-2.0 typography for Sharbh ADE.</div>
@@ -170,7 +170,7 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 <div class="cmp-sample" style="font-size:12px;">12px: AVATAR WAVE To Ty Va We Yo &middot; il1I0O &middot; 0123456789</div>
 <div class="cmp-sample" style="font-size:13px;">13px: Clean-room typography for Sharbh ADE documentation.</div>
 <div class="cmp-sample" style="font-size:14px;">14px: <strong>Bold heading:</strong> deterministic builds, <em>italic note</em></div>
-<div class="cmp-sample" style="font-size:16px;">16px: <strong><em>Bold Italic:</em></strong> @#$%&amp;*() &middot; 1140 tabular digits</div>
+<div class="cmp-sample" style="font-size:16px;">16px: <strong><em>Bold Italic:</em></strong> @#$%&amp;*() &middot; 1280 tabular digits</div>
 </div>
 <div class="cmp-card cmp-dark">
 <div class="cmp-label">Benchmark (Inter / system-ui) &mdash; Dark (#0D1117)</div>
@@ -184,7 +184,7 @@ th, td { border-bottom: 1px solid #30363D; padding: 6px 8px; text-align: left; }
 <div class="cmp-sample" style="font-size:12px;">12px: AVATAR WAVE To Ty Va We Yo &middot; il1I0O &middot; 0123456789</div>
 <div class="cmp-sample" style="font-size:13px;">13px: Clean-room typography for Sharbh ADE documentation.</div>
 <div class="cmp-sample" style="font-size:14px;">14px: <strong>Bold heading:</strong> deterministic builds, <em>italic note</em></div>
-<div class="cmp-sample" style="font-size:16px;">16px: <strong><em>Bold Italic:</em></strong> @#$%&amp;*() &middot; 1140 tabular digits</div>
+<div class="cmp-sample" style="font-size:16px;">16px: <strong><em>Bold Italic:</em></strong> @#$%&amp;*() &middot; 1280 tabular digits</div>
 </div>
 <div class="cmp-card cmp-light">
 <div class="cmp-label">Benchmark (Inter / system-ui) &mdash; Light (#FFFFFF)</div>

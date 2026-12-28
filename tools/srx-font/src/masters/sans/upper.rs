@@ -14,20 +14,21 @@ use crate::outline::PathCmd;
 #[must_use]
 pub const fn upper_advance(ch: char) -> f64 {
     match ch {
-        'I' => 460.0,
-        'J' => 980.0,
-        'L' => 1040.0,
-        'F' => 1080.0,
-        'E' => 1140.0,
-        'T' => 1180.0,
-        'P' | 'Z' | 'S' => 1220.0,
-        'B' | 'R' | 'K' | 'X' | 'Y' => 1280.0,
-        'C' | 'V' => 1360.0,
-        'A' | 'D' | 'H' | 'N' | 'U' => 1380.0,
-        'G' | 'O' | 'Q' => 1460.0,
-        'M' => 1680.0,
-        'W' => 1820.0,
-        _ => 1280.0,
+        'I' => 540.0,
+        'J' => 1120.0,
+        'L' => 1180.0,
+        'F' => 1240.0,
+        'E' => 1300.0,
+        'T' => 1360.0,
+        'P' | 'Z' | 'S' => 1380.0,
+        'B' | 'R' | 'K' | 'X' | 'Y' => 1460.0,
+        'V' => 1540.0,
+        'A' | 'D' | 'H' | 'N' | 'U' => 1580.0,
+        'C' => 1600.0,
+        'G' | 'O' | 'Q' => 1680.0,
+        'M' => 1920.0,
+        'W' => 2080.0,
+        _ => 1460.0,
     }
 }
 
@@ -41,8 +42,8 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
     let d = m.d;
     let ov = m.ov;
     let cx = w * 0.5;
-    let pad = 108.0;
-    let rpad = 82.0;
+    let pad = 118.0;
+    let rpad = 86.0;
 
     let contours = match ch {
         'A' => upper_a(w, cap, h, d),
@@ -54,8 +55,8 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
             cap * 0.5 + ov,
             (w * 0.5 - rpad + 8.0 - v * 0.96).max(160.0),
             (cap * 0.5 + ov - h * 0.96).max(240.0),
-            0.60,
-            2.0 * PI - 0.60,
+            0.66,
+            2.0 * PI - 0.66,
             6,
         )],
         'D' => upper_d(pad, w - rpad, cap, v, h),
@@ -63,16 +64,16 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
             &[
                 (pad, 0.0),
                 (pad, cap),
-                (w - 92.0, cap),
-                (w - 92.0, cap - h),
+                (w - 104.0, cap),
+                (w - 104.0, cap - h),
                 (pad + v, cap - h),
                 (pad + v, cap * 0.52 + h * 0.46),
-                (w - 168.0, cap * 0.52 + h * 0.46),
-                (w - 168.0, cap * 0.52 - h * 0.50),
+                (w - 196.0, cap * 0.52 + h * 0.46),
+                (w - 196.0, cap * 0.52 - h * 0.50),
                 (pad + v, cap * 0.52 - h * 0.50),
                 (pad + v, h),
-                (w - 84.0, h),
-                (w - 84.0, 0.0),
+                (w - 104.0, h),
+                (w - 104.0, 0.0),
             ],
             true,
         )],
@@ -80,12 +81,12 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
             &[
                 (pad, 0.0),
                 (pad, cap),
-                (w - 84.0, cap),
-                (w - 84.0, cap - h),
+                (w - 96.0, cap),
+                (w - 96.0, cap - h),
                 (pad + v, cap - h),
                 (pad + v, cap * 0.48 + h * 0.48),
-                (w - 168.0, cap * 0.48 + h * 0.48),
-                (w - 168.0, cap * 0.48 - h * 0.48),
+                (w - 196.0, cap * 0.48 + h * 0.48),
+                (w - 196.0, cap * 0.48 - h * 0.48),
                 (pad + v, cap * 0.48 - h * 0.48),
                 (pad + v, 0.0),
             ],
@@ -119,8 +120,8 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
                 (pad, cap),
                 (pad + v, cap),
                 (pad + v, h),
-                (w - 76.0, h),
-                (w - 76.0, 0.0),
+                (w - 86.0, h),
+                (w - 86.0, 0.0),
             ],
             true,
         )],
@@ -136,7 +137,7 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
                     cap * 0.5,
                     (rx_o - v * 0.98).max(140.0),
                     (ry_o - h * 0.98).max(180.0),
-                    0.558,
+                    0.552,
                     false,
                 ),
             ]
@@ -307,7 +308,7 @@ fn upper_b(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         -PI * 0.5,
         PI * 0.5,
         2,
-        Some(0.558),
+        Some(0.552),
     );
     ic1.push(PathCmd::Line(x0 + v, iy_top_top));
     ic1.push(PathCmd::Close);
@@ -330,7 +331,7 @@ fn upper_b(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         -PI * 0.5,
         PI * 0.5,
         2,
-        Some(0.558),
+        Some(0.552),
     );
     ic2.push(PathCmd::Line(x0 + v, iy_bot_top));
     ic2.push(PathCmd::Close);
@@ -388,7 +389,7 @@ fn upper_d(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         -PI * 0.5,
         PI * 0.5,
         2,
-        Some(0.558),
+        Some(0.552),
     );
     inner.push(PathCmd::Line(inner_x0, cap - h * 0.96));
     inner.push(PathCmd::Close);
@@ -465,9 +466,9 @@ fn upper_g(x0: f64, x1: f64, cap: f64, v: f64, h: f64, ov: f64) -> Vec<MasterCon
         2.0 * PI + inner_start_a,
         PI,
         3,
-        Some(0.558),
+        Some(0.552),
     );
-    push_ellipse_arc(&mut cmds, cx, cy, rx_i, ry_i, PI, a_top, 2, Some(0.558));
+    push_ellipse_arc(&mut cmds, cx, cy, rx_i, ry_i, PI, a_top, 2, Some(0.552));
     cmds.push(PathCmd::Close);
 
     vec![MasterContour {
@@ -502,7 +503,7 @@ fn upper_j(w: f64, cap: f64, v: f64, h: f64, ov: f64) -> Vec<MasterContour> {
         Some(SANS_BOWL_K),
     );
     cmds.push(PathCmd::Line(cx - rx_i, cy));
-    push_ellipse_arc(&mut cmds, cx, cy, rx_i, ry_i, -PI, 0.0, 2, Some(0.558));
+    push_ellipse_arc(&mut cmds, cx, cy, rx_i, ry_i, -PI, 0.0, 2, Some(0.552));
     cmds.push(PathCmd::Close);
     vec![MasterContour {
         cmds,
@@ -549,8 +550,8 @@ fn upper_k(x0: f64, x1: f64, cap: f64, v: f64, d: f64) -> Vec<MasterContour> {
 }
 
 fn upper_m(w: f64, cap: f64, v: f64, d: f64) -> Vec<MasterContour> {
-    let lx = 104.0;
-    let rx = w - 104.0;
+    let lx = 118.0;
+    let rx = w - 118.0;
     let cx = w * 0.5;
     let sw = v * 0.94;
     let dw = d * 0.92;
@@ -661,7 +662,7 @@ fn upper_p(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         -PI * 0.5,
         PI * 0.5,
         2,
-        Some(0.558),
+        Some(0.552),
     );
     inner.push(PathCmd::Line(ix0, cap - h * 0.94));
     inner.push(PathCmd::Close);
@@ -731,7 +732,7 @@ fn upper_q(cx: f64, cap: f64, rpad: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec
         cy,
         (rx_o - v * 0.98).max(140.0),
         (ry_o - h * 0.98).max(180.0),
-        0.558,
+        0.552,
         false,
     );
     vec![
@@ -768,7 +769,7 @@ fn upper_r(x0: f64, x1: f64, cap: f64, v: f64, h: f64, d: f64) -> Vec<MasterCont
         PI * 0.5,
         -0.82,
         2,
-        Some(0.58),
+        Some(SANS_BOWL_K),
     );
     outer.push(PathCmd::Line(leg_r_top.0, leg_r_top.1));
     outer.push(PathCmd::Line(leg_r_bot.0, leg_r_bot.1));
@@ -794,7 +795,7 @@ fn upper_r(x0: f64, x1: f64, cap: f64, v: f64, h: f64, d: f64) -> Vec<MasterCont
         -PI * 0.5,
         PI * 0.5,
         2,
-        Some(0.558),
+        Some(0.552),
     );
     inner.push(PathCmd::Line(ix0, cap - h * 0.94));
     inner.push(PathCmd::Close);

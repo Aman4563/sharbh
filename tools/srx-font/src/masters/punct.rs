@@ -335,7 +335,7 @@ pub fn build_ampersand_master(m: MonoMetrics, w: f64) -> Vec<MasterContour> {
             PathCmd::Line(cx + 280.0, bot_cy - 60.0),
             PathCmd::Line(leg_r, 0.0),
             PathCmd::Line(leg_r - v * 0.96, 0.0),
-            PathCmd::Line(cx + 150.0, bot_cy - 180.0),
+            PathCmd::Line(cx + 195.0, bot_cy - 180.0),
             PathCmd::Cubic(cx + 40.0, -ov, cx - bot_rx, -ov, cx - bot_rx, bot_cy),
             PathCmd::Cubic(
                 cx - bot_rx,
@@ -368,7 +368,7 @@ pub fn build_ampersand_master(m: MonoMetrics, w: f64) -> Vec<MasterContour> {
     let bot_in = superellipse_contour(
         cx - 84.0,
         bot_cy + 8.0,
-        (bot_rx - v * 1.32).max(92.0),
+        (bot_rx - v * 1.40).max(92.0),
         (bot_ry - h * 1.04).max(92.0),
         0.55,
         false,

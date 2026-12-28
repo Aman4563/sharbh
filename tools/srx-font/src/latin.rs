@@ -175,7 +175,7 @@ pub fn build_latin_and_symbols(
     // Space and NBSP
     let space_adv = match metric_mode {
         GlyphMetricMode::Mono => MONO_ADVANCE,
-        GlyphMetricMode::Proportional => 540,
+        GlyphMetricMode::Proportional => 620,
     };
     glyphs.push(GeneratedGlyph {
         name: "space".to_owned(),
@@ -341,7 +341,7 @@ pub fn build_latin_and_symbols_interpolated(
     };
     let space_adv = match metric_mode {
         GlyphMetricMode::Mono => MONO_ADVANCE,
-        GlyphMetricMode::Proportional => 540,
+        GlyphMetricMode::Proportional => 620,
     };
     glyphs.push(GeneratedGlyph {
         name: "space".to_owned(),
