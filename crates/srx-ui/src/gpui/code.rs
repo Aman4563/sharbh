@@ -1565,19 +1565,25 @@ pub fn render_code_pane(
             ),
     };
 
-    div()
+    let inner = div()
         .flex()
         .flex_col()
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .rounded(px(card_r))
-        .bg(rgba8(chrome.bg_canvas))
-        .border_1()
-        .border_color(rgba8(pane_border_ref(is_code_focused, theme_id, chrome)))
-        .overflow_hidden()
         .when(view.show_editor_tab_strip(), |el| el.child(tab_strip))
-        .child(body)
+        .child(body);
+
+    crate::gpui::widgets::render_focus_stable_panel(
+        "code-pane",
+        is_code_focused,
+        1.0,
+        rgba8(pane_border_ref(false, theme_id, chrome)),
+        rgba8(pane_border_ref(true, theme_id, chrome)),
+        inner.into_any_element(),
+    )
+    .rounded(px(card_r))
+    .bg(rgba8(chrome.bg_canvas))
 }
 
 pub(crate) fn parse_hex_rgba8(hex: &str) -> Option<[u8; 4]> {

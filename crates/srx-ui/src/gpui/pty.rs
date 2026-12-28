@@ -1338,35 +1338,45 @@ pub fn render_terminal_pane(
             }
             BottomPanelTab::Terminal => {}
         }
-        return div()
+        let inner = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .rounded(px(card_r))
-            .bg(rgba8(chrome.bg_canvas))
-            .border_1()
-            .border_color(rgba8(pane_border_ref(is_focused, theme_id, chrome)))
-            .overflow_hidden()
             .child(drawer_bar)
             .child(body);
+        return crate::gpui::widgets::render_focus_stable_panel(
+            "terminal-pane",
+            is_focused,
+            1.0,
+            rgba8(pane_border_ref(false, theme_id, chrome)),
+            rgba8(pane_border_ref(true, theme_id, chrome)),
+            inner.into_any_element(),
+        )
+        .rounded(px(card_r))
+        .bg(rgba8(chrome.bg_canvas));
     }
 
-    div()
+    let inner = div()
         .flex()
         .flex_col()
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .rounded(px(card_r))
-        .bg(rgba8(ansi.terminal_bg))
-        .border_1()
-        .border_color(rgba8(pane_border_ref(is_focused, theme_id, chrome)))
-        .overflow_hidden()
         .child(drawer_bar)
         .child(header)
-        .child(viewport)
+        .child(viewport);
+    crate::gpui::widgets::render_focus_stable_panel(
+        "terminal-pane",
+        is_focused,
+        1.0,
+        rgba8(pane_border_ref(false, theme_id, chrome)),
+        rgba8(pane_border_ref(true, theme_id, chrome)),
+        inner.into_any_element(),
+    )
+    .rounded(px(card_r))
+    .bg(rgba8(ansi.terminal_bg))
 }
 
 #[cfg(test)]

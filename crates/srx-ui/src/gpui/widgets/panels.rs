@@ -1,6 +1,6 @@
 //! Focus-stable panel wrapper that avoids border-width layout shifts (`#1286`).
 
-use gpui::{AnyElement, InteractiveElement, IntoElement, ParentElement, Rgba, Styled, div, px};
+use gpui::{AnyElement, Div, InteractiveElement, ParentElement, Rgba, Styled, div, px};
 
 /// Renders a panel whose border width stays constant across focus transitions.
 pub fn render_focus_stable_panel(
@@ -10,10 +10,13 @@ pub fn render_focus_stable_panel(
     unfocused_border: Rgba,
     focused_border: Rgba,
     body: AnyElement,
-) -> impl IntoElement {
+) -> Div {
     let selector = format!("focus-stable:{id}");
     div()
         .debug_selector(move || selector.clone())
+        .flex()
+        .flex_col()
+        .flex_1()
         .border(px(border_px.max(1.0)))
         .border_color(if focused {
             focused_border
@@ -22,5 +25,6 @@ pub fn render_focus_stable_panel(
         })
         .min_w_0()
         .min_h_0()
+        .overflow_hidden()
         .child(body)
 }

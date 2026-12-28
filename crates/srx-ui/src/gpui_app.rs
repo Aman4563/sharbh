@@ -981,119 +981,89 @@ impl Render for SharbhDesktopView {
                 };
                 let ctrl_r =
                     crate::gpui::tokens::morph_control_radius_px(self.shell.active_effect_intent());
-                div()
+                let header_left = div()
                     .flex()
-                    .flex_col()
-                    .min_w_0()
-                    .min_h_0()
-                    .flex_1()
-                    .p_3()
+                    .flex_row()
+                    .items_center()
                     .gap_2()
                     .child(
                         div()
-                            .id("workbench-subview-header")
+                            .id("btn-back-to-workbench")
                             .flex()
                             .flex_row()
                             .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .pb_2()
-                            .border_b_1()
-                            .border_color(rgba8_to_gpui(sash_line))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .id("btn-back-to-workbench")
-                                            .flex()
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_1()
-                                            .px_2()
-                                            .py_1()
-                                            .rounded(gpui::px(ctrl_r))
-                                            .bg(rgba8_to_gpui(chrome.bg_elevated))
-                                            .hover(|s| s.bg(rgba8_to_gpui(chrome.bg_hover)))
-                                            .text_xs()
-                                            .text_color(rgba8_to_gpui(chrome.accent_primary))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.close_stage_overlay();
-                                                cx.notify();
-                                            }))
-                                            .child(crate::gpui::assets::icon(
-                                                "chevron-left",
-                                                12.0,
-                                                chrome.accent_primary,
-                                            ))
-                                            .child("Workbench"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgba8_to_gpui(chrome.fg_muted))
-                                            .child("/"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .text_color(rgba8_to_gpui(chrome.fg_primary))
-                                            .child(other.label()),
-                                    ),
-                            )
-                            .when_some(dock_label, |el, label| {
-                                el.child(
-                                    div()
-                                        .id("btn-dock-secondary-tab")
-                                        .px_2()
-                                        .py_1()
-                                        .rounded(gpui::px(ctrl_r))
-                                        .bg(rgba8_to_gpui(chrome.bg_elevated))
-                                        .hover(|s| s.bg(rgba8_to_gpui(chrome.bg_hover)))
-                                        .text_xs()
-                                        .text_color(rgba8_to_gpui(chrome.accent_primary))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            match other {
-                                                MainStageOverlay::Proposals
-                                                | MainStageOverlay::Roadmap => {
-                                                    this.inspector_open = true;
-                                                    this.set_drawer_view(
-                                                        srx_kit::ToolId::Review,
-                                                        Some(ReviewSubTab::Plan),
-                                                    );
-                                                }
-                                                MainStageOverlay::Report => {
-                                                    this.open_settings_section(
-                                                        SettingsSection::Report,
-                                                    );
-                                                }
-                                                _ => {}
-                                            }
-                                            this.close_stage_overlay();
-                                            cx.notify();
-                                        }))
-                                        .child(label),
-                                )
-                            }),
+                            .gap_1()
+                            .px_2()
+                            .py_1()
+                            .rounded(gpui::px(ctrl_r))
+                            .bg(rgba8_to_gpui(chrome.bg_elevated))
+                            .hover(|s| s.bg(rgba8_to_gpui(chrome.bg_hover)))
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.accent_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.close_stage_overlay();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::assets::icon(
+                                "chevron-left",
+                                12.0,
+                                chrome.accent_primary,
+                            ))
+                            .child("Workbench"),
                     )
                     .child(
                         div()
-                            .id("workbench-subview-scroll")
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_h_0()
-                            .min_w_0()
-                            .overflow_y_scroll()
-                            .child(secondary),
+                            .text_xs()
+                            .text_color(rgba8_to_gpui(chrome.fg_muted))
+                            .child("/"),
                     )
-                    .into_any_element()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgba8_to_gpui(chrome.fg_primary))
+                            .child(other.label()),
+                    );
+                let header_right = dock_label.map(|label| {
+                    div()
+                        .id("btn-dock-secondary-tab")
+                        .px_2()
+                        .py_1()
+                        .rounded(gpui::px(ctrl_r))
+                        .bg(rgba8_to_gpui(chrome.bg_elevated))
+                        .hover(|s| s.bg(rgba8_to_gpui(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8_to_gpui(chrome.accent_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            match other {
+                                MainStageOverlay::Proposals | MainStageOverlay::Roadmap => {
+                                    this.inspector_open = true;
+                                    this.set_drawer_view(
+                                        srx_kit::ToolId::Review,
+                                        Some(ReviewSubTab::Plan),
+                                    );
+                                }
+                                MainStageOverlay::Report => {
+                                    this.open_settings_section(SettingsSection::Report);
+                                }
+                                _ => {}
+                            }
+                            this.close_stage_overlay();
+                            cx.notify();
+                        }))
+                        .child(label)
+                        .into_any_element()
+                });
+                crate::gpui::subview::render_subview_shell_with_header(
+                    "workbench-subview",
+                    rgba8_to_gpui(sash_line),
+                    header_left.into_any_element(),
+                    header_right,
+                    secondary,
+                )
+                .into_any_element()
             }
         };
 

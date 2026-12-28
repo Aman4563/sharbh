@@ -2287,3 +2287,74 @@ fn modals_use_clamped_widget_and_sanitized_text_inputs() {
     assert_bounds_contained(set_sm, root_sm, eps, "settings-card 640x420");
     assert_bounds_contained(set_in, set_sm, eps, "input:settings-search 640x420");
 }
+
+#[test]
+fn focus_stable_panels_and_subview_shell_preserve_geometry() {
+    let ws = make_temp_workspace("focus-stable-subview");
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, Some(ws.clone()));
+    vcx.simulate_resize(size(px(1280.0), px(800.0)));
+    view.update(vcx, |v, cx| {
+        v.set_workspace_mode(WorkspaceMode::IdeFull);
+        v.terminal_drawer_open = true;
+        assert!(v.open_workspace_file("a.rs").is_ok());
+        assert!(
+            v.focus_input(srx_ui::gpui_app::InputTarget::EditorCanvas)
+                .is_ok()
+        );
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let code_before = must_some(
+        vcx.debug_bounds("focus-stable:code-pane"),
+        "focus-stable:code-pane before",
+    );
+    let term_before = must_some(
+        vcx.debug_bounds("focus-stable:terminal-pane"),
+        "focus-stable:terminal-pane before",
+    );
+    assert_non_zero_bounds(code_before, "focus-stable:code-pane before");
+    assert_non_zero_bounds(term_before, "focus-stable:terminal-pane before");
+
+    view.update(vcx, |v, cx| {
+        assert!(
+            v.focus_input(srx_ui::gpui_app::InputTarget::TerminalLive)
+                .is_ok()
+        );
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let code_after = must_some(
+        vcx.debug_bounds("focus-stable:code-pane"),
+        "focus-stable:code-pane after",
+    );
+    let term_after = must_some(
+        vcx.debug_bounds("focus-stable:terminal-pane"),
+        "focus-stable:terminal-pane after",
+    );
+    assert_bounds_stable(code_before, code_after, px(0.5), "code-pane focus shift");
+    assert_bounds_stable(
+        term_before,
+        term_after,
+        px(0.5),
+        "terminal-pane focus shift",
+    );
+
+    view.update(vcx, |v, cx| {
+        v.open_stage_overlay(srx_ui::gpui_app::MainStageOverlay::Roadmap);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let center = must_some(vcx.debug_bounds("center-stage"), "center-stage");
+    let subview = must_some(
+        vcx.debug_bounds("subview:workbench-subview"),
+        "subview:workbench-subview",
+    );
+    assert_non_zero_bounds(subview, "subview:workbench-subview");
+    assert_bounds_contained(subview, center, px(1.5), "subview:workbench-subview");
+
+    let _ = std::fs::remove_dir_all(&ws);
+}
