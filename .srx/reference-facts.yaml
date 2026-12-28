@@ -270,7 +270,8 @@ cmd: srx|mesh setup|srx-mesh-setup|shipped|--json,--state-dir|Print zero-config 
 cmd: srx|mesh status|srx-mesh-status|shipped|--json,--state-dir|Show live compute mesh status, relay bytes today, and active leases
 cmd: srx|model|srx-model|shipped||Import or inspect local GGUF model weights via srxd
 cmd: srx|model import|srx-model-import|shipped|--json,--state-dir|Import a local .gguf file into the CAS weight directory
-cmd: srx|models|srx-models|shipped|--json,--provider|List offline curated models across all 42 providers
+cmd: srx|models|srx-models|shipped|--json,--provider|List offline curated models, or pull a local GGUF onto loopback
+cmd: srx|models pull|srx-models-pull|shipped|--from,--json,--state-dir|Discover a loopback engine or start `llama-server` from a local GGUF
 cmd: srx|notes|srx-notes|shipped||Inspect and query a marked File Graph vault via `srxd`
 cmd: srx|notes backlinks|srx-notes-backlinks|shipped|--json,--limit,--state-dir,--unlinked,--vault|List linked backlinks and optional unlinked FTS5 mentions for a page slug
 cmd: srx|notes datalog|srx-notes-datalog|shipped|--json,--limit,--preset,--state-dir,--vault|Run a stratified `#+BEGIN_QUERY` Datalog query on the vault graph (`0x0818`)
