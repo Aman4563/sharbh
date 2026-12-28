@@ -578,8 +578,17 @@ impl DaemonRuntime {
                 CMD_VIEWPORT_FRAME_PULL,
                 &payload,
             )?;
-            let summary = crate::mandrh_viewport::decode_pull_reply(&reply, vp_w, vp_h)?;
-            (summary.dirty_rect_count, summary.total_bytes, Some(summary.tiles))
+            let summary = crate::mandrh_viewport::decode_pull_reply_for_session(
+                &reply,
+                Some(&sid),
+                vp_w,
+                vp_h,
+            )?;
+            (
+                summary.dirty_rect_count,
+                summary.total_bytes,
+                Some(summary.tiles),
+            )
         } else {
             (0, 0, None)
         };
@@ -884,7 +893,10 @@ impl DaemonRuntime {
                 .lock()
                 .map_err(|_| DaemonError::Io("viewport_sessions lock poisoned".to_owned()))?;
             let rem = reg.sessions.remove(&sid);
-            let mc = if rem.as_ref().is_some_and(|e| e.dto.tier == ViewportTierDto::TierB) {
+            let mc = if rem
+                .as_ref()
+                .is_some_and(|e| e.dto.tier == ViewportTierDto::TierB)
+            {
                 reg.mandrh_viewport_socket
                     .clone()
                     .map(|sock| (sock, reg.alloc_mandrh_seq()))

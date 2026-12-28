@@ -32,6 +32,12 @@ pub struct MandrhDirtyTile {
     pub qoi_bytes: Vec<u8>,
 }
 
+impl Drop for MandrhDirtyTile {
+    fn drop(&mut self) {
+        self.qoi_bytes.fill(0);
+    }
+}
+
 /// Validated frame summary returned by remote `Mandrh` `FramePull` (`0x0DA1`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MandrhFrameSummary {
@@ -50,12 +56,60 @@ pub const MAX_QOI_TILE_HEIGHT: u16 = 720;
 const QOI_HEADER_BYTES: usize = 14;
 const QOI_END_MARKER: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 1];
 
-/// Validates QOI magic, big-endian dimensions, channels, end marker, and viewport bounds.
+fn validate_qoi_op_stream(body: &[u8], max_pixels: u64) -> Result<(), DaemonError> {
+    if body.is_empty() {
+        return Err(DaemonError::Io(
+            "Mandrh QOI tile op stream is empty".to_owned(),
+        ));
+    }
+    let mut i = 0usize;
+    let mut pixels = 0u64;
+    while i < body.len() {
+        let op = body[i];
+        let (step, add_pixels) = match op {
+            0xFE => (4usize, 1u64),
+            0xFF => (5usize, 1u64),
+            0xC0..=0xFD => (1usize, u64::from((op & 0x3F) + 1)),
+            0x80..=0xBF => (2usize, 1u64),
+            0x00..=0x7F => (1usize, 1u64),
+        };
+        let next_i = i
+            .checked_add(step)
+            .ok_or_else(|| DaemonError::Io("Mandrh QOI op offset overflow".to_owned()))?;
+        if next_i > body.len() {
+            return Err(DaemonError::Io(
+                "Mandrh QOI tile contains truncated op".to_owned(),
+            ));
+        }
+        pixels = pixels
+            .checked_add(add_pixels)
+            .ok_or_else(|| DaemonError::Io("Mandrh QOI pixel count overflow".to_owned()))?;
+        if pixels > max_pixels {
+            return Err(DaemonError::Io(
+                "Mandrh QOI tile decoded pixels exceed rect dimensions".to_owned(),
+            ));
+        }
+        i = next_i;
+    }
+    if pixels == 0 {
+        return Err(DaemonError::Io(
+            "Mandrh QOI tile encodes zero pixels".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Validates QOI magic, big-endian dimensions, channels, end marker, op stream, and viewport bounds.
 pub fn validate_qoi_tile_frame(
     tile: &MandrhDirtyTile,
     viewport_w: u32,
     viewport_h: u32,
 ) -> Result<(), DaemonError> {
+    if viewport_w == 0 || viewport_h == 0 {
+        return Err(DaemonError::Io(
+            "Mandrh QOI viewport dimensions must be positive".to_owned(),
+        ));
+    }
     if tile.width == 0
         || tile.height == 0
         || tile.width > MAX_QOI_TILE_WIDTH
@@ -73,7 +127,12 @@ pub fn validate_qoi_tile_frame(
         ));
     }
     let qoi = &tile.qoi_bytes;
-    if qoi.len() < QOI_HEADER_BYTES + QOI_END_MARKER.len() {
+    if qoi.len() > MAX_MANDRH_RPC_PAYLOAD_BYTES {
+        return Err(DaemonError::Io(
+            "Mandrh QOI tile payload exceeds 64 KiB".to_owned(),
+        ));
+    }
+    if qoi.len() < QOI_HEADER_BYTES + 1 + QOI_END_MARKER.len() {
         return Err(DaemonError::Io(
             "Mandrh QOI tile buffer truncated".to_owned(),
         ));
@@ -98,6 +157,9 @@ pub fn validate_qoi_tile_frame(
             "Mandrh QOI tile missing end marker".to_owned(),
         ));
     }
+    let body = &qoi[QOI_HEADER_BYTES..qoi.len() - QOI_END_MARKER.len()];
+    let max_pixels = u64::from(tile.width) * u64::from(tile.height);
+    validate_qoi_op_stream(body, max_pixels)?;
     Ok(())
 }
 
@@ -134,7 +196,9 @@ pub fn validate_mandrh_socket_path(path: &Path) -> Result<(), DaemonError> {
 }
 
 /// Validates a 45-byte non-critical `EXT_TAG_MANDRH_ATTEST` (`0x0007`) TLV frame.
-pub fn validate_mandrh_attest_tlv(frame: &[u8; MANDRH_ATTEST_TLV_BYTES]) -> Result<(), DaemonError> {
+pub fn validate_mandrh_attest_tlv(
+    frame: &[u8; MANDRH_ATTEST_TLV_BYTES],
+) -> Result<(), DaemonError> {
     let tag = u16::from_le_bytes([frame[0], frame[1]]);
     let flags = frame[2];
     let len = u16::from_le_bytes([frame[3], frame[4]]);
@@ -269,8 +333,13 @@ impl<'a> WireReader<'a> {
             .map_err(|_| DaemonError::Io("Mandrh viewport reply invalid UTF-8".to_owned()))
     }
 
-    fn skip_session_summary(&mut self) -> Result<(), DaemonError> {
-        let _sid = self.read_len_str()?;
+    fn read_session_summary_sid(&mut self) -> Result<String, DaemonError> {
+        let sid = self.read_len_str()?;
+        if sid.is_empty() || sid.len() > 64 || sid.chars().any(srx_proto::is_invisible_or_control) {
+            return Err(DaemonError::Io(
+                "Mandrh viewport reply invalid session_id".to_owned(),
+            ));
+        }
         let _origin = self.read_len_str()?;
         let _width = self.read_u16()?;
         let _height = self.read_u16()?;
@@ -290,7 +359,7 @@ impl<'a> WireReader<'a> {
             }
         }
         let _attest_tier = self.read_u8()?;
-        Ok(())
+        Ok(sid)
     }
 
     fn finish(&self) -> Result<(), DaemonError> {
@@ -356,11 +425,34 @@ pub fn decode_pull_reply(
     viewport_w: u32,
     viewport_h: u32,
 ) -> Result<MandrhFrameSummary, DaemonError> {
+    decode_pull_reply_for_session(payload, None, viewport_w, viewport_h)
+}
+
+/// Decodes and validates a `FramePull` (`0x0DA1`) reply payload and binds session IDs.
+pub fn decode_pull_reply_for_session(
+    payload: &[u8],
+    expected_session_id: Option<&str>,
+    viewport_w: u32,
+    viewport_h: u32,
+) -> Result<MandrhFrameSummary, DaemonError> {
     let mut r = WireReader::new(payload);
-    r.skip_session_summary()?;
-    let _frame_sid = r.read_len_str()?;
+    let summary_sid = r.read_session_summary_sid()?;
+    let frame_sid = r.read_len_str()?;
+    if summary_sid != frame_sid {
+        return Err(DaemonError::Io(
+            "Mandrh FramePull summary and frame session_id mismatch".to_owned(),
+        ));
+    }
+    if let Some(expected) = expected_session_id
+        && summary_sid != expected
+    {
+        return Err(DaemonError::Io(
+            "Mandrh FramePull session_id does not match requested session".to_owned(),
+        ));
+    }
     let frame_seq = r.read_u64()?;
-    let dirty_rect_count = r.read_u32()? as usize;
+    let dirty_rect_count = usize::try_from(r.read_u32()?)
+        .map_err(|_| DaemonError::Io("Mandrh FramePull dirty_rect_count overflow".to_owned()))?;
     let total_bytes = r.read_u64()?;
     let _vsock_chunks = r.read_u32()?;
     let tile_count = usize::from(r.read_u16()?);
@@ -376,7 +468,8 @@ pub fn decode_pull_reply(
         let y = r.read_u16()?;
         let width = r.read_u16()?;
         let height = r.read_u16()?;
-        let qoi_len = r.read_u32()? as usize;
+        let qoi_len = usize::try_from(r.read_u32()?)
+            .map_err(|_| DaemonError::Io("Mandrh QOI tile length overflow".to_owned()))?;
         if qoi_len > MAX_MANDRH_RPC_PAYLOAD_BYTES {
             return Err(DaemonError::Io(
                 "Mandrh QOI tile payload exceeds 64 KiB".to_owned(),
@@ -391,7 +484,14 @@ pub fn decode_pull_reply(
             qoi_bytes,
         };
         validate_qoi_tile_frame(&tile, viewport_w, viewport_h)?;
-        sum_bytes = sum_bytes.saturating_add(tile.qoi_bytes.len() as u64);
+        sum_bytes = sum_bytes
+            .checked_add(tile.qoi_bytes.len() as u64)
+            .ok_or_else(|| DaemonError::Io("Mandrh FramePull byte sum overflow".to_owned()))?;
+        if sum_bytes > MAX_MANDRH_RPC_PAYLOAD_BYTES as u64 {
+            return Err(DaemonError::Io(
+                "Mandrh FramePull cumulative tile bytes exceed 64 KiB".to_owned(),
+            ));
+        }
         tiles.push(tile);
     }
     if sum_bytes != total_bytes {
@@ -682,14 +782,79 @@ mod tests {
         assert!(validate_qoi_tile_frame(&bad_dim, 1280, 720).is_err());
 
         // Reject out-of-bounds rect.
-        let oob = MandrhDirtyTile {
-            x: 1270,
-            ..good.clone()
-        };
+        let mut oob = good.clone();
+        oob.x = 1270;
         assert!(validate_qoi_tile_frame(&oob, 1280, 720).is_err());
 
         // Reject total_bytes mismatch.
         let bad_sum = build_pull_reply_payload(&good, (good.qoi_bytes.len() + 1) as u64);
         assert!(decode_pull_reply(&bad_sum, 1280, 720).is_err());
+
+        // Reject empty QOI op stream.
+        let mut empty_qoi = Vec::with_capacity(22);
+        empty_qoi.extend_from_slice(b"qoif");
+        empty_qoi.extend_from_slice(&2u32.to_be_bytes());
+        empty_qoi.extend_from_slice(&2u32.to_be_bytes());
+        empty_qoi.push(4);
+        empty_qoi.push(0);
+        empty_qoi.extend_from_slice(&QOI_END_MARKER);
+        let empty_tile = MandrhDirtyTile {
+            x: 0,
+            y: 0,
+            width: 2,
+            height: 2,
+            qoi_bytes: empty_qoi,
+        };
+        assert!(validate_qoi_tile_frame(&empty_tile, 1280, 720).is_err());
+
+        // Reject truncated QOI_OP_RGB and QOI_OP_LUMA ops.
+        let make_2x2 = |ops: &[u8]| {
+            let mut out = Vec::new();
+            out.extend_from_slice(b"qoif");
+            out.extend_from_slice(&2u32.to_be_bytes());
+            out.extend_from_slice(&2u32.to_be_bytes());
+            out.push(4);
+            out.push(0);
+            out.extend_from_slice(ops);
+            out.extend_from_slice(&QOI_END_MARKER);
+            MandrhDirtyTile {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 2,
+                qoi_bytes: out,
+            }
+        };
+        assert!(validate_qoi_tile_frame(&make_2x2(&[0xFE, 1, 2]), 1280, 720).is_err());
+        assert!(validate_qoi_tile_frame(&make_2x2(&[0x80]), 1280, 720).is_err());
+
+        // Reject QOI decompression bomb (run of 62 pixels in 2x2 = 4-pixel tile).
+        assert!(validate_qoi_tile_frame(&make_2x2(&[0xFD]), 1280, 720).is_err());
+
+        // Reject oversized tile passed directly to validate_qoi_tile_frame.
+        let mut huge = good.clone();
+        huge.qoi_bytes = vec![0u8; MAX_MANDRH_RPC_PAYLOAD_BYTES + 1];
+        assert!(validate_qoi_tile_frame(&huge, 1280, 720).is_err());
+
+        // Reject cross-session expected_session_id and internal summary/frame mismatch.
+        assert!(decode_pull_reply_for_session(&payload, Some("vp-other"), 1280, 720).is_err());
+        assert!(decode_pull_reply_for_session(&payload, Some("vp-1"), 1280, 720).is_ok());
+
+        let mut mismatch = Vec::new();
+        push_len_str(&mut mismatch, "vp-1").unwrap_or_else(|e| panic!("sid: {e}"));
+        push_len_str(&mut mismatch, "https://x.invalid").unwrap_or_else(|e| panic!("orig: {e}"));
+        mismatch.extend_from_slice(&1280u16.to_le_bytes());
+        mismatch.extend_from_slice(&720u16.to_le_bytes());
+        mismatch.push(15);
+        mismatch.extend_from_slice(&1u64.to_le_bytes());
+        mismatch.push(0);
+        mismatch.push(1);
+        push_len_str(&mut mismatch, "vp-2").unwrap_or_else(|e| panic!("fsid: {e}"));
+        mismatch.extend_from_slice(&1u64.to_le_bytes());
+        mismatch.extend_from_slice(&0u32.to_le_bytes());
+        mismatch.extend_from_slice(&0u64.to_le_bytes());
+        mismatch.extend_from_slice(&0u32.to_le_bytes());
+        mismatch.extend_from_slice(&0u16.to_le_bytes());
+        assert!(decode_pull_reply_for_session(&mismatch, Some("vp-1"), 1280, 720).is_err());
     }
 }
