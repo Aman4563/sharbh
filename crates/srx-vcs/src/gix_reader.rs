@@ -138,7 +138,7 @@ impl VcsReader for GixVcsReader {
             if let Ok(meta) = std::fs::symlink_metadata(&reftable_dir)
                 && meta.file_type().is_dir()
                 && !meta.file_type().is_symlink()
-                && reftable_dir.join("tables.list").is_file()
+                && std::fs::symlink_metadata(reftable_dir.join("tables.list")).is_ok()
             {
                 let stack = crate::reftable::ReftableStack::load_from_reftable_dir(&reftable_dir)?;
                 if let Some(oid) = stack.resolve_ref(ref_name)? {

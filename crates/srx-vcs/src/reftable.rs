@@ -14,10 +14,14 @@ use std::path::Path;
 pub const REFTABLE_MAGIC: &[u8; 4] = b"REFT";
 /// Maximum size of one `.ref` binary table read into memory (`16 MiB`).
 pub const MAX_REFTABLE_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum cumulative byte size across one `tables.list` stack (`64 MiB`).
+pub const MAX_REFTABLE_STACK_BYTES: usize = 64 * 1024 * 1024;
 /// Maximum number of tables permitted inside one `tables.list` stack.
 pub const MAX_REFTABLE_TABLES: usize = 256;
 /// Maximum number of ref records parsed from one `.ref` table.
 pub const MAX_REFTABLE_REFS: usize = 65_536;
+/// Maximum cumulative ref records parsed across one `tables.list` stack.
+pub const MAX_REFTABLE_STACK_REFS: usize = 262_144;
 /// Maximum symbolic ref indirection depth while resolving a reference.
 pub const MAX_SYMREF_DEPTH: usize = 16;
 
@@ -171,6 +175,11 @@ fn parse_header(bytes: &[u8]) -> Result<(ReftableHeader, usize, usize), VcsError
             .get(5..8)
             .ok_or_else(|| VcsError::Io("missing reftable block size".to_owned()))?,
     )? as u32;
+    if block_size > 0 && (block_size as usize) < header_len {
+        return Err(VcsError::Io(
+            "reftable block_size smaller than header".to_owned(),
+        ));
+    }
     let min_update_index = read_u64_be(
         bytes
             .get(8..16)
@@ -289,12 +298,27 @@ fn parse_ref_block(
 
         let name = String::from_utf8(key.clone())
             .map_err(|_| VcsError::Io("reftable ref name is not valid UTF-8".to_owned()))?;
+        if name.is_empty() || name.chars().any(srx_proto::is_invisible_or_control) {
+            return Err(VcsError::Io(
+                "reftable ref name is empty or contains control or invisible characters".to_owned(),
+            ));
+        }
+        if !prev_key.is_empty() && key <= prev_key {
+            return Err(VcsError::Io(
+                "reftable ref keys are not strictly increasing".to_owned(),
+            ));
+        }
 
         let update_delta = read_reftable_varint(bytes, &mut pos)?;
         let update_index = header
             .min_update_index
             .checked_add(update_delta)
             .ok_or_else(|| VcsError::Io("reftable update_index overflow".to_owned()))?;
+        if update_index > header.max_update_index {
+            return Err(VcsError::Io(
+                "reftable update_index exceeds header max_update_index".to_owned(),
+            ));
+        }
 
         let value = match val_type {
             0 => ReftableValue::Deletion,
@@ -326,6 +350,12 @@ fn parse_ref_block(
                         VcsError::Io("reftable symref target is not valid UTF-8".to_owned())
                     })?
                     .to_owned();
+                if target.chars().any(srx_proto::is_invisible_or_control) {
+                    return Err(VcsError::Io(
+                        "reftable symref target contains control or invisible characters"
+                            .to_owned(),
+                    ));
+                }
                 pos = sym_end;
                 ReftableValue::Symref(target)
             }
@@ -388,8 +418,16 @@ pub fn parse_reftable_bytes(bytes: &[u8]) -> Result<ReftableTable, VcsError> {
         }
         let block_type = bytes[pos];
         let block_len = read_u24_be(&bytes[pos + 1..pos + 4])?;
-        if block_type == 0 || block_len == 0 {
+        if block_type == 0 {
+            if bytes[pos..data_end].iter().any(|&b| b != 0) {
+                return Err(VcsError::Io(
+                    "non-zero trailing bytes after reftable padding".to_owned(),
+                ));
+            }
             break;
+        }
+        if block_len == 0 {
+            return Err(VcsError::Io("reftable block has zero length".to_owned()));
         }
         let block_end = if block_start == 0 {
             block_len
@@ -430,6 +468,11 @@ pub fn parse_reftable_bytes(bytes: &[u8]) -> Result<ReftableTable, VcsError> {
         } else {
             block_end
         };
+        if next > block_end && bytes[block_end..next].iter().any(|&b| b != 0) {
+            return Err(VcsError::Io(
+                "non-zero bytes in reftable block alignment padding".to_owned(),
+            ));
+        }
         if next <= block_start {
             return Err(VcsError::Io(
                 "reftable block scanner failed to advance".to_owned(),
@@ -474,6 +517,15 @@ fn read_regular_bounded(path: &Path, max_bytes: u64, label: &str) -> Result<Vec<
             "{label} changed or exceeds {max_bytes}-byte limit"
         )));
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if pre.dev() != meta.dev() || pre.ino() != meta.ino() {
+            return Err(VcsError::Io(format!(
+                "{label} changed between stat and open"
+            )));
+        }
+    }
     let mut out = Vec::new();
     file.take(max_bytes + 1)
         .read_to_end(&mut out)
@@ -498,12 +550,21 @@ impl ReftableStack {
             .first()
             .map(|t| t.header.algo)
             .unwrap_or(RepoHashAlgo::Sha1);
+        let mut total_refs = 0usize;
         for table in &tables {
             if table.header.algo != algo {
                 return Err(VcsError::HashAlgoMismatch {
                     expected: algo,
                     found: table.header.algo,
                 });
+            }
+            total_refs = total_refs
+                .checked_add(table.refs.len())
+                .ok_or_else(|| VcsError::Io("reftable stack ref count overflow".to_owned()))?;
+            if total_refs > MAX_REFTABLE_STACK_REFS {
+                return Err(VcsError::Io(format!(
+                    "reftable stack exceeds {MAX_REFTABLE_STACK_REFS} ref records"
+                )));
             }
         }
         Ok(Self { algo, tables })
@@ -534,6 +595,9 @@ impl ReftableStack {
         }
 
         let mut tables = Vec::new();
+        let mut seen_names = std::collections::BTreeSet::new();
+        let mut total_bytes = 0usize;
+        let mut total_refs = 0usize;
         for raw_line in list_text.lines() {
             let name = raw_line.trim();
             if name.is_empty() {
@@ -544,20 +608,44 @@ impl ReftableStack {
                     "reftable tables.list exceeds {MAX_REFTABLE_TABLES} entries"
                 )));
             }
-            if name.contains('/')
-                || name.contains('\\')
-                || name == "."
-                || name == ".."
+            if name.len() > 255
+                || name.starts_with('.')
+                || name.contains("..")
                 || !name.ends_with(".ref")
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
             {
                 return Err(VcsError::Io(format!(
                     "invalid reftable entry name in tables.list: {name}"
                 )));
             }
+            if !seen_names.insert(name.to_ascii_lowercase()) {
+                return Err(VcsError::Io(format!(
+                    "duplicate reftable entry in tables.list: {name}"
+                )));
+            }
             let table_path = reftable_dir.join(name);
             let bytes =
                 read_regular_bounded(&table_path, MAX_REFTABLE_BYTES as u64, "reftable .ref")?;
-            tables.push(parse_reftable_bytes(&bytes)?);
+            total_bytes = total_bytes
+                .checked_add(bytes.len())
+                .ok_or_else(|| VcsError::Io("reftable stack byte size overflow".to_owned()))?;
+            if total_bytes > MAX_REFTABLE_STACK_BYTES {
+                return Err(VcsError::Io(format!(
+                    "reftable stack exceeds {MAX_REFTABLE_STACK_BYTES} bytes"
+                )));
+            }
+            let table = parse_reftable_bytes(&bytes)?;
+            total_refs = total_refs
+                .checked_add(table.refs.len())
+                .ok_or_else(|| VcsError::Io("reftable stack ref count overflow".to_owned()))?;
+            if total_refs > MAX_REFTABLE_STACK_REFS {
+                return Err(VcsError::Io(format!(
+                    "reftable stack exceeds {MAX_REFTABLE_STACK_REFS} ref records"
+                )));
+            }
+            tables.push(table);
         }
 
         Self::from_tables(tables)
@@ -833,6 +921,122 @@ mod tests {
         );
         let stack = ReftableStack::from_tables(vec![parse_reftable_bytes(&loop_raw)?])?;
         assert!(stack.resolve_ref("refs/heads/a").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_reftable_invariant_violations_and_bad_tables_list() -> Result<(), VcsError> {
+        let oid = sha1(0x55)?;
+
+        // update_index > max_update_index
+        let bad_idx = encode_test_reftable(
+            1,
+            RepoHashAlgo::Sha1,
+            0,
+            1,
+            2,
+            &[("refs/heads/main", 3, ReftableValue::Direct(oid))],
+        );
+        assert!(parse_reftable_bytes(&bad_idx).is_err());
+
+        // duplicate or out-of-order ref keys within one block
+        let dup_keys = encode_test_reftable(
+            1,
+            RepoHashAlgo::Sha1,
+            0,
+            1,
+            2,
+            &[
+                ("refs/heads/main", 1, ReftableValue::Direct(oid)),
+                ("refs/heads/main", 2, ReftableValue::Direct(oid)),
+            ],
+        );
+        assert!(parse_reftable_bytes(&dup_keys).is_err());
+        let ooo_keys = encode_test_reftable(
+            1,
+            RepoHashAlgo::Sha1,
+            0,
+            1,
+            2,
+            &[
+                ("refs/heads/z", 1, ReftableValue::Direct(oid)),
+                ("refs/heads/a", 2, ReftableValue::Direct(oid)),
+            ],
+        );
+        assert!(parse_reftable_bytes(&ooo_keys).is_err());
+
+        // control/BiDi chars in ref name and symref target
+        let bidi_name = encode_test_reftable(
+            1,
+            RepoHashAlgo::Sha1,
+            0,
+            1,
+            1,
+            &[("refs/heads/a\u{202E}b", 1, ReftableValue::Direct(oid))],
+        );
+        assert!(parse_reftable_bytes(&bidi_name).is_err());
+        let bidi_sym = encode_test_reftable(
+            1,
+            RepoHashAlgo::Sha1,
+            0,
+            1,
+            1,
+            &[(
+                "HEAD",
+                1,
+                ReftableValue::Symref("refs/heads/a\u{202E}b".to_owned()),
+            )],
+        );
+        assert!(parse_reftable_bytes(&bidi_sym).is_err());
+
+        // block_size smaller than header
+        let small_bs = encode_test_reftable(1, RepoHashAlgo::Sha1, 8, 1, 1, &[]);
+        assert!(parse_reftable_bytes(&small_bs).is_err());
+
+        // zero-length 'r' block
+        let mut zero_len = encode_test_reftable(1, RepoHashAlgo::Sha1, 0, 1, 1, &[]);
+        zero_len[V1_HEADER_LEN] = b'r';
+        zero_len[V1_HEADER_LEN + 1] = 0;
+        zero_len[V1_HEADER_LEN + 2] = 0;
+        zero_len[V1_HEADER_LEN + 3] = 0;
+        assert!(parse_reftable_bytes(&zero_len).is_err());
+
+        // non-zero trailing byte after block_type == 0 padding
+        let mut header = Vec::with_capacity(V1_HEADER_LEN);
+        header.extend_from_slice(REFTABLE_MAGIC);
+        header.push(1);
+        header.extend_from_slice(&[0, 0, 0]);
+        header.extend_from_slice(&1u64.to_be_bytes());
+        header.extend_from_slice(&1u64.to_be_bytes());
+        let mut bad_pad = header.clone();
+        bad_pad.extend_from_slice(&[0, 0, 0, 0, 0x01]);
+        bad_pad.extend_from_slice(&header);
+        bad_pad.extend_from_slice(&[0u8; FOOTER_TAIL_LEN]);
+        assert!(parse_reftable_bytes(&bad_pad).is_err());
+
+        // duplicate/case-aliased entries and unsafe filenames in tables.list
+        let dir = std::env::temp_dir().join(format!(
+            "srx-reftable-bad-list-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        fs::create_dir_all(&dir).map_err(|e| VcsError::Io(e.to_string()))?;
+        let t1 = encode_test_reftable(
+            1,
+            RepoHashAlgo::Sha1,
+            0,
+            1,
+            1,
+            &[("refs/heads/main", 1, ReftableValue::Direct(oid))],
+        );
+        fs::write(dir.join("0001.ref"), &t1).map_err(|e| VcsError::Io(e.to_string()))?;
+        for bad_list in ["0001.ref\n0001.REF\n", "C:evil.ref\n", ".hidden.ref\n"] {
+            fs::write(dir.join("tables.list"), bad_list)
+                .map_err(|e| VcsError::Io(e.to_string()))?;
+            assert!(ReftableStack::load_from_reftable_dir(&dir).is_err());
+        }
+        let _ = fs::remove_dir_all(&dir);
         Ok(())
     }
 }
