@@ -921,7 +921,7 @@ fn page_shell_with_meta(
     let rss_href = html_escape(&resolver.href("/rss.xml"));
     let hero_preload_link = if route == "/" {
         format!(
-            "<link rel=\"preload\" as=\"image\" href=\"{}\" media=\"(min-width: 720px) and (prefers-color-scheme: dark)\">\n",
+            "<link rel=\"preload\" as=\"image\" href=\"{}\" media=\"(min-width: 720px)\">\n",
             html_escape(&resolver.asset("brand/foundry-hero.jpg"))
         )
     } else {

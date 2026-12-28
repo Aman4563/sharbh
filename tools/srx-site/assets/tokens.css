@@ -205,39 +205,56 @@ body {
 
 /* --- Full-Website Precision Backdrop & Scrim --- */
 .page-backdrop {
-  position: fixed; inset: -64px 0; z-index: -1; pointer-events: none; overflow: hidden;
-  transform-origin: center top; will-change: transform;
-  background-image: url("brand/hero-grid-dark.svg");
-  background-repeat: no-repeat; background-position: center center; background-size: cover;
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background-color: var(--srx-bg);
-}
-.page-backdrop::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background:
-    radial-gradient(ellipse 76% 68% at 50% 34%, color-mix(in srgb, var(--srx-bg) 52%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 72%, transparent) 68%, color-mix(in srgb, var(--srx-bg) 88%, transparent) 100%),
-    linear-gradient(180deg, color-mix(in srgb, var(--srx-bg) 18%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 68%, transparent) 100%);
-}
-:root:has(#theme-light:checked) .page-backdrop { background-image: url("brand/hero-grid-light.svg"); }
-:root:has(#theme-light:checked) .page-backdrop::after {
-  background:
-    radial-gradient(ellipse 72% 54% at 50% 18%, rgba(217, 119, 6, 0.08) 0%, transparent 68%),
-    radial-gradient(ellipse 56% 48% at 82% 12%, rgba(15, 23, 42, 0.05) 0%, transparent 64%),
-    linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--srx-bg) 28%, transparent) 100%);
+  background-repeat: no-repeat; background-position: center center; background-size: cover;
+  background-image:
+    linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--srx-bg) 36%, transparent) 68%, color-mix(in srgb, var(--srx-bg) 68%, transparent) 100%),
+    linear-gradient(90deg, color-mix(in srgb, var(--srx-bg) 52%, transparent) 0%, transparent 14%, transparent 86%, color-mix(in srgb, var(--srx-bg) 52%, transparent) 100%),
+    url("brand/hero-grid-dark.svg");
 }
 @media (prefers-color-scheme: light) {
-  :root:not(:has(#theme-obsidian:checked)) .page-backdrop { background-image: url("brand/hero-grid-light.svg"); }
-  :root:not(:has(#theme-obsidian:checked)) .page-backdrop::after {
-    background:
-      radial-gradient(ellipse 72% 54% at 50% 18%, rgba(217, 119, 6, 0.08) 0%, transparent 68%),
-      radial-gradient(ellipse 56% 48% at 82% 12%, rgba(15, 23, 42, 0.05) 0%, transparent 64%),
-      linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--srx-bg) 28%, transparent) 100%);
+  :root:has(#theme-auto:checked) .page-backdrop,
+  :root:not(:has(#theme-obsidian:checked)):not(:has(#theme-light:checked)) .page-backdrop {
+    background-image:
+      linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--srx-bg) 28%, transparent) 100%),
+      url("brand/hero-grid-light.svg");
   }
 }
-@media (min-width: 720px) and (prefers-color-scheme: dark) {
-  :root:not(:has(#theme-light:checked)) .page-backdrop { background-image: url("brand/foundry-hero.jpg"); }
+:root:has(#theme-light:checked) .page-backdrop {
+  background-image:
+    linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--srx-bg) 28%, transparent) 100%),
+    url("brand/hero-grid-light.svg");
 }
 @media (min-width: 720px) {
-  :root:has(#theme-obsidian:checked) .page-backdrop { background-image: url("brand/foundry-hero.jpg"); }
+  @media (prefers-color-scheme: dark) {
+    :root:not(:has(#theme-light:checked)) .page-backdrop {
+      background-image:
+        radial-gradient(ellipse 76% 68% at 50% 34%, color-mix(in srgb, var(--srx-bg) 52%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 72%, transparent) 68%, color-mix(in srgb, var(--srx-bg) 88%, transparent) 100%),
+        linear-gradient(180deg, color-mix(in srgb, var(--srx-bg) 18%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 68%, transparent) 100%),
+        url("brand/foundry-hero.jpg");
+    }
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not(:has(#theme-obsidian:checked)) .page-backdrop {
+      background-image:
+        radial-gradient(ellipse 76% 68% at 50% 34%, color-mix(in srgb, var(--srx-bg) 58%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 72%, transparent) 68%, color-mix(in srgb, var(--srx-bg) 88%, transparent) 100%),
+        linear-gradient(180deg, color-mix(in srgb, var(--srx-bg) 42%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 78%, transparent) 100%),
+        url("brand/foundry-hero.jpg");
+    }
+  }
+  :root:has(#theme-obsidian:checked) .page-backdrop {
+    background-image:
+      radial-gradient(ellipse 76% 68% at 50% 34%, color-mix(in srgb, var(--srx-bg) 52%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 72%, transparent) 68%, color-mix(in srgb, var(--srx-bg) 88%, transparent) 100%),
+      linear-gradient(180deg, color-mix(in srgb, var(--srx-bg) 18%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 68%, transparent) 100%),
+      url("brand/foundry-hero.jpg");
+  }
+  :root:has(#theme-light:checked) .page-backdrop {
+    background-image:
+      radial-gradient(ellipse 76% 68% at 50% 34%, color-mix(in srgb, var(--srx-bg) 58%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 72%, transparent) 68%, color-mix(in srgb, var(--srx-bg) 88%, transparent) 100%),
+      linear-gradient(180deg, color-mix(in srgb, var(--srx-bg) 42%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 78%, transparent) 100%),
+      url("brand/foundry-hero.jpg");
+  }
 }
 :root:has(:is(#morph-f0, #morph-f1, #morph-f2):checked) :is(.page-backdrop, .hero-bg) { display: none; background-image: none; }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
@@ -680,6 +697,7 @@ strong { color: var(--srx-ink); }
 @supports (animation-timeline: scroll()) {
   @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
     :root:not(:has(:is(#morph-f0, #morph-f1, #morph-f2):checked)) .page-backdrop {
+      inset: -64px 0; transform-origin: center top; will-change: transform;
       animation: px-bg-drift linear both; animation-timeline: scroll(root block);
     }
     @media (min-width: 760px) {
