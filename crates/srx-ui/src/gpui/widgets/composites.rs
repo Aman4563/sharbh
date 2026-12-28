@@ -262,9 +262,10 @@ pub fn render_theme_picker_div(
         .border_color(if ring { style.accent } else { style.border })
         .text_color(style.fg)
         .child(format!(
-            "{}: {}",
+            "{}: {} [{}]",
             model.label(),
-            model.selected_theme().slug()
+            model.selected_theme().slug(),
+            model.polarity().as_str()
         ))
         .child(
             div()

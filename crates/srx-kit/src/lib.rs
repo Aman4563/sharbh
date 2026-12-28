@@ -6,6 +6,7 @@
 pub mod airgap;
 pub mod blobs;
 pub mod breakpoints;
+pub mod catalog;
 pub mod components;
 pub mod composites;
 pub mod controls;
@@ -62,6 +63,13 @@ pub use blobs::{
     MAX_BLOB_REASON_BYTES, MAX_BLOB_SURFACE_ENTRIES, sanitize_blob_display,
 };
 pub use breakpoints::{BreakpointClass, LayoutMetrics, LayoutPane, LayoutTree};
+pub use catalog::{
+    AccordionGroupModel, AccordionSection, CrumbSegment, CrumbTrailModel, DataTableModel,
+    DialogSheetModel, MAX_ACCORDION_SECTIONS, MAX_ACCORDION_TEXT_BYTES, MAX_CRUMB_LABEL_BYTES,
+    MAX_CRUMB_SEGMENTS, MAX_DIALOG_TEXT_BYTES, MAX_PROGRESS_BPS, MAX_PROGRESS_LABEL_BYTES,
+    MAX_SPARKLINE_SAMPLES, MAX_TABLE_CELL_BYTES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    ProgressMeterModel, SortOrder, TableColumn, TableRow,
+};
 pub use components::{
     APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,
     MAX_LOCAL_EDIT_BYTES, MAX_PREEDIT_CLAUSES, MAX_SELECTED_ITEMS, MAX_TEXT_FIELD_BYTES,

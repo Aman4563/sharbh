@@ -1,6 +1,7 @@
 //! Reusable pure-Rust GPUI presenter widgets backed by `srx-kit` models (`design/reliability.md`).
 
 pub mod bars;
+pub mod catalog;
 pub mod composites;
 pub mod controls;
 pub mod input;
@@ -10,6 +11,10 @@ pub mod tree;
 pub mod zone0;
 
 pub use bars::{OverflowBarEntry, render_overflow_bar};
+pub use catalog::{
+    render_accordion_group, render_crumb_trail, render_data_table, render_dialog_sheet,
+    render_progress_meter,
+};
 pub use composites::{
     render_select, render_status_toast_bar, render_theme_picker, render_theme_picker_div,
     render_toggle, render_toggle_div, render_tree_view,

@@ -2,13 +2,16 @@
 
 use srx_icons::theme::ThemeId;
 use srx_kit::{
-    APPROVAL_ESC_HINT, ActionItemModel, ActionListModel, ActionListOrientation, ButtonBarModel,
-    EscOutcome, EscPrecedence, FocusModality, MAX_LOCAL_EDIT_BYTES, MAX_PRANGRI_TREE_DEPTH,
-    MAX_SELECT_OPTIONS, MAX_SELECTED_ITEMS, MAX_SPLIT_RATIO_BP, MAX_STATUS_SEGMENTS, MAX_TOASTS,
+    APPROVAL_ESC_HINT, AccordionGroupModel, AccordionSection, ActionItemModel, ActionListModel,
+    ActionListOrientation, ButtonBarModel, CrumbSegment, CrumbTrailModel, DataTableModel,
+    DialogSheetModel, EscOutcome, EscPrecedence, FocusModality, MAX_CRUMB_SEGMENTS,
+    MAX_LOCAL_EDIT_BYTES, MAX_PRANGRI_TREE_DEPTH, MAX_PROGRESS_BPS, MAX_SELECT_OPTIONS,
+    MAX_SELECTED_ITEMS, MAX_SPARKLINE_SAMPLES, MAX_SPLIT_RATIO_BP, MAX_STATUS_SEGMENTS, MAX_TOASTS,
     MAX_VISUAL_INDENT, MIN_SPLIT_RATIO_BP, ModalConfirmInput, OverlayDispatcher, OverlayKind,
-    PointerCapture, PreeditClause, SelectModel, SelectionModel, SplitTabItem, SplitTabOrientation,
-    SplitTabStripModel, StatusSegment, StatusToastBarModel, TextFieldModel, TextFieldValidation,
-    ThemePickerModel, ToastItem, ToastSeverity, ToggleKind, ToggleModel, TreeNodeModel,
+    PointerCapture, PreeditClause, ProgressMeterModel, SelectModel, SelectionModel, SortOrder,
+    SplitTabItem, SplitTabOrientation, SplitTabStripModel, StatusSegment, StatusToastBarModel,
+    TableColumn, TableRow, TextFieldModel, TextFieldValidation, ThemePickerModel,
+    ThemePolarityMode, ToastItem, ToastSeverity, ToggleKind, ToggleModel, TreeNodeModel,
     TreeViewModel, fold_text_ascii, should_show_focus_ring, strip_unsafe_ui_chars,
 };
 
@@ -368,4 +371,122 @@ fn status_toast_theme_picker_and_tree_view_match_m3b_contracts() {
     assert_eq!(tree.move_next(), Some(0));
     assert_eq!(tree.toggle_expand_active(), Some(false));
     assert_eq!(tree.visible_indices(), vec![0]);
+}
+
+#[test]
+fn theme_picker_defaults_to_system_polarity_and_resolves_pair() {
+    let mut picker = ThemePickerModel::new(13, "Theme", ThemeId::PrangriDark, false);
+    assert_eq!(picker.polarity(), ThemePolarityMode::System);
+    assert_eq!(
+        picker.resolve_theme_for_os_light(true),
+        ThemeId::PrangriLight
+    );
+    assert_eq!(
+        picker.resolve_theme_for_os_light(false),
+        ThemeId::PrangriDark
+    );
+    assert_eq!(picker.cycle_polarity(), ThemePolarityMode::Light);
+    assert_eq!(
+        picker.resolve_theme_for_os_light(false),
+        ThemeId::PrangriLight
+    );
+    assert_eq!(picker.cycle_polarity(), ThemePolarityMode::Dark);
+    assert_eq!(
+        picker.resolve_theme_for_os_light(true),
+        ThemeId::PrangriDark
+    );
+    assert_eq!(picker.cycle_polarity(), ThemePolarityMode::System);
+}
+
+#[test]
+fn progress_crumb_and_accordion_match_m3b_batch2_contracts() {
+    let mut meter = ProgressMeterModel::new(14, "Build sk-proj-secret123456", 15_000);
+    assert_eq!(meter.value_bps(), MAX_PROGRESS_BPS);
+    assert_eq!(meter.percent(), 100);
+    assert!(!meter.label().contains("sk-proj-secret"));
+    assert!(meter.label().contains("[REDACTED"));
+    meter.set_value_bps(5_000);
+    assert_eq!(meter.format_ascii_bar(), "[####....] 50%");
+    meter = meter.with_status_tag("Syncing");
+    assert_eq!(meter.format_ascii_bar(), "[####....] Syncing");
+    for i in 0..(MAX_SPARKLINE_SAMPLES + 5) {
+        meter.push_sample((i as u16) * 500);
+    }
+    assert_eq!(meter.samples().len(), MAX_SPARKLINE_SAMPLES);
+    assert_eq!(meter.samples()[0], 2_500);
+    assert_eq!(meter.samples()[MAX_SPARKLINE_SAMPLES - 1], MAX_PROGRESS_BPS);
+
+    let segs: Vec<CrumbSegment> = (0..MAX_CRUMB_SEGMENTS + 4)
+        .map(|i| CrumbSegment::new(i as u64, format!("Dir{i}")).with_disabled(i == 1))
+        .collect();
+    let mut trail = CrumbTrailModel::new(15, "Path", segs);
+    assert_eq!(trail.segments().len(), MAX_CRUMB_SEGMENTS);
+    assert_eq!(trail.active_index(), Some(0));
+    assert_eq!(trail.move_next(), Some(2)); // skips disabled index 1
+    assert_eq!(trail.activate_focused(), Some(2));
+    assert_eq!(trail.format_folded(12), "Dir0 / ... / Dir15");
+
+    let sections = vec![
+        AccordionSection::new(1, "First", "Body1", true),
+        AccordionSection::new(2, "Disabled", "Body2", false).with_disabled(true),
+        AccordionSection::new(3, "Third", "Body3", false),
+    ];
+    let mut single = AccordionGroupModel::new(16, "Prefs", sections.clone(), false);
+    assert_eq!(single.move_next(), Some(2));
+    assert_eq!(single.toggle_active(), Some(true));
+    assert!(!single.sections()[0].expanded);
+    assert!(single.sections()[2].expanded);
+    assert_eq!(single.toggle_section(1), None);
+
+    let mut multi = AccordionGroupModel::new(17, "Multi", sections, true);
+    assert_eq!(multi.toggle_section(2), Some(true));
+    assert!(multi.sections()[0].expanded);
+    assert!(multi.sections()[2].expanded);
+}
+
+#[test]
+fn data_table_and_dialog_sheet_match_m3b_batch2_contracts() {
+    let cols = vec![
+        TableColumn::new(1, "Name", 2),
+        TableColumn::new(2, "Val", 8),
+    ];
+    let rows = vec![
+        TableRow::new(1, vec!["zeta".to_owned(), "1".to_owned()]),
+        TableRow::new(2, vec!["Café".to_owned(), "2".to_owned()]).with_disabled(true),
+        TableRow::new(3, vec!["alpha".to_owned(), "3".to_owned()]),
+        TableRow::new(4, vec!["alpha".to_owned(), "4".to_owned()]),
+    ];
+    let mut table = DataTableModel::new(18, "Items", cols, rows);
+    assert_eq!(table.columns()[0].width_chars, 4);
+    assert_eq!(table.matching_row_indices("cafe"), vec![1]);
+
+    table.sort_by_column(0, SortOrder::Ascending);
+    assert_eq!(table.sort_state(), (Some(0), SortOrder::Ascending));
+    assert_eq!(table.display_order(), &[2, 3, 1, 0]);
+    assert_eq!(table.active_raw_row_index(), Some(2));
+    assert_eq!(table.move_next(), Some(1));
+    assert_eq!(table.move_next(), Some(3)); // skips disabled raw row 1 at display index 2
+
+    table.sort_by_column(0, SortOrder::Descending);
+    assert_eq!(table.display_order(), &[0, 1, 2, 3]);
+    table.sort_by_column(99, SortOrder::Ascending);
+    assert_eq!(table.sort_state(), (None, SortOrder::None));
+    assert_eq!(table.display_order(), &[0, 1, 2, 3]);
+
+    let mut sheet = DialogSheetModel::new(
+        19,
+        "Confirm",
+        "Proceed?",
+        vec![ActionItemModel::new(1, "OK", "")],
+        false,
+    );
+    assert!(!sheet.open_sheet(true));
+    assert!(!sheet.is_visible(false));
+    assert!(sheet.open_sheet(false));
+    assert!(sheet.is_visible(false));
+    assert!(!sheet.is_visible(true));
+    assert!(sheet.is_bottom_sheet(639));
+    assert!(!sheet.is_bottom_sheet(640));
+    assert!(sheet.close_sheet());
+    assert!(!sheet.is_open());
 }

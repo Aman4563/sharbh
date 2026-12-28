@@ -7,6 +7,7 @@ use srx_icons::theme::ThemeId;
 
 use crate::components::fold_text_ascii;
 use crate::controls::{ActionItemModel, sanitize_scrubbed_bounded, step_cyclic_candidate};
+use crate::density::{CANONICAL_SURFACE_DEFAULTS, ThemePolarityMode};
 
 /// Hard upper bound on options retained inside one [`SelectModel`].
 pub const MAX_SELECT_OPTIONS: usize = 256;
@@ -427,12 +428,13 @@ pub struct ThemePickerModel {
     widget_id: u64,
     label: String,
     selected_index: usize,
+    polarity: ThemePolarityMode,
     cvd_safe: bool,
     focused: bool,
 }
 
 impl ThemePickerModel {
-    /// Creates a [`ThemePickerModel`] initialized to `(initial_theme, cvd_safe)`.
+    /// Creates a [`ThemePickerModel`] initialized to `(initial_theme, cvd_safe)` with `System` polarity.
     #[must_use]
     pub fn new(
         widget_id: u64,
@@ -448,6 +450,7 @@ impl ThemePickerModel {
             widget_id,
             label: sanitize_scrubbed_bounded(&label.into(), MAX_THEME_PICKER_LABEL_BYTES),
             selected_index: idx,
+            polarity: CANONICAL_SURFACE_DEFAULTS.theme_mode,
             cvd_safe,
             focused: false,
         }
@@ -477,6 +480,31 @@ impl ThemePickerModel {
     #[must_use]
     pub const fn selected_theme(&self) -> ThemeId {
         ThemeId::ALL[self.selected_index]
+    }
+
+    #[must_use]
+    pub const fn polarity(&self) -> ThemePolarityMode {
+        self.polarity
+    }
+
+    pub fn set_polarity(&mut self, polarity: ThemePolarityMode) {
+        self.polarity = polarity;
+    }
+
+    pub fn cycle_polarity(&mut self) -> ThemePolarityMode {
+        self.polarity = self.polarity.cycle();
+        self.polarity
+    }
+
+    /// Resolves the selected theme pair to light or dark polarity (`System` follows the OS).
+    #[must_use]
+    pub const fn resolve_theme_for_os_light(&self, os_prefers_light: bool) -> ThemeId {
+        let pair_base = self.selected_index & !1;
+        if self.polarity.resolve_prefers_light(os_prefers_light) {
+            ThemeId::ALL[pair_base + 1]
+        } else {
+            ThemeId::ALL[pair_base]
+        }
     }
 
     #[must_use]

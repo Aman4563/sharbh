@@ -164,4 +164,54 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
         ],
     );
     let _ = render_tree_view("test-tree", &tree, &style);
+
+    use srx_kit::{
+        AccordionGroupModel, AccordionSection, CrumbSegment, CrumbTrailModel, DataTableModel,
+        DialogSheetModel, ProgressMeterModel, SortOrder, TableColumn, TableRow,
+    };
+    use srx_ui::gpui::widgets::{
+        render_accordion_group, render_crumb_trail, render_data_table, render_dialog_sheet,
+        render_progress_meter,
+    };
+
+    let meter = ProgressMeterModel::new(9, "Sync", 6_500);
+    let _ = render_progress_meter("test-meter", &meter, &style);
+
+    let trail = CrumbTrailModel::new(
+        10,
+        "Path",
+        vec![
+            CrumbSegment::new(1, "src"),
+            CrumbSegment::new(2, "kit"),
+            CrumbSegment::new(3, "catalog"),
+        ],
+    );
+    let _ = render_crumb_trail("test-crumb", &trail, 16, &style);
+
+    let accordion = AccordionGroupModel::new(
+        11,
+        "Sections",
+        vec![AccordionSection::new(1, "General", "Details", true)],
+        false,
+    );
+    let _ = render_accordion_group("test-accordion", &accordion, &style);
+
+    let mut table = DataTableModel::new(
+        12,
+        "Table",
+        vec![TableColumn::new(1, "Name", 10)],
+        vec![TableRow::new(1, vec!["Alpha".to_owned()])],
+    );
+    table.sort_by_column(0, SortOrder::Ascending);
+    let _ = render_data_table("test-table", &table, 8, &style);
+
+    let sheet = DialogSheetModel::new(
+        13,
+        "Notice",
+        "Saved.",
+        vec![ActionItemModel::new(1, "Close", "")],
+        true,
+    );
+    let _ = render_dialog_sheet("test-sheet-open", &sheet, 480, false, &style);
+    let _ = render_dialog_sheet("test-sheet-sealed", &sheet, 1280, true, &style);
 }
