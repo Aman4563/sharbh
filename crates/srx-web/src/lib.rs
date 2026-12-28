@@ -50,7 +50,7 @@ pub use daemon::{
     kill_daemon_subagent, list_daemon_customizations, list_daemon_gates, list_daemon_graph_pages,
     list_daemon_marketplace_shards, list_daemon_pairs, list_daemon_plugin_slots,
     list_daemon_plugins, list_daemon_schedules, list_daemon_subagents, message_daemon_subagent,
-    parse_frontier_hex_16, patch_daemon_outliner_file, query_daemon_blob_surface,
+    parse_frontier_hex_16, parse_frontier_hex_32, patch_daemon_outliner_file, query_daemon_blob_surface,
     query_daemon_graph_backlinks, query_daemon_graph_neighbors, query_daemon_graph_status,
     query_daemon_mcp_grants, query_daemon_mcp_status, query_daemon_snapshot,
     query_daemon_swarm_events, read_daemon_session, read_daemon_session_v2,

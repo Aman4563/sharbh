@@ -11,9 +11,9 @@ use srx_kernel::replay_outbox::{
 };
 use srx_kernel::{AuditCategory, AuditOutboxEntry, OutboxSeq, to_jcs};
 use srx_policy::{
-    CONTEXT_IR_DEFAULT_MAX_TOKENS, CONTEXT_IR_HARD_MAX_TOKENS, compile_context_ir_packet,
-    is_local_rule_storage_isolated, promote_local_rule_two_halves, quarantine_local_rule,
-    sha256_hex_lower, validate_local_rule_draft,
+    CONTEXT_IR_DEFAULT_MAX_TOKENS, CONTEXT_IR_HARD_MAX_TOKENS, TwoHalvesLivenessReceipt,
+    compile_context_ir_packet, is_local_rule_storage_isolated, promote_local_rule_with_receipt,
+    quarantine_local_rule, sha256_hex_lower, validate_local_rule_draft,
 };
 use srx_proto::{
     ApprovalReceipt, ContextIrPacket, InvariantHeader, KvPrefixLeaseSpec, LocalAstRuleRecord,
@@ -561,6 +561,8 @@ pub struct RulePromoteReq {
     pub rule_id: String,
     pub clean_control_ok: bool,
     pub planted_positive_ok: bool,
+    #[serde(default)]
+    pub liveness_receipt: Option<TwoHalvesLivenessReceipt>,
     pub now_ns: Option<i64>,
 }
 
@@ -947,6 +949,18 @@ impl DaemonRuntime {
         &self,
         req: &RulePromoteReq,
     ) -> Result<RulePromoteResp, DaemonError> {
+        let receipt = req.liveness_receipt.as_ref().ok_or_else(|| {
+            DaemonError::Policy(
+                "local rule promotion requires verified TwoHalvesLivenessReceipt".to_owned(),
+            )
+        })?;
+        if req.clean_control_ok != receipt.clean_control_ok
+            || req.planted_positive_ok != receipt.planted_positive_ok
+        {
+            return Err(DaemonError::Policy(
+                "rule promote flags do not match TwoHalvesLivenessReceipt".to_owned(),
+            ));
+        }
         let ts = req.now_ns.unwrap_or_else(now_ns);
         let mut state = self
             .frontier_state
@@ -955,17 +969,32 @@ impl DaemonRuntime {
         let current = state
             .get_local_rule(&req.rule_id)
             .ok_or_else(|| DaemonError::BadRequest("local rule not found".to_owned()))?;
-        let promoted = promote_local_rule_two_halves(
-            &current,
-            req.clean_control_ok,
-            req.planted_positive_ok,
-            ts,
-        )
-        .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let promoted = promote_local_rule_with_receipt(&current, receipt, ts)
+            .map_err(|e| DaemonError::Policy(e.to_string()))?;
         let mut next_rules = state.local_rules.clone();
         next_rules.insert(promoted.rule_id.clone(), promoted.clone());
         persist_local_rules(&self.config.state_dir, &self.config.workspace_root, &next_rules)?;
         state.local_rules = next_rules;
+        drop(state);
+        let payload_jcs = to_jcs(&serde_json::json!({
+            "event": "rule_promote",
+            "rule_id": promoted.rule_id,
+            "detector_id": receipt.detector_id,
+            "state": promoted.state.as_str(),
+        }))
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+        let ext_jcs = to_jcs(&serde_json::json!({
+            "adr": "ADR-0038",
+            "action": "rule_promote",
+            "rule_id": promoted.rule_id,
+            "detector_id": receipt.detector_id,
+            "clean_control_digest": hex_lower_bytes(&receipt.clean_control_digest),
+            "planted_positive_digest": hex_lower_bytes(&receipt.planted_positive_digest),
+            "bucket_deterministic": receipt.bucket_deterministic,
+        }))
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+        self.append_frontier_audit(AuditCategory::PolicyDecision, payload_jcs, &ext_jcs, ts)
+            .map_err(DaemonError::Io)?;
         Ok(RulePromoteResp { rule: promoted })
     }
 
@@ -986,6 +1015,21 @@ impl DaemonRuntime {
         next_rules.insert(quarantined.rule_id.clone(), quarantined.clone());
         persist_local_rules(&self.config.state_dir, &self.config.workspace_root, &next_rules)?;
         state.local_rules = next_rules;
+        drop(state);
+        let payload_jcs = to_jcs(&serde_json::json!({
+            "event": "rule_quarantine",
+            "rule_id": quarantined.rule_id,
+            "state": quarantined.state.as_str(),
+        }))
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+        let ext_jcs = to_jcs(&serde_json::json!({
+            "adr": "ADR-0038",
+            "action": "rule_quarantine",
+            "rule_id": quarantined.rule_id,
+        }))
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+        self.append_frontier_audit(AuditCategory::PolicyDecision, payload_jcs, &ext_jcs, ts)
+            .map_err(DaemonError::Io)?;
         Ok(RuleQuarantineResp { rule: quarantined })
     }
 

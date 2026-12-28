@@ -345,7 +345,7 @@ mod unix_frontier_web_e2e {
                 ("Authorization", &bearer),
                 ("Content-Type", "application/x-www-form-urlencoded"),
             ],
-            "rule_id=no_unsafe_exec&clean_control_ok=1&planted_positive_ok=1",
+            "rule_id=no_unsafe_exec&detector_id=ast-exec&clean_control_digest=1111111111111111111111111111111111111111111111111111111111111111&planted_positive_digest=2222222222222222222222222222222222222222222222222222222222222222&clean_control_ok=1&planted_positive_ok=1&bucket_deterministic=1",
         );
         assert_eq!(
             promote_resp.status, 303,
@@ -409,6 +409,23 @@ mod unix_frontier_web_e2e {
         assert_eq!(promote_call.1["rule_id"], "no_unsafe_exec");
         assert_eq!(promote_call.1["clean_control_ok"], true);
         assert_eq!(promote_call.1["planted_positive_ok"], true);
+        assert_eq!(promote_call.1["liveness_receipt"]["detector_id"], "ast-exec");
+        assert_eq!(
+            promote_call.1["liveness_receipt"]["bucket_deterministic"],
+            true
+        );
+        assert_eq!(
+            promote_call.1["liveness_receipt"]["clean_control_digest"]
+                .as_array()
+                .map(Vec::len),
+            Some(32)
+        );
+        assert_eq!(
+            promote_call.1["liveness_receipt"]["planted_positive_digest"]
+                .as_array()
+                .map(Vec::len),
+            Some(32)
+        );
         let quarantine_call = calls
             .iter()
             .find(|(op, _)| *op == rpc_kind::CMD_RULE_QUARANTINE)

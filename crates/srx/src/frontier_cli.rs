@@ -197,6 +197,14 @@ pub enum FrontierAction {
         #[arg(long)]
         planted_positive_ok: bool,
         #[arg(long)]
+        detector_id: Option<String>,
+        #[arg(long)]
+        clean_digest: Option<String>,
+        #[arg(long)]
+        planted_digest: Option<String>,
+        #[arg(long)]
+        deterministic: bool,
+        #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
@@ -468,6 +476,54 @@ fn build_cache_explain_req(
         "expected_hit_rate_bp": expected_hit_rate_bp,
         "now_ns": serde_json::Value::Null,
     })
+}
+
+fn build_rules_promote_req(
+    rule_id: &str,
+    clean_control_ok: bool,
+    planted_positive_ok: bool,
+    detector_id: Option<&str>,
+    clean_digest_hex: Option<&str>,
+    planted_digest_hex: Option<&str>,
+    bucket_deterministic: bool,
+) -> Result<serde_json::Value, String> {
+    let liveness_receipt = match (detector_id, clean_digest_hex, planted_digest_hex) {
+        (None, None, None) if !bucket_deterministic => serde_json::Value::Null,
+        (Some(det), Some(clean_raw), Some(planted_raw)) => {
+            let det = det.trim();
+            if det.is_empty()
+                || det.len() > 128
+                || det
+                    .chars()
+                    .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+            {
+                return Err("detector_id must be non-empty, <= 128 bytes, and safe".to_owned());
+            }
+            let clean_control_digest = parse_hex_32(clean_raw)?;
+            let planted_positive_digest = parse_hex_32(planted_raw)?;
+            serde_json::json!({
+                "detector_id": det,
+                "clean_control_digest": clean_control_digest,
+                "planted_positive_digest": planted_positive_digest,
+                "clean_control_ok": clean_control_ok,
+                "planted_positive_ok": planted_positive_ok,
+                "bucket_deterministic": bucket_deterministic,
+            })
+        }
+        _ => {
+            return Err(
+                "supply all of --detector-id, --clean-digest, and --planted-digest together"
+                    .to_owned(),
+            );
+        }
+    };
+    Ok(serde_json::json!({
+        "rule_id": rule_id,
+        "clean_control_ok": clean_control_ok,
+        "planted_positive_ok": planted_positive_ok,
+        "liveness_receipt": liveness_receipt,
+        "now_ns": serde_json::Value::Null,
+    }))
 }
 
 fn build_rules_list_req(state: Option<&str>) -> Result<serde_json::Value, String> {
@@ -764,16 +820,23 @@ pub fn cmd_frontier(action: FrontierAction, global_json: bool) -> Result<(), Str
             rule_id,
             clean_control_ok,
             planted_positive_ok,
+            detector_id,
+            clean_digest,
+            planted_digest,
+            deterministic,
             state_dir,
             json,
         } => {
             let dir = state_dir.unwrap_or_else(default_state_dir);
-            let req = serde_json::json!({
-                "rule_id": rule_id,
-                "clean_control_ok": clean_control_ok,
-                "planted_positive_ok": planted_positive_ok,
-                "now_ns": serde_json::Value::Null,
-            });
+            let req = build_rules_promote_req(
+                &rule_id,
+                clean_control_ok,
+                planted_positive_ok,
+                detector_id.as_deref(),
+                clean_digest.as_deref(),
+                planted_digest.as_deref(),
+                deterministic,
+            )?;
             let val: serde_json::Value =
                 rpc_call_structured(&dir, SocketPlane::Client, rpc_kind::CMD_RULE_PROMOTE, &req)
                     .map_err(|e| e.to_string())?;
@@ -957,5 +1020,35 @@ mod frontier_cli_tests {
             "active"
         );
         assert!(build_rules_list_req(Some("unknown")).is_err());
+
+        let promote_none =
+            build_rules_promote_req("r1", false, false, None, None, None, false)
+                .unwrap_or_else(|e| panic!("promote none: {e}"));
+        assert!(promote_none["liveness_receipt"].is_null());
+
+        let hex32_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let promote_full = build_rules_promote_req(
+            "r1",
+            true,
+            true,
+            Some("ast-det"),
+            Some(hex32),
+            Some(hex32_b),
+            true,
+        )
+        .unwrap_or_else(|e| panic!("promote full: {e}"));
+        assert_eq!(promote_full["liveness_receipt"]["detector_id"], "ast-det");
+        assert_eq!(
+            promote_full["liveness_receipt"]["bucket_deterministic"],
+            true
+        );
+        assert!(
+            build_rules_promote_req("r1", true, true, Some("ast-det"), Some(hex32), None, true)
+                .is_err()
+        );
+        assert!(
+            build_rules_promote_req("r1", true, true, Some("ast-det"), Some("bad"), Some(hex32_b), true)
+                .is_err()
+        );
     }
 }

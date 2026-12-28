@@ -7364,6 +7364,28 @@ pub fn parse_frontier_hex_16(raw: &str) -> Result<[u8; 16], WebError> {
     Ok(out)
 }
 
+/// Parses a strict 64-character ASCII hexadecimal digest into `[u8; 32]`.
+pub fn parse_frontier_hex_32(raw: &str) -> Result<[u8; 32], WebError> {
+    let trimmed = raw.trim();
+    if trimmed.len() != 64
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+    {
+        return Err(WebError::BadRequest(
+            "expected exactly 64 hexadecimal characters for 32-byte digest".to_owned(),
+        ));
+    }
+    let mut out = [0u8; 32];
+    for (i, chunk) in trimmed.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let pair = std::str::from_utf8(chunk)
+            .map_err(|_| WebError::BadRequest("digest must be valid ASCII hex".to_owned()))?;
+        out[i] = u8::from_str_radix(pair, 16)
+            .map_err(|_| WebError::BadRequest(format!("invalid hex byte '{pair}'")))?;
+    }
+    Ok(out)
+}
+
 /// Creates a multi-principal Team Space via `srxd` (`0x0DC0`, `ADR-0036`).
 pub fn space_daemon_create(
     state_dir: &Path,

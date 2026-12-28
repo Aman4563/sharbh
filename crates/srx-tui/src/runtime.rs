@@ -5091,25 +5091,63 @@ pub fn dispatch_submitted_line(
                                 }),
                             None => Err("usage: /rules inspect <rule_id>".to_owned()),
                         },
-                        ("/rules", Some("promote")) => match parts.next() {
-                            Some(id) => b
-                                .frontier_call_json(
-                                    srx_proto::rpc_kind::CMD_RULE_PROMOTE,
-                                    &serde_json::json!({
-                                        "rule_id": id,
-                                        "clean_control_ok": true,
-                                        "planted_positive_ok": true,
-                                        "now_ns": serde_json::Value::Null
-                                    }),
-                                )
-                                .map(|v| {
-                                    format!(
-                                        "[frontier] {id}: {}",
-                                        v["rule"]["state"].as_str().unwrap_or("unknown")
-                                    )
-                                }),
-                            None => Err("usage: /rules promote <rule_id>".to_owned()),
-                        },
+                        ("/rules", Some("promote")) => {
+                            let parse_hex32 = |raw: &str| -> Result<[u8; 32], String> {
+                                let trimmed = raw.trim();
+                                if trimmed.len() != 64
+                                    || trimmed
+                                        .chars()
+                                        .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+                                {
+                                    return Err("expected 64-hex digest".to_owned());
+                                }
+                                let mut out = [0u8; 32];
+                                for (i, chunk) in
+                                    trimmed.as_bytes().as_chunks::<2>().0.iter().enumerate()
+                                {
+                                    let pair = std::str::from_utf8(chunk)
+                                        .map_err(|_| "digest must be ASCII hex".to_owned())?;
+                                    out[i] = u8::from_str_radix(pair, 16)
+                                        .map_err(|_| format!("invalid hex byte '{pair}'"))?;
+                                }
+                                Ok(out)
+                            };
+                            match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                                (Some(id), Some(detector_id), Some(clean_hex), Some(planted_hex)) => {
+                                    match (parse_hex32(clean_hex), parse_hex32(planted_hex)) {
+                                        (Ok(clean_digest), Ok(planted_digest)) => b
+                                            .frontier_call_json(
+                                                srx_proto::rpc_kind::CMD_RULE_PROMOTE,
+                                                &serde_json::json!({
+                                                    "rule_id": id,
+                                                    "clean_control_ok": true,
+                                                    "planted_positive_ok": true,
+                                                    "liveness_receipt": {
+                                                        "detector_id": detector_id,
+                                                        "clean_control_digest": clean_digest,
+                                                        "planted_positive_digest": planted_digest,
+                                                        "clean_control_ok": true,
+                                                        "planted_positive_ok": true,
+                                                        "bucket_deterministic": true
+                                                    },
+                                                    "now_ns": serde_json::Value::Null
+                                                }),
+                                            )
+                                            .map(|v| {
+                                                format!(
+                                                    "[frontier] {id}: {}",
+                                                    v["rule"]["state"].as_str().unwrap_or("unknown")
+                                                )
+                                            }),
+                                        (Err(e), _) | (_, Err(e)) => Err(e),
+                                    }
+                                }
+                                _ => Err(
+                                    "usage: /rules promote <rule_id> <detector_id> <clean_digest_hex64> <planted_digest_hex64>"
+                                        .to_owned(),
+                                ),
+                            }
+                        }
                         ("/rules", Some("quarantine")) => match parts.next() {
                             Some(id) => b
                                 .frontier_call_json(

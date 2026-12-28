@@ -127,8 +127,12 @@ Operator Role Required for Mutations | Fail-Closed</p>",
     body.push_str(
         "<form method=\"post\" action=\"/frontier/rules/promote\">\
 <label>Rule ID <input name=\"rule_id\" placeholder=\"rule-id\" required></label> \
+<label>Detector ID <input name=\"detector_id\" placeholder=\"detector-id\" required></label> \
+<label>Clean digest <input name=\"clean_control_digest\" placeholder=\"64 hex chars\" required></label> \
+<label>Planted digest <input name=\"planted_positive_digest\" placeholder=\"64 hex chars\" required></label> \
 <label><input type=\"checkbox\" name=\"clean_control_ok\" value=\"1\"> Clean control OK</label> \
 <label><input type=\"checkbox\" name=\"planted_positive_ok\" value=\"1\"> Planted positive OK</label> \
+<label><input type=\"checkbox\" name=\"bucket_deterministic\" value=\"1\"> Deterministic bucket</label> \
 <button type=\"submit\">Promote Rule</button></form>",
     );
     body.push_str(

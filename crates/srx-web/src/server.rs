@@ -32,6 +32,7 @@ use crate::daemon::{
     list_daemon_subagents, list_daemon_tasks, list_daemon_thread_checkpoints,
     list_daemon_thread_queue, list_daemon_threads, manage_daemon_machine, message_daemon_subagent,
     move_daemon_chat, mutate_daemon_plan, pair_daemon_proximity, parse_frontier_hex_16,
+    parse_frontier_hex_32,
     parse_identity_surface_kind, push_daemon_thread_queue, push_daemon_worktree,
     query_daemon_blob_surface, query_daemon_identity_status, query_daemon_mcp_grants,
     query_daemon_mcp_status, query_daemon_mesh_banner, query_daemon_proximity_view,
@@ -6461,17 +6462,55 @@ fn dispatch(
                             form.get("planted_positive_ok").map(|s| s.as_str()),
                             Some("1" | "true" | "on")
                         );
-                        frontier_daemon_call_json(
-                            sd,
-                            srx_proto::rpc_kind::CMD_RULE_PROMOTE,
-                            &serde_json::json!({
-                                "rule_id": rule_id,
-                                "clean_control_ok": clean_ok,
-                                "planted_positive_ok": planted_ok,
-                                "now_ns": now_ns
-                            }),
-                        )
-                        .map(|_| "/frontier?msg=promoted".to_owned())
+                        let det_bucket = matches!(
+                            form.get("bucket_deterministic").map(|s| s.as_str()),
+                            Some("1" | "true" | "on")
+                        );
+                        let detector_raw = form.get("detector_id").map(|s| s.trim()).unwrap_or("");
+                        let clean_hex = form
+                            .get("clean_control_digest")
+                            .map(|s| s.trim())
+                            .unwrap_or("");
+                        let planted_hex = form
+                            .get("planted_positive_digest")
+                            .map(|s| s.trim())
+                            .unwrap_or("");
+                        let liveness_receipt = if detector_raw.is_empty()
+                            && clean_hex.is_empty()
+                            && planted_hex.is_empty()
+                            && !det_bucket
+                        {
+                            Ok(serde_json::Value::Null)
+                        } else if !is_valid_frontier_rule_id(detector_raw) {
+                            Err(WebError::BadRequest("invalid detector_id.".to_owned()))
+                        } else {
+                            parse_frontier_hex_32(clean_hex).and_then(|clean_digest| {
+                                parse_frontier_hex_32(planted_hex).map(|planted_digest| {
+                                    serde_json::json!({
+                                        "detector_id": detector_raw,
+                                        "clean_control_digest": clean_digest,
+                                        "planted_positive_digest": planted_digest,
+                                        "clean_control_ok": clean_ok,
+                                        "planted_positive_ok": planted_ok,
+                                        "bucket_deterministic": det_bucket,
+                                    })
+                                })
+                            })
+                        };
+                        liveness_receipt.and_then(|receipt| {
+                            frontier_daemon_call_json(
+                                sd,
+                                srx_proto::rpc_kind::CMD_RULE_PROMOTE,
+                                &serde_json::json!({
+                                    "rule_id": rule_id,
+                                    "clean_control_ok": clean_ok,
+                                    "planted_positive_ok": planted_ok,
+                                    "liveness_receipt": receipt,
+                                    "now_ns": now_ns
+                                }),
+                            )
+                            .map(|_| "/frontier?msg=promoted".to_owned())
+                        })
                     }
                 }
                 "/frontier/rules/quarantine" => {

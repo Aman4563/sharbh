@@ -1,5 +1,6 @@
 //! End-to-end tests for all 12 `ADR-0038` `FRONTIER_RANGE` RPC handlers (`0x0DB0..=0x0DBB`).
 
+use srx_policy::TwoHalvesLivenessReceipt;
 use srx_proto::{
     ApprovalDecision, ApprovalReceipt, ContentDigest, DEFAULT_KV_PREFIX_LEASE_TTL_SECS,
     HardwareSig, InvariantHeader, KvPrefixLeaseSpec, LocalAstRuleRecord, LocalRuleState,
@@ -328,10 +329,46 @@ fn frontier_range_all_12_rpcs_end_to_end_and_fail_closed() {
             rule_id: String::from("no-unwrap-in-prod"),
             clean_control_ok: true,
             planted_positive_ok: false,
+            liveness_receipt: None,
             now_ns: Some(2_000),
         },
     );
     assert!(failed_promote.is_err());
+
+    let spoofed_promote: Result<RulePromoteResp, _> = call_rpc(
+        &rt,
+        SocketPlane::Client,
+        rpc_kind::CMD_RULE_PROMOTE,
+        &RulePromoteReq {
+            rule_id: String::from("no-unwrap-in-prod"),
+            clean_control_ok: true,
+            planted_positive_ok: true,
+            liveness_receipt: None,
+            now_ns: Some(2_500),
+        },
+    );
+    assert!(matches!(spoofed_promote, Err(srxd::DaemonError::Policy(_))));
+
+    let mismatch_promote: Result<RulePromoteResp, _> = call_rpc(
+        &rt,
+        SocketPlane::Client,
+        rpc_kind::CMD_RULE_PROMOTE,
+        &RulePromoteReq {
+            rule_id: String::from("no-unwrap-in-prod"),
+            clean_control_ok: true,
+            planted_positive_ok: false,
+            liveness_receipt: Some(TwoHalvesLivenessReceipt {
+                detector_id: String::from("ast-no-unwrap"),
+                clean_control_digest: [0x11; 32],
+                planted_positive_digest: [0x22; 32],
+                clean_control_ok: true,
+                planted_positive_ok: true,
+                bucket_deterministic: true,
+            }),
+            now_ns: Some(2_750),
+        },
+    );
+    assert!(matches!(mismatch_promote, Err(srxd::DaemonError::Policy(_))));
 
     let active: RulePromoteResp = call_rpc(
         &rt,
@@ -341,6 +378,14 @@ fn frontier_range_all_12_rpcs_end_to_end_and_fail_closed() {
             rule_id: String::from("no-unwrap-in-prod"),
             clean_control_ok: true,
             planted_positive_ok: true,
+            liveness_receipt: Some(TwoHalvesLivenessReceipt {
+                detector_id: String::from("ast-no-unwrap"),
+                clean_control_digest: [0x11; 32],
+                planted_positive_digest: [0x22; 32],
+                clean_control_ok: true,
+                planted_positive_ok: true,
+                bucket_deterministic: true,
+            }),
             now_ns: Some(3_000),
         },
     )
@@ -358,6 +403,36 @@ fn frontier_range_all_12_rpcs_end_to_end_and_fail_closed() {
     )
     .unwrap_or_else(|e| panic!("quarantine rule: {e}"));
     assert_eq!(quarantined.rule.state, LocalRuleState::Quarantined);
+
+    let report = {
+        let audit_arc = rt.audit_store_arc();
+        let audit = audit_arc
+            .lock()
+            .unwrap_or_else(|_| panic!("audit lock poisoned"));
+        audit
+            .export_verified(&AuditExportQuery {
+                tables: vec![AuditTable::AuditEvents],
+                since_seq: 1,
+                until_seq: None,
+                change_id_hex: None,
+                max_rows: 100,
+            })
+            .unwrap_or_else(|e| panic!("export audit: {e}"))
+    };
+    let rule_exts: Vec<serde_json::Value> = report
+        .rows
+        .iter()
+        .filter(|row| row.record["actor"] == "srxd.frontier")
+        .filter_map(|row| row.record["ext_jcs"].as_str())
+        .filter_map(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .filter(|v| matches!(v["action"].as_str(), Some("rule_promote" | "rule_quarantine")))
+        .collect();
+    assert_eq!(rule_exts.len(), 2);
+    assert_eq!(rule_exts[0]["action"], "rule_promote");
+    assert_eq!(rule_exts[0]["rule_id"], "no-unwrap-in-prod");
+    assert_eq!(rule_exts[0]["detector_id"], "ast-no-unwrap");
+    assert_eq!(rule_exts[1]["action"], "rule_quarantine");
+    assert_eq!(rule_exts[1]["rule_id"], "no-unwrap-in-prod");
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -397,6 +472,14 @@ fn local_rules_persist_across_restart_and_reject_repo_interior_or_symlink() {
                 rule_id: draft.rule_id.clone(),
                 clean_control_ok: true,
                 planted_positive_ok: true,
+                liveness_receipt: Some(TwoHalvesLivenessReceipt {
+                    detector_id: String::from("ast-deny-todo"),
+                    clean_control_digest: [0x33; 32],
+                    planted_positive_digest: [0x44; 32],
+                    clean_control_ok: true,
+                    planted_positive_ok: true,
+                    bucket_deterministic: true,
+                }),
                 now_ns: Some(20_000),
             },
         )
