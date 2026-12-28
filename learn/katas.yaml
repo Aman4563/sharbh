@@ -38,3 +38,5 @@ kata: 18-pyramid-coord-guard|developer|beginner|rustc_test|main.rs|guards_pyrami
 hint: 18-pyramid-coord-guard|Return rows > 0 && row >= 0 && row < rows && col >= 0 && col <= row.
 kata: 19-formation-step-bounds|developer|beginner|rustc_test|main.rs|reverses_and_drops_at_deck_bounds|Reverse Formation at Deck Bounds|Reverse horizontal direction and signal drop before any ship crosses limit.
 hint: 19-formation-step-bounds|Compute dx = step * dir; if min_x + dx < -limit || max_x + dx > limit return (0.0, -dir, true).
+kata: 20-blast-ray-occlusion|developer|beginner|rustc_test|main.rs|stops_blast_rays_at_pillars_and_first_crate|Stop Blast Rays at Pillars and Crates|Count 4-way blast cells stopping at solid pillars and after the first crate.
+hint: 20-blast-ray-occlusion|Break before adding a pillar cell; increment and then break after adding a crate cell.

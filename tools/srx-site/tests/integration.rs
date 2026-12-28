@@ -2393,7 +2393,7 @@ fn dual_targets_emit_remaining_design_spec_guides() {
         (
             "workbench",
             "Guide &middot; Desktop Workbench",
-            "Sharbh Native GPUI Desktop Workbench Redesign",
+            "Sharbh Native GPUI Desktop Workbench (Single-Authority Design)",
         ),
     ];
 

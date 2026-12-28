@@ -1,10 +1,10 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
 use crate::core::sim::{
-    BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DriftMutator, GolfMutator,
-    HockeyMutator, HopMutator, InvadeMutator, Match3Mutator, MazeMutator, PinballMutator,
-    PoolMutator, RollMutator, RunnerMutator, StackMutator, StarMutator, TankMutator, TowerMutator,
-    WorldPack,
+    BomberMutator, BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DriftMutator,
+    GolfMutator, HockeyMutator, HopMutator, InvadeMutator, Match3Mutator, MazeMutator,
+    PinballMutator, PoolMutator, RollMutator, RunnerMutator, StackMutator, StarMutator,
+    TankMutator, TowerMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -88,6 +88,10 @@ impl WorldPack for SharbhWorld {
         "CYBER INVADE"
     }
 
+    fn bomber_title(self) -> &'static str {
+        "CYBER BOMBER"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -162,6 +166,10 @@ impl WorldPack for SharbhWorld {
 
     fn invade_mutator(self) -> InvadeMutator {
         InvadeMutator::CedarAegis
+    }
+
+    fn bomber_mutator(self) -> BomberMutator {
+        BomberMutator::CedarBlast
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -309,6 +317,10 @@ impl WorldPack for SharbhWorld {
 
     fn invade_caption_start(self) -> &'static str {
         "Arrows/AD strafe, Space/click fires plasma, B activates Cedar Aegis."
+    }
+
+    fn bomber_caption_start(self) -> &'static str {
+        "WASD/Arrows move, Space/click drops bomb, B activates Cedar Blast."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

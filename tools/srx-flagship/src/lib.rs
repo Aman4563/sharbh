@@ -1143,4 +1143,37 @@ mod tests {
         assert!(!frame.instances.is_empty());
         assert!(emit_boot_js().contains("gid===19"));
     }
+
+    #[test]
+    fn cyber_bomber_initializes_drops_detonates_and_renders() {
+        use crate::core::bomber::BomberGame;
+        use crate::core::protocol::{GAME_ID_BOMBER, IN_BOARD, IN_SWAP};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_BOMBER, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("bomber init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok_and(|n| n > 1_000));
+
+        let mut g = BomberGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_SWAP | IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert_eq!(g.active_bombs(), 1);
+        assert!(g.mutator_active());
+        for _ in 0..150 {
+            g.tick(1.0 / 60.0, InputState::default(), &mut aud);
+        }
+        assert_eq!(g.active_bombs(), 0);
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(emit_boot_js().contains("gid===20"));
+    }
 }
