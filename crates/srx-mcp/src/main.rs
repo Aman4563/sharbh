@@ -31,20 +31,7 @@ const MAX_MCP_NAME_BYTES: usize = 96;
 const MAX_WORKER_TIMEOUT_MS: u64 = 300_000;
 const MAX_WORKER_STDERR_BYTES: usize = 4_096;
 
-const fn is_invisible_format(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFF9}'..='\u{FFFB}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+use srx_proto::is_invisible_format;
 
 fn sanitize_worker_timeout_ms(raw: u64) -> Result<Duration, String> {
     if raw == 0 {
@@ -514,5 +501,17 @@ mod tests {
         let scrubbed =
             scrub_bounded_stderr("prefix ghp_1234567890abcdefghijklmnopqrstuvwxyz123456", 64);
         assert!(!scrubbed.contains("ghp_1234567890abcdefghijklmnopqrstuvwxyz123456"));
+    }
+
+    #[test]
+    fn is_valid_tool_name_rejects_canonical_invisible_format_scalars() {
+        for ch in ['\u{034F}', '\u{115F}', '\u{17B4}', '\u{180E}', '\u{FFA0}'] {
+            let name = format!("echo{ch}bad");
+            assert!(
+                !is_valid_tool_name(&name),
+                "expected invalid tool name for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }

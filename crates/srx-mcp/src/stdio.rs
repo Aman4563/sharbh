@@ -121,25 +121,7 @@ const MAX_MCP_ENV_ALLOWLIST: usize = 128;
 const MAX_MCP_ENV_VALUE_BYTES: usize = 32 * 1024;
 const MAX_MCP_IDENTIFIER_BYTES: usize = 256;
 
-fn is_invisible_or_control(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
+use srx_proto::is_invisible_or_control;
 
 fn validate_mcp_identifier(value: &str, label: &str) -> Result<(), McpError> {
     if value.is_empty()
@@ -1409,5 +1391,17 @@ mod tests {
         assert_eq!(sent[1]["error"]["code"], JSONRPC_ERR_REVERSE_RPC_DENIED);
         assert_eq!(sent[2]["method"], "resources/subscribe");
         Ok(())
+    }
+
+    #[test]
+    fn validate_mcp_identifier_rejects_interlinear_annotations() {
+        for ch in ['\u{FFF9}', '\u{FFFA}', '\u{FFFB}'] {
+            let id = format!("tool{ch}name");
+            assert!(
+                validate_mcp_identifier(&id, "tool").is_err(),
+                "expected identifier rejection for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }

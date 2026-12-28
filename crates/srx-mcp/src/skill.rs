@@ -312,19 +312,7 @@ pub fn compute_bundle_manifest_digest(
 /// Rejects Unicode Bidi Trojan-Source, zero-width, C1, tag-smuggling, and ANSI control characters.
 fn contains_dangerous_control(text: &str) -> bool {
     text.chars().any(|c| {
-        (c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
-            || matches!(
-                c,
-                '\u{0080}'..='\u{009F}'
-                    | '\u{00AD}'
-                    | '\u{061C}'
-                    | '\u{200B}'..='\u{200F}'
-                    | '\u{2028}'..='\u{202E}'
-                    | '\u{2060}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{FEFF}'
-                    | '\u{E0000}'..='\u{E007F}'
-            )
+        (c.is_control() && !matches!(c, '\t' | '\n' | '\r')) || srx_proto::is_invisible_format(c)
     })
 }
 
@@ -1647,5 +1635,20 @@ mod manual_only_tests {
         assert!(matches!(res, Err(SkillError::TooManyFiles { .. })));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn contains_dangerous_control_matches_canonical_scalars_and_allows_whitespace() {
+        assert!(!contains_dangerous_control("ok\t\n\r"));
+        for ch in [
+            '\u{034F}', '\u{180E}', '\u{2065}', '\u{206A}', '\u{3164}', '\u{FFA0}', '\u{FFF9}',
+        ] {
+            let s = format!("a{ch}b");
+            assert!(
+                contains_dangerous_control(&s),
+                "expected dangerous control match for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }

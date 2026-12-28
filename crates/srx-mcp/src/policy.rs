@@ -119,27 +119,7 @@ pub enum McpError {
 
 pub use srx_kernel::mcp_wire::{estimate_tokens, is_blocked_mcp_env_key};
 
-pub(crate) const fn is_bidi_or_invisible_control(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{17B4}'
-            | '\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+pub(crate) use srx_proto::is_invisible_format as is_bidi_or_invisible_control;
 
 /// Rejects unpinned launchers, shells, wrapper trampolines, traversal, and blocked env allowlists.
 pub fn validate_launcher(spec: &McpServerSpec) -> Result<(), McpError> {
@@ -1557,5 +1537,16 @@ mod launcher_hardening_tests {
             );
         }
         assert!(validate_launcher(&spec("/usr/local/bin/my-mcp-server", &["--stdio"])).is_ok());
+    }
+
+    #[test]
+    fn is_bidi_or_invisible_control_matches_canonical_scalars() {
+        for ch in ['\u{2065}', '\u{206A}', '\u{206F}', '\u{FFF9}', '\u{FFFB}'] {
+            assert!(
+                is_bidi_or_invisible_control(ch),
+                "expected invisible match for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }
