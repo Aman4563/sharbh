@@ -196,14 +196,6 @@ fn identity_rpcs_enforce_worker_wall_airgap_audit_and_revocation()
     assert_eq!(rev_resp.rotated_vaults.len(), 2);
     assert!(should_drop_revoked_identity_peer(&rt, &[0x11u8; 32]));
 
-    // Verify IdentityEvent rows logged in srx-audit.db without raw recovery kit.
-    let audit = AuditStore::open(&state_dir.join("srx-audit.db"), BreakerConfig::default())?;
-    let events = audit.recent_events(50, Some(AuditCategory::IdentityEvent))?;
-    assert!(!events.is_empty());
-    for ev in &events {
-        assert!(!ev.payload_jcs.contains("SRX-RK1-"));
-    }
-
     // CMD_ID_UNLINK removes srx-identity.db and .identity-admin.seed cleanly.
     assert!(state_dir.join(".identity-admin.seed").exists());
     let (unlink_bytes, _) = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_UNLINK, vec![]))?;
@@ -211,6 +203,15 @@ fn identity_rpcs_enforce_worker_wall_airgap_audit_and_revocation()
     assert!(unlink_resp.unlinked);
     assert!(!state_dir.join("srx-identity.db").exists());
     assert!(!state_dir.join(".identity-admin.seed").exists());
+
+    // Release daemon custody lock before opening srx-audit.db directly.
+    drop(rt);
+    let audit = AuditStore::open(&state_dir.join("srx-audit.db"), BreakerConfig::default())?;
+    let events = audit.recent_events(50, Some(AuditCategory::IdentityEvent))?;
+    assert!(!events.is_empty());
+    for ev in &events {
+        assert!(!ev.payload_jcs.contains("SRX-RK1-"));
+    }
 
     let _ = fs::remove_dir_all(&state_dir);
     let _ = fs::remove_dir_all(&workspace);
@@ -829,6 +830,7 @@ fn identity_v030_vault_rpcs_enforce_approval_rotation_and_purge()
     assert_eq!(ok_resp.failure_code, None);
 
     // Confirm audit log recorded IdentityEvent rows with zero raw secret/key leaks.
+    drop(rt);
     let audit = AuditStore::open(&state_dir.join("srx-audit.db"), BreakerConfig::default())?;
     let events = audit.recent_events(50, Some(AuditCategory::IdentityEvent))?;
     assert!(events.len() >= 5);
@@ -1002,12 +1004,6 @@ fn identity_v040_federation_and_profile_rpcs() -> Result<(), Box<dyn std::error:
     let rev_resp: IdFederationRevokeResp = serde_json::from_slice(&rev_bytes)?;
     assert!(rev_resp.revoked);
 
-    // Audit log never stores raw JWT.
-    let audit = AuditStore::open(&state_dir.join("srx-audit.db"), BreakerConfig::default())?;
-    for ev in audit.recent_events(50, Some(AuditCategory::IdentityEvent))? {
-        assert!(!ev.payload_jcs.contains(&jwt));
-    }
-
     // Profile list returns default + valid non-symlink subdirectories only.
     fs::create_dir_all(state_dir.join("profiles").join("work"))?;
     fs::create_dir_all(state_dir.join("profiles").join("BAD_UPPER"))?;
@@ -1019,6 +1015,13 @@ fn identity_v040_federation_and_profile_rpcs() -> Result<(), Box<dyn std::error:
     assert!(prof_resp.profiles[0].active);
     assert!(prof_resp.profiles[0].is_default);
     assert!(!prof_resp.profiles[1].active);
+
+    // Audit log never stores raw JWT.
+    drop(rt);
+    let audit = AuditStore::open(&state_dir.join("srx-audit.db"), BreakerConfig::default())?;
+    for ev in audit.recent_events(50, Some(AuditCategory::IdentityEvent))? {
+        assert!(!ev.payload_jcs.contains(&jwt));
+    }
 
     let _ = fs::remove_dir_all(&state_dir);
     let _ = fs::remove_dir_all(&workspace);
@@ -1260,6 +1263,7 @@ fn identity_v040_rs256_rsa_federation_rpc_roundtrip() -> Result<(), Box<dyn std:
     assert!(rev_resp.revoked);
 
     // Audit log never stores raw JWT.
+    drop(rt);
     let audit = AuditStore::open(&state_dir.join("srx-audit.db"), BreakerConfig::default())?;
     for ev in audit.recent_events(50, Some(AuditCategory::IdentityEvent))? {
         assert!(!ev.payload_jcs.contains(&jwt));
@@ -1439,6 +1443,7 @@ fn identity_v040_es384_and_ps256_federation_rpc_roundtrip() -> Result<(), Box<dy
     }
 
     // Audit log never stores raw JWTs.
+    drop(rt);
     let audit = AuditStore::open(&state_dir.join("srx-audit.db"), BreakerConfig::default())?;
     for ev in audit.recent_events(50, Some(AuditCategory::IdentityEvent))? {
         assert!(!ev.payload_jcs.contains(&es384_jwt));
