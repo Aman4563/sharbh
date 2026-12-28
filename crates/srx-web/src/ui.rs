@@ -2890,6 +2890,8 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
                 } else {
                     "<span class=\"badge badge-warn\">&gt; 10 MiB cap</span>"
                 };
+                let is_pdf = ms.format.eq_ignore_ascii_case("PDF");
+                let is_svg = fv.rel_path.to_ascii_lowercase().ends_with(".svg");
                 let preview = if ms.is_raster && ms.within_cap {
                     format!(
                         "<figure class=\"media-preview\"><img class=\"srx-media-thumb\" src=\"/api/v1/media/blob?path={}\" loading=\"lazy\" alt=\"{}\"></figure>",
@@ -2899,9 +2901,28 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
                 } else {
                     "<p class=\"badge\">Metadata-only handoff (zero JS/WASM viewer).</p>".to_owned()
                 };
+                let worker_form = if view.session.role == "Operator"
+                    && (ms.is_raster || is_pdf || is_svg)
+                {
+                    let page_input = if is_pdf {
+                        "<input type=\"number\" name=\"page\" value=\"1\" min=\"1\" max=\"4097\" aria-label=\"PDF page\">"
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "<form method=\"post\" action=\"/workspace/daemon/media/preview\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+{page_input}<button class=\"btn\" type=\"submit\">Render via Worker</button></form>",
+                        html_escape(&fv.rel_path),
+                    )
+                } else {
+                    String::new()
+                };
                 format!(
                     "<h2>{open_ic}{} <span class=\"badge\">{}</span> {cap_badge} <span class=\"badge\">nosniff · sandbox</span></h2>\
-<p class=\"badge\">{} B{dims}</p>{preview}",
+<p class=\"badge\">{} B{dims}</p>{preview}{worker_form}",
                     html_escape(&fv.rel_path),
                     html_escape(&ms.format),
                     fv.size_bytes
@@ -8797,6 +8818,7 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(html.contains("srx-media-thumb"));
         assert!(html.contains("800x600 px"));
         assert!(html.contains("/api/v1/media/blob?path=shots/demo.png"));
+        assert!(html.contains("action=\"/workspace/daemon/media/preview\""));
         assert!(html.contains("data-browser-snapshot=\"true\""));
         assert!(html.contains("@e1"));
         assert!(html.contains("action=\"/workspace/daemon/browser/act\""));

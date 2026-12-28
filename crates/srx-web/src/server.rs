@@ -20163,6 +20163,7 @@ fn dispatch(
         | ("POST", "/workspace/daemon/browser/input")
         | ("POST", "/workspace/daemon/design/overlay")
         | ("POST", "/workspace/daemon/design/sourcemap")
+        | ("POST", "/workspace/daemon/media/preview")
         | ("POST", "/workspace/daemon/fork")
         | ("POST", "/workspace/daemon/question/answer")
         | ("POST", "/workspace/daemon/settings")
@@ -21055,6 +21056,55 @@ fn dispatch(
                                     ),
                                 ),
                                 Ok(_) => ("alert-ok", "Sourcemap: no mapping found.".to_owned()),
+                                Err(e) => ("alert-bad", e.to_string()),
+                            }
+                        }
+                    }
+                    "/workspace/daemon/media/preview" => {
+                        let rel_path = form
+                            .get("rel_path")
+                            .map(|s| s.trim().to_owned())
+                            .unwrap_or_default();
+                        let rel_ok = !rel_path.is_empty()
+                            && rel_path.len() <= 4096
+                            && !rel_path.starts_with(['/', '\\'])
+                            && !rel_path.contains(':')
+                            && !rel_path.chars().any(is_unsafe_drawer_char)
+                            && rel_path.split(['/', '\\']).all(|seg| seg != "..");
+                        if !rel_ok {
+                            ("alert-bad", "Invalid media rel_path.".to_owned())
+                        } else {
+                            let page_index = form
+                                .get("page")
+                                .and_then(|v| v.trim().parse::<usize>().ok())
+                                .filter(|&p| p >= 1)
+                                .map_or(0, |p| p.saturating_sub(1).min(4096));
+                            match render_daemon_media_preview(
+                                sd,
+                                &srx_proto::MediaRenderPreviewReq {
+                                    worktree_id: String::new(),
+                                    rel_path,
+                                    max_width: 512,
+                                    max_height: 512,
+                                    page_index,
+                                },
+                            ) {
+                                Ok(resp) => {
+                                    let short_hash: String =
+                                        resp.blake3_hex.chars().take(12).collect();
+                                    (
+                                        "alert-ok",
+                                        format!(
+                                            "Rendered media {} p{} ({} {}x{}, {} B, blake3:{short_hash}).",
+                                            resp.rel_path,
+                                            page_index + 1,
+                                            resp.format,
+                                            resp.width,
+                                            resp.height,
+                                            resp.png_bytes
+                                        ),
+                                    )
+                                }
                                 Err(e) => ("alert-bad", e.to_string()),
                             }
                         }
@@ -24012,6 +24062,18 @@ mod editor_web_tests {
         };
         let resp = dispatch(&bad_sm, peer, &cfg, &auth, b"", b"");
         assert_eq!(resp.status, 400);
+
+        let kiosk_ssr = HttpRequest {
+            method: "POST".to_owned(),
+            path: "/workspace/daemon/media/preview".to_owned(),
+            query: BTreeMap::new(),
+            headers: BTreeMap::new(),
+            body: format!("session_token={kiosk_token}&rel_path=docs/spec.pdf").into_bytes(),
+        };
+        assert_eq!(
+            dispatch(&kiosk_ssr, peer, &cfg, &auth, b"", b"").status,
+            403
+        );
     }
 
     #[test]

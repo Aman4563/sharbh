@@ -5313,6 +5313,46 @@ fn media_preview_zoom_clamps_and_guards_non_finite() {
 }
 
 #[test]
+fn live_composer_dispatches_design_media_and_browser_commands() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    view.oc.chat_composer.input = "/design overlay A G".to_owned();
+    view.submit_chat_composer_live();
+    assert!(
+        view.browser_tool
+            .design_overlay
+            .is_mode_active(srx_kernel::design::OverlayMode::Alignment)
+    );
+    assert!(
+        view.browser_tool
+            .design_overlay
+            .is_mode_active(srx_kernel::design::OverlayMode::Grid)
+    );
+
+    view.oc.chat_composer.input = "/design sourcemap ../bad.map 1 2".to_owned();
+    view.submit_chat_composer_live();
+    assert!(view.status_message.contains("Invalid sourcemap path"));
+
+    view.oc.chat_composer.input = "/media ../secret.pdf".to_owned();
+    view.submit_chat_composer_live();
+    assert_eq!(view.media_pdf_page, 0);
+    assert!(view.status_message.contains("Media path blocked"));
+
+    view.oc.chat_composer.input = "/media docs/spec.pdf 3".to_owned();
+    view.submit_chat_composer_live();
+    assert_eq!(view.media_pdf_page, 2);
+
+    for cmd in [
+        "/browser back",
+        "/browser close",
+        "/browser resize 1280 720",
+    ] {
+        view.oc.chat_composer.input = cmd.to_owned();
+        view.submit_chat_composer_live();
+    }
+}
+
+#[test]
 fn orca_gpui_methods_enforce_tv_kiosk_readonly_and_preview_import_fail_closed() {
     let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
     assert_eq!(

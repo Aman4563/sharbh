@@ -684,6 +684,114 @@ impl SharbhDesktopView {
         }
         let raw = self.oc.chat_composer.input.trim().to_owned();
         let local_status = self.oc.submit_chat_composer();
+        if let Some(arg) = raw.strip_prefix("/design")
+            && (arg.is_empty() || arg.starts_with(char::is_whitespace))
+        {
+            let trimmed = arg.trim();
+            if let Some(rest) = trimmed.strip_prefix("sourcemap ") {
+                let mut parts = rest.split_whitespace();
+                let map_rel_path = parts.next().unwrap_or("");
+                let line = parts
+                    .next()
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .unwrap_or(0);
+                let col = parts
+                    .next()
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .unwrap_or(0);
+                if !is_confined_composer_rel_path(map_rel_path) {
+                    self.status_message =
+                        "Invalid sourcemap path: relative workspace path required.".to_owned();
+                    return;
+                }
+                let _ = self.resolve_design_sourcemap_async("", map_rel_path, line, col);
+                return;
+            }
+            let overlay_args = trimmed
+                .strip_prefix("overlay")
+                .map(str::trim)
+                .unwrap_or(trimmed);
+            let mut toggled = false;
+            for tok in overlay_args.split_whitespace() {
+                if let Some(ch) = match tok.to_ascii_uppercase().as_str() {
+                    "A" => Some('A'),
+                    "G" => Some('G'),
+                    "D" => Some('D'),
+                    _ => None,
+                } && self.toggle_design_overlay_async(ch).is_some()
+                {
+                    toggled = true;
+                }
+            }
+            if toggled {
+                return;
+            }
+        }
+        if let Some(arg) = raw.strip_prefix("/media")
+            && (arg.is_empty() || arg.starts_with(char::is_whitespace))
+        {
+            let mut parts = arg.split_whitespace();
+            let Some(rel_path) = parts.next() else {
+                self.status_message = "Usage: /media <rel_path> [page]".to_owned();
+                return;
+            };
+            if !is_confined_composer_rel_path(rel_path) {
+                self.status_message =
+                    "Media path blocked: relative workspace path required.".to_owned();
+                return;
+            }
+            let page_index = parts
+                .next()
+                .and_then(|s| s.parse::<usize>().ok())
+                .filter(|&p| p >= 1)
+                .map_or(0, |p| p.saturating_sub(1).min(999));
+            self.media_pdf_page = page_index;
+            let _ = self.render_workspace_media_page_async("", rel_path, 512, 512, page_index);
+            return;
+        }
+        if let Some(arg) = raw.strip_prefix("/browser")
+            && arg.starts_with(char::is_whitespace)
+        {
+            let trimmed = arg.trim();
+            if matches!(trimmed, "back" | "forward" | "reload") {
+                let _ = self.browser_history_async(trimmed);
+                return;
+            }
+            if trimmed == "close" {
+                let _ = self.browser_close_async();
+                return;
+            }
+            if let Some(rest) = trimmed.strip_prefix("resize ") {
+                let mut parts = rest.split_whitespace();
+                if let (Some(w_raw), Some(h_raw)) = (parts.next(), parts.next())
+                    && let (Ok(w), Ok(h)) = (w_raw.parse::<u32>(), h_raw.parse::<u32>())
+                    && (1..=7680).contains(&w)
+                    && (1..=7680).contains(&h)
+                {
+                    let _ = self.browser_resize_async(w, h);
+                    return;
+                }
+            }
+            if let Some(rest) = trimmed.strip_prefix("input ") {
+                let mut parts = rest.splitn(2, ' ');
+                let kind = parts.next().unwrap_or("").trim().to_owned();
+                let payload_json = parts
+                    .next()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("{}")
+                    .to_owned();
+                if !kind.is_empty() {
+                    let _ = self.browser_input_async(srx_proto::BrowserInputReq {
+                        profile: "default".to_owned(),
+                        frame_epoch: 0,
+                        kind,
+                        payload_json,
+                    });
+                    return;
+                }
+            }
+        }
         if self.shell.daemon_state_dir().is_some() && !raw.is_empty() {
             match raw.as_str() {
                 "/new" => {
@@ -1378,4 +1486,23 @@ impl SharbhDesktopView {
     pub fn refresh_marketplace(&mut self) {
         self.sync_marketplace_async();
     }
+}
+
+fn is_confined_composer_rel_path(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    !trimmed.is_empty()
+        && trimmed.len() <= 4096
+        && !trimmed.starts_with(['/', '\\'])
+        && !trimmed.contains(':')
+        && !trimmed.contains('\\')
+        && !trimmed.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
+                )
+        })
+        && trimmed
+            .split('/')
+            .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
