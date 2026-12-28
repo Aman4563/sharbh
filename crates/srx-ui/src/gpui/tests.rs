@@ -1310,7 +1310,12 @@ fn zed_live_palette_actions_enforce_tv_kiosk_read_only() {
         "collab: toggle mute",
         "replay: inspect",
         "outbox: list",
+        "outbox: discard",
+        "cache: explain",
         "rules: list",
+        "rules: inspect",
+        "rules: promote",
+        "rules: quarantine",
     ] {
         let res = view.execute_palette_action(action);
         assert_eq!(
@@ -1327,7 +1332,12 @@ fn frontier_palette_actions_filter_and_run_standalone() {
     for (query, expected_label) in [
         ("Replay: Inspect", "Replay: Inspect Tape"),
         ("Outbox: List", "Outbox: List Entries"),
+        ("Outbox: Discard", "Outbox: Discard Siblings"),
+        ("Cache: Explain", "Cache: Explain Prefix"),
         ("Rules: List", "Rules: List Local AST Guards"),
+        ("Rules: Inspect", "Rules: Inspect"),
+        ("Rules: Promote", "Rules: Promote"),
+        ("Rules: Quarantine", "Rules: Quarantine"),
     ] {
         view.palette_query = query.to_owned();
         let entries = view.filtered_palette_entries();
@@ -1340,8 +1350,58 @@ fn frontier_palette_actions_filter_and_run_standalone() {
     assert!(view.status_message.contains("replay-inspect"));
     assert!(view.execute_palette_action("outbox: list").is_ok());
     assert!(view.status_message.contains("outbox-list"));
+    assert!(view.execute_palette_action("outbox: discard").is_ok());
+    assert!(view.status_message.contains("outbox-discard"));
+    assert!(view.execute_palette_action("cache: explain").is_ok());
+    assert!(view.status_message.contains("cache-explain"));
     assert!(view.execute_palette_action("rules: list").is_ok());
     assert!(view.status_message.contains("rules-list"));
+    assert!(view.execute_palette_action("rules: inspect").is_ok());
+    assert!(view.status_message.contains("rules-inspect"));
+    assert!(view.execute_palette_action("rules: promote").is_ok());
+    assert!(view.status_message.contains("rules-promote"));
+    assert!(view.execute_palette_action("rules: quarantine").is_ok());
+    assert!(view.status_message.contains("rules-quarantine"));
+
+    // Connected mode with no active session, branch, or rule ID fails closed instead of querying [0; 16].
+    let fake_state =
+        std::env::temp_dir().join(format!("srx-ui-frontier-fc-{}", std::process::id()));
+    let mut connected =
+        SharbhDesktopView::new(Some(fake_state), false, ThemeId::SharbhDark, false);
+    assert!(connected.active_frontier_session_id().is_none());
+    assert!(connected.active_frontier_branch_id().is_none());
+    assert!(connected.execute_palette_action("replay: inspect").is_ok());
+    assert!(connected.status_message.contains("No active session"));
+    assert!(connected.execute_palette_action("outbox: list").is_ok());
+    assert!(connected.status_message.contains("No active branch"));
+    assert!(connected.execute_palette_action("outbox: discard").is_ok());
+    assert!(
+        connected
+            .status_message
+            .contains("No active session and branch")
+    );
+    assert!(connected.execute_palette_action("rules: inspect").is_ok());
+    assert!(connected.status_message.contains("No rule ID selected"));
+    assert!(connected.execute_palette_action("rules: promote").is_ok());
+    assert!(connected.status_message.contains("No rule ID selected"));
+    assert!(connected.execute_palette_action("rules: quarantine").is_ok());
+    assert!(connected.status_message.contains("No rule ID selected"));
+
+    // Symbolic IDs hash deterministically and valid 32-hex IDs round-trip verbatim.
+    connected.selected_session = Some("00112233445566778899aabbccddeeff".to_owned());
+    assert_eq!(
+        connected.active_frontier_session_id(),
+        Some([
+            0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd,
+            0xee, 0xff
+        ])
+    );
+    connected.selected_worktree = Some("wt-alpha".to_owned());
+    let b1 = connected.active_frontier_branch_id();
+    let b2 = connected.active_frontier_branch_id();
+    assert!(b1.is_some());
+    assert_eq!(b1, b2);
+    assert_ne!(b1, Some([0u8; 16]));
 }
 
 #[test]

@@ -10,6 +10,48 @@ use srx_icons::theme::ThemeId;
 use srx_kit::{PartRegion, SurfaceError, WorkspaceMode};
 use srx_proto::{SessionSpawnReq, SessionWriteReq};
 
+fn derive_frontier_id_16(kind: &str, raw: &str) -> [u8; 16] {
+    let trimmed = raw.trim();
+    if trimmed.len() == 32
+        && !trimmed
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+    {
+        let mut parsed = [0u8; 16];
+        let mut ok = true;
+        for (i, chunk) in trimmed.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+            if let Ok(pair) = std::str::from_utf8(chunk)
+                && let Ok(byte) = u8::from_str_radix(pair, 16)
+            {
+                parsed[i] = byte;
+            } else {
+                ok = false;
+                break;
+            }
+        }
+        if ok {
+            return parsed;
+        }
+    }
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"srx.frontier.id.v1\0");
+    hasher.update(kind.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(trimmed.as_bytes());
+    let digest = hasher.finalize();
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&digest[..16]);
+    out
+}
+
+fn frontier_now_ns() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as i64)
+        .unwrap_or(0)
+}
+
 impl SharbhDesktopView {
     /// Returns filtered `(label, shortcut_or_hint, icon_name)` rows for the `Cmd+K` palette.
     pub fn filtered_palette_entries(&self) -> Vec<(String, String, &'static str)> {
@@ -337,7 +379,12 @@ impl SharbhDesktopView {
             ("Collab: Add P2P Peer", "P2P", "users"),
             ("Replay: Inspect Tape", "ADR-0038", "refresh"),
             ("Outbox: List Entries", "ADR-0038", "shield"),
+            ("Outbox: Discard Siblings", "ADR-0038", "trash"),
+            ("Cache: Explain Prefix", "ADR-0038", "gauge"),
             ("Rules: List Local AST Guards", "ADR-0038", "check"),
+            ("Rules: Inspect", "ADR-0038", "eye"),
+            ("Rules: Promote", "ADR-0038", "check"),
+            ("Rules: Quarantine", "ADR-0038", "shield"),
             ("OpenCode: Toggle Steer / Queue", "Inbox", "chat"),
             ("OpenCode: Toggle Diff Unified / Split", "Diff", "diff"),
             ("OpenCode: Toggle Thinking Blocks", "Timeline", "eye"),
@@ -1426,8 +1473,28 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("outbox: list");
                 self.apply_action_status(res);
             }
+            "Outbox: Discard Siblings" => {
+                let res = self.execute_palette_action("outbox: discard");
+                self.apply_action_status(res);
+            }
+            "Cache: Explain Prefix" => {
+                let res = self.execute_palette_action("cache: explain");
+                self.apply_action_status(res);
+            }
             "Rules: List Local AST Guards" => {
                 let res = self.execute_palette_action("rules: list");
+                self.apply_action_status(res);
+            }
+            "Rules: Inspect" => {
+                let res = self.execute_palette_action("rules: inspect");
+                self.apply_action_status(res);
+            }
+            "Rules: Promote" => {
+                let res = self.execute_palette_action("rules: promote");
+                self.apply_action_status(res);
+            }
+            "Rules: Quarantine" => {
+                let res = self.execute_palette_action("rules: quarantine");
                 self.apply_action_status(res);
             }
             "OpenCode: Toggle Steer / Queue" => {
@@ -2844,9 +2911,15 @@ impl SharbhDesktopView {
                     return Err(SurfaceError::TvKioskReadOnly);
                 }
                 if let Some(dir) = self.shell.daemon_state_dir() {
+                    let Some(session_id) = self.active_frontier_session_id() else {
+                        self.status_message =
+                            "No active session selected. Select a session before inspecting replay tape."
+                                .to_owned();
+                        return Ok(());
+                    };
                     self.status_message = "Inspecting replay tape...".to_owned();
                     let req = serde_json::json!({
-                        "session_id": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                        "session_id": session_id,
                         "limit": 50
                     });
                     let _ = self.dispatch_bg_ipc(move || {
@@ -2873,9 +2946,15 @@ impl SharbhDesktopView {
                     return Err(SurfaceError::TvKioskReadOnly);
                 }
                 if let Some(dir) = self.shell.daemon_state_dir() {
+                    let Some(branch_id) = self.active_frontier_branch_id() else {
+                        self.status_message =
+                            "No active branch or worktree selected. Select a worktree before listing shadow outbox."
+                                .to_owned();
+                        return Ok(());
+                    };
                     self.status_message = "Listing shadow outbox...".to_owned();
                     let req = serde_json::json!({
-                        "branch_id": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                        "branch_id": branch_id,
                         "state": serde_json::Value::Null,
                         "limit": 50
                     });
@@ -2895,6 +2974,89 @@ impl SharbhDesktopView {
                 } else {
                     self.status_message =
                         "Standalone mode (no srxd state dir). Use `srx frontier outbox-list`."
+                            .to_owned();
+                }
+            }
+            "outbox: discard" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    let (Some(session_id), Some(keep_branch_id)) = (
+                        self.active_frontier_session_id(),
+                        self.active_frontier_branch_id(),
+                    ) else {
+                        self.status_message =
+                            "No active session and branch selected. Select both before discarding sibling outboxes."
+                                .to_owned();
+                        return Ok(());
+                    };
+                    self.status_message = "Discarding sibling shadow outboxes...".to_owned();
+                    let req = serde_json::json!({
+                        "session_id": session_id,
+                        "keep_branch_id": keep_branch_id,
+                        "now_ns": frontier_now_ns()
+                    });
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let result = DesktopDaemonClient::new(dir)
+                            .frontier_call_json(srx_proto::rpc_kind::CMD_OUTBOX_DISCARD, &req);
+                        Box::new(move |view| {
+                            view.status_message = match result {
+                                Ok(v) => format!(
+                                    "Discarded outbox entries: {}",
+                                    v["discarded_count"].as_u64().unwrap_or(0)
+                                ),
+                                Err(e) => format!("Outbox discard failed: {e}"),
+                            };
+                        })
+                    });
+                } else {
+                    self.status_message =
+                        "Standalone mode (no srxd state dir). Use `srx frontier outbox-discard`."
+                            .to_owned();
+                }
+            }
+            "cache: explain" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    self.status_message = "Explaining prompt-cache prefix economics...".to_owned();
+                    let spec = srx_proto::KvPrefixLeaseSpec {
+                        lease_id: [0u8; 16],
+                        provider_id: "default".to_owned(),
+                        model_id: "default".to_owned(),
+                        prefix_sha256: [0u8; 32],
+                        prefix_tokens: 4_096,
+                        ttl_secs: srx_proto::DEFAULT_KV_PREFIX_LEASE_TTL_SECS,
+                        write_premium_bp: 2_500,
+                        read_discount_bp: 9_000,
+                        min_cache_tokens: 1_024,
+                        trust_rank: srx_proto::TrustRank::VerifiedArtifact,
+                        isolated_cache_key: false,
+                    };
+                    let req = serde_json::json!({
+                        "spec": spec,
+                        "expected_hit_rate_bp": 2_500,
+                        "now_ns": serde_json::Value::Null
+                    });
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let result = DesktopDaemonClient::new(dir)
+                            .frontier_call_json(srx_proto::rpc_kind::CMD_CACHE_EXPLAIN, &req);
+                        Box::new(move |view| {
+                            view.status_message = match result {
+                                Ok(v) => format!(
+                                    "Cache breakeven_bp={} admitted={}",
+                                    v["breakeven_hit_rate_bp"].as_u64().unwrap_or(0),
+                                    v["admitted"].as_bool().unwrap_or(false)
+                                ),
+                                Err(e) => format!("Cache explain failed: {e}"),
+                            };
+                        })
+                    });
+                } else {
+                    self.status_message =
+                        "Standalone mode (no srxd state dir). Use `srx frontier cache-explain`."
                             .to_owned();
                 }
             }
@@ -2923,6 +3085,15 @@ impl SharbhDesktopView {
                         "Standalone mode (no srxd state dir). Use `srx frontier rules-list`."
                             .to_owned();
                 }
+            }
+            "rules: inspect" => {
+                self.dispatch_frontier_rule_action("inspect", None, kiosk)?;
+            }
+            "rules: promote" => {
+                self.dispatch_frontier_rule_action("promote", None, kiosk)?;
+            }
+            "rules: quarantine" => {
+                self.dispatch_frontier_rule_action("quarantine", None, kiosk)?;
             }
             "collab: join room" => {
                 if kiosk {
@@ -4933,11 +5104,109 @@ impl SharbhDesktopView {
                 self.orca_open_gate_composer()?;
             }
             _ => {
-                return Err(SurfaceError::Platform(format!(
-                    "unknown palette action: {action_id}"
-                )));
+                if let Some(rule_id) = action_id.strip_prefix("rules: inspect ") {
+                    self.dispatch_frontier_rule_action("inspect", Some(rule_id), kiosk)?;
+                } else if let Some(rule_id) = action_id.strip_prefix("rules: promote ") {
+                    self.dispatch_frontier_rule_action("promote", Some(rule_id), kiosk)?;
+                } else if let Some(rule_id) = action_id.strip_prefix("rules: quarantine ") {
+                    self.dispatch_frontier_rule_action("quarantine", Some(rule_id), kiosk)?;
+                } else {
+                    return Err(SurfaceError::Platform(format!(
+                        "unknown palette action: {action_id}"
+                    )));
+                }
             }
         }
+        Ok(())
+    }
+
+    pub(crate) fn active_frontier_session_id(&self) -> Option<[u8; 16]> {
+        self.selected_session
+            .as_deref()
+            .or(self.oc.active_session_id.as_deref())
+            .or(self.oc.active_thread_id.as_deref())
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(|id| derive_frontier_id_16("session", id))
+    }
+
+    pub(crate) fn active_frontier_branch_id(&self) -> Option<[u8; 16]> {
+        self.active_worktree_id()
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty())
+            .map(|id| derive_frontier_id_16("branch", &id))
+    }
+
+    fn dispatch_frontier_rule_action(
+        &mut self,
+        op: &str,
+        rule_id: Option<&str>,
+        kiosk: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            self.status_message = format!(
+                "Standalone mode (no srxd state dir). Use `srx frontier rules-{op} <rule-id>`."
+            );
+            return Ok(());
+        };
+        let Some(clean_id) = rule_id
+            .map(str::trim)
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 128
+                    && !s
+                        .chars()
+                        .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+            })
+            .map(str::to_owned)
+        else {
+            self.status_message = format!(
+                "No rule ID selected. Specify a rule ID or use `srx frontier rules-{op} <rule-id>`."
+            );
+            return Ok(());
+        };
+        let (opcode, req, verb) = match op {
+            "inspect" => (
+                srx_proto::rpc_kind::CMD_RULE_INSPECT,
+                serde_json::json!({ "rule_id": clean_id }),
+                "Rules inspect",
+            ),
+            "promote" => (
+                srx_proto::rpc_kind::CMD_RULE_PROMOTE,
+                serde_json::json!({
+                    "rule_id": clean_id,
+                    "clean_control_ok": false,
+                    "planted_positive_ok": false,
+                    "now_ns": serde_json::Value::Null
+                }),
+                "Rules promote",
+            ),
+            _ => (
+                srx_proto::rpc_kind::CMD_RULE_QUARANTINE,
+                serde_json::json!({
+                    "rule_id": clean_id,
+                    "now_ns": serde_json::Value::Null
+                }),
+                "Rules quarantine",
+            ),
+        };
+        self.status_message = format!("{verb}: {clean_id}...");
+        let _ = self.dispatch_bg_ipc(move || {
+            let result = DesktopDaemonClient::new(dir).frontier_call_json(opcode, &req);
+            Box::new(move |view| {
+                view.status_message = match result {
+                    Ok(v) => format!(
+                        "{verb} {}: {}",
+                        clean_id,
+                        v["rule"]["state"].as_str().unwrap_or("unknown")
+                    ),
+                    Err(e) => format!("{verb} failed: {e}"),
+                };
+            })
+        });
         Ok(())
     }
 
