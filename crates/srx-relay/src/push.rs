@@ -1407,7 +1407,10 @@ impl BlindMailbox {
         {
             return Err(RelayError::BackpressureExceeded);
         }
-        self.next_seq = self.next_seq.saturating_add(1);
+        self.next_seq = self
+            .next_seq
+            .checked_add(1)
+            .ok_or(RelayError::BackpressureExceeded)?;
         let seq = self.next_seq;
         self.seen_ids.insert(env.envelope_id, env.expires_ns);
         self.queues
@@ -1426,6 +1429,9 @@ impl BlindMailbox {
         now_ns: i64,
     ) -> Vec<PeekedEnvelope> {
         let _ = self.purge_expired(now_ns);
+        if limit == 0 {
+            return Vec::new();
+        }
         let max_items = limit.min(MAX_MAILBOX_PER_RECIPIENT_V3);
         self.queues
             .get(&recipient_node_id)
@@ -1509,6 +1515,42 @@ pub const MAX_WEBHOOK_CHUNKS: u16 = 16;
 pub const INCOMPLETE_CHUNK_TTL_NS: i64 = 300 * 1_000_000_000;
 /// Maximum concurrent incomplete chunk sets per recipient (`ADR-0036`).
 pub const MAX_INFLIGHT_CHUNK_SETS_PER_RECIPIENT: usize = 2;
+/// Maximum concurrent incomplete chunk sets across all recipients.
+pub const MAX_GLOBAL_INFLIGHT_CHUNK_SETS: usize = 256;
+const MAX_SEGMENT_RECORD_BYTES: usize = 512 * 1024;
+const MAX_SEGMENT_JSON_DEPTH: usize = 16;
+
+fn precheck_segment_json_depth(bytes: &[u8], max_depth: usize) -> bool {
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &b in bytes {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' | b'[' => {
+                depth = depth.saturating_add(1);
+                if depth > max_depth {
+                    return false;
+                }
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
+    true
+}
 /// Bounded per-recipient seen-ID DoS filter cap (`srx-bots.db` is authoritative for `14 d`).
 pub const MAX_RECIPIENT_SEEN_IDS: usize = 2_048;
 /// Magic header written at the start of each `0600` segment file.
@@ -1629,7 +1671,9 @@ impl IncompleteChunkTracker {
         now_ns: i64,
     ) -> Result<Option<Vec<u8>>, RelayError> {
         self.purge_expired(now_ns);
-        if meta.chunk_count == 0
+        if recipient_node_id == [0u8; 32]
+            || meta.manifest_sha256 == [0u8; 32]
+            || meta.chunk_count == 0
             || meta.chunk_count > MAX_WEBHOOK_CHUNKS
             || meta.chunk_index >= meta.chunk_count
             || chunk_bytes.is_empty()
@@ -1641,6 +1685,9 @@ impl IncompleteChunkTracker {
         }
         let key = (recipient_node_id, meta.manifest_sha256);
         if !self.sets.contains_key(&key) {
+            if self.sets.len() >= MAX_GLOBAL_INFLIGHT_CHUNK_SETS {
+                return Err(RelayError::BackpressureExceeded);
+            }
             let active_for_recipient = self
                 .sets
                 .keys()
@@ -1695,7 +1742,7 @@ pub struct SegmentedMailboxStore {
     dir: std::path::PathBuf,
     global_cap_bytes: u64,
     mailbox: BlindMailbox,
-    acked_ids: std::collections::BTreeSet<[u8; 16]>,
+    acked_ids: std::collections::BTreeSet<([u8; 32], [u8; 16])>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -1746,12 +1793,18 @@ fn open_segment_nofollow(path: &std::path::Path, write: bool) -> Result<std::fs:
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW);
+        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
         if write {
             opts.mode(0o600);
         }
     }
     let file = opts.open(path).map_err(|e| RelayError::Io(e.to_string()))?;
+    let opened_meta = file.metadata().map_err(|e| RelayError::Io(e.to_string()))?;
+    if !opened_meta.file_type().is_file() {
+        return Err(RelayError::ConfigInvalid {
+            detail: "opened mailbox segment is not a regular file".to_owned(),
+        });
+    }
     #[cfg(unix)]
     if write {
         use std::os::unix::fs::PermissionsExt;
@@ -1851,12 +1904,17 @@ impl SegmentedMailboxStore {
         self.mailbox = BlindMailbox::new();
         self.acked_ids.clear();
         let _ = self.prune_expired(now_ns)?;
+        let read_cap = self.global_cap_bytes.min(MAX_MAILBOX_GLOBAL_BYTES);
         let mut pending: Vec<(u64, BlindMailboxEnvelope)> = Vec::new();
         for (_, path) in self.list_segment_files()? {
-            let mut file = open_segment_nofollow(&path, false)?;
+            let file = open_segment_nofollow(&path, false)?;
             let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes)
+            file.take(read_cap.saturating_add(1))
+                .read_to_end(&mut bytes)
                 .map_err(|e| RelayError::Io(e.to_string()))?;
+            if bytes.len() as u64 > read_cap {
+                return Err(RelayError::BackpressureExceeded);
+            }
             if bytes.len() < MAILBOX_SEGMENT_MAGIC.len()
                 || &bytes[..MAILBOX_SEGMENT_MAGIC.len()] != MAILBOX_SEGMENT_MAGIC
             {
@@ -1872,12 +1930,15 @@ impl SegmentedMailboxStore {
                     bytes[pos + 3],
                 ]) as usize;
                 let end = pos.saturating_add(4).saturating_add(len).saturating_add(32);
-                if len == 0 || end > bytes.len() {
+                if len == 0 || len > MAX_SEGMENT_RECORD_BYTES || end > bytes.len() {
                     break;
                 }
                 let payload = &bytes[pos + 4..pos + 4 + len];
                 let trailer = &bytes[pos + 4 + len..end];
                 if !bool::from(sha256_32(payload).ct_eq(trailer)) {
+                    break;
+                }
+                if !precheck_segment_json_depth(payload, MAX_SEGMENT_JSON_DEPTH) {
                     break;
                 }
                 let Ok(rec) = serde_json::from_slice::<SegmentRecord>(payload) else {
@@ -1888,8 +1949,11 @@ impl SegmentedMailboxStore {
                         self.mailbox.next_seq = self.mailbox.next_seq.max(seq);
                         pending.push((seq, env));
                     }
-                    SegmentRecord::Ack { envelope_id, .. } => {
-                        self.acked_ids.insert(envelope_id);
+                    SegmentRecord::Ack {
+                        recipient_node_id,
+                        envelope_id,
+                    } => {
+                        self.acked_ids.insert((recipient_node_id, envelope_id));
                     }
                 }
                 pos = end;
@@ -1902,11 +1966,21 @@ impl SegmentedMailboxStore {
                 wf.sync_all().map_err(|e| RelayError::Io(e.to_string()))?;
             }
         }
+        pending.sort_by_key(|(seq, _)| *seq);
         for (seq, env) in pending {
-            if self.acked_ids.contains(&env.envelope_id) || env.expires_ns <= now_ns {
-                continue;
-            }
-            if env.expires_ns.saturating_sub(now_ns) > MAX_PUSH_BOX_TTL_NS {
+            if self
+                .acked_ids
+                .contains(&(env.recipient_node_id, env.envelope_id))
+                || env.expires_ns <= now_ns
+                || env.expires_ns.saturating_sub(now_ns) > MAX_PUSH_BOX_TTL_NS
+                || self.mailbox.seen_ids.contains_key(&env.envelope_id)
+                || self.mailbox.pending_count() >= MAX_MAILBOX_ENVELOPES
+                || self
+                    .mailbox
+                    .queues
+                    .get(&env.recipient_node_id)
+                    .is_some_and(|q| q.len() >= MAX_MAILBOX_PER_RECIPIENT_V3)
+            {
                 continue;
             }
             self.mailbox
@@ -1961,8 +2035,20 @@ impl SegmentedMailboxStore {
         envelope_ids: &[[u8; 16]],
         now_ns: i64,
     ) -> Result<usize, RelayError> {
+        let mut unique = std::collections::BTreeSet::new();
         let mut acked = 0usize;
         for id in envelope_ids {
+            if !unique.insert(*id) {
+                continue;
+            }
+            let belongs_to_recipient = self
+                .mailbox
+                .queues
+                .get(&recipient_node_id)
+                .is_some_and(|q| q.iter().any(|(_, env)| env.envelope_id == *id));
+            if !belongs_to_recipient {
+                continue;
+            }
             self.append_record(
                 now_ns,
                 &SegmentRecord::Ack {
@@ -1970,7 +2056,7 @@ impl SegmentedMailboxStore {
                     envelope_id: *id,
                 },
             )?;
-            self.acked_ids.insert(*id);
+            self.acked_ids.insert((recipient_node_id, *id));
             acked = acked.saturating_add(self.mailbox.ack(recipient_node_id, &[*id]));
         }
         Ok(acked)
@@ -2175,6 +2261,132 @@ mod push_hardening_tests {
             .unwrap_or_else(|e| panic!("ack: {e}"));
         assert_eq!(acked, 1);
         assert_eq!(reloaded.pending_count(), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn segment_ack_isolation_global_chunk_cap_and_symlink_rejection() {
+        let now = 2_000_000_000_000_000_000i64;
+        let rec_a = [0x11u8; 32];
+        let rec_b = [0x22u8; 32];
+        let snd = [0x33u8; 32];
+        let dir = std::env::temp_dir().join(format!(
+            "srx-mbx-harden-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let mut store = SegmentedMailboxStore::open(&dir, MAX_MAILBOX_GLOBAL_BYTES, now)
+            .unwrap_or_else(|e| panic!("open: {e}"));
+        let env_a = BlindMailboxEnvelope::new_padded(
+            [0x44u8; 16],
+            rec_a,
+            snd,
+            now + 86_400 * 1_000_000_000,
+            b"secret-a",
+        )
+        .unwrap_or_else(|e| panic!("env_a: {e}"));
+        let _ = store
+            .deposit(env_a, now)
+            .unwrap_or_else(|e| panic!("deposit: {e}"));
+        let size_before = store
+            .total_disk_bytes()
+            .unwrap_or_else(|e| panic!("size: {e}"));
+
+        // Recipient B cannot ack Recipient A's envelope, and nonexistent IDs write 0 bytes.
+        assert_eq!(
+            store
+                .ack(rec_b, &[[0x44u8; 16], [0x99u8; 16]], now)
+                .unwrap_or_else(|e| panic!("cross ack: {e}")),
+            0
+        );
+        assert_eq!(
+            store
+                .total_disk_bytes()
+                .unwrap_or_else(|e| panic!("size after: {e}")),
+            size_before
+        );
+
+        // After reload, Recipient A's envelope is still pending.
+        let mut reloaded = SegmentedMailboxStore::open(&dir, MAX_MAILBOX_GLOBAL_BYTES, now)
+            .unwrap_or_else(|e| panic!("reload: {e}"));
+        assert_eq!(reloaded.peek(rec_a, 0, 10, now).len(), 1);
+
+        // IncompleteChunkTracker rejects zero IDs and enforces MAX_GLOBAL_INFLIGHT_CHUNK_SETS.
+        let mut tracker = IncompleteChunkTracker::default();
+        assert!(
+            tracker
+                .push_chunk(
+                    [0u8; 32],
+                    &WebhookChunkMeta {
+                        manifest_sha256: [1u8; 32],
+                        chunk_index: 0,
+                        chunk_count: 2,
+                    },
+                    vec![1u8; 8],
+                    now,
+                )
+                .is_err()
+        );
+        assert!(
+            tracker
+                .push_chunk(
+                    rec_a,
+                    &WebhookChunkMeta {
+                        manifest_sha256: [0u8; 32],
+                        chunk_index: 0,
+                        chunk_count: 2,
+                    },
+                    vec![1u8; 8],
+                    now,
+                )
+                .is_err()
+        );
+        for i in 0..MAX_GLOBAL_INFLIGHT_CHUNK_SETS {
+            let mut recipient = [0u8; 32];
+            recipient[0] = (i & 0xff) as u8;
+            recipient[1] = ((i >> 8) as u8).wrapping_add(1);
+            tracker
+                .push_chunk(
+                    recipient,
+                    &WebhookChunkMeta {
+                        manifest_sha256: [0x55u8; 32],
+                        chunk_index: 0,
+                        chunk_count: 2,
+                    },
+                    vec![1u8; 8],
+                    now,
+                )
+                .unwrap_or_else(|e| panic!("chunk {i}: {e}"));
+        }
+        assert!(matches!(
+            tracker.push_chunk(
+                rec_b,
+                &WebhookChunkMeta {
+                    manifest_sha256: [0x66u8; 32],
+                    chunk_index: 0,
+                    chunk_count: 2,
+                },
+                vec![1u8; 8],
+                now,
+            ),
+            Err(RelayError::BackpressureExceeded)
+        ));
+
+        #[cfg(unix)]
+        {
+            let seg_target = dir.join("decoy.mbx");
+            let seg_link = dir.join("link.mbx");
+            std::fs::write(&seg_target, b"decoy").unwrap_or_else(|e| panic!("write: {e}"));
+            std::os::unix::fs::symlink(&seg_target, &seg_link)
+                .unwrap_or_else(|e| panic!("symlink: {e}"));
+            assert!(open_segment_nofollow(&seg_link, false).is_err());
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
