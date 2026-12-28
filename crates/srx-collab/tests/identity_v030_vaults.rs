@@ -133,6 +133,48 @@ fn vault2_policy_apply_requires_valid_ed25519_approval_receipt() {
         .verifying_key()
         .to_bytes();
     assert!(verify_policy_vault_apply(&valid, &policy_digest, &other_pk, 100).is_err());
+
+    // Zero now_ns and zero expected_policy_digest rejected.
+    assert!(verify_policy_vault_apply(&valid, &policy_digest, &pk, 0).is_err());
+    let zero_digest_req = PolicyVaultApplyReq {
+        vault_epoch: 1,
+        policy_digest_hex: hex_32(&[0u8; 32]),
+        approval_receipt: Some(signed_receipt(
+            &sk,
+            [0u8; 32],
+            ApprovalDecision::ApproveOnce,
+            500,
+        )),
+    };
+    assert!(verify_policy_vault_apply(&zero_digest_req, &[0u8; 32], &pk, 100).is_err());
+
+    // All-zero receipt identifier or digest fields rejected even when properly signed.
+    for variant in 0..4u8 {
+        let mut receipt = signed_receipt(&sk, policy_digest, ApprovalDecision::ApproveOnce, 500);
+        match variant {
+            0 => receipt.receipt_id = [0u8; 16],
+            1 => receipt.device_id = [0u8; 16],
+            2 => receipt.challenge_nonce = [0u8; 32],
+            _ => receipt.card_display_digest = Sha256Digest([0u8; 32]),
+        }
+        let digest = canonical_approval_receipt_digest(&receipt);
+        receipt.signature = HardwareSig::Ed25519(sk.sign(&digest).to_bytes());
+        let bad_req = PolicyVaultApplyReq {
+            vault_epoch: 1,
+            policy_digest_hex: hex_32(&policy_digest),
+            approval_receipt: Some(receipt),
+        };
+        assert!(
+            matches!(
+                verify_policy_vault_apply(&bad_req, &policy_digest, &pk, 100),
+                Err(IdentityError::Failure(
+                    IdentityFailureCode::ApprovalReceiptRequired,
+                    _
+                ))
+            ),
+            "expected zero receipt field variant {variant} rejected"
+        );
+    }
 }
 
 #[test]
@@ -154,9 +196,15 @@ fn vault3_byok_validation_jit_policy_and_recovery_rotation_checklist()
 
     let bad_cookie = ByokSecretEntry {
         secret_utf8: "Cookie: session=abc".to_owned(),
-        ..ok_entry
+        ..ok_entry.clone()
     };
     assert!(validate_byok_secret_entry(&bad_cookie).is_err());
+
+    let bad_whitespace = ByokSecretEntry {
+        secret_utf8: "   \t ".to_owned(),
+        ..ok_entry
+    };
+    assert!(validate_byok_secret_entry(&bad_whitespace).is_err());
 
     // Software-only tier rejected with AttestationRequired.
     assert!(matches!(

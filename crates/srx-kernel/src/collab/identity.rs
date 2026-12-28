@@ -1026,6 +1026,16 @@ pub fn verify_policy_vault_apply(
             "PolicyVaultApplyReq vault_epoch must be non-zero".to_owned(),
         ));
     }
+    if now_ns <= 0 {
+        return Err(IdentityError::InvalidInput(
+            "PolicyVaultApplyReq now_ns must be positive".to_owned(),
+        ));
+    }
+    if *expected_policy_digest == [0u8; 32] {
+        return Err(IdentityError::InvalidInput(
+            "PolicyVaultApplyReq policy_digest must not be all-zero".to_owned(),
+        ));
+    }
     let declared_digest = decode_hex_32(&req.policy_digest_hex)?;
     if declared_digest.ct_eq(expected_policy_digest).unwrap_u8() != 1 {
         return Err(IdentityError::Failure(
@@ -1039,6 +1049,17 @@ pub fn verify_policy_vault_apply(
             "Vault 2 SecurityPolicy update requires an ApprovalReceipt".to_owned(),
         ));
     };
+    if receipt.receipt_id == [0u8; 16]
+        || receipt.host_node_id == [0u8; 32]
+        || receipt.device_id == [0u8; 16]
+        || receipt.challenge_nonce == [0u8; 32]
+        || receipt.card_display_digest.0 == [0u8; 32]
+    {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::ApprovalReceiptRequired,
+            "ApprovalReceipt contains all-zero identifier or digest".to_owned(),
+        ));
+    }
     if !matches!(
         receipt.decision,
         ApprovalDecision::ApproveOnce | ApprovalDecision::AllowForSession { .. }
@@ -1120,7 +1141,7 @@ pub fn validate_byok_secret_entry(entry: &ByokSecretEntry) -> Result<(), Identit
             "invalid BYOK key_label".to_owned(),
         ));
     }
-    if entry.secret_utf8.is_empty() || entry.secret_utf8.len() > MAX_BYOK_SECRET_BYTES {
+    if entry.secret_utf8.trim().is_empty() || entry.secret_utf8.len() > MAX_BYOK_SECRET_BYTES {
         return Err(IdentityError::InvalidInput(
             "BYOK secret must be between 1 and 4096 bytes".to_owned(),
         ));
