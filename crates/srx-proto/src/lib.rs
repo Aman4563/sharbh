@@ -29,7 +29,9 @@ pub mod ptc;
 #[cfg(feature = "ed25519")]
 pub mod quorum_crypto;
 pub mod report;
+pub mod review;
 pub mod roam;
+pub mod sdlc;
 pub mod secret;
 pub mod spaces;
 pub mod surfaces;
@@ -74,7 +76,9 @@ pub use ptc::*;
 #[cfg(feature = "ed25519")]
 pub use quorum_crypto::*;
 pub use report::*;
+pub use review::*;
 pub use roam::*;
+pub use sdlc::*;
 pub use secret::SecretDigest;
 pub use spaces::*;
 pub use surfaces::*;

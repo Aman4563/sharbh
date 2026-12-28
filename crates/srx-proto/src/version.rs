@@ -267,6 +267,101 @@ pub const EXT_TAG_MANDRH_ATTEST: u16 = 0x0007;
 /// Extension TLV tag carrying per-approval taint provenance (`SRX-ASSURE-03`).
 pub const EXT_TAG_ASSURANCE_CARD: u16 = 0x0008;
 
+/// Non-critical extension TLV tag carrying a length-prefixed UTF-8 capability token list (`ADR-0040`).
+pub const EXT_TAG_CAP_EXT_V2: u16 = 0x0009;
+
+/// Maximum number of capability tokens inside one `EXT_TAG_CAP_EXT_V2` payload.
+pub const CAP_EXT_V2_MAX_TOKENS: usize = 64;
+
+/// Maximum encoded byte length of one `EXT_TAG_CAP_EXT_V2` payload (`4 KiB`).
+pub const CAP_EXT_V2_MAX_BYTES: usize = 4 * 1024;
+
+/// Encodes up to [`CAP_EXT_V2_MAX_TOKENS`] non-empty UTF-8 tokens into an `EXT_TAG_CAP_EXT_V2` payload.
+pub fn encode_cap_ext_v2(tokens: &[&str]) -> Result<alloc::vec::Vec<u8>, ProtoError> {
+    if tokens.len() > CAP_EXT_V2_MAX_TOKENS {
+        return Err(ProtoError::Codec(alloc::format!(
+            "CAP_EXT_V2 token count {} exceeds max {CAP_EXT_V2_MAX_TOKENS}",
+            tokens.len()
+        )));
+    }
+    let mut out = alloc::vec::Vec::with_capacity(2);
+    let count = u16::try_from(tokens.len())
+        .map_err(|_| ProtoError::Codec(String::from("CAP_EXT_V2 token count overflow")))?;
+    out.extend_from_slice(&count.to_le_bytes());
+    for token in tokens {
+        if token.is_empty() || token.bytes().any(|b| b < 0x20 || b == 0x7F) {
+            return Err(ProtoError::Codec(String::from(
+                "CAP_EXT_V2 token must be non-empty and free of ASCII control characters",
+            )));
+        }
+        let len = u16::try_from(token.len())
+            .map_err(|_| ProtoError::Codec(String::from("CAP_EXT_V2 token length overflow")))?;
+        let next_len = out.len().saturating_add(2).saturating_add(token.len());
+        if next_len > CAP_EXT_V2_MAX_BYTES {
+            return Err(ProtoError::FrameTooLarge {
+                len: next_len,
+                cap: CAP_EXT_V2_MAX_BYTES,
+            });
+        }
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(token.as_bytes());
+    }
+    Ok(out)
+}
+
+/// Decodes a length-prefixed UTF-8 token list from an `EXT_TAG_CAP_EXT_V2` payload.
+pub fn decode_cap_ext_v2(raw: &[u8]) -> Result<alloc::vec::Vec<String>, ProtoError> {
+    if raw.len() > CAP_EXT_V2_MAX_BYTES {
+        return Err(ProtoError::FrameTooLarge {
+            len: raw.len(),
+            cap: CAP_EXT_V2_MAX_BYTES,
+        });
+    }
+    if raw.len() < 2 {
+        return Err(ProtoError::Codec(String::from(
+            "CAP_EXT_V2 payload truncated before token count",
+        )));
+    }
+    let count = usize::from(u16::from_le_bytes([raw[0], raw[1]]));
+    if count > CAP_EXT_V2_MAX_TOKENS {
+        return Err(ProtoError::Codec(alloc::format!(
+            "CAP_EXT_V2 token count {count} exceeds max {CAP_EXT_V2_MAX_TOKENS}"
+        )));
+    }
+    let mut pos = 2usize;
+    let mut out = alloc::vec::Vec::with_capacity(count);
+    for _ in 0..count {
+        if raw.len().saturating_sub(pos) < 2 {
+            return Err(ProtoError::Codec(String::from(
+                "CAP_EXT_V2 payload truncated before token length",
+            )));
+        }
+        let len = usize::from(u16::from_le_bytes([raw[pos], raw[pos + 1]]));
+        pos += 2;
+        if raw.len().saturating_sub(pos) < len {
+            return Err(ProtoError::Codec(String::from(
+                "CAP_EXT_V2 payload truncated inside token bytes",
+            )));
+        }
+        let slice = &raw[pos..pos + len];
+        pos += len;
+        let token = core::str::from_utf8(slice)
+            .map_err(|_| ProtoError::Codec(String::from("CAP_EXT_V2 token is not valid UTF-8")))?;
+        if token.is_empty() || token.bytes().any(|b| b < 0x20 || b == 0x7F) {
+            return Err(ProtoError::Codec(String::from(
+                "CAP_EXT_V2 token must be non-empty and free of ASCII control characters",
+            )));
+        }
+        out.push(String::from(token));
+    }
+    if pos != raw.len() {
+        return Err(ProtoError::Codec(String::from(
+            "CAP_EXT_V2 payload contains trailing bytes",
+        )));
+    }
+    Ok(out)
+}
+
 /// Typed exit code emitted when a job or turn ends in `AvailabilityHold` (`specs/compute.md`).
 pub const HOLD_EXIT_CODE: i32 = 75;
 
@@ -578,6 +673,9 @@ pub mod rpc_kind {
     pub const CMD_MN_ATTEST_QUOTE: u16 = 0x0D94;
     pub const CMD_MN_UKI_STATUS: u16 = 0x0D95;
     pub const CMD_MN_UKI_BLESS: u16 = 0x0D96;
+    pub const CMD_MN_HOST_STATUS_V2: u16 = 0x0D97;
+    pub const CMD_MN_WORLD_FORK_V2: u16 = 0x0D98;
+    // 0x0D99..=0x0D9F reserved.
     pub const MANDRH_RANGE_END: u16 = 0x0D9F;
     // Split-tier browser takeover & Mandrh viewport RPCs (`ADR-0037`, `CapFlags::BROWSER_VIEWPORT_V1 = 1 << 47`, `0x0DA0..=0x0DAF`).
     pub const VIEWPORT_RANGE_START: u16 = 0x0DA0;
@@ -614,6 +712,28 @@ pub mod rpc_kind {
     pub const CMD_SPACE_MEMBER_REMOVE: u16 = 0x0DC6;
     pub const CMD_SPACE_APPROVAL_EDIT_CONFIRM: u16 = 0x0DC7;
     pub const TEAM_SPACES_RANGE_END: u16 = 0x0DCF;
+    // ReviewUnit, receipt fetch, eval runner, and peer client telemetry RPCs (`ADR-0040`, `0x0DD0..=0x0DDF`).
+    pub const REVIEW_RANGE_START: u16 = 0x0DD0;
+    pub const CMD_REVIEW_UNIT_GET: u16 = 0x0DD0;
+    pub const CMD_REVIEW_UNIT_LIST: u16 = 0x0DD1;
+    pub const CMD_REVIEW_DISMISS_FEEDBACK: u16 = 0x0DD2;
+    pub const CMD_REVIEW_CONFLICTS_CHECK: u16 = 0x0DD3;
+    pub const CMD_RECEIPT_FETCH: u16 = 0x0DD4;
+    pub const CMD_EVAL_RUN_START: u16 = 0x0DD5;
+    pub const CMD_EVAL_RUN_STATUS: u16 = 0x0DD6;
+    pub const CMD_EVAL_RUN_COMPARE: u16 = 0x0DD7;
+    pub const CMD_CLIENT_TELEMETRY_PUSH: u16 = 0x0DD8;
+    // 0x0DD9..=0x0DDF reserved.
+    pub const REVIEW_RANGE_END: u16 = 0x0DDF;
+    // Two-way SDLC connector RPCs (`ADR-0040`, `0x0DE0..=0x0DEF`).
+    pub const SDLC_RANGE_START: u16 = 0x0DE0;
+    pub const CMD_SDLC_CONNECTOR_STATUS: u16 = 0x0DE0;
+    pub const CMD_SDLC_WEBHOOK_INGEST: u16 = 0x0DE1;
+    pub const CMD_SDLC_ISSUE_SYNC: u16 = 0x0DE2;
+    pub const CMD_SDLC_RECEIPT_POST: u16 = 0x0DE3;
+    pub const CMD_SDLC_CURSOR_RESET: u16 = 0x0DE4;
+    // 0x0DE5..=0x0DEF reserved; 0x0DF0..=0x0DFF stays free.
+    pub const SDLC_RANGE_END: u16 = 0x0DEF;
     pub const DRIVE_RANGE_START: u16 = 0x0E00;
     pub const DRIVE_RANGE_END: u16 = 0x0EFF;
     // Unified plugin ecosystem (`ADR-0015`, `FF-169`, `0x0F00..=0x0FFF`).
@@ -662,6 +782,8 @@ mod mandrh_reservation_tests {
             rpc_kind::CMD_MN_ATTEST_QUOTE,
             rpc_kind::CMD_MN_UKI_STATUS,
             rpc_kind::CMD_MN_UKI_BLESS,
+            rpc_kind::CMD_MN_HOST_STATUS_V2,
+            rpc_kind::CMD_MN_WORLD_FORK_V2,
         ];
         for (i, &op) in ops.iter().enumerate() {
             assert!((rpc_kind::MANDRH_RANGE_START..=rpc_kind::MANDRH_RANGE_END).contains(&op));
@@ -814,12 +936,13 @@ mod mandrh_reservation_tests {
             super::EXT_TAG_IDENTITY_CTX,
             super::EXT_TAG_MANDRH_ATTEST,
             super::EXT_TAG_ASSURANCE_CARD,
+            super::EXT_TAG_CAP_EXT_V2,
             crate::codec::EXT_TAG_TRACE_ID,
             crate::codec::EXT_TAG_PARENT_SPAN_ID,
             crate::codec::EXT_TAG_CAMPAIGN_ID,
             crate::codec::EXT_TAG_RUN_ID,
         ];
         let unique: BTreeSet<u16> = tags.into_iter().collect();
-        assert_eq!(unique.len(), 12);
+        assert_eq!(unique.len(), 13);
     }
 }
