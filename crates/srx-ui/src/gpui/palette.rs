@@ -1899,6 +1899,23 @@ pub fn render_settings(
                                 "Content Width: Wide"
                             }),
                     )
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let scrim_slider = srx_kit::RangeSliderModel::range(
+                            19,
+                            "Backdrop Scrim Range",
+                            10,
+                            100,
+                            5,
+                            45,
+                            85,
+                        )
+                        .with_unit("%");
+                        crate::gpui::widgets::render_range_slider_div(
+                            "appearance-scrim-range",
+                            &scrim_slider,
+                            &ctrl_style,
+                        )
+                    }))
                     .into_any_element()
             }
             SettingsSection::Pairing => {
@@ -2465,6 +2482,39 @@ pub fn render_settings(
                             &ctrl_style,
                         ),
                     ))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let trust_radio = srx_kit::RadioGroupModel::new(
+                            20,
+                            "Trust Posture",
+                            vec![
+                                srx_kit::RadioOption::new(1, "Strict"),
+                                srx_kit::RadioOption::new(2, "Balanced"),
+                                srx_kit::RadioOption::new(3, "Permissive"),
+                            ],
+                            srx_kit::RadioOrientation::Horizontal,
+                        )
+                        .with_selected(1);
+                        crate::gpui::widgets::render_radio_group_div(
+                            "trust-mode-radio",
+                            &trust_radio,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let trust_banner = srx_kit::AlertBannerModel::new(
+                            21,
+                            srx_kit::ToastSeverity::Info,
+                            "Workspace Trust",
+                            "Untrusted repos restrict tool execution.",
+                        )
+                        .with_action_label("Audit")
+                        .with_dismissible(true);
+                        crate::gpui::widgets::render_alert_banner_div(
+                            "trust-posture-banner",
+                            &trust_banner,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(locales)
                     .into_any_element()
             }
@@ -2703,6 +2753,50 @@ pub fn render_settings(
                             "diagnostics-log",
                             &diag_logs,
                             6,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let props = srx_kit::PropertyInspectorModel::new(
+                            22,
+                            "Runtime Properties",
+                            vec![
+                                srx_kit::PropertyEntry::new(
+                                    1,
+                                    "UI",
+                                    "theme",
+                                    format!("{:?}", view.shell.theme_id()),
+                                )
+                                .with_read_only(true),
+                                srx_kit::PropertyEntry::new(
+                                    2,
+                                    "UI",
+                                    "font",
+                                    view.shell.font_profile().effective.as_str(),
+                                )
+                                .with_read_only(true),
+                                srx_kit::PropertyEntry::new(
+                                    3,
+                                    "Mesh",
+                                    "peers",
+                                    peer_table.rows().len().to_string(),
+                                )
+                                .with_read_only(true),
+                            ],
+                        );
+                        crate::gpui::widgets::render_property_inspector_div(
+                            "diagnostics-properties",
+                            &props,
+                            6,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let pages = srx_kit::PaginationBarModel::new(23, "Diagnostics Pages", 1, 5);
+                        crate::gpui::widgets::render_pagination_bar_div(
+                            "diagnostics-pages",
+                            &pages,
+                            36,
                             &ctrl_style,
                         )
                     }))

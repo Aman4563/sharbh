@@ -3066,3 +3066,84 @@ fn prangri_m3b_batch3_presenters_render_in_settings() {
     assert_non_zero_bounds(sheet, "shortcut-help-sheet:keybindings-sheet");
     assert_horiz_contained(sheet, card, "shortcut-help-sheet:keybindings-sheet");
 }
+
+#[test]
+fn prangri_m3b_batch4_presenters_render_in_settings() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    let assert_horiz_contained = |inner: Bounds<Pixels>, outer: Bounds<Pixels>, label: &str| {
+        let inner_right = inner.origin.x + inner.size.width;
+        let outer_right = outer.origin.x + outer.size.width;
+        assert!(
+            inner.origin.x + eps >= outer.origin.x && inner_right <= outer_right + eps,
+            "{label} must fit horizontally within settings-card (eps={eps:?}): inner={inner:?} outer={outer:?}"
+        );
+    };
+    vcx.simulate_resize(size(px(1280.0), px(800.0)));
+
+    // Appearance: RangeSlider
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Appearance);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card appearance",
+    );
+    let slider = must_some(
+        vcx.debug_bounds("range-slider:appearance-scrim-range"),
+        "range-slider:appearance-scrim-range",
+    );
+    assert_non_zero_bounds(slider, "range-slider:appearance-scrim-range");
+    assert_horiz_contained(slider, card, "range-slider:appearance-scrim-range");
+
+    // ProfilesTrust: RadioGroup + AlertBanner
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ProfilesTrust);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card trust");
+    let radio = must_some(
+        vcx.debug_bounds("radio-group:trust-mode-radio"),
+        "radio-group:trust-mode-radio",
+    );
+    let banner = must_some(
+        vcx.debug_bounds("alert-banner:trust-posture-banner"),
+        "alert-banner:trust-posture-banner",
+    );
+    assert_non_zero_bounds(radio, "radio-group:trust-mode-radio");
+    assert_non_zero_bounds(banner, "alert-banner:trust-posture-banner");
+    assert_horiz_contained(radio, card, "radio-group:trust-mode-radio");
+    assert_horiz_contained(banner, card, "alert-banner:trust-posture-banner");
+
+    // Diagnostics: PropertyInspector + PaginationBar
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card diagnostics",
+    );
+    let props = must_some(
+        vcx.debug_bounds("property-inspector:diagnostics-properties"),
+        "property-inspector:diagnostics-properties",
+    );
+    let pager = must_some(
+        vcx.debug_bounds("pagination-bar:diagnostics-pages"),
+        "pagination-bar:diagnostics-pages",
+    );
+    assert_non_zero_bounds(props, "property-inspector:diagnostics-properties");
+    assert_non_zero_bounds(pager, "pagination-bar:diagnostics-pages");
+    assert_horiz_contained(props, card, "property-inspector:diagnostics-properties");
+    assert_horiz_contained(pager, card, "pagination-bar:diagnostics-pages");
+}

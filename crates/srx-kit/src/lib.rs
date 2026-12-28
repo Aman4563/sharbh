@@ -9,6 +9,8 @@ pub mod breakpoints;
 pub mod catalog;
 pub mod catalog_batch3;
 pub mod catalog_batch3_streams;
+pub mod catalog_batch4;
+pub mod catalog_batch4_composites;
 pub mod components;
 pub mod composites;
 pub mod controls;
@@ -82,6 +84,15 @@ pub use catalog_batch3::{
 pub use catalog_batch3_streams::{
     LogEntry, LogLevel, LogStreamViewerModel, MAX_LOG_ENTRIES, MAX_LOG_MESSAGE_BYTES,
     MAX_SHORTCUT_ENTRIES, MAX_SHORTCUT_TEXT_BYTES, ShortcutEntry, ShortcutHelpSheetModel,
+};
+pub use catalog_batch4::{
+    MAX_PAGINATION_LABEL_BYTES, MAX_PAGINATION_PAGES, MAX_RADIO_LABEL_BYTES, MAX_RADIO_OPTIONS,
+    MAX_SLIDER_LABEL_BYTES, MAX_SLIDER_UNIT_BYTES, PaginationBarModel, RadioGroupModel,
+    RadioOption, RadioOrientation, RangeSliderModel, SliderThumb,
+};
+pub use catalog_batch4_composites::{
+    AlertBannerModel, MAX_ALERT_TEXT_BYTES, MAX_INSPECTOR_ROWS, MAX_INSPECTOR_TEXT_BYTES,
+    PropertyEntry, PropertyInspectorModel,
 };
 pub use components::{
     APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,

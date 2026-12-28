@@ -610,3 +610,98 @@ fn m3b_batch3_stepper_chips_menu_logs_and_shortcuts() {
     sheet.set_filter_query("quick");
     assert_eq!(sheet.filtered_indices(), vec![0]);
 }
+
+#[test]
+fn m3b_batch4_slider_radio_pagination_inspector_and_alert() {
+    use srx_kit::{
+        AlertBannerModel, MAX_INSPECTOR_ROWS, PaginationBarModel, PropertyEntry,
+        PropertyInspectorModel, RadioGroupModel, RadioOption, RadioOrientation, RangeSliderModel,
+        SliderThumb, ToastSeverity,
+    };
+
+    // RangeSlider: inverted bounds, extreme i64::MIN..=i64::MAX span, dual-thumb ordering, RO/disabled.
+    let mut slider = RangeSliderModel::range(30, "Window", 100, 10, 5, 80, 30).with_unit("%");
+    assert_eq!(slider.bounds_range(), (10, 100));
+    assert_eq!((slider.low(), slider.high()), (30, 80));
+    assert_eq!(slider.format_display(), "30..80 %");
+    assert!(slider.step_up());
+    assert_eq!(slider.low(), 35);
+    slider.toggle_active_thumb();
+    assert_eq!(slider.active_thumb(), SliderThumb::High);
+    assert!(slider.page_down());
+    assert_eq!(slider.high(), 35); // clamped to low
+    let mut ro = slider.clone().with_read_only(true);
+    assert!(!ro.step_down());
+    let mut dis = slider.with_disabled(true);
+    assert!(!dis.step_up());
+
+    let extreme = RangeSliderModel::single(31, "Extreme", i64::MIN, i64::MAX, 1, 0);
+    assert_eq!(extreme.thumb_ratio_bps(i64::MIN), 0);
+    assert_eq!(extreme.thumb_ratio_bps(i64::MAX), 10_000);
+    assert_eq!(extreme.thumb_ratio_bps(0), 5_000);
+
+    // RadioGroup: disabled skipping, mutually exclusive selection, markers.
+    let mut radio = RadioGroupModel::new(
+        32,
+        "Mode",
+        vec![
+            RadioOption::new(1, "Off").with_disabled(true),
+            RadioOption::new(2, "Safe"),
+            RadioOption::new(3, "Fast"),
+        ],
+        RadioOrientation::Horizontal,
+    )
+    .with_selected(1);
+    assert_eq!(radio.selected_index(), Some(1));
+    assert_eq!(radio.move_next(), Some(2));
+    assert_eq!(radio.select_active(), Some(2));
+    assert_eq!(radio.selected_index(), Some(2));
+    assert_eq!(radio.options()[0].format_marker(false), "(-) Off");
+    assert_eq!(radio.options()[2].format_marker(true), "(o) Fast");
+
+    // PaginationBar: bounds, navigation, responsive compact vs wide formatting.
+    let mut pager = PaginationBarModel::new(33, "Pages", 0, 10);
+    assert_eq!(pager.current_page(), 1);
+    assert_eq!(pager.format_bar(20), "[<] 1/10 [>]");
+    assert!(pager.format_bar(40).contains("[Prev]"));
+    assert!(pager.next_page());
+    assert_eq!(pager.current_page(), 2);
+    assert!(pager.last_page());
+    assert_eq!(pager.current_page(), 10);
+    assert!(!pager.next_page());
+    assert!(pager.first_page());
+    assert_eq!(pager.current_page(), 1);
+
+    // PropertyInspector: folded filter, row cap, read-only activation guard.
+    let mut inspector = PropertyInspectorModel::new(
+        34,
+        "Props",
+        vec![
+            PropertyEntry::new(1, "UI", "Theme", "Dark").with_read_only(true),
+            PropertyEntry::new(2, "Net", "Peer", "Alpha"),
+        ],
+    );
+    assert_eq!(inspector.activate_active(), None); // row 0 is read-only
+    inspector.set_filter_query("alpha");
+    assert_eq!(inspector.filtered_count(), 1);
+    assert_eq!(inspector.activate_active(), Some(2));
+    for i in 0..MAX_INSPECTOR_ROWS {
+        let _ = inspector.push_entry(PropertyEntry::new((i + 10) as u64, "S", "K", "V"));
+    }
+    assert_eq!(inspector.entries().len(), MAX_INSPECTOR_ROWS);
+
+    // AlertBanner: empty action dropped, non-dismissible guard, format markers.
+    let mut locked =
+        AlertBannerModel::new(35, ToastSeverity::Fail, "Disk", "Full").with_action_label("   ");
+    assert!(locked.action_label().is_none());
+    assert!(!locked.dismiss());
+    assert_eq!(locked.format_banner(), "[FAIL] Disk: Full");
+    let mut banner = AlertBannerModel::new(36, ToastSeverity::Warn, "Sync", "Pending")
+        .with_action_label("Retry")
+        .with_dismissible(true);
+    assert_eq!(banner.format_banner(), "[WARN] Sync: Pending [Retry] [Esc]");
+    assert!(banner.dismiss());
+    assert!(banner.is_dismissed());
+    banner.reopen();
+    assert!(!banner.is_dismissed());
+}

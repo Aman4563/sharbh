@@ -262,4 +262,50 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
     );
     let _ = render_shortcut_help_sheet("test-shortcuts-open", &shortcuts, 4, false, &style);
     let _ = render_shortcut_help_sheet("test-shortcuts-sealed", &shortcuts, 4, true, &style);
+
+    use srx_kit::{
+        AlertBannerModel, PaginationBarModel, PropertyEntry, PropertyInspectorModel,
+        RadioGroupModel, RadioOption, RadioOrientation, RangeSliderModel,
+    };
+    use srx_ui::gpui::widgets::{
+        render_alert_banner, render_pagination_bar, render_property_inspector, render_radio_group,
+        render_range_slider,
+    };
+
+    let slider = RangeSliderModel::range(19, "Scrim", 0, 100, 5, 25, 75).with_unit("%");
+    let _ = render_range_slider("test-slider", &slider, &style);
+
+    let radio_h = RadioGroupModel::new(
+        20,
+        "Mode",
+        vec![RadioOption::new(1, "A"), RadioOption::new(2, "B")],
+        RadioOrientation::Horizontal,
+    )
+    .with_selected(0);
+    let radio_v = RadioGroupModel::new(
+        21,
+        "ModeV",
+        vec![RadioOption::new(1, "A"), RadioOption::new(2, "B")],
+        RadioOrientation::Vertical,
+    );
+    let _ = render_radio_group("test-radio-h", &radio_h, &style);
+    let _ = render_radio_group("test-radio-v", &radio_v, &style);
+
+    let pager = PaginationBarModel::new(22, "Pages", 2, 10);
+    let _ = render_pagination_bar("test-pager-narrow", &pager, 20, &style);
+    let _ = render_pagination_bar("test-pager-wide", &pager, 40, &style);
+
+    let props = PropertyInspectorModel::new(
+        23,
+        "Props",
+        vec![PropertyEntry::new(1, "UI", "theme", "dark").with_read_only(true)],
+    );
+    let _ = render_property_inspector("test-props", &props, 4, &style);
+
+    let mut banner = AlertBannerModel::new(24, ToastSeverity::Warn, "Notice", "Check")
+        .with_action_label("Audit")
+        .with_dismissible(true);
+    let _ = render_alert_banner("test-banner-open", &banner, &style);
+    let _ = banner.dismiss();
+    let _ = render_alert_banner("test-banner-dismissed", &banner, &style);
 }

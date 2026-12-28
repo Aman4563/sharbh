@@ -3,6 +3,7 @@
 pub mod bars;
 pub mod catalog;
 pub mod catalog_batch3;
+pub mod catalog_batch4;
 pub mod composites;
 pub mod controls;
 pub mod input;
@@ -20,6 +21,11 @@ pub use catalog_batch3::{
     render_chip_group, render_chip_group_div, render_context_menu, render_context_menu_div,
     render_log_stream_viewer, render_log_stream_viewer_div, render_numeric_stepper,
     render_numeric_stepper_div, render_shortcut_help_sheet, render_shortcut_help_sheet_div,
+};
+pub use catalog_batch4::{
+    render_alert_banner, render_alert_banner_div, render_pagination_bar, render_pagination_bar_div,
+    render_property_inspector, render_property_inspector_div, render_radio_group,
+    render_radio_group_div, render_range_slider, render_range_slider_div,
 };
 pub use composites::{
     render_select, render_status_toast_bar, render_theme_picker, render_theme_picker_div,
