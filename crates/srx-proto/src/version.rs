@@ -492,6 +492,7 @@ pub mod rpc_kind {
     pub const CMD_LSP_RENAME: u16 = crate::daemon_rpc::CMD_LSP_RENAME;
     pub const CMD_LSP_SIGNATURE_HELP: u16 = crate::daemon_rpc::CMD_LSP_SIGNATURE_HELP;
     pub const CMD_LSP_INLAY_HINTS: u16 = crate::daemon_rpc::CMD_LSP_INLAY_HINTS;
+    pub const CMD_LSP_WORKSPACE_SYMBOLS: u16 = crate::daemon_rpc::CMD_LSP_WORKSPACE_SYMBOLS;
     // SCIP symbol graph RPCs (`0x0840..=0x084F`, `ADR-0035`).
     pub const SCIP_RANGE_START: u16 = 0x0840;
     pub const SCIP_RANGE_END: u16 = 0x084F;

@@ -193,6 +193,7 @@ pub const CMD_LSP_REFERENCES: u16 = 0x083B;
 pub const CMD_LSP_RENAME: u16 = 0x083C;
 pub const CMD_LSP_SIGNATURE_HELP: u16 = 0x083D;
 pub const CMD_LSP_INLAY_HINTS: u16 = 0x083E;
+pub const CMD_LSP_WORKSPACE_SYMBOLS: u16 = 0x083F;
 
 /// Client-plane backend discovery RPC (`0x00F3`, gated by `CapFlags::CHAT_STREAM_V1`).
 pub const CMD_CHAT_BACKEND_LIST: u16 = 0x00F3;
@@ -6522,6 +6523,34 @@ pub struct LspInlayHintsResp {
     pub hints: Vec<LspInlayHintDto>,
 }
 
+/// Request payload for `CMD_LSP_WORKSPACE_SYMBOLS` (`0x083F`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspWorkspaceSymbolsReq {
+    pub language_id: String,
+    pub query: String,
+}
+
+/// Single workspace symbol entry returned by `CMD_LSP_WORKSPACE_SYMBOLS`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspWorkspaceSymbolDto {
+    pub name: String,
+    pub kind: String,
+    pub uri: String,
+    pub line: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container_name: Option<String>,
+}
+
+/// Response payload for `CMD_LSP_WORKSPACE_SYMBOLS` (`0x083F`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspWorkspaceSymbolsResp {
+    #[serde(default)]
+    pub symbols: Vec<LspWorkspaceSymbolDto>,
+}
+
 #[cfg(test)]
 mod dap_rpc_tests {
     use super::*;
@@ -6617,6 +6646,7 @@ mod dap_rpc_tests {
             rpc_kind::CMD_LSP_RENAME,
             rpc_kind::CMD_LSP_SIGNATURE_HELP,
             rpc_kind::CMD_LSP_INLAY_HINTS,
+            rpc_kind::CMD_LSP_WORKSPACE_SYMBOLS,
         ];
         for (idx, op) in ops.iter().enumerate() {
             assert_eq!(*op, rpc_kind::LSP_RANGE_START + idx as u16);
@@ -6747,6 +6777,35 @@ mod dap_rpc_tests {
         let legacy =
             serde_json::from_str::<LspCodeActionDto>(r#"{"title":"Legacy","is_preferred":false}"#);
         assert!(legacy.is_ok_and(|a| a.edits.is_empty()));
+        let ws_req = LspWorkspaceSymbolsReq {
+            language_id: String::from("rust"),
+            query: String::from("compute"),
+        };
+        let encoded = serde_json::to_string(&ws_req).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<LspWorkspaceSymbolsReq>(&encoded).ok(),
+            Some(ws_req)
+        );
+        assert!(
+            serde_json::from_str::<LspWorkspaceSymbolsReq>(
+                r#"{"language_id":"rust","query":"c","extra":1}"#
+            )
+            .is_err()
+        );
+        let ws_resp = LspWorkspaceSymbolsResp {
+            symbols: alloc::vec![LspWorkspaceSymbolDto {
+                name: String::from("compute_delta_hash"),
+                kind: String::from("function"),
+                uri: String::from("file:///src/lib.rs"),
+                line: 0,
+                container_name: Some(String::from("delta")),
+            }],
+        };
+        let encoded = serde_json::to_string(&ws_resp).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<LspWorkspaceSymbolsResp>(&encoded).ok(),
+            Some(ws_resp)
+        );
     }
 }
 

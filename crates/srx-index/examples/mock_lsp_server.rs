@@ -55,6 +55,7 @@ fn main() -> ExitCode {
                     "definitionProvider": true,
                     "completionProvider": { "triggerCharacters": [".", ":"] },
                     "documentSymbolProvider": true,
+                    "workspaceSymbolProvider": true,
                     "codeActionProvider": true,
                     "documentFormattingProvider": true,
                     "referencesProvider": true,
@@ -214,6 +215,18 @@ fn main() -> ExitCode {
                 "position": { "line": 0, "character": 21 },
                 "label": ": u64",
                 "kind": 1
+            }]),
+            "workspace/symbol" => json!([{
+                "name": "compute_delta_hash",
+                "kind": 12,
+                "location": {
+                    "uri": "file:///src/lib.rs",
+                    "range": {
+                        "start": { "line": 0, "character": 0 },
+                        "end": { "line": 0, "character": 25 }
+                    }
+                },
+                "containerName": "mod secret=ghp_1234567890abcdefghijklmnopqrstuvwx"
             }]),
             "shutdown" => {
                 let _ = send(

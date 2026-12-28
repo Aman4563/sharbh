@@ -5,32 +5,31 @@ use srx_proto::{
     CMD_LSP_CODE_ACTIONS, CMD_LSP_COMPLETION, CMD_LSP_DEFINITION, CMD_LSP_DIAGNOSTICS,
     CMD_LSP_DID_CHANGE, CMD_LSP_DID_OPEN, CMD_LSP_DOC_SYMBOLS, CMD_LSP_FORMAT, CMD_LSP_HOVER,
     CMD_LSP_INLAY_HINTS, CMD_LSP_REFERENCES, CMD_LSP_RENAME, CMD_LSP_SIGNATURE_HELP, CMD_LSP_START,
-    CMD_LSP_STOP, LspAckResp, LspCodeActionsReq, LspCodeActionsResp, LspCompletionReq,
-    LspCompletionResp, LspDefinitionReq, LspDefinitionResp, LspDiagnosticsReq, LspDiagnosticsResp,
-    LspDidOpenReq, LspDocSymbolsReq, LspDocSymbolsResp, LspFormatReq, LspFormatResp, LspHoverReq,
-    LspHoverResp, LspInlayHintsReq, LspInlayHintsResp, LspPosDto, LspRangeDto, LspReferencesReq,
-    LspReferencesResp, LspRenameReq, LspRenameResp, LspSignatureHelpReq, LspSignatureHelpResp,
-    LspStartReq, LspStartResp, LspStopReq, RpcEnvelope, SocketPlane,
+    CMD_LSP_STOP, CMD_LSP_WORKSPACE_SYMBOLS, LspAckResp, LspCodeActionsReq, LspCodeActionsResp,
+    LspCompletionReq, LspCompletionResp, LspDefinitionReq, LspDefinitionResp, LspDiagnosticsReq,
+    LspDiagnosticsResp, LspDidOpenReq, LspDocSymbolsReq, LspDocSymbolsResp, LspFormatReq,
+    LspFormatResp, LspHoverReq, LspHoverResp, LspInlayHintsReq, LspInlayHintsResp, LspPosDto,
+    LspRangeDto, LspReferencesReq, LspReferencesResp, LspRenameReq, LspRenameResp,
+    LspSignatureHelpReq, LspSignatureHelpResp, LspStartReq, LspStartResp, LspStopReq,
+    LspWorkspaceSymbolsReq, LspWorkspaceSymbolsResp, RpcEnvelope, SocketPlane,
 };
 use srxd::{DaemonConfig, DaemonError, DaemonRuntime};
 use std::path::PathBuf;
 
 fn locate_built_bin(rel_from_target_debug: &str) -> Option<PathBuf> {
-    let candidates = [
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/debug")
-            .join(rel_from_target_debug),
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| {
-                p.parent()
-                    .and_then(|d| d.parent())
-                    .map(|d| d.join(rel_from_target_debug))
-            })
-            .unwrap_or_default(),
-    ];
-    candidates
+    let from_env = std::env::var_os("CARGO_TARGET_DIR")
+        .map(|d| PathBuf::from(d).join("debug").join(rel_from_target_debug));
+    let from_exe = std::env::current_exe().ok().and_then(|p| {
+        p.ancestors()
+            .find(|a| a.file_name().is_some_and(|n| n == "debug"))
+            .map(|d| d.join(rel_from_target_debug))
+    });
+    let from_manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/debug")
+        .join(rel_from_target_debug);
+    [from_env, from_exe, Some(from_manifest)]
         .into_iter()
+        .flatten()
         .find(|p| p.is_file())
         .and_then(|p| p.canonicalize().ok())
 }
@@ -82,6 +81,7 @@ fn lsp_rpcs_reject_worker_plane() {
         CMD_LSP_RENAME,
         CMD_LSP_SIGNATURE_HELP,
         CMD_LSP_INLAY_HINTS,
+        CMD_LSP_WORKSPACE_SYMBOLS,
     ] {
         let env = RpcEnvelope {
             proto_version: srxd::DAEMON_PROTO_VERSION,
@@ -363,6 +363,26 @@ fn lsp_live_lifecycle_and_secret_scrubbing_via_srx_index_worker() {
     );
     assert_eq!(hints.hints.len(), 1);
     assert_eq!(hints.hints[0].label, ": u64");
+
+    let ws_syms: LspWorkspaceSymbolsResp = call_json(
+        &rt,
+        CMD_LSP_WORKSPACE_SYMBOLS,
+        &LspWorkspaceSymbolsReq {
+            language_id: "rust".to_owned(),
+            query: "compute".to_owned(),
+        },
+    );
+    assert_eq!(ws_syms.symbols.len(), 1);
+    assert_eq!(ws_syms.symbols[0].name, "compute_delta_hash");
+    assert_eq!(ws_syms.symbols[0].kind, "function");
+    assert!(
+        ws_syms.symbols[0]
+            .container_name
+            .as_deref()
+            .is_some_and(|c| !c.contains("ghp_1234567890abcdefghijklmnopqrstuvwx")),
+        "expected secret token redacted in workspace symbol container_name: {:?}",
+        ws_syms.symbols[0].container_name
+    );
 
     let stopped: LspAckResp = call_json(
         &rt,

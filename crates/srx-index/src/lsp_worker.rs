@@ -11,14 +11,15 @@ use srx_proto::{
     CMD_LSP_CODE_ACTIONS, CMD_LSP_COMPLETION, CMD_LSP_DEFINITION, CMD_LSP_DIAGNOSTICS,
     CMD_LSP_DID_CHANGE, CMD_LSP_DID_OPEN, CMD_LSP_DOC_SYMBOLS, CMD_LSP_FORMAT, CMD_LSP_HOVER,
     CMD_LSP_INLAY_HINTS, CMD_LSP_REFERENCES, CMD_LSP_RENAME, CMD_LSP_SIGNATURE_HELP, CMD_LSP_START,
-    CMD_LSP_STOP, LspAckResp, LspCodeActionDto, LspCodeActionsReq, LspCodeActionsResp,
-    LspCompletionDto, LspCompletionReq, LspCompletionResp, LspDefinitionReq, LspDefinitionResp,
-    LspDiagnosticDto, LspDiagnosticsReq, LspDiagnosticsResp, LspDidChangeReq, LspDidOpenReq,
-    LspDocSymbolsReq, LspDocSymbolsResp, LspFileEditsDto, LspFormatReq, LspFormatResp, LspHoverReq,
-    LspHoverResp, LspInlayHintDto, LspInlayHintsReq, LspInlayHintsResp, LspLocationDto, LspPosDto,
-    LspRangeDto, LspReferencesReq, LspReferencesResp, LspRenameReq, LspRenameResp,
-    LspSignatureHelpReq, LspSignatureHelpResp, LspSignatureInfoDto, LspStartReq, LspStartResp,
-    LspStopReq, LspSymbolDto, LspTextEditDto, SandboxTier, is_invisible_or_control,
+    CMD_LSP_STOP, CMD_LSP_WORKSPACE_SYMBOLS, LspAckResp, LspCodeActionDto, LspCodeActionsReq,
+    LspCodeActionsResp, LspCompletionDto, LspCompletionReq, LspCompletionResp, LspDefinitionReq,
+    LspDefinitionResp, LspDiagnosticDto, LspDiagnosticsReq, LspDiagnosticsResp, LspDidChangeReq,
+    LspDidOpenReq, LspDocSymbolsReq, LspDocSymbolsResp, LspFileEditsDto, LspFormatReq,
+    LspFormatResp, LspHoverReq, LspHoverResp, LspInlayHintDto, LspInlayHintsReq, LspInlayHintsResp,
+    LspLocationDto, LspPosDto, LspRangeDto, LspReferencesReq, LspReferencesResp, LspRenameReq,
+    LspRenameResp, LspSignatureHelpReq, LspSignatureHelpResp, LspSignatureInfoDto, LspStartReq,
+    LspStartResp, LspStopReq, LspSymbolDto, LspTextEditDto, LspWorkspaceSymbolDto,
+    LspWorkspaceSymbolsReq, LspWorkspaceSymbolsResp, SandboxTier, is_invisible_or_control,
 };
 use srx_sandbox::LocalSandboxProvider;
 use std::collections::{BTreeMap, VecDeque};
@@ -59,9 +60,9 @@ impl LspSessionManager {
         }
     }
 
-    /// Returns `true` if `kind` belongs to `CMD_LSP_START..=CMD_LSP_INLAY_HINTS`.
+    /// Returns `true` if `kind` belongs to `CMD_LSP_START..=CMD_LSP_WORKSPACE_SYMBOLS`.
     pub fn is_lsp_opcode(kind: u16) -> bool {
-        (CMD_LSP_START..=CMD_LSP_INLAY_HINTS).contains(&kind)
+        (CMD_LSP_START..=CMD_LSP_WORKSPACE_SYMBOLS).contains(&kind)
     }
 
     /// Shuts down and drops every active sandboxed LSP server.
@@ -137,6 +138,10 @@ impl LspSessionManager {
             CMD_LSP_INLAY_HINTS => {
                 let req: LspInlayHintsReq = decode_json(body)?;
                 encode_json(&self.inlay_hints(req)?)
+            }
+            CMD_LSP_WORKSPACE_SYMBOLS => {
+                let req: LspWorkspaceSymbolsReq = decode_json(body)?;
+                encode_json(&self.workspace_symbols(req)?)
             }
             _ => Err((
                 "unsupported".to_owned(),
@@ -534,6 +539,31 @@ impl LspSessionManager {
                     position: from_pos(h.position),
                     label: self.scrub(&h.label),
                     kind: h.kind,
+                })
+                .collect(),
+        })
+    }
+
+    fn workspace_symbols(
+        &mut self,
+        req: LspWorkspaceSymbolsReq,
+    ) -> Result<LspWorkspaceSymbolsResp, (String, String)> {
+        let raw = {
+            let client = self.require_client(&req.language_id)?;
+            client
+                .workspace_symbols(&req.query)
+                .map_err(|e| ("lsp_error".to_owned(), e.to_string()))?
+        };
+        Ok(LspWorkspaceSymbolsResp {
+            symbols: raw
+                .into_iter()
+                .take(MAX_LSP_SYMBOL_ITEMS)
+                .map(|s| LspWorkspaceSymbolDto {
+                    name: self.scrub(&s.name),
+                    kind: symbol_kind_label(s.kind).to_owned(),
+                    uri: s.location.uri,
+                    line: s.location.range.start.line,
+                    container_name: s.container_name.map(|c| self.scrub(&c)),
                 })
                 .collect(),
         })
