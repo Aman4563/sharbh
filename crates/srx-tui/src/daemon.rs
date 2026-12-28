@@ -4968,12 +4968,60 @@ const TUI_UNIX_O_NONBLOCK: i32 = 0x0800;
 ))]
 const TUI_UNIX_O_NONBLOCK: i32 = 0;
 
+fn sanitize_and_redact_tui_text(input: &str) -> String {
+    use srx_policy::SecretMatcher as _;
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for next in chars.by_ref() {
+                        if ('@'..='~').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(next) = chars.next() {
+                        if next == '\x07' {
+                            break;
+                        }
+                        if next == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    let _ = chars.next();
+                }
+                None => {}
+            }
+            continue;
+        }
+        if srx_proto::is_invisible_format(c) {
+            continue;
+        }
+        if matches!(c, '\r' | '\n' | '\t') {
+            out.push(' ');
+            continue;
+        }
+        if c.is_control() {
+            continue;
+        }
+        out.push(c);
+    }
+    srx_policy::LinearSecretMatcher::new().redact(&out).0
+}
+
 /// Passively previews a confined workspace `orca.yaml` file with `auto_run_denied = true`.
 pub fn preview_tui_orca_yaml(
     path_arg: &str,
     workspace_root: Option<&Path>,
 ) -> Result<String, String> {
-    use srx_policy::SecretMatcher as _;
     use std::io::Read as _;
     use std::path::Component;
 
@@ -4988,6 +5036,12 @@ pub fn preview_tui_orca_yaml(
             trimmed
         }
     };
+    if rel
+        .chars()
+        .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+    {
+        return Err("invalid path: control or BiDi characters rejected".to_owned());
+    }
     if rel.contains('\0') || rel.contains('\\') {
         return Err(format!("invalid path: {rel}"));
     }
@@ -5083,15 +5137,21 @@ pub fn preview_tui_orca_yaml(
     let raw = String::from_utf8(bytes).map_err(|_| format!("file is not valid UTF-8: {rel}"))?;
     let parsed = srx_kit::import_terminal_config(srx_kit::TerminalImportFormat::OrcaYaml, &raw)
         .map_err(|e| format!("invalid orca.yaml: {e}"))?;
-    let theme = parsed.theme_name.as_deref().unwrap_or("default");
+    let safe_rel = sanitize_and_redact_tui_text(rel);
+    let theme = sanitize_and_redact_tui_text(parsed.theme_name.as_deref().unwrap_or("default"));
     let font_size = parsed
         .font_size
         .map_or_else(|| "default".to_owned(), |s| s.to_string());
-    let ignored = parsed.ignored_unsafe_keys.join(", ");
+    let ignored = parsed
+        .ignored_unsafe_keys
+        .iter()
+        .map(|k| sanitize_and_redact_tui_text(k))
+        .collect::<Vec<_>>()
+        .join(", ");
     let summary = format!(
-        "[import-orca] file={rel} theme={theme} font_size={font_size} ignored_unsafe=[{ignored}] auto_run_denied=true"
+        "[import-orca] file={safe_rel} theme={theme} font_size={font_size} ignored_unsafe=[{ignored}] auto_run_denied=true"
     );
-    Ok(srx_policy::LinearSecretMatcher::new().redact(&summary).0)
+    Ok(sanitize_and_redact_tui_text(&summary))
 }
 
 #[cfg(test)]
@@ -5233,6 +5293,40 @@ mod approval_binding_tests {
 
         let _ = std::fs::remove_dir_all(&dir);
         assert!(resolve_tui_skill_topic("missing-topic-xyz", None).is_err());
+    }
+
+    #[test]
+    fn preview_tui_orca_yaml_rejects_bidi_paths_and_sanitizes_before_redacting() {
+        let dir =
+            std::env::temp_dir().join(format!("srx-tui-import-orca-san-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir failed: {e}"));
+
+        // BiDi/control characters in path_arg are rejected.
+        assert!(preview_tui_orca_yaml("orca\u{202E}.yaml", Some(&dir)).is_err());
+        assert!(preview_tui_orca_yaml("orca\x1b.yaml", Some(&dir)).is_err());
+
+        // ANSI escapes and BiDi-split secrets in theme / unsafe keys are stripped before redaction.
+        let bidi_secret = format!("{}ghp_\u{200B}1234567890abcdefghijklmnop", "tok=");
+        let raw = format!(
+            "theme: \"\x1b]52;c;ZXY=\x07\x1b[31m{bidi_secret}\x1b[0m\"\nfont_size: 14\nhooks: echo x\n"
+        );
+        std::fs::write(dir.join("orca.yaml"), raw)
+            .unwrap_or_else(|e| panic!("write orca.yaml failed: {e}"));
+        let summary =
+            preview_tui_orca_yaml("", Some(&dir)).unwrap_or_else(|e| panic!("preview failed: {e}"));
+        assert!(!summary.contains('\x1b'), "unexpected ESC in: {summary}");
+        assert!(
+            !summary.contains('\u{200B}'),
+            "unexpected ZWSP in: {summary}"
+        );
+        assert!(
+            !summary.contains("1234567890abcdefghijklmnop"),
+            "secret leaked in: {summary}"
+        );
+        assert!(summary.contains("hooks"), "got: {summary}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

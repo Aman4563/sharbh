@@ -28,6 +28,54 @@ use std::path::Path;
 
 const MAX_ORCA_MAILBOX_CACHED: usize = 32;
 
+pub(crate) fn sanitize_and_redact_orca_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for next in chars.by_ref() {
+                        if ('@'..='~').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(next) = chars.next() {
+                        if next == '\x07' {
+                            break;
+                        }
+                        if next == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    let _ = chars.next();
+                }
+                None => {}
+            }
+            continue;
+        }
+        if srx_proto::is_invisible_format(c) {
+            continue;
+        }
+        if matches!(c, '\r' | '\n' | '\t') {
+            out.push(' ');
+            continue;
+        }
+        if c.is_control() {
+            continue;
+        }
+        out.push(c);
+    }
+    LinearSecretMatcher::new().redact(&out).0
+}
+
 impl SharbhDesktopView {
     /// Approves or denies one pending approval item (blocked in TV kiosk mode).
     pub fn decide_approval(
@@ -244,7 +292,9 @@ impl SharbhDesktopView {
                 "unexpected srxd response for SendMailbox".to_owned(),
             ));
         };
-        msg.body = LinearSecretMatcher::new().redact(&msg.body).0;
+        msg.sender = sanitize_and_redact_orca_text(&msg.sender);
+        msg.recipient = sanitize_and_redact_orca_text(&msg.recipient);
+        msg.body = sanitize_and_redact_orca_text(&msg.body);
         self.last_orca_mailbox.push(msg.clone());
         if self.last_orca_mailbox.len() > MAX_ORCA_MAILBOX_CACHED {
             let excess = self.last_orca_mailbox.len() - MAX_ORCA_MAILBOX_CACHED;
@@ -278,9 +328,10 @@ impl SharbhDesktopView {
                 "unexpected srxd response for CheckMailbox".to_owned(),
             ));
         };
-        let matcher = LinearSecretMatcher::new();
         for msg in &mut msgs {
-            msg.body = matcher.redact(&msg.body).0;
+            msg.sender = sanitize_and_redact_orca_text(&msg.sender);
+            msg.recipient = sanitize_and_redact_orca_text(&msg.recipient);
+            msg.body = sanitize_and_redact_orca_text(&msg.body);
         }
         let start = msgs.len().saturating_sub(MAX_ORCA_MAILBOX_CACHED);
         self.last_orca_mailbox = msgs[start..].to_vec();

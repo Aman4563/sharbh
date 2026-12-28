@@ -1645,14 +1645,21 @@ fn render_agents_body(
         );
     }
     if let Some(preview) = view.shell.last_orca_import_preview() {
-        let theme = preview.theme_name.as_deref().unwrap_or("default");
+        let theme = super::rpc::sanitize_and_redact_orca_text(
+            preview.theme_name.as_deref().unwrap_or("default"),
+        );
         let font_size = preview
             .font_size
             .map_or_else(|| "default".to_owned(), |s| s.to_string());
         let ignored = if preview.ignored_unsafe_keys.is_empty() {
             "none".to_owned()
         } else {
-            preview.ignored_unsafe_keys.join(", ")
+            preview
+                .ignored_unsafe_keys
+                .iter()
+                .map(|k| super::rpc::sanitize_and_redact_orca_text(k))
+                .collect::<Vec<_>>()
+                .join(", ")
         };
         col = col.child(
             div()
@@ -1696,6 +1703,9 @@ fn render_agents_body(
                     .child(format!("Orca Mailbox ({})", view.last_orca_mailbox.len())),
             );
         for msg in view.last_orca_mailbox.iter().rev().take(10) {
+            let sender = super::rpc::sanitize_and_redact_orca_text(&msg.sender);
+            let recipient = super::rpc::sanitize_and_redact_orca_text(&msg.recipient);
+            let body = super::rpc::sanitize_and_redact_orca_text(&msg.body);
             mailbox = mailbox.child(
                 div()
                     .px_2()
@@ -1704,7 +1714,7 @@ fn render_agents_body(
                     .bg(rgba8(chrome.bg_elevated))
                     .text_xs()
                     .text_color(rgba8(chrome.fg_primary))
-                    .child(format!("{} -> {}: {}", msg.sender, msg.recipient, msg.body)),
+                    .child(format!("{sender} -> {recipient}: {body}")),
             );
         }
         col = col.child(mailbox);

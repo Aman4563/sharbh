@@ -5273,6 +5273,22 @@ fn orca_gpui_methods_enforce_tv_kiosk_readonly_and_preview_import_fail_closed() 
 }
 
 #[test]
+fn orca_gpui_sanitize_and_redact_strips_ansi_bidi_and_split_secrets() {
+    let bidi_secret = format!("{}ghp_\u{200B}1234567890abcdefghijklmnop", "tok=");
+    let raw = format!("\x1b]52;c;ZXY=\x07\x1b[31magent\u{202E}\u{E0041}\x1b[0m {bidi_secret}");
+    let clean = crate::gpui::rpc::sanitize_and_redact_orca_text(&raw);
+    assert!(!clean.contains('\x1b'), "unexpected ESC in: {clean}");
+    assert!(!clean.contains('\u{202E}'), "unexpected RLO in: {clean}");
+    assert!(!clean.contains('\u{E0041}'), "unexpected tag in: {clean}");
+    assert!(!clean.contains('\u{200B}'), "unexpected ZWSP in: {clean}");
+    assert!(
+        !clean.contains("1234567890abcdefghijklmnop"),
+        "secret leaked in: {clean}"
+    );
+    assert!(clean.contains("agent"), "got: {clean}");
+}
+
+#[test]
 fn orca_gpui_preview_reads_workspace_file_and_rejects_symlinks() {
     let dir = std::env::temp_dir().join(format!("srx-ui-orca-preview-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
