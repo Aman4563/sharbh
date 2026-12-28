@@ -2509,7 +2509,7 @@ pub fn effective_kv_layer_tokens_for_range(
             .or_else(|| {
                 matches!(
                     summary.architecture.as_str(),
-                    "olmo2" | "exaone4" | "cohere2"
+                    "olmo2" | "exaone4" | "cohere2" | "llama4"
                 )
                 .then_some(4)
             })
@@ -3729,6 +3729,16 @@ mod tests {
         assert_eq!(
             eff_cohere2,
             6 * (4_096 + super::SWA_RING_SLACK_TOKENS as u128) + 2 * 16_384
+        );
+
+        let mut llama4_swa = dense.clone();
+        llama4_swa.architecture = "llama4".to_owned();
+        llama4_swa.sliding_window = Some(8_192);
+        llama4_swa.sliding_window_pattern = None;
+        let eff_llama4 = super::effective_kv_layer_tokens_for_range(&llama4_swa, 0, 8, 16_384);
+        assert_eq!(
+            eff_llama4,
+            6 * (8_192 + super::SWA_RING_SLACK_TOKENS as u128) + 2 * 16_384
         );
 
         let mut gpt_oss_swa = dense.clone();

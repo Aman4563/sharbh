@@ -97,6 +97,9 @@ pub struct ArchSpec {
     pub no_rope_layer_step: Option<usize>,
     pub attn_temp_scale: Option<(f32, usize)>,
     pub use_layer_norm: bool,
+    pub chunked_attn: bool,
+    pub use_post_rope_qk_l2_norm: bool,
+    pub interleave_moe_layer_step: Option<usize>,
 }
 
 fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
@@ -124,12 +127,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "cohere2" => Some("cohere2"),
         "phimoe" => Some("phimoe"),
         "arcee" => Some("arcee"),
+        "llama4" => Some("llama4"),
+        "nemotron" => Some("nemotron"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -137,7 +142,9 @@ impl ArchSpec {
 
         let raw_expert_count =
             meta_u32(ct, &format!("{prefix}.expert_count")).unwrap_or(0) as usize;
-        if matches!(arch, "olmoe" | "glm4moe" | "gpt-oss" | "phimoe") && raw_expert_count <= 1 {
+        if matches!(arch, "olmoe" | "glm4moe" | "gpt-oss" | "phimoe" | "llama4")
+            && raw_expert_count <= 1
+        {
             candle_core::bail!("{arch} requires expert_count > 1, got {raw_expert_count}");
         }
         if raw_expert_count > MAX_GQA_EXPERTS {
@@ -228,7 +235,7 @@ impl ArchSpec {
             .map(|v| v as usize)
             .unwrap_or(DEFAULT_MAX_CONTEXT)
             .max(1);
-        let use_layer_norm = matches!(arch, "starcoder2" | "command-r" | "cohere2");
+        let use_layer_norm = matches!(arch, "starcoder2" | "command-r" | "cohere2" | "nemotron");
         let norm_eps_key = if use_layer_norm {
             format!("{prefix}.attention.layer_norm_epsilon")
         } else {
@@ -249,8 +256,17 @@ impl ArchSpec {
         if !rope_freq_base.is_finite() || rope_freq_base <= 0.0 {
             candle_core::bail!("invalid rope_freq_base={rope_freq_base}");
         }
-        let sliding_window = meta_u32(ct, &format!("{prefix}.attention.sliding_window"))
-            .and_then(|v| (v > 0).then_some(v as usize));
+        let sliding_window = if arch == "llama4" {
+            match meta_u32(ct, "llama4.attention.sliding_window") {
+                Some(0) => None,
+                Some(v) => Some(v as usize),
+                None => Some(8_192),
+            }
+        } else {
+            meta_u32(ct, &format!("{prefix}.attention.sliding_window"))
+                .and_then(|v| (v > 0).then_some(v as usize))
+        };
+        let chunked_attn = arch == "llama4" && sliding_window.is_some();
         let rope_freq_base_local = if arch == "gemma3" {
             let local = meta_f32(ct, "gemma3.rope.local_freq_base")
                 .map(f64::from)
@@ -259,7 +275,7 @@ impl ArchSpec {
                 candle_core::bail!("invalid rope_freq_base_local={local}");
             }
             Some(local)
-        } else if matches!(arch, "olmo2" | "gpt-oss") && sliding_window.is_some() {
+        } else if matches!(arch, "olmo2" | "gpt-oss" | "llama4") && sliding_window.is_some() {
             let local = meta_f32(ct, &format!("{prefix}.rope.freq_base_swa"))
                 .map(f64::from)
                 .unwrap_or(rope_freq_base);
@@ -304,10 +320,11 @@ impl ArchSpec {
                 | "gpt-oss"
                 | "seed_oss"
                 | "phimoe"
+                | "nemotron"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
-                "glm4moe" => MoeGatingFunc::Sigmoid,
+                "glm4moe" | "llama4" => MoeGatingFunc::Sigmoid,
                 "gpt-oss" => MoeGatingFunc::SoftmaxWeight,
                 _ => MoeGatingFunc::Softmax,
             },
@@ -328,29 +345,40 @@ impl ArchSpec {
                 "invalid leading_dense_block_count={leading_dense_block_count} > block_count={block_count}"
             );
         }
+        let interleave_moe_layer_step = if arch == "llama4" {
+            match meta_u32(ct, "llama4.interleave_moe_layer_step") {
+                Some(0) => candle_core::bail!("invalid interleave_moe_layer_step=0"),
+                Some(step) => Some(step as usize),
+                None => Some(1),
+            }
+        } else {
+            None
+        };
         let qk_norm_full_proj = matches!(arch, "olmo2" | "olmoe");
-        let sliding_window_pattern =
-            if matches!(arch, "gemma3" | "olmo2" | "exaone4" | "gpt-oss" | "cohere2") {
-                let raw_pat = meta_u32(ct, &format!("{prefix}.attention.sliding_window_pattern"))
-                    .or_else(|| meta_u32(ct, &format!("{prefix}.attention.sliding_window_type")));
-                if raw_pat == Some(0) {
-                    candle_core::bail!("invalid sliding_window_pattern=0");
-                }
-                let default_pat = if arch == "gpt-oss" {
-                    2
-                } else if matches!(arch, "olmo2" | "exaone4" | "cohere2") {
-                    4
-                } else {
-                    6
-                };
-                match raw_pat {
-                    Some(p) => Some(p as usize),
-                    None if sliding_window.is_some() => Some(default_pat),
-                    None => None,
-                }
+        let sliding_window_pattern = if matches!(
+            arch,
+            "gemma3" | "olmo2" | "exaone4" | "gpt-oss" | "cohere2" | "llama4"
+        ) {
+            let raw_pat = meta_u32(ct, &format!("{prefix}.attention.sliding_window_pattern"))
+                .or_else(|| meta_u32(ct, &format!("{prefix}.attention.sliding_window_type")));
+            if raw_pat == Some(0) {
+                candle_core::bail!("invalid sliding_window_pattern=0");
+            }
+            let default_pat = if arch == "gpt-oss" {
+                2
+            } else if matches!(arch, "olmo2" | "exaone4" | "cohere2" | "llama4") {
+                4
             } else {
-                None
+                6
             };
+            match raw_pat {
+                Some(p) => Some(p as usize),
+                None if sliding_window.is_some() => Some(default_pat),
+                None => None,
+            }
+        } else {
+            None
+        };
         let embed_scale = if arch == "gemma3" {
             (embedding_length as f32).sqrt()
         } else if matches!(arch, "granite" | "granitemoe") {
@@ -377,7 +405,7 @@ impl ArchSpec {
         };
         let attn_scale_override = if matches!(
             arch,
-            "granite" | "granitemoe" | "smollm3" | "mistral3" | "seed_oss" | "arcee"
+            "granite" | "granitemoe" | "smollm3" | "mistral3" | "seed_oss" | "arcee" | "llama4"
         ) {
             match meta_f32(ct, &format!("{prefix}.attention.scale")) {
                 Some(s) => {
@@ -396,6 +424,12 @@ impl ArchSpec {
                 Some(0) => candle_core::bail!("invalid no_rope_layer_step=0"),
                 Some(step) => Some(step as usize),
                 None => Some(4),
+            }
+        } else if arch == "llama4" && sliding_window.is_some() {
+            match meta_u32(ct, "llama4.rope.no_rope_layer_step") {
+                Some(0) => None,
+                Some(step) => Some(step as usize),
+                None => sliding_window_pattern,
             }
         } else if matches!(arch, "exaone4" | "cohere2") && sliding_window.is_some() {
             sliding_window_pattern
@@ -419,9 +453,22 @@ impl ArchSpec {
                 }
                 _ => None,
             }
+        } else if arch == "llama4"
+            && let Some(sw) = sliding_window
+            && no_rope_layer_step.is_some()
+        {
+            match meta_f32(ct, "llama4.attention.temperature_scale") {
+                Some(s) if !s.is_finite() || s < 0.0 => {
+                    candle_core::bail!("invalid attention.temperature_scale={s}");
+                }
+                Some(s) if s > 0.0 => Some((s, sw)),
+                Some(_) => None,
+                None => Some((0.1, sw)),
+            }
         } else {
             None
         };
+        let use_post_rope_qk_l2_norm = arch == "llama4" && expert_count != 128;
         let residual_scale = if matches!(arch, "granite" | "granitemoe") {
             let rs = meta_f32(ct, &format!("{prefix}.residual_scale")).unwrap_or(1.0);
             if !rs.is_finite() || rs <= 0.0 {
@@ -476,6 +523,9 @@ impl ArchSpec {
             no_rope_layer_step,
             attn_temp_scale,
             use_layer_norm,
+            chunked_attn,
+            use_post_rope_qk_l2_norm,
+            interleave_moe_layer_step,
         })
     }
 
@@ -1072,13 +1122,26 @@ fn build_attn_mask_plan(
     head_dim: usize,
     n_head: usize,
     sliding_window: Option<usize>,
+    chunked: bool,
     use_metal_sdpa: bool,
     kv_dtype: DType,
     device: &Device,
 ) -> candle_core::Result<AttnMaskPlan> {
-    let k_start = sliding_window.map_or(0, |w| index_pos.saturating_sub(w.saturating_sub(1)));
+    let k_start = sliding_window.map_or(0, |w| {
+        if chunked {
+            (index_pos / w) * w
+        } else {
+            index_pos.saturating_sub(w.saturating_sub(1))
+        }
+    });
     let eff_kv_len = kv_len - k_start;
-    let swa_active = sliding_window.is_some_and(|w| kv_len > w);
+    let swa_active = sliding_window.is_some_and(|w| {
+        if chunked {
+            index_pos / w != (kv_len - 1) / w
+        } else {
+            kv_len > w
+        }
+    });
 
     let cpu_mask = if seq_len > 1 && !use_metal_sdpa {
         Some(build_additive_causal_mask_f32(
@@ -1086,6 +1149,7 @@ fn build_attn_mask_plan(
             index_pos,
             k_start,
             sliding_window,
+            chunked,
             device,
         )?)
     } else {
@@ -1095,8 +1159,14 @@ fn build_attn_mask_plan(
         && use_metal_sdpa
         && (swa_active || metal_sdpa_causal_overruns(head_dim, seq_len, eff_kv_len))
     {
-        let m_f32 =
-            build_additive_causal_mask_f32(seq_len, index_pos, k_start, sliding_window, device)?;
+        let m_f32 = build_additive_causal_mask_f32(
+            seq_len,
+            index_pos,
+            k_start,
+            sliding_window,
+            chunked,
+            device,
+        )?;
         let m_typed = if m_f32.dtype() != kv_dtype {
             m_f32.to_dtype(kv_dtype)?
         } else {
@@ -1131,7 +1201,7 @@ struct GqaLayer {
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, and Arcee.
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, and Nemotron.
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -1181,7 +1251,8 @@ impl GqaModel {
             reader,
             "output_norm.weight",
             spec.use_layer_norm,
-            matches!(spec.arch.as_str(), "starcoder2" | "phimoe").then_some("output_norm.bias"),
+            matches!(spec.arch.as_str(), "starcoder2" | "phimoe" | "nemotron")
+                .then_some("output_norm.bias"),
             spec.rms_norm_eps,
             device,
         )?;
@@ -1779,7 +1850,8 @@ impl GqaStage {
                 reader,
                 "output_norm.weight",
                 spec.use_layer_norm,
-                matches!(spec.arch.as_str(), "starcoder2" | "phimoe").then_some("output_norm.bias"),
+                matches!(spec.arch.as_str(), "starcoder2" | "phimoe" | "nemotron")
+                    .then_some("output_norm.bias"),
                 spec.rms_norm_eps,
                 device,
             )?;
@@ -2849,7 +2921,7 @@ fn load_gqa_layers<R: Read + Seek>(
             )
         } else if spec.arch == "exaone4" {
             (None, None)
-        } else if spec.arch == "starcoder2" {
+        } else if matches!(spec.arch.as_str(), "starcoder2" | "nemotron") {
             (
                 Some(load_norm_layer(
                     ct,
@@ -2928,12 +3000,16 @@ fn load_gqa_layers<R: Read + Seek>(
             )
         };
 
-        let is_moe_layer = spec.expert_count > 1
-            && layer_idx >= spec.leading_dense_block_count
-            && (matches!(spec.arch.as_str(), "glm4moe" | "gpt-oss" | "phimoe")
-                || ct
-                    .tensor_infos
-                    .contains_key(&format!("{pfx}.ffn_gate_inp.weight")));
+        let is_moe_layer = if let Some(step) = spec.interleave_moe_layer_step {
+            spec.expert_count > 1 && (layer_idx + 1).is_multiple_of(step)
+        } else {
+            spec.expert_count > 1
+                && layer_idx >= spec.leading_dense_block_count
+                && (matches!(spec.arch.as_str(), "glm4moe" | "gpt-oss" | "phimoe")
+                    || ct
+                        .tensor_infos
+                        .contains_key(&format!("{pfx}.ffn_gate_inp.weight")))
+        };
         let ffn = if is_moe_layer {
             let router = QMatMul::from_qtensor(ct.tensor(
                 reader,
@@ -3122,7 +3198,7 @@ fn load_gqa_layers<R: Read + Seek>(
                 weights_scale: spec.expert_weights_scale,
                 shared_expert,
             }))
-        } else if matches!(spec.arch.as_str(), "starcoder2" | "arcee") {
+        } else if matches!(spec.arch.as_str(), "starcoder2" | "arcee" | "nemotron") {
             let up_name = format!("{pfx}.ffn_up.weight");
             let down_name = format!("{pfx}.ffn_down.weight");
             let up_q = ct.tensor(reader, &up_name, device)?;
@@ -3175,7 +3251,7 @@ fn load_gqa_layers<R: Read + Seek>(
                 },
                 down: QMatMul::from_qtensor(down_q)?,
                 down_b,
-                activation: if spec.arch == "arcee" {
+                activation: if matches!(spec.arch.as_str(), "arcee" | "nemotron") {
                     FfnActivation::ReluSqr
                 } else {
                     FfnActivation::GeluTanh
@@ -3243,7 +3319,7 @@ fn load_gqa_layers<R: Read + Seek>(
                 )
             } else if matches!(
                 spec.arch.as_str(),
-                "glm4moe" | "starcoder2" | "gpt-oss" | "seed_oss"
+                "glm4moe" | "starcoder2" | "gpt-oss" | "seed_oss" | "nemotron"
             ) {
                 // These arches reuse post_attention_norm as pre-FFN norm or are pure pre-norm.
                 (None, None)
@@ -3379,6 +3455,7 @@ fn run_gqa_layers(
             spec.head_dim,
             n_head,
             None,
+            false,
             use_metal_sdpa,
             kv_dtype,
             device,
@@ -3394,6 +3471,7 @@ fn run_gqa_layers(
             spec.head_dim,
             n_head,
             spec.sliding_window,
+            spec.chunked_attn,
             use_metal_sdpa,
             kv_dtype,
             device,
@@ -3406,10 +3484,11 @@ fn run_gqa_layers(
         let mut scales = Vec::with_capacity(seq_len);
         let floor_f64 = floor_scale as f64;
         let ts_f64 = f64::from(temp_scale);
+        let offset = if spec.arch == "llama4" { 1.0 } else { 0.0 };
         for i in 0..seq_len {
             let pos = (index_pos + i) as f64;
-            let s = (((pos / floor_f64).floor() + 1.0).ln() * ts_f64 + 1.0) as f32;
-            scales.push(s);
+            let s = (((pos + offset) / floor_f64).floor() + 1.0).ln() * ts_f64 + 1.0;
+            scales.push(s as f32);
         }
         Some(Tensor::from_vec(scales, (1, 1, seq_len, 1), device)?)
     } else {
@@ -3444,6 +3523,7 @@ fn run_gqa_layers(
             && layer.k_norm.is_none()
             && !layer.skip_rope
             && q_temp_scale.is_none()
+            && !spec.use_post_rope_qk_l2_norm
             && layer_rope.cos_f16.is_some()
             && layer_rope.sin_f16.is_some()
             && matches!(
@@ -3600,7 +3680,7 @@ fn run_gqa_layers(
                 }
             }
 
-            let (mut q, k) = if layer.skip_rope {
+            let (mut q, mut k) = if layer.skip_rope {
                 (q, k)
             } else {
                 (
@@ -3620,8 +3700,20 @@ fn run_gqa_layers(
                     )?,
                 )
             };
-            if let Some(ref ts) = q_temp_scale {
+            if let Some(ref ts) = q_temp_scale
+                && (spec.arch != "llama4" || layer.skip_rope)
+            {
                 q = q.broadcast_mul(ts)?;
+            }
+            if spec.use_post_rope_qk_l2_norm && !layer.skip_rope {
+                let q_var = q.sqr()?.mean_keepdim(D::Minus1)?;
+                q = q
+                    .broadcast_div(&(q_var + spec.rms_norm_eps)?.sqrt()?)?
+                    .contiguous()?;
+                let k_var = k.sqr()?.mean_keepdim(D::Minus1)?;
+                k = k
+                    .broadcast_div(&(k_var + spec.rms_norm_eps)?.sqrt()?)?
+                    .contiguous()?;
             }
 
             let k_kv = if k.dtype() != kv_dtype {
@@ -3798,6 +3890,7 @@ fn build_additive_causal_mask_f32(
     index_pos: usize,
     k_start: usize,
     sliding_window: Option<usize>,
+    chunked: bool,
     device: &Device,
 ) -> candle_core::Result<Tensor> {
     if seq_len == 0 {
@@ -3815,7 +3908,13 @@ fn build_additive_causal_mask_f32(
     let mut data = vec![0.0f32; total_elems];
     for row in 0..seq_len {
         let q_pos = index_pos + row;
-        let min_key = sliding_window.map_or(0, |w| q_pos.saturating_sub(w.saturating_sub(1)));
+        let min_key = sliding_window.map_or(0, |w| {
+            if chunked {
+                (q_pos / w) * w
+            } else {
+                q_pos.saturating_sub(w.saturating_sub(1))
+            }
+        });
         for col in 0..eff_kv_len {
             let k_pos = k_start + col;
             if k_pos > q_pos || k_pos < min_key {

@@ -43,6 +43,7 @@ const INSTRUCT_EOT_TOKENS: &[&str] = &[
     "<|return|>",
     "<seed:eos>",
     "<|END_OF_TURN_TOKEN|>",
+    "<|eot|>",
 ];
 
 fn is_supported_gguf_arch(arch: &str) -> bool {
@@ -72,6 +73,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "cohere2"
             | "phimoe"
             | "arcee"
+            | "llama4"
+            | "nemotron"
     )
 }
 
@@ -259,6 +262,7 @@ impl QuantizedModel {
 enum ChatTemplateStyle {
     ChatMl,
     Llama3,
+    Llama4,
     Glm4,
     Harmony,
     Phi3,
@@ -1118,7 +1122,7 @@ fn collect_stop_tokens(
     (stops, eot)
 }
 
-/// Detects `ChatML`, `Llama-3`, `Glm4`, `Harmony`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Exaone`, `SeedOss`, `CommandR`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
+/// Detects `ChatML`, `Llama-3`, `Llama-4`, `Glm4`, `Harmony`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Exaone`, `SeedOss`, `CommandR`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
 fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateStyle, bool) {
     let has_tok = |t: &str| tokenizer.token_to_id(t).is_some_and(|id| id < vocab_u32);
     let has_think = has_tok("<think>") && has_tok("</think>");
@@ -1129,6 +1133,8 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         && has_tok("<|eot_id|>")
     {
         (ChatTemplateStyle::Llama3, has_think)
+    } else if has_tok("<|header_start|>") && has_tok("<|header_end|>") && has_tok("<|eot|>") {
+        (ChatTemplateStyle::Llama4, has_think)
     } else if has_tok("[gMASK]")
         && has_tok("<sop>")
         && has_tok("<|user|>")
@@ -1201,6 +1207,15 @@ fn format_instruct_prompt<'a>(
             } else {
                 std::borrow::Cow::Owned(format!(
                     "<|start_header_id|>user<|end_header_id|>\n\n{prompt}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+                ))
+            }
+        }
+        ChatTemplateStyle::Llama4 => {
+            if prompt.contains("<|header_start|>") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else {
+                std::borrow::Cow::Owned(format!(
+                    "<|header_start|>user<|header_end|>\n\n{prompt}<|eot|><|header_start|>assistant<|header_end|>\n\n"
                 ))
             }
         }
@@ -1538,6 +1553,8 @@ fn load_weights_on_device(
         "cohere2" => Some("cohere2"),
         "phimoe" => Some("phimoe"),
         "arcee" => Some("arcee"),
+        "llama4" => Some("llama4"),
+        "nemotron" => Some("nemotron"),
         _ => None,
     };
     let n_expert = prefix
@@ -1568,6 +1585,8 @@ fn load_weights_on_device(
                     | "cohere2"
                     | "phimoe"
                     | "arcee"
+                    | "llama4"
+                    | "nemotron"
             )
             || n_expert > 1)
     {
@@ -2049,6 +2068,17 @@ mod tests {
             (ChatTemplateStyle::Llama3, false)
         );
 
+        let mut llama4_vocab = Vocab::default();
+        llama4_vocab.insert("<|header_start|>".to_owned(), 0u32);
+        llama4_vocab.insert("<|header_end|>".to_owned(), 1u32);
+        llama4_vocab.insert("<|eot|>".to_owned(), 2u32);
+        let llama4_tok = Tokenizer::new(BPE::new(llama4_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&llama4_tok, 3),
+            (ChatTemplateStyle::Llama4, false)
+        );
+        assert!(super::INSTRUCT_EOT_TOKENS.contains(&"<|eot|>"));
+
         let mut phi3_vocab = Vocab::default();
         phi3_vocab.insert("<|user|>".to_owned(), 0u32);
         phi3_vocab.insert("<|assistant|>".to_owned(), 1u32);
@@ -2239,6 +2269,39 @@ mod tests {
                 &wrapped_l3
             ),
             wrapped_l3
+        );
+
+        // Llama-4 wrapping, EditPredict raw preservation, and idempotency.
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Llama4,
+                false,
+                ModelIntent::EditPredict,
+                &json_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_l4 = format_instruct_prompt(
+            ChatTemplateStyle::Llama4,
+            false,
+            ModelIntent::Quick,
+            &json_g,
+            "hi",
+        );
+        assert_eq!(
+            wrapped_l4,
+            "<|header_start|>user<|header_end|>\n\nhi<|eot|><|header_start|>assistant<|header_end|>\n\n"
+        );
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Llama4,
+                false,
+                ModelIntent::Quick,
+                &json_g,
+                &wrapped_l4
+            ),
+            wrapped_l4
         );
 
         // Phi3 wrapping, EditPredict raw preservation, and idempotency.
