@@ -544,6 +544,21 @@ impl DesktopShell {
         }
     }
 
+    /// Decodes a 17-byte LE DTN telemetry frame onto `proximity_view`, enforcing `AirgapLocal`.
+    pub fn apply_dtn_telemetry_wire(&mut self, raw: &[u8]) -> Result<(), String> {
+        let updated = self.proximity_view.clone().with_dtn_telemetry_wire(raw)?;
+        self.set_proximity_view(updated);
+        Ok(())
+    }
+
+    /// Encodes the active DTN telemetry state into 17 LE bytes (`[0; 17]` under `AirgapLocal`).
+    pub fn dtn_telemetry_wire(&self) -> Result<[u8; srx_kit::DTN_TELEMETRY_WIRE_BYTES], String> {
+        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
+            return Ok([0u8; srx_kit::DTN_TELEMETRY_WIRE_BYTES]);
+        }
+        self.proximity_view.to_dtn_telemetry_wire()
+    }
+
     /// Updates compute-mesh posture while enforcing `AirgapLocal` fail-closed override.
     pub fn set_mesh_banner(&mut self, banner: srx_kit::MeshBannerState) {
         if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {

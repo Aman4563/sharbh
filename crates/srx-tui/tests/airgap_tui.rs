@@ -101,6 +101,30 @@ fn tui_proximity_disclosure_line_respects_airgap_override() {
 
     app.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Partial);
     assert_eq!(app.proximity_disclosure_line(), None);
+
+    // Binary 17-byte DTN telemetry wire codec respects AirgapLocal override and rejects malformed frames.
+    let wire: [u8; srx_kit::DTN_TELEMETRY_WIRE_BYTES] =
+        [2, 5, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0];
+    assert!(app.apply_dtn_telemetry_wire(&wire).is_ok());
+    assert_eq!(app.proximity_disclosure_line(), None);
+    assert_eq!(
+        app.dtn_telemetry_wire(),
+        Ok([0u8; srx_kit::DTN_TELEMETRY_WIRE_BYTES])
+    );
+
+    app.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Clear);
+    app.set_proximity_view(ProximitySurfaceView::active(900, None));
+    assert!(app.apply_dtn_telemetry_wire(&wire).is_ok());
+    assert!(
+        app.proximity_disclosure_line()
+            .as_deref()
+            .is_some_and(|s| s.contains("[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1"))
+    );
+    assert_eq!(app.dtn_telemetry_wire(), Ok(wire));
+    assert!(app.apply_dtn_telemetry_wire(&wire[..16]).is_err());
+    let mut bad_mode = wire;
+    bad_mode[0] = 9;
+    assert!(app.apply_dtn_telemetry_wire(&bad_mode).is_err());
 }
 
 #[test]

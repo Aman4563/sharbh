@@ -68,6 +68,29 @@ fn desktop_shell_enforces_posture_badges_and_airgap_override() {
     // Lane B diff sanitization strips ANSI escapes and BiDi overrides.
     let raw = "\x1b[31m-secret\x1b[0m\u{202E}rlo\n+ok";
     assert_eq!(sanitize_lane_b_display(raw), "-secretrlo\n+ok");
+
+    // Binary 17-byte DTN telemetry wire codec respects AirgapLocal override and rejects malformed frames.
+    let wire: [u8; srx_kit::DTN_TELEMETRY_WIRE_BYTES] =
+        [2, 5, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0];
+    assert!(shell.apply_dtn_telemetry_wire(&wire).is_ok());
+    assert_eq!(shell.dtn_spool_summary(), None);
+    assert_eq!(
+        shell.dtn_telemetry_wire(),
+        Ok([0u8; srx_kit::DTN_TELEMETRY_WIRE_BYTES])
+    );
+
+    shell.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Clear);
+    shell.set_proximity_view(ProximitySurfaceView::active(1_200, None));
+    assert!(shell.apply_dtn_telemetry_wire(&wire).is_ok());
+    assert_eq!(
+        shell.dtn_spool_summary().as_deref(),
+        Some("[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1")
+    );
+    assert_eq!(shell.dtn_telemetry_wire(), Ok(wire));
+    assert!(shell.apply_dtn_telemetry_wire(&wire[..16]).is_err());
+    let mut bad_mode = wire;
+    bad_mode[0] = 9;
+    assert!(shell.apply_dtn_telemetry_wire(&bad_mode).is_err());
 }
 
 #[cfg(unix)]
