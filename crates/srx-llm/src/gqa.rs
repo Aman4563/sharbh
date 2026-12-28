@@ -122,12 +122,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "seed_oss" => Some("seed_oss"),
         "command-r" => Some("command-r"),
         "cohere2" => Some("cohere2"),
+        "phimoe" => Some("phimoe"),
+        "arcee" => Some("arcee"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -135,7 +137,7 @@ impl ArchSpec {
 
         let raw_expert_count =
             meta_u32(ct, &format!("{prefix}.expert_count")).unwrap_or(0) as usize;
-        if matches!(arch, "olmoe" | "glm4moe" | "gpt-oss") && raw_expert_count <= 1 {
+        if matches!(arch, "olmoe" | "glm4moe" | "gpt-oss" | "phimoe") && raw_expert_count <= 1 {
             candle_core::bail!("{arch} requires expert_count > 1, got {raw_expert_count}");
         }
         if raw_expert_count > MAX_GQA_EXPERTS {
@@ -152,7 +154,13 @@ impl ArchSpec {
                 .or_else(|| meta_bool(ct, &format!("{prefix}.expert_weights_norm")))
                 .unwrap_or(matches!(
                     arch,
-                    "llama" | "mistral" | "mistral3" | "qwen3" | "qwen3moe" | "granitemoe"
+                    "llama"
+                        | "mistral"
+                        | "mistral3"
+                        | "qwen3"
+                        | "qwen3moe"
+                        | "granitemoe"
+                        | "phimoe"
                 ));
             (raw_expert_count, used, norm)
         } else {
@@ -295,6 +303,7 @@ impl ArchSpec {
                 | "exaone4"
                 | "gpt-oss"
                 | "seed_oss"
+                | "phimoe"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
@@ -368,7 +377,7 @@ impl ArchSpec {
         };
         let attn_scale_override = if matches!(
             arch,
-            "granite" | "granitemoe" | "smollm3" | "mistral3" | "seed_oss"
+            "granite" | "granitemoe" | "smollm3" | "mistral3" | "seed_oss" | "arcee"
         ) {
             match meta_f32(ct, &format!("{prefix}.attention.scale")) {
                 Some(s) => {
@@ -581,20 +590,51 @@ impl NormLayer {
 #[derive(Debug)]
 struct RmsNorm {
     weight: Tensor,
+    bias: Option<Tensor>,
     eps: f32,
 }
 
 impl RmsNorm {
     fn from_qtensor(q: QTensor, eps: f64) -> candle_core::Result<Self> {
+        Self::from_qtensor_with_bias(q, None, eps)
+    }
+
+    fn from_qtensor_with_bias(
+        q: QTensor,
+        b: Option<QTensor>,
+        eps: f64,
+    ) -> candle_core::Result<Self> {
         let weight = q.dequantize(&q.device())?.to_dtype(DType::F32)?;
+        if weight.rank() != 1 {
+            candle_core::bail!("rms norm weight rank mismatch: {:?}", weight.dims());
+        }
+        let bias = match b {
+            Some(b_q) => {
+                let b_t = b_q.dequantize(&b_q.device())?.to_dtype(DType::F32)?;
+                if b_t.rank() != 1 || b_t.dims() != weight.dims() {
+                    candle_core::bail!(
+                        "rms norm shape mismatch: weight {:?}, bias {:?}",
+                        weight.dims(),
+                        b_t.dims()
+                    );
+                }
+                Some(b_t)
+            }
+            None => None,
+        };
         Ok(Self {
             weight,
+            bias,
             eps: eps as f32,
         })
     }
 
     fn forward(&self, x: &Tensor) -> candle_core::Result<Tensor> {
-        candle_nn::ops::rms_norm(x, &self.weight, self.eps)
+        let y = candle_nn::ops::rms_norm(x, &self.weight, self.eps)?;
+        match &self.bias {
+            Some(b) => y.broadcast_add(b),
+            None => Ok(y),
+        }
     }
 }
 
@@ -636,6 +676,7 @@ enum GateUpProj {
 enum FfnActivation {
     Silu,
     GeluTanh,
+    ReluSqr,
 }
 
 impl FfnActivation {
@@ -643,6 +684,7 @@ impl FfnActivation {
         match self {
             Self::Silu => candle_nn::ops::silu(gate),
             Self::GeluTanh => gate.gelu(),
+            Self::ReluSqr => gate.relu()?.sqr(),
         }
     }
 }
@@ -1089,7 +1131,7 @@ struct GqaLayer {
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, and Cohere2.
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, and Arcee.
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -1098,6 +1140,7 @@ pub struct GqaModel {
     layers: Vec<GqaLayer>,
     output_norm: NormLayer,
     lm_head: QMatMul,
+    lm_head_b: Option<Tensor>,
     rope: RopeTables,
     rope_local: Option<RopeTables>,
     max_rope_len: usize,
@@ -1131,12 +1174,14 @@ impl GqaModel {
         };
         drop(emb_arc);
 
+        let lm_head_b =
+            load_opt_output_bias(ct, reader, &spec, Some(tok_embeddings.vocab_size()), device)?;
         let output_norm = load_norm_layer(
             ct,
             reader,
             "output_norm.weight",
             spec.use_layer_norm,
-            (spec.arch == "starcoder2").then_some("output_norm.bias"),
+            matches!(spec.arch.as_str(), "starcoder2" | "phimoe").then_some("output_norm.bias"),
             spec.rms_norm_eps,
             device,
         )?;
@@ -1166,6 +1211,7 @@ impl GqaModel {
             layers,
             output_norm,
             lm_head,
+            lm_head_b,
             rope,
             rope_local,
             max_rope_len,
@@ -1279,12 +1325,15 @@ impl GqaModel {
         let h = self.forward_hidden(kv, tokens, index_pos)?;
         let last = h.narrow(1, tokens.len() - 1, 1)?;
         let normed = self.output_norm.forward(&last)?;
-        let logits = self
+        let mut logits = self
             .lm_head
             .forward(&normed)?
             .squeeze(0)?
             .squeeze(0)?
             .to_dtype(DType::F32)?;
+        if let Some(ref b) = self.lm_head_b {
+            logits = (logits + b)?;
+        }
         self.spec.apply_logit_scale(logits)
     }
 
@@ -1297,11 +1346,14 @@ impl GqaModel {
     ) -> candle_core::Result<Tensor> {
         let h = self.forward_hidden(kv, tokens, index_pos)?;
         let normed = self.output_norm.forward(&h)?;
-        let logits = self
+        let mut logits = self
             .lm_head
             .forward(&normed)?
             .squeeze(0)?
             .to_dtype(DType::F32)?;
+        if let Some(ref b) = self.lm_head_b {
+            logits = logits.broadcast_add(b)?;
+        }
         self.spec.apply_logit_scale(logits)
     }
 
@@ -1677,6 +1729,7 @@ pub struct GqaStage {
     layers: Vec<GqaLayer>,
     output_norm: Option<NormLayer>,
     lm_head: Option<QMatMul>,
+    lm_head_b: Option<Tensor>,
     rope: RopeTables,
     rope_local: Option<RopeTables>,
     max_rope_len: usize,
@@ -1720,16 +1773,23 @@ impl GqaStage {
             None
         };
 
-        let (output_norm, lm_head) = if stage.owns_lm_head {
+        let (output_norm, lm_head, lm_head_b) = if stage.owns_lm_head {
             let norm = load_norm_layer(
                 ct,
                 reader,
                 "output_norm.weight",
                 spec.use_layer_norm,
-                (spec.arch == "starcoder2").then_some("output_norm.bias"),
+                matches!(spec.arch.as_str(), "starcoder2" | "phimoe").then_some("output_norm.bias"),
                 spec.rms_norm_eps,
                 device,
             )?;
+            let expected_vocab = if has_explicit_output {
+                ct.tensor_infos
+                    .get("output.weight")
+                    .and_then(|i| i.shape.dims().first().copied())
+            } else {
+                tok_embeddings.as_ref().map(TokenEmbedding::vocab_size)
+            };
             let head = if has_explicit_output {
                 QMatMul::from_qtensor(ct.tensor(reader, "output.weight", device)?)?
             } else {
@@ -1738,9 +1798,10 @@ impl GqaStage {
                 })?;
                 QMatMul::from_arc(Arc::clone(emb))?
             };
-            (Some(norm), Some(head))
+            let head_b = load_opt_output_bias(ct, reader, &spec, expected_vocab, device)?;
+            (Some(norm), Some(head), head_b)
         } else {
-            (None, None)
+            (None, None, None)
         };
         drop(emb_arc);
 
@@ -1769,6 +1830,7 @@ impl GqaStage {
             layers,
             output_norm,
             lm_head,
+            lm_head_b,
             rope,
             rope_local,
             max_rope_len,
@@ -1946,11 +2008,14 @@ impl GqaStage {
         }
         let last = hidden.narrow(1, seq_len - 1, 1)?;
         let normed = norm.forward(&last)?;
-        let logits = head
+        let mut logits = head
             .forward(&normed)?
             .squeeze(0)?
             .squeeze(0)?
             .to_dtype(DType::F32)?;
+        if let Some(ref b) = self.lm_head_b {
+            logits = (logits + b)?;
+        }
         self.spec.apply_logit_scale(logits)
     }
 
@@ -2818,6 +2883,27 @@ fn load_gqa_layers<R: Read + Seek>(
                 )?),
                 None,
             )
+        } else if spec.arch == "phimoe" {
+            (
+                Some(load_norm_layer(
+                    ct,
+                    reader,
+                    &format!("{pfx}.attn_norm.weight"),
+                    false,
+                    Some(&format!("{pfx}.attn_norm.bias")),
+                    spec.rms_norm_eps,
+                    device,
+                )?),
+                Some(load_norm_layer(
+                    ct,
+                    reader,
+                    &format!("{pfx}.ffn_norm.weight"),
+                    false,
+                    Some(&format!("{pfx}.ffn_norm.bias")),
+                    spec.rms_norm_eps,
+                    device,
+                )?),
+            )
         } else if matches!(spec.arch.as_str(), "glm4moe" | "gpt-oss" | "seed_oss") {
             (
                 Some(NormLayer::Rms(RmsNorm::from_qtensor(
@@ -2844,7 +2930,7 @@ fn load_gqa_layers<R: Read + Seek>(
 
         let is_moe_layer = spec.expert_count > 1
             && layer_idx >= spec.leading_dense_block_count
-            && (matches!(spec.arch.as_str(), "glm4moe" | "gpt-oss")
+            && (matches!(spec.arch.as_str(), "glm4moe" | "gpt-oss" | "phimoe")
                 || ct
                     .tensor_infos
                     .contains_key(&format!("{pfx}.ffn_gate_inp.weight")));
@@ -3036,7 +3122,7 @@ fn load_gqa_layers<R: Read + Seek>(
                 weights_scale: spec.expert_weights_scale,
                 shared_expert,
             }))
-        } else if spec.arch == "starcoder2" {
+        } else if matches!(spec.arch.as_str(), "starcoder2" | "arcee") {
             let up_name = format!("{pfx}.ffn_up.weight");
             let down_name = format!("{pfx}.ffn_down.weight");
             let up_q = ct.tensor(reader, &up_name, device)?;
@@ -3089,7 +3175,11 @@ fn load_gqa_layers<R: Read + Seek>(
                 },
                 down: QMatMul::from_qtensor(down_q)?,
                 down_b,
-                activation: FfnActivation::GeluTanh,
+                activation: if spec.arch == "arcee" {
+                    FfnActivation::ReluSqr
+                } else {
+                    FfnActivation::GeluTanh
+                },
             })
         } else {
             let gate_name = format!("{pfx}.ffn_gate.weight");
@@ -4105,6 +4195,35 @@ fn load_gate_up_proj<R: Read + Seek>(
     Ok(GateUpProj::Split { gate, up })
 }
 
+fn load_opt_output_bias<R: Read + Seek>(
+    ct: &gguf_file::Content,
+    reader: &mut R,
+    spec: &ArchSpec,
+    expected_vocab: Option<usize>,
+    device: &Device,
+) -> candle_core::Result<Option<Tensor>> {
+    let name = "output.bias";
+    if !ct.tensor_infos.contains_key(name) {
+        if spec.arch == "phimoe" {
+            candle_core::bail!("phimoe requires {name}");
+        }
+        return Ok(None);
+    }
+    let b = ct
+        .tensor(reader, name, device)?
+        .dequantize(device)?
+        .to_dtype(DType::F32)?;
+    if let Some(vocab) = expected_vocab
+        && b.dims() != [vocab]
+    {
+        candle_core::bail!(
+            "{name} shape mismatch: expected [{vocab}], got {:?}",
+            b.dims()
+        );
+    }
+    Ok(Some(b))
+}
+
 fn load_norm_layer<R: Read + Seek>(
     ct: &gguf_file::Content,
     reader: &mut R,
@@ -4115,13 +4234,13 @@ fn load_norm_layer<R: Read + Seek>(
     device: &Device,
 ) -> candle_core::Result<NormLayer> {
     let w = ct.tensor(reader, weight_name, device)?;
+    let b = bias_name
+        .map(|b_name| ct.tensor(reader, b_name, device))
+        .transpose()?;
     if use_layer_norm {
-        let b = bias_name
-            .map(|b_name| ct.tensor(reader, b_name, device))
-            .transpose()?;
         Ok(NormLayer::Layer(LayerNorm::from_qtensors(w, b, eps)?))
     } else {
-        Ok(NormLayer::Rms(RmsNorm::from_qtensor(w, eps)?))
+        Ok(NormLayer::Rms(RmsNorm::from_qtensor_with_bias(w, b, eps)?))
     }
 }
 

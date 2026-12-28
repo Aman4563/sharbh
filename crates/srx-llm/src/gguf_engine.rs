@@ -70,6 +70,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "seed_oss"
             | "command-r"
             | "cohere2"
+            | "phimoe"
+            | "arcee"
     )
 }
 
@@ -1534,6 +1536,8 @@ fn load_weights_on_device(
         "seed_oss" => Some("seed_oss"),
         "command-r" => Some("command-r"),
         "cohere2" => Some("cohere2"),
+        "phimoe" => Some("phimoe"),
+        "arcee" => Some("arcee"),
         _ => None,
     };
     let n_expert = prefix
@@ -1562,6 +1566,8 @@ fn load_weights_on_device(
                     | "seed_oss"
                     | "command-r"
                     | "cohere2"
+                    | "phimoe"
+                    | "arcee"
             )
             || n_expert > 1)
     {
