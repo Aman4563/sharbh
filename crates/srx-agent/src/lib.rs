@@ -13,7 +13,9 @@ pub mod contract;
 pub mod decision;
 pub mod edit;
 pub mod forges;
+pub mod framing;
 pub mod goal;
+pub mod ingress;
 pub mod ipc;
 pub mod loop_exec;
 pub mod orchestrator;
@@ -66,11 +68,15 @@ pub use forges::{
     StackBranch, StackMergePlan, build_github_project_v2_status_mutation, execute_pinned_request,
     plan_stack_merge_through, validate_outbound_forge_request, verify_mutation_approval,
 };
+pub use framing::{MAX_UNTRUSTED_DIFF_BYTES, frame_untrusted_diff};
 pub use goal::{
     AgentSessionSnapshot, BtwOutcome, CompactionReport, GoalHaltReason, GoalRunOutcome,
     GoalStartRequest, MAX_FILE_HISTORY_DIGESTS, MAX_SNAPSHOT_FILE_BYTES, MAX_TOOL_CALLS_PER_TURN,
     ModeTransitionAuthority, ModeTransitionRecord, READ_ONLY_TOOLS,
     SESSION_SNAPSHOT_SCHEMA_VERSION, SteerHandle, TranscriptEntry, is_context_overflow_error,
+};
+pub use ingress::{
+    CONTENT_VALUE_KEYS, MAX_TOOL_ARGS_BYTES, build_ingress_denial_ext_jcs, canonicalize_tool_args,
 };
 pub use ipc::{AgentIpcClient, default_worker_sock};
 pub use loop_exec::{

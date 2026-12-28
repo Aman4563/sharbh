@@ -3500,13 +3500,43 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
         let mut made_progress = false;
         let mut first_denied: Option<(String, String)> = None;
 
-        for (idx, call) in calls.into_iter().enumerate() {
+        for (idx, mut call) in calls.into_iter().enumerate() {
             if cancel.is_cancelled() {
                 return Ok(TurnExecution::Halted {
                     reason: GoalHaltReason::Cancelled,
                     tool_calls_executed,
                     spent_usd_micros: usage.estimated_usd_micros,
                 });
+            }
+
+            let raw_args = serde_json::to_string(&call.arguments).unwrap_or_default();
+            match crate::ingress::canonicalize_tool_args(&raw_args) {
+                Ok(canon) => {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&canon) {
+                        call.arguments = val;
+                    }
+                }
+                Err(err) => {
+                    let ext_jcs =
+                        crate::ingress::build_ingress_denial_ext_jcs().unwrap_or_default();
+                    let safe_call = redact_tool_call(&call);
+                    let reason = format!("{err} [{ext_jcs}]");
+                    let deny_ev = AgentTurnEvent::ToolDenied {
+                        turn,
+                        id: safe_call.id.clone(),
+                        name: safe_call.name.clone(),
+                        reason: reason.clone(),
+                    };
+                    on_event(&deny_ev);
+                    events.push(deny_ev);
+                    if first_denied.is_none() {
+                        first_denied = Some((safe_call.name, reason));
+                    }
+                    if halt_on_policy_deny {
+                        break;
+                    }
+                    continue;
+                }
             }
 
             let safe_call = redact_tool_call(&call);

@@ -7,6 +7,7 @@ mod engine;
 pub mod gate;
 pub mod gateway;
 pub mod hub;
+pub mod json_guard;
 pub mod local_rules;
 mod paths;
 pub mod quorum;
@@ -61,6 +62,9 @@ pub use hub::{
     sign_dsse_envelope_from_seed, validate_standalone_wasi_capability_proof,
     validate_wasi_capability_proof, verify_dsse_threshold, verify_single_dsse_ed25519,
     verify_static_hub_snapshot, verify_wasi_plugin_capability_proof,
+};
+pub use json_guard::{
+    MAX_JSON_DEPTH, UnicodeScanMode, has_forbidden_unicode, parse_json_no_duplicate_keys,
 };
 pub use local_rules::{
     LocalRuleError, MAX_LOCAL_RULE_ID_BYTES, MAX_LOCAL_RULE_PATTERN_BYTES,
