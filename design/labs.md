@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-28
 * **Version:** `0.0.1`
-* **Status:** Implemented (Stage 1 & Stage 2 Live; 25 SharbhLabs Snapshots; Tantrh Cleanup Pending delete_repo)
+* **Status:** Implemented (Stage 1 & Stage 2 Complete; 25 SharbhLabs Snapshots; Tantrh Cleanup Complete)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Sovereignty Defense](./sovereignty.md) | [P-01 Clean-Room](../principles/cleanroom.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0023](../adr/0023-benchmarks.md) | [ADR-0033](../adr/0033-mandrh.md) | [Dossier Catalog](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
 
@@ -346,7 +346,9 @@ Execution runs in two stages: Stage `1` locks down `SharbhLabs`, builds `SharbhL
   * Initialized `SharbhLabs/corpus` (`8944dc6`, protected `main` ruleset `30719540`) with zero-dependency pure-Rust `labs-sync` (`7/7` tests, `clippy -D warnings`, `open`/`close` smoke test on `opencode`).
   * Expanded and verified `25/25` Track `1` to `4` snapshot forks (`0e4c373`): `opencode`, `rscode`, `zed`, `orca`, `gpui`, `rune`, `xilem`, `iced`, `floem`, `makepad`, `vizia`, `ribir`, `freya`, `dioxus`, `blitz`, `waterui`, `ghostty`, `alacritty`, `wezterm`, `helix`, `lapce`, `continue`, `cline`, `codex`, `gemini-cli`.
   * Live `labs-sync sync --all --verify --json` exited `0` (`"ok":true,"count":25`, zero drift, `ahead_by=0`, `branches=1`, `actions_enabled=false`, `has_issues=false`).
-* **Pending operator token scopes (`gh auth refresh -s workflow,delete_repo`):** Fast-forward `orca`, `gpui`, and `floem` (upstream commits edit `.github/workflows/*`), and delete the `12` verified `ahead_by == 0` old third-party forks in `Tantrh` (`gpui`, `rune`, `xilem`, `iced`, `floem`, `makepad`, `vizia`, `Ribir`, `freya`, `dioxus`, `blitz`, `waterui`). All `12` first-party `Tantrh` repos stay untouched.
+* **Workflow fast-forward and `Tantrh` cleanup (Complete):**
+  * Fast-forwarded `orca` (`c9ad22ad`), `gpui` (`65540dc3`), and `floem` (`43c9da51`) via `labs-sync` with `workflow` scope (`SharbhLabs/corpus` commit `a13aafd`); all `3` verified `ok: true` with zero license drift.
+  * Deleted all `12` verified `ahead_by == 0` old third-party forks from `Tantrh` (`gpui`, `rune`, `xilem`, `iced`, `floem`, `makepad`, `vizia`, `Ribir`, `freya`, `dioxus`, `blitz`, `waterui`) after confirming lowercase counterparts exist in `SharbhLabs`. Exactly `12` first-party repositories (`0` forks) remain in `Tantrh`.
 
 ---
 
