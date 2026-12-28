@@ -13,7 +13,7 @@ use srx_policy::{
 use srx_proto::{HubManifest, TufRevocationMetadata};
 use srx_wit::{
     ExtensionLimits, PluginManifest, WasiPluginWorldKind, WitCapability, WitPolicyGateVerdict,
-    validate_wasi_capability_proof,
+    manifest_signing_digest, validate_wasi_capability_proof,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -171,6 +171,21 @@ fn hex_encode_32(bytes: &[u8; 32]) -> String {
     out
 }
 
+fn hex_decode_32(raw: &str) -> Option<[u8; 32]> {
+    let trimmed = raw.trim();
+    if trimmed.len() != 64 {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    let mut out = [0u8; 32];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let hi = (bytes[i * 2] as char).to_digit(16)?;
+        let lo = (bytes[i * 2 + 1] as char).to_digit(16)?;
+        *slot = ((hi << 4) | lo) as u8;
+    }
+    Some(out)
+}
+
 fn is_key_id_revoked(revocation: &TufRevocationMetadata, candidate: &str) -> bool {
     let trimmed_candidate = candidate.trim();
     if trimmed_candidate.is_empty() {
@@ -180,6 +195,32 @@ fn is_key_id_revoked(revocation: &TufRevocationMetadata, candidate: &str) -> boo
         let trimmed_rev = rev.trim();
         !trimmed_rev.is_empty() && ct_eq_ascii_lower(trimmed_rev, trimmed_candidate)
     })
+}
+
+fn is_hex_key_or_fingerprint_revoked(revocation: &TufRevocationMetadata, key_hex: &str) -> bool {
+    if is_key_id_revoked(revocation, key_hex) {
+        return true;
+    }
+    if let Some(pk_bytes) = hex_decode_32(key_hex) {
+        let fp = sha256_hex_lower(&pk_bytes);
+        return is_key_id_revoked(revocation, &fp);
+    }
+    false
+}
+
+fn validate_sigstore_pin_field(field: &str, raw: &str) -> Result<(), WasmError> {
+    if raw.is_empty()
+        || raw.len() > 256
+        || raw.trim() != raw
+        || raw
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return Err(WasmError::SignatureVerificationFailed(format!(
+            "invalid PluginManifest sigstore_pin.{field}"
+        )));
+    }
+    Ok(())
 }
 
 impl WasiV2PolicyGate for CedarWasiV2PolicyGate {
@@ -258,7 +299,20 @@ pub fn verify_hub_wasi_sigstore(
     bundle: &OfflineSigstoreBundle,
     trusted_root: &OfflineSigstoreTrustedRoot,
 ) -> Result<VerifiedSigstoreBundle, WasmError> {
+    validate_sigstore_pin_field("subject", &plugin_manifest.sigstore_pin.subject)?;
+    validate_sigstore_pin_field("oidc_issuer", &plugin_manifest.sigstore_pin.oidc_issuer)?;
+    validate_sigstore_pin_field("repo_uri", &plugin_manifest.sigstore_pin.repo_uri)?;
     let actual_sha256_hex = sha256_hex_lower(wasm_bytes);
+    let pin_sha_hex = hex_encode_32(&plugin_manifest.sigstore_pin.expected_sha256);
+    let manifest_sha_hex = hex_encode_32(&plugin_manifest.wasm_sha256);
+    if !ct_eq_ascii_lower(&actual_sha256_hex, &pin_sha_hex)
+        || !ct_eq_ascii_lower(&pin_sha_hex, &manifest_sha_hex)
+    {
+        return Err(WasmError::SignatureVerificationFailed(
+            "PluginManifest sigstore_pin.expected_sha256 does not match wasm_bytes or wasm_sha256"
+                .to_owned(),
+        ));
+    }
     let verified = verify_offline_sigstore_bundle(bundle, trusted_root, Some(&actual_sha256_hex))
         .map_err(|e| WasmError::SignatureVerificationFailed(e.to_string()))?;
     if verified.signer_id != plugin_manifest.sigstore_pin.subject {
@@ -308,12 +362,22 @@ pub fn activate_hub_wasi_plugin(
     {
         return Err(WasmError::CasDigestMismatch);
     }
+    if req.hub_manifest.id != req.plugin_manifest.plugin_id {
+        return Err(WasmError::PolicyDenied(format!(
+            "HubManifest id '{}' does not match PluginManifest plugin_id '{}'",
+            req.hub_manifest.id, req.plugin_manifest.plugin_id
+        )));
+    }
+    let manifest_digest_hex = manifest_signing_digest(req.plugin_manifest)
+        .map(|d| hex_encode_32(&d))
+        .map_err(|e| WasmError::PolicyDenied(format!("manifest digest failed: {e}")))?;
 
     if let Some(revocation) = req.revocation {
-        let is_revoked = revocation
-            .revoked_manifest_sha256s
-            .iter()
-            .any(|rev| ct_eq_ascii_lower(&actual_sha256_hex, rev.trim()));
+        let is_revoked = revocation.revoked_manifest_sha256s.iter().any(|rev| {
+            let trimmed = rev.trim();
+            ct_eq_ascii_lower(&actual_sha256_hex, trimmed)
+                || ct_eq_ascii_lower(&manifest_digest_hex, trimmed)
+        });
         if is_revoked {
             let _ = host.revoke_plugin(&req.plugin_manifest.plugin_id);
             return Err(WasmError::PolicyDenied(format!(
@@ -326,6 +390,8 @@ pub fn activate_hub_wasi_plugin(
         if is_key_id_revoked(revocation, &signer_pk_hex)
             || is_key_id_revoked(revocation, &signer_pk_sha256)
             || is_key_id_revoked(revocation, &req.plugin_manifest.sigstore_pin.subject)
+            || is_key_id_revoked(revocation, &req.plugin_manifest.sigstore_pin.oidc_issuer)
+            || is_key_id_revoked(revocation, &req.plugin_manifest.sigstore_pin.repo_uri)
         {
             let _ = host.revoke_plugin(&req.plugin_manifest.plugin_id);
             return Err(WasmError::PolicyDenied(format!(
@@ -396,16 +462,15 @@ pub fn activate_hub_wasi_plugin(
     if let (Some(verified), Some((_, trusted_root)), Some(revocation)) =
         (sigstore.as_ref(), req.sigstore, req.revocation)
     {
-        let matched_signer_pk = trusted_root
+        let signer_revoked = trusted_root
             .signer_identities
             .iter()
-            .find(|s| s.id == verified.signer_id)
-            .map(|s| s.public_key_hex.as_str())
-            .unwrap_or("");
+            .filter(|s| s.id == verified.signer_id)
+            .any(|s| is_hex_key_or_fingerprint_revoked(revocation, &s.public_key_hex));
         if is_key_id_revoked(revocation, &verified.signer_id)
             || is_key_id_revoked(revocation, &verified.tlog_id)
-            || is_key_id_revoked(revocation, &trusted_root.tlog_public_key_hex)
-            || is_key_id_revoked(revocation, matched_signer_pk)
+            || is_hex_key_or_fingerprint_revoked(revocation, &trusted_root.tlog_public_key_hex)
+            || signer_revoked
         {
             let _ = host.revoke_plugin(&req.plugin_manifest.plugin_id);
             return Err(WasmError::PolicyDenied(format!(
@@ -417,7 +482,8 @@ pub fn activate_hub_wasi_plugin(
 
     let effective_crl_state = if let Some(revocation) = req.revocation {
         let crl_expired = revocation.expires_utc_secs <= 0
-            || (req.now_ns > 0 && req.now_ns / 1_000_000_000 >= revocation.expires_utc_secs);
+            || req.now_ns <= 0
+            || req.now_ns / 1_000_000_000 >= revocation.expires_utc_secs;
         if crl_expired && req.crl_state == PluginCrlState::Fresh {
             PluginCrlState::Stale
         } else {
@@ -1205,6 +1271,197 @@ mod tests {
             activate_hub_wasi_plugin(&host, &future_req),
             Err(WasmError::SignatureVerificationFailed(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn hardens_sigstore_pin_id_binding_fingerprints_and_crl_clock() -> Result<(), WasmError> {
+        let sk = SigningKey::from_bytes(&[0x59u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let wasm = crate::asm_fixture::add_module();
+        let world = "sharbh:core/tool-provider@2.0.0";
+        let caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
+        let allow: BTreeSet<String> = caps.iter().cloned().collect();
+        let hub = sample_hub_manifest("hub-pin-hard", &wasm, world, caps, FORBID_OVERLAY);
+        let pm = sign_manifest(
+            &sk,
+            "hub-pin-hard",
+            world,
+            &wasm,
+            vec![WitCapability::BlobRead],
+            ExtensionLimits::default(),
+        );
+        let manifest_digest_hex = manifest_signing_digest(&pm)
+            .map(|d| hex_encode_32(&d))
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let subject = pm.sigstore_pin.subject.clone();
+
+        let signer_seed = [0x93u8; 32];
+        let tlog_seed = [0x94u8; 32];
+        let signer_pk_hex = srx_policy::ed25519_public_key_hex(&signer_seed)
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let tlog_pk_hex = srx_policy::ed25519_public_key_hex(&tlog_seed)
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let signer_pk_fp = hex_decode_32(&signer_pk_hex)
+            .map(|b| sha256_hex_lower(&b))
+            .ok_or_else(|| WasmError::InvalidModule("bad signer pk hex".to_owned()))?;
+        let tlog_pk_fp = hex_decode_32(&tlog_pk_hex)
+            .map(|b| sha256_hex_lower(&b))
+            .ok_or_else(|| WasmError::InvalidModule("bad tlog pk hex".to_owned()))?;
+        let root = OfflineSigstoreTrustedRoot {
+            schema_version: srx_policy::OFFLINE_SIGSTORE_SCHEMA_VERSION,
+            tlog_id: "rekor-local-v2".to_owned(),
+            tlog_origin: "rekor.sharbh.internal/v2".to_owned(),
+            tlog_public_key_hex: tlog_pk_hex,
+            signer_identities: vec![srx_policy::TrustedSignerIdentity {
+                id: subject.clone(),
+                public_key_hex: signer_pk_hex,
+                valid_from_secs: Some(1_700_000_000),
+                valid_until_secs: Some(2_000_000_000),
+            }],
+        };
+        let bundle = srx_policy::sign_offline_sigstore_bundle(
+            "rekor-local-v2",
+            "rekor.sharbh.internal/v2",
+            &subject,
+            &sha256_hex_lower(&wasm),
+            1_750_000_000,
+            &signer_seed,
+            &tlog_seed,
+            &[],
+            0,
+        )
+        .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+
+        // Mismatched expected_sha256 and empty/BiDi oidc_issuer/repo_uri rejected.
+        let mut bad_sha = pm.clone();
+        bad_sha.sigstore_pin.expected_sha256[0] ^= 0xff;
+        assert!(matches!(
+            verify_hub_wasi_sigstore(&wasm, &bad_sha, &bundle, &root),
+            Err(WasmError::SignatureVerificationFailed(_))
+        ));
+        let mut bad_issuer = pm.clone();
+        bad_issuer.sigstore_pin.oidc_issuer = "https://bad\u{202E}issuer".to_owned();
+        assert!(matches!(
+            verify_hub_wasi_sigstore(&wasm, &bad_issuer, &bundle, &root),
+            Err(WasmError::SignatureVerificationFailed(_))
+        ));
+        let mut bad_repo = pm.clone();
+        bad_repo.sigstore_pin.repo_uri = String::new();
+        assert!(matches!(
+            verify_hub_wasi_sigstore(&wasm, &bad_repo, &bundle, &root),
+            Err(WasmError::SignatureVerificationFailed(_))
+        ));
+
+        // Mismatched hub_manifest.id vs plugin_manifest.plugin_id rejected.
+        let mut wrong_id_hub = hub.clone();
+        wrong_id_hub.id = "hub-other".to_owned();
+        let host = SandboxedWasmHost::new(vec![pk]);
+        let id_req = HubWasiActivationRequest {
+            hub_manifest: &wrong_id_hub,
+            plugin_manifest: &pm,
+            wasm_bytes: &wasm,
+            cedar_policy_src: FORBID_OVERLAY,
+            allowed_capabilities: &allow,
+            allow_wasi_plugins: true,
+            revocation: None,
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: pk,
+            session_id: SessionId([3u8; 16]),
+            now_ns: 1_750_000_000_000_000_000,
+            repo_id: "Tantrh/plugins",
+            sigstore: Some((&bundle, &root)),
+        };
+        assert!(matches!(
+            activate_hub_wasi_plugin(&host, &id_req),
+            Err(WasmError::PolicyDenied(_))
+        ));
+
+        // Revoked by canonical manifest_signing_digest.
+        let rev_manifest = TufRevocationMetadata {
+            epoch: 7,
+            expires_utc_secs: 4_000_000_000,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: vec![manifest_digest_hex],
+        };
+        let rev_m_req = HubWasiActivationRequest {
+            hub_manifest: &hub,
+            plugin_manifest: &pm,
+            wasm_bytes: &wasm,
+            cedar_policy_src: FORBID_OVERLAY,
+            allowed_capabilities: &allow,
+            allow_wasi_plugins: true,
+            revocation: Some(&rev_manifest),
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: pk,
+            session_id: SessionId([3u8; 16]),
+            now_ns: 1_750_000_000_000_000_000,
+            repo_id: "Tantrh/plugins",
+            sigstore: Some((&bundle, &root)),
+        };
+        assert!(matches!(
+            activate_hub_wasi_plugin(&host, &rev_m_req),
+            Err(WasmError::PolicyDenied(_))
+        ));
+
+        // Revoked by oidc_issuer, repo_uri, signer SHA-256 fingerprint, or tlog SHA-256 fingerprint.
+        for revoked_id in [
+            pm.sigstore_pin.oidc_issuer.clone(),
+            pm.sigstore_pin.repo_uri.clone(),
+            signer_pk_fp,
+            tlog_pk_fp,
+        ] {
+            let rev = TufRevocationMetadata {
+                epoch: 8,
+                expires_utc_secs: 4_000_000_000,
+                revoked_key_ids: vec![revoked_id],
+                revoked_manifest_sha256s: Vec::new(),
+            };
+            let req = HubWasiActivationRequest {
+                hub_manifest: &hub,
+                plugin_manifest: &pm,
+                wasm_bytes: &wasm,
+                cedar_policy_src: FORBID_OVERLAY,
+                allowed_capabilities: &allow,
+                allow_wasi_plugins: true,
+                revocation: Some(&rev),
+                crl_state: PluginCrlState::Fresh,
+                receipt_verifying_key: pk,
+                session_id: SessionId([3u8; 16]),
+                now_ns: 1_750_000_000_000_000_000,
+                repo_id: "Tantrh/plugins",
+                sigstore: Some((&bundle, &root)),
+            };
+            assert!(matches!(
+                activate_hub_wasi_plugin(&host, &req),
+                Err(WasmError::PolicyDenied(_))
+            ));
+        }
+
+        // Invalid/non-positive wall clock fails closed: Fresh -> Stale even with future expires_utc_secs.
+        let future_crl = TufRevocationMetadata {
+            epoch: 9,
+            expires_utc_secs: 4_000_000_000,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: Vec::new(),
+        };
+        let clock_req = HubWasiActivationRequest {
+            hub_manifest: &hub,
+            plugin_manifest: &pm,
+            wasm_bytes: &wasm,
+            cedar_policy_src: FORBID_OVERLAY,
+            allowed_capabilities: &allow,
+            allow_wasi_plugins: true,
+            revocation: Some(&future_crl),
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: pk,
+            session_id: SessionId([3u8; 16]),
+            now_ns: 0,
+            repo_id: "Tantrh/plugins",
+            sigstore: Some((&bundle, &root)),
+        };
+        let act = activate_hub_wasi_plugin(&host, &clock_req)?;
+        assert_eq!(act.policy_gate.crl_state(), PluginCrlState::Stale);
         Ok(())
     }
 }

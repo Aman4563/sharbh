@@ -1275,9 +1275,16 @@ impl SandboxedWasmHost {
             for (id, plugin) in loaded.iter() {
                 let hex = srx_policy::sha256_hex_lower(&plugin.wasm_bytes);
                 let hex_bytes = hex.as_bytes();
+                let manifest_digest_hex = srx_wit::manifest_signing_digest(&plugin.manifest)
+                    .ok()
+                    .map(|d| hex_encode_32(&d));
                 let digest_revoked = revocation.revoked_manifest_sha256s.iter().any(|rev| {
                     let rb = rev.trim().to_ascii_lowercase();
-                    rb.len() == 64 && ct_eq_slice(hex_bytes, rb.as_bytes())
+                    rb.len() == 64
+                        && (ct_eq_slice(hex_bytes, rb.as_bytes())
+                            || manifest_digest_hex
+                                .as_deref()
+                                .is_some_and(|md| ct_eq_slice(md.as_bytes(), rb.as_bytes())))
                 });
                 let signer_pk_hex = hex_encode_32(&plugin.manifest.signer_public_key);
                 let signer_pk_sha256 =
@@ -1286,6 +1293,18 @@ impl SandboxedWasmHost {
                     .manifest
                     .sigstore_pin
                     .subject
+                    .trim()
+                    .to_ascii_lowercase();
+                let issuer_lower = plugin
+                    .manifest
+                    .sigstore_pin
+                    .oidc_issuer
+                    .trim()
+                    .to_ascii_lowercase();
+                let repo_uri_lower = plugin
+                    .manifest
+                    .sigstore_pin
+                    .repo_uri
                     .trim()
                     .to_ascii_lowercase();
                 let key_revoked = revocation.revoked_key_ids.iter().any(|rev| {
@@ -1300,6 +1319,12 @@ impl SandboxedWasmHost {
                         || (!subject_lower.is_empty()
                             && rb_bytes.len() == subject_lower.len()
                             && ct_eq_slice(subject_lower.as_bytes(), rb_bytes))
+                        || (!issuer_lower.is_empty()
+                            && rb_bytes.len() == issuer_lower.len()
+                            && ct_eq_slice(issuer_lower.as_bytes(), rb_bytes))
+                        || (!repo_uri_lower.is_empty()
+                            && rb_bytes.len() == repo_uri_lower.len()
+                            && ct_eq_slice(repo_uri_lower.as_bytes(), rb_bytes))
                 });
                 if digest_revoked || key_revoked {
                     revoked_ids.push(id.clone());
@@ -2537,6 +2562,37 @@ mod tests {
             );
             assert!(!host.is_loaded("tuf-key-rev-target"));
         }
+
+        let manifest_digest_hex = srx_wit::manifest_signing_digest(&manifest)
+            .map(|d| hex_encode_32(&d))
+            .map_err(|e| WasmError::InvalidModule(e.to_string()))?;
+        let host = SandboxedWasmHost::new(vec![pk]);
+        let _ = host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;
+        let rev_md = srx_proto::TufRevocationMetadata {
+            epoch: 4,
+            expires_utc_secs: 4_000_000_000,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: vec![manifest_digest_hex],
+        };
+        assert_eq!(
+            host.apply_tuf_revocations(&rev_md)?,
+            vec!["tuf-key-rev-target".to_owned()]
+        );
+        assert!(!host.is_loaded("tuf-key-rev-target"));
+
+        let host = SandboxedWasmHost::new(vec![pk]);
+        let _ = host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;
+        let rev_repo = srx_proto::TufRevocationMetadata {
+            epoch: 5,
+            expires_utc_secs: 4_000_000_000,
+            revoked_key_ids: vec![manifest.sigstore_pin.repo_uri.to_ascii_uppercase()],
+            revoked_manifest_sha256s: Vec::new(),
+        };
+        assert_eq!(
+            host.apply_tuf_revocations(&rev_repo)?,
+            vec!["tuf-key-rev-target".to_owned()]
+        );
+        assert!(!host.is_loaded("tuf-key-rev-target"));
         Ok(())
     }
 }
