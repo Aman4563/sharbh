@@ -169,8 +169,9 @@ fn v13_streaming_scrubber_detects_chunk_split_secret() {
 #[test]
 fn v20_v23_preview_proxy_isolates_routes_and_rejects_expired()
 -> Result<(), Box<dyn std::error::Error>> {
-    let proxy = LoopbackPreviewProxy::new();
-    let host = LoopbackPreviewProxy::format_loopback_host("feat/login", "wt-1");
+    let proxy = LoopbackPreviewProxy::try_new()?;
+    let fwd = srx_sandbox::generate_forward_uuid()?;
+    let host = proxy.format_loopback_host("feat-login", "wt-1", &fwd);
     assert!(LoopbackPreviewProxy::is_valid_flat_localhost(&host));
     assert!(!LoopbackPreviewProxy::is_valid_flat_localhost(
         "a.b.localhost"
@@ -180,6 +181,7 @@ fn v20_v23_preview_proxy_isolates_routes_and_rejects_expired()
         &PreviewRoute {
             branch_slug: "feat-login".to_owned(),
             worktree_id: "wt-1".to_owned(),
+            forward_uuid: fwd,
             leased_port: 4123,
             loopback_host: host.clone(),
             expires_ns: 2_000,
@@ -329,24 +331,32 @@ fn ssrf_airgap_reserved_allowlist_and_redirect_hardening() -> Result<(), Box<dyn
 
 #[test]
 fn preview_cookies_unforgeable_and_collisions_rejected() -> Result<(), Box<dyn std::error::Error>> {
-    let p1 = LoopbackPreviewProxy::new();
-    let p2 = LoopbackPreviewProxy::new();
+    let p1 = LoopbackPreviewProxy::try_new()?;
+    let p2 = LoopbackPreviewProxy::try_new()?;
+    let fwd_a = srx_sandbox::generate_forward_uuid()?;
     let route = PreviewRoute {
         branch_slug: "feat-a".to_owned(),
         worktree_id: "wt-a".to_owned(),
+        forward_uuid: fwd_a,
         leased_port: 4200,
-        loopback_host: LoopbackPreviewProxy::format_loopback_host("feat-a", "wt-a"),
+        loopback_host: p1.format_loopback_host("feat-a", "wt-a", &fwd_a),
         expires_ns: 2_000,
     };
+    let route_p2 = PreviewRoute {
+        loopback_host: p2.format_loopback_host("feat-a", "wt-a", &fwd_a),
+        ..route.clone()
+    };
     p1.register_route(&route, 1_000)?;
-    p2.register_route(&route, 1_000)?;
+    p2.register_route(&route_p2, 1_000)?;
     assert_ne!(p1.cookie_token_for("feat-a"), p2.cookie_token_for("feat-a"));
 
+    let fwd_b = srx_sandbox::generate_forward_uuid()?;
     let dup_port = PreviewRoute {
         branch_slug: "feat-b".to_owned(),
         worktree_id: "wt-b".to_owned(),
+        forward_uuid: fwd_b,
         leased_port: 4200,
-        loopback_host: LoopbackPreviewProxy::format_loopback_host("feat-b", "wt-b"),
+        loopback_host: p1.format_loopback_host("feat-b", "wt-b", &fwd_b),
         expires_ns: 2_000,
     };
     assert!(matches!(

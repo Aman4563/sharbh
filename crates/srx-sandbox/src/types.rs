@@ -178,6 +178,7 @@ pub trait EgressProxy: Send + Sync {
 pub struct PreviewRoute {
     pub branch_slug: String,
     pub worktree_id: String,
+    pub forward_uuid: [u8; 16],
     pub leased_port: u16,
     pub loopback_host: String,
     pub expires_ns: i64,
@@ -268,4 +269,6 @@ pub enum SandboxError {
     LandlockAbiTooOld { detected: u32, required: u32 },
     #[error("request body exceeded cap: {actual} > {limit}")]
     BodyTooLarge { actual: u64, limit: u64 },
+    #[error("CSPRNG entropy unavailable: {0}")]
+    EntropyUnavailable(String),
 }

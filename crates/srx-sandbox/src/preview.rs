@@ -3,10 +3,7 @@
 use crate::broker::is_bidi_or_invisible_control;
 use crate::{PreviewProxy, PreviewRoute, SandboxError};
 use std::collections::BTreeMap;
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
@@ -27,41 +24,53 @@ struct RegisteredRoute {
     cookie_token: Zeroizing<String>,
 }
 
-impl Default for LoopbackPreviewProxy {
-    fn default() -> Self {
-        Self::new()
+/// Generates a non-zero 128-bit CSPRNG forward UUID for a preview route.
+pub fn generate_forward_uuid() -> Result<[u8; 16], SandboxError> {
+    let mut uuid = [0u8; 16];
+    getrandom::fill(&mut uuid)
+        .map_err(|e| SandboxError::EntropyUnavailable(format!("forward_uuid fill failed: {e}")))?;
+    if uuid == [0u8; 16] {
+        return Err(SandboxError::EntropyUnavailable(
+            "CSPRNG returned all-zero forward_uuid".to_owned(),
+        ));
     }
+    Ok(uuid)
 }
 
-fn generate_preview_secret() -> Zeroizing<[u8; 32]> {
-    let mut hasher = blake3::Hasher::new();
-    for i in 0..8u64 {
-        let mut s = RandomState::new().build_hasher();
-        s.write_u64(i);
-        hasher.update(&s.finish().to_le_bytes());
-    }
-    hasher.update(&std::process::id().to_le_bytes());
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    hasher.update(&nanos.to_le_bytes());
+fn generate_preview_secret() -> Result<Zeroizing<[u8; 32]>, SandboxError> {
     let mut key = Zeroizing::new([0u8; 32]);
-    key.copy_from_slice(hasher.finalize().as_bytes());
-    key
+    getrandom::fill(&mut *key).map_err(|e| {
+        SandboxError::EntropyUnavailable(format!("preview secret key fill failed: {e}"))
+    })?;
+    if *key == [0u8; 32] {
+        return Err(SandboxError::EntropyUnavailable(
+            "CSPRNG returned all-zero preview secret key".to_owned(),
+        ));
+    }
+    Ok(key)
+}
+
+fn update_len_prefixed(hasher: &mut blake3::Hasher, bytes: &[u8]) {
+    hasher.update(&(bytes.len() as u64).to_le_bytes());
+    hasher.update(bytes);
 }
 
 impl LoopbackPreviewProxy {
-    /// Creates an empty loopback preview proxy route table with a per-instance secret key.
-    pub fn new() -> Self {
-        Self {
+    /// Creates an empty loopback preview proxy route table with a CSPRNG secret key.
+    pub fn try_new() -> Result<Self, SandboxError> {
+        Ok(Self {
             routes: Mutex::new(BTreeMap::new()),
-            secret_key: generate_preview_secret(),
-        }
+            secret_key: generate_preview_secret()?,
+        })
     }
 
-    /// Formats a flat RFC 6761 single-label host `<branch>-<short-hash>.localhost`.
-    pub fn format_loopback_host(branch_slug: &str, worktree_id: &str) -> String {
+    /// Formats a flat RFC 6761 single-label host `<branch>-<12hex>.localhost` keyed to this proxy.
+    pub fn format_loopback_host(
+        &self,
+        branch_slug: &str,
+        worktree_id: &str,
+        forward_uuid: &[u8; 16],
+    ) -> String {
         let mut sanitized = String::with_capacity(branch_slug.len());
         for ch in branch_slug.chars() {
             if ch.is_ascii_alphanumeric() {
@@ -71,13 +80,15 @@ impl LoopbackPreviewProxy {
             }
         }
         let sanitized = sanitized.trim_matches('-');
-        let prefix = if sanitized.is_empty() {
-            "wt"
-        } else {
-            &sanitized[..sanitized.len().min(32)]
-        };
-        let digest = blake3::hash(format!("{branch_slug}:{worktree_id}").as_bytes());
-        let short_hash = &digest.to_hex()[..8];
+        let capped = &sanitized[..sanitized.len().min(50)];
+        let trimmed = capped.trim_end_matches('-');
+        let prefix = if trimmed.is_empty() { "wt" } else { trimmed };
+        let mut hasher = blake3::Hasher::new_keyed(&self.secret_key);
+        update_len_prefixed(&mut hasher, b"srx-preview-host-v1");
+        update_len_prefixed(&mut hasher, branch_slug.as_bytes());
+        update_len_prefixed(&mut hasher, worktree_id.as_bytes());
+        update_len_prefixed(&mut hasher, forward_uuid);
+        let short_hash = &hasher.finalize().to_hex()[..12];
         format!("{prefix}-{short_hash}.localhost")
     }
 
@@ -203,21 +214,32 @@ impl PreviewProxy for LoopbackPreviewProxy {
                 rule: "preview_route_expired".to_owned(),
             });
         }
+        if route.forward_uuid == [0u8; 16] {
+            return Err(SandboxError::PolicyDenied(
+                "preview route forward_uuid must be non-zero".to_owned(),
+            ));
+        }
         if !Self::is_valid_flat_localhost(&route.loopback_host) {
             return Err(SandboxError::SsrfBlocked {
                 target_ip: route.loopback_host.clone(),
                 rule: "preview_host_not_flat_localhost".to_owned(),
             });
         }
-        let token_hash = blake3::keyed_hash(
-            &self.secret_key,
-            format!(
-                "{}:{}:{}:{}",
-                route.branch_slug, route.worktree_id, route.leased_port, route.expires_ns
-            )
-            .as_bytes(),
-        );
-        let cookie_token = Zeroizing::new(token_hash.to_hex()[..32].to_owned());
+        let expected_host =
+            self.format_loopback_host(&route.branch_slug, &route.worktree_id, &route.forward_uuid);
+        if !route.loopback_host.eq_ignore_ascii_case(&expected_host) {
+            return Err(SandboxError::PolicyDenied(
+                "preview route loopback_host does not match keyed origin".to_owned(),
+            ));
+        }
+        let mut token_hasher = blake3::Hasher::new_keyed(&self.secret_key);
+        update_len_prefixed(&mut token_hasher, b"srx-preview-cookie-v1");
+        update_len_prefixed(&mut token_hasher, route.branch_slug.as_bytes());
+        update_len_prefixed(&mut token_hasher, route.worktree_id.as_bytes());
+        update_len_prefixed(&mut token_hasher, &route.forward_uuid);
+        token_hasher.update(&route.leased_port.to_le_bytes());
+        token_hasher.update(&route.expires_ns.to_le_bytes());
+        let cookie_token = Zeroizing::new(token_hasher.finalize().to_hex()[..32].to_owned());
         let mut guard = self
             .routes
             .lock()

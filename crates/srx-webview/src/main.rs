@@ -50,13 +50,15 @@ fn sanitize_cli_arg(raw: &str) -> String {
 
 fn run_self_test() -> Result<(), String> {
     let now_ns = 1_000_000_000i64;
-    let proxy = Arc::new(LoopbackPreviewProxy::new());
-    let host = LoopbackPreviewProxy::format_loopback_host("main", "wt-1");
+    let proxy = Arc::new(LoopbackPreviewProxy::try_new().map_err(|e| e.to_string())?);
+    let fwd = srx_sandbox::generate_forward_uuid().map_err(|e| e.to_string())?;
+    let host = proxy.format_loopback_host("main", "wt-1", &fwd);
     proxy
         .register_route(
             &PreviewRoute {
                 branch_slug: "main".to_owned(),
                 worktree_id: "wt-1".to_owned(),
+                forward_uuid: fwd,
                 leased_port: 3000,
                 loopback_host: host.clone(),
                 expires_ns: now_ns + 60_000_000_000,

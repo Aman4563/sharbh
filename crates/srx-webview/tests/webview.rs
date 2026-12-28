@@ -15,13 +15,16 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 fn setup_proxy(branch: &str, wt: &str, now_ns: i64) -> (Arc<LoopbackPreviewProxy>, String) {
-    let proxy = Arc::new(LoopbackPreviewProxy::new());
-    let host = LoopbackPreviewProxy::format_loopback_host(branch, wt);
+    let proxy =
+        Arc::new(LoopbackPreviewProxy::try_new().unwrap_or_else(|e| panic!("try_new: {e}")));
+    let fwd = srx_sandbox::generate_forward_uuid().unwrap_or_else(|e| panic!("uuid: {e}"));
+    let host = proxy.format_loopback_host(branch, wt, &fwd);
     proxy
         .register_route(
             &PreviewRoute {
                 branch_slug: branch.to_owned(),
                 worktree_id: wt.to_owned(),
+                forward_uuid: fwd,
                 leased_port: 4173,
                 loopback_host: host.clone(),
                 expires_ns: now_ns + 60_000_000_000,

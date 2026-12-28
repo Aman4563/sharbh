@@ -686,6 +686,9 @@ pub fn strip_anti_spoof_headers(headers: &mut Vec<(String, String)>) {
     headers.retain(|(name, _)| {
         let lower = name.trim().to_ascii_lowercase();
         !lower.starts_with("x-srx-")
+            && !lower.starts_with("x-forwarded-")
+            && lower != "forwarded"
+            && lower != "service-worker-allowed"
             && lower != "srx.policy_applied"
             && lower != "srx.telemetry_role"
     });

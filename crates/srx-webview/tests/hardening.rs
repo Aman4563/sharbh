@@ -173,13 +173,16 @@ fn vault_and_profile_enforce_origin_ports_zero_gesture_ttl_pruning_and_action_gu
         .unwrap_or_else(|e| panic!("post-expiry autofill: {e}"));
 
     let now_ns = 1_000_000_000i64;
-    let proxy = Arc::new(LoopbackPreviewProxy::new());
-    let host = LoopbackPreviewProxy::format_loopback_host("main", "wt-h");
+    let proxy =
+        Arc::new(LoopbackPreviewProxy::try_new().unwrap_or_else(|e| panic!("try_new: {e}")));
+    let fwd = srx_sandbox::generate_forward_uuid().unwrap_or_else(|e| panic!("uuid: {e}"));
+    let host = proxy.format_loopback_host("main", "wt-h", &fwd);
     proxy
         .register_route(
             &PreviewRoute {
                 branch_slug: "main".to_owned(),
                 worktree_id: "wt-h".to_owned(),
+                forward_uuid: fwd,
                 leased_port: 4173,
                 loopback_host: host.clone(),
                 expires_ns: now_ns + 60_000_000_000,
@@ -322,13 +325,16 @@ fn ssrf_action_pdf_vault_and_ipc_deep_hardening() {
     // 4. WebviewAction::Navigate enforces registered PreviewProxy routes & literal IP SSRF checks,
     // and FileUpload blocks BiDi / ".".
     let now_ns = 1_000_000_000i64;
-    let proxy = Arc::new(LoopbackPreviewProxy::new());
-    let host = LoopbackPreviewProxy::format_loopback_host("main", "wt-d");
+    let proxy =
+        Arc::new(LoopbackPreviewProxy::try_new().unwrap_or_else(|e| panic!("try_new: {e}")));
+    let fwd = srx_sandbox::generate_forward_uuid().unwrap_or_else(|e| panic!("uuid: {e}"));
+    let host = proxy.format_loopback_host("main", "wt-d", &fwd);
     proxy
         .register_route(
             &PreviewRoute {
                 branch_slug: "main".to_owned(),
                 worktree_id: "wt-d".to_owned(),
+                forward_uuid: fwd,
                 leased_port: 4173,
                 loopback_host: host.clone(),
                 expires_ns: now_ns + 60_000_000_000,
@@ -573,13 +579,16 @@ fn serde_profile_id_vault_action_guards_json_depth_dns_labels_and_invisible_char
     // 2. invoke_ref_sync blocks vault domains in Navigate, SubmitForm, and FileUpload,
     // and blocks ADS/trailing-dot filenames in FileUpload.
     let now_ns = 1_000_000_000i64;
-    let proxy = Arc::new(LoopbackPreviewProxy::new());
-    let host = LoopbackPreviewProxy::format_loopback_host("main", "wt-v");
+    let proxy =
+        Arc::new(LoopbackPreviewProxy::try_new().unwrap_or_else(|e| panic!("try_new: {e}")));
+    let fwd = srx_sandbox::generate_forward_uuid().unwrap_or_else(|e| panic!("uuid: {e}"));
+    let host = proxy.format_loopback_host("main", "wt-v", &fwd);
     proxy
         .register_route(
             &PreviewRoute {
                 branch_slug: "main".to_owned(),
                 worktree_id: "wt-v".to_owned(),
+                forward_uuid: fwd,
                 leased_port: 4173,
                 loopback_host: host.clone(),
                 expires_ns: now_ns + 60_000_000_000,

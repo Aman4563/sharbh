@@ -51,7 +51,9 @@ pub use pqc_tls::{
     X25519MLKEM768, build_pqc_strict_webpki_client_config, build_pqc_tls13_client_config,
     pqc_ring_provider,
 };
-pub use preview::{LoopbackPreviewProxy, MAX_PREVIEW_ROUTES, PREVIEW_COOKIE_NAME};
+pub use preview::{
+    LoopbackPreviewProxy, MAX_PREVIEW_ROUTES, PREVIEW_COOKIE_NAME, generate_forward_uuid,
+};
 pub use provider::{
     LocalSandboxProvider, MAX_SANDBOX_HANDLES, MIN_KDF_MEMORY_KIB, run_doctor_probes,
 };

@@ -74,23 +74,54 @@ fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
 }
 
-fn is_blocked_upstream_response_header(lower: &str) -> bool {
+fn is_allowed_gateway_srx_response_header(lower: &str) -> bool {
     matches!(
         lower,
-        "content-length"
-            | "transfer-encoding"
-            | "connection"
-            | "keep-alive"
-            | "proxy-authenticate"
-            | "proxy-authorization"
-            | "te"
-            | "trailers"
-            | "upgrade"
-            | "x-srx-scrubbed-count"
-            | "srx.policy_applied"
-            | "x-srx-policy-applied"
-            | "srx.telemetry_role"
+        srx_proto::HDR_SRX_UPSTREAM_PROVIDER
+            | srx_proto::HDR_SRX_STICKY_HIT
+            | srx_proto::HDR_SRX_ZDR_ASSURANCE
+            | srx_proto::HDR_SRX_COST_MICROS
+            | srx_proto::HDR_SRX_QUOTA_REMAINING_MICROS
+            | srx_proto::HDR_SRX_QUOTA_RESET_AT
+            | srx_proto::HDR_SRX_QUOTA_STATE
+            | srx_proto::HDR_SRX_LIMIT_KIND
+            | srx_proto::HDR_SRX_ROUTE_ATTESTATION
     )
+}
+
+fn is_blocked_upstream_response_header(lower: &str) -> bool {
+    (lower.starts_with("x-srx-") && !is_allowed_gateway_srx_response_header(lower))
+        || lower.starts_with("x-forwarded-")
+        || matches!(
+            lower,
+            "content-length"
+                | "transfer-encoding"
+                | "connection"
+                | "keep-alive"
+                | "proxy-authenticate"
+                | "proxy-authorization"
+                | "te"
+                | "trailers"
+                | "upgrade"
+                | "forwarded"
+                | "service-worker-allowed"
+                | "srx.policy_applied"
+                | "srx.telemetry_role"
+        )
+}
+
+fn is_blocked_upstream_set_cookie(val: &hyper::header::HeaderValue) -> bool {
+    let Ok(s) = val.to_str() else {
+        // Fail closed on non-UTF-8 / non-ASCII Set-Cookie header values.
+        return true;
+    };
+    if !s.is_ascii() {
+        return true;
+    }
+    let Some((name, _)) = s.split_once('=') else {
+        return false;
+    };
+    name.trim().eq_ignore_ascii_case(crate::PREVIEW_COOKIE_NAME)
 }
 
 struct ChannelBody {
@@ -1317,7 +1348,9 @@ async fn handle_proxy_request(
                         continue;
                     };
                     let lower = name.as_str().to_ascii_lowercase();
-                    if is_blocked_upstream_response_header(lower.as_str()) {
+                    if is_blocked_upstream_response_header(lower.as_str())
+                        || (lower == "set-cookie" && is_blocked_upstream_set_cookie(&val))
+                    {
                         continue;
                     }
                     if lower == "cache-control" {
@@ -1476,7 +1509,9 @@ async fn handle_proxy_request(
                     continue;
                 };
                 let lower = name.as_str().to_ascii_lowercase();
-                if is_blocked_upstream_response_header(lower.as_str()) {
+                if is_blocked_upstream_response_header(lower.as_str())
+                    || (lower == "set-cookie" && is_blocked_upstream_set_cookie(&val))
+                {
                     continue;
                 }
                 resp_builder = resp_builder.header(name, val);
@@ -2229,5 +2264,52 @@ mod scrub_tests {
             build_pqc_required_rustls_client_config(),
             Err(SandboxError::PolicyDenied(_))
         ));
+    }
+
+    #[test]
+    fn upstream_response_header_and_set_cookie_filters_fail_closed() {
+        use super::{is_blocked_upstream_response_header, is_blocked_upstream_set_cookie};
+        use hyper::header::HeaderValue;
+
+        for blocked in [
+            "service-worker-allowed",
+            "x-srx-internal",
+            "x-srx-scrubbed-count",
+            "x-forwarded-for",
+            "x-forwarded-host",
+            "forwarded",
+        ] {
+            assert!(
+                is_blocked_upstream_response_header(blocked),
+                "expected blocked header: {blocked}"
+            );
+        }
+        for allowed in [
+            "content-type",
+            srx_proto::HDR_SRX_UPSTREAM_PROVIDER,
+            srx_proto::HDR_SRX_STICKY_HIT,
+            srx_proto::HDR_SRX_ZDR_ASSURANCE,
+            srx_proto::HDR_SRX_COST_MICROS,
+            srx_proto::HDR_SRX_QUOTA_REMAINING_MICROS,
+            srx_proto::HDR_SRX_QUOTA_RESET_AT,
+            srx_proto::HDR_SRX_QUOTA_STATE,
+            srx_proto::HDR_SRX_LIMIT_KIND,
+            srx_proto::HDR_SRX_ROUTE_ATTESTATION,
+        ] {
+            assert!(
+                !is_blocked_upstream_response_header(allowed),
+                "expected allowed header: {allowed}"
+            );
+        }
+
+        let spoof_exact = HeaderValue::from_static("__Host-srx_preview=evil; Path=/; Secure");
+        let spoof_case = HeaderValue::from_static(" __host-SRX_preview =evil; Path=/");
+        let non_ascii = HeaderValue::from_bytes(b"session=ok;\xff")
+            .unwrap_or_else(|e| panic!("non-ascii HeaderValue: {e}"));
+        let benign = HeaderValue::from_static("session_id=abc123; HttpOnly; SameSite=Lax");
+        assert!(is_blocked_upstream_set_cookie(&spoof_exact));
+        assert!(is_blocked_upstream_set_cookie(&spoof_case));
+        assert!(is_blocked_upstream_set_cookie(&non_ascii));
+        assert!(!is_blocked_upstream_set_cookie(&benign));
     }
 }

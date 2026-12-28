@@ -2,16 +2,19 @@
 
 use srx_sandbox::{
     LoopbackPreviewProxy, MAX_PREVIEW_ROUTES, PreviewProxy, PreviewRoute, SandboxError,
+    generate_forward_uuid,
 };
 
 #[test]
 fn preview_proxy_enforces_route_cap_and_reclaims_expired_leases() {
-    let proxy = LoopbackPreviewProxy::new();
-    let shared_host = LoopbackPreviewProxy::format_loopback_host("feat-a", "wt-1");
+    let proxy = LoopbackPreviewProxy::try_new().unwrap_or_else(|e| panic!("try_new: {e}"));
+    let fwd_a = generate_forward_uuid().unwrap_or_else(|e| panic!("uuid: {e}"));
+    let host_a = proxy.format_loopback_host("feat-a", "wt-1", &fwd_a);
     let r1 = PreviewRoute {
         worktree_id: "wt-1".to_owned(),
         branch_slug: "feat-a".to_owned(),
-        loopback_host: shared_host.clone(),
+        forward_uuid: fwd_a,
+        loopback_host: host_a,
         leased_port: 4100,
         expires_ns: 100,
     };
@@ -20,10 +23,12 @@ fn preview_proxy_enforces_route_cap_and_reclaims_expired_leases() {
         .unwrap_or_else(|e| panic!("register r1 failed: {e}"));
 
     // Active lease blocks reuse by another branch at t=50.
+    let fwd_b = generate_forward_uuid().unwrap_or_else(|e| panic!("uuid: {e}"));
     let conflict = PreviewRoute {
         worktree_id: "wt-2".to_owned(),
         branch_slug: "feat-b".to_owned(),
-        loopback_host: shared_host.clone(),
+        forward_uuid: fwd_b,
+        loopback_host: proxy.format_loopback_host("feat-b", "wt-2", &fwd_b),
         leased_port: 4100,
         expires_ns: 200,
     };
@@ -32,7 +37,7 @@ fn preview_proxy_enforces_route_cap_and_reclaims_expired_leases() {
         Err(SandboxError::PolicyDenied(_))
     ));
 
-    // At t=100, r1 is expired and purged automatically so feat-b can reuse host and port.
+    // At t=100, r1 is expired and purged automatically so feat-b can reuse port.
     proxy
         .register_route(&conflict, 100)
         .unwrap_or_else(|e| panic!("reuse after expiry failed: {e}"));
@@ -41,10 +46,13 @@ fn preview_proxy_enforces_route_cap_and_reclaims_expired_leases() {
     // Fill route table to MAX_PREVIEW_ROUTES; the next distinct slug must fail closed.
     for i in 0..MAX_PREVIEW_ROUTES {
         let slug = format!("branch-{i}");
+        let wt = format!("wt-{i}");
+        let fwd = generate_forward_uuid().unwrap_or_else(|e| panic!("uuid: {e}"));
         let route = PreviewRoute {
-            worktree_id: format!("wt-{i}"),
+            worktree_id: wt.clone(),
             branch_slug: slug.clone(),
-            loopback_host: LoopbackPreviewProxy::format_loopback_host(&slug, &format!("wt-{i}")),
+            forward_uuid: fwd,
+            loopback_host: proxy.format_loopback_host(&slug, &wt, &fwd),
             leased_port: 5000 + (i as u16),
             expires_ns: 1000,
         };
@@ -52,10 +60,12 @@ fn preview_proxy_enforces_route_cap_and_reclaims_expired_leases() {
             .register_route(&route, 100)
             .unwrap_or_else(|e| panic!("register {i} failed: {e}"));
     }
+    let fwd_over = generate_forward_uuid().unwrap_or_else(|e| panic!("uuid: {e}"));
     let overflow = PreviewRoute {
         worktree_id: "wt-over".to_owned(),
         branch_slug: "branch-over".to_owned(),
-        loopback_host: LoopbackPreviewProxy::format_loopback_host("branch-over", "wt-over"),
+        forward_uuid: fwd_over,
+        loopback_host: proxy.format_loopback_host("branch-over", "wt-over", &fwd_over),
         leased_port: 6000,
         expires_ns: 1000,
     };
@@ -343,14 +353,16 @@ fn preview_label_and_provider_spawn_validation_guards() {
         &too_long_label
     ));
 
-    let proxy = LoopbackPreviewProxy::new();
-    let valid_host = LoopbackPreviewProxy::format_loopback_host("feat", "wt-1");
+    let proxy = LoopbackPreviewProxy::try_new().unwrap_or_else(|e| panic!("try_new: {e}"));
+    let fwd = generate_forward_uuid().unwrap_or_else(|e| panic!("uuid: {e}"));
+    let valid_host = proxy.format_loopback_host("feat", "wt-1", &fwd);
     assert!(
         proxy
             .register_route(
                 &PreviewRoute {
                     branch_slug: "".to_owned(),
                     worktree_id: "wt-1".to_owned(),
+                    forward_uuid: fwd,
                     leased_port: 4300,
                     loopback_host: valid_host.clone(),
                     expires_ns: 1000,
@@ -365,6 +377,7 @@ fn preview_label_and_provider_spawn_validation_guards() {
                 &PreviewRoute {
                     branch_slug: "feat\u{202E}".to_owned(),
                     worktree_id: "wt-1".to_owned(),
+                    forward_uuid: fwd,
                     leased_port: 4300,
                     loopback_host: valid_host,
                     expires_ns: 1000,
@@ -544,8 +557,9 @@ fn sandbox_pass2_preview_csrf_broker_invisibles_and_streaming_scrubber_hardening
     use srx_sandbox::{StreamingSecretScrubber, parse_broker_secret_ref};
 
     // Preview rejects untrimmed/whitespace slug or worktree_id and missing (None, None) CSRF headers.
-    let proxy = LoopbackPreviewProxy::new();
-    let host = LoopbackPreviewProxy::format_loopback_host("feat", "wt-1");
+    let proxy = LoopbackPreviewProxy::try_new().unwrap_or_else(|e| panic!("try_new: {e}"));
+    let fwd = generate_forward_uuid().unwrap_or_else(|e| panic!("uuid: {e}"));
+    let host = proxy.format_loopback_host("feat-csrf", "wt-csrf", &fwd);
     for (slug, wt) in [
         (" feat", "wt-1"),
         ("feat ", "wt-1"),
@@ -558,6 +572,7 @@ fn sandbox_pass2_preview_csrf_broker_invisibles_and_streaming_scrubber_hardening
                     &PreviewRoute {
                         branch_slug: slug.to_owned(),
                         worktree_id: wt.to_owned(),
+                        forward_uuid: fwd,
                         leased_port: 4400,
                         loopback_host: host.clone(),
                         expires_ns: 1000,
@@ -573,6 +588,7 @@ fn sandbox_pass2_preview_csrf_broker_invisibles_and_streaming_scrubber_hardening
                 &PreviewRoute {
                     branch_slug: "feat-csrf".to_owned(),
                     worktree_id: "wt-csrf".to_owned(),
+                    forward_uuid: fwd,
                     leased_port: 4401,
                     loopback_host: host.clone(),
                     expires_ns: 1000,
