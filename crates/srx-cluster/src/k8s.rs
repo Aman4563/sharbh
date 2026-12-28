@@ -80,6 +80,17 @@ fn ct_eq_ascii_lower(a: &str, b: &str) -> bool {
     bool::from(la.as_slice().ct_eq(lb.as_slice()))
 }
 
+fn is_key_id_revoked(crl: &TufRevocationMetadata, candidate: &str) -> bool {
+    let trimmed_candidate = candidate.trim();
+    if trimmed_candidate.is_empty() {
+        return false;
+    }
+    crl.revoked_key_ids.iter().any(|rev| {
+        let trimmed_rev = rev.trim();
+        !trimmed_rev.is_empty() && ct_eq_ascii_lower(trimmed_rev, trimmed_candidate)
+    })
+}
+
 /// Input specification validated by [`K8sJobTarget::prepare_wasi_plugin_burst`] (`FF-172`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -659,6 +670,14 @@ impl K8sJobTarget {
         }
 
         if let Some(crl) = req.revocation {
+            if crl.expires_utc_secs <= 0 {
+                return Err((
+                    HOLD_EXIT_CODE,
+                    HoldReason::InvalidJobSpec(
+                        "TUF CRL expires_utc_secs must be positive".to_owned(),
+                    ),
+                ));
+            }
             let revoked = crl
                 .revoked_manifest_sha256s
                 .iter()
@@ -689,6 +708,27 @@ impl K8sJobTarget {
                     )),
                 )
             })?;
+            if let Some(crl) = req.revocation {
+                let matched_signer_pk = trusted_root
+                    .signer_identities
+                    .iter()
+                    .find(|s| s.id == verified.signer_id)
+                    .map(|s| s.public_key_hex.as_str())
+                    .unwrap_or("");
+                if is_key_id_revoked(crl, &verified.signer_id)
+                    || is_key_id_revoked(crl, &verified.tlog_id)
+                    || is_key_id_revoked(crl, &trusted_root.tlog_public_key_hex)
+                    || is_key_id_revoked(crl, matched_signer_pk)
+                {
+                    return Err((
+                        HOLD_EXIT_CODE,
+                        HoldReason::InvalidJobSpec(format!(
+                            "Hub WASI plugin '{}' Sigstore key or tlog is revoked by TUF CRL epoch {}",
+                            req.hub_manifest.id, crl.epoch
+                        )),
+                    ));
+                }
+            }
             Some(verified)
         } else {
             None

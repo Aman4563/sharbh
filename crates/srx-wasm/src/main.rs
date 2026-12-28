@@ -692,6 +692,29 @@ struct HubPluginVerifySpec {
     sigstore_bundle_path: Option<String>,
     #[serde(default)]
     sigstore_trusted_root_path: Option<String>,
+    #[serde(default)]
+    crl_state: Option<String>,
+    #[serde(default)]
+    now_utc_secs: Option<i64>,
+}
+
+fn parse_crl_state(raw: Option<&str>) -> Result<srx_policy::PluginCrlState, String> {
+    match raw {
+        None | Some("fresh") => Ok(srx_policy::PluginCrlState::Fresh),
+        Some("stale") => Ok(srx_policy::PluginCrlState::Stale),
+        Some("unbound_local") => Ok(srx_policy::PluginCrlState::UnboundLocal),
+        Some(other) => Err(format!(
+            "invalid crl_state '{other}' (expected fresh, stale, or unbound_local)"
+        )),
+    }
+}
+
+fn crl_state_str(state: srx_policy::PluginCrlState) -> &'static str {
+    match state {
+        srx_policy::PluginCrlState::Fresh => "fresh",
+        srx_policy::PluginCrlState::Stale => "stale",
+        srx_policy::PluginCrlState::UnboundLocal => "unbound_local",
+    }
 }
 
 fn sanitize_terminal_text(raw: &str) -> String {
@@ -911,6 +934,18 @@ fn load_and_activate_hub_plugin(
     #[cfg(not(feature = "aot-wasmtime"))]
     let _ = cwasm_cache_dir;
 
+    let crl_state = parse_crl_state(spec.crl_state.as_deref())?;
+    let now_ns = match spec.now_utc_secs {
+        Some(secs) => {
+            if secs <= 0 {
+                return Err("now_utc_secs must be positive".to_owned());
+            }
+            secs.checked_mul(1_000_000_000)
+                .ok_or_else(|| "now_utc_secs overflows i64 nanoseconds".to_owned())?
+        }
+        None => 0,
+    };
+
     let act = srx_wasm::activate_hub_wasi_plugin(
         &host,
         &srx_wasm::HubWasiActivationRequest {
@@ -921,10 +956,10 @@ fn load_and_activate_hub_plugin(
             allowed_capabilities: &allowed_caps,
             allow_wasi_plugins: spec.allow_wasi_plugins,
             revocation: revocation.as_ref(),
-            crl_state: srx_policy::PluginCrlState::Fresh,
+            crl_state,
             receipt_verifying_key: receipt_key,
             session_id: SessionId([0u8; 16]),
-            now_ns: 0,
+            now_ns,
             repo_id: &spec.repo_id,
             sigstore: sigstore_pair.as_ref().map(|(b, r)| (b, r)),
         },
@@ -1005,6 +1040,7 @@ fn run_verify_hub_plugin(
             "sigstore_verified": act.sigstore.is_some(),
             "sigstore_signer_id": act.sigstore.as_ref().map(|s| s.signer_id.as_str()),
             "sigstore_rekor_integrated_ns": act.sigstore.as_ref().map(|s| s.rekor_integrated_ns),
+            "crl_state": crl_state_str(act.policy_gate.crl_state()),
         });
         let rendered = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
         println!("{rendered}");
@@ -1163,6 +1199,7 @@ fn run_invoke_hub_plugin(
 
     let (host, act, plugin_manifest, sha256, seeds) =
         load_and_activate_hub_plugin(spec_path, cwasm_cache_dir.map(Path::new), require_sigstore)?;
+    let effective_crl_state = act.policy_gate.crl_state();
     let mut ctx = srx_wasm::V2InvocationContext::new(act.policy_gate);
     let mut cas_input_handles = Vec::with_capacity(seeds.cas_inputs.len());
     for bytes in seeds.cas_inputs {
@@ -1235,6 +1272,7 @@ fn run_invoke_hub_plugin(
             "sigstore_verified": act.sigstore.is_some(),
             "sigstore_signer_id": act.sigstore.as_ref().map(|s| s.signer_id.as_str()),
             "sigstore_rekor_integrated_ns": act.sigstore.as_ref().map(|s| s.rekor_integrated_ns),
+            "crl_state": crl_state_str(effective_crl_state),
         });
         let rendered = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
         println!("{rendered}");

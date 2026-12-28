@@ -1000,7 +1000,7 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
     ));
 
     // 5. Mismatched/untrusted OfflineSigstoreTrustedRoot fails closed.
-    let mut wrong_root = root;
+    let mut wrong_root = root.clone();
     wrong_root.signer_identities[0].public_key_hex = ed25519_public_key_hex(&other_signer_seed)?;
     let wrong_root_req = VerifiedHubWasiBurstRequest {
         job: &job,
@@ -1015,5 +1015,54 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &wrong_root_req),
         Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
     ));
+
+    // 6. Non-positive TUF CRL expires_utc_secs fails closed.
+    let zero_exp_crl = srx_proto::TufRevocationMetadata {
+        epoch: 10,
+        expires_utc_secs: 0,
+        revoked_key_ids: Vec::new(),
+        revoked_manifest_sha256s: Vec::new(),
+    };
+    let zero_exp_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: Some(&zero_exp_crl),
+        sigstore: Some((&valid_bundle, &root)),
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &zero_exp_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 7. Revoked Sigstore signer ID, tlog ID, tlog pubkey, or signer pubkey fails closed.
+    for revoked_id in [
+        signer_id.to_owned(),
+        tlog_id.to_owned(),
+        root.tlog_public_key_hex.clone(),
+        root.signer_identities[0].public_key_hex.clone(),
+    ] {
+        let rev_crl = srx_proto::TufRevocationMetadata {
+            epoch: 11,
+            expires_utc_secs: 4_102_444_800,
+            revoked_key_ids: vec![revoked_id],
+            revoked_manifest_sha256s: Vec::new(),
+        };
+        let rev_req = VerifiedHubWasiBurstRequest {
+            job: &job,
+            hub_manifest: &valid_manifest,
+            cedar_policy_src: forbid_cedar,
+            allowed_capabilities: &allowlist,
+            allow_wasi_plugins: true,
+            revocation: Some(&rev_crl),
+            sigstore: Some((&valid_bundle, &root)),
+        };
+        assert!(matches!(
+            target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &rev_req),
+            Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+        ));
+    }
     Ok(())
 }

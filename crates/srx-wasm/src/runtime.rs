@@ -1259,8 +1259,9 @@ impl SandboxedWasmHost {
         Ok(was_loaded)
     }
 
-    /// Unloads every loaded plugin whose `wasm_sha256` digest appears in `revocation`
-    /// (constant-time compare) and fires an epoch interrupt when any plugin is revoked.
+    /// Unloads every loaded plugin whose `wasm_sha256` digest or signer key ID
+    /// (`signer_public_key` hex, SHA-256 fingerprint, or `sigstore_pin.subject`) appears in
+    /// `revocation` (constant-time compare) and fires an epoch interrupt when any plugin is revoked.
     pub fn apply_tuf_revocations(
         &self,
         revocation: &srx_proto::TufRevocationMetadata,
@@ -1274,11 +1275,33 @@ impl SandboxedWasmHost {
             for (id, plugin) in loaded.iter() {
                 let hex = srx_policy::sha256_hex_lower(&plugin.wasm_bytes);
                 let hex_bytes = hex.as_bytes();
-                let is_revoked = revocation.revoked_manifest_sha256s.iter().any(|rev| {
+                let digest_revoked = revocation.revoked_manifest_sha256s.iter().any(|rev| {
                     let rb = rev.trim().to_ascii_lowercase();
                     rb.len() == 64 && ct_eq_slice(hex_bytes, rb.as_bytes())
                 });
-                if is_revoked {
+                let signer_pk_hex = hex_encode_32(&plugin.manifest.signer_public_key);
+                let signer_pk_sha256 =
+                    srx_policy::sha256_hex_lower(&plugin.manifest.signer_public_key);
+                let subject_lower = plugin
+                    .manifest
+                    .sigstore_pin
+                    .subject
+                    .trim()
+                    .to_ascii_lowercase();
+                let key_revoked = revocation.revoked_key_ids.iter().any(|rev| {
+                    let rb = rev.trim().to_ascii_lowercase();
+                    if rb.is_empty() {
+                        return false;
+                    }
+                    let rb_bytes = rb.as_bytes();
+                    (rb_bytes.len() == 64
+                        && (ct_eq_slice(signer_pk_hex.as_bytes(), rb_bytes)
+                            || ct_eq_slice(signer_pk_sha256.as_bytes(), rb_bytes)))
+                        || (!subject_lower.is_empty()
+                            && rb_bytes.len() == subject_lower.len()
+                            && ct_eq_slice(subject_lower.as_bytes(), rb_bytes))
+                });
+                if digest_revoked || key_revoked {
                     revoked_ids.push(id.clone());
                 }
             }
@@ -1803,6 +1826,16 @@ impl ExtensionRuntime for SandboxedWasmHost {
             .map(|_| ())
             .ok_or_else(|| WasmError::PluginNotFound(extension_id.to_owned()))
     }
+}
+
+fn hex_encode_32(bytes: &[u8; 32]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2471,6 +2504,39 @@ mod tests {
             vec!["tuf-rev-target".to_owned()]
         );
         assert!(!host.is_loaded("tuf-rev-target"));
+        Ok(())
+    }
+
+    #[test]
+    fn sandboxed_host_apply_tuf_revocations_unloads_revoked_signer_key_and_subject()
+    -> Result<(), WasmError> {
+        let sk = SigningKey::from_bytes(&[16u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let pk_hex = hex_encode_32(&pk);
+        let pk_sha256 = srx_policy::sha256_hex_lower(&pk);
+        let wasm = crate::asm_fixture::add_module();
+        let manifest = sample_manifest("tuf-key-rev-target", &sk);
+        let subject = manifest.sigstore_pin.subject.clone();
+
+        for (epoch, revoked_id) in [
+            (1, pk_hex.to_ascii_uppercase()),
+            (2, pk_sha256),
+            (3, subject.to_ascii_uppercase()),
+        ] {
+            let host = SandboxedWasmHost::new(vec![pk]);
+            let _ = host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;
+            let rev = srx_proto::TufRevocationMetadata {
+                epoch,
+                expires_utc_secs: 4_000_000_000,
+                revoked_key_ids: vec![revoked_id],
+                revoked_manifest_sha256s: Vec::new(),
+            };
+            assert_eq!(
+                host.apply_tuf_revocations(&rev)?,
+                vec!["tuf-key-rev-target".to_owned()]
+            );
+            assert!(!host.is_loaded("tuf-key-rev-target"));
+        }
         Ok(())
     }
 }

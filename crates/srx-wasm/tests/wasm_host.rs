@@ -2735,6 +2735,82 @@ fn srx_wasm_cli_verify_and_invoke_hub_plugin_enforces_offline_sigstore_bundle()
         .output()?;
     assert!(!req_invoke_missing.status.success());
 
+    // 7. Revoked key IDs fail closed, expired CRL downgrades to stale, and invalid crl_state fails closed.
+    let revoked_key_path = dir.join("revoked-key.json");
+    let expired_crl_path = dir.join("expired-crl.json");
+    std::fs::write(
+        &revoked_key_path,
+        serde_json::to_vec(&srx_proto::TufRevocationMetadata {
+            epoch: 2,
+            expires_utc_secs: 4_000_000_000,
+            revoked_key_ids: vec!["rekor-local-v1".to_owned()],
+            revoked_manifest_sha256s: Vec::new(),
+        })?,
+    )?;
+    std::fs::write(
+        &expired_crl_path,
+        serde_json::to_vec(&srx_proto::TufRevocationMetadata {
+            epoch: 3,
+            expires_utc_secs: 1_700_000_000,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: Vec::new(),
+        })?,
+    )?;
+
+    let revoked_key_obj = json!({
+        "hub_manifest_path": hub_path,
+        "plugin_manifest_path": plugin_path,
+        "wasm_path": wasm_path,
+        "cedar_policy_path": cedar_path,
+        "revocation_path": revoked_key_path,
+        "trusted_signers_hex": [pk_hex],
+        "allowed_capabilities": proof_caps,
+        "allow_wasi_plugins": true,
+        "repo_id": "Tantrh/plugins",
+        "sigstore_bundle_path": bundle_path,
+        "sigstore_trusted_root_path": root_path,
+    });
+    std::fs::write(&spec_path, serde_json::to_vec(&revoked_key_obj)?)?;
+    let revoked_key_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(!revoked_key_out.status.success());
+
+    let expired_obj = json!({
+        "hub_manifest_path": hub_path,
+        "plugin_manifest_path": plugin_path,
+        "wasm_path": wasm_path,
+        "cedar_policy_path": cedar_path,
+        "revocation_path": expired_crl_path,
+        "trusted_signers_hex": [pk_hex],
+        "allowed_capabilities": proof_caps,
+        "allow_wasi_plugins": true,
+        "repo_id": "Tantrh/plugins",
+        "sigstore_bundle_path": bundle_path,
+        "sigstore_trusted_root_path": root_path,
+        "crl_state": "fresh",
+        "now_utc_secs": 1_750_000_000,
+    });
+    std::fs::write(&spec_path, serde_json::to_vec(&expired_obj)?)?;
+    let expired_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(
+        expired_out.status.success(),
+        "expired CRL verify failed: {}",
+        String::from_utf8_lossy(&expired_out.stderr)
+    );
+    let expired_json: Value = serde_json::from_slice(&expired_out.stdout)?;
+    assert_eq!(expired_json["crl_state"], "stale");
+
+    let mut bad_state_obj = expired_obj;
+    bad_state_obj["crl_state"] = json!("bogus");
+    std::fs::write(&spec_path, serde_json::to_vec(&bad_state_obj)?)?;
+    let bad_state_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(!bad_state_out.status.success());
+
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
