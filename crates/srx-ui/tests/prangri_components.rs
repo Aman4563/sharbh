@@ -390,4 +390,57 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
     )
     .with_orientation(WizardOrientation::Horizontal);
     let _ = render_stepper_wizard("test-wizard", &wizard, &style);
+
+    use srx_kit::{
+        CalendarDate, CalendarGridModel, ColorSwatch, ColorSwatchPickerModel, DrawerEdge,
+        DrawerSheetModel, KanbanBoardModel, KanbanCard, KanbanColumn, KanbanPriority, TerminalLine,
+        TerminalLineKind, TerminalPaneModel,
+    };
+    use srx_ui::gpui::widgets::{
+        render_calendar_grid, render_color_swatch_picker, render_drawer_sheet, render_kanban_board,
+        render_terminal_pane,
+    };
+
+    let swatches = ColorSwatchPickerModel::new(
+        35,
+        "Accent",
+        vec![ColorSwatch::new(1, "Amber", 0xFFD4_A017)],
+        4,
+    )
+    .with_selected(0);
+    let _ = render_color_swatch_picker("test-swatch", &swatches, &style);
+
+    let calendar = CalendarGridModel::new(36, "Expiry", CalendarDate::new(2026, 12, 29));
+    let _ = render_calendar_grid("test-calendar", &calendar, &style);
+
+    let drawer = DrawerSheetModel::new(
+        37,
+        DrawerEdge::Right,
+        "Preview",
+        vec!["line".to_owned()],
+        240,
+        true,
+    )
+    .with_action("Export");
+    let _ = render_drawer_sheet("test-drawer-open", &drawer, 4, false, &style);
+    let _ = render_drawer_sheet("test-drawer-sealed", &drawer, 4, true, &style);
+
+    let board = KanbanBoardModel::new(
+        38,
+        "Queue",
+        vec![KanbanColumn::new(
+            1,
+            "Todo",
+            vec![KanbanCard::new(1, "Task", KanbanPriority::P0)],
+        )],
+    );
+    let _ = render_kanban_board("test-kanban", &board, 3, &style);
+
+    let mut term = TerminalPaneModel::new(39, "Output");
+    term.push_line(TerminalLine::new(
+        1,
+        TerminalLineKind::Command,
+        "srx doctor",
+    ));
+    let _ = render_terminal_pane("test-terminal", &term, 4, &style);
 }

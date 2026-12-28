@@ -16,6 +16,8 @@ pub mod catalog_batch5;
 pub mod catalog_batch5_composites;
 pub mod catalog_batch6;
 pub mod catalog_batch6_composites;
+pub mod catalog_batch7;
+pub mod catalog_batch7_composites;
 pub mod components;
 pub mod composites;
 pub mod controls;
@@ -118,6 +120,17 @@ pub use catalog_batch6_composites::{
     MAX_PANEL_LINE_BYTES, MAX_PANEL_LINES, MAX_TAB_PANELS, MAX_WIZARD_STEPS, MAX_WIZARD_TEXT_BYTES,
     StepperWizardModel, TabPanelContainerModel, TabPanelPage, WizardOrientation, WizardStep,
     WizardStepStatus,
+};
+pub use catalog_batch7::{
+    CalendarDate, CalendarGridModel, ColorSwatch, ColorSwatchPickerModel, MAX_CALENDAR_LABEL_BYTES,
+    MAX_CALENDAR_YEAR, MAX_COLOR_SWATCHES, MAX_SWATCH_COLUMNS, MAX_SWATCH_LABEL_BYTES,
+    MIN_CALENDAR_YEAR, days_in_month, is_leap_year, weekday_sun0,
+};
+pub use catalog_batch7_composites::{
+    DrawerEdge, DrawerSheetModel, KanbanBoardModel, KanbanCard, KanbanColumn, KanbanPriority,
+    MAX_DRAWER_LINES, MAX_DRAWER_TEXT_BYTES, MAX_KANBAN_CARDS, MAX_KANBAN_COLUMNS,
+    MAX_KANBAN_TEXT_BYTES, MAX_TERMINAL_LINE_BYTES, MAX_TERMINAL_LINES, TerminalLine,
+    TerminalLineKind, TerminalPaneModel,
 };
 pub use components::{
     APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,

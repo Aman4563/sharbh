@@ -883,3 +883,114 @@ fn m3b_batch6_divider_search_empty_tab_panel_and_wizard() {
     assert_eq!(wiz.active_index(), 0);
     assert_eq!(wiz.steps()[2].status, WizardStepStatus::Pending);
 }
+
+#[test]
+fn m3b_batch7_swatch_calendar_drawer_kanban_and_terminal() {
+    use srx_kit::{
+        CalendarDate, CalendarGridModel, ColorSwatch, ColorSwatchPickerModel, DrawerEdge,
+        DrawerSheetModel, KanbanBoardModel, KanbanCard, KanbanColumn, KanbanPriority,
+        MAX_COLOR_SWATCHES, MAX_DRAWER_LINES, MAX_KANBAN_CARDS, MAX_SWATCH_COLUMNS, TerminalLine,
+        TerminalLineKind, TerminalPaneModel, days_in_month, is_leap_year, weekday_sun0,
+    };
+
+    // ColorSwatchPicker: caps, #RRGGBB marker, disabled-skip 2D navigation, selection.
+    let mut swatches: Vec<ColorSwatch> = (0..(MAX_COLOR_SWATCHES + 4))
+        .map(|i| ColorSwatch::new(i as u64 + 1, format!("C{i}"), 0xFF00_0000 | (i as u32 * 16)))
+        .collect();
+    swatches[1] = swatches[1].clone().with_disabled(true);
+    let mut picker = ColorSwatchPickerModel::new(52, "Accent", swatches, MAX_SWATCH_COLUMNS + 2)
+        .with_selected(0);
+    assert_eq!(picker.swatches().len(), MAX_COLOR_SWATCHES);
+    assert_eq!(picker.columns(), MAX_SWATCH_COLUMNS);
+    assert_eq!(picker.swatches()[0].hex_rgb(), "#000000");
+    assert_eq!(picker.swatches()[0].format_marker(true), "[*#000000*]");
+    assert!(
+        picker.swatches()[1]
+            .format_marker(false)
+            .starts_with("[-] #")
+    );
+    assert!(picker.move_horizontal(true));
+    assert_eq!(picker.active_index(), 2);
+    assert_eq!(picker.select_active(), Some(2));
+    assert!(picker.move_vertical(true));
+    assert_eq!(picker.active_index(), 10);
+
+    // CalendarDate & CalendarGrid: leap year, clamping, inverted bounds swap, disabled guard.
+    assert!(is_leap_year(2024));
+    assert!(!is_leap_year(2025));
+    assert_eq!(days_in_month(2024, 2), 29);
+    assert_eq!(days_in_month(2025, 2), 28);
+    assert_eq!(weekday_sun0(2026, 12, 29), 2);
+    let leap = CalendarDate::new(2024, 2, 31);
+    assert_eq!(leap.format_iso(), "2024-02-29");
+    assert_eq!(leap.add_months(12).format_iso(), "2025-02-28");
+    let min = CalendarDate::new(2026, 1, 1);
+    let max = CalendarDate::new(2026, 12, 31);
+    let mut cal = CalendarGridModel::new(53, "Expiry", CalendarDate::new(2027, 3, 1))
+        .with_bounds(Some(max), Some(min));
+    assert_eq!(cal.min_date(), Some(min));
+    assert_eq!(cal.max_date(), Some(max));
+    assert_eq!(cal.selected(), max);
+    assert!(cal.move_days(-10));
+    assert!(cal.commit_focused());
+    assert_eq!(cal.selected().format_iso(), "2026-12-21");
+    let mut cal_dis = CalendarGridModel::new(54, "Locked", min).with_disabled(true);
+    assert!(!cal_dis.move_days(1));
+
+    // DrawerSheet: line cap, whitespace CTA drop, dismissible Escape, scroll bounds.
+    let many: Vec<String> = (0..(MAX_DRAWER_LINES + 5))
+        .map(|i| format!("row-{i}"))
+        .collect();
+    let mut drawer =
+        DrawerSheetModel::new(55, DrawerEdge::Right, "Preview", many, 240, true).with_action("   ");
+    assert_eq!(drawer.lines().len(), MAX_DRAWER_LINES);
+    assert_eq!(drawer.action_label(), None);
+    assert_eq!(drawer.scroll_by(10, 4), 10);
+    assert!(drawer.handle_escape());
+    assert!(!drawer.is_open());
+    let mut pinned = DrawerSheetModel::new(56, DrawerEdge::Left, "Pinned", vec![], 200, true)
+        .with_dismissible(false);
+    assert!(!pinned.handle_escape());
+    assert!(pinned.is_open());
+
+    // KanbanBoard: priority tags, move_active_card, disabled block, capacity guard.
+    let c0 = KanbanCard::new(1, "Task A", KanbanPriority::P0);
+    let c1 = KanbanCard::new(2, "Locked", KanbanPriority::P2).with_disabled(true);
+    assert_eq!(c0.format_row(true), ">[P0] Task A");
+    let full_cards: Vec<KanbanCard> = (0..MAX_KANBAN_CARDS)
+        .map(|i| KanbanCard::new(100 + i as u64, "X", KanbanPriority::P3))
+        .collect();
+    let mut board = KanbanBoardModel::new(
+        57,
+        "Queue",
+        vec![
+            KanbanColumn::new(1, "Todo", vec![c0, c1]),
+            KanbanColumn::new(2, "Doing", vec![]),
+            KanbanColumn::new(3, "Full", full_cards),
+        ],
+    );
+    assert!(board.move_active_card(1));
+    assert_eq!(board.columns()[1].cards.len(), 1);
+    assert!(!board.move_active_card(1));
+    assert!(board.move_column(-1));
+    assert!(!board.move_active_card(1));
+
+    // TerminalPane: ring eviction, TAIL/HOLD transitions, scrubbing, clear.
+    let mut term = TerminalPaneModel::new(58, "Output").with_max_lines(4);
+    for i in 0..6u64 {
+        term.push_line(TerminalLine::new(
+            i,
+            TerminalLineKind::Command,
+            format!("cmd-{i}\x1b[32m"),
+        ));
+    }
+    assert_eq!(term.lines().len(), 4);
+    assert_eq!(term.lines().front().map(|l| l.text.as_str()), Some("cmd-2"));
+    assert!(term.follow_tail());
+    assert_eq!(term.scroll_by(-1, 2), 1);
+    assert!(!term.follow_tail());
+    assert_eq!(term.scroll_by(1, 2), 2);
+    assert!(term.follow_tail());
+    term.clear();
+    assert!(term.lines().is_empty());
+}

@@ -1507,6 +1507,47 @@ pub fn render_settings(
                             view.zed_delta.ops().len()
                         )),
                 )
+                .child(div().text_xs().min_w_0().w_full().child({
+                    let board = srx_kit::KanbanBoardModel::new(
+                        36,
+                        "Agent Queue",
+                        vec![
+                            srx_kit::KanbanColumn::new(
+                                1,
+                                "Queued",
+                                vec![srx_kit::KanbanCard::new(
+                                    1,
+                                    "Review plan",
+                                    srx_kit::KanbanPriority::P1,
+                                )],
+                            ),
+                            srx_kit::KanbanColumn::new(
+                                2,
+                                "Running",
+                                vec![srx_kit::KanbanCard::new(
+                                    2,
+                                    "Audit diff",
+                                    srx_kit::KanbanPriority::P0,
+                                )],
+                            ),
+                            srx_kit::KanbanColumn::new(
+                                3,
+                                "Verified",
+                                vec![srx_kit::KanbanCard::new(
+                                    3,
+                                    "Policy check",
+                                    srx_kit::KanbanPriority::P2,
+                                )],
+                            ),
+                        ],
+                    );
+                    crate::gpui::widgets::render_kanban_board_div(
+                        "agent-task-board",
+                        &board,
+                        3,
+                        &ctrl_style,
+                    )
+                }))
                 .into_any_element(),
             SettingsSection::Appearance => {
                 let active_ref = view.shell.theme_ref();
@@ -1985,6 +2026,25 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let swatches = srx_kit::ColorSwatchPickerModel::new(
+                            33,
+                            "Accent Swatches",
+                            vec![
+                                srx_kit::ColorSwatch::new(1, "Amber", 0xFFD4_A017),
+                                srx_kit::ColorSwatch::new(2, "Saffron", 0xFFE6_7E22),
+                                srx_kit::ColorSwatch::new(3, "Teal", 0xFF1F_A6A0),
+                                srx_kit::ColorSwatch::new(4, "Slate", 0xFF64_748B),
+                            ],
+                            4,
+                        )
+                        .with_selected(0);
+                        crate::gpui::widgets::render_color_swatch_picker_div(
+                            "appearance-accent-swatches",
+                            &swatches,
+                            &ctrl_style,
+                        )
+                    }))
                     .into_any_element()
             }
             SettingsSection::Pairing => {
@@ -2133,6 +2193,18 @@ pub fn render_settings(
                             )),
                     )
                     .child(dev_list)
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let expiry = srx_kit::CalendarGridModel::new(
+                            34,
+                            "Pairing Key Expiry",
+                            srx_kit::CalendarDate::new(2026, 12, 29),
+                        );
+                        crate::gpui::widgets::render_calendar_grid_div(
+                            "pairing-expiry-date",
+                            &expiry,
+                            &ctrl_style,
+                        )
+                    }))
                     .when(!kiosk, |el| {
                         el.child(
                             div()
@@ -2978,6 +3050,30 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let mut term = srx_kit::TerminalPaneModel::new(37, "Probe Output");
+                        term.push_line(srx_kit::TerminalLine::new(
+                            1,
+                            srx_kit::TerminalLineKind::Command,
+                            "srx doctor",
+                        ));
+                        term.push_line(srx_kit::TerminalLine::new(
+                            2,
+                            srx_kit::TerminalLineKind::Output,
+                            "sandbox ok · zero network egress",
+                        ));
+                        term.push_line(srx_kit::TerminalLine::new(
+                            3,
+                            srx_kit::TerminalLineKind::Output,
+                            "all probes healthy",
+                        ));
+                        crate::gpui::widgets::render_terminal_pane_div(
+                            "diagnostics-probe-output",
+                            &term,
+                            4,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(
                         div()
                             .flex()
@@ -3130,6 +3226,27 @@ pub fn render_settings(
                             "report-notes",
                             &notes,
                             4,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let drawer = srx_kit::DrawerSheetModel::new(
+                            35,
+                            srx_kit::DrawerEdge::Right,
+                            "Export Preview",
+                            vec![
+                                "Redacted diagnostics bundle ready.".to_owned(),
+                                "Secrets and tokens stripped before archive.".to_owned(),
+                            ],
+                            260,
+                            true,
+                        )
+                        .with_action("Download Bundle");
+                        crate::gpui::widgets::render_drawer_sheet_div(
+                            "report-export-drawer",
+                            &drawer,
+                            4,
+                            view.approval_capsule_open,
                             &ctrl_style,
                         )
                     }))

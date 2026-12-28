@@ -4006,3 +4006,102 @@ fn wave16_integrated_top_bar_session_tab_switch_pill_and_kiosk_headless_e2e() {
     assert!(kvcx.debug_bounds("top-bar-tab-0").is_none());
     let _ = kview;
 }
+
+#[test]
+fn prangri_m3b_batch7_presenters_render_in_settings() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    let assert_horiz_contained = |inner: Bounds<Pixels>, outer: Bounds<Pixels>, label: &str| {
+        let inner_right = inner.origin.x + inner.size.width;
+        let outer_right = outer.origin.x + outer.size.width;
+        assert!(
+            inner.origin.x + eps >= outer.origin.x && inner_right <= outer_right + eps,
+            "{label} must fit horizontally within settings-card (eps={eps:?}): inner={inner:?} outer={outer:?}"
+        );
+    };
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    // Appearance: ColorSwatchPicker
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Appearance);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card appearance",
+    );
+    let swatch = must_some(
+        vcx.debug_bounds("color-swatch:appearance-accent-swatches"),
+        "color-swatch:appearance-accent-swatches",
+    );
+    assert_non_zero_bounds(swatch, "color-swatch:appearance-accent-swatches");
+    assert_horiz_contained(swatch, card, "color-swatch:appearance-accent-swatches");
+
+    // Pairing: CalendarGrid
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Pairing);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card pairing");
+    let calendar = must_some(
+        vcx.debug_bounds("calendar-grid:pairing-expiry-date"),
+        "calendar-grid:pairing-expiry-date",
+    );
+    assert_non_zero_bounds(calendar, "calendar-grid:pairing-expiry-date");
+    assert_horiz_contained(calendar, card, "calendar-grid:pairing-expiry-date");
+
+    // Report: DrawerSheet
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Report);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card report");
+    let drawer = must_some(
+        vcx.debug_bounds("drawer-sheet:report-export-drawer"),
+        "drawer-sheet:report-export-drawer",
+    );
+    assert_non_zero_bounds(drawer, "drawer-sheet:report-export-drawer");
+    assert_horiz_contained(drawer, card, "drawer-sheet:report-export-drawer");
+
+    // Agent: KanbanBoard
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Agent);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card agent");
+    let board = must_some(
+        vcx.debug_bounds("kanban-board:agent-task-board"),
+        "kanban-board:agent-task-board",
+    );
+    assert_non_zero_bounds(board, "kanban-board:agent-task-board");
+    assert_horiz_contained(board, card, "kanban-board:agent-task-board");
+
+    // Diagnostics: TerminalPane
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card diagnostics",
+    );
+    let term = must_some(
+        vcx.debug_bounds("terminal-pane:diagnostics-probe-output"),
+        "terminal-pane:diagnostics-probe-output",
+    );
+    assert_non_zero_bounds(term, "terminal-pane:diagnostics-probe-output");
+    assert_horiz_contained(term, card, "terminal-pane:diagnostics-probe-output");
+}
