@@ -5,7 +5,7 @@ id = "01a2a500-1111-7000-8000-000000000001"
 key = "e-cp0j-t3code-parity"
 kind = "epic"
 title = "T3 Code Control-Plane Parity after v0.1.0"
-status = "backlog"
+status = "done"
 priority = "p0"
 
 [ext]

@@ -30,7 +30,7 @@ Run `cargo xtask backlog sync` after editing files under `plan/epics/` or `plan/
 | [`e-cp0f-verify`](./epics/e-cp0f-verify.md) | `backlog` | `p1` | `v0.1.0` | `1/1` | v0.1.0 srx-verify GA |
 | [`e-cp0g-rscode-parity`](./epics/e-cp0g-rscode-parity.md) | `backlog` | `p0` | `v0.2.0` | `5/6` | RSCode Pure-Rust IDE Parity after v0.1.0 |
 | [`e-cp0h-zed-parity`](./epics/e-cp0h-zed-parity.md) | `backlog` | `p0` | `v0.2.0` | `5/11` | Zed Editor Parity after v0.1.0 |
-| [`e-cp0j-t3code-parity`](./epics/e-cp0j-t3code-parity.md) | `backlog` | `p0` | `v0.2.0` | `2/2` | T3 Code Control-Plane Parity after v0.1.0 |
+| [`e-cp0j-t3code-parity`](./epics/e-cp0j-t3code-parity.md) | `done` | `p0` | `v0.2.0` | `2/2` | T3 Code Control-Plane Parity after v0.1.0 |
 | [`e-def-gates`](./epics/e-def-gates.md) | `backlog` | `p1` | `v0.1.0` | `2/2` | Close Deferred Enforcement Register (DEF-004 and DEF-005) |
 | [`e-v01-antigravity`](./epics/e-v01-antigravity.md) | `backlog` | `p0` | `v0.2.0` | `1/1` | Antigravity ADE, IDE, and CLI Parity after v0.1.0 |
 | [`e-v01-opencode`](./epics/e-v01-opencode.md) | `backlog` | `p0` | `v0.2.0` | `0/3` | OpenCode, Desktop, and Mobile Parity after v0.1.0 |
