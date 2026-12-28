@@ -5,6 +5,7 @@
 
 pub mod barrier;
 pub mod custody;
+pub mod experiment;
 pub mod probe;
 pub mod probe_budget;
 pub mod store;
@@ -32,6 +33,10 @@ pub use barrier::LocalOracleBarrier;
 pub use custody::{
     MAX_CUSTODY_DEPTH, MAX_CUSTODY_FILE_BYTES, MAX_CUSTODY_FILES, MAX_CUSTODY_TOTAL_BYTES,
     walk_tree_custody,
+};
+pub use experiment::{
+    ArmEvaluation, ExperimentCandidate, MAX_PARALLEL_ORACLE_ARMS, ParallelExperimentReport,
+    evaluate_experiment_arms,
 };
 pub use probe::{
     BoundedCommandProbe, DEFAULT_PROBE_OUTPUT_BYTES, DEFAULT_PROBE_TIMEOUT_MS, MAX_PROBE_ARG_BYTES,

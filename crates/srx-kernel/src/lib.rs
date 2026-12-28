@@ -10,6 +10,7 @@ pub mod collab;
 mod config;
 mod dag;
 pub mod design;
+mod experiment;
 mod jcs;
 mod lease;
 pub mod mcp_wire;
@@ -70,6 +71,7 @@ pub use breaker::*;
 pub use broker::*;
 pub use config::*;
 pub use dag::*;
+pub use experiment::*;
 pub use jcs::{MAX_JCS_DEPTH, canonicalize_json_str, to_jcs};
 pub use lease::*;
 pub use mcp_wire::{
