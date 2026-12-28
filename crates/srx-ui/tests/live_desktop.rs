@@ -2718,4 +2718,253 @@ mod unix_desktop_tests {
         let _ = server_handle.join();
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    struct SrxdChildGuard(std::process::Child);
+
+    impl Drop for SrxdChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn find_srxd() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        for ancestor in exe.ancestors() {
+            let candidate = ancestor.join("srxd");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn live_srxd_desktop_quota_pool_sync_rotation_and_kiosk_guard() {
+        use srx_proto::LocalRpcClient;
+
+        let Some(srxd_bin) = find_srxd() else {
+            eprintln!("skipping live_desktop quota test: sibling srxd binary not yet built");
+            return;
+        };
+
+        let state_dir = temp_dir("dtq-s");
+        let work_dir = temp_dir("dtq-w");
+        let _srxd = SrxdChildGuard(
+            std::process::Command::new(&srxd_bin)
+                .args([
+                    "--state-dir",
+                    state_dir.to_string_lossy().as_ref(),
+                    "--workspace",
+                    work_dir.to_string_lossy().as_ref(),
+                ])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+
+        let client_sock = state_dir.join("client.sock");
+        let admin_sock = state_dir.join("admin.sock");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline && (!client_sock.exists() || !admin_sock.exists())
+        {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        assert!(
+            client_sock.exists() && admin_sock.exists(),
+            "srxd sockets missing"
+        );
+
+        let mut admin = LocalRpcClient::connect(&admin_sock, SocketPlane::Admin)
+            .unwrap_or_else(|e| panic!("connect admin: {e}"));
+        for (label, kref) in [
+            ("work-seat", "keychain:srx-desktop-e2e-work"),
+            ("backup-seat", "keychain:srx-desktop-e2e-backup"),
+        ] {
+            let body = serde_json::to_vec(&srx_proto::AuthProviderReq {
+                action: "add".to_owned(),
+                provider_id: Some("openai".to_owned()),
+                account_label: Some(label.to_owned()),
+                keyring_ref: Some(kref.to_owned()),
+            })
+            .unwrap_or_else(|e| panic!("encode auth add: {e}"));
+            let _ = admin
+                .call_raw(srx_proto::CMD_AUTH_PROVIDER, body)
+                .unwrap_or_else(|e| panic!("CMD_AUTH_PROVIDER {label}: {e}"));
+        }
+
+        let hydrate_bytes = admin
+            .call_raw(rpc_kind::CMD_LLM_POOL_HYDRATE, Vec::new())
+            .unwrap_or_else(|e| panic!("CMD_LLM_POOL_HYDRATE: {e}"));
+        let hydrated: srx_proto::LlmPoolHydrateResp = serde_json::from_slice(&hydrate_bytes)
+            .unwrap_or_else(|e| panic!("decode hydrate: {e}"));
+        let work_id = srx_proto::canonical_account_id("openai", "work-seat");
+        let work_fp = srx_proto::account_fingerprint(work_id);
+        let backup_id = srx_proto::canonical_account_id("openai", "backup-seat");
+        let backup_fp = srx_proto::account_fingerprint(backup_id);
+
+        let now_ns = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_nanos()).ok())
+            .unwrap_or(1_000_000_000);
+        let sync_payload = serde_json::json!({
+            "account_id": work_id,
+            "account_fp": work_fp,
+            "provider": "openai",
+            "handle_label": "work-seat",
+            "auth_kind": "oauth",
+            "status": "healthy",
+            "reason_code": null,
+            "consecutive_faults": 0u8,
+            "retry_wall_ms": 0u64,
+            "cooldown_until_ns": null,
+            "weight": 100u32,
+            "trust_ring": "org_zdr",
+            "draining": false,
+            "quota_window": {
+                "window_kind": "rolling_5h",
+                "billing_class": "quota_pack",
+                "trust_ring": "org_zdr",
+                "source": "official_header",
+                "draining": false,
+                "limit_requests": 100u64,
+                "remaining_requests": 80u64,
+                "limit_tokens": null,
+                "remaining_tokens": null,
+                "reset_at_ns": now_ns + 3_600_000_000_000i64,
+                "pool_epoch": hydrated.pool_epoch,
+                "header_parse_fallbacks": 0u32
+            }
+        });
+        let sync_body =
+            serde_json::to_vec(&sync_payload).unwrap_or_else(|e| panic!("encode sync: {e}"));
+        let _ = admin
+            .call_raw(rpc_kind::CMD_LLM_POOL_SYNC, sync_body)
+            .unwrap_or_else(|e| panic!("CMD_LLM_POOL_SYNC: {e}"));
+        drop(admin);
+
+        let mut client = LocalRpcClient::connect(&client_sock, SocketPlane::Client)
+            .unwrap_or_else(|e| panic!("connect client: {e}"));
+        let switch_body = serde_json::to_vec(&srx_proto::PoolActionReq {
+            action: "switch".to_owned(),
+            provider: "openai".to_owned(),
+            account_fp: work_fp.clone(),
+            trust_ring: None,
+            expected_token_epoch: None,
+            surface_kind: None,
+        })
+        .unwrap_or_else(|e| panic!("encode switch: {e}"));
+        let _ = client
+            .call_raw(rpc_kind::CMD_POOL_ACTION, switch_body)
+            .unwrap_or_else(|e| panic!("CMD_POOL_ACTION switch: {e}"));
+        drop(client);
+
+        let mut shell = DesktopShell::new(
+            Box::new(HeadlessDesktopBackend::default()),
+            false,
+            ThemeId::SharbhDark,
+        );
+        shell.attach_daemon(state_dir.clone());
+        let live = shell
+            .sync_daemon()
+            .unwrap_or_else(|e| panic!("sync_daemon: {e}"));
+        let qsum = live
+            .quota_summary
+            .as_ref()
+            .unwrap_or_else(|| panic!("expected quota_summary"));
+        assert_eq!(qsum.active_account_fp.as_deref(), Some(work_fp.as_str()));
+        assert!(qsum.windows.iter().any(|w| {
+            w.account_fp == work_fp
+                && w.window_kind == "rolling_5h"
+                && w.remaining_requests == Some(80)
+        }));
+        let pstat = live
+            .pool_status
+            .as_ref()
+            .unwrap_or_else(|| panic!("expected pool_status"));
+        assert_eq!(pstat.accounts.len(), 2);
+        assert!(pstat.accounts.iter().all(|a| a.status == "healthy"));
+        assert!(
+            pstat
+                .accounts
+                .iter()
+                .all(|a| !a.auth_kind.contains("srx-desktop-e2e"))
+        );
+
+        let switched = shell
+            .dispatch_live_action(DesktopLiveAction::PoolAction(srx_proto::PoolActionReq {
+                action: "switch".to_owned(),
+                provider: "openai".to_owned(),
+                account_fp: backup_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: Some("desktop_gui".to_owned()),
+            }))
+            .unwrap_or_else(|e| panic!("desktop switch to backup: {e}"));
+        assert!(matches!(
+            switched,
+            DesktopLiveResult::PoolAction(r) if r.ok && r.account_fp == backup_fp
+        ));
+        let after = shell
+            .sync_daemon()
+            .unwrap_or_else(|e| panic!("sync_daemon after switch: {e}"));
+        assert_eq!(
+            after
+                .quota_summary
+                .as_ref()
+                .and_then(|q| q.active_account_fp.as_deref()),
+            Some(backup_fp.as_str())
+        );
+
+        // Daemon-side fail-closed guard rejects tv_kiosk pool mutations even from non-kiosk shell.
+        let kiosk_denied = shell.dispatch_live_action(DesktopLiveAction::PoolAction(
+            srx_proto::PoolActionReq {
+                action: "drain".to_owned(),
+                provider: "openai".to_owned(),
+                account_fp: work_fp.clone(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: Some("tv_kiosk".to_owned()),
+            },
+        ));
+        assert!(
+            kiosk_denied.is_err(),
+            "srxd must deny tv_kiosk pool action"
+        );
+
+        #[cfg(any(feature = "gpui-native", feature = "gpui-headless"))]
+        {
+            let mut view = srx_ui::gpui_app::SharbhDesktopView::new(
+                Some(state_dir.clone()),
+                false,
+                ThemeId::SharbhDark,
+                false,
+            );
+            view.refresh_daemon();
+            view.observe_quota_rotation();
+            assert!(view.rotation_notice.is_none());
+
+            view.run_scoped_quota_switch("openai", &work_fp);
+            view.observe_quota_rotation();
+            let notice = view
+                .rotation_notice
+                .as_ref()
+                .unwrap_or_else(|| panic!("expected rotation_notice after switch"));
+            assert_eq!(notice.from_account_fp, backup_fp);
+            assert_eq!(notice.to_account_fp, work_fp);
+
+            let mut kiosk_view = srx_ui::gpui_app::SharbhDesktopView::new(
+                Some(state_dir.clone()),
+                true,
+                ThemeId::ShunyaDark,
+                false,
+            );
+            kiosk_view.run_quota_pool_action("drain", "openai", &work_fp);
+            assert!(kiosk_view.status_message.contains("TV kiosk"));
+        }
+
+        drop(_srxd);
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+    }
 }
