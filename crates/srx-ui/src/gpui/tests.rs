@@ -3143,6 +3143,60 @@ fn community_theme_ref_materializes_distinct_palette_and_preserves_opaque_floors
 }
 
 #[test]
+fn desktop_community_themes_preserve_family_across_polarity_and_cvd_toggles() {
+    use srx_icons::community::{CommunityThemeId, ThemeRef};
+    use srx_kit::ThemePolarityMode;
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    for slug in [
+        "catppuccin",
+        "nord",
+        "ayu",
+        "rosepine",
+        "tokyonight",
+        "gruvbox",
+        "everforest",
+        "kanagawa",
+        "dracula",
+        "solarized",
+        "github",
+        "onedark",
+    ] {
+        let tref = ThemeRef::from_slug(slug).expect("community slug must resolve");
+        view.shell.set_theme_ref(tref, false);
+        assert_eq!(view.shell.theme_ref(), tref);
+    }
+
+    view.shell.set_theme_ref(
+        ThemeRef::Community(CommunityThemeId::CatppuccinMocha),
+        false,
+    );
+    assert!(view.toggle_cvd_safe());
+    assert_eq!(
+        view.shell.theme_ref(),
+        ThemeRef::Community(CommunityThemeId::CatppuccinMocha)
+    );
+    assert_eq!(
+        view.shell
+            .set_theme_polarity(ThemePolarityMode::Light, false),
+        ThemeRef::Community(CommunityThemeId::CatppuccinLatte)
+    );
+    assert_eq!(
+        view.shell.set_theme_polarity(ThemePolarityMode::Dark, true),
+        ThemeRef::Community(CommunityThemeId::CatppuccinMocha)
+    );
+    assert!(view.shell.is_cvd_safe());
+
+    view.shell
+        .set_theme_ref(ThemeRef::Community(CommunityThemeId::Nord), false);
+    assert_eq!(
+        view.shell
+            .set_theme_polarity(ThemePolarityMode::Light, true),
+        ThemeRef::Community(CommunityThemeId::Nord)
+    );
+}
+
+#[test]
 fn virtual_diff_triage_unbounded_per_hunk_actions_and_undo_toast() {
     use srx_kit::{MAX_PARSED_HUNKS, VirtualDiffProjection, VirtualDiffRowKind};
 

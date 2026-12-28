@@ -3771,15 +3771,13 @@ impl MobileAppearanceState {
         self.theme_polarity
     }
 
-    /// Updates [`srx_kit::ThemePolarityMode`] and resolves the matching Sharbh theme polarity.
+    /// Updates [`srx_kit::ThemePolarityMode`] and resolves matching polarity while preserving any active community or built-in family.
     pub fn set_theme_polarity(&mut self, mode: srx_kit::ThemePolarityMode, os_prefers_light: bool) {
         self.theme_polarity = mode;
-        let id = if mode.resolve_prefers_light(os_prefers_light) {
-            srx_icons::theme::ThemeId::SharbhLight
-        } else {
-            srx_icons::theme::ThemeId::SharbhDark
-        };
-        self.theme_ref = srx_icons::community::ThemeRef::Builtin(id);
+        let want_dark = !mode.resolve_prefers_light(os_prefers_light);
+        if self.theme_ref.is_dark() != want_dark {
+            self.theme_ref = self.theme_ref.counterpart();
+        }
     }
 
     /// Returns the full-pill radius for the active effective fidelity tier.

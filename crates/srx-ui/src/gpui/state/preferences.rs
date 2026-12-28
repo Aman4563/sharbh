@@ -448,7 +448,7 @@ impl SharbhDesktopView {
     /// Toggles the CVD-safe semantic palette variant for the active theme.
     pub fn toggle_cvd_safe(&mut self) -> bool {
         let next_cvd = !self.shell.is_cvd_safe();
-        self.shell.set_theme(self.shell.theme_id(), next_cvd);
+        self.shell.set_theme_ref(self.shell.theme_ref(), next_cvd);
         self.status_message = if next_cvd {
             "Palette: CVD-safe enabled.".to_owned()
         } else {

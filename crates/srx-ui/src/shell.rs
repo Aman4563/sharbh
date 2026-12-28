@@ -1915,6 +1915,22 @@ impl DesktopShell {
             .announce_live_region(LiveRegionPoliteness::Polite, &message);
     }
 
+    /// Updates polarity (`System`, `Light`, or `Dark`) while preserving any active community or built-in theme family.
+    pub fn set_theme_polarity(
+        &mut self,
+        mode: srx_kit::ThemePolarityMode,
+        os_prefers_light: bool,
+    ) -> srx_icons::community::ThemeRef {
+        let want_dark = !mode.resolve_prefers_light(os_prefers_light);
+        let next_ref = if self.theme_ref.is_dark() != want_dark {
+            self.theme_ref.counterpart()
+        } else {
+            self.theme_ref
+        };
+        self.set_theme_ref(next_ref, self.cvd_safe);
+        self.theme_ref
+    }
+
     /// Switches the active theme family. Keeps dark or light polarity and CVD-safe mode.
     pub fn switch_theme_family(&mut self, family: ThemeFamily) -> ThemeId {
         let next = if self.theme_id.is_dark() {

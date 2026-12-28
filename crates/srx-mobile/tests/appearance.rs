@@ -395,3 +395,59 @@ fn tv_kiosk_locks_comfortable_and_rejects_mutation() {
 
     assert_eq!(srx_mobile_destroy(handle), SRX_MOBILE_OK);
 }
+
+#[test]
+fn mobile_community_themes_preserve_family_across_polarity_and_cvd() {
+    use srx_kit::ThemePolarityMode;
+
+    let mut state = MobileAppearanceState::default();
+    for slug in [
+        "catppuccin",
+        "nord",
+        "ayu",
+        "rosepine",
+        "tokyonight",
+        "gruvbox",
+        "everforest",
+        "kanagawa",
+        "dracula",
+        "solarized",
+        "github",
+        "onedark",
+    ] {
+        state
+            .apply(slug, false, 1, Some(3))
+            .unwrap_or_else(|e| panic!("apply {slug}: {e:?}"));
+    }
+
+    for (dark_slug, light_slug) in [
+        ("catppuccin-mocha", "catppuccin-latte"),
+        ("ayu-dark", "ayu-light"),
+        ("rose-pine", "rose-pine-dawn"),
+        ("tokyo-night", "tokyo-night-day"),
+        ("gruvbox-dark", "gruvbox-light"),
+        ("everforest-dark", "everforest-light"),
+        ("kanagawa-wave", "kanagawa-lotus"),
+        ("solarized-dark", "solarized-light"),
+        ("github-dark", "github-light"),
+        ("one-dark", "one-light"),
+    ] {
+        state
+            .apply(dark_slug, true, 1, Some(3))
+            .unwrap_or_else(|e| panic!("apply {dark_slug}: {e:?}"));
+        let dark_canvas = state.snapshot().bg_canvas_rgba;
+        state.set_theme_polarity(ThemePolarityMode::Light, false);
+        assert_eq!(state.snapshot().theme_slug, light_slug);
+        assert_ne!(state.snapshot().bg_canvas_rgba, dark_canvas);
+        state.set_theme_polarity(ThemePolarityMode::Dark, true);
+        assert_eq!(state.snapshot().theme_slug, dark_slug);
+    }
+
+    for dark_only in ["nord", "dracula"] {
+        state
+            .apply(dark_only, false, 1, Some(3))
+            .unwrap_or_else(|e| panic!("apply {dark_only}: {e:?}"));
+        state.set_theme_polarity(ThemePolarityMode::Light, true);
+        assert_eq!(state.snapshot().theme_slug, dark_only);
+    }
+}

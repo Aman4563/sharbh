@@ -825,7 +825,9 @@ pub fn parse_theme_css_route(path: &str) -> Option<(srx_icons::community::ThemeR
         }
         srx_icons::community::ThemeRef::Builtin(exact)
     } else {
-        let exact = srx_icons::community::CommunityThemeId::from_slug(slug)?;
+        let exact = srx_icons::community::CommunityThemeId::from_slug(slug).or_else(|| {
+            srx_icons::community::CommunityThemeId::from_family_slug(slug, want_dark)
+        })?;
         if exact.is_dark() != want_dark {
             return None;
         }
@@ -9263,5 +9265,52 @@ mod issue_1291_ui_tests {
             .filter(|id| !css.contains(&format!(":root:has(#{id}:focus-visible) ")))
             .collect();
         assert!(missing.is_empty(), "no focus ring rule for {missing:?}");
+    }
+
+    #[test]
+    fn community_theme_family_slugs_resolve_and_emit_css_for_all_modes() {
+        for slug in [
+            "catppuccin",
+            "nord",
+            "ayu",
+            "rosepine",
+            "tokyonight",
+            "gruvbox",
+            "everforest",
+            "kanagawa",
+            "dracula",
+            "solarized",
+            "github",
+            "onedark",
+        ] {
+            let (validated_ref, _) =
+                crate::security::validate_theme_slug(slug).expect("validate_theme_slug");
+            assert!(matches!(
+                validated_ref,
+                srx_icons::community::ThemeRef::Community(_)
+            ));
+            let is_dual = !matches!(slug, "nord" | "dracula");
+            for (pol, cvd) in [
+                ("dark", "std"),
+                ("dark", "cvd"),
+                ("light", "std"),
+                ("light", "cvd"),
+            ] {
+                let path = format!("/assets/theme/{slug}/{pol}/{cvd}.css");
+                let parsed = parse_theme_css_route(&path);
+                if pol == "light" && !is_dual {
+                    assert!(
+                        parsed.is_none(),
+                        "dark-only {slug} should reject light route"
+                    );
+                } else {
+                    let (tref, want_cvd) = parsed.unwrap_or_else(|| panic!("missing route {path}"));
+                    assert_eq!(want_cvd, cvd == "cvd");
+                    let css = build_theme_css(tref, want_cvd);
+                    assert!(!css.is_empty(), "empty CSS for {path}");
+                    assert!(css.contains("--bg:"));
+                }
+            }
+        }
     }
 }

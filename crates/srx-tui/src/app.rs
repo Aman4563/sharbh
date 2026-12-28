@@ -1732,12 +1732,17 @@ impl TuiApp {
         }
     }
 
-    /// Sets [`srx_kit::ThemePolarityMode`] and resolves Sharbh theme polarity against `os_prefers_dark`.
+    /// Sets [`srx_kit::ThemePolarityMode`] and resolves polarity against `os_prefers_dark` while preserving active community or built-in families.
     pub fn set_theme_polarity(&mut self, mode: srx_kit::ThemePolarityMode) {
         self.theme_polarity = mode;
-        let slug = srx_kit::resolve_sharbh_theme_slug(mode, !self.os_prefers_dark);
+        let want_dark = !mode.resolve_prefers_light(!self.os_prefers_dark);
+        let next_ref = if self.theme_ref.is_dark() != want_dark {
+            self.theme_ref.counterpart()
+        } else {
+            self.theme_ref
+        };
         let cvd = self.theme.selection.cvd_safe;
-        self.set_theme(slug, Some(cvd));
+        self.set_theme(next_ref.slug(), Some(cvd));
     }
 
     /// Cycles [`srx_kit::ThemePolarityMode`] (`System -> Light -> Dark -> System`).
@@ -3262,6 +3267,43 @@ foreground = "#f0f0f8"
             app.pill_padding_metrics(140, 44),
             srx_kit::pill_padding_metrics(srx_kit::UiDensity::Comfortable)
         );
+    }
+
+    #[test]
+    fn tui_community_themes_preserve_family_across_polarity_and_cvd() {
+        use srx_icons::community::{CommunityThemeId, ThemeRef};
+        let mut app = TuiApp::new();
+        for slug in [
+            "catppuccin",
+            "nord",
+            "ayu",
+            "rosepine",
+            "tokyonight",
+            "gruvbox",
+            "everforest",
+            "kanagawa",
+            "dracula",
+            "solarized",
+            "github",
+            "onedark",
+        ] {
+            app.set_theme(slug, Some(false));
+            assert!(matches!(app.theme_ref, ThemeRef::Community(_)));
+        }
+
+        app.set_theme("catppuccin-mocha", Some(true));
+        app.set_theme_polarity(srx_kit::ThemePolarityMode::Light);
+        assert_eq!(
+            app.theme_ref,
+            ThemeRef::Community(CommunityThemeId::CatppuccinLatte)
+        );
+        assert!(app.theme.selection.cvd_safe);
+        app.set_theme_polarity(srx_kit::ThemePolarityMode::Dark);
+        assert_eq!(
+            app.theme_ref,
+            ThemeRef::Community(CommunityThemeId::CatppuccinMocha)
+        );
+        assert!(app.theme.selection.cvd_safe);
     }
 
     #[test]
