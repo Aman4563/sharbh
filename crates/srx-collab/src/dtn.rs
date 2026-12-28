@@ -1801,6 +1801,9 @@ impl ProximityDtnSpool {
 
     /// Evicts expired bundles (`expires_ns <= now_ns`) and returns how many were dropped.
     pub fn evict_expired(&mut self, now_ns: i64) -> usize {
+        if now_ns < 0 {
+            return 0;
+        }
         let before = self.entries.len();
         let mut removed_bytes = 0usize;
         self.entries.retain(|b| {
@@ -2106,6 +2109,12 @@ impl ProximityDtnSpool {
         }
         self.record_seen(tombstone.bundle_id);
         Ok(true)
+    }
+
+    /// Decodes a 137-byte `v1` signed tombstone wire frame and applies it to purge the bundle.
+    pub fn apply_tombstone_wire(&mut self, raw: &[u8]) -> Result<bool, CollabError> {
+        let tombstone = DeliveryTombstone::decode_wire(raw)?;
+        self.apply_tombstone(&tombstone)
     }
 
     /// Returns whether `bundle_id` is currently marked delivered by a verified tombstone.
@@ -2810,6 +2819,20 @@ impl DiscoveryEpochState {
     /// Verifies a [`DiscoveryBeaconFrame`] in constant time against the active epoch and key.
     pub fn verify_beacon(&self, frame: &DiscoveryBeaconFrame) -> bool {
         self.verify_beacon_tag(frame.epoch, frame.time_slot, &frame.tag)
+    }
+
+    /// Emits and encodes a 33-byte `v1` rotating discovery beacon wire frame.
+    pub fn emit_beacon_wire(
+        &self,
+        time_slot: u64,
+    ) -> Result<[u8; DTN_BEACON_WIRE_BYTES], CollabError> {
+        self.emit_beacon(time_slot).encode_wire()
+    }
+
+    /// Decodes a 33-byte `v1` beacon wire frame and verifies it in constant time against the active epoch.
+    #[must_use]
+    pub fn verify_beacon_wire(&self, raw: &[u8]) -> bool {
+        DiscoveryBeaconFrame::decode_wire(raw).is_ok_and(|frame| self.verify_beacon(&frame))
     }
 
     /// Rotates `K_disc` forward, rejecting zero peer IDs, zero entropy, or epoch overflow.
@@ -3579,5 +3602,60 @@ mod tests {
             spool.apply_tombstone(&tombstone),
             Err(CollabError::SignatureInvalid { .. })
         ));
+    }
+
+    #[test]
+    fn evict_expired_negative_clock_and_dtn_wire_helpers_fail_closed() -> Result<(), CollabError> {
+        let mut spool = ProximityDtnSpool::new();
+        let sk = SigningKey::from_bytes(&[0x41u8; 32]);
+        let other_sk = SigningKey::from_bytes(&[0x72u8; 32]);
+        let padded = pad_proximity_envelope(b"hello-dtn")?;
+        let bundle_id = compute_dtn_bundle_id(&padded);
+        let now_ns = 1_000i64;
+        assert!(spool.insert(
+            DtnSpoolBundle {
+                bundle_id,
+                hop_count: 0,
+                max_hops: DTN_MAX_HOPS,
+                expires_ns: now_ns + 5_000,
+                local_origin: true,
+                padded_wire: padded,
+            },
+            now_ns,
+        )?);
+        spool.register_tombstone_key(bundle_id, sk.verifying_key().to_bytes());
+        assert_eq!(spool.evict_expired(-1), 0);
+        assert_eq!(spool.telemetry().queued_bundles, 1);
+
+        let tomb = sign_delivery_tombstone(bundle_id, 1_700_000_000_000, &sk);
+        let tomb_wire = tomb.encode_wire()?;
+        let wrong_wire = sign_delivery_tombstone(bundle_id, 1_700_000_000_000, &other_sk)
+            .encode_wire()?;
+        let mut bad_sig = tomb_wire;
+        bad_sig[DTN_TOMBSTONE_WIRE_BYTES - 1] ^= 0x01;
+
+        assert!(spool.apply_tombstone_wire(&tomb_wire[..DTN_TOMBSTONE_WIRE_BYTES - 1]).is_err());
+        assert!(spool.apply_tombstone_wire(&wrong_wire).is_err());
+        assert!(spool.apply_tombstone_wire(&bad_sig).is_err());
+        assert_eq!(spool.telemetry().queued_bundles, 1);
+        assert!(!spool.is_tombstoned(&bundle_id));
+
+        assert_eq!(spool.apply_tombstone_wire(&tomb_wire)?, true);
+        assert_eq!(spool.telemetry().queued_bundles, 0);
+        assert!(spool.is_tombstoned(&bundle_id));
+
+        let mut disc = DiscoveryEpochState::try_new([0x55u8; 32])?;
+        let beacon_e1 = disc.emit_beacon_wire(9)?;
+        assert!(disc.verify_beacon_wire(&beacon_e1));
+        assert!(!disc.verify_beacon_wire(&beacon_e1[..DTN_BEACON_WIRE_BYTES - 1]));
+        let mut bad_beacon = beacon_e1;
+        bad_beacon[DTN_BEACON_WIRE_BYTES - 1] ^= 0x01;
+        assert!(!disc.verify_beacon_wire(&bad_beacon));
+
+        let _ = disc.try_rotate_on_revocation([0xAAu8; 32], [0x88u8; 32])?;
+        assert!(!disc.verify_beacon_wire(&beacon_e1));
+        let beacon_e2 = disc.emit_beacon_wire(9)?;
+        assert!(disc.verify_beacon_wire(&beacon_e2));
+        Ok(())
     }
 }
