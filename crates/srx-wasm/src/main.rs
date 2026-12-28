@@ -2057,8 +2057,12 @@ mod tests {
         assert!(parse_verify_hub_plugin_args(&["--evil"]).is_err());
         assert!(parse_verify_hub_plugin_args(&["spec.json", "--unknown"]).is_err());
         assert!(
-            parse_verify_hub_plugin_args(&["spec.json", "--require-sigstore", "--require-sigstore"])
-                .is_err()
+            parse_verify_hub_plugin_args(&[
+                "spec.json",
+                "--require-sigstore",
+                "--require-sigstore"
+            ])
+            .is_err()
         );
         assert!(parse_verify_hub_plugin_args(&["spec.json", "--json", "--json"]).is_err());
         let vp = parse_verify_hub_plugin_args(&["spec.json", "--json", "--require-sigstore"])

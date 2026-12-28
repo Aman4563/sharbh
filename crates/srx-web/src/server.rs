@@ -3416,19 +3416,17 @@ fn dispatch(
                             limit: 100,
                         }),
                     ) {
-                let presence = crate::daemon::call_daemon_roam_json::<
-                    _,
-                    srx_proto::RoamPresenceSyncResp,
-                >(
-                    sd,
-                    srx_proto::CMD_ROAM_PRESENCE_SYNC,
-                    Some(&srx_proto::RoamPresenceSyncReq {
-                        session_id: "default".to_owned(),
-                        member: None,
-                    }),
-                )
-                .map(|r| r.members)
-                .unwrap_or_default();
+                let presence =
+                    crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPresenceSyncResp>(
+                        sd,
+                        srx_proto::CMD_ROAM_PRESENCE_SYNC,
+                        Some(&srx_proto::RoamPresenceSyncReq {
+                            session_id: "default".to_owned(),
+                            member: None,
+                        }),
+                    )
+                    .map(|r| r.members)
+                    .unwrap_or_default();
                 crate::roam::render_roam_places_live(
                     show_all,
                     include_archived,

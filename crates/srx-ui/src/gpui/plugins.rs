@@ -920,9 +920,8 @@ pub fn render_live_daemon_plugins_section(
                                                         this.roam.active_doc_resp = Some(resp);
                                                     }
                                                     Err(e) => {
-                                                        this.status_message = format!(
-                                                            "Roam doc toggle failed: {e}"
-                                                        );
+                                                        this.status_message =
+                                                            format!("Roam doc toggle failed: {e}");
                                                     }
                                                 },
                                             );

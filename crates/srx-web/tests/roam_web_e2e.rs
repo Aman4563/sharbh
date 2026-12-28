@@ -257,9 +257,12 @@ mod unix_roam_web_e2e {
             p_page.body.contains("WebPlace"),
             "missing WebPlace in /places"
         );
-        let new_place_id = extract_first_between(&p_page.body, "/places?place=place-", "&amp;all=1")
-            .map(|s| format!("place-{s}"))
-            .unwrap_or_else(|| panic!("missing created place_id link in /places: {}", p_page.body));
+        let new_place_id =
+            extract_first_between(&p_page.body, "/places?place=place-", "&amp;all=1")
+                .map(|s| format!("place-{s}"))
+                .unwrap_or_else(|| {
+                    panic!("missing created place_id link in /places: {}", p_page.body)
+                });
 
         let t_post = call(
             &server,
@@ -301,7 +304,9 @@ mod unix_roam_web_e2e {
             "POST",
             "/things/create",
             &form_hdr,
-            &format!("title=WebThing&place_id={new_place_id}&kind=instructions&inherit_mode=disable_here"),
+            &format!(
+                "title=WebThing&place_id={new_place_id}&kind=instructions&inherit_mode=disable_here"
+            ),
         );
         assert_eq!(dis_post.status, 303);
         let dis_page = call(
@@ -389,7 +394,11 @@ mod unix_roam_web_e2e {
             &form_hdr,
             "principal_id=alice",
         );
-        assert_eq!(redeem.status, 303, "redeem: {} {}", redeem.head, redeem.body);
+        assert_eq!(
+            redeem.status, 303,
+            "redeem: {} {}",
+            redeem.head, redeem.body
+        );
         assert_eq!(
             location_header(&redeem.head),
             Some(format!("/r/{slug}").as_str())
@@ -422,7 +431,11 @@ mod unix_roam_web_e2e {
             &form_hdr,
             "title=Need+Web+Approval&kind=question&place_id=global",
         );
-        assert_eq!(in_create.status, 303, "inbox/create: {} {}", in_create.head, in_create.body);
+        assert_eq!(
+            in_create.status, 303,
+            "inbox/create: {} {}",
+            in_create.head, in_create.body
+        );
         assert_eq!(location_header(&in_create.head), Some("/inbox"));
         let in_page = call(&server, addr, "GET", "/inbox", &auth_hdr, "");
         assert_zero_js(&in_page, "/inbox after create");

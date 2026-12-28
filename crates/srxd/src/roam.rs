@@ -1915,11 +1915,22 @@ mod roam_daemon_tests {
                 .cloned()
                 .unwrap_or_else(|| panic!("missing plugin {n}"))
         };
-        assert_eq!(find(&list0, "acme.a").verdict, srx_proto::RoamPluginVerdict::Active);
-        assert_eq!(find(&list0, "acme.b").verdict, srx_proto::RoamPluginVerdict::Active);
+        assert_eq!(
+            find(&list0, "acme.a").verdict,
+            srx_proto::RoamPluginVerdict::Active
+        );
+        assert_eq!(
+            find(&list0, "acme.b").verdict,
+            srx_proto::RoamPluginVerdict::Active
+        );
         let miss = find(&list0, "acme.miss");
         assert_eq!(miss.verdict, srx_proto::RoamPluginVerdict::Refused);
-        assert!(miss.reason.as_deref().unwrap_or("").contains("no.such.plugin"));
+        assert!(
+            miss.reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("no.such.plugin")
+        );
 
         let tog_off = rt.handle_roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
             name: "srx.canvas".to_owned(),
@@ -1933,7 +1944,10 @@ mod roam_daemon_tests {
         let a_off = find(&list_off, "acme.a");
         assert_eq!(a_off.verdict, srx_proto::RoamPluginVerdict::Refused);
         assert!(a_off.reason.as_deref().unwrap_or("").contains("srx.canvas"));
-        assert_eq!(find(&list_off, "acme.b").verdict, srx_proto::RoamPluginVerdict::Refused);
+        assert_eq!(
+            find(&list_off, "acme.b").verdict,
+            srx_proto::RoamPluginVerdict::Refused
+        );
 
         rt.handle_roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
             name: "srx.canvas".to_owned(),
@@ -1941,8 +1955,14 @@ mod roam_daemon_tests {
             is_tv_kiosk: false,
         })?;
         let list_on = rt.handle_roam_plugin_list()?;
-        assert_eq!(find(&list_on, "acme.a").verdict, srx_proto::RoamPluginVerdict::Active);
-        assert_eq!(find(&list_on, "acme.b").verdict, srx_proto::RoamPluginVerdict::Active);
+        assert_eq!(
+            find(&list_on, "acme.a").verdict,
+            srx_proto::RoamPluginVerdict::Active
+        );
+        assert_eq!(
+            find(&list_on, "acme.b").verdict,
+            srx_proto::RoamPluginVerdict::Active
+        );
 
         let _ = std::fs::remove_dir_all(base);
         Ok(())

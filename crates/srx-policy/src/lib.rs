@@ -29,12 +29,11 @@ pub use srx_proto::{
 
 pub use engine::{
     AirgapEvalAttrs, BotProfilePolicyContext, BrowserTakeoverPolicyContext,
-    CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC,
-    CedarPolicyEngine, IdentityPolicyContext, MAX_CEDAR_POLICY_SOURCE_BYTES,
-    MAX_COMBINED_OVERLAY_BYTES, MeshPolicyContext, ParsedCedarPolicyMeta, PluginEntityAttrs,
-    PolicyContext, PolicyDecision, PolicyEngine, PolicyError, PolicyRequest, PolicyVerdict,
-    SpacePolicyContext, inspect_cedar_policies, verify_declassification_receipt,
-    verify_session_tier_override,
+    CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, IdentityPolicyContext,
+    MAX_CEDAR_POLICY_SOURCE_BYTES, MAX_COMBINED_OVERLAY_BYTES, MeshPolicyContext,
+    ParsedCedarPolicyMeta, PluginEntityAttrs, PolicyContext, PolicyDecision, PolicyEngine,
+    PolicyError, PolicyRequest, PolicyVerdict, SpacePolicyContext, inspect_cedar_policies,
+    verify_declassification_receipt, verify_session_tier_override,
 };
 pub use gate::{
     AgentPolicyGate, AgentToolPolicyInput, ExpectedWebviewApproval, LiveEmbedKind,
@@ -87,10 +86,10 @@ pub use relay::{
 };
 pub use report::{ReportPolicyError, authorize_report_submission, validate_report_draft};
 pub use roam::{
-    RoamPolicyError, check_roam_a2a_dispatch, check_roam_elevation, is_roam_host_allowed,
-    enforce_roam_plugin_dependencies, resolve_roam_plugin_discovery, roam_role_allows_tick,
-    sanitize_roam_handoff, scrub_roam_text,
-    validate_public_host_entry, validate_roam_plugin_manifest, validate_roam_plugin_name,
+    RoamPolicyError, check_roam_a2a_dispatch, check_roam_elevation,
+    enforce_roam_plugin_dependencies, is_roam_host_allowed, resolve_roam_plugin_discovery,
+    roam_role_allows_tick, sanitize_roam_handoff, scrub_roam_text, validate_public_host_entry,
+    validate_roam_plugin_manifest, validate_roam_plugin_name,
 };
 pub use secrets::{
     BrokerSecretRef, BrokerSecretRefError, LinearSecretMatcher, MAX_BROKER_REF_BYTES,

@@ -47,8 +47,7 @@ fn call_json<Req: serde::Serialize, Resp: serde::de::DeserializeOwned>(
     let (raw, _) = rt
         .handle_rpc(SocketPlane::Client, &env)
         .unwrap_or_else(|e| panic!("LSP RPC {kind:#x} failed: {e}"));
-    serde_json::from_slice(&raw)
-        .unwrap_or_else(|e| panic!("decode LSP resp {kind:#x} failed: {e}"))
+    serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("decode LSP resp {kind:#x} failed: {e}"))
 }
 
 #[test]

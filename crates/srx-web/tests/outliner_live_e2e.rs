@@ -1186,7 +1186,8 @@ mod unix_web_outliner_live_e2e {
         let toggled_disk = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
             .unwrap_or_else(|e| panic!("read toggled journal: {e}"));
         assert!(
-            toggled_disk.contains("DOING Ship Wave 15") || toggled_disk.contains("NOW Ship Wave 15"),
+            toggled_disk.contains("DOING Ship Wave 15")
+                || toggled_disk.contains("NOW Ship Wave 15"),
             "toggled_disk={toggled_disk:?}"
         );
     }

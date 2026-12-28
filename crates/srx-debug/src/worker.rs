@@ -14,9 +14,9 @@ use srx_proto::{
     CMD_DAP_STACK_TRACE, CMD_DAP_START, CMD_DAP_STEP, CMD_DAP_STOP, CMD_DAP_VARIABLES,
     CMD_DAP_WORKER_ERROR, DapBreakpointResultDto, DapEvaluateReq, DapEvaluateResp,
     DapSetBreakpointsReq, DapSetBreakpointsResp, DapStackFrameDto, DapStackTraceReq,
-    DapStackTraceResp, DapStartReq, DapStartResp, DapStepKind, DapStepReq, DapStepResp,
-    DapStopReq, DapStopResp, DapVariableDto, DapVariablesReq, DapVariablesResp, DapWorkerError,
-    EgressTier, FRAME_HEADER_LEN, FrameFlags, ProtoVersion, RpcEnvelope, SandboxTier, SessionId,
+    DapStackTraceResp, DapStartReq, DapStartResp, DapStepKind, DapStepReq, DapStepResp, DapStopReq,
+    DapStopResp, DapVariableDto, DapVariablesReq, DapVariablesResp, DapWorkerError, EgressTier,
+    FRAME_HEADER_LEN, FrameFlags, ProtoVersion, RpcEnvelope, SandboxTier, SessionId,
     StreamSeqTracker, SurfaceKind, TrustRank, decode_worker_frame, decode_worker_frame_header,
     encode_worker_frame, is_invisible_format,
 };
@@ -192,7 +192,9 @@ impl DapWorkerState {
         ensure_dap_response_ok("initialize", &init_resp)?;
 
         let start_req = if let Some(pid) = req.attach_pid {
-            client.state_mut().build_attach_request(json!({ "pid": pid }))
+            client
+                .state_mut()
+                .build_attach_request(json!({ "pid": pid }))
         } else {
             let mut args = serde_json::Map::new();
             if let Some(ref prog) = req.program {
@@ -270,7 +272,9 @@ impl DapWorkerState {
         if let DapMessage::Response {
             body: Some(body), ..
         } = &resp
-            && let Some(arr) = body.get("breakpoints").and_then(serde_json::Value::as_array)
+            && let Some(arr) = body
+                .get("breakpoints")
+                .and_then(serde_json::Value::as_array)
         {
             for (idx, item) in arr.iter().enumerate() {
                 let id = item.get("id").and_then(serde_json::Value::as_u64);
@@ -397,7 +401,9 @@ impl DapWorkerState {
         if let DapMessage::Response {
             body: Some(body), ..
         } = &resp
-            && let Some(arr) = body.get("stackFrames").and_then(serde_json::Value::as_array)
+            && let Some(arr) = body
+                .get("stackFrames")
+                .and_then(serde_json::Value::as_array)
         {
             for item in arr.iter().take(256) {
                 let id = item
@@ -453,7 +459,10 @@ impl DapWorkerState {
         let vref = match req.variables_reference.filter(|&v| v > 0) {
             Some(v) => v,
             None => {
-                let scopes_req = session.client.state_mut().build_scopes_request(req.frame_id);
+                let scopes_req = session
+                    .client
+                    .state_mut()
+                    .build_scopes_request(req.frame_id);
                 let scopes_resp = session
                     .client
                     .send_request_and_wait(scopes_req)
@@ -514,8 +523,7 @@ impl DapWorkerState {
                     scrub_debug_secrets(matcher, &strip_all_escapes_and_controls(raw_name));
                 let (value, _) =
                     scrub_debug_secrets(matcher, &strip_all_escapes_and_controls(raw_value));
-                let (ty, _) =
-                    scrub_debug_secrets(matcher, &strip_all_escapes_and_controls(raw_ty));
+                let (ty, _) = scrub_debug_secrets(matcher, &strip_all_escapes_and_controls(raw_ty));
                 variables.push(DapVariableDto {
                     name,
                     value,
@@ -855,7 +863,10 @@ pub fn run_stdio_worker_loop<R: Read, W: Write>(
                 writer,
                 &mut next_tx_seq,
                 CMD_DAP_WORKER_ERROR,
-                &worker_err("unsupported_opcode", format!("unsupported opcode: {other:#x}")),
+                &worker_err(
+                    "unsupported_opcode",
+                    format!("unsupported opcode: {other:#x}"),
+                ),
             ),
         };
         res?;

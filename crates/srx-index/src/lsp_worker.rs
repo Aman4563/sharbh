@@ -146,8 +146,7 @@ impl LspSessionManager {
     fn start(&mut self, req: LspStartReq) -> Result<LspStartResp, (String, String)> {
         validate_clean_no_traversal("command", &req.command)?;
         validate_clean_no_traversal("workspace_root", &req.workspace_root)?;
-        if req.language_id.trim().is_empty()
-            || req.language_id.chars().any(is_invisible_or_control)
+        if req.language_id.trim().is_empty() || req.language_id.chars().any(is_invisible_or_control)
         {
             return Err((
                 "invalid_input".to_owned(),

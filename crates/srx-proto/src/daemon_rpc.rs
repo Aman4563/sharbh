@@ -6414,7 +6414,10 @@ mod dap_rpc_tests {
             thread_id: Some(1),
         };
         let encoded = serde_json::to_string(&step).unwrap_or_default();
-        assert_eq!(serde_json::from_str::<DapStepReq>(&encoded).ok(), Some(step));
+        assert_eq!(
+            serde_json::from_str::<DapStepReq>(&encoded).ok(),
+            Some(step)
+        );
 
         let eval = DapEvaluateReq {
             session_id: String::from("dap-1"),

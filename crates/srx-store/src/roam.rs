@@ -364,8 +364,15 @@ impl KernelStore {
             )
             .optional()
             .map_err(|e| KernelError::Storage(format!("redeem_roam_invite select: {e}")))?;
-        let Some((invite_id, scope_place_id, role_u8, max_uses, used_count, expires_ns, revoked_ns)) =
-            row
+        let Some((
+            invite_id,
+            scope_place_id,
+            role_u8,
+            max_uses,
+            used_count,
+            expires_ns,
+            revoked_ns,
+        )) = row
         else {
             return Err(KernelError::Storage(format!("Unknown invite slug: {slug}")));
         };

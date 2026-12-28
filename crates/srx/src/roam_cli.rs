@@ -944,7 +944,8 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     )?;
                 }
                 "redeem" => {
-                    let slug = slug.ok_or_else(|| "--slug is required for invite redeem".to_owned())?;
+                    let slug =
+                        slug.ok_or_else(|| "--slug is required for invite redeem".to_owned())?;
                     let principal_id = principal
                         .ok_or_else(|| "--principal is required for invite redeem".to_owned())?;
                     let resp: RoamRoleSetResp = rpc_call(
@@ -1062,7 +1063,9 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
         } => {
             let sd = state_dir.unwrap_or_else(default_state_dir);
             let payload_json = match text {
-                Some(t) if !t.trim().is_empty() => serde_json::json!({ "text": t.trim() }).to_string(),
+                Some(t) if !t.trim().is_empty() => {
+                    serde_json::json!({ "text": t.trim() }).to_string()
+                }
                 _ => String::new(),
             };
             let ops: Vec<RoamCanvasOpDto> = rpc_call(
@@ -1170,7 +1173,12 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             if op == "create" {
                 let req_title =
                     title.ok_or_else(|| "--title is required for inbox create".to_owned())?;
-                let req_kind = match kind.as_deref().unwrap_or("question").to_ascii_lowercase().as_str() {
+                let req_kind = match kind
+                    .as_deref()
+                    .unwrap_or("question")
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
                     "elevation" => RoamRequestKind::Elevation,
                     "make-thing" | "makething" => RoamRequestKind::MakeThing,
                     "sign-in" | "signin" => RoamRequestKind::SignIn,

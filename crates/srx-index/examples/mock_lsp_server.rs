@@ -135,7 +135,10 @@ fn main() -> ExitCode {
                 "newText": "fn"
             }]),
             "shutdown" => {
-                let _ = send(&mut writer, &json!({ "jsonrpc": "2.0", "id": id, "result": null }));
+                let _ = send(
+                    &mut writer,
+                    &json!({ "jsonrpc": "2.0", "id": id, "result": null }),
+                );
                 return ExitCode::SUCCESS;
             }
             _ => Value::Null,

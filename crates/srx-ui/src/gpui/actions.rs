@@ -2074,10 +2074,8 @@ impl SharbhDesktopView {
                         Box::new(move |view| match result {
                             Ok(resp) if resp.accepted => {
                                 view.zed_collab.pending_peer_addr_json = None;
-                                view.status_message = format!(
-                                    "Added P2P peer ({} connected).",
-                                    resp.connected_peers
-                                );
+                                view.status_message =
+                                    format!("Added P2P peer ({} connected).", resp.connected_peers);
                             }
                             Ok(_) => {
                                 view.status_message = "P2P peer rejected by worker.".to_owned();
@@ -2778,17 +2776,13 @@ impl SharbhDesktopView {
                         })
                     });
                 } else {
-                    self.status_message =
-                        format!("LSP '{lang_id}' unavailable (daemon offline).");
+                    self.status_message = format!("LSP '{lang_id}' unavailable (daemon offline).");
                 }
             }
             "lsp: hover" => {
                 let Some((rel_path, line, col, ident)) =
                     self.workspace.active_doc.as_ref().map(|d| {
-                        let line_txt = d
-                            .buffer
-                            .line_utf8(d.cursor_line as u64)
-                            .unwrap_or_default();
+                        let line_txt = d.buffer.line_utf8(d.cursor_line as u64).unwrap_or_default();
                         let ident = active_ident_at_cursor(&line_txt, d.cursor_col);
                         (d.rel_path.clone(), d.cursor_line, d.cursor_col, ident)
                     })
@@ -2840,10 +2834,7 @@ impl SharbhDesktopView {
             "lsp: goto definition" => {
                 let Some((rel_path, line, col, ident, full_text)) =
                     self.workspace.active_doc.as_ref().map(|d| {
-                        let line_txt = d
-                            .buffer
-                            .line_utf8(d.cursor_line as u64)
-                            .unwrap_or_default();
+                        let line_txt = d.buffer.line_utf8(d.cursor_line as u64).unwrap_or_default();
                         let ident = active_ident_at_cursor(&line_txt, d.cursor_col);
                         let full = d
                             .buffer
@@ -2880,8 +2871,10 @@ impl SharbhDesktopView {
                                         doc.cursor_col = loc.range.start.character as usize;
                                         doc.sync_cursor_state_from_line_col();
                                     }
-                                    view.status_message =
-                                        format!("Jumped to definition at line {}.", target_line + 1);
+                                    view.status_message = format!(
+                                        "Jumped to definition at line {}.",
+                                        target_line + 1
+                                    );
                                 } else {
                                     view.status_message = "No definition found.".to_owned();
                                 }
@@ -2908,10 +2901,7 @@ impl SharbhDesktopView {
             "lsp: completion" => {
                 let Some((rel_path, line, col, prefix, full_text)) =
                     self.workspace.active_doc.as_ref().map(|d| {
-                        let line_txt = d
-                            .buffer
-                            .line_utf8(d.cursor_line as u64)
-                            .unwrap_or_default();
+                        let line_txt = d.buffer.line_utf8(d.cursor_line as u64).unwrap_or_default();
                         let prefix = active_ident_at_cursor(&line_txt, d.cursor_col);
                         let full = d
                             .buffer
@@ -3118,12 +3108,10 @@ impl SharbhDesktopView {
                                         line: s.line,
                                     })
                                     .collect();
-                                view.status_message =
-                                    format!("Loaded {count} document symbol(s).");
+                                view.status_message = format!("Loaded {count} document symbol(s).");
                             }
                             Err(err) => {
-                                view.status_message =
-                                    format!("LSP document symbols failed: {err}");
+                                view.status_message = format!("LSP document symbols failed: {err}");
                             }
                         })
                     });
@@ -3431,10 +3419,7 @@ impl SharbhDesktopView {
                                     levels: Some(32),
                                 })
                                 .ok();
-                            let frame_id = st
-                                .as_ref()
-                                .and_then(|s| s.frames.first())
-                                .map(|f| f.id);
+                            let frame_id = st.as_ref().and_then(|s| s.frames.first()).map(|f| f.id);
                             let vs = frame_id.and_then(|fid| {
                                 client
                                     .dap_variables(&srx_proto::DapVariablesReq {
@@ -3508,8 +3493,8 @@ impl SharbhDesktopView {
                     data_utf8: pty_cmd.to_owned(),
                 };
                 let _ = self.dispatch_bg_ipc(move || {
-                    let _ = DesktopDaemonClient::new(dir)
-                        .execute(DesktopLiveAction::WriteSession(req));
+                    let _ =
+                        DesktopDaemonClient::new(dir).execute(DesktopLiveAction::WriteSession(req));
                     Box::new(|_view| {})
                 });
             }
@@ -3562,10 +3547,12 @@ impl SharbhDesktopView {
                     format!("Debugger target '{label}' refused (unsafe path/arg).");
                 return;
             }
-            let cwd = cfg
-                .cwd
-                .clone()
-                .or_else(|| self.workspace.root.as_ref().map(|p| p.display().to_string()));
+            let cwd = cfg.cwd.clone().or_else(|| {
+                self.workspace
+                    .root
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+            });
             let dap_req = srx_proto::DapStartReq {
                 adapter: cfg.adapter.clone(),
                 adapter_args: Vec::new(),
@@ -3800,10 +3787,7 @@ fn collect_local_symbols(rel_path: &str, text: &str) -> Vec<crate::ide::LspOverl
     out
 }
 
-fn collect_local_completions(
-    text: &str,
-    prefix: &str,
-) -> Vec<crate::ide::LspOverlayCompletion> {
+fn collect_local_completions(text: &str, prefix: &str) -> Vec<crate::ide::LspOverlayCompletion> {
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
     let mut cur = String::new();

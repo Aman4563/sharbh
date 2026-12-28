@@ -627,7 +627,10 @@ mod unix_roam_relay_tests {
             .as_array()
             .and_then(|arr| arr.iter().find(|p| p["name"] == "acme.dep"))
             .unwrap_or(&Value::Null);
-        assert_eq!(dep_off["verdict"], 3, "expected acme.dep Refused: {dep_off}");
+        assert_eq!(
+            dep_off["verdict"], 3,
+            "expected acme.dep Refused: {dep_off}"
+        );
         assert!(
             dep_off["reason"]
                 .as_str()

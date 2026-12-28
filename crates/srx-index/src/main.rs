@@ -1008,18 +1008,19 @@ fn run_serve(args: &[String]) -> Result<(), String> {
 
         let (flags, body_bytes) =
             match handle_worker_envelope(&idx, &mut lsp_mgr, env.kind, &env.body_bytes) {
-            Ok(bytes) => (srx_proto::FrameFlags::RESPONSE, bytes),
-            Err((code, message)) => {
-                let err_body = serde_json::to_vec(&srx_proto::RpcErrorPayload { code, message })
-                    .unwrap_or_else(|_| {
-                        b"{\"code\":\"encode_error\",\"message\":\"error\"}".to_vec()
-                    });
-                (
-                    srx_proto::FrameFlags::RESPONSE | srx_proto::FrameFlags::ERROR,
-                    err_body,
-                )
-            }
-        };
+                Ok(bytes) => (srx_proto::FrameFlags::RESPONSE, bytes),
+                Err((code, message)) => {
+                    let err_body =
+                        serde_json::to_vec(&srx_proto::RpcErrorPayload { code, message })
+                            .unwrap_or_else(|_| {
+                                b"{\"code\":\"encode_error\",\"message\":\"error\"}".to_vec()
+                            });
+                    (
+                        srx_proto::FrameFlags::RESPONSE | srx_proto::FrameFlags::ERROR,
+                        err_body,
+                    )
+                }
+            };
 
         let resp_env = srx_proto::RpcEnvelope {
             proto_version: srx_proto::ProtoVersion::CURRENT,
@@ -1131,9 +1132,8 @@ mod tests {
             max_depth: 4,
         })
         .unwrap_or_default();
-        let res_out =
-            handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_RESOLVE_REF, &res_body)
-                .unwrap_or_else(|e| panic!("resolve ref: {e:?}"));
+        let res_out = handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_RESOLVE_REF, &res_body)
+            .unwrap_or_else(|e| panic!("resolve ref: {e:?}"));
         let resolved: GraphResolveRefResp =
             serde_json::from_slice(&res_out).unwrap_or_else(|e| panic!("decode ref: {e}"));
         assert!(resolved.target.is_some());
@@ -1209,9 +1209,13 @@ mod tests {
             cursor: None,
         })
         .unwrap_or_default();
-        let dl_out =
-            handle_worker_envelope(&idx, &mut lsp_mgr, srx_proto::CMD_GRAPH_DATALOG_QUERY, &dl_body)
-                .unwrap_or_else(|e| panic!("datalog: {e:?}"));
+        let dl_out = handle_worker_envelope(
+            &idx,
+            &mut lsp_mgr,
+            srx_proto::CMD_GRAPH_DATALOG_QUERY,
+            &dl_body,
+        )
+        .unwrap_or_else(|e| panic!("datalog: {e:?}"));
         let dl: srx_proto::GraphDatalogQueryResp =
             serde_json::from_slice(&dl_out).unwrap_or_else(|e| panic!("decode datalog: {e}"));
         assert!(dl.diagnostic.is_none());
@@ -1272,9 +1276,8 @@ mod tests {
             expected_blake3: [0u8; 32],
         })
         .unwrap_or_default();
-        let _ =
-            handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_REINDEX_PATH, &card_reindex)
-                .unwrap_or_else(|e| panic!("card reindex: {e:?}"));
+        let _ = handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_REINDEX_PATH, &card_reindex)
+            .unwrap_or_else(|e| panic!("card reindex: {e:?}"));
         let due_body = serde_json::to_vec(&srx_proto::SrsDueListReq {
             vault_root: root_str.clone(),
             now_epoch_s: 1_700_000_000,
