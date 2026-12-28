@@ -1,0 +1,27 @@
+schema_version: 1
+crates:
+  - name: gpui_platform_apple
+    version: "0.3.0"
+    path: vendor/gpui_platform_apple
+    license: "Apache-2.0"
+    upstream_repo: https://github.com/zed-industries/gpui
+    source_url: https://crates.io/api/v1/crates/gpui_platform_apple/0.3.0/download
+    crate_sha256: "40c66e5c761edd470af0006b280667165bc660767e4baf1f426eed6315ee7c52"
+    local_tree_sha256: "2afe7e7480d281efc4b273307e48394f7faac76428ec11441a98f93a1cee0d34"
+    modified_files:
+      - Cargo.toml
+      - build.rs
+      - src/gpui_platform_apple.rs
+    rationale: "Set publish = false and replace MPL-2.0 cbindgen code generation with checked-in src/scene.h and compile-time ABI assertions in src/scene_abi.rs."
+  - name: zed-font-kit
+    version: "0.3.0"
+    path: vendor/zed-font-kit
+    license: "MIT OR Apache-2.0"
+    upstream_repo: https://github.com/servo/font-kit
+    source_url: https://crates.io/api/v1/crates/zed-font-kit/0.3.0/download
+    crate_sha256: "45d338313a83b800bcf8a90080799024d0dcab5785127b2f2c28e5863c908c74"
+    local_tree_sha256: "717df319c6751961f3a27c8a9fc1f6850b95177fc55c0cf28ad5202896791bb4"
+    modified_files:
+      - Cargo.toml
+      - src/sources/fs.rs
+    rationale: "Remove unused Windows dwrote (MPL-2.0) and winapi deps and replace dirs (transitive MPL-2.0 option-ext) with std::env lookups."

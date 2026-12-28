@@ -298,9 +298,7 @@ Local directory layout under `SRX_ROOM_A_DIR`:
 
 ## Future Improvements
 
-* **Offline unshallowed `git bundle` and `SWHID` archival:** Add `labs-sync bundle` cloning an unshallowed temp bare mirror, running `git bundle verify` plus a clean-directory restore assertion, and submitting `upstream_url` to Software Heritage (`SWHID`) for DMCA-independent backup.
 * **Kernel read-deny sandbox and multi-runtime `srx-flow` stdin hooks:** Wrap Room B agent launches in a macOS Seatbelt or `srx-sandbox` profile denying `file-read*` on `SRX_ROOM_A_DIR`, and add bounded stdin JSON parsing plus exit-code-`2` propagation across `srx-flow` and `srx-xtask`.
-* **Zone 2 `vendor/PROVENANCE.yaml` manifest:** Automate `.crate` SHA-256 and canonical commit verification for `vendor/**` crates inside `cargo xtask validate`.
 
 ---
 
@@ -349,6 +347,9 @@ Execution runs in two stages: Stage `1` locks down `SharbhLabs`, builds `SharbhL
 * **Workflow fast-forward and `Tantrh` cleanup (Complete):**
   * Fast-forwarded `orca` (`c9ad22ad`), `gpui` (`65540dc3`), and `floem` (`43c9da51`) via `labs-sync` with `workflow` scope (`SharbhLabs/corpus` commit `a13aafd`); all `3` verified `ok: true` with zero license drift.
   * Deleted all `12` verified `ahead_by == 0` old third-party forks from `Tantrh` (`gpui`, `rune`, `xilem`, `iced`, `floem`, `makepad`, `vizia`, `Ribir`, `freya`, `dioxus`, `blitz`, `waterui`) after confirming lowercase counterparts exist in `SharbhLabs`. Exactly `12` first-party repositories (`0` forks) remain in `Tantrh`.
+* **Offline bundle archival and Zone 2 provenance verification (Complete):**
+  * Added `labs-sync bundle <slug>|--all [--out-dir <dir>] [--swh] [--json]` in `SharbhLabs/corpus` (`48801f2`, `10/10` tests, `clippy -D warnings`). Smoke-tested `vizia` (`vizia-620d1b3f2fcd.bundle`, `13929301` bytes, `sha256 ea001ce6ec6d2f772748e42e96e1d9aff857a29268fc8d77f5a11d45cc46ae4c`, `swh:1:rev:620d1b3f2fcd1cfa07689541649b1d8b05b70d2b`); anonymous Software Heritage submission returned HTTP `403` and degraded cleanly without deleting the verified bundle.
+  * Added `vendor/PROVENANCE.yaml` (`gpui_platform_apple` `0.3.0` and `zed-font-kit` `0.3.0` with `crates.io` checksums and live tree digests), `REUSE.toml` annotation, and `check_vendor_provenance` enforcement in `tools/srx-xtask/src/validate.rs`.
 
 ---
 

@@ -12,6 +12,7 @@ pub fn run_with_options(repo_root: &Path, strict: bool) -> Result<(), String> {
     check_toml_files(repo_root, &mut errors);
     check_workspace_hygiene(repo_root, &mut errors);
     check_manifest_path_containment(repo_root, &mut errors);
+    check_vendor_provenance(repo_root, &mut errors);
     check_cleanroom_assets(repo_root, &mut errors);
     check_wxs_manifest(repo_root, &mut errors);
     check_brand_svgs(repo_root, &mut errors);
@@ -1641,6 +1642,531 @@ fn strip_rust_comments_and_strings(src: &str) -> String {
         i += ch.len_utf8();
     }
     out
+}
+
+#[derive(Default)]
+struct VendorCrateProvenance {
+    name: Option<String>,
+    version: Option<String>,
+    path: Option<String>,
+    license: Option<String>,
+    upstream_repo: Option<String>,
+    source_url: Option<String>,
+    crate_sha256: Option<String>,
+    local_tree_sha256: Option<String>,
+    modified_files: Vec<String>,
+    rationale: Option<String>,
+}
+
+fn strip_yaml_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if q == b'"' && b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = Some(b);
+        } else if b == b'#' {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
+}
+
+fn unquote_yaml_value(raw: &str) -> String {
+    let s = raw.trim();
+    if let Some(inner) = s.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+        inner.replace("\\\"", "\"").replace("\\\\", "\\")
+    } else if let Some(inner) = s.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')) {
+        inner.to_owned()
+    } else {
+        s.to_owned()
+    }
+}
+
+fn parse_vendor_provenance_yaml(text: &str) -> Result<Vec<VendorCrateProvenance>, String> {
+    let mut schema_version: Option<u32> = None;
+    let mut in_crates = false;
+    let mut in_modified_files = false;
+    let mut items: Vec<VendorCrateProvenance> = Vec::new();
+    let mut current: Option<VendorCrateProvenance> = None;
+
+    for (idx, raw_line) in text.lines().enumerate() {
+        let line_no = idx + 1;
+        let without_comment = strip_yaml_comment(raw_line);
+        let trimmed = without_comment.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !in_crates {
+            if let Some(val) = trimmed.strip_prefix("schema_version:") {
+                let parsed = val
+                    .trim()
+                    .parse::<u32>()
+                    .map_err(|_| format!("vendor/PROVENANCE.yaml:{line_no}: invalid schema_version"))?;
+                schema_version = Some(parsed);
+                continue;
+            }
+            if trimmed == "crates:" {
+                in_crates = true;
+                continue;
+            }
+            return Err(format!(
+                "vendor/PROVENANCE.yaml:{line_no}: unexpected line '{trimmed}'"
+            ));
+        }
+
+        let indent = without_comment.len() - without_comment.trim_start().len();
+        if in_modified_files && indent >= 6 && let Some(rest) = trimmed.strip_prefix("- ") {
+            let entry = current.as_mut().ok_or_else(|| {
+                format!("vendor/PROVENANCE.yaml:{line_no}: modified_files item without crate entry")
+            })?;
+            entry.modified_files.push(unquote_yaml_value(rest));
+            continue;
+        }
+
+        if indent <= 2 && let Some(rest) = trimmed.strip_prefix("- ") {
+            if let Some(prev) = current.take() {
+                items.push(prev);
+            }
+            in_modified_files = false;
+            let mut next = VendorCrateProvenance::default();
+            let (k, v) = rest.split_once(':').ok_or_else(|| {
+                format!("vendor/PROVENANCE.yaml:{line_no}: expected key: value after '- '")
+            })?;
+            apply_vendor_kv(&mut next, k.trim(), v.trim(), line_no, &mut in_modified_files)?;
+            current = Some(next);
+            continue;
+        }
+
+        in_modified_files = false;
+        let entry = current.as_mut().ok_or_else(|| {
+            format!("vendor/PROVENANCE.yaml:{line_no}: field without leading crate entry")
+        })?;
+        let (k, v) = trimmed.split_once(':').ok_or_else(|| {
+            format!("vendor/PROVENANCE.yaml:{line_no}: expected key: value")
+        })?;
+        apply_vendor_kv(entry, k.trim(), v.trim(), line_no, &mut in_modified_files)?;
+    }
+    if let Some(prev) = current.take() {
+        items.push(prev);
+    }
+    if schema_version != Some(1) {
+        return Err(format!(
+            "vendor/PROVENANCE.yaml: expected schema_version: 1 (got {schema_version:?})"
+        ));
+    }
+    Ok(items)
+}
+
+fn apply_vendor_kv(
+    entry: &mut VendorCrateProvenance,
+    key: &str,
+    raw_val: &str,
+    line_no: usize,
+    in_modified_files: &mut bool,
+) -> Result<(), String> {
+    if key == "modified_files" {
+        if !raw_val.is_empty() {
+            return Err(format!(
+                "vendor/PROVENANCE.yaml:{line_no}: modified_files must be a YAML list"
+            ));
+        }
+        *in_modified_files = true;
+        return Ok(());
+    }
+    let val = unquote_yaml_value(raw_val);
+    match key {
+        "name" => entry.name = Some(val),
+        "version" => entry.version = Some(val),
+        "path" => entry.path = Some(val),
+        "license" => entry.license = Some(val),
+        "upstream_repo" => entry.upstream_repo = Some(val),
+        "source_url" => entry.source_url = Some(val),
+        "crate_sha256" => entry.crate_sha256 = Some(val.to_ascii_lowercase()),
+        "local_tree_sha256" => entry.local_tree_sha256 = Some(val.to_ascii_lowercase()),
+        "rationale" => entry.rationale = Some(val),
+        other => {
+            return Err(format!(
+                "vendor/PROVENANCE.yaml:{line_no}: unknown field '{other}'"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn is_lower_hex_64(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn has_banned_vendor_license(license: &str) -> bool {
+    let upper = license.to_ascii_uppercase();
+    [
+        "GPL",
+        "AGPL",
+        "LGPL",
+        "MPL",
+        "EPL",
+        "SSPL",
+        "BSL",
+        "FSL",
+        "SUL",
+        "ELV2",
+        "COMMONS",
+        "ALL RIGHTS",
+        "PROPRIETARY",
+    ]
+    .iter()
+    .any(|tok| upper.contains(tok))
+}
+
+fn collect_vendor_tree_files(
+    root: &Path,
+    cur: &Path,
+    out: &mut Vec<(String, Vec<u8>)>,
+) -> Result<(), String> {
+    let entries = fs::read_dir(cur)
+        .map_err(|e| format!("cannot read vendor dir '{}': {e}", cur.display()))?;
+    for entry_res in entries {
+        let entry = entry_res.map_err(|e| format!("cannot iterate '{}': {e}", cur.display()))?;
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path)
+            .map_err(|e| format!("cannot stat '{}': {e}", path.display()))?;
+        if meta.file_type().is_symlink() {
+            return Err(format!(
+                "symlink disallowed inside vendored crate: '{}'",
+                path.display()
+            ));
+        }
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if meta.is_dir() {
+            if name_str == ".git" || name_str == "target" {
+                continue;
+            }
+            collect_vendor_tree_files(root, &path, out)?;
+        } else if meta.is_file() {
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|e| format!("strip_prefix failed for '{}': {e}", path.display()))?
+                .to_string_lossy()
+                .replace('\\', "/");
+            let bytes =
+                fs::read(&path).map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+            out.push((rel, bytes));
+        } else {
+            return Err(format!(
+                "non-regular entry disallowed inside vendored crate: '{}'",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn compute_vendor_tree_sha256(crate_dir: &Path) -> Result<String, String> {
+    let mut files = Vec::new();
+    collect_vendor_tree_files(crate_dir, crate_dir, &mut files)?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut hasher = crate::sha256::Sha256::new();
+    for (rel, bytes) in files {
+        hasher.update(rel.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(bytes.len().to_string().as_bytes());
+        hasher.update(b"\0");
+        hasher.update(&bytes);
+        hasher.update(b"\n");
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(hex, "{b:02x}");
+    }
+    Ok(hex)
+}
+
+fn parse_package_manifest_meta(text: &str) -> (Option<String>, Option<String>, bool) {
+    let mut section = String::new();
+    let mut name = None;
+    let mut version = None;
+    let mut publish_false = false;
+    for raw_line in text.lines() {
+        let line = strip_toml_comment(raw_line).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            section = inner.trim().to_owned();
+            continue;
+        }
+        if section != "package" {
+            continue;
+        }
+        if let Some(v) = extract_toml_string_field(line, "name") {
+            name = Some(v.to_owned());
+        } else if let Some(v) = extract_toml_string_field(line, "version") {
+            version = Some(v.to_owned());
+        } else if let Some((k, rhs)) = line.split_once('=')
+            && k.trim() == "publish"
+            && rhs.trim() == "false"
+        {
+            publish_false = true;
+        }
+    }
+    (name, version, publish_false)
+}
+
+fn check_vendor_provenance(repo_root: &Path, errors: &mut Vec<String>) {
+    let vendor_dir = repo_root.join("vendor");
+    let prov_path = vendor_dir.join("PROVENANCE.yaml");
+    if !vendor_dir.exists() {
+        return;
+    }
+
+    let mut disk_dirs = std::collections::BTreeSet::new();
+    match fs::read_dir(&vendor_dir) {
+        Ok(entries) => {
+            for entry_res in entries {
+                let Ok(entry) = entry_res else {
+                    errors.push("vendor/: failed to iterate directory".to_owned());
+                    continue;
+                };
+                let p = entry.path();
+                let Ok(meta) = fs::symlink_metadata(&p) else {
+                    errors.push(format!("vendor/: cannot stat '{}'", p.display()));
+                    continue;
+                };
+                if meta.file_type().is_symlink() {
+                    errors.push(format!(
+                        "vendor/: symlink disallowed directly under vendor/: '{}'",
+                        entry.file_name().to_string_lossy()
+                    ));
+                    continue;
+                }
+                if meta.is_dir() {
+                    disk_dirs.insert(format!("vendor/{}", entry.file_name().to_string_lossy()));
+                }
+            }
+        }
+        Err(e) => {
+            errors.push(format!("vendor/: cannot read directory: {e}"));
+            return;
+        }
+    }
+
+    let prov_text = match fs::read_to_string(&prov_path) {
+        Ok(t) => t,
+        Err(e) => {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml missing or unreadable: {e}"
+            ));
+            return;
+        }
+    };
+    let entries = match parse_vendor_provenance_yaml(&prov_text) {
+        Ok(v) => v,
+        Err(e) => {
+            errors.push(e);
+            return;
+        }
+    };
+
+    let notice_text = fs::read_to_string(repo_root.join("NOTICE")).unwrap_or_default();
+    let reuse_text = fs::read_to_string(repo_root.join("REUSE.toml")).unwrap_or_default();
+    if !reuse_text.contains("vendor/PROVENANCE.yaml") {
+        errors.push("REUSE.toml must annotate 'vendor/PROVENANCE.yaml'.".to_owned());
+    }
+
+    let mut seen_names = std::collections::BTreeSet::new();
+    let mut manifest_paths = std::collections::BTreeSet::new();
+
+    for item in entries {
+        let Some(name) = item.name else {
+            errors.push("vendor/PROVENANCE.yaml: crate entry missing 'name'".to_owned());
+            continue;
+        };
+        if !seen_names.insert(name.clone()) {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml: duplicate crate name '{name}'"
+            ));
+        }
+        let Some(version) = item.version else {
+            errors.push(format!("vendor/PROVENANCE.yaml ({name}): missing 'version'"));
+            continue;
+        };
+        let Some(rel_path) = item.path else {
+            errors.push(format!("vendor/PROVENANCE.yaml ({name}): missing 'path'"));
+            continue;
+        };
+        let expected_path = format!("vendor/{name}");
+        if rel_path != expected_path {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml ({name}): path '{rel_path}' must equal '{expected_path}'"
+            ));
+        }
+        if !manifest_paths.insert(rel_path.clone()) {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml ({name}): duplicate path '{rel_path}'"
+            ));
+        }
+
+        let license = item.license.unwrap_or_default();
+        if license.trim().is_empty() || has_banned_vendor_license(&license) {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml ({name}): disallowed or empty license '{license}'"
+            ));
+        }
+        let upstream_repo = item.upstream_repo.unwrap_or_default();
+        if !upstream_repo.starts_with("https://github.com/")
+            || upstream_repo.to_ascii_lowercase().contains("sharbhlabs")
+        {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml ({name}): upstream_repo '{upstream_repo}' must be canonical https://github.com/ (never SharbhLabs)"
+            ));
+        }
+        let source_url = item.source_url.unwrap_or_default();
+        if !source_url.starts_with("https://crates.io/")
+            || !source_url.contains(&name)
+            || !source_url.contains(&version)
+        {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml ({name}): source_url '{source_url}' must be https://crates.io/ containing name and version"
+            ));
+        }
+        let crate_sha = item.crate_sha256.unwrap_or_default();
+        if !is_lower_hex_64(&crate_sha) {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml ({name}): crate_sha256 must be 64 lowercase hex chars"
+            ));
+        }
+        let local_sha = item.local_tree_sha256.unwrap_or_default();
+        if !is_lower_hex_64(&local_sha) {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml ({name}): local_tree_sha256 must be 64 lowercase hex chars"
+            ));
+        }
+        if item.rationale.as_deref().is_none_or(|r| r.trim().is_empty()) {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml ({name}): missing non-empty 'rationale'"
+            ));
+        }
+
+        let crate_dir = repo_root.join(&rel_path);
+        if !crate_dir.is_dir() {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml ({name}): directory '{rel_path}' missing on disk"
+            ));
+            continue;
+        }
+        let cargo_toml_path = crate_dir.join("Cargo.toml");
+        match fs::read_to_string(&cargo_toml_path) {
+            Ok(cargo_text) => {
+                let (pkg_name, pkg_ver, publish_false) = parse_package_manifest_meta(&cargo_text);
+                if pkg_name.as_deref() != Some(name.as_str()) {
+                    errors.push(format!(
+                        "{rel_path}/Cargo.toml: package.name {pkg_name:?} does not match '{name}'"
+                    ));
+                }
+                if pkg_ver.as_deref() != Some(version.as_str()) {
+                    errors.push(format!(
+                        "{rel_path}/Cargo.toml: package.version {pkg_ver:?} does not match '{version}'"
+                    ));
+                }
+                if !publish_false {
+                    errors.push(format!(
+                        "{rel_path}/Cargo.toml: must set publish = false"
+                    ));
+                }
+            }
+            Err(e) => errors.push(format!("{rel_path}/Cargo.toml unreadable: {e}")),
+        }
+
+        if item.modified_files.is_empty() {
+            errors.push(format!(
+                "vendor/PROVENANCE.yaml ({name}): modified_files must be non-empty"
+            ));
+        }
+        for mod_rel in &item.modified_files {
+            if mod_rel.starts_with('/') || mod_rel.contains("..") {
+                errors.push(format!(
+                    "vendor/PROVENANCE.yaml ({name}): invalid modified_files path '{mod_rel}'"
+                ));
+                continue;
+            }
+            let mod_path = crate_dir.join(mod_rel);
+            let Ok(meta) = fs::symlink_metadata(&mod_path) else {
+                errors.push(format!(
+                    "vendor/PROVENANCE.yaml ({name}): modified file '{rel_path}/{mod_rel}' missing"
+                ));
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                errors.push(format!(
+                    "vendor/PROVENANCE.yaml ({name}): modified file '{rel_path}/{mod_rel}' must be a regular non-symlink file"
+                ));
+                continue;
+            }
+            match fs::read_to_string(&mod_path) {
+                Ok(content) => {
+                    let has_header = content
+                        .lines()
+                        .take(25)
+                        .any(|line| line.contains("Modified "));
+                    if !has_header {
+                        errors.push(format!(
+                            "{rel_path}/{mod_rel}: missing Apache-2.0 Section 4(b) 'Modified ' notice in first 25 lines"
+                        ));
+                    }
+                }
+                Err(e) => errors.push(format!("{rel_path}/{mod_rel} unreadable: {e}")),
+            }
+        }
+
+        match compute_vendor_tree_sha256(&crate_dir) {
+            Ok(actual) => {
+                if actual != local_sha {
+                    errors.push(format!(
+                        "vendor/PROVENANCE.yaml ({name}): local_tree_sha256 mismatch (manifest={local_sha}, actual={actual})"
+                    ));
+                }
+            }
+            Err(e) => errors.push(format!("vendor/PROVENANCE.yaml ({name}): {e}")),
+        }
+
+        if !notice_text.contains(&name) || !notice_text.contains(&version) {
+            errors.push(format!(
+                "NOTICE must cite vendored crate '{name}' version '{version}'."
+            ));
+        }
+        let reuse_pat = format!("{rel_path}/**");
+        if !reuse_text.contains(&reuse_pat) {
+            errors.push(format!("REUSE.toml must annotate '{reuse_pat}'."));
+        }
+    }
+
+    for extra in disk_dirs.difference(&manifest_paths) {
+        errors.push(format!(
+            "vendor/ directory '{extra}' is missing from vendor/PROVENANCE.yaml"
+        ));
+    }
+    for missing in manifest_paths.difference(&disk_dirs) {
+        errors.push(format!(
+            "vendor/PROVENANCE.yaml entry '{missing}' does not exist under vendor/"
+        ));
+    }
 }
 
 fn check_cleanroom_assets(repo_root: &Path, errors: &mut Vec<String>) {
@@ -5380,6 +5906,100 @@ mod validate_hardening_tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn vendor_provenance_validates_live_repo_and_rejects_drift_and_sharbhlabs()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-vendor-prov")?;
+        let crate_dir = dir.join("vendor/sample_crate");
+        fs::create_dir_all(crate_dir.join("src"))?;
+        fs::write(
+            crate_dir.join("Cargo.toml"),
+            "# Modified 2026-12-28 by Test: set publish = false.\n[package]\nname = \"sample_crate\"\nversion = \"1.2.3\"\npublish = false\nlicense = \"Apache-2.0\"\n",
+        )?;
+        fs::write(
+            crate_dir.join("src/lib.rs"),
+            "// Modified 2026-12-28 by Test: clean-room patch.\npub fn ok() {}\n",
+        )?;
+        let tree_sha = super::compute_vendor_tree_sha256(&crate_dir)?;
+        let fake_crate_sha = "a".repeat(64);
+        let yaml = format!(
+            "schema_version: 1\ncrates:\n  - name: sample_crate\n    version: \"1.2.3\"\n    path: vendor/sample_crate\n    license: \"Apache-2.0\"\n    upstream_repo: https://github.com/example/sample\n    source_url: https://crates.io/api/v1/crates/sample_crate/1.2.3/download\n    crate_sha256: \"{fake_crate_sha}\"\n    local_tree_sha256: \"{tree_sha}\"\n    modified_files:\n      - Cargo.toml\n      - src/lib.rs\n    rationale: \"Test vendored crate.\"\n"
+        );
+        fs::write(dir.join("vendor/PROVENANCE.yaml"), &yaml)?;
+        fs::write(
+            dir.join("NOTICE"),
+            "Vendored sample_crate 1.2.3 (https://github.com/example/sample, Apache-2.0)\n",
+        )?;
+        fs::write(
+            dir.join("REUSE.toml"),
+            "[[annotations]]\npath = \"vendor/PROVENANCE.yaml\"\n[[annotations]]\npath = \"vendor/sample_crate/**\"\n",
+        )?;
+
+        let mut errs = Vec::new();
+        super::check_vendor_provenance(&dir, &mut errs);
+        assert!(errs.is_empty(), "expected clean vendor provenance: {errs:?}");
+
+        // Tree drift detection
+        fs::write(
+            crate_dir.join("src/lib.rs"),
+            "// Modified 2026-12-28 by Test: drifted.\npub fn bad() {}\n",
+        )?;
+        let mut drift_errs = Vec::new();
+        super::check_vendor_provenance(&dir, &mut drift_errs);
+        assert!(
+            drift_errs
+                .iter()
+                .any(|e| e.contains("local_tree_sha256 mismatch")),
+            "expected local_tree_sha256 mismatch, got: {drift_errs:?}"
+        );
+
+        // Restore file, reject SharbhLabs upstream_repo & copyleft license
+        fs::write(
+            crate_dir.join("src/lib.rs"),
+            "// Modified 2026-12-28 by Test: clean-room patch.\npub fn ok() {}\n",
+        )?;
+        let bad_yaml = yaml
+            .replace(
+                "https://github.com/example/sample",
+                "https://github.com/SharbhLabs/sample",
+            )
+            .replace("Apache-2.0", "MPL-2.0");
+        fs::write(dir.join("vendor/PROVENANCE.yaml"), &bad_yaml)?;
+        let mut bad_errs = Vec::new();
+        super::check_vendor_provenance(&dir, &mut bad_errs);
+        assert!(
+            bad_errs
+                .iter()
+                .any(|e| e.to_ascii_lowercase().contains("sharbhlabs")),
+            "expected sharbhlabs rejection, got: {bad_errs:?}"
+        );
+        assert!(
+            bad_errs.iter().any(|e| e.contains("license")),
+            "expected license rejection, got: {bad_errs:?}"
+        );
+
+        // Reject missing Section 4(b) modification header
+        fs::write(dir.join("vendor/PROVENANCE.yaml"), &yaml)?;
+        fs::write(crate_dir.join("src/lib.rs"), "pub fn no_header() {}\n")?;
+        let mut hdr_errs = Vec::new();
+        super::check_vendor_provenance(&dir, &mut hdr_errs);
+        assert!(
+            hdr_errs.iter().any(|e| e.contains("Modified ")),
+            "expected missing Modified header error, got: {hdr_errs:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+
+        let live_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut live_errs = Vec::new();
+        super::check_vendor_provenance(&live_root, &mut live_errs);
+        assert!(
+            live_errs.is_empty(),
+            "live repo must pass vendor provenance check: {live_errs:?}"
+        );
         Ok(())
     }
 }
