@@ -1485,7 +1485,9 @@ pub fn render_posture_badges_html(
             html_escape(&proximity.hostname_exposure_warning),
             html_escape(&proximity.badge_label),
         ));
-        if let Some(spool) = proximity.dtn_spool_summary() {
+        if proximity.transport_mode.is_some()
+            && let Some(spool) = proximity.dtn_spool_summary()
+        {
             out.push_str(&format!(
                 "<span class=\"badge badge-info\">{}</span>",
                 html_escape(&spool)
@@ -7829,6 +7831,7 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             render_posture_badges_html(EgressTier::LanVpnMesh, &lan_airgap, &active_ble);
         assert!(active_html.contains("LAN:MESH"));
         assert!(active_html.contains("BLE:ACTIVE"));
+        assert!(!active_html.contains("[BLE:GATT]"));
         assert!(active_html.contains("0x2A00"));
 
         let daemon = DaemonSnapshot {
