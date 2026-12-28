@@ -26,6 +26,36 @@ pub const ALLOWED_HUB_WASI_V2_WORLDS: &[&str] = &[
 pub const MAX_WASI_BURST_FUEL_BUDGET: u64 = 100_000_000;
 /// Hard maximum linear memory permitted for one remote WASI plugin burst job (`128 MiB`).
 pub const MAX_WASI_BURST_MEMORY_BYTES: u64 = 128 * 1024 * 1024;
+/// Hard maximum table elements permitted for one remote WASI plugin burst job.
+pub const MAX_WASI_BURST_TABLE_ELEMENTS: u32 = 1_048_576;
+const MAX_WASI_CAPABILITIES_CSV_BYTES: usize = 4_096;
+
+fn is_64_ascii_hex(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_safe_k8s_cap_token(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.trim() == s
+        && !s.contains(',')
+        && !s.chars().any(|c| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{2028}'..='\u{202E}'
+                        | '\u{2060}'..='\u{206F}'
+                        | '\u{3164}'
+                        | '\u{FEFF}'
+                        | '\u{FFF9}'..='\u{FFFB}'
+                        | '\u{E0000}'..='\u{E007F}'
+                )
+        })
+}
 
 /// Verified Hub `WasiPlugin` cluster burst request validated by
 /// [`K8sJobTarget::prepare_verified_hub_wasi_burst`] (`FF-172`).
@@ -616,6 +646,15 @@ impl K8sJobTarget {
             ));
         }
 
+        if !is_64_ascii_hex(&req.hub_manifest.sha256) {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(
+                    "Hub manifest sha256 must be exactly 64 ASCII hex chars".to_owned(),
+                ),
+            ));
+        }
+
         if let Some(crl) = req.revocation {
             let revoked = crl
                 .revoked_manifest_sha256s
@@ -632,6 +671,15 @@ impl K8sJobTarget {
             }
         }
 
+        if req.job.image.matches("@sha256:").count() != 1 {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(
+                    "Hub WASI burst image must contain exactly one @sha256:<64-hex> digest pin"
+                        .to_owned(),
+                ),
+            ));
+        }
         let Some((_, image_digest)) = req.job.image.split_once("@sha256:") else {
             return Err((
                 HOLD_EXIT_CODE,
@@ -640,7 +688,9 @@ impl K8sJobTarget {
                 ),
             ));
         };
-        if !ct_eq_ascii_lower(image_digest, &req.hub_manifest.sha256) {
+        if !is_64_ascii_hex(image_digest)
+            || !ct_eq_ascii_lower(image_digest, &req.hub_manifest.sha256)
+        {
             return Err((
                 HOLD_EXIT_CODE,
                 HoldReason::InvalidJobSpec(
@@ -656,6 +706,44 @@ impl K8sJobTarget {
                 HoldReason::InvalidJobSpec("missing wasi_capability_proof".to_owned()),
             ));
         };
+        if !is_64_ascii_hex(&proof.cedar_policy_sha256) {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(
+                    "cedar_policy_sha256 must be exactly 64 ASCII hex chars".to_owned(),
+                ),
+            ));
+        }
+        let max_wall_ms = u64::from(MAX_JOB_DEADLINE_SECONDS) * 1_000;
+        if proof.max_wall_timeout_ms == 0 || proof.max_wall_timeout_ms > max_wall_ms {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(format!(
+                    "max_wall_timeout_ms must be within 1..={max_wall_ms}"
+                )),
+            ));
+        }
+        if proof.max_table_elements == 0 || proof.max_table_elements > MAX_WASI_BURST_TABLE_ELEMENTS
+        {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(format!(
+                    "max_table_elements must be within 1..={MAX_WASI_BURST_TABLE_ELEMENTS}"
+                )),
+            ));
+        }
+        if proof
+            .declared_capabilities
+            .iter()
+            .any(|c| !is_safe_k8s_cap_token(c))
+        {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(
+                    "declared_capabilities contains invalid annotation token".to_owned(),
+                ),
+            ));
+        }
         if !ALLOWED_HUB_WASI_V2_WORLDS.contains(&proof.wit_world.as_str()) {
             return Err((
                 HOLD_EXIT_CODE,
@@ -695,6 +783,14 @@ impl K8sJobTarget {
             .into_iter()
             .collect::<Vec<&str>>()
             .join(",");
+        if caps_csv.len() > MAX_WASI_CAPABILITIES_CSV_BYTES {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec(format!(
+                    "wasi-capabilities annotation exceeds {MAX_WASI_CAPABILITIES_CSV_BYTES} bytes"
+                )),
+            ));
+        }
         if let Some(annotations) = manifest.job_json["metadata"]["annotations"].as_object_mut() {
             annotations.insert(
                 "sharbh.dev/hub-manifest-sha256".to_owned(),

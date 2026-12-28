@@ -735,5 +735,82 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         ann["sharbh.dev/wasi-capabilities"],
         "sharbh:core/cas-store@2.0.0,sharbh:core/event-stream@2.0.0"
     );
+
+    // 9. Zero or excessive wall-timeout/table-elements, duplicate @sha256:, and injected cap fail closed.
+    let mut bad_wall_manifest = valid_manifest.clone();
+    if let Some(p) = bad_wall_manifest.wasi_capability_proof.as_mut() {
+        p.max_wall_timeout_ms = 0;
+    }
+    let bad_wall_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &bad_wall_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+    };
+    assert!(
+        target
+            .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &bad_wall_req)
+            .is_err()
+    );
+
+    let mut huge_table_manifest = valid_manifest.clone();
+    if let Some(p) = huge_table_manifest.wasi_capability_proof.as_mut() {
+        p.max_table_elements = 1_048_576 + 1;
+    }
+    let huge_table_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &huge_table_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+    };
+    assert!(
+        target
+            .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &huge_table_req)
+            .is_err()
+    );
+
+    let mut comma_cap_manifest = valid_manifest.clone();
+    if let Some(p) = comma_cap_manifest.wasi_capability_proof.as_mut() {
+        p.declared_capabilities.push("bad,cap".to_owned());
+    }
+    let mut comma_allow = allowlist.clone();
+    comma_allow.insert("bad,cap".to_owned());
+    let comma_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &comma_cap_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &comma_allow,
+        allow_wasi_plugins: true,
+        revocation: None,
+    };
+    assert!(
+        target
+            .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &comma_req)
+            .is_err()
+    );
+
+    let mut dup_pin_job = job.clone();
+    dup_pin_job.image = format!(
+        "ghcr.io/tantrh/lint-plugin@sha256:{}@sha256:{}",
+        "a".repeat(64),
+        artifact_hex
+    );
+    let dup_pin_req = VerifiedHubWasiBurstRequest {
+        job: &dup_pin_job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+    };
+    assert!(
+        target
+            .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &dup_pin_req)
+            .is_err()
+    );
     Ok(())
 }
