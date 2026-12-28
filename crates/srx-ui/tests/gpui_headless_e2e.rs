@@ -2868,3 +2868,81 @@ fn wave13_session_search_timeline_find_and_thinking_transcript_headless_e2e() {
     assert!(kvcx.debug_bounds("rail-sess-search").is_none());
     assert!(kvcx.debug_bounds("thread-oc-find-input").is_none());
 }
+
+#[test]
+fn prangri_settings_renders_accordion_select_tree_and_dialog_sheet() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    vcx.simulate_resize(size(px(1280.0), px(800.0)));
+
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Plugins);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card plugins");
+    let acc = must_some(
+        vcx.debug_bounds("accordion-group:settings-plugins-guide"),
+        "accordion-group:settings-plugins-guide",
+    );
+    assert_non_zero_bounds(acc, "accordion-group:settings-plugins-guide");
+    assert_bounds_contained(acc, card, eps, "accordion-group:settings-plugins-guide");
+
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ProfilesTrust);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card trust");
+    let trust = must_some(
+        vcx.debug_bounds("toggle:workspace-trust"),
+        "toggle:workspace-trust",
+    );
+    let locale = must_some(
+        vcx.debug_bounds("select:settings-locale"),
+        "select:settings-locale",
+    );
+    assert_non_zero_bounds(trust, "toggle:workspace-trust");
+    assert_non_zero_bounds(locale, "select:settings-locale");
+    assert_bounds_contained(trust, card, eps, "toggle:workspace-trust");
+    assert_bounds_contained(locale, card, eps, "select:settings-locale");
+
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ImportVsCode);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card vscode");
+    let tree = must_some(
+        vcx.debug_bounds("tree-view:settings-vscode-manifest"),
+        "tree-view:settings-vscode-manifest",
+    );
+    assert_non_zero_bounds(tree, "tree-view:settings-vscode-manifest");
+    assert_bounds_contained(tree, card, eps, "tree-view:settings-vscode-manifest");
+
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Report);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card report");
+    let sheet = must_some(
+        vcx.debug_bounds("dialog-sheet:settings-report-sheet"),
+        "dialog-sheet:settings-report-sheet",
+    );
+    let bar = must_some(
+        vcx.debug_bounds("action-list:settings-report-sheet"),
+        "action-list:settings-report-sheet",
+    );
+    assert_non_zero_bounds(sheet, "dialog-sheet:settings-report-sheet");
+    assert_non_zero_bounds(bar, "action-list:settings-report-sheet");
+    assert_bounds_contained(sheet, card, eps, "dialog-sheet:settings-report-sheet");
+    assert_bounds_contained(bar, card, eps, "action-list:settings-report-sheet");
+}

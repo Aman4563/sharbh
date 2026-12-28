@@ -2055,6 +2055,30 @@ pub fn render_settings(
                 let live = view.shell.live_state();
                 let valid_slots =
                     crate::gpui::plugins::validated_plugin_slots(&live.plugin_slots).len();
+                let guide = srx_kit::AccordionGroupModel::new(
+                    1,
+                    "Plugin Posture",
+                    vec![
+                        srx_kit::AccordionSection::new(
+                            1,
+                            "Runtime Posture",
+                            format!(
+                                "Safe Mode: {}  ·  Installed: {}  ·  Active UI Slots: {}",
+                                if live.plugins_safe_mode { "ON" } else { "OFF" },
+                                live.plugins.len(),
+                                valid_slots
+                            ),
+                            true,
+                        ),
+                        srx_kit::AccordionSection::new(
+                            2,
+                            "CLI Commands",
+                            "srx plugin install <ref> · approve <id> · doctor",
+                            true,
+                        ),
+                    ],
+                    true,
+                );
                 div()
                     .flex()
                     .flex_col()
@@ -2065,22 +2089,13 @@ pub fn render_settings(
                             .text_color(rgba8(chrome.fg_muted))
                             .child("WASI PLUGINS & VALIDATED UI SLOTS"),
                     )
-                    .child(
-                        div()
-                            .p_3()
-                            .rounded(px(card_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .child(format!(
-                                "Safe Mode: {}  ·  Installed: {}  ·  Active UI Slots: {}",
-                                if live.plugins_safe_mode { "ON" } else { "OFF" },
-                                live.plugins.len(),
-                                valid_slots
-                            )),
-                    )
+                    .child(div().text_xs().min_w_0().w_full().child(
+                        crate::gpui::widgets::render_accordion_group(
+                            "settings-plugins-guide",
+                            &guide,
+                            &ctrl_style,
+                        ),
+                    ))
                     .child(
                         div()
                             .id("set-open-plugins-inspector")
@@ -2097,23 +2112,6 @@ pub fn render_settings(
                                 cx.notify();
                             }))
                             .child("Open Plugins Inspector"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .p_3()
-                            .rounded(px(card_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_muted))
-                            .child("CLI Commands:")
-                            .child("srx plugin install <ref>")
-                            .child("srx plugin approve <id>")
-                            .child("srx plugin doctor"),
                     )
                     .into_any_element()
             }
@@ -2225,6 +2223,31 @@ pub fn render_settings(
                             .child(tag),
                     );
                 }
+                let trust_toggle =
+                    srx_kit::ToggleModel::switch(3, "Workspace Trust", trust.trusted)
+                        .with_disabled(kiosk)
+                        .with_detail(if trust.trusted {
+                            "Trusted"
+                        } else {
+                            "Restricted"
+                        });
+                let locale_opts = ["en", "de-DE", "fr-FR", "ja-JP"];
+                let selected_locale_idx = locale_opts
+                    .iter()
+                    .position(|&tag| tag == active_locale)
+                    .unwrap_or(0);
+                let locale_select = srx_kit::SelectModel::new(
+                    4,
+                    "UI Locale",
+                    "Choose locale",
+                    locale_opts
+                        .iter()
+                        .enumerate()
+                        .map(|(i, tag)| srx_kit::ActionItemModel::new((i + 1) as u64, *tag, ""))
+                        .collect(),
+                )
+                .with_selected(selected_locale_idx)
+                .with_disabled(kiosk);
                 div()
                     .flex()
                     .flex_col()
@@ -2260,51 +2283,48 @@ pub fn render_settings(
                             )),
                     )
                     .child(
-                        div()
-                            .id("set-trust-toggle")
-                            .px_3()
-                            .py_2()
-                            .rounded(px(card_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(if trust.trusted {
-                                chrome.status_pass
-                            } else {
-                                chrome.status_warn
+                        crate::gpui::widgets::render_toggle_div(
+                            "workspace-trust",
+                            &trust_toggle,
+                            &ctrl_style,
+                        )
+                        .id("set-trust-toggle")
+                        .text_xs()
+                        .when(!kiosk, |el| {
+                            el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.execute_palette_action("workspace: toggle trust");
+                                this.apply_action_status(res);
+                                cx.notify();
                             }))
-                            .text_xs()
-                            .text_color(rgba8(if trust.trusted {
-                                chrome.status_pass
-                            } else {
-                                chrome.status_warn
-                            }))
-                            .when(!kiosk, |el| {
-                                el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                    let res =
-                                        this.execute_palette_action("workspace: toggle trust");
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                            })
-                            .child(if trust.trusted {
-                                "Workspace Trust: Trusted (click for Restricted)"
-                            } else {
-                                "Workspace Trust: Restricted Mode (fail-closed)"
-                            }),
+                        }),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_muted))
-                            .child(format!("UI Locale: {active_locale}")),
-                    )
+                    .child(div().text_xs().min_w_0().w_full().child(
+                        crate::gpui::widgets::render_select(
+                            "settings-locale",
+                            &locale_select,
+                            &ctrl_style,
+                        ),
+                    ))
                     .child(locales)
                     .into_any_element()
             }
             SettingsSection::ImportVsCode => {
+                let manifest_tree = srx_kit::TreeViewModel::new(
+                    5,
+                    "VS Code Manifest",
+                    vec![
+                        srx_kit::TreeNodeModel::branch(1, None, 0, ".vscode", true),
+                        srx_kit::TreeNodeModel::leaf(2, Some(0), 1, "settings.json (passive)"),
+                        srx_kit::TreeNodeModel::leaf(3, Some(0), 1, "keybindings.json (passive)"),
+                        srx_kit::TreeNodeModel::leaf(4, Some(0), 1, "tasks.json (auto-run denied)")
+                            .with_disabled(true),
+                    ],
+                );
                 let mut col = div()
                     .flex()
                     .flex_col()
+                    .w_full()
+                    .min_w_0()
                     .gap_3()
                     .child(
                         div()
@@ -2318,6 +2338,15 @@ pub fn render_settings(
                             .text_xs()
                             .text_color(rgba8(chrome.fg_secondary))
                             .child("Reads .vscode/settings.json and keybindings.json passively. Blocks telemetry/security keys and denies task auto-run."),
+                    )
+                    .child(
+                        div().text_xs().min_w_0().w_full().child(
+                            crate::gpui::widgets::render_tree_view(
+                                "settings-vscode-manifest",
+                                &manifest_tree,
+                                &ctrl_style,
+                            ),
+                        ),
                     )
                     .child(
                         div()
@@ -2578,34 +2607,55 @@ pub fn render_settings(
                 render_opencode_settings(view, chrome, border, card_r, chip_r, cx)
                     .into_any_element()
             }
-            SettingsSection::Report => div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgba8(chrome.fg_muted))
-                        .child("SANITIZED REPORT & DIAGNOSTICS"),
-                )
-                .child(
-                    div()
-                        .id("set-open-report-tab")
-                        .px_3()
-                        .py_2()
-                        .rounded(px(card_r))
-                        .bg(rgba8(chrome.bg_elevated))
-                        .text_xs()
-                        .text_color(rgba8(chrome.fg_primary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.open_stage_overlay(MainStageOverlay::Report);
-                            this.close_overlays();
-                            cx.notify();
-                        }))
-                        .child("Open Report & Worker Probes"),
-                )
-                .into_any_element(),
+            SettingsSection::Report => {
+                let report_sheet = srx_kit::DialogSheetModel::new(
+                    6,
+                    "Sanitized Diagnostic Bundle",
+                    "Redacts secrets before exporting worker probes.",
+                    vec![
+                        srx_kit::ActionItemModel::new(1, "Probes", ""),
+                        srx_kit::ActionItemModel::new(2, "Redacted", ""),
+                    ],
+                    true,
+                );
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child("SANITIZED REPORT & DIAGNOSTICS"),
+                    )
+                    .child(
+                        div()
+                            .id("set-open-report-tab")
+                            .px_3()
+                            .py_2()
+                            .rounded(px(card_r))
+                            .bg(rgba8(chrome.bg_elevated))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_stage_overlay(MainStageOverlay::Report);
+                                this.close_overlays();
+                                cx.notify();
+                            }))
+                            .child("Open Report & Worker Probes"),
+                    )
+                    .child(div().text_xs().min_w_0().w_full().child(
+                        crate::gpui::widgets::render_dialog_sheet(
+                            "settings-report-sheet",
+                            &report_sheet,
+                            viewport_w,
+                            view.approval_capsule_open,
+                            &ctrl_style,
+                        ),
+                    ))
+                    .into_any_element()
+            }
         }
     };
 
@@ -2691,17 +2741,26 @@ pub fn render_settings(
                 ),
         );
 
-    let content = div().flex().flex_row().flex_1().min_h_0().child(nav).child(
-        div()
-            .id("settings-body-scroll")
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .p(px(dm.card_pad_px as f32))
-            .child(body),
-    );
+    let content = div()
+        .flex()
+        .flex_row()
+        .flex_1()
+        .w_full()
+        .min_w_0()
+        .min_h_0()
+        .child(nav)
+        .child(
+            div()
+                .id("settings-body-scroll")
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .overflow_y_scroll()
+                .p(px(dm.card_pad_px as f32))
+                .child(body),
+        );
 
     render_clamped_modal(
         ModalConfig {
