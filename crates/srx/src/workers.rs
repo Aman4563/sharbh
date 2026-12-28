@@ -2,12 +2,15 @@
 
 use crate::client::rpc_call_empty;
 use crate::{default_state_dir, print_or_json};
-use clap::Subcommand;
+use clap::{Args, Subcommand};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use srx_proto::{
     CMD_INDEX_STATUS, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS,
-    IndexStatusResp, RelayProbeResp, RelayStatusResp, SocketPlane, VerifySelfTestResp,
-    VerifyStatusResp,
+    Disposition, HOLD_EXIT_CODE, IndexStatusResp, Oid, RelayProbeResp, RelayStatusResp,
+    RepoHashAlgo, SocketPlane, VerifySelfTestResp, VerifyStatusResp,
 };
+use srx_vcs::{GixVcsReader, RangeScanBudget, RangeScanOutcome, VcsReader};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -51,6 +54,58 @@ pub enum VerifyAction {
     Drill(Box<crate::drill::VerifyDrillArgs>),
     /// Verify an offline V-INV-21 in-toto v1 + DSSE PR receipt.
     PrReceipt(Box<crate::audit::VerifyPrReceiptArgs>),
+    /// Run the preventive assurance gate (`SRX-ASSURE-05..08`) for commit/PR boundaries.
+    Gate(Box<VerifyGateArgs>),
+}
+
+/// CLI arguments for `srx verify gate`.
+#[derive(Debug, Args)]
+pub struct VerifyGateArgs {
+    #[arg(long, default_value = ".")]
+    pub repo: PathBuf,
+    #[arg(long)]
+    pub base: Option<String>,
+    #[arg(long)]
+    pub head: Option<String>,
+    #[arg(long)]
+    pub sarif: Option<PathBuf>,
+    #[arg(long, requires = "sarif", requires = "trust_root")]
+    pub attestation: Option<PathBuf>,
+    #[arg(long, requires = "attestation")]
+    pub trust_root: Option<PathBuf>,
+    #[arg(long)]
+    pub tree_oid: Option<String>,
+    #[arg(long)]
+    pub replay_db: Option<PathBuf>,
+    #[arg(long = "wasm")]
+    pub wasm: Vec<PathBuf>,
+    #[arg(long, requires = "signing_key")]
+    pub bundle_out: Option<PathBuf>,
+    #[arg(long)]
+    pub signing_key: Option<PathBuf>,
+    #[arg(long, default_value = "org-gate-1")]
+    pub key_id: String,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Single control evaluation entry inside [`VerifyGateReport`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GateControlResult {
+    pub control_id: String,
+    pub outcome: String,
+    pub detail: String,
+}
+
+/// Structured output emitted by `srx verify gate --json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyGateReport {
+    pub schema_ver: u32,
+    pub disposition: Disposition,
+    pub controls: Vec<GateControlResult>,
+    pub exit_code: i32,
 }
 
 #[derive(Debug, Subcommand)]
@@ -236,6 +291,7 @@ pub fn cmd_verify(action: VerifyAction) -> Result<ExitCode, String> {
         }
         VerifyAction::Drill(args) => crate::drill::run_verify_drill(*args),
         VerifyAction::PrReceipt(args) => crate::audit::cmd_verify_pr_receipt(*args),
+        VerifyAction::Gate(args) => run_verify_gate(*args),
     }
 }
 
@@ -409,6 +465,364 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
     }
 }
 
+fn escalate_disposition(current: &mut Disposition, next: Disposition) {
+    match (*current, next) {
+        (Disposition::Block, _) => {}
+        (_, Disposition::Block) => *current = Disposition::Block,
+        (Disposition::Hold, _) => {}
+        (_, Disposition::Hold) => *current = Disposition::Hold,
+        _ => {}
+    }
+}
+
+fn check_inline_detector_liveness() -> bool {
+    let dup_ok =
+        srx_policy::parse_json_no_duplicate_keys(br#"{"a":1,"a":2}"#, srx_policy::MAX_JSON_DEPTH)
+            .is_err();
+    let clean_ok =
+        srx_policy::parse_json_no_duplicate_keys(br#"{"a":1}"#, srx_policy::MAX_JSON_DEPTH).is_ok();
+    let bidi_ok = srx_policy::has_forbidden_unicode(
+        "x\u{202E}y",
+        srx_policy::UnicodeScanMode::StrictIdentifier,
+    );
+    let matcher = srx_policy::LinearSecretMatcher::default();
+    let clean_secret_ok = matcher.find_matches(b"ordinary text").is_empty();
+    let planted = format!("{}{}", "ghp_", "0123456789abcdef012345");
+    let planted_secret_ok = !matcher.find_matches(planted.as_bytes()).is_empty();
+    dup_ok && clean_ok && bidi_ok && clean_secret_ok && planted_secret_ok
+}
+
+fn write_gate_bundle(
+    report: &VerifyGateReport,
+    out_path: &Path,
+    signing_key_path: &Path,
+    key_id: &str,
+) -> Result<(), String> {
+    let rows: Vec<Value> = report
+        .controls
+        .iter()
+        .map(|c| {
+            json!({
+                "srx_assure_v1": {
+                    "schema_ver": 1,
+                    "control_id": c.control_id,
+                    "outcome": c.outcome,
+                },
+                "detail": c.detail,
+            })
+        })
+        .collect();
+    let rows_jcs = srx_kernel::to_jcs(&Value::Array(rows.clone())).map_err(|e| e.to_string())?;
+    let rows_sha256 = srx_policy::sha256_hex_lower(rows_jcs.as_bytes());
+    let statement = json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{
+            "name": "srx-verify-gate",
+            "digest": { "sha256": rows_sha256 },
+        }],
+        "predicateType": "https://sharbh.dev/attestation/audit-export/v1",
+        "predicate": {
+            "rows": rows,
+            "gate_report": report,
+        },
+    });
+    let statement_jcs = srx_kernel::to_jcs(&statement).map_err(|e| e.to_string())?;
+    let mut key_bytes = crate::audit::read_bounded_nofollow(
+        signing_key_path,
+        crate::audit::MAX_SIGNING_KEY_BYTES,
+        true,
+        "--signing-key",
+    )?;
+    let seed_res = crate::audit::decode_signing_seed(&key_bytes);
+    key_bytes.fill(0);
+    std::hint::black_box(&key_bytes);
+    let mut seed = seed_res?;
+    let sign_res = srx_policy::sign_dsse_envelope_from_seed(
+        "application/vnd.in-toto+json",
+        statement_jcs.as_bytes(),
+        key_id,
+        &seed,
+    );
+    seed.fill(0);
+    std::hint::black_box(&seed);
+    let (envelope, verifying_key_hex) =
+        sign_res.map_err(|e| format!("failed to sign verify-gate bundle: {e}"))?;
+    let bundle = crate::audit::AuditProofBundleV1 {
+        schema_version: 1,
+        offline_only: true,
+        key_id: key_id.to_owned(),
+        verifying_key_hex,
+        envelope,
+    };
+    let serialized = serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?;
+    crate::diag::write_bundle_nofollow(out_path, serialized.as_bytes())
+}
+
+fn check_gate_sarif(
+    args: &VerifyGateArgs,
+    controls: &mut Vec<GateControlResult>,
+    disposition: &mut Disposition,
+) -> Result<(), String> {
+    let Some(sarif_path) = args.sarif.as_deref() else {
+        return Ok(());
+    };
+    let sarif_bytes = crate::audit::read_bounded_nofollow(
+        sarif_path,
+        srx_verify::MAX_SARIF_BYTES as u64,
+        false,
+        "--sarif",
+    )?;
+    let confined =
+        srx_sys::ConfinedDir::open(&args.repo).map_err(|e| format!("open repo failed: {e}"))?;
+    let expected_oid = match args.tree_oid.as_deref().or(args.head.as_deref()) {
+        Some(hex) => srx_vcs::parse_oid_hex(hex).map_err(|e| e.to_string())?,
+        None => Oid {
+            algo: RepoHashAlgo::Sha256,
+            bytes: [0u8; 32],
+        },
+    };
+    let now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
+    let res = if let (Some(att_path), Some(tr_path)) =
+        (args.attestation.as_deref(), args.trust_root.as_deref())
+    {
+        let att_bytes = crate::audit::read_bounded_nofollow(
+            att_path,
+            srx_verify::MAX_SARIF_BYTES as u64,
+            false,
+            "--attestation",
+        )?;
+        let proof: srx_verify::SarifAttestationProof =
+            serde_json::from_slice(&att_bytes).map_err(|e| format!("invalid attestation: {e}"))?;
+        let tr_bytes =
+            crate::audit::read_bounded_nofollow(tr_path, 256 * 1024, false, "--trust-root")?;
+        let trust_root: srx_verify::TrustRoot =
+            serde_json::from_slice(&tr_bytes).map_err(|e| format!("invalid trust-root: {e}"))?;
+        let replay_path = args
+            .replay_db
+            .clone()
+            .unwrap_or_else(|| default_state_dir().join("verify-replay.db"));
+        let mut replay =
+            srx_verify::SqliteNonceReplayStore::open(&replay_path).map_err(|e| e.to_string())?;
+        srx_verify::ingest_sarif_bytes(
+            &sarif_bytes,
+            &confined,
+            &expected_oid,
+            now_ns,
+            Some((&proof, &trust_root, 1, &mut replay)),
+        )
+    } else {
+        srx_verify::ingest_sarif_bytes(&sarif_bytes, &confined, &expected_oid, now_ns, None)
+    };
+    match res {
+        Ok(report) => controls.push(GateControlResult {
+            control_id: "SRX-ASSURE-06".to_owned(),
+            outcome: "pass".to_owned(),
+            detail: format!(
+                "findings={} cap={:?}",
+                report.findings.len(),
+                report.assurance_cap
+            ),
+        }),
+        Err(err) => {
+            escalate_disposition(disposition, Disposition::Block);
+            controls.push(GateControlResult {
+                control_id: "SRX-ASSURE-06".to_owned(),
+                outcome: "deny".to_owned(),
+                detail: err.to_string(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn check_gate_wasm(
+    args: &VerifyGateArgs,
+    wasm_bin_override: Option<&Path>,
+    controls: &mut Vec<GateControlResult>,
+    disposition: &mut Disposition,
+) {
+    if args.wasm.is_empty() {
+        return;
+    }
+    let bin = wasm_bin_override.map(Path::to_path_buf).or_else(|| {
+        srx_sys::resolve_helper_bin_from(
+            "srx-wasm",
+            std::env::current_exe().ok().as_deref(),
+            None,
+            std::env::var_os("PATH").as_deref(),
+        )
+    });
+    let Some(wasm_bin) = bin else {
+        escalate_disposition(disposition, Disposition::Hold);
+        controls.push(GateControlResult {
+            control_id: "SRX-ASSURE-07".to_owned(),
+            outcome: "hold".to_owned(),
+            detail: "AvailabilityHold: srx-wasm binary not found".to_owned(),
+        });
+        return;
+    };
+    let st_out = Command::new(&wasm_bin)
+        .args(["--self-test", "--json"])
+        .output();
+    let st_ok = st_out
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
+        .and_then(|v| v.get("self_test_ok").and_then(Value::as_bool))
+        .unwrap_or(false);
+    if !st_ok {
+        escalate_disposition(disposition, Disposition::Block);
+        controls.push(GateControlResult {
+            control_id: "SRX-ASSURE-07".to_owned(),
+            outcome: "inert".to_owned(),
+            detail: "UnknownReason::DetectorInert: srx-wasm self-test failed".to_owned(),
+        });
+        return;
+    }
+    for path in &args.wasm {
+        let safe = match validate_cli_path_arg(path, "--wasm") {
+            Ok(s) => s,
+            Err(err) => {
+                escalate_disposition(disposition, Disposition::Block);
+                controls.push(GateControlResult {
+                    control_id: "SRX-ASSURE-07".to_owned(),
+                    outcome: "deny".to_owned(),
+                    detail: err,
+                });
+                continue;
+            }
+        };
+        let out = Command::new(&wasm_bin)
+            .args(["--validate-module", &safe, "--json"])
+            .output();
+        let valid = out
+            .as_ref()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
+            .and_then(|v| v.get("valid").and_then(Value::as_bool))
+            .unwrap_or(false);
+        if valid {
+            controls.push(GateControlResult {
+                control_id: "SRX-ASSURE-07".to_owned(),
+                outcome: "pass".to_owned(),
+                detail: format!("valid wasm module: {safe}"),
+            });
+        } else {
+            escalate_disposition(disposition, Disposition::Block);
+            let detail = out
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+                .unwrap_or_else(|| "srx-wasm invocation failed".to_owned());
+            controls.push(GateControlResult {
+                control_id: "SRX-ASSURE-07".to_owned(),
+                outcome: "deny".to_owned(),
+                detail,
+            });
+        }
+    }
+}
+
+/// Evaluates `SRX-ASSURE-05..08` in-process (`srx-vcs`/`srx-verify`) and via `srx-wasm`.
+pub fn evaluate_verify_gate(
+    args: &VerifyGateArgs,
+    wasm_bin_override: Option<&Path>,
+) -> Result<VerifyGateReport, String> {
+    let mut controls = Vec::new();
+    let mut disposition = Disposition::ShipEligible;
+
+    if !check_inline_detector_liveness() {
+        escalate_disposition(&mut disposition, Disposition::Block);
+        controls.push(GateControlResult {
+            control_id: "SRX-ASSURE-08".to_owned(),
+            outcome: "inert".to_owned(),
+            detail: "UnknownReason::DetectorInert".to_owned(),
+        });
+    } else {
+        controls.push(GateControlResult {
+            control_id: "SRX-ASSURE-08".to_owned(),
+            outcome: "pass".to_owned(),
+            detail: "inline liveness passed".to_owned(),
+        });
+    }
+
+    if args.base.is_some() != args.head.is_some() {
+        return Err("--base and --head must be provided together".to_owned());
+    }
+    if let (Some(base_hex), Some(head_hex)) = (args.base.as_deref(), args.head.as_deref()) {
+        let base_oid = srx_vcs::parse_oid_hex(base_hex).map_err(|e| e.to_string())?;
+        let head_oid = srx_vcs::parse_oid_hex(head_hex).map_err(|e| e.to_string())?;
+        let reader = GixVcsReader::open(&args.repo).map_err(|e| e.to_string())?;
+        match reader
+            .scan_range_secrets(&base_oid, &head_oid, &RangeScanBudget::default())
+            .map_err(|e| e.to_string())?
+        {
+            RangeScanOutcome::Clean => controls.push(GateControlResult {
+                control_id: "SRX-ASSURE-05".to_owned(),
+                outcome: "pass".to_owned(),
+                detail: "range scan clean".to_owned(),
+            }),
+            RangeScanOutcome::Hits(hits) => {
+                escalate_disposition(&mut disposition, Disposition::Block);
+                let rules: Vec<String> = hits.iter().map(|h| h.rule_id.clone()).collect();
+                controls.push(GateControlResult {
+                    control_id: "SRX-ASSURE-05".to_owned(),
+                    outcome: "deny".to_owned(),
+                    detail: format!("hits={} rules={}", hits.len(), rules.join(",")),
+                });
+            }
+            RangeScanOutcome::ResourceExhausted {
+                cap,
+                scanned_blobs,
+                scanned_bytes,
+            } => {
+                escalate_disposition(&mut disposition, Disposition::Hold);
+                controls.push(GateControlResult {
+                    control_id: "SRX-ASSURE-05".to_owned(),
+                    outcome: "hold".to_owned(),
+                    detail: format!("{cap:?} blobs={scanned_blobs} bytes={scanned_bytes}"),
+                });
+            }
+        }
+    }
+
+    check_gate_sarif(args, &mut controls, &mut disposition)?;
+    check_gate_wasm(args, wasm_bin_override, &mut controls, &mut disposition);
+
+    let exit_code = match disposition {
+        Disposition::ShipEligible | Disposition::Ship => 0,
+        Disposition::Hold => HOLD_EXIT_CODE,
+        Disposition::Block => 1,
+    };
+    let report = VerifyGateReport {
+        schema_ver: 1,
+        disposition,
+        controls,
+        exit_code,
+    };
+    if let (Some(out_path), Some(key_path)) =
+        (args.bundle_out.as_deref(), args.signing_key.as_deref())
+    {
+        write_gate_bundle(&report, out_path, key_path, &args.key_id)?;
+    }
+    Ok(report)
+}
+
+fn run_verify_gate(args: VerifyGateArgs) -> Result<ExitCode, String> {
+    let report = evaluate_verify_gate(&args, None)?;
+    let val = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+    let human = format!(
+        "srx verify gate: disposition={:?} exit_code={} controls={}",
+        report.disposition,
+        report.exit_code,
+        report.controls.len()
+    );
+    print_or_json(&val, args.json, &human)?;
+    Ok(ExitCode::from(report.exit_code as u8))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,6 +840,147 @@ mod tests {
         assert!(validate_cli_path_arg(Path::new("bad\u{202e}.scip"), "--file").is_err());
         assert!(validate_cli_path_arg(Path::new(""), "--file").is_err());
         assert_eq!(sanitize_probe_line("ok\u{202e}\nsecond".as_bytes()), "ok");
+        Ok(())
+    }
+
+    fn git_in(dir: &Path, args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
+        let out = Command::new("git")
+            .current_dir(dir)
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()?;
+        if !out.status.success() {
+            return Err(format!(
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            )
+            .into());
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    }
+
+    fn empty_gate_args(repo: PathBuf) -> VerifyGateArgs {
+        VerifyGateArgs {
+            repo,
+            base: None,
+            head: None,
+            sarif: None,
+            attestation: None,
+            trust_root: None,
+            tree_oid: None,
+            replay_db: None,
+            wasm: Vec::new(),
+            bundle_out: None,
+            signing_key: None,
+            key_id: "org-gate-1".to_owned(),
+            json: true,
+        }
+    }
+
+    #[test]
+    fn verify_gate_exit_codes_match_v_inv_04() -> Result<(), Box<dyn std::error::Error>> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("srx-gate-test-{}-{stamp}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        git_in(&dir, &["init", "-b", "main"])?;
+        git_in(&dir, &["config", "user.name", "Test"])?;
+        git_in(&dir, &["config", "user.email", "test@example.com"])?;
+        std::fs::write(dir.join("a.txt"), b"clean\n")?;
+        git_in(&dir, &["add", "."])?;
+        git_in(&dir, &["commit", "-m", "c1"])?;
+        let c1 = git_in(&dir, &["rev-parse", "HEAD"])?;
+        std::fs::write(dir.join("b.txt"), b"still clean\n")?;
+        git_in(&dir, &["add", "."])?;
+        git_in(&dir, &["commit", "-m", "c2"])?;
+        let c2 = git_in(&dir, &["rev-parse", "HEAD"])?;
+
+        // 1. Clean range -> 0.
+        let mut clean = empty_gate_args(dir.clone());
+        clean.base = Some(c1.clone());
+        clean.head = Some(c2.clone());
+        assert_eq!(evaluate_verify_gate(&clean, None)?.exit_code, 0);
+
+        // 2. Missing base OID -> HOLD (75).
+        let mut hold = empty_gate_args(dir.clone());
+        hold.base = Some("ab".repeat(20));
+        hold.head = Some(c2.clone());
+        assert_eq!(evaluate_verify_gate(&hold, None)?.exit_code, HOLD_EXIT_CODE);
+
+        // 3. Secret hit in history -> Block (1).
+        std::fs::write(dir.join("s.txt"), format!("{}0123456789abcdef\n", "ghp_"))?;
+        git_in(&dir, &["add", "."])?;
+        git_in(&dir, &["commit", "-m", "c3"])?;
+        let c3 = git_in(&dir, &["rev-parse", "HEAD"])?;
+        let mut hit = empty_gate_args(dir.clone());
+        hit.base = Some(c2);
+        hit.head = Some(c3);
+        assert_eq!(evaluate_verify_gate(&hit, None)?.exit_code, 1);
+
+        // 4. Forged/malformed SARIF -> Block (1).
+        let bad_sarif = dir.join("bad.sarif");
+        std::fs::write(
+            &bad_sarif,
+            br#"{"version":"2.1.0","version":"2.1.0","runs":[]}"#,
+        )?;
+        let mut sarif_args = empty_gate_args(dir.clone());
+        sarif_args.sarif = Some(bad_sarif);
+        assert_eq!(evaluate_verify_gate(&sarif_args, None)?.exit_code, 1);
+
+        // 5. Failing wasm self-test binary -> DetectorInert -> Block (1, NOT 75).
+        let mut inert_args = empty_gate_args(dir.clone());
+        inert_args.wasm = vec![dir.join("dummy.wasm")];
+        let inert_report = evaluate_verify_gate(&inert_args, Some(Path::new("/usr/bin/false")))?;
+        assert_eq!(inert_report.exit_code, 1);
+        assert!(
+            inert_report
+                .controls
+                .iter()
+                .any(|c| c.control_id == "SRX-ASSURE-07" && c.outcome == "inert")
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn verify_gate_bundle_verifies_offline() -> Result<(), Box<dyn std::error::Error>> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("srx-gate-bundle-{}-{stamp}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+
+        let key_path = dir.join("gate.key");
+        let seed_hex = "11".repeat(32);
+        std::fs::write(&key_path, seed_hex.as_bytes())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))?;
+        }
+        let bundle_path = dir.join("gate-bundle.json");
+        let mut args = empty_gate_args(dir.clone());
+        args.bundle_out = Some(bundle_path.clone());
+        args.signing_key = Some(key_path);
+        let report = evaluate_verify_gate(&args, None)?;
+        assert_eq!(report.exit_code, 0);
+
+        let raw = std::fs::read(&bundle_path)?;
+        let bundle: crate::audit::AuditProofBundleV1 = serde_json::from_slice(&raw)?;
+        crate::audit::cmd_audit(crate::audit::AuditAction::VerifyBundle {
+            path: bundle_path,
+            verifying_key_hex: Some(bundle.verifying_key_hex),
+            json: true,
+            markdown: false,
+        })?;
+        let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
 }

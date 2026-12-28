@@ -33,6 +33,8 @@ pub struct DoctorArgs {
     #[arg(long)]
     pub identity: bool,
     #[arg(long)]
+    pub assurance: bool,
+    #[arg(long)]
     pub bots: bool,
     #[arg(long)]
     pub state_dir: Option<PathBuf>,

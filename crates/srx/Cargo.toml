@@ -24,6 +24,7 @@ clap = { version = "4", features = ["derive"] }
 srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 srx-verify.workspace = true
+srx-vcs.workspace = true
 srx-sys = { workspace = true, features = ["depot"] }
 srx-kernel.workspace = true
 srx-lint.workspace = true

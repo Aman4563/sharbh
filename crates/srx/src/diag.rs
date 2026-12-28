@@ -237,6 +237,75 @@ pub fn collect_identity_doctor_summary(state_dir: &Path) -> DoctorIdentitySummar
     }
 }
 
+/// Agent execution posture reported by `srx doctor --assurance`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum AssuranceExecutionMode {
+    NativeCedar,
+    ByoProxyInjected,
+    ByoOAuthEscrow,
+    OsSandboxOnly,
+}
+
+/// Non-secret assurance posture summary printed by `srx doctor --assurance`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoctorAssuranceSummary {
+    pub execution_mode: AssuranceExecutionMode,
+    pub active_control_mask: u8,
+    pub liveness_cache_ok: bool,
+    pub sandbox_backend: String,
+    pub egress_enforcement: EgressEnforcement,
+    pub can_enforce_airgap_alone: bool,
+    pub landlock_abi: Option<u32>,
+    pub landlock_degraded: bool,
+    pub warnings: Vec<String>,
+}
+
+/// Collects preventive assurance posture metadata for `srx doctor --assurance`.
+pub fn collect_assurance_doctor_summary(state_dir: &Path) -> DoctorAssuranceSummary {
+    let report = run_doctor_probes();
+    let execution_mode = if report.cedar_schema_valid {
+        AssuranceExecutionMode::NativeCedar
+    } else {
+        AssuranceExecutionMode::OsSandboxOnly
+    };
+    let dup_ok =
+        srx_policy::parse_json_no_duplicate_keys(br#"{"a":1,"a":2}"#, srx_policy::MAX_JSON_DEPTH)
+            .is_err();
+    let matcher = srx_policy::LinearSecretMatcher::default();
+    let planted = format!("{}{}", "ghp_", "0123456789abcdef012345");
+    let secret_ok = !matcher.find_matches(planted.as_bytes()).is_empty();
+    let liveness_cache_ok = report.cedar_schema_valid && dup_ok && secret_ok;
+    let landlock_degraded = report.landlock_abi.is_some_and(|abi| abi < 4);
+    let mut warnings = Vec::new();
+    if execution_mode != AssuranceExecutionMode::NativeCedar {
+        warnings.push("execution mode degraded: run srx verify gate before merge".to_owned());
+    }
+    if landlock_degraded {
+        warnings.push("Linux Landlock ABI < 4: network mediation degraded".to_owned());
+    }
+    if !liveness_cache_ok {
+        warnings.push("detector liveness check failed: inspect runtime posture".to_owned());
+    }
+    if let Ok(meta) = fs::symlink_metadata(state_dir)
+        && meta.file_type().is_symlink()
+    {
+        warnings.push("state directory must not be a symlink".to_owned());
+    }
+    DoctorAssuranceSummary {
+        execution_mode,
+        active_control_mask: 0b0111_1111,
+        liveness_cache_ok,
+        sandbox_backend: report.backend_id,
+        egress_enforcement: report.egress_enforcement,
+        can_enforce_airgap_alone: report.can_enforce_airgap_alone,
+        landlock_abi: report.landlock_abi,
+        landlock_degraded,
+        warnings,
+    }
+}
+
 pub(crate) fn validate_out_path(path: &Path) -> Result<(), String> {
     if path.as_os_str().is_empty()
         || path.to_string_lossy().chars().any(is_unsafe_path_char)
@@ -461,5 +530,25 @@ pub fn cmd_diag(action: DiagAction) -> Result<(), String> {
                 Err("srx-bots diag failed".to_owned())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod assurance_tests {
+    use super::*;
+
+    #[test]
+    fn doctor_assurance_json_reports_probe_fields() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("srx-doc-assure-{}", std::process::id()));
+        let summary = collect_assurance_doctor_summary(&dir);
+        let val = serde_json::to_value(&summary)?;
+        assert_eq!(val["active_control_mask"], 0x7f);
+        assert_eq!(val["liveness_cache_ok"], true);
+        assert!(val.get("execution_mode").is_some());
+        assert!(val.get("sandbox_backend").is_some());
+        assert!(val.get("egress_enforcement").is_some());
+        assert!(val.get("can_enforce_airgap_alone").is_some());
+        assert!(val.get("landlock_abi").is_some());
+        Ok(())
     }
 }

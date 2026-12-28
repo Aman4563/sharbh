@@ -15,6 +15,7 @@ mod diag;
 mod doctor;
 mod drill;
 mod drill_card;
+mod frontier_cli;
 mod gateway;
 mod hub;
 mod icons;
@@ -22,7 +23,6 @@ mod id;
 mod ide_cli;
 mod init;
 mod mcp;
-mod frontier_cli;
 mod mesh;
 mod models_cli;
 mod notes;
@@ -2061,6 +2061,29 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                             summary.profile_count,
                             summary.revoked_devices,
                             summary.db_mode_0600
+                        );
+                    }
+                    Ok(ExitCode::SUCCESS)
+                } else if args.assurance {
+                    let dir = args.state_dir.unwrap_or_else(default_state_dir);
+                    let summary = diag::collect_assurance_doctor_summary(&dir);
+                    if args.json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?
+                        );
+                    } else {
+                        println!(
+                            "assurance: mode={:?} mask=0x{:02x} liveness_ok={} backend={} egress={:?} airgap_alone={} landlock_abi={:?} degraded={} warnings={}",
+                            summary.execution_mode,
+                            summary.active_control_mask,
+                            summary.liveness_cache_ok,
+                            summary.sandbox_backend,
+                            summary.egress_enforcement,
+                            summary.can_enforce_airgap_alone,
+                            summary.landlock_abi,
+                            summary.landlock_degraded,
+                            summary.warnings.len()
                         );
                     }
                     Ok(ExitCode::SUCCESS)

@@ -127,25 +127,25 @@ pub use srx_proto::{
     CMD_LSP_CODE_ACTIONS, CMD_LSP_COMPLETION, CMD_LSP_DEFINITION, CMD_LSP_DIAGNOSTICS,
     CMD_LSP_DID_CHANGE, CMD_LSP_DID_OPEN, CMD_LSP_DOC_SYMBOLS, CMD_LSP_FORMAT, CMD_LSP_HOVER,
     CMD_LSP_INLAY_HINTS, CMD_LSP_REFERENCES, CMD_LSP_RENAME, CMD_LSP_SIGNATURE_HELP, CMD_LSP_START,
-    CMD_LSP_STOP, CMD_LSP_WORKSPACE_SYMBOLS, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
-    CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
-    CMD_MCP_STATUS, CMD_MEDIA_RENDER_PREVIEW, CMD_MEDIA_STAT_RANGE, CMD_ORG_FREEZE,
-    CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE, CMD_OUTLINER_PATCH_FILE,
-    CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE,
-    CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH,
-    CMD_POLICY_EVAL, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
-    CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
-    CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
-    CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN,
-    CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SHUTDOWN, CMD_SRS_DUE_LIST,
-    CMD_SRS_RECORD_REVIEW, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
-    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
-    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
-    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
-    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
-    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART,
-    CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE, CMD_WORKER_START,
-    CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_APPLY_PATCH,
+    CMD_LSP_STOP, CMD_LSP_WORKSPACE_SYMBOLS, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE,
+    CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
+    CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_RENDER_PREVIEW, CMD_MEDIA_STAT_RANGE,
+    CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
+    CMD_OUTLINER_PATCH_FILE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST,
+    CMD_PAIR_REVOKE, CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT, CMD_PIN_SYNC, CMD_PING,
+    CMD_PLAN_GRAPH, CMD_POLICY_EVAL, CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE,
+    CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE,
+    CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE,
+    CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE,
+    CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SHUTDOWN,
+    CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
+    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
+    CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
+    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
+    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
+    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH,
+    CMD_WEBVIEW_RESTART, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE,
+    CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_APPLY_PATCH,
     CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE,
     CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
     CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq,
@@ -1091,6 +1091,58 @@ pub enum DaemonError {
     UnauthorizedPlane(u16),
 }
 
+/// Maximum number of resident liveness cache entries in `srxd` (`SRX-ASSURE-08`).
+pub const MAX_LIVENESS_CACHE_ENTRIES: usize = 64;
+
+type LivenessCacheKey = (String, [u8; 32], [u8; 32]);
+
+struct LivenessCacheEntry {
+    ok: bool,
+    summary: String,
+    digest_hex: String,
+}
+
+#[derive(Default)]
+struct LivenessCache {
+    order: VecDeque<LivenessCacheKey>,
+    entries: BTreeMap<LivenessCacheKey, LivenessCacheEntry>,
+}
+
+/// Computes `sha256("srx.liveness.v1\0" || worker_kind || binary_sha256 || rule_pack_sha256)`.
+pub fn compute_liveness_digest_hex(
+    worker_kind: &str,
+    binary_sha256: &[u8; 32],
+    rule_pack_sha256: &[u8; 32],
+) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"srx.liveness.v1\0");
+    hasher.update(worker_kind.as_bytes());
+    hasher.update(binary_sha256);
+    hasher.update(rule_pack_sha256);
+    bytes_hex_lower(&hasher.finalize())
+}
+
+fn sha256_file_bytes(path: &Path) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    if let Ok(mut f) = std::fs::File::open(path) {
+        let mut buf = [0u8; 16 * 1024];
+        while let Ok(n) = std::io::Read::read(&mut f, &mut buf) {
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+    }
+    hasher.finalize().into()
+}
+
+fn sha256_slice(bytes: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).into()
+}
+
 /// Single-process resident control-plane runtime.
 pub struct DaemonRuntime {
     pub config: DaemonConfig,
@@ -1164,6 +1216,7 @@ pub struct DaemonRuntime {
     pub(crate) worker_pool: Mutex<sup::LazyWorkerPool>,
     pub(crate) client_telemetry: Mutex<BTreeMap<String, srx_proto::ClientTelemetryPush>>,
     pub(crate) eval_campaigns: Mutex<BTreeMap<[u8; 16], [u8; 16]>>,
+    liveness_cache: Mutex<LivenessCache>,
 }
 
 struct InlineEditSessionState {
@@ -1594,6 +1647,7 @@ impl DaemonRuntime {
             worker_pool: Mutex::new(sup::LazyWorkerPool::default_v010()),
             client_telemetry: Mutex::new(BTreeMap::new()),
             eval_campaigns: Mutex::new(BTreeMap::new()),
+            liveness_cache: Mutex::new(LivenessCache::default()),
         };
         cuj1::reap_worktree_leases(&runtime);
         Ok(runtime)
@@ -8363,7 +8417,63 @@ impl DaemonRuntime {
         })
     }
 
-    /// Runs out-of-process `srx-verify --self-test` and records an immutable audit event.
+    /// Looks up or runs a worker liveness probe with FIFO eviction (`MAX_LIVENESS_CACHE_ENTRIES`).
+    pub fn lookup_or_record_liveness<F>(
+        &self,
+        worker_kind: &str,
+        binary_sha256: [u8; 32],
+        rule_pack_sha256: [u8; 32],
+        probe: F,
+    ) -> Result<(bool, String, String, bool), DaemonError>
+    where
+        F: FnOnce() -> (bool, String),
+    {
+        let key = (worker_kind.to_owned(), binary_sha256, rule_pack_sha256);
+        {
+            let guard = self
+                .liveness_cache
+                .lock()
+                .map_err(|_| DaemonError::Store("liveness cache lock poisoned".to_owned()))?;
+            if let Some(entry) = guard.entries.get(&key)
+                && entry.ok
+            {
+                return Ok((
+                    entry.ok,
+                    entry.summary.clone(),
+                    entry.digest_hex.clone(),
+                    true,
+                ));
+            }
+        }
+        let (ok, summary) = probe();
+        let digest_hex =
+            compute_liveness_digest_hex(worker_kind, &binary_sha256, &rule_pack_sha256);
+        if ok {
+            let mut guard = self
+                .liveness_cache
+                .lock()
+                .map_err(|_| DaemonError::Store("liveness cache lock poisoned".to_owned()))?;
+            if !guard.entries.contains_key(&key) {
+                while guard.order.len() >= MAX_LIVENESS_CACHE_ENTRIES {
+                    if let Some(oldest) = guard.order.pop_front() {
+                        guard.entries.remove(&oldest);
+                    }
+                }
+                guard.order.push_back(key.clone());
+                guard.entries.insert(
+                    key,
+                    LivenessCacheEntry {
+                        ok,
+                        summary: summary.clone(),
+                        digest_hex: digest_hex.clone(),
+                    },
+                );
+            }
+        }
+        Ok((ok, summary, digest_hex, false))
+    }
+
+    /// Runs out-of-process `srx-verify --self-test` (`SRX-ASSURE-06`) with resident liveness cache.
     pub fn handle_verify_self_test(&self) -> Result<VerifySelfTestResp, DaemonError> {
         let started = Instant::now();
         let Some(verify_bin) = sup::locate_sibling_or_path("srx-verify") else {
@@ -8379,29 +8489,44 @@ impl DaemonRuntime {
                 elapsed_ms,
             });
         };
-        let (ok, summary) = match run_worker_json(
-            &verify_bin,
-            &["--self-test".to_owned()],
-            None,
-            std::time::Duration::from_secs(15),
-        ) {
-            Ok(stdout) => {
-                let line = String::from_utf8_lossy(&stdout).trim().to_owned();
-                (
-                    line.contains("srx-verify self-test OK"),
-                    sanitize_worker_line(&line, MAX_WORKER_STATUS_BYTES),
-                )
-            }
-            Err(err) => (
-                false,
-                sanitize_worker_line(&err.to_string(), MAX_WORKER_STATUS_BYTES),
-            ),
-        };
+        let binary_sha256 = sha256_file_bytes(&verify_bin);
+        let rule_pack_sha256 = sha256_slice(self.policy_bundle_sha256.as_bytes());
+        let (ok, summary, digest_hex, cache_hit) =
+            self.lookup_or_record_liveness("srx-verify", binary_sha256, rule_pack_sha256, || {
+                match run_worker_json(
+                    &verify_bin,
+                    &["--self-test".to_owned()],
+                    None,
+                    std::time::Duration::from_secs(15),
+                ) {
+                    Ok(stdout) => {
+                        let line = String::from_utf8_lossy(&stdout).trim().to_owned();
+                        (
+                            line.contains("srx-verify self-test OK"),
+                            sanitize_worker_line(&line, MAX_WORKER_STATUS_BYTES),
+                        )
+                    }
+                    Err(err) => (
+                        false,
+                        sanitize_worker_line(&err.to_string(), MAX_WORKER_STATUS_BYTES),
+                    ),
+                }
+            })?;
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        self.append_worker_audit(
-            "srx-verify",
-            serde_json::json!({ "event": "verify_self_test", "ok": ok, "worker_found": true, "elapsed_ms": elapsed_ms }),
-        )?;
+        if !cache_hit {
+            self.append_worker_audit(
+                "srx-verify",
+                serde_json::json!({
+                    "event": "verify_self_test",
+                    "control_id": "SRX-ASSURE-06",
+                    "ok": ok,
+                    "worker_found": true,
+                    "cache_hit": false,
+                    "liveness_digest_hex": digest_hex,
+                    "elapsed_ms": elapsed_ms
+                }),
+            )?;
+        }
         Ok(VerifySelfTestResp {
             ok,
             worker_found: true,
@@ -10922,6 +11047,73 @@ impl DaemonRuntime {
         self.ptc.read_spilled_span(&self.config.state_dir, &req)
     }
 
+    fn enqueue_assurance_outbox(
+        &self,
+        payload_json: &str,
+        raw_ext_category: bool,
+        now_ns: i64,
+    ) -> Result<u64, DaemonError> {
+        if payload_json.len() > srx_kernel::MAX_ASSURANCE_EXT_JCS_BYTES {
+            return Err(DaemonError::Store(
+                srx_kernel::KernelError::Storage(format!(
+                    "{} payload exceeds {} bytes",
+                    srx_kernel::ASSURANCE_EXT_JCS_KEY,
+                    srx_kernel::MAX_ASSURANCE_EXT_JCS_BYTES
+                ))
+                .to_string(),
+            ));
+        }
+        let wrapped = if raw_ext_category {
+            if let Ok(Some(_)) = srx_kernel::AssuranceExtV1::extract_from_ext_jcs(payload_json) {
+                payload_json.to_owned()
+            } else {
+                let ext: srx_kernel::AssuranceExtV1 = serde_json::from_str(payload_json)
+                    .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+                ext.validate()
+                    .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+                ext.merge_into_ext_jcs("{}")
+                    .map_err(|e| DaemonError::BadRequest(e.to_string()))?
+            }
+        } else {
+            let extracted = srx_kernel::AssuranceExtV1::extract_from_ext_jcs(payload_json)
+                .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+            if extracted.is_none() {
+                return Err(DaemonError::BadRequest(
+                    "missing srx_assure_v1 object".to_owned(),
+                ));
+            }
+            payload_json.to_owned()
+        };
+        let payload_jcs =
+            canonicalize_json_str(&wrapped).map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+        if payload_jcs.len() > srx_kernel::MAX_ASSURANCE_EXT_JCS_BYTES {
+            return Err(DaemonError::Store(
+                srx_kernel::KernelError::Storage(format!(
+                    "{} payload exceeds {} bytes",
+                    srx_kernel::ASSURANCE_EXT_JCS_KEY,
+                    srx_kernel::MAX_ASSURANCE_EXT_JCS_BYTES
+                ))
+                .to_string(),
+            ));
+        }
+        let entry = srx_kernel::AuditOutboxEntry {
+            outbox_seq: srx_kernel::OutboxSeq(0),
+            event_id: uuid::Uuid::now_v7(),
+            category: srx_kernel::AuditCategory::PolicyDecision,
+            actor: "srx-assurance".to_owned(),
+            payload_jcs,
+            created_ns: now_ns,
+        };
+        let kernel = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Store("kernel lock poisoned".to_owned()))?;
+        let seq = kernel
+            .enqueue_audit_outbox(&entry)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        Ok(seq.0)
+    }
+
     fn append_llm_audit_envelope(
         &self,
         category: &str,
@@ -10929,6 +11121,20 @@ impl DaemonRuntime {
         trace_ctx: Option<([u8; 16], [u8; 8])>,
         now_ns: i64,
     ) -> Result<u64, DaemonError> {
+        if category == srx_kernel::ASSURANCE_EXT_JCS_KEY {
+            return self.enqueue_assurance_outbox(payload_json, true, now_ns);
+        }
+        if category == "PolicyDecision"
+            && serde_json::from_str::<serde_json::Value>(payload_json)
+                .ok()
+                .and_then(|v| {
+                    v.as_object()
+                        .map(|m| m.contains_key(srx_kernel::ASSURANCE_EXT_JCS_KEY))
+                })
+                .unwrap_or(false)
+        {
+            return self.enqueue_assurance_outbox(payload_json, false, now_ns);
+        }
         let audit = self
             .audit_db
             .lock()
@@ -12968,5 +13174,91 @@ mod inline_edit_tests {
     fn capflags_assurance_v1_in_daemon_caps() {
         assert!(DaemonRuntime::DAEMON_SUPPORTED_CAPS.contains(CapFlags::ASSURANCE_V1));
         assert_eq!(CapFlags::ASSURANCE_V1.bits(), 1u64 << 49);
+    }
+
+    #[test]
+    fn liveness_cache_hits_without_rerun() -> Result<(), Box<dyn std::error::Error>> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let base =
+            std::env::temp_dir().join(format!("srxd-liveness-{}-{stamp}", std::process::id()));
+        let state = base.join("state");
+        let ws = base.join("ws");
+        std::fs::create_dir_all(&state)?;
+        std::fs::create_dir_all(&ws)?;
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state, ws))?;
+
+        let mut runs = 0u32;
+        let bin_sha = [0x11u8; 32];
+        let rp1 = [0x22u8; 32];
+        let rp2 = [0x33u8; 32];
+        let (ok1, _, dig1, hit1) =
+            rt.lookup_or_record_liveness("srx-verify", bin_sha, rp1, || {
+                runs += 1;
+                (true, "ok".to_owned())
+            })?;
+        let (ok2, _, dig2, hit2) =
+            rt.lookup_or_record_liveness("srx-verify", bin_sha, rp1, || {
+                runs += 1;
+                (true, "should-not-run".to_owned())
+            })?;
+        assert!(ok1 && ok2 && !hit1 && hit2);
+        assert_eq!(dig1, dig2);
+        assert_eq!(runs, 1);
+
+        let (_, _, dig3, hit3) =
+            rt.lookup_or_record_liveness("srx-verify", bin_sha, rp2, || {
+                runs += 1;
+                (true, "ok-2".to_owned())
+            })?;
+        assert!(!hit3);
+        assert_ne!(dig1, dig3);
+        assert_eq!(runs, 2);
+
+        // FIFO eviction past MAX_LIVENESS_CACHE_ENTRIES (64).
+        for i in 0..MAX_LIVENESS_CACHE_ENTRIES {
+            let mut sha = [0u8; 32];
+            sha[0] = i as u8;
+            sha[1] = 1;
+            let _ =
+                rt.lookup_or_record_liveness("srx-verify", sha, rp1, || (true, "ok".to_owned()))?;
+        }
+        let (_, _, _, hit_after_evict) =
+            rt.lookup_or_record_liveness("srx-verify", bin_sha, rp1, || {
+                runs += 1;
+                (true, "rerun".to_owned())
+            })?;
+        assert!(!hit_after_evict);
+        assert_eq!(runs, 3);
+
+        // CMD_AUDIT_ENVELOPE srx_assure_v1 routing into audit_outbox + drain_outbox + 8 KiB cap.
+        let valid_payload = serde_json::json!({
+            "srx_assure_v1": {
+                "schema_ver": 1,
+                "control_id": "SRX-ASSURE-06",
+                "outcome": "pass",
+                "tree_oid": null,
+                "liveness_digest_hex": dig1,
+            }
+        })
+        .to_string();
+        let seq = rt.append_llm_audit_envelope("PolicyDecision", &valid_payload, None, 100)?;
+        assert!(seq >= 1);
+        let drained = rt.drain_outbox()?;
+        assert!(drained >= 1);
+
+        let oversized = format!(
+            r#"{{"srx_assure_v1":{{"schema_ver":1,"control_id":"SRX-ASSURE-06","outcome":"pass","pad":"{}"}}}}"#,
+            "x".repeat(srx_kernel::MAX_ASSURANCE_EXT_JCS_BYTES)
+        );
+        assert!(
+            rt.append_llm_audit_envelope("srx_assure_v1", &oversized, None, 101)
+                .is_err()
+        );
+
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&base);
+        Ok(())
     }
 }

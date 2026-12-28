@@ -18,6 +18,7 @@ alwaysApply: true
 * **Pure-Rust automation and packaging:** Write all Sharbh runtime code, build automation, packaging, and benchmark fixtures in pure Rust (`tools/srx-xtask`, invoked with `cargo xtask`). Do not add `.sh`, `.bash`, or `.ps1` scripts under `scripts/` or `benches/`. Keep `.githooks/*` as minimal POSIX trampolines that call `cargo xtask hook`. Do not invoke ad-hoc `python`, `python3`, `ruby`, `perl`, `node`, or `php` one-liners for validation, parsing, or log filtering; use `cargo xtask`, Rust tools, or minimal POSIX utilities.
 * **Track B compiler exception (ADR-0009):** Keep Track A pure Rust with zero Track B build or runtime dependency. Excluded Track B submodule `./shulni` (`shulni/crates/srx-sn`) may emit strict ISO C11 (`-std=c11 -pedantic-errors -Werror`) under `adr/0009-shulini.md`. GUI toolkit artifacts (`prangri/probes/sbc`, `prangri/wave2/sbc`) live in submodule `./prangri`.
 * **Principle of sensible defaults:** Ship zero-config, fail-closed, progressive-disclosure defaults across all six surfaces. Never let untrusted repository configs weaken security.
+* **Preventive assurance posture:** Enforce all seven Track A assurance controls (`SRX-ASSURE-01..03`, `05..08` per `design/assurance.md`) with zero added crates, fail-closed defaults, and offline `srx verify gate` receipts.
 
 ## 2. Canonical Verdict and Architecture Boundary
 
