@@ -78,7 +78,7 @@ const MAX_PATCH_BODY_BYTES: usize = 256 * 1024;
 use srx_sys::UNIX_O_NOFOLLOW;
 const MAX_IDENTITY_BODY_BYTES: usize = 64 * 1024;
 const MAX_MAILBOX_HTTP_BODY_BYTES: usize = 160 * 1024;
-const MAX_MAILBOX_TTL_SECS: u64 = 86_400;
+const MAX_MAILBOX_TTL_SECS: u64 = 1_209_600;
 const MAX_WS_FRAME_BYTES: usize = 256 * 1024;
 const MAX_WS_SESSION_ID_BYTES: usize = 128;
 
@@ -1328,12 +1328,13 @@ async fn handle_client(
             }
             Err(RelayError::BackpressureExceeded) => {
                 let err = serde_json::json!({ "error": "mailbox capacity exceeded" });
-                write_json(
+                write_json_with_extra_headers(
                     &mut stream,
                     429,
                     "Too Many Requests",
                     &err,
                     origin.as_deref(),
+                    "Retry-After: 60\r\n",
                 )
                 .await
             }
@@ -1342,6 +1343,129 @@ async fn handle_client(
                 write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await
             }
         };
+    }
+
+    if req.method == "POST" && req.path == "/api/v1/identity/mailbox/peek" {
+        if req.body.len() > MAX_IDENTITY_BODY_BYTES {
+            let err = serde_json::json!({ "error": "identity request payload exceeds 64 KiB cap" });
+            return write_json(
+                &mut stream,
+                413,
+                "Payload Too Large",
+                &err,
+                origin.as_deref(),
+            )
+            .await;
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct MailboxPeekReq {
+            recipient_node_id_hex: String,
+            #[serde(default)]
+            after_seq: u64,
+            #[serde(default)]
+            limit: Option<usize>,
+        }
+        let peek_req: MailboxPeekReq = match serde_json::from_slice(&req.body) {
+            Ok(v) => v,
+            Err(_) => {
+                let err = serde_json::json!({ "error": "invalid mailbox peek payload" });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
+        let recipient_node_id = match decode_hex_fixed::<32>(&peek_req.recipient_node_id_hex) {
+            Ok(v) if v != [0u8; 32] => v,
+            _ => {
+                let err = serde_json::json!({ "error": "invalid recipient_node_id_hex" });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
+        let now_ns = gateway_now_ns();
+        let peeked = {
+            let mut guard = mailbox
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.peek(
+                recipient_node_id,
+                peek_req.after_seq,
+                peek_req.limit.unwrap_or(64),
+                now_ns,
+            )
+        };
+        let encoded: Vec<serde_json::Value> = peeked
+            .into_iter()
+            .map(|item| {
+                serde_json::json!({
+                    "seq": item.seq,
+                    "envelope_id_hex": encode_hex_lower(&item.envelope.envelope_id),
+                    "recipient_node_id_hex": encode_hex_lower(&item.envelope.recipient_node_id),
+                    "sender_node_id_hex": encode_hex_lower(&item.envelope.sender_node_id),
+                    "expires_ns": item.envelope.expires_ns,
+                    "ciphertext_hex": encode_hex_lower(&item.envelope.mls_ciphertext),
+                })
+            })
+            .collect();
+        let body = serde_json::json!({
+            "recipient_node_id_hex": encode_hex_lower(&recipient_node_id),
+            "envelopes": encoded,
+        });
+        return write_json(&mut stream, 200, "OK", &body, origin.as_deref()).await;
+    }
+
+    if req.method == "POST" && req.path == "/api/v1/identity/mailbox/ack" {
+        if req.body.len() > MAX_IDENTITY_BODY_BYTES {
+            let err = serde_json::json!({ "error": "identity request payload exceeds 64 KiB cap" });
+            return write_json(
+                &mut stream,
+                413,
+                "Payload Too Large",
+                &err,
+                origin.as_deref(),
+            )
+            .await;
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct MailboxAckReq {
+            recipient_node_id_hex: String,
+            envelope_ids_hex: Vec<String>,
+        }
+        let ack_req: MailboxAckReq = match serde_json::from_slice::<MailboxAckReq>(&req.body) {
+            Ok(v) if v.envelope_ids_hex.len() <= crate::push::MAX_MAILBOX_PER_RECIPIENT_V3 => v,
+            _ => {
+                let err = serde_json::json!({ "error": "invalid mailbox ack payload" });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
+        let recipient_node_id = match decode_hex_fixed::<32>(&ack_req.recipient_node_id_hex) {
+            Ok(v) if v != [0u8; 32] => v,
+            _ => {
+                let err = serde_json::json!({ "error": "invalid recipient_node_id_hex" });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
+        let mut ids = Vec::with_capacity(ack_req.envelope_ids_hex.len());
+        for hex in &ack_req.envelope_ids_hex {
+            match decode_hex_fixed::<16>(hex) {
+                Ok(id) if id != [0u8; 16] => ids.push(id),
+                _ => {
+                    let err = serde_json::json!({ "error": "invalid envelope_id_hex" });
+                    return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref())
+                        .await;
+                }
+            }
+        }
+        let acked = {
+            let mut guard = mailbox
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.ack(recipient_node_id, &ids)
+        };
+        let body = serde_json::json!({
+            "recipient_node_id_hex": encode_hex_lower(&recipient_node_id),
+            "acked": acked,
+        });
+        return write_json(&mut stream, 200, "OK", &body, origin.as_deref()).await;
     }
 
     if req.method == "POST" && req.path == "/api/v1/identity/mailbox/drain" {

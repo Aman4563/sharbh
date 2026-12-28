@@ -28,15 +28,19 @@ pub use gateway::{
 pub use proxy::{connect_via_http_proxy, connect_via_socks5_domain};
 pub use push::{
     BlindMailbox, BlindMailboxEnvelope, BridgeSession, CHALLENGE_TTL_NS, EncryptedPushBox,
-    InMemoryRelayHub, MAX_DEVICE_QUEUE_LEN, MAX_HUB_BOXES, MAX_INLINE_REPLIES,
-    MAX_MAILBOX_CIPHERTEXT_BYTES, MAX_MAILBOX_ENVELOPES, MAX_MAILBOX_PER_RECIPIENT,
-    MAX_MAILBOX_SEEN_IDS, MAX_PAIRING_NONCES, MAX_PAIRING_TTL_NS, MAX_PENDING_CHALLENGES,
-    MAX_PUSH_BOX_BYTES, MAX_PUSH_BOX_TTL_NS, MAX_RATE_LIMIT_CLIENTS, MAX_REPLY_NONCES,
-    MAX_SSE_RING_BYTES, MAX_SSE_RING_FRAMES, MAX_SSE_SUBSCRIBERS, PairingRateLimiter,
-    PushEventKind, RelayPushTransport, SseFanoutHub, SseReplayOutcome, clear_event_signing_bytes,
-    clear_event_signing_bytes_v2, format_resync_required_frame, pairing_ticket_signing_bytes,
-    push_box_aad, push_box_signing_bytes, relay_slow_consumer_drops_total, seal_push_box,
-    seal_push_box_x25519, verify_push_box_envelope,
+    INCOMPLETE_CHUNK_TTL_NS, InMemoryRelayHub, IncompleteChunkTracker, MAILBOX_SEGMENT_MAGIC,
+    MAILBOX_SEGMENT_WINDOW_NS, MAX_DEVICE_QUEUE_LEN, MAX_HUB_BOXES,
+    MAX_INFLIGHT_CHUNK_SETS_PER_RECIPIENT, MAX_INLINE_REPLIES, MAX_MAILBOX_CIPHERTEXT_BYTES,
+    MAX_MAILBOX_ENVELOPES, MAX_MAILBOX_GLOBAL_BYTES, MAX_MAILBOX_PER_RECIPIENT,
+    MAX_MAILBOX_PER_RECIPIENT_V3, MAX_MAILBOX_SEEN_IDS, MAX_PAIRING_NONCES, MAX_PAIRING_TTL_NS,
+    MAX_PENDING_CHALLENGES, MAX_PUSH_BOX_BYTES, MAX_PUSH_BOX_TTL_NS, MAX_RATE_LIMIT_CLIENTS,
+    MAX_RECIPIENT_SEEN_IDS, MAX_REPLY_NONCES, MAX_SSE_RING_BYTES, MAX_SSE_RING_FRAMES,
+    MAX_SSE_SUBSCRIBERS, MAX_WEBHOOK_CHUNK_NET_BYTES, MAX_WEBHOOK_CHUNKS, PairingRateLimiter,
+    PeekedEnvelope, PushEventKind, RelayPushTransport, SegmentedMailboxStore, SseFanoutHub,
+    SseReplayOutcome, WebhookChunkMeta, clear_event_signing_bytes, clear_event_signing_bytes_v2,
+    format_resync_required_frame, pairing_ticket_signing_bytes, push_box_aad,
+    push_box_signing_bytes, reassemble_webhook_chunks, relay_slow_consumer_drops_total,
+    seal_push_box, seal_push_box_x25519, split_webhook_chunks, verify_push_box_envelope,
 };
 pub use sni::{
     BlindTlsRelayServer, MAX_SNI_ROUTES, build_test_client_hello, build_test_pqc_client_hello,
