@@ -883,7 +883,54 @@ fn validate_mime_type(mime: &str) -> Result<(), MediaStreamError> {
     if !kind.chars().all(valid_char) || !sub.chars().all(valid_char) {
         return Err(MediaStreamError::InvalidMimeType);
     }
+    let lower = mime.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "text/html"
+            | "application/xhtml+xml"
+            | "image/svg+xml"
+            | "text/javascript"
+            | "application/javascript"
+            | "application/ecmascript"
+            | "text/ecmascript"
+            | "application/x-javascript"
+            | "text/xml"
+            | "application/xml"
+            | "text/css"
+            | "application/x-shockwave-flash"
+    ) {
+        return Err(MediaStreamError::InvalidMimeType);
+    }
     Ok(())
+}
+
+fn is_windows_reserved_device_name(seg: &str) -> bool {
+    let stem = seg.split('.').next().unwrap_or(seg).to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
 }
 
 fn validate_safe_rel_path(path: &str) -> Result<(), MediaStreamError> {
@@ -895,12 +942,21 @@ fn validate_safe_rel_path(path: &str) -> Result<(), MediaStreamError> {
         || path.contains(':')
         || path.contains('?')
         || path.contains('#')
-        || path
-            .chars()
-            .any(|c| c.is_control() || crate::workspace::is_bidi_override(c))
-        || path
-            .split('/')
-            .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+        || path.contains('%')
+        || path.chars().any(|c| {
+            c.is_control()
+                || crate::workspace::is_bidi_override(c)
+                || srx_policy::is_invisible_format(c)
+                || ('\u{E0000}'..='\u{E007F}').contains(&c)
+        })
+        || path.split('/').any(|seg| {
+            seg.is_empty()
+                || seg == "."
+                || seg == ".."
+                || seg.ends_with('.')
+                || seg.ends_with(' ')
+                || is_windows_reserved_device_name(seg)
+        })
     {
         return Err(MediaStreamError::UnsafePath {
             path: path.to_owned(),
@@ -1261,5 +1317,44 @@ mod tests {
         let mut bad_dim = valid_resp;
         bad_dim.width = 9;
         assert!(decode_daemon_media_preview_png(&bad_dim).is_err());
+    }
+
+    #[test]
+    fn media_blocks_active_mimes_percent_reserved_and_invisibles_826() {
+        for bad_mime in [
+            "text/html",
+            "TEXT/HTML",
+            "application/xhtml+xml",
+            "image/svg+xml",
+            "text/javascript",
+            "application/javascript",
+            "text/xml",
+            "text/css",
+        ] {
+            assert_eq!(
+                validate_mime_type(bad_mime),
+                Err(MediaStreamError::InvalidMimeType),
+                "expected rejected MIME: {bad_mime}"
+            );
+        }
+        assert!(validate_mime_type("image/png").is_ok());
+
+        for bad_path in [
+            "assets/%2e%2e/secret.png",
+            "assets/CON.png",
+            "assets/nul",
+            "assets/com1.jpg",
+            "assets/lpt9.png",
+            "assets/a\u{200B}b.png",
+            "assets/a\u{E0041}b.png",
+            "assets/trailing.",
+            "assets/trailing ",
+        ] {
+            assert!(
+                validate_safe_rel_path(bad_path).is_err(),
+                "expected rejected path: {bad_path:?}"
+            );
+        }
+        assert!(validate_safe_rel_path("assets/photo.png").is_ok());
     }
 }
