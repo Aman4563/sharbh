@@ -1,4 +1,4 @@
-//! CLI commands for split-tier browser takeover viewports (`srx browser`, `ADR-0037`).
+//! CLI commands for split-tier browser takeover viewports (`srx viewport`, `ADR-0037`).
 //!
 //! Zero `L1 -> L4` dependency; communicates with `srxd` over `LocalRpcClient` (`0x0DA0..=0x0DA5`).
 
