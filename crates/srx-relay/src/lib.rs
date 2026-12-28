@@ -20,7 +20,11 @@ pub use bridge::{
     MAX_BRIDGE_FRAME_BYTES, UpstreamProxy, parse_host_port, serve_bridge,
 };
 pub use config::{MAX_ALLOWED_CLIENT_HELLO_BYTES, MAX_ALLOWED_HANDSHAKE_TIMEOUT_MS, RelayConfig};
-pub use gateway::{GatewayConfig, compute_websocket_accept, serve_gateway};
+pub use gateway::{
+    GatewayConfig, MAX_CONCURRENT_SVG_VALIDATIONS, MAX_P256_NONCES_PER_DEVICE,
+    MAX_SSE_HUB_SUBSCRIBER_BYTES, MEDIA_STREAM_SLICE_BYTES, compute_websocket_accept,
+    dedup_capacity_refusals_total, relay_midbody_teardowns_total, serve_gateway,
+};
 pub use proxy::{connect_via_http_proxy, connect_via_socks5_domain};
 pub use push::{
     BlindMailbox, BlindMailboxEnvelope, BridgeSession, CHALLENGE_TTL_NS, EncryptedPushBox,
@@ -28,10 +32,11 @@ pub use push::{
     MAX_MAILBOX_CIPHERTEXT_BYTES, MAX_MAILBOX_ENVELOPES, MAX_MAILBOX_PER_RECIPIENT,
     MAX_MAILBOX_SEEN_IDS, MAX_PAIRING_NONCES, MAX_PAIRING_TTL_NS, MAX_PENDING_CHALLENGES,
     MAX_PUSH_BOX_BYTES, MAX_PUSH_BOX_TTL_NS, MAX_RATE_LIMIT_CLIENTS, MAX_REPLY_NONCES,
-    MAX_SSE_SUBSCRIBERS, PairingRateLimiter, PushEventKind, RelayPushTransport, SseFanoutHub,
-    clear_event_signing_bytes, clear_event_signing_bytes_v2, pairing_ticket_signing_bytes,
-    push_box_aad, push_box_signing_bytes, seal_push_box, seal_push_box_x25519,
-    verify_push_box_envelope,
+    MAX_SSE_RING_BYTES, MAX_SSE_RING_FRAMES, MAX_SSE_SUBSCRIBERS, PairingRateLimiter,
+    PushEventKind, RelayPushTransport, SseFanoutHub, SseReplayOutcome, clear_event_signing_bytes,
+    clear_event_signing_bytes_v2, format_resync_required_frame, pairing_ticket_signing_bytes,
+    push_box_aad, push_box_signing_bytes, relay_slow_consumer_drops_total, seal_push_box,
+    seal_push_box_x25519, verify_push_box_envelope,
 };
 pub use sni::{
     BlindTlsRelayServer, MAX_SNI_ROUTES, build_test_client_hello, build_test_pqc_client_hello,

@@ -13,9 +13,10 @@ use srx_proto::{
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 use zeroize::Zeroizing;
 
 fn parse_strong_verifying_key(bytes: &[u8; 32]) -> Result<VerifyingKey, RelayError> {
@@ -42,6 +43,77 @@ pub const MAX_REPLY_NONCES: usize = 16_384;
 pub const MAX_INLINE_REPLIES: usize = 4_096;
 /// Maximum concurrent SSE subscribers inside [`SseFanoutHub`].
 pub const MAX_SSE_SUBSCRIBERS: usize = 1_024;
+/// Maximum replay frames retained inside [`SseFanoutHub`].
+pub const MAX_SSE_RING_FRAMES: usize = 256;
+/// Maximum aggregate replay bytes retained inside [`SseFanoutHub`] (`1 MiB`).
+pub const MAX_SSE_RING_BYTES: usize = 1_048_576;
+
+static RELAY_SLOW_CONSUMER_DROPS_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+/// Returns the total number of SSE subscribers evicted for slow consumption.
+pub fn relay_slow_consumer_drops_total() -> u64 {
+    RELAY_SLOW_CONSUMER_DROPS_TOTAL.load(Ordering::Relaxed)
+}
+
+/// Outcome of replaying missed frames from [`SseFanoutHub::replay_since`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SseReplayOutcome {
+    Frames(Vec<Arc<Vec<u8>>>),
+    ResyncRequired { oldest_seq: u64, latest_seq: u64 },
+}
+
+/// Formats an SSE `resync_required` control frame with bounded JSON metadata.
+pub fn format_resync_required_frame(
+    reason: &str,
+    oldest_seq: u64,
+    latest_seq: u64,
+) -> Arc<Vec<u8>> {
+    let payload = serde_json::json!({
+        "reason": reason,
+        "oldest_seq": oldest_seq,
+        "latest_seq": latest_seq,
+    });
+    Arc::new(format!("event: resync_required\ndata: {payload}\n\n").into_bytes())
+}
+
+fn encode_sse_frame(seq: Option<u64>, event_name: Option<&str>, payload: &[u8]) -> Arc<Vec<u8>> {
+    let mut frame = Vec::with_capacity(payload.len() + 48);
+    if let Some(id) = seq {
+        frame.extend_from_slice(format!("id: {id}\n").as_bytes());
+    }
+    if let Some(raw_ev) = event_name {
+        let clean_ev: String = raw_ev
+            .chars()
+            .filter(|c| !c.is_control() && !crate::is_invisible_format(*c))
+            .collect();
+        let trimmed = clean_ev.trim();
+        if !trimmed.is_empty() {
+            frame.extend_from_slice(format!("event: {trimmed}\n").as_bytes());
+        }
+    }
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < payload.len() {
+        if payload[i] == b'\r' || payload[i] == b'\n' {
+            frame.extend_from_slice(b"data: ");
+            frame.extend_from_slice(&payload[start..i]);
+            frame.push(b'\n');
+            if payload[i] == b'\r' && payload.get(i + 1) == Some(&b'\n') {
+                i += 2;
+            } else {
+                i += 1;
+            }
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    frame.extend_from_slice(b"data: ");
+    frame.extend_from_slice(&payload[start..]);
+    frame.push(b'\n');
+    frame.push(b'\n');
+    Arc::new(frame)
+}
 /// Maximum opaque ciphertext bytes per [`BlindMailboxEnvelope`] (`64 KiB`).
 pub const MAX_MAILBOX_CIPHERTEXT_BYTES: usize = 64 * 1024;
 /// Maximum queued envelopes per recipient inside [`BlindMailbox`].
@@ -322,16 +394,27 @@ pub struct SseFanoutHub {
     subscribers: BTreeMap<u64, SseSubscriber>,
     next_id: u64,
     encode_count: u64,
+    latest_seq: u64,
+    ring: VecDeque<(u64, Arc<Vec<u8>>)>,
+    ring_bytes: usize,
+    latest_snapshot: Option<Arc<Vec<u8>>>,
+    seq_tx: watch::Sender<u64>,
 }
 
 impl SseFanoutHub {
     /// Creates a hub with per-subscriber byte cap `max_subscriber_bytes`.
     pub fn new(max_subscriber_bytes: usize) -> Self {
+        let (seq_tx, _) = watch::channel(0u64);
         Self {
             max_subscriber_bytes,
             subscribers: BTreeMap::new(),
             next_id: 1,
             encode_count: 0,
+            latest_seq: 0,
+            ring: VecDeque::new(),
+            ring_bytes: 0,
+            latest_snapshot: None,
+            seq_tx,
         }
     }
 
@@ -377,35 +460,8 @@ impl SseFanoutHub {
             .count()
     }
 
-    /// Encodes `payload` once into `Arc<Vec<u8>>` and pushes to all live subscribers.
-    pub fn broadcast(&mut self, seq: u64, payload: &[u8]) -> Vec<u64> {
-        let mut frame = Vec::with_capacity(payload.len() + 32);
-        frame.extend_from_slice(format!("id: {seq}\n").as_bytes());
-        let mut start = 0usize;
-        let mut i = 0usize;
-        while i < payload.len() {
-            if payload[i] == b'\r' || payload[i] == b'\n' {
-                frame.extend_from_slice(b"data: ");
-                frame.extend_from_slice(&payload[start..i]);
-                frame.push(b'\n');
-                if payload[i] == b'\r' && payload.get(i + 1) == Some(&b'\n') {
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-                start = i;
-            } else {
-                i += 1;
-            }
-        }
-        frame.extend_from_slice(b"data: ");
-        frame.extend_from_slice(&payload[start..]);
-        frame.push(b'\n');
-        frame.push(b'\n');
-        let shared = Arc::new(frame);
+    fn push_to_subscribers(&mut self, shared: &Arc<Vec<u8>>) -> Vec<u64> {
         let frame_len = shared.len();
-        self.encode_count = self.encode_count.saturating_add(1);
-
         let mut evicted = Vec::new();
         for (id, sub) in &mut self.subscribers {
             if sub.disconnected {
@@ -415,13 +471,128 @@ impl SseFanoutHub {
                 sub.queue.clear();
                 sub.queued_bytes = 0;
                 sub.disconnected = true;
+                RELAY_SLOW_CONSUMER_DROPS_TOTAL.fetch_add(1, Ordering::Relaxed);
                 evicted.push(*id);
             } else {
                 sub.queued_bytes += frame_len;
-                sub.queue.push_back(Arc::clone(&shared));
+                sub.queue.push_back(Arc::clone(shared));
             }
         }
         evicted
+    }
+
+    fn push_to_ring(&mut self, seq: u64, shared: Arc<Vec<u8>>) {
+        let frame_len = shared.len();
+        if frame_len > MAX_SSE_RING_BYTES {
+            self.ring.clear();
+            self.ring_bytes = 0;
+            return;
+        }
+        while self.ring.len() >= MAX_SSE_RING_FRAMES
+            || self.ring_bytes.saturating_add(frame_len) > MAX_SSE_RING_BYTES
+        {
+            if let Some((_, dropped)) = self.ring.pop_front() {
+                self.ring_bytes = self.ring_bytes.saturating_sub(dropped.len());
+            } else {
+                break;
+            }
+        }
+        self.ring_bytes = self.ring_bytes.saturating_add(frame_len);
+        self.ring.push_back((seq, shared));
+    }
+
+    /// Encodes `payload` once into `Arc<Vec<u8>>` and pushes to all live subscribers.
+    pub fn broadcast(&mut self, seq: u64, payload: &[u8]) -> Vec<u64> {
+        let shared = encode_sse_frame(Some(seq), None, payload);
+        self.encode_count = self.encode_count.saturating_add(1);
+        self.latest_seq = self.latest_seq.max(seq);
+        self.push_to_ring(seq, Arc::clone(&shared));
+        let evicted = self.push_to_subscribers(&shared);
+        let _ = self.seq_tx.send(self.latest_seq);
+        evicted
+    }
+
+    /// Encodes a named event once into `Arc<Vec<u8>>` with replay and snapshot isolation.
+    ///
+    /// `heartbeat` frames are excluded from the replay ring and do not advance `latest_seq`.
+    /// `snapshot` frames advance `latest_seq` and overwrite `latest_snapshot` without occupying ring space.
+    pub fn broadcast_event(&mut self, event_name: &str, payload: &[u8]) -> (u64, Vec<u64>) {
+        if event_name == "heartbeat" {
+            let shared = encode_sse_frame(None, Some("heartbeat"), payload);
+            self.encode_count = self.encode_count.saturating_add(1);
+            let evicted = self.push_to_subscribers(&shared);
+            return (self.latest_seq, evicted);
+        }
+        let seq = self.latest_seq.saturating_add(1);
+        self.latest_seq = seq;
+        let shared = encode_sse_frame(Some(seq), Some(event_name), payload);
+        self.encode_count = self.encode_count.saturating_add(1);
+        if event_name == "snapshot" {
+            self.latest_snapshot = Some(Arc::clone(&shared));
+        } else {
+            self.push_to_ring(seq, Arc::clone(&shared));
+        }
+        let evicted = self.push_to_subscribers(&shared);
+        let _ = self.seq_tx.send(seq);
+        (seq, evicted)
+    }
+
+    /// Returns a watch receiver notified whenever `latest_seq` advances.
+    pub fn latest_seq_rx(&self) -> watch::Receiver<u64> {
+        self.seq_tx.subscribe()
+    }
+
+    /// Returns the most recently broadcast sequence number.
+    pub fn latest_seq(&self) -> u64 {
+        self.latest_seq
+    }
+
+    /// Returns the most recently encoded `snapshot` frame, if any.
+    pub fn latest_snapshot(&self) -> Option<Arc<Vec<u8>>> {
+        self.latest_snapshot.clone()
+    }
+
+    /// Returns the current number of frames retained in the replay ring.
+    pub fn ring_len(&self) -> usize {
+        self.ring.len()
+    }
+
+    /// Returns the current aggregate byte size retained in the replay ring.
+    pub fn ring_bytes(&self) -> usize {
+        self.ring_bytes
+    }
+
+    /// Replays retained frames strictly newer than `last_event_id`, or signals resync.
+    pub fn replay_since(&self, last_event_id: u64) -> SseReplayOutcome {
+        let oldest_seq = self.ring.front().map(|(s, _)| *s).unwrap_or(0);
+        if last_event_id > self.latest_seq {
+            return SseReplayOutcome::ResyncRequired {
+                oldest_seq,
+                latest_seq: self.latest_seq,
+            };
+        }
+        if last_event_id == self.latest_seq {
+            return SseReplayOutcome::Frames(Vec::new());
+        }
+        let Some((front_seq, _)) = self.ring.front() else {
+            return SseReplayOutcome::ResyncRequired {
+                oldest_seq: self.latest_seq,
+                latest_seq: self.latest_seq,
+            };
+        };
+        if *front_seq > last_event_id.saturating_add(1) {
+            return SseReplayOutcome::ResyncRequired {
+                oldest_seq: *front_seq,
+                latest_seq: self.latest_seq,
+            };
+        }
+        let frames = self
+            .ring
+            .iter()
+            .filter(|(s, _)| *s > last_event_id)
+            .map(|(_, f)| Arc::clone(f))
+            .collect();
+        SseReplayOutcome::Frames(frames)
     }
 
     /// Drains the next encoded frame for subscriber `id`.

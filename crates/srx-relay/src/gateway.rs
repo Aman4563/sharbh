@@ -27,20 +27,21 @@ use srx_proto::{
     CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
     CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
     CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ,
-    CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
-    CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
-    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
-    CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
-    CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
-    CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
-    CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART, CMD_WORKER_DONE,
-    CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_COMMIT,
-    CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY,
-    CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE,
-    CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, DaemonEventFrame,
-    DiffCommentListReq, EXT_TAG_TRACE_CTX, ExtTlvEntry, GateListReq, McpGrantsListReq,
-    MediaStatRangeReq, PairedDeviceRecord, PinSyncReq, PlanGetRequest, PluginActionReq,
-    PluginApproveReq, QuotaSummaryResp, SessionReadReq, SessionReadResp, SessionResizeReq,
+    CMD_SESSION_READ_V2, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN, CMD_SESSION_WRITE,
+    CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST,
+    CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE,
+    CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST,
+    CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
+    CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
+    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH,
+    CMD_WEBVIEW_RESTART, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST,
+    CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
+    CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
+    CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
+    ChatSessionListReq, DaemonEventFrame, DiffCommentListReq, EXT_TAG_TRACE_CTX, ExtTlvEntry,
+    GateListReq, McpGrantsListReq, MediaStatRangeReq, PairedDeviceRecord, PendingApprovalRecord,
+    PinSyncReq, PlanGetRequest, PluginActionReq, PluginApproveReq, QuotaSummaryResp,
+    SessionReadReq, SessionReadResp, SessionReadV2Req, SessionReadV2Resp, SessionResizeReq,
     SessionWriteReq, SpanId, SurfaceKind, SwarmPushEvent, TaskListReq, ThreadCheckpointListReq,
     ThreadQueueListReq, TraceContext, TraceId, WorkspaceFileListReq, WorkspaceFileReadReq,
     WorktreeDiffFileReq, WorktreeDiffSummaryReq, WorktreeRecord, encode_ext_tlv, rpc_kind,
@@ -53,8 +54,8 @@ use srx_proto::{
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -165,6 +166,29 @@ const MAX_PLAN_ITEMS_SNAPSHOT: usize = 250;
 const MAX_PLAN_MERMAID_BYTES: usize = 32 * 1024;
 const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+const HTTP_PRE_HEADER_TIMEOUT: Duration = Duration::from_secs(10);
+const HTTP_CHUNK_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
+const HTTP_SVG_MAX_DURATION: Duration = Duration::from_secs(30);
+const HTTP_MEDIA_MAX_DURATION: Duration = Duration::from_secs(120);
+/// Fixed slice size (`64 KiB`) used when streaming media responses over HTTP.
+pub const MEDIA_STREAM_SLICE_BYTES: usize = 65_536;
+/// Maximum concurrent SVG validation and streaming permits per gateway instance.
+pub const MAX_CONCURRENT_SVG_VALIDATIONS: usize = 8;
+/// Per-subscriber backpressure byte ceiling (`256 KiB`) for the shared [`crate::push::SseFanoutHub`].
+pub const MAX_SSE_HUB_SUBSCRIBER_BYTES: usize = 256 * 1024;
+
+static DEDUP_CAPACITY_REFUSALS_TOTAL: AtomicU64 = AtomicU64::new(0);
+static RELAY_MIDBODY_TEARDOWNS_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+/// Returns total P-256 nonce dedup capacity refusals (`429`) emitted by the gateway.
+pub fn dedup_capacity_refusals_total() -> u64 {
+    DEDUP_CAPACITY_REFUSALS_TOTAL.load(Ordering::Relaxed)
+}
+
+/// Returns total mid-body media stream teardowns caused by truncation, write error, or timeout.
+pub fn relay_midbody_teardowns_total() -> u64 {
+    RELAY_MIDBODY_TEARDOWNS_TOTAL.load(Ordering::Relaxed)
+}
 #[cfg(unix)]
 const DAEMON_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 const WS_REAUTH_TICKS: u64 = 375;
@@ -539,6 +563,30 @@ impl DaemonEventBroker {
     }
 }
 
+struct GatewayRuntimeState {
+    config: GatewayConfig,
+    mailbox: Arc<Mutex<crate::push::BlindMailbox>>,
+    broker: Arc<DaemonEventBroker>,
+    sse_hub: Arc<Mutex<crate::push::SseFanoutHub>>,
+    sse_wake: Arc<Notify>,
+    sse_frame_wake: Arc<Notify>,
+    svg_semaphore: Arc<Semaphore>,
+    p256_state: Mutex<P256ReplayState>,
+}
+
+struct SseSubscriptionGuard {
+    hub: Arc<Mutex<crate::push::SseFanoutHub>>,
+    sub_id: u64,
+}
+
+impl Drop for SseSubscriptionGuard {
+    fn drop(&mut self) {
+        if let Ok(mut hub) = self.hub.lock() {
+            hub.unsubscribe(self.sub_id);
+        }
+    }
+}
+
 /// Serves authenticated REST, SSE, and RFC 6455 WebSocket routes until `shutdown`.
 pub async fn serve_gateway(
     config: GatewayConfig,
@@ -546,9 +594,20 @@ pub async fn serve_gateway(
     shutdown: Arc<Notify>,
 ) -> Result<(), RelayError> {
     config.validate()?;
-    let shared = Arc::new(config);
-    let mailbox = Arc::new(Mutex::new(crate::push::BlindMailbox::new()));
-    let broker = DaemonEventBroker::spawn(shared.state_dir.clone(), Arc::clone(&shutdown));
+    let broker = DaemonEventBroker::spawn(config.state_dir.clone(), Arc::clone(&shutdown));
+    let runtime = Arc::new(GatewayRuntimeState {
+        config,
+        mailbox: Arc::new(Mutex::new(crate::push::BlindMailbox::new())),
+        broker: Arc::clone(&broker),
+        sse_hub: Arc::new(Mutex::new(crate::push::SseFanoutHub::new(
+            MAX_SSE_HUB_SUBSCRIBER_BYTES,
+        ))),
+        sse_wake: Arc::new(Notify::new()),
+        sse_frame_wake: Arc::new(Notify::new()),
+        svg_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_SVG_VALIDATIONS)),
+        p256_state: Mutex::new(P256ReplayState::default()),
+    });
+    let _producer = spawn_shared_sse_producer(Arc::clone(&runtime), Arc::clone(&shutdown));
     let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_GATEWAY_CONNS));
     loop {
         tokio::select! {
@@ -560,13 +619,11 @@ pub async fn serve_gateway(
                             drop(stream);
                             continue;
                         };
-                        let cfg = Arc::clone(&shared);
-                        let mb = Arc::clone(&mailbox);
-                        let br = Arc::clone(&broker);
+                        let rt = Arc::clone(&runtime);
                         let stop = Arc::clone(&shutdown);
                         tokio::spawn(async move {
                             let _permit = permit;
-                            let _ = handle_client(stream, cfg, mb, br, stop).await;
+                            let _ = handle_client(stream, rt, stop).await;
                         });
                     }
                     Err(e) => {
@@ -788,11 +845,12 @@ async fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, HttpRe
 
 async fn handle_client(
     mut stream: TcpStream,
-    config: Arc<GatewayConfig>,
-    mailbox: Arc<Mutex<crate::push::BlindMailbox>>,
-    broker: Arc<DaemonEventBroker>,
+    runtime: Arc<GatewayRuntimeState>,
     shutdown: Arc<Notify>,
 ) -> Result<(), RelayError> {
+    let config = Arc::new(runtime.config.clone());
+    let mailbox = Arc::clone(&runtime.mailbox);
+    let broker = Arc::clone(&runtime.broker);
     let req = match tokio::time::timeout(HTTP_READ_TIMEOUT, read_http_request(&mut stream)).await {
         Ok(Ok(req)) => req,
         Ok(Err(HttpReadError::TooLarge(detail))) => {
@@ -967,8 +1025,7 @@ async fn handle_client(
         let last_event_id = req
             .headers
             .get("last-event-id")
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .unwrap_or(0);
+            .and_then(|v| v.trim().parse::<u64>().ok());
         let deprecated_token =
             !req.headers.contains_key("authorization") && req.query.contains_key("token");
         let is_v2 = req.query.get("protocol").is_some_and(|v| v == "v2");
@@ -980,15 +1037,14 @@ async fn handle_client(
                 shutdown,
                 origin.as_deref(),
                 token,
-                last_event_id,
+                last_event_id.unwrap_or(0),
                 deprecated_token,
             )
             .await;
         }
         return handle_sse(
             stream,
-            config,
-            broker,
+            runtime,
             shutdown,
             origin.as_deref(),
             token,
@@ -1033,8 +1089,16 @@ async fn handle_client(
             let err = serde_json::json!({ "error": "query parameter 'id' is missing or invalid" });
             return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
         };
+        let ws_v2 = match req.query.get("protocol").map(String::as_str) {
+            None | Some("v1") => false,
+            Some("v2") => true,
+            Some(_) => {
+                let err = serde_json::json!({ "error": "unsupported WebSocket protocol version" });
+                return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
+            }
+        };
         return handle_ws(
-            stream, config, shutdown, &ws_key, session_id, token, principal,
+            stream, config, shutdown, &ws_key, session_id, token, principal, ws_v2,
         )
         .await;
     }
@@ -1089,15 +1153,8 @@ async fn handle_client(
             .to_owned();
         let wt_hint = req.query.get("worktree_id").map(String::as_str);
         let range_hdr = req.headers.get("range").map(String::as_str);
-        return handle_media_request(
-            &mut stream,
-            &config,
-            &rel,
-            wt_hint,
-            range_hdr,
-            origin.as_deref(),
-        )
-        .await;
+        return handle_media_request(stream, runtime, &rel, wt_hint, range_hdr, origin.as_deref())
+            .await;
     }
 
     if req.method != "GET" && req.method != "HEAD" && principal == AuthPrincipal::ReadOnlyKiosk {
@@ -1419,21 +1476,96 @@ async fn handle_client(
                 .duration_since(UNIX_EPOCH)
                 .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
                 .unwrap_or(0);
-            let paired_ok = pairs.iter().any(|p| {
-                p.id == signed_req.device_id
-                    && !p.revoked
-                    && p.approved
-                    && p.expires_ns >= now_ns
-                    && !is_kiosk_surface(&p.surface)
-            });
-            if !paired_ok {
+            let active_devices: BTreeSet<String> = pairs
+                .iter()
+                .filter(|p| {
+                    !p.revoked
+                        && p.approved
+                        && p.expires_ns >= now_ns
+                        && !is_kiosk_surface(&p.surface)
+                })
+                .map(|p| p.id.clone())
+                .collect();
+            prune_inactive_p256_devices(&runtime.p256_state, &active_devices);
+            if !active_devices.contains(&signed_req.device_id) {
                 let err = serde_json::json!({ "error": "device is not an active non-kiosk paired device" });
                 return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref()).await;
             }
-            if let Err(msg) = verify_p256_approval(&signed_req) {
-                let err = serde_json::json!({ "error": msg });
-                return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref()).await;
+            let approval_bytes = match daemon_rpc(
+                config.state_dir.clone(),
+                CMD_APPROVAL_LIST,
+                Vec::new(),
+            )
+            .await
+            {
+                Ok(b) => b,
+                Err(err) => {
+                    let payload =
+                        serde_json::json!({ "error": sanitize_gateway_error(&err.to_string()) });
+                    return write_json(
+                        &mut stream,
+                        502,
+                        "Bad Gateway",
+                        &payload,
+                        origin.as_deref(),
+                    )
+                    .await;
+                }
+            };
+            let approvals: Vec<PendingApprovalRecord> =
+                match serde_json::from_slice(&approval_bytes) {
+                    Ok(v) => v,
+                    Err(_) => {
+                        let payload =
+                            serde_json::json!({ "error": "invalid approval list payload" });
+                        return write_json(
+                            &mut stream,
+                            502,
+                            "Bad Gateway",
+                            &payload,
+                            origin.as_deref(),
+                        )
+                        .await;
+                    }
+                };
+            let Some(target) = approvals.iter().find(|a| a.id == signed_req.approval_id) else {
+                let err = serde_json::json!({ "error": "approval not found" });
+                return write_json(&mut stream, 404, "Not Found", &err, origin.as_deref()).await;
+            };
+            if target.status != "pending" {
+                let err = serde_json::json!({ "error": "approval is no longer pending" });
+                return write_json(&mut stream, 409, "Conflict", &err, origin.as_deref()).await;
             }
+            let active_pending: BTreeSet<String> = approvals
+                .iter()
+                .filter(|a| a.status == "pending")
+                .map(|a| a.id.clone())
+                .collect();
+            let nonce_key = match verify_p256_approval_with_state(
+                &runtime.p256_state,
+                &signed_req,
+                &active_pending,
+            ) {
+                Ok(key) => key,
+                Err(P256VerifyError::Invalid(msg)) | Err(P256VerifyError::Replayed(msg)) => {
+                    let err = serde_json::json!({ "error": msg });
+                    return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref())
+                        .await;
+                }
+                Err(P256VerifyError::CapacityExceeded(msg)) => {
+                    let err = serde_json::json!({ "error": msg });
+                    return write_json_with_extra_headers(
+                        &mut stream,
+                        429,
+                        "Too Many Requests",
+                        &err,
+                        origin.as_deref(),
+                        "Retry-After: 5\r\n",
+                    )
+                    .await;
+                }
+            };
+            let device_id_for_rollback = signed_req.device_id.clone();
             let forward = ApprovalDecideReq {
                 approval_id: signed_req.approval_id,
                 allow: signed_req.allow,
@@ -1444,6 +1576,7 @@ async fn handle_client(
             let forward_bytes = match serde_json::to_vec(&forward) {
                 Ok(b) => b,
                 Err(e) => {
+                    rollback_p256_nonce(&runtime.p256_state, &device_id_for_rollback, nonce_key);
                     let err = serde_json::json!({ "error": e.to_string() });
                     return write_json(
                         &mut stream,
@@ -1462,6 +1595,7 @@ async fn handle_client(
                     write_raw_json(&mut stream, 200, "OK", &resp_bytes, origin.as_deref()).await
                 }
                 Err(err) => {
+                    rollback_p256_nonce(&runtime.p256_state, &device_id_for_rollback, nonce_key);
                     let payload =
                         serde_json::json!({ "error": sanitize_gateway_error(&err.to_string()) });
                     write_json(&mut stream, 502, "Bad Gateway", &payload, origin.as_deref()).await
@@ -1761,6 +1895,7 @@ fn is_allowed_roam_host(host_header: &str, config: &GatewayConfig) -> bool {
 fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/v1/status") => Some((CMD_PING, Vec::new())),
+        ("POST", "/api/v2/sessions/read") => Some((CMD_SESSION_READ_V2, req.body.clone())),
         ("GET", "/api/v1/identity/status") => Some((CMD_ID_STATUS, Vec::new())),
         ("POST", "/api/v1/identity/init") => Some((CMD_ID_INIT, req.body.clone())),
         ("POST", "/api/v1/identity/unlink") => Some((CMD_ID_UNLINK, Vec::new())),
@@ -2445,18 +2580,42 @@ fn cap_utf8_bytes(s: &str, max_bytes: usize) -> &str {
 const MAX_P256_FIELD_BYTES: usize = 128;
 const MAX_P256_SIG_HEX_BYTES: usize = 256;
 const MAX_P256_DEVICES: usize = 4_096;
-const MAX_P256_NONCES_PER_DEVICE: usize = 1_024;
+/// Maximum tracked pending P-256 approval nonces per paired device.
+pub const MAX_P256_NONCES_PER_DEVICE: usize = 256;
 
-type P256NonceWindow = (BTreeSet<[u8; 32]>, VecDeque<[u8; 32]>);
-
-fn p256_seen_nonces() -> &'static Mutex<BTreeMap<String, P256NonceWindow>> {
-    static NONCES: OnceLock<Mutex<BTreeMap<String, P256NonceWindow>>> = OnceLock::new();
-    NONCES.get_or_init(|| Mutex::new(BTreeMap::new()))
+#[derive(Default)]
+struct P256ReplayState {
+    seen_nonces: BTreeMap<String, BTreeMap<[u8; 32], String>>,
+    pinned_keys: BTreeMap<String, Vec<u8>>,
 }
 
-fn p256_pinned_keys() -> &'static Mutex<BTreeMap<String, Vec<u8>>> {
-    static KEYS: OnceLock<Mutex<BTreeMap<String, Vec<u8>>>> = OnceLock::new();
-    KEYS.get_or_init(|| Mutex::new(BTreeMap::new()))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum P256VerifyError {
+    Invalid(&'static str),
+    Replayed(&'static str),
+    CapacityExceeded(&'static str),
+}
+
+fn prune_inactive_p256_devices(state: &Mutex<P256ReplayState>, active_devices: &BTreeSet<String>) {
+    if let Ok(mut guard) = state.lock() {
+        guard
+            .seen_nonces
+            .retain(|dev, _| active_devices.contains(dev));
+        guard
+            .pinned_keys
+            .retain(|dev, _| active_devices.contains(dev));
+    }
+}
+
+fn rollback_p256_nonce(state: &Mutex<P256ReplayState>, device_id: &str, key: [u8; 32]) {
+    if let Ok(mut guard) = state.lock()
+        && let Some(entries) = guard.seen_nonces.get_mut(device_id)
+    {
+        entries.remove(&key);
+        if entries.is_empty() {
+            guard.seen_nonces.remove(device_id);
+        }
+    }
 }
 
 fn validate_p256_field(name: &'static str, val: &str) -> Result<(), &'static str> {
@@ -2490,72 +2649,110 @@ fn hex_decode_exact(raw: &str) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
-fn verify_p256_approval(req: &ApprovalDecideSignedReq) -> Result<(), &'static str> {
-    validate_p256_field("invalid approval_id", &req.approval_id)?;
-    validate_p256_field("invalid device_id", &req.device_id)?;
-    validate_p256_field("invalid nonce", &req.nonce)?;
+fn verify_p256_approval_with_state(
+    state: &Mutex<P256ReplayState>,
+    req: &ApprovalDecideSignedReq,
+    active_pending: &BTreeSet<String>,
+) -> Result<[u8; 32], P256VerifyError> {
+    validate_p256_field("invalid approval_id", &req.approval_id)
+        .map_err(P256VerifyError::Invalid)?;
+    validate_p256_field("invalid device_id", &req.device_id).map_err(P256VerifyError::Invalid)?;
+    validate_p256_field("invalid nonce", &req.nonce).map_err(P256VerifyError::Invalid)?;
     if req.allow && !req.biometric_verified {
-        return Err("biometric verification is required for P-256 approvals");
+        return Err(P256VerifyError::Invalid(
+            "biometric verification is required for P-256 approvals",
+        ));
     }
     if req.pubkey_hex.trim().len() != 130 {
-        return Err("P-256 public key hex must be exactly 130 characters");
+        return Err(P256VerifyError::Invalid(
+            "P-256 public key hex must be exactly 130 characters",
+        ));
     }
     if req.signature_hex.trim().len() > MAX_P256_SIG_HEX_BYTES {
-        return Err("P-256 signature hex exceeds maximum length");
+        return Err(P256VerifyError::Invalid(
+            "P-256 signature hex exceeds maximum length",
+        ));
     }
-    let pubkey = hex_decode_exact(&req.pubkey_hex)?;
+    let pubkey = hex_decode_exact(&req.pubkey_hex).map_err(P256VerifyError::Invalid)?;
     if pubkey.len() != 65 || pubkey[0] != 0x04 {
-        return Err("P-256 public key must be 65-byte uncompressed SEC1");
+        return Err(P256VerifyError::Invalid(
+            "P-256 public key must be 65-byte uncompressed SEC1",
+        ));
     }
-    let sig = hex_decode_exact(&req.signature_hex)?;
+    let sig = hex_decode_exact(&req.signature_hex).map_err(P256VerifyError::Invalid)?;
     let msg = format!(
         "srx-approve-v1|{}|{}|{}|{}",
         req.approval_id, req.allow, req.device_id, req.nonce
     );
     UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, &pubkey)
         .verify(msg.as_bytes(), &sig)
-        .map_err(|_| "invalid P-256 ECDSA signature")?;
-    {
-        let mut pins = p256_pinned_keys()
-            .lock()
-            .map_err(|_| "device key pin store unavailable")?;
-        if let Some(existing) = pins.get(&req.device_id) {
-            if !bool::from(existing.as_slice().ct_eq(pubkey.as_slice())) {
-                return Err("P-256 public key does not match pinned device key");
-            }
-        } else {
-            if pins.len() >= MAX_P256_DEVICES {
-                return Err("device key pin store full");
-            }
-            pins.insert(req.device_id.clone(), pubkey);
-        }
-    }
+        .map_err(|_| P256VerifyError::Invalid("invalid P-256 ECDSA signature"))?;
+
     let nonce_digest = digest(
         &SHA256,
         format!("{}|{}", req.device_id, req.nonce).as_bytes(),
     );
     let mut key = [0u8; 32];
     key.copy_from_slice(nonce_digest.as_ref());
-    let mut seen = p256_seen_nonces()
+
+    let mut guard = state
         .lock()
-        .map_err(|_| "nonce store unavailable")?;
-    if !seen.contains_key(&req.device_id) && seen.len() >= MAX_P256_DEVICES {
-        return Err("nonce store device capacity reached");
+        .map_err(|_| P256VerifyError::Invalid("nonce store unavailable"))?;
+
+    if let Some(existing_pin) = guard.pinned_keys.get(&req.device_id) {
+        if !bool::from(existing_pin.as_slice().ct_eq(pubkey.as_slice())) {
+            return Err(P256VerifyError::Invalid(
+                "P-256 public key does not match pinned device key",
+            ));
+        }
+    } else if guard.pinned_keys.len() >= MAX_P256_DEVICES {
+        DEDUP_CAPACITY_REFUSALS_TOTAL.fetch_add(1, Ordering::Relaxed);
+        return Err(P256VerifyError::CapacityExceeded(
+            "device key pin store full",
+        ));
     }
-    let (set, order) = seen
-        .entry(req.device_id.clone())
-        .or_insert_with(|| (BTreeSet::new(), VecDeque::new()));
-    if set.contains(&key) {
-        return Err("replayed P-256 approval nonce");
+
+    if let Some(dev_entries) = guard.seen_nonces.get_mut(&req.device_id) {
+        dev_entries.retain(|_, aid| active_pending.contains(aid.as_str()));
+        if dev_entries.is_empty() {
+            guard.seen_nonces.remove(&req.device_id);
+        }
     }
-    if order.len() >= MAX_P256_NONCES_PER_DEVICE
-        && let Some(oldest) = order.pop_front()
+    if !guard.seen_nonces.contains_key(&req.device_id)
+        && guard.seen_nonces.len() >= MAX_P256_DEVICES
     {
-        set.remove(&oldest);
+        guard.seen_nonces.retain(|_, entries| {
+            entries.retain(|_, aid| active_pending.contains(aid.as_str()));
+            !entries.is_empty()
+        });
     }
-    set.insert(key);
-    order.push_back(key);
-    Ok(())
+    if let Some(dev_entries) = guard.seen_nonces.get(&req.device_id) {
+        if dev_entries.contains_key(&key) {
+            return Err(P256VerifyError::Replayed("replayed P-256 approval nonce"));
+        }
+        if dev_entries.len() >= MAX_P256_NONCES_PER_DEVICE {
+            DEDUP_CAPACITY_REFUSALS_TOTAL.fetch_add(1, Ordering::Relaxed);
+            return Err(P256VerifyError::CapacityExceeded(
+                "nonce window full for pending approvals",
+            ));
+        }
+    } else if guard.seen_nonces.len() >= MAX_P256_DEVICES {
+        DEDUP_CAPACITY_REFUSALS_TOTAL.fetch_add(1, Ordering::Relaxed);
+        return Err(P256VerifyError::CapacityExceeded(
+            "nonce store device capacity reached",
+        ));
+    }
+
+    guard
+        .pinned_keys
+        .entry(req.device_id.clone())
+        .or_insert(pubkey);
+    guard
+        .seen_nonces
+        .entry(req.device_id.clone())
+        .or_default()
+        .insert(key, req.approval_id.clone());
+    Ok(key)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2675,17 +2872,203 @@ async fn handle_sse_v2_with_keepalive(
     Ok(())
 }
 
+fn spawn_shared_sse_producer(
+    runtime: Arc<GatewayRuntimeState>,
+    shutdown: Arc<Notify>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let state_dir = runtime.config.state_dir.clone();
+        loop {
+            let live = runtime
+                .sse_hub
+                .lock()
+                .map(|h| h.live_subscriber_count())
+                .unwrap_or(0);
+            if live == 0 {
+                tokio::select! {
+                    _ = shutdown.notified() => return,
+                    _ = runtime.sse_wake.notified() => continue,
+                }
+            }
+
+            let stop = Arc::new(AtomicBool::new(false));
+            let _stop_guard = StopFlagGuard(Arc::clone(&stop));
+            let mut swarm_rx = Some(spawn_swarm_event_bridge(state_dir.clone(), stop));
+            let mut swarm_ring: VecDeque<SwarmPushEvent> = VecDeque::new();
+            let mut max_seq = 0u64;
+            let (mut last_quota_revision, mut last_quota_json) =
+                fetch_quota_summary(&state_dir).await;
+            let mut last_snapshot = {
+                let fresh = build_snapshot(&state_dir, &swarm_ring, last_quota_json.as_ref()).await;
+                runtime.broker.store_snapshot(fresh.clone());
+                if let Ok(mut hub) = runtime.sse_hub.lock() {
+                    let _ = hub.broadcast_event("snapshot", fresh.as_bytes());
+                }
+                runtime.sse_frame_wake.notify_waiters();
+                fresh
+            };
+
+            let mut tick_count = 0u64;
+            let mut interval = tokio::time::interval(Duration::from_secs(1));
+            interval.tick().await;
+            loop {
+                tokio::select! {
+                    _ = shutdown.notified() => return,
+                    ev_opt = recv_swarm_opt(&mut swarm_rx) => {
+                        match ev_opt {
+                            None => {
+                                swarm_rx = None;
+                            }
+                            Some(first_ev) => {
+                                let mut batch = Vec::with_capacity(8);
+                                batch.push(first_ev);
+                                if let Some(rx) = swarm_rx.as_mut() {
+                                    for _ in 0..MAX_SSE_SWARM_EVENTS {
+                                        let Ok(next_ev) = rx.try_recv() else {
+                                            break;
+                                        };
+                                        batch.push(next_ev);
+                                    }
+                                }
+                                let mut new_json_events = Vec::new();
+                                for ev in batch {
+                                    if push_bounded_swarm_event(&mut swarm_ring, &mut max_seq, ev.clone())
+                                        && let Ok(json_ev) = serde_json::to_vec(&ev)
+                                    {
+                                        new_json_events.push(json_ev);
+                                    }
+                                }
+                                if !new_json_events.is_empty() {
+                                    if let Ok(mut hub) = runtime.sse_hub.lock() {
+                                        for payload in new_json_events {
+                                            let _ = hub.broadcast_event("swarm", &payload);
+                                        }
+                                    }
+                                    runtime.sse_frame_wake.notify_waiters();
+
+                                    let (rev, qjson) = fetch_quota_summary(&state_dir).await;
+                                    if rev != last_quota_revision {
+                                        last_quota_revision = rev;
+                                        if let Some(ref qv) = qjson
+                                            && let Ok(qbytes) = serde_json::to_vec(qv)
+                                        {
+                                            if let Ok(mut hub) = runtime.sse_hub.lock() {
+                                                let _ = hub.broadcast_event("quota", &qbytes);
+                                            }
+                                            runtime.sse_frame_wake.notify_waiters();
+                                        }
+                                    }
+                                    last_quota_json = qjson;
+                                    let snap = build_snapshot(
+                                        &state_dir,
+                                        &swarm_ring,
+                                        last_quota_json.as_ref(),
+                                    )
+                                    .await;
+                                    if snap != last_snapshot {
+                                        runtime.broker.store_snapshot(snap.clone());
+                                        if let Ok(mut hub) = runtime.sse_hub.lock() {
+                                            let _ = hub.broadcast_event("snapshot", snap.as_bytes());
+                                        }
+                                        runtime.sse_frame_wake.notify_waiters();
+                                        last_snapshot = snap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ = interval.tick() => {
+                        let live_now = runtime
+                            .sse_hub
+                            .lock()
+                            .map(|h| h.live_subscriber_count())
+                            .unwrap_or(0);
+                        if live_now == 0 {
+                            break;
+                        }
+                        tick_count = tick_count.saturating_add(1);
+                        let (rev, qjson) = fetch_quota_summary(&state_dir).await;
+                        let quota_changed = rev != last_quota_revision;
+                        if quota_changed {
+                            last_quota_revision = rev;
+                            if let Some(ref qv) = qjson
+                                && let Ok(qbytes) = serde_json::to_vec(qv)
+                            {
+                                if let Ok(mut hub) = runtime.sse_hub.lock() {
+                                    let _ = hub.broadcast_event("quota", &qbytes);
+                                }
+                                runtime.sse_frame_wake.notify_waiters();
+                            }
+                        }
+                        last_quota_json = qjson;
+                        if quota_changed || tick_count.is_multiple_of(5) {
+                            let snap = build_snapshot(
+                                &state_dir,
+                                &swarm_ring,
+                                last_quota_json.as_ref(),
+                            )
+                            .await;
+                            if snap != last_snapshot {
+                                runtime.broker.store_snapshot(snap.clone());
+                                if let Ok(mut hub) = runtime.sse_hub.lock() {
+                                    let _ = hub.broadcast_event("snapshot", snap.as_bytes());
+                                }
+                                runtime.sse_frame_wake.notify_waiters();
+                                last_snapshot = snap;
+                            }
+                        } else if tick_count.is_multiple_of(15) {
+                            if let Ok(mut hub) = runtime.sse_hub.lock() {
+                                let _ = hub.broadcast_event("heartbeat", b"{}");
+                            }
+                            runtime.sse_frame_wake.notify_waiters();
+                        }
+                    }
+                }
+            }
+        }
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn handle_sse(
     mut stream: TcpStream,
-    config: Arc<GatewayConfig>,
-    broker: Arc<DaemonEventBroker>,
+    runtime: Arc<GatewayRuntimeState>,
     shutdown: Arc<Notify>,
     origin: Option<&str>,
     token: Zeroizing<String>,
-    last_event_id: u64,
+    last_event_id: Option<u64>,
     deprecated_token: bool,
 ) -> Result<(), RelayError> {
+    let sub_res = match runtime.sse_hub.lock() {
+        Ok(mut hub) => hub.try_subscribe().map_err(|_| "too many SSE subscribers"),
+        Err(_) => Err("sse hub unavailable"),
+    };
+    let sub_id = match sub_res {
+        Ok(id) => id,
+        Err(msg) => {
+            let err = serde_json::json!({ "error": msg });
+            let extra = if msg == "too many SSE subscribers" {
+                "Retry-After: 5\r\n"
+            } else {
+                ""
+            };
+            return write_json_with_extra_headers(
+                &mut stream,
+                503,
+                "Service Unavailable",
+                &err,
+                origin,
+                extra,
+            )
+            .await;
+        }
+    };
+    let _sub_guard = SseSubscriptionGuard {
+        hub: Arc::clone(&runtime.sse_hub),
+        sub_id,
+    };
+    runtime.sse_wake.notify_one();
+
     let cors_hdr = origin
         .map(|o| format!("Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\n"))
         .unwrap_or_default();
@@ -2699,133 +3082,117 @@ async fn handle_sse(
     );
     write_all_timeout(&mut stream, headers.as_bytes()).await?;
 
-    let stop = Arc::new(AtomicBool::new(false));
-    let _stop_guard = StopFlagGuard(Arc::clone(&stop));
-    let mut swarm_rx = Some(spawn_swarm_event_bridge(config.state_dir.clone(), stop));
-    let mut swarm_ring: VecDeque<SwarmPushEvent> = VecDeque::new();
-    let mut max_seq = last_event_id;
-
-    if let Some(rx) = swarm_rx.as_mut()
-        && let Ok(opt_ev) = tokio::time::timeout(Duration::from_millis(80), rx.recv()).await
-    {
-        match opt_ev {
-            Some(first_ev) => {
-                let _ = push_bounded_swarm_event(&mut swarm_ring, &mut max_seq, first_ev);
-                for _ in 0..MAX_SSE_SWARM_EVENTS {
-                    let Ok(ev) = rx.try_recv() else {
-                        break;
+    let initial_frames: Vec<Arc<Vec<u8>>> = match last_event_id {
+        None => {
+            let existing = runtime
+                .sse_hub
+                .lock()
+                .ok()
+                .and_then(|hub| hub.latest_snapshot());
+            if let Some(snap) = existing {
+                vec![snap]
+            } else {
+                let fresh =
+                    if let Some(cached) = runtime.broker.cached_snapshot(Duration::from_secs(1)) {
+                        cached
+                    } else {
+                        let (_, qjson) = fetch_quota_summary(&runtime.config.state_dir).await;
+                        let empty_ring = VecDeque::new();
+                        let snap =
+                            build_snapshot(&runtime.config.state_dir, &empty_ring, qjson.as_ref())
+                                .await;
+                        runtime.broker.store_snapshot(snap.clone());
+                        snap
                     };
-                    let _ = push_bounded_swarm_event(&mut swarm_ring, &mut max_seq, ev);
+                let (frame, broadcasted) = {
+                    let Ok(mut hub) = runtime.sse_hub.lock() else {
+                        return Ok(());
+                    };
+                    if let Some(snap) = hub.latest_snapshot() {
+                        (snap, false)
+                    } else {
+                        let _ = hub.broadcast_event("snapshot", fresh.as_bytes());
+                        let snap = hub.latest_snapshot().unwrap_or_else(|| {
+                            Arc::new(format!("event: snapshot\ndata: {fresh}\n\n").into_bytes())
+                        });
+                        (snap, true)
+                    }
+                };
+                if broadcasted {
+                    runtime.sse_frame_wake.notify_waiters();
+                }
+                vec![frame]
+            }
+        }
+        Some(id) => {
+            let Ok(hub) = runtime.sse_hub.lock() else {
+                return Ok(());
+            };
+            match hub.replay_since(id) {
+                crate::push::SseReplayOutcome::Frames(frames) => frames,
+                crate::push::SseReplayOutcome::ResyncRequired {
+                    oldest_seq,
+                    latest_seq,
+                } => {
+                    let mut out = vec![crate::push::format_resync_required_frame(
+                        "evicted_or_restarted",
+                        oldest_seq,
+                        latest_seq,
+                    )];
+                    if let Some(snap) = hub.latest_snapshot() {
+                        out.push(snap);
+                    }
+                    out
                 }
             }
-            None => {
-                swarm_rx = None;
-            }
+        }
+    };
+    for frame in initial_frames {
+        if write_all_timeout(&mut stream, &frame).await.is_err() {
+            return Ok(());
         }
     }
 
-    let (mut last_quota_revision, initial_quota_json) =
-        fetch_quota_summary(&config.state_dir).await;
-    let mut last_snapshot = if let Some(cached) = broker.cached_snapshot(Duration::from_secs(1)) {
-        cached
-    } else {
-        let fresh =
-            build_snapshot(&config.state_dir, &swarm_ring, initial_quota_json.as_ref()).await;
-        broker.store_snapshot(fresh.clone());
-        fresh
-    };
-    let first = format!("event: snapshot\ndata: {last_snapshot}\n\n");
-    write_all_timeout(&mut stream, first.as_bytes()).await?;
-
-    let mut tick_count = 0u64;
-    let mut interval = tokio::time::interval(Duration::from_secs(1));
-    interval.tick().await;
+    let mut reauth = tokio::time::interval(Duration::from_secs(15));
+    reauth.tick().await;
     loop {
-        tokio::select! {
-            _ = shutdown.notified() => break,
-            ev_opt = recv_swarm_opt(&mut swarm_rx) => {
-                match ev_opt {
-                    None => {
-                        swarm_rx = None;
-                    }
-                    Some(first_ev) => {
-                        let mut batch = Vec::with_capacity(8);
-                        batch.push(first_ev);
-                        if let Some(rx) = swarm_rx.as_mut() {
-                            for _ in 0..MAX_SSE_SWARM_EVENTS {
-                                let Ok(next_ev) = rx.try_recv() else {
-                                    break;
-                                };
-                                batch.push(next_ev);
-                            }
-                        }
-                        let mut saw_new = false;
-                        for ev in batch {
-                            if push_bounded_swarm_event(&mut swarm_ring, &mut max_seq, ev.clone()) {
-                                saw_new = true;
-                                if let Ok(json_ev) = serde_json::to_string(&ev) {
-                                    let frame = format!(
-                                        "id: {}\nevent: swarm\ndata: {json_ev}\n\n",
-                                        ev.seq
-                                    );
-                                    if write_all_timeout(&mut stream, frame.as_bytes()).await.is_err() {
-                                        return Ok(());
-                                    }
-                                }
-                            }
-                        }
-                        if saw_new {
-                            let (rev, qjson) = fetch_quota_summary(&config.state_dir).await;
-                            if rev != last_quota_revision
-                                && let Some(ref qv) = qjson
-                            {
-                                last_quota_revision = rev;
-                                let qframe = format!("event: quota\ndata: {qv}\n\n");
-                                if write_all_timeout(&mut stream, qframe.as_bytes()).await.is_err() {
-                                    break;
-                                }
-                            }
-                            let snap = build_snapshot(&config.state_dir, &swarm_ring, qjson.as_ref()).await;
-                            if snap != last_snapshot {
-                                let frame = format!("event: snapshot\ndata: {snap}\n\n");
-                                if write_all_timeout(&mut stream, frame.as_bytes()).await.is_err() {
-                                    break;
-                                }
-                                last_snapshot = snap;
-                            }
-                        }
-                    }
+        let wake = runtime.sse_frame_wake.notified();
+        tokio::pin!(wake);
+        // Enable waiter registration before polling so broadcasts cannot race past sleep.
+        wake.as_mut().enable();
+        let next_item = {
+            let Ok(mut hub) = runtime.sse_hub.lock() else {
+                break;
+            };
+            match hub.poll(sub_id) {
+                Ok(item) => Ok(item),
+                Err(_) => Err(hub.latest_seq()),
+            }
+        };
+        match next_item {
+            Ok(Some(frame)) => {
+                if write_all_timeout(&mut stream, &frame).await.is_err() {
+                    break;
                 }
             }
-            _ = interval.tick() => {
-                tick_count = tick_count.saturating_add(1);
-                if tick_count.is_multiple_of(15) && authorize_token(&config, &token).await.is_none() {
-                    break;
-                }
-                let (rev, qjson) = fetch_quota_summary(&config.state_dir).await;
-                let quota_changed = rev != last_quota_revision;
-                if quota_changed {
-                    last_quota_revision = rev;
-                    if let Some(ref qv) = qjson {
-                        let qframe = format!("event: quota\ndata: {qv}\n\n");
-                        if write_all_timeout(&mut stream, qframe.as_bytes()).await.is_err() {
+            Err(latest_seq) => {
+                let resync = crate::push::format_resync_required_frame(
+                    "slow_client",
+                    latest_seq,
+                    latest_seq,
+                );
+                let _ = write_all_timeout(&mut stream, &resync).await;
+                break;
+            }
+            Ok(None) => {
+                tokio::select! {
+                    _ = shutdown.notified() => break,
+                    _ = reauth.tick() => {
+                        if authorize_token(&runtime.config, &token).await.is_none() {
                             break;
                         }
                     }
-                }
-                if quota_changed || tick_count.is_multiple_of(5) {
-                    let snap = build_snapshot(&config.state_dir, &swarm_ring, qjson.as_ref()).await;
-                    if snap != last_snapshot {
-                        let frame = format!("event: snapshot\ndata: {snap}\n\n");
-                        if write_all_timeout(&mut stream, frame.as_bytes()).await.is_err() {
-                            break;
-                        }
-                        last_snapshot = snap;
-                    }
-                } else if tick_count.is_multiple_of(15)
-                    && write_all_timeout(&mut stream, b"event: heartbeat\ndata: {}\n\n").await.is_err()
-                {
-                    break;
+                    _ = &mut wake => {}
                 }
             }
         }
@@ -2927,6 +3294,7 @@ fn is_valid_ws_key(key: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || *b == b'+' || *b == b'/')
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_ws(
     mut stream: TcpStream,
     config: Arc<GatewayConfig>,
@@ -2935,6 +3303,7 @@ async fn handle_ws(
     session_id: String,
     token: Zeroizing<String>,
     principal: AuthPrincipal,
+    ws_v2: bool,
 ) -> Result<(), RelayError> {
     let accept = compute_websocket_accept(ws_key);
     let handshake = format!(
@@ -2943,6 +3312,8 @@ async fn handle_ws(
     write_all_timeout(&mut stream, handshake.as_bytes()).await?;
 
     let mut after_seq = 0u64;
+    let mut expected_generation: Option<u64> = None;
+    let mut exit_emitted = false;
     let mut ws_ticks = 0u64;
     let mut poll = tokio::time::interval(Duration::from_millis(40));
     let mut read_buf = Vec::new();
@@ -2962,22 +3333,53 @@ async fn handle_ws(
                     let _ = write_ws_frame(&mut stream, 0x8, &1008u16.to_be_bytes()).await;
                     break;
                 }
-                let req_bytes = match serde_json::to_vec(&SessionReadReq {
-                    session_id: session_id.clone(),
-                    after_seq,
-                    max_bytes: None,
-                }) {
-                    Ok(b) => b,
-                    Err(_) => continue,
-                };
-                if let Ok(resp_bytes) = daemon_rpc(config.state_dir.clone(), CMD_SESSION_READ, req_bytes).await
-                    && let Ok(resp) = serde_json::from_slice::<SessionReadResp>(&resp_bytes)
-                {
-                    after_seq = resp.next_seq;
-                    if !resp.data_utf8.is_empty()
-                        && write_ws_frame(&mut stream, 0x1, resp.data_utf8.as_bytes()).await.is_err()
+                if ws_v2 {
+                    let req_bytes = match serde_json::to_vec(&SessionReadV2Req {
+                        session_id: session_id.clone(),
+                        after_seq,
+                        expected_generation,
+                        max_bytes: None,
+                    }) {
+                        Ok(b) => b,
+                        Err(_) => continue,
+                    };
+                    if let Ok(resp_bytes) =
+                        daemon_rpc(config.state_dir.clone(), CMD_SESSION_READ_V2, req_bytes).await
+                        && let Ok(resp) = serde_json::from_slice::<SessionReadV2Resp>(&resp_bytes)
                     {
-                        break;
+                        expected_generation = Some(resp.generation);
+                        after_seq = resp.next_seq;
+                        let should_emit =
+                            !resp.data_utf8.is_empty() || resp.truncated || (!resp.alive && !exit_emitted);
+                        if !resp.alive {
+                            exit_emitted = true;
+                        }
+                        if should_emit
+                            && let Ok(json_frame) = serde_json::to_vec(&resp)
+                            && write_ws_frame(&mut stream, 0x1, &json_frame).await.is_err()
+                        {
+                            break;
+                        }
+                    }
+                } else {
+                    let req_bytes = match serde_json::to_vec(&SessionReadReq {
+                        session_id: session_id.clone(),
+                        after_seq,
+                        max_bytes: None,
+                    }) {
+                        Ok(b) => b,
+                        Err(_) => continue,
+                    };
+                    if let Ok(resp_bytes) =
+                        daemon_rpc(config.state_dir.clone(), CMD_SESSION_READ, req_bytes).await
+                        && let Ok(resp) = serde_json::from_slice::<SessionReadResp>(&resp_bytes)
+                    {
+                        after_seq = resp.next_seq;
+                        if !resp.data_utf8.is_empty()
+                            && write_ws_frame(&mut stream, 0x1, resp.data_utf8.as_bytes()).await.is_err()
+                        {
+                            break;
+                        }
                     }
                 }
             }
@@ -3222,11 +3624,19 @@ async fn daemon_rpc_with_ext(
         .map_err(|e| RelayError::Io(format!("rpc task join failed: {e}")))?
 }
 
-async fn write_all_timeout(stream: &mut TcpStream, bytes: &[u8]) -> Result<(), RelayError> {
-    tokio::time::timeout(HTTP_WRITE_TIMEOUT, stream.write_all(bytes))
+async fn write_all_with_timeout(
+    stream: &mut TcpStream,
+    bytes: &[u8],
+    timeout: Duration,
+) -> Result<(), RelayError> {
+    tokio::time::timeout(timeout, stream.write_all(bytes))
         .await
         .map_err(|_| RelayError::Io("gateway write timed out".to_owned()))?
         .map_err(|e| RelayError::Io(e.to_string()))
+}
+
+async fn write_all_timeout(stream: &mut TcpStream, bytes: &[u8]) -> Result<(), RelayError> {
+    write_all_with_timeout(stream, bytes, HTTP_WRITE_TIMEOUT).await
 }
 
 #[cfg(not(unix))]
@@ -3376,6 +3786,26 @@ async fn write_json(
 ) -> Result<(), RelayError> {
     let body = serde_json::to_vec(value).map_err(|e| RelayError::Io(e.to_string()))?;
     write_raw_json(stream, code, reason, &body, origin).await
+}
+
+async fn write_json_with_extra_headers(
+    stream: &mut TcpStream,
+    code: u16,
+    reason: &str,
+    value: &serde_json::Value,
+    origin: Option<&str>,
+    extra_headers: &str,
+) -> Result<(), RelayError> {
+    let body = serde_json::to_vec(value).map_err(|e| RelayError::Io(e.to_string()))?;
+    let origin_hdr = origin
+        .map(|o| format!("Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\n"))
+        .unwrap_or_default();
+    let header = format!(
+        "HTTP/1.1 {code} {reason}\r\nContent-Type: application/json\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n{extra_headers}{origin_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    write_all_timeout(stream, header.as_bytes()).await?;
+    write_all_timeout(stream, &body).await
 }
 
 async fn write_raw_json(
@@ -3628,6 +4058,47 @@ fn parse_http_byte_range(
     Ok((start, end, true))
 }
 
+fn pread_slice_into(
+    file: &std::fs::File,
+    offset: u64,
+    dst: &mut [u8],
+) -> Result<usize, (u16, &'static str, &'static str)> {
+    if dst.is_empty() {
+        return Ok(0);
+    }
+    let mut filled = 0usize;
+    while filled < dst.len() {
+        let pos = offset.saturating_add(filled as u64);
+        #[cfg(unix)]
+        let step = {
+            use std::os::unix::fs::FileExt;
+            file.read_at(&mut dst[filled..], pos)
+        };
+        #[cfg(windows)]
+        let step = {
+            use std::os::windows::fs::FileExt;
+            file.seek_read(&mut dst[filled..], pos)
+        };
+        #[cfg(not(any(unix, windows)))]
+        let step = {
+            use std::io::{Read, Seek, SeekFrom};
+            file.try_clone().and_then(|mut r| {
+                r.seek(SeekFrom::Start(pos))?;
+                r.read(&mut dst[filled..])
+            })
+        };
+        match step {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                return Err((500, "Internal Server Error", "failed reading file slice"));
+            }
+        }
+    }
+    Ok(filled)
+}
+
 fn read_file_slice_pread(
     file: &std::fs::File,
     start: u64,
@@ -3637,24 +4108,9 @@ fn read_file_slice_pread(
         return Ok(Vec::new());
     }
     let mut buf = vec![0u8; len];
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::FileExt;
-        file.read_exact_at(&mut buf, start)
-            .map_err(|_| (500, "Internal Server Error", "failed reading file slice"))?;
-    }
-    #[cfg(not(unix))]
-    {
-        use std::io::{Read, Seek, SeekFrom};
-        let mut reader = file
-            .try_clone()
-            .map_err(|_| (500, "Internal Server Error", "failed cloning file handle"))?;
-        reader
-            .seek(SeekFrom::Start(start))
-            .map_err(|_| (500, "Internal Server Error", "failed seeking file"))?;
-        reader
-            .read_exact(&mut buf)
-            .map_err(|_| (500, "Internal Server Error", "failed reading file slice"))?;
+    let n = pread_slice_into(file, start, &mut buf)?;
+    if n < len {
+        return Err((500, "Internal Server Error", "failed reading file slice"));
     }
     Ok(buf)
 }
@@ -3857,84 +4313,151 @@ async fn handle_media_blob_request(
 }
 
 async fn handle_media_request(
-    stream: &mut TcpStream,
-    config: &GatewayConfig,
+    mut stream: TcpStream,
+    runtime: Arc<GatewayRuntimeState>,
     rel_raw: &str,
     worktree_hint: Option<&str>,
     range_hdr: Option<&str>,
     origin: Option<&str>,
 ) -> Result<(), RelayError> {
+    let config = &runtime.config;
     let segments = match validate_confined_rel_path(rel_raw) {
         Ok(s) if !s.is_empty() => s,
         _ => {
             let err = serde_json::json!({ "error": "invalid media path" });
-            return write_json(stream, 403, "Forbidden", &err, origin).await;
+            return write_json(&mut stream, 403, "Forbidden", &err, origin).await;
         }
     };
     let (_wt, root) = match resolve_worktree_root(&config.state_dir, worktree_hint).await {
         Ok(v) => v,
         Err((code, reason, msg)) => {
             let err = serde_json::json!({ "error": msg });
-            return write_json(stream, code, reason, &err, origin).await;
+            return write_json(&mut stream, code, reason, &err, origin).await;
         }
     };
     let (target, _meta) = match resolve_confined_existing_path(&root, &segments) {
         Ok(v) => v,
         Err((code, reason, msg)) => {
             let err = serde_json::json!({ "error": msg });
-            return write_json(stream, code, reason, &err, origin).await;
+            return write_json(&mut stream, code, reason, &err, origin).await;
         }
     };
     let (file, fmeta) = match open_regular_nofollow(&target) {
         Ok(v) => v,
         Err((code, reason, msg)) => {
             let err = serde_json::json!({ "error": msg });
-            return write_json(stream, code, reason, &err, origin).await;
+            return write_json(&mut stream, code, reason, &err, origin).await;
         }
     };
     let total_len = fmeta.len();
     if total_len > MAX_MEDIA_FILE_BYTES {
         let err = serde_json::json!({ "error": "media file exceeds 512 MiB cap" });
-        return write_json(stream, 413, "Payload Too Large", &err, origin).await;
+        return write_json(&mut stream, 413, "Payload Too Large", &err, origin).await;
     }
     let content_type = media_content_type(&target);
     if content_type == "image/svg+xml" {
+        let permit = match tokio::time::timeout(
+            HTTP_PRE_HEADER_TIMEOUT,
+            Arc::clone(&runtime.svg_semaphore).acquire_owned(),
+        )
+        .await
+        {
+            Ok(Ok(p)) => p,
+            _ => {
+                let err = serde_json::json!({ "error": "SVG validation capacity busy" });
+                return write_json_with_extra_headers(
+                    &mut stream,
+                    503,
+                    "Service Unavailable",
+                    &err,
+                    origin,
+                    "Retry-After: 5\r\n",
+                )
+                .await;
+            }
+        };
+        let _svg_permit = permit;
         if total_len > MAX_SVG_VALIDATE_BYTES {
             let err = serde_json::json!({ "error": "SVG exceeds 1 MiB validation cap" });
-            return write_json(stream, 413, "Payload Too Large", &err, origin).await;
+            return write_json(&mut stream, 413, "Payload Too Large", &err, origin).await;
         }
         let full_len = usize::try_from(total_len).unwrap_or(0);
         let full_svg = match read_file_slice_pread(&file, 0, full_len) {
             Ok(b) => b,
             Err((code, reason, msg)) => {
                 let err = serde_json::json!({ "error": msg });
-                return write_json(stream, code, reason, &err, origin).await;
+                return write_json(&mut stream, code, reason, &err, origin).await;
             }
         };
         if !is_safe_svg(&full_svg) {
             let err = serde_json::json!({ "error": "unsafe SVG content rejected" });
-            return write_json(stream, 415, "Unsupported Media Type", &err, origin).await;
+            return write_json(&mut stream, 415, "Unsupported Media Type", &err, origin).await;
         }
+        let (start, end, is_partial) =
+            match parse_http_byte_range(range_hdr, total_len, MAX_MEDIA_CHUNK_BYTES) {
+                Ok(v) => v,
+                Err((code, reason, msg)) => {
+                    let err = serde_json::json!({ "error": msg });
+                    return write_json(&mut stream, code, reason, &err, origin).await;
+                }
+            };
+        let slice_len = if total_len == 0 {
+            0usize
+        } else {
+            usize::try_from(end.saturating_sub(start).saturating_add(1)).unwrap_or(0)
+        };
+        let slice_start = usize::try_from(start).unwrap_or(0).min(full_svg.len());
+        let slice_end = slice_start.saturating_add(slice_len).min(full_svg.len());
+        let body_slice = &full_svg[slice_start..slice_end];
+        let (code, reason) = if is_partial {
+            (206u16, "Partial Content")
+        } else {
+            (200u16, "OK")
+        };
+        let origin_hdr = origin
+            .map(|o| format!("Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\n"))
+            .unwrap_or_default();
+        let range_resp_hdr = if total_len > 0 && is_partial {
+            format!("Content-Range: bytes {start}-{end}/{total_len}\r\n")
+        } else {
+            String::new()
+        };
+        let header = format!(
+            "HTTP/1.1 {code} {reason}\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\n{range_resp_hdr}Content-Security-Policy: default-src 'none'; sandbox\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n{origin_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            body_slice.len()
+        );
+        write_all_with_timeout(&mut stream, header.as_bytes(), HTTP_PRE_HEADER_TIMEOUT).await?;
+        let deadline = Instant::now() + HTTP_SVG_MAX_DURATION;
+        for chunk in body_slice.chunks(MEDIA_STREAM_SLICE_BYTES) {
+            let now = Instant::now();
+            if now >= deadline {
+                RELAY_MIDBODY_TEARDOWNS_TOTAL.fetch_add(1, Ordering::Relaxed);
+                return Err(RelayError::Io("SVG stream deadline exceeded".to_owned()));
+            }
+            let write_budget = HTTP_CHUNK_IDLE_TIMEOUT.min(deadline.saturating_duration_since(now));
+            if write_all_with_timeout(&mut stream, chunk, write_budget)
+                .await
+                .is_err()
+            {
+                RELAY_MIDBODY_TEARDOWNS_TOTAL.fetch_add(1, Ordering::Relaxed);
+                return Err(RelayError::Io("SVG stream write interrupted".to_owned()));
+            }
+        }
+        return Ok(());
     }
+
     let (start, end, is_partial) =
         match parse_http_byte_range(range_hdr, total_len, MAX_MEDIA_CHUNK_BYTES) {
             Ok(v) => v,
             Err((code, reason, msg)) => {
                 let err = serde_json::json!({ "error": msg });
-                return write_json(stream, code, reason, &err, origin).await;
+                return write_json(&mut stream, code, reason, &err, origin).await;
             }
         };
     let slice_len = if total_len == 0 {
         0usize
     } else {
         usize::try_from(end.saturating_sub(start).saturating_add(1)).unwrap_or(0)
-    };
-    let bytes = match read_file_slice_pread(&file, start, slice_len) {
-        Ok(b) => b,
-        Err((code, reason, msg)) => {
-            let err = serde_json::json!({ "error": msg });
-            return write_json(stream, code, reason, &err, origin).await;
-        }
     };
     let (code, reason) = if is_partial {
         (206u16, "Partial Content")
@@ -3950,11 +4473,80 @@ async fn handle_media_request(
         String::new()
     };
     let header = format!(
-        "HTTP/1.1 {code} {reason}\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\n{range_resp_hdr}Content-Security-Policy: default-src 'none'; sandbox\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n{origin_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n",
-        bytes.len()
+        "HTTP/1.1 {code} {reason}\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\n{range_resp_hdr}Content-Security-Policy: default-src 'none'; sandbox\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n{origin_hdr}Content-Length: {slice_len}\r\nConnection: close\r\n\r\n"
     );
-    write_all_timeout(stream, header.as_bytes()).await?;
-    write_all_timeout(stream, &bytes).await
+    write_all_with_timeout(&mut stream, header.as_bytes(), HTTP_PRE_HEADER_TIMEOUT).await?;
+    stream_file_slices_to_tcp(stream, file, start, slice_len, HTTP_MEDIA_MAX_DURATION).await
+}
+
+async fn stream_file_slices_to_tcp(
+    mut stream: TcpStream,
+    file: std::fs::File,
+    start: u64,
+    total_len: usize,
+    max_duration: Duration,
+) -> Result<(), RelayError> {
+    if total_len == 0 {
+        return Ok(());
+    }
+    let mut buf = vec![0u8; MEDIA_STREAM_SLICE_BYTES.min(total_len)];
+    let mut offset = start;
+    let mut remaining = total_len;
+    let deadline = Instant::now() + max_duration;
+    while remaining > 0 {
+        let now = Instant::now();
+        if now >= deadline {
+            RELAY_MIDBODY_TEARDOWNS_TOTAL.fetch_add(1, Ordering::Relaxed);
+            return Err(RelayError::Io("media stream deadline exceeded".to_owned()));
+        }
+        let chunk_len = remaining.min(MEDIA_STREAM_SLICE_BYTES);
+        let file_clone = match file.try_clone() {
+            Ok(f) => f,
+            Err(e) => {
+                RELAY_MIDBODY_TEARDOWNS_TOTAL.fetch_add(1, Ordering::Relaxed);
+                return Err(RelayError::Io(format!("media file clone failed: {e}")));
+            }
+        };
+        let (returned_buf, read_res) = tokio::task::spawn_blocking(move || {
+            let res = pread_slice_into(&file_clone, offset, &mut buf[..chunk_len]);
+            (buf, res)
+        })
+        .await
+        .map_err(|e| {
+            RELAY_MIDBODY_TEARDOWNS_TOTAL.fetch_add(1, Ordering::Relaxed);
+            RelayError::Io(format!("media pread task failed: {e}"))
+        })?;
+        buf = returned_buf;
+        let read_n = match read_res {
+            Ok(n) => n,
+            Err(_) => {
+                RELAY_MIDBODY_TEARDOWNS_TOTAL.fetch_add(1, Ordering::Relaxed);
+                return Err(RelayError::Io("media pread failed mid-body".to_owned()));
+            }
+        };
+        if read_n == 0 {
+            // File truncated mid-body: drop TCP without graceful shutdown.
+            RELAY_MIDBODY_TEARDOWNS_TOTAL.fetch_add(1, Ordering::Relaxed);
+            return Err(RelayError::Io("media file truncated mid-body".to_owned()));
+        }
+        let write_now = Instant::now();
+        if write_now >= deadline {
+            RELAY_MIDBODY_TEARDOWNS_TOTAL.fetch_add(1, Ordering::Relaxed);
+            return Err(RelayError::Io("media stream deadline exceeded".to_owned()));
+        }
+        let write_budget =
+            HTTP_CHUNK_IDLE_TIMEOUT.min(deadline.saturating_duration_since(write_now));
+        if write_all_with_timeout(&mut stream, &buf[..read_n], write_budget)
+            .await
+            .is_err()
+        {
+            RELAY_MIDBODY_TEARDOWNS_TOTAL.fetch_add(1, Ordering::Relaxed);
+            return Err(RelayError::Io("media stream write interrupted".to_owned()));
+        }
+        offset = offset.saturating_add(read_n as u64);
+        remaining = remaining.saturating_sub(read_n);
+    }
+    Ok(())
 }
 
 fn validate_unified_patch_paths(patch: &str) -> Result<(), &'static str> {
@@ -4584,20 +5176,27 @@ mod opencode_tests {
             pair.sign(&rng, msg.as_bytes()).map(|s| to_hex(s.as_ref()))
         };
 
+        let state = Mutex::new(P256ReplayState::default());
+        let pending = BTreeSet::from(["a-1".to_owned(), "a-2".to_owned()]);
+
         // Missing biometric verification must fail on allow.
         let sig_bio = sign(&kp, "a-1", true, "n-bio").map_err(|_| "sign failed")?;
         assert!(
-            verify_p256_approval(&ApprovalDecideSignedReq {
-                approval_id: "a-1".to_owned(),
-                allow: true,
-                actor: "ios".to_owned(),
-                device_id: device_id.clone(),
-                nonce: "n-bio".to_owned(),
-                key_alg: "p256".to_owned(),
-                pubkey_hex: pk_hex.clone(),
-                signature_hex: sig_bio,
-                biometric_verified: false,
-            })
+            verify_p256_approval_with_state(
+                &state,
+                &ApprovalDecideSignedReq {
+                    approval_id: "a-1".to_owned(),
+                    allow: true,
+                    actor: "ios".to_owned(),
+                    device_id: device_id.clone(),
+                    nonce: "n-bio".to_owned(),
+                    key_alg: "p256".to_owned(),
+                    pubkey_hex: pk_hex.clone(),
+                    signature_hex: sig_bio,
+                    biometric_verified: false,
+                },
+                &pending,
+            )
             .is_err()
         );
 
@@ -4614,25 +5213,32 @@ mod opencode_tests {
             signature_hex: sig_ok,
             biometric_verified: true,
         };
-        assert!(verify_p256_approval(&ok_req).is_ok());
+        assert!(verify_p256_approval_with_state(&state, &ok_req, &pending).is_ok());
 
         // Replay of the same nonce must fail.
-        assert!(verify_p256_approval(&ok_req).is_err());
+        assert!(matches!(
+            verify_p256_approval_with_state(&state, &ok_req, &pending),
+            Err(P256VerifyError::Replayed(_))
+        ));
 
         // Different P-256 key claiming the same device_id must fail.
         let sig_spoof = sign(&kp_other, "a-2", true, "n-spoof").map_err(|_| "sign failed")?;
         assert!(
-            verify_p256_approval(&ApprovalDecideSignedReq {
-                approval_id: "a-2".to_owned(),
-                allow: true,
-                actor: "ios".to_owned(),
-                device_id,
-                nonce: "n-spoof".to_owned(),
-                key_alg: "p256".to_owned(),
-                pubkey_hex: other_pk_hex,
-                signature_hex: sig_spoof,
-                biometric_verified: true,
-            })
+            verify_p256_approval_with_state(
+                &state,
+                &ApprovalDecideSignedReq {
+                    approval_id: "a-2".to_owned(),
+                    allow: true,
+                    actor: "ios".to_owned(),
+                    device_id,
+                    nonce: "n-spoof".to_owned(),
+                    key_alg: "p256".to_owned(),
+                    pubkey_hex: other_pk_hex,
+                    signature_hex: sig_spoof,
+                    biometric_verified: true,
+                },
+                &pending,
+            )
             .is_err()
         );
         Ok(())
@@ -4663,6 +5269,9 @@ mod opencode_tests {
             pair.sign(&rng, msg.as_bytes()).map(|s| to_hex(s.as_ref()))
         };
 
+        let state = Mutex::new(P256ReplayState::default());
+        let pending = BTreeSet::from(["a1".to_owned()]);
+
         // Delimiter injection in approval_id, device_id, and nonce must fail.
         for (aid, dev, nonce) in [
             ("a|1", dev_a.as_str(), "n1"),
@@ -4675,17 +5284,21 @@ mod opencode_tests {
         ] {
             let sig = sign_for(&kp_a, aid, true, dev, nonce).map_err(|_| "sign bad failed")?;
             assert!(
-                verify_p256_approval(&ApprovalDecideSignedReq {
-                    approval_id: aid.to_owned(),
-                    allow: true,
-                    actor: "ios".to_owned(),
-                    device_id: dev.to_owned(),
-                    nonce: nonce.to_owned(),
-                    key_alg: "p256".to_owned(),
-                    pubkey_hex: pk_a_hex.clone(),
-                    signature_hex: sig,
-                    biometric_verified: true,
-                })
+                verify_p256_approval_with_state(
+                    &state,
+                    &ApprovalDecideSignedReq {
+                        approval_id: aid.to_owned(),
+                        allow: true,
+                        actor: "ios".to_owned(),
+                        device_id: dev.to_owned(),
+                        nonce: nonce.to_owned(),
+                        key_alg: "p256".to_owned(),
+                        pubkey_hex: pk_a_hex.clone(),
+                        signature_hex: sig,
+                        biometric_verified: true,
+                    },
+                    &pending,
+                )
                 .is_err(),
                 "expected rejection for ({aid:?}, {dev:?}, {nonce:?})"
             );
@@ -4693,31 +5306,39 @@ mod opencode_tests {
 
         // Oversize pubkey_hex and signature_hex must fail before decoding.
         assert!(
-            verify_p256_approval(&ApprovalDecideSignedReq {
-                approval_id: "a1".to_owned(),
-                allow: true,
-                actor: "ios".to_owned(),
-                device_id: dev_a.clone(),
-                nonce: "n-ov-pk".to_owned(),
-                key_alg: "p256".to_owned(),
-                pubkey_hex: "04".repeat(100),
-                signature_hex: "00".repeat(32),
-                biometric_verified: true,
-            })
+            verify_p256_approval_with_state(
+                &state,
+                &ApprovalDecideSignedReq {
+                    approval_id: "a1".to_owned(),
+                    allow: true,
+                    actor: "ios".to_owned(),
+                    device_id: dev_a.clone(),
+                    nonce: "n-ov-pk".to_owned(),
+                    key_alg: "p256".to_owned(),
+                    pubkey_hex: "04".repeat(100),
+                    signature_hex: "00".repeat(32),
+                    biometric_verified: true,
+                },
+                &pending,
+            )
             .is_err()
         );
         assert!(
-            verify_p256_approval(&ApprovalDecideSignedReq {
-                approval_id: "a1".to_owned(),
-                allow: true,
-                actor: "ios".to_owned(),
-                device_id: dev_a.clone(),
-                nonce: "n-ov-sig".to_owned(),
-                key_alg: "p256".to_owned(),
-                pubkey_hex: pk_a_hex.clone(),
-                signature_hex: "aa".repeat(MAX_P256_SIG_HEX_BYTES + 2),
-                biometric_verified: true,
-            })
+            verify_p256_approval_with_state(
+                &state,
+                &ApprovalDecideSignedReq {
+                    approval_id: "a1".to_owned(),
+                    allow: true,
+                    actor: "ios".to_owned(),
+                    device_id: dev_a.clone(),
+                    nonce: "n-ov-sig".to_owned(),
+                    key_alg: "p256".to_owned(),
+                    pubkey_hex: pk_a_hex.clone(),
+                    signature_hex: "aa".repeat(MAX_P256_SIG_HEX_BYTES + 2),
+                    biometric_verified: true,
+                },
+                &pending,
+            )
             .is_err()
         );
 
@@ -4748,10 +5369,16 @@ mod opencode_tests {
             signature_hex: sig_b,
             biometric_verified: true,
         };
-        assert!(verify_p256_approval(&req_a).is_ok());
-        assert!(verify_p256_approval(&req_b).is_ok());
-        assert!(verify_p256_approval(&req_a).is_err());
-        assert!(verify_p256_approval(&req_b).is_err());
+        assert!(verify_p256_approval_with_state(&state, &req_a, &pending).is_ok());
+        assert!(verify_p256_approval_with_state(&state, &req_b, &pending).is_ok());
+        assert!(matches!(
+            verify_p256_approval_with_state(&state, &req_a, &pending),
+            Err(P256VerifyError::Replayed(_))
+        ));
+        assert!(matches!(
+            verify_p256_approval_with_state(&state, &req_b, &pending),
+            Err(P256VerifyError::Replayed(_))
+        ));
         Ok(())
     }
 
@@ -5405,5 +6032,286 @@ mod opencode_tests {
         let mut huge = BTreeMap::new();
         huge.insert("traceparent".to_owned(), "0".repeat(200));
         assert!(parse_inbound_trace_ext(&huge).is_empty());
+    }
+
+    #[test]
+    fn p256_replay_state_enforces_256_cap_lazy_prune_and_rollback()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)
+            .map_err(|_| "generate pkcs8 failed")?;
+        let kp = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng)
+            .map_err(|_| "from_pkcs8 failed")?;
+        let pk_hex = to_hex(kp.public_key().as_ref());
+        let dev = "cap-dev-1".to_owned();
+        let state = Mutex::new(P256ReplayState::default());
+        let mut pending = BTreeSet::new();
+
+        let sign_req = |aid: &str, nonce: &str| -> Result<ApprovalDecideSignedReq, &'static str> {
+            let msg = format!("srx-approve-v1|{aid}|true|{dev}|{nonce}");
+            let sig = kp
+                .sign(&rng, msg.as_bytes())
+                .map(|s| to_hex(s.as_ref()))
+                .map_err(|_| "sign failed")?;
+            Ok(ApprovalDecideSignedReq {
+                approval_id: aid.to_owned(),
+                allow: true,
+                actor: "ios".to_owned(),
+                device_id: dev.clone(),
+                nonce: nonce.to_owned(),
+                key_alg: "p256".to_owned(),
+                pubkey_hex: pk_hex.clone(),
+                signature_hex: sig,
+                biometric_verified: true,
+            })
+        };
+
+        for i in 0..MAX_P256_NONCES_PER_DEVICE {
+            let aid = format!("appr-{i}");
+            pending.insert(aid.clone());
+            let req = sign_req(&aid, &format!("n-{i}"))?;
+            verify_p256_approval_with_state(&state, &req, &pending)
+                .map_err(|e| format!("unexpected error at {i}: {e:?}"))?;
+        }
+
+        // 257th pending nonce returns CapacityExceeded and increments counter.
+        let before = dedup_capacity_refusals_total();
+        let overflow_aid = "appr-overflow";
+        pending.insert(overflow_aid.to_owned());
+        let overflow_req = sign_req(overflow_aid, "n-overflow")?;
+        assert!(matches!(
+            verify_p256_approval_with_state(&state, &overflow_req, &pending),
+            Err(P256VerifyError::CapacityExceeded(_))
+        ));
+        assert!(dedup_capacity_refusals_total() > before);
+
+        // Removing one resolved approval lets the 257th succeed via lazy prune.
+        pending.remove("appr-0");
+        let inserted_key = verify_p256_approval_with_state(&state, &overflow_req, &pending)
+            .map_err(|e| format!("expected lazy prune to free slot: {e:?}"))?;
+
+        // Rollback frees the slot and allows immediate retry after transient 502.
+        rollback_p256_nonce(&state, &dev, inserted_key);
+        verify_p256_approval_with_state(&state, &overflow_req, &pending)
+            .map_err(|e| format!("expected rollback to allow retry: {e:?}"))?;
+
+        // Pruning inactive devices removes both seen_nonces and pinned_keys.
+        let empty = BTreeSet::new();
+        prune_inactive_p256_devices(&state, &empty);
+        let guard = state.lock().map_err(|_| "lock poisoned")?;
+        assert!(guard.seen_nonces.is_empty());
+        assert!(guard.pinned_keys.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn route_rest_maps_session_read_v2() {
+        let req = make_req(
+            "POST",
+            "/api/v2/sessions/read",
+            br#"{"session_id":"s1","after_seq":0}"#.to_vec(),
+        );
+        assert_eq!(route_rest(&req).map(|(c, _)| c), Some(CMD_SESSION_READ_V2));
+    }
+
+    #[test]
+    fn sse_fanout_hub_single_encode_ring_cap_isolation_and_slow_drop()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::push::{
+            MAX_SSE_RING_BYTES, SseFanoutHub, SseReplayOutcome, relay_slow_consumer_drops_total,
+        };
+
+        let mut hub = SseFanoutHub::new(MAX_SSE_HUB_SUBSCRIBER_BYTES);
+        let subs: Vec<u64> = (0..32).map(|_| hub.subscribe()).collect();
+        let (s1, evicted) = hub.broadcast_event("swarm", br#"{"seq":1}"#);
+        assert_eq!(s1, 1);
+        assert!(evicted.is_empty());
+        assert_eq!(hub.encode_count(), 1);
+        for id in &subs {
+            assert!(hub.poll(*id)?.is_some());
+        }
+
+        // Heartbeat does not advance seq or enter replay ring.
+        let (hb_seq, _) = hub.broadcast_event("heartbeat", b"{}");
+        assert_eq!(hb_seq, 1);
+        assert_eq!(hub.ring_len(), 1);
+
+        // Snapshot advances seq and stores separately from replay ring.
+        let (snap_seq, _) = hub.broadcast_event("snapshot", br#"{"ok":true}"#);
+        assert_eq!(snap_seq, 2);
+        assert_eq!(hub.ring_len(), 1);
+        assert!(hub.latest_snapshot().is_some());
+
+        // Drain all subscribers before replay/eviction checks.
+        for id in &subs {
+            while hub.poll(*id)?.is_some() {}
+        }
+
+        // Eviction past 1 MiB ring triggers ResyncRequired and caps ring_bytes <= 1 MiB.
+        let big = vec![b'x'; 64 * 1024];
+        for _ in 0..20 {
+            let _ = hub.broadcast_event("swarm", &big);
+            for id in &subs {
+                while hub.poll(*id)?.is_some() {}
+            }
+        }
+        assert!(hub.ring_bytes() <= MAX_SSE_RING_BYTES);
+        assert!(matches!(
+            hub.replay_since(1),
+            SseReplayOutcome::ResyncRequired { .. }
+        ));
+        // Restarted client (ahead of latest_seq) also requires resync.
+        assert!(matches!(
+            hub.replay_since(hub.latest_seq().saturating_add(10)),
+            SseReplayOutcome::ResyncRequired { .. }
+        ));
+
+        // Slow consumer exceeding 256 KiB is evicted and increments counter.
+        let drops_before = relay_slow_consumer_drops_total();
+        let slow = subs[0];
+        let mut evicted_slow = false;
+        for _ in 0..6 {
+            let (_, ev) = hub.broadcast_event("swarm", &big);
+            if ev.contains(&slow) {
+                evicted_slow = true;
+                break;
+            }
+        }
+        assert!(evicted_slow);
+        assert!(relay_slow_consumer_drops_total() > drops_before);
+        assert!(hub.poll(slow).is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn ws_rejects_unknown_protocol_and_media_streams_truncation() -> Result<(), RelayError> {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let addr = listener
+            .local_addr()
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let dir = std::env::temp_dir().join(format!("srx-relay-p4-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let cfg = GatewayConfig {
+            listen_addr: addr.to_string(),
+            state_dir: dir.clone(),
+            bearer_token: Some("phase4-tok".to_owned()),
+            allow_lan: false,
+            allowed_origin: None,
+        };
+        let shutdown = Arc::new(Notify::new());
+        let srv = tokio::spawn(serve_gateway(cfg, listener, Arc::clone(&shutdown)));
+
+        // Unknown ?protocol= returns 400.
+        let mut client = TcpStream::connect(addr)
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let ws_key = base64_encode(b"0123456789abcdef");
+        let req = format!(
+            "GET /api/v1/sessions/ws?id=s1&protocol=bad HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer phase4-tok\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {ws_key}\r\n\r\n"
+        );
+        client
+            .write_all(req.as_bytes())
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let mut resp = Vec::new();
+        client
+            .read_to_end(&mut resp)
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let text = String::from_utf8_lossy(&resp);
+        assert!(text.starts_with("HTTP/1.1 400"), "got: {text}");
+
+        shutdown.notify_waiters();
+        let _ = srv.await;
+
+        // Mid-body truncation in stream_file_slices_to_tcp drops stream and increments counter.
+        let short_path = dir.join("short.bin");
+        std::fs::write(&short_path, vec![0x42u8; 4096])
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let file = std::fs::File::open(&short_path).map_err(|e| RelayError::Io(e.to_string()))?;
+        let sink_listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let sink_addr = sink_listener
+            .local_addr()
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let (tx_stream, _rx_accept) =
+            tokio::try_join!(TcpStream::connect(sink_addr), sink_listener.accept())
+                .map_err(|e| RelayError::Io(e.to_string()))?;
+        let before = relay_midbody_teardowns_total();
+        // Claim 128 KiB from a 4 KiB file so second read hits EOF mid-body.
+        let res =
+            stream_file_slices_to_tcp(tx_stream, file, 0, 128 * 1024, Duration::from_secs(5)).await;
+        assert!(res.is_err());
+        assert!(relay_midbody_teardowns_total() > before);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn media_streams_4mib_in_64kib_slices_successfully() -> Result<(), RelayError> {
+        let dir = std::env::temp_dir().join(format!("srx-relay-4m-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("four_mib.bin");
+        let total = 4 * 1024 * 1024usize;
+        std::fs::write(&path, vec![0xABu8; total]).map_err(|e| RelayError::Io(e.to_string()))?;
+        let file = std::fs::File::open(&path).map_err(|e| RelayError::Io(e.to_string()))?;
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let addr = listener
+            .local_addr()
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let reader = tokio::spawn(async move {
+            let (mut sock, _) = listener
+                .accept()
+                .await
+                .map_err(|e| RelayError::Io(e.to_string()))?;
+            let mut received = 0usize;
+            let mut chunk = vec![0u8; 32 * 1024];
+            loop {
+                let n = sock
+                    .read(&mut chunk)
+                    .await
+                    .map_err(|e| RelayError::Io(e.to_string()))?;
+                if n == 0 {
+                    break;
+                }
+                received += n;
+            }
+            Ok::<usize, RelayError>(received)
+        });
+
+        let tx_stream = TcpStream::connect(addr)
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        stream_file_slices_to_tcp(tx_stream, file, 0, total, HTTP_MEDIA_MAX_DURATION).await?;
+        let got = reader.await.map_err(|e| RelayError::Io(e.to_string()))??;
+        assert_eq!(got, total);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn svg_semaphore_caps_concurrency_at_eight() {
+        let sem = Arc::new(Semaphore::new(MAX_CONCURRENT_SVG_VALIDATIONS));
+        let mut permits = Vec::new();
+        for _ in 0..8 {
+            permits.push(
+                Arc::clone(&sem)
+                    .try_acquire_owned()
+                    .unwrap_or_else(|e| panic!("expected permit: {e}")),
+            );
+        }
+        assert!(sem.try_acquire().is_err());
+        drop(permits);
+        assert!(sem.try_acquire().is_ok());
     }
 }
