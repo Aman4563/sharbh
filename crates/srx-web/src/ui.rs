@@ -1485,6 +1485,12 @@ pub fn render_posture_badges_html(
             html_escape(&proximity.hostname_exposure_warning),
             html_escape(&proximity.badge_label),
         ));
+        if let Some(spool) = proximity.dtn_spool_summary() {
+            out.push_str(&format!(
+                "<span class=\"badge badge-info\">{}</span>",
+                html_escape(&spool)
+            ));
+        }
     }
     out
 }
@@ -7847,6 +7853,23 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
             3,
             1,
         );
+        let active_tel_header = render_posture_badges_html(
+            EgressTier::LanVpnMesh,
+            &daemon.airgap_view,
+            &active_ble_tel,
+        );
+        assert!(active_tel_header.contains("BLE:ACTIVE"));
+        assert!(active_tel_header.contains("[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1"));
+        assert!(!active_tel_header.contains("<script"));
+        assert!(!active_tel_header.contains("style=\""));
+        let airgap_tel_header = render_posture_badges_html(
+            EgressTier::AirgapLocal,
+            &daemon.airgap_view,
+            &active_ble_tel,
+        );
+        assert!(airgap_tel_header.contains("AIRGAP:LOCAL"));
+        assert!(!airgap_tel_header.contains("BLE:ACTIVE"));
+        assert!(!airgap_tel_header.contains("[BLE:L2CAP]"));
         let active_card = render_proximity_disclosure_card_html(
             EgressTier::LanVpnMesh,
             &daemon.airgap_view,
