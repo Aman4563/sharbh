@@ -653,21 +653,7 @@ pub fn strip_terminal_hazards(input: &str) -> String {
             }
             continue;
         }
-        if matches!(
-            ch,
-            '\u{061C}'
-                | '\u{200E}'
-                | '\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{00AD}'
-                | '\u{034F}'
-                | '\u{200B}'..='\u{200D}'
-                | '\u{2060}'..='\u{2065}'
-                | '\u{206A}'..='\u{206F}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        ) {
+        if srx_proto::is_invisible_format(ch) {
             continue;
         }
         if ch.is_control() && ch != '\n' && ch != '\t' {
@@ -787,25 +773,7 @@ fn now_ns() -> i64 {
 }
 
 fn is_invisible_or_control(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn is_windows_reserved_stem(name: &str) -> bool {
@@ -2479,6 +2447,30 @@ mod tests {
         let dirty = "\x1b[31mred\x1b[0m\x1b]0;title\x07\u{202E}rtl\x08\n\tok";
         let clean = strip_terminal_hazards(dirty);
         assert_eq!(clean, "redrtl\n\tok");
+    }
+
+    #[test]
+    fn adr0034_airgap_guards_cover_fillers_separators_and_tag_chars() {
+        assert_eq!(
+            strip_terminal_hazards("a\u{180E}\u{2028}\u{3164}\u{FFA0}\u{FFF9}\u{E0061}\n\tb"),
+            "a\n\tb"
+        );
+        for ch in [
+            '\u{E0001}',
+            '\u{E007F}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{202E}',
+            '\x07',
+        ] {
+            assert!(
+                is_invisible_or_control(ch),
+                "expected invisible or control: U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_invisible_or_control('a'));
+        assert!(!is_invisible_or_control('/'));
     }
 
     #[test]

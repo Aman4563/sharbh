@@ -1902,8 +1902,7 @@ fn yaml_quote(val: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if crate::audit::is_unsafe_path_char(c)
-                || ('\u{E0000}'..='\u{E007F}').contains(&c) => {}
+            c if srx_proto::is_invisible_or_control(c) => {}
             c => out.push(c),
         }
     }
@@ -2202,12 +2201,19 @@ mod tests {
 
     #[test]
     fn yaml_quote_and_weakening_allow_rule_harden_untrusted_inputs() {
-        let quoted = yaml_quote("ok\ninjected: true\r\"quoted\"\t\\slash\u{202E}\u{E0061}");
+        let quoted = yaml_quote(
+            "ok\ninjected: true\r\"quoted\"\t\\slash\u{180E}\u{3164}\u{FFA0}\u{202E}\u{E0061}",
+        );
         assert!(!quoted.contains('\n'));
         assert!(!quoted.contains('\r'));
+        assert!(!quoted.contains('\u{180E}'));
+        assert!(!quoted.contains('\u{3164}'));
+        assert!(!quoted.contains('\u{FFA0}'));
         assert!(!quoted.contains('\u{202E}'));
         assert!(!quoted.contains('\u{E0061}'));
         assert!(quoted.contains("\\n"));
+        assert!(quoted.contains("\\r"));
+        assert!(quoted.contains("\\t"));
         assert!(quoted.contains("\\\"quoted\\\""));
 
         assert!(is_weakening_allow_rule("*", "git status", "allow"));

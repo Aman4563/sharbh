@@ -120,15 +120,7 @@ fn run_command_bounded(
 static NEXT_PLUGIN_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn is_unsafe_plugin_path_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn validate_plugin_parent_not_symlink(parent: &Path, label: &str) -> Result<(), String> {
@@ -3861,16 +3853,7 @@ fn parse_oci_egress_tier(raw: &str) -> Result<EgressTier, String> {
 }
 
 fn has_bidi_or_control(s: &str) -> bool {
-    s.chars().any(|c| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{200B}'..='\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{FEFF}'
-            )
-    })
+    s.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn validate_oci_host_entry(host: &str, flag: &str) -> Result<(), String> {
@@ -4317,19 +4300,7 @@ fn stage_hub_coordinate_bundle(
 }
 
 fn is_unsafe_hub_wasi_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn ct_eq_ascii_lower(a: &str, b: &str) -> bool {
@@ -4477,5 +4448,39 @@ mod tests {
                 "expected reject: {bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn adr0034_plugin_unicode_guards_reject_fillers_and_tag_chars() {
+        use super::{has_bidi_or_control, is_unsafe_hub_wasi_char, is_unsafe_plugin_path_char};
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_unsafe_plugin_path_char(ch),
+                "path guard missed U+{:04X}",
+                ch as u32
+            );
+            assert!(
+                is_unsafe_hub_wasi_char(ch),
+                "hub wasi guard missed U+{:04X}",
+                ch as u32
+            );
+            assert!(
+                has_bidi_or_control(&format!("ok{ch}id")),
+                "string guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_unsafe_plugin_path_char('a'));
+        assert!(!is_unsafe_hub_wasi_char('a'));
+        assert!(!has_bidi_or_control("ok-plugin_1"));
     }
 }
