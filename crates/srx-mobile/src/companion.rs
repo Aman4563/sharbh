@@ -13,9 +13,9 @@ use ring::rand::{SecureRandom, SystemRandom};
 use sha2::{Digest, Sha256};
 use srx_kit::{
     AirgapSurfaceView, DEFAULT_REFRESH_MHZ, EffectIntent, FidelityProfile, GpuAdapterKind,
-    HostCapabilitySnapshot, MeshBannerState, MorphPolicyEngine, MorphSliderState, PowerSource,
-    ProbeHealth, ProbeHealthMap, ProximitySurfaceView, RemoteKind, ThermalLevel, TierRange,
-    sanitize_lane_b_display,
+    HostCapabilitySnapshot, MeshBannerState, MorphPolicyEngine, MorphSliderState,
+    OpticalFrontierSurfaceView, PowerSource, ProbeHealth, ProbeHealthMap, ProximitySurfaceView,
+    RemoteKind, ThermalLevel, TierRange, sanitize_lane_b_display,
 };
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::{
@@ -1792,6 +1792,8 @@ pub struct MobilePostureState {
     pub proximity: ProximitySurfaceView,
     #[serde(default)]
     pub mesh: MeshBannerState,
+    #[serde(default)]
+    pub optical_frontier: Option<OpticalFrontierSurfaceView>,
 }
 
 impl Default for MobilePostureState {
@@ -1800,6 +1802,7 @@ impl Default for MobilePostureState {
             airgap: AirgapSurfaceView::default(),
             proximity: ProximitySurfaceView::disabled(),
             mesh: MeshBannerState::disabled(),
+            optical_frontier: None,
         }
     }
 }
@@ -1820,6 +1823,32 @@ impl MobilePostureState {
             self.proximity = ProximitySurfaceView::for_airgap_override();
             self.mesh = MeshBannerState::for_airgap_override();
         }
+        if let Some(ref mut frontier) = self.optical_frontier {
+            frontier.airgap_enforced = self.airgap.egress_tier == EgressTier::AirgapLocal;
+        }
+    }
+
+    /// Stores a validated zero-RF optical `SyncFrontier` sheet synced to current air-gap state.
+    pub fn apply_optical_frontier(
+        &mut self,
+        mut sheet: OpticalFrontierSurfaceView,
+    ) -> Result<(), MobileError> {
+        sheet.validate().map_err(MobileError::Codec)?;
+        sheet.airgap_enforced = self.airgap.egress_tier == EgressTier::AirgapLocal;
+        self.optical_frontier = Some(sheet);
+        Ok(())
+    }
+
+    /// Clears any retained optical `SyncFrontier` sheet.
+    pub fn clear_optical_frontier(&mut self) {
+        self.optical_frontier = None;
+    }
+
+    /// Returns the sanitized one-line summary for the active optical `SyncFrontier` sheet.
+    pub fn optical_frontier_summary(&self) -> Option<String> {
+        self.optical_frontier
+            .as_ref()
+            .map(OpticalFrontierSurfaceView::summary_line)
     }
 
     /// Updates proximity posture, refusing activation while `AirgapLocal` is active.
@@ -1912,6 +1941,13 @@ impl MobilePostureState {
             decoded.mesh = MeshBannerState::for_airgap_override();
         } else {
             decoded.mesh = Self::sanitize_mesh_banner(decoded.mesh);
+        }
+        if let Some(ref mut frontier) = decoded.optical_frontier {
+            if frontier.validate().is_ok() {
+                frontier.airgap_enforced = decoded.airgap.egress_tier == EgressTier::AirgapLocal;
+            } else {
+                decoded.optical_frontier = None;
+            }
         }
         Ok(decoded)
     }
@@ -3164,7 +3200,9 @@ impl MobileBrowserGuard {
                         '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
                     )
             })
-            || trimmed.split('/').any(|s| s.is_empty() || s == "." || s == "..")
+            || trimmed
+                .split('/')
+                .any(|s| s.is_empty() || s == "." || s == "..")
         {
             return Err("invalid relative workspace path");
         }
@@ -4436,6 +4474,7 @@ mod posture_tests {
                 hold_reason: None,
                 peers: Vec::new(),
             },
+            optical_frontier: None,
         };
         let raw = forged.to_json_bytes()?;
         let sanitized = MobilePostureState::from_json_bytes(&raw)?;
@@ -4876,6 +4915,66 @@ mod posture_tests {
         ] {
             assert!(posture.apply_dtn_telemetry_wire(bad).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn mobile_posture_preserves_zero_rf_optical_frontier_across_airgap_and_rejects_forged_json()
+    -> Result<(), MobileError> {
+        let mut posture = MobilePostureState::default();
+        posture.apply_airgap(AirgapSurfaceView::from_posture(
+            EgressTier::LanVpnMesh,
+            srx_proto::HostRadioAdvisory::Partial,
+        ));
+        let sheet =
+            OpticalFrontierSurfaceView::try_new("ws-airgap-22", "aaaaaaaaaaaa", 3, true, false)
+                .map_err(MobileError::Codec)?;
+        posture.apply_optical_frontier(sheet)?;
+        assert_eq!(
+            posture.optical_frontier_summary().as_deref(),
+            Some("[QR:3/3 SIG:VERIFIED] ws-airgap-22 @ aaaaaaaaaaaa")
+        );
+
+        // Switching to AirgapLocal preserves zero-RF optical QR sheet and enforces AIRGAP flag.
+        posture.apply_airgap(AirgapSurfaceView::from_posture(
+            EgressTier::AirgapLocal,
+            srx_proto::HostRadioAdvisory::Partial,
+        ));
+        assert_eq!(
+            posture.optical_frontier_summary().as_deref(),
+            Some("[QR:3/3 SIG:VERIFIED AIRGAP] ws-airgap-22 @ aaaaaaaaaaaa")
+        );
+
+        // Round-trip JSON preserves valid sheet with synced airgap flag.
+        let wire = posture.to_json_bytes()?;
+        let decoded = MobilePostureState::from_json_bytes(&wire)?;
+        assert_eq!(
+            decoded.optical_frontier_summary().as_deref(),
+            Some("[QR:3/3 SIG:VERIFIED AIRGAP] ws-airgap-22 @ aaaaaaaaaaaa")
+        );
+
+        // Forged JSON containing unsafe workspace_id is dropped fail-closed.
+        let mut forged: serde_json::Value =
+            serde_json::from_slice(&wire).map_err(|e| MobileError::Codec(e.to_string()))?;
+        forged["optical_frontier"]["workspace_id"] = serde_json::json!("ws<script>");
+        let forged_bytes =
+            serde_json::to_vec(&forged).map_err(|e| MobileError::Codec(e.to_string()))?;
+        let cleaned = MobilePostureState::from_json_bytes(&forged_bytes)?;
+        assert!(cleaned.optical_frontier.is_none());
+
+        // Invalid sheet rejected by apply_optical_frontier without mutating posture.
+        let bad_sheet = OpticalFrontierSurfaceView {
+            workspace_id: "ws-bad\u{202E}".to_owned(),
+            repo_head_short: "deadbeef".to_owned(),
+            frame_count: 1,
+            signature_verified: true,
+            airgap_enforced: true,
+        };
+        assert!(posture.apply_optical_frontier(bad_sheet).is_err());
+        assert!(posture.optical_frontier.is_some());
+
+        posture.clear_optical_frontier();
+        assert!(posture.optical_frontier_summary().is_none());
         Ok(())
     }
 }
@@ -5512,16 +5611,20 @@ mod sse_and_escape_tests {
 
         assert!(MobileBrowserGuard::build_media_preview_req("../secret.pdf", 512, 512, 0).is_err());
         assert!(MobileBrowserGuard::build_media_preview_req("docs/spec.pdf", 0, 512, 0).is_err());
-        assert!(MobileBrowserGuard::build_media_preview_req("docs/spec.pdf", 512, 512, 4097).is_err());
+        assert!(
+            MobileBrowserGuard::build_media_preview_req("docs/spec.pdf", 512, 512, 4097).is_err()
+        );
         let media = MobileBrowserGuard::build_media_preview_req("docs/spec.pdf", 512, 512, 2)
             .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(media.page_index, 2);
 
         assert!(MobileDesignOverlayState::build_toggle_req("A", true).is_err());
         assert!(MobileDesignOverlayState::build_toggle_req("X", false).is_err());
-        assert!(MobileDesignOverlayState::build_toggle_req("reset", false)
-            .unwrap_or_else(|e| panic!("{e}"))
-            .reset);
+        assert!(
+            MobileDesignOverlayState::build_toggle_req("reset", false)
+                .unwrap_or_else(|e| panic!("{e}"))
+                .reset
+        );
         assert!(MobileDesignOverlayState::build_sourcemap_req("../app.map", 1, 2, false).is_err());
         assert!(MobileDesignOverlayState::build_sourcemap_req("dist/app.map", 1, 2, true).is_err());
         assert!(MobileDesignOverlayState::build_sourcemap_req("dist/app.map", 1, 2, false).is_ok());

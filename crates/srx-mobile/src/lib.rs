@@ -63,7 +63,8 @@ pub use security::{
 };
 pub use srx_kit::{
     AirgapSurfaceView, EvalCaseSummary, EvalGateStatus, EvalGateView, MeshBannerState,
-    MeshPeerBadge, MeshUiIntent, ProximitySurfaceView,
+    MeshPeerBadge, MeshUiIntent, OPTICAL_FRONTIER_MAX_FRAMES, OpticalFrontierSurfaceView,
+    ProximitySurfaceView,
 };
 pub use srx_proto::{MAX_PUSH_BOX_TTL_NS, clear_event_signing_bytes_v2};
 pub use types::{
