@@ -573,6 +573,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Crosses 1,004 registered clean-room tool dossiers (6896a8abf) and propagates pill radius, pill padding metrics, and System polarity default (53545029f).",
         local_cmd: "cargo xtask docs check",
     },
+    Act1ProofAnchor {
+        title: "Native Pure-Rust glm4/glm4moe GGUF, Live Roam E2E & iroh P2P stdio Bridge",
+        commit_ref: "e9d38a3ea",
+        anchor_rel: "crates/srx-llm/tests/gqa_parity.rs",
+        boundary: "Adds native pure-Rust glm4 and glm4moe GGUF inference with Glm4 chat template (e9d38a3ea), bridges live iroh P2P transport into srx-collab-worker stdio IPC (a8249aec9), wires live Roam desktop/TUI/Web/Mobile parity (5b54aba57), and adds live DAP/REPL PTY launch with typing-triggered edit predictions (565393b39).",
+        local_cmd: "cargo test -p srx-llm --test gqa_parity",
+    },
+    Act1ProofAnchor {
+        title: "CMD_SESSION_READ_V2, PTY_CURSOR_V1, Custody Locks & Hardened Relay/Sandbox",
+        commit_ref: "b89a506ae",
+        anchor_rel: "crates/srx-proto/src/lib.rs",
+        boundary: "Wires CMD_SESSION_READ_V2, PTY_CURSOR_V1 (1 << 45), and TerminalCursorTracker across srxd, TUI, Web, and Mobile (69e1cb44f, 08dc9dcd4, b89a506ae), enforces per-db File::try_lock custody and 0600 sidecars (7b4e72e42), streams 64 KiB media with SseFanoutHub (bc84ecef7), and adds CSPRNG forward_uuid preview origins (b8bb444cb).",
+        local_cmd: "cargo test -p srx-proto",
+    },
+    Act1ProofAnchor {
+        title: "Prangri M3B Controls, Live EscPrecedence & Multi-Surface Browser/Design Parity",
+        commit_ref: "1842c64c6",
+        anchor_rel: "crates/srx-kit/src/lib.rs",
+        boundary: "Adopts Prangri M3B controls with live EscPrecedence (1842c64c6), wires browser history/close/resize/input, media preview, design overlays, and PDF paging across CLI/TUI/UI/Web (92178a3e9, eed5437b4), adds zero-JS orca.yaml preview and live srxd Web/GPUI E2E (1a9a4969d), and rejects leaf symlink binaries in srx mcp add (92cb1d7c8).",
+        local_cmd: "cargo test -p srx-kit",
+    },
+    Act1ProofAnchor {
+        title: "Wave 1B Outbound ACP Client, srx mcp serve, OAuth 2.1 PKCE & MCP 2025-11-25",
+        commit_ref: "50d23780d",
+        anchor_rel: "crates/srx/src/main.rs",
+        boundary: "Implements Wave 1B outbound ACP client, srx mcp serve, OAuth 2.1 PKCE/RFC 9728 broker, and MCP 2025-11-25 reverse-RPCs (50d23780d), alongside Cyber Roll, Cyber Cross (64-game, 16-kata suite, 318be7ed7), and PBR v3.1 flagship polish (536f3ba21).",
+        local_cmd: "cargo test -p srx --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -619,7 +647,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 80);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 84);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -706,6 +734,10 @@ mod tests {
             "TOCTOU symlinks",
             "get-page and run-query",
             "1,004 registered",
+            "glm4 and glm4moe",
+            "CMD_SESSION_READ_V2",
+            "EscPrecedence",
+            "OAuth 2.1 PKCE",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
