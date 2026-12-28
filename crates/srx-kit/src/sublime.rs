@@ -142,6 +142,15 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "jump_back" => Some("editor.jump_back"),
         "jump_forward" => Some("editor.jump_forward"),
         "replace_in_files" => Some("find.replace_in_files"),
+        "toggle_block_comment" => Some("editor.toggle_block_comment"),
+        "expand_selection_to_indentation" => Some("editor.expand_selection_to_indentation"),
+        "expand_selection_to_quotes" => Some("editor.expand_selection_to_quotes"),
+        "save_all" => Some("file.save_all"),
+        "revert" => Some("file.revert"),
+        "close_all" => Some("editor.close_all_tabs"),
+        "copy_path" => Some("file.copy_path"),
+        "show_at_center" => Some("view.center_cursor"),
+        "scroll_lines" => Some("view.scroll_line_down"),
         _ => None,
     }
 }
@@ -223,6 +232,15 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.jump_back"
             | "editor.jump_forward"
             | "find.replace_in_files"
+            | "editor.toggle_block_comment"
+            | "editor.expand_selection_to_indentation"
+            | "editor.expand_selection_to_quotes"
+            | "file.save_all"
+            | "file.revert"
+            | "editor.close_all_tabs"
+            | "file.copy_path"
+            | "view.center_cursor"
+            | "view.scroll_line_down"
     )
 }
 
@@ -2328,6 +2346,31 @@ command = "editor.add_next_match"
             ("jump_back", "editor.jump_back"),
             ("jump_forward", "editor.jump_forward"),
             ("replace_in_files", "find.replace_in_files"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+    }
+
+    #[test]
+    fn wave5o_block_comment_expansion_and_file_lifecycle_mappings() {
+        let cases = [
+            ("toggle_block_comment", "editor.toggle_block_comment"),
+            (
+                "expand_selection_to_indentation",
+                "editor.expand_selection_to_indentation",
+            ),
+            (
+                "expand_selection_to_quotes",
+                "editor.expand_selection_to_quotes",
+            ),
+            ("save_all", "file.save_all"),
+            ("revert", "file.revert"),
+            ("close_all", "editor.close_all_tabs"),
+            ("copy_path", "file.copy_path"),
+            ("show_at_center", "view.center_cursor"),
+            ("scroll_lines", "view.scroll_line_down"),
         ];
         for (sub_cmd, srx_cmd) in cases {
             assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));

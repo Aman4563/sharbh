@@ -653,6 +653,206 @@ impl MultiCursorState {
         Ok((edits, after))
     }
 
+    /// Toggles block comments (`open` / `close`) around each selection, or the trimmed line
+    /// content for empty carets (inserting `"{open}  {close}"` on blank lines).
+    pub fn build_toggle_block_comment_edits(
+        &self,
+        buf: &RopeBuffer,
+        open: &str,
+        close: &str,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        if open.is_empty() || close.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let open_chars: Vec<char> = open.chars().collect();
+        let close_chars: Vec<char> = close.chars().collect();
+        let open_len = open_chars.len();
+        let close_len = close_chars.len();
+        let total = buf.len_chars().0 as usize;
+
+        let mut normalized = self.clone();
+        normalized.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let mut order: Vec<usize> = (0..normalized.selections.len()).collect();
+        order.sort_by_key(|&i| normalized.selections[i].ordered().0.0);
+
+        let mut edits = Vec::new();
+        let mut next_sels = Vec::with_capacity(order.len());
+        let mut delta: i128 = 0;
+
+        for idx in order {
+            let sel = normalized.selections[idx];
+            let (mut sc, mut ec) = sel.ordered();
+            let was_empty = sc == ec;
+            let mut blank_insert = false;
+            if was_empty {
+                let sb = buf.char_to_byte(sc)?;
+                let line = buf.byte_to_line(sb)? as usize;
+                let line_start = buf.rope.line_to_char(line);
+                let line_end = if line + 1 < buf.len_lines() as usize {
+                    buf.rope.line_to_char(line + 1)
+                } else {
+                    total
+                };
+                let mut body_end = line_end;
+                while body_end > line_start {
+                    let ch = buf.rope.char(body_end - 1);
+                    if ch == '\n' || ch == '\r' {
+                        body_end -= 1;
+                    } else {
+                        break;
+                    }
+                }
+                let mut ts = line_start;
+                while ts < body_end && buf.rope.char(ts).is_whitespace() {
+                    ts += 1;
+                }
+                let mut te = body_end;
+                while te > ts && buf.rope.char(te - 1).is_whitespace() {
+                    te -= 1;
+                }
+                if ts == te {
+                    blank_insert = true;
+                } else {
+                    sc = CharOffset(ts as u64);
+                    ec = CharOffset(te as u64);
+                }
+            }
+
+            let s_idx = (sc.0 as usize).min(total);
+            let e_idx = (ec.0 as usize).min(total);
+
+            if blank_insert {
+                let replacement = format!("{open}  {close}");
+                let rep_chars = replacement.chars().count() as i128;
+                let sb = buf.char_to_byte(CharOffset(s_idx as u64))?;
+                edits.push(TextEdit {
+                    range: sb..sb,
+                    replacement,
+                });
+                let new_caret =
+                    CharOffset((s_idx as i128 + delta + open_len as i128 + 1).max(0) as u64);
+                next_sels.push(CursorSelection::caret(new_caret));
+                delta = delta.saturating_add(rep_chars);
+                continue;
+            }
+
+            let selected: Vec<char> = buf.rope.slice(s_idx..e_idx).chars().collect();
+            let inside_wrapped = selected.len() >= open_len + close_len
+                && selected[..open_len] == open_chars[..]
+                && selected[selected.len() - close_len..] == close_chars[..];
+            let outside_exact = !inside_wrapped
+                && s_idx >= open_len
+                && e_idx + close_len <= total
+                && buf
+                    .rope
+                    .slice(s_idx - open_len..s_idx)
+                    .chars()
+                    .eq(open_chars.iter().copied())
+                && buf
+                    .rope
+                    .slice(e_idx..e_idx + close_len)
+                    .chars()
+                    .eq(close_chars.iter().copied());
+            let outside_padded = !inside_wrapped
+                && !outside_exact
+                && s_idx > open_len
+                && e_idx + close_len < total
+                && buf.rope.char(s_idx - 1) == ' '
+                && buf.rope.char(e_idx) == ' '
+                && buf
+                    .rope
+                    .slice(s_idx - 1 - open_len..s_idx - 1)
+                    .chars()
+                    .eq(open_chars.iter().copied())
+                && buf
+                    .rope
+                    .slice(e_idx + 1..e_idx + 1 + close_len)
+                    .chars()
+                    .eq(close_chars.iter().copied());
+
+            if inside_wrapped {
+                let mut inner_start = open_len;
+                let mut inner_end = selected.len() - close_len;
+                if inner_end >= inner_start + 2
+                    && selected[inner_start] == ' '
+                    && selected[inner_end - 1] == ' '
+                {
+                    inner_start += 1;
+                    inner_end -= 1;
+                }
+                let replacement: String = selected[inner_start..inner_end].iter().collect();
+                let rep_chars = replacement.chars().count() as i128;
+                let orig_chars = (e_idx - s_idx) as i128;
+                let sb = buf.char_to_byte(CharOffset(s_idx as u64))?;
+                let eb = buf.char_to_byte(CharOffset(e_idx as u64))?;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement,
+                });
+                let new_start = CharOffset((s_idx as i128 + delta).max(0) as u64);
+                let new_end = CharOffset((s_idx as i128 + delta + rep_chars).max(0) as u64);
+                next_sels.push(CursorSelection {
+                    anchor: new_start,
+                    head: new_end,
+                    preferred_col: None,
+                });
+                delta = delta.saturating_add(rep_chars - orig_chars);
+            } else if outside_exact || outside_padded {
+                let pad = usize::from(outside_padded);
+                let rep_start = s_idx - open_len - pad;
+                let rep_end = e_idx + close_len + pad;
+                let replacement = buf.rope.slice(s_idx..e_idx).to_string();
+                let rep_chars = replacement.chars().count() as i128;
+                let orig_chars = (rep_end - rep_start) as i128;
+                let sb = buf.char_to_byte(CharOffset(rep_start as u64))?;
+                let eb = buf.char_to_byte(CharOffset(rep_end as u64))?;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement,
+                });
+                let new_start = CharOffset((rep_start as i128 + delta).max(0) as u64);
+                let new_end = CharOffset((rep_start as i128 + delta + rep_chars).max(0) as u64);
+                next_sels.push(CursorSelection {
+                    anchor: new_start,
+                    head: new_end,
+                    preferred_col: None,
+                });
+                delta = delta.saturating_add(rep_chars - orig_chars);
+            } else {
+                let body: String = selected.iter().collect();
+                let replacement = format!("{open} {body} {close}");
+                let rep_chars = replacement.chars().count() as i128;
+                let orig_chars = (e_idx - s_idx) as i128;
+                let sb = buf.char_to_byte(CharOffset(s_idx as u64))?;
+                let eb = buf.char_to_byte(CharOffset(e_idx as u64))?;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement,
+                });
+                let inner_offset = open_len as i128 + 1;
+                let new_start = CharOffset((s_idx as i128 + delta + inner_offset).max(0) as u64);
+                let new_end =
+                    CharOffset((s_idx as i128 + delta + inner_offset + orig_chars).max(0) as u64);
+                next_sels.push(CursorSelection {
+                    anchor: new_start,
+                    head: new_end,
+                    preferred_col: None,
+                });
+                delta = delta.saturating_add(rep_chars - orig_chars);
+            }
+        }
+
+        edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.0));
+        let mut after = Self {
+            selections: next_sels,
+            primary: normalized
+                .primary
+                .min(normalized.selections.len().saturating_sub(1)),
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
     /// Duplicates each non-empty selection in place, or each empty caret's full line below.
     pub fn build_duplicate_edits(
         &self,
@@ -1174,6 +1374,166 @@ impl MultiCursorState {
                 head: CharOffset(new_end),
                 preferred_col: None,
             });
+        }
+        self.selections = next;
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
+    /// Expands every selection to contiguous lines with equal or deeper indentation.
+    pub fn expand_selection_to_indentation(
+        &mut self,
+        buf: &RopeBuffer,
+    ) -> Result<bool, BufferError> {
+        let line_count = buf.len_lines() as usize;
+        if line_count == 0 {
+            return Ok(false);
+        }
+        let line_indent = |ln: usize| -> Option<usize> {
+            let start = buf.rope.line_to_char(ln);
+            let end = if ln + 1 < line_count {
+                buf.rope.line_to_char(ln + 1)
+            } else {
+                buf.len_chars().0 as usize
+            };
+            let mut width = 0usize;
+            for idx in start..end {
+                match buf.rope.char(idx) {
+                    ' ' => width = width.saturating_add(1),
+                    '\t' => width = width.saturating_add(4),
+                    '\n' | '\r' => return None,
+                    _ => return Some(width),
+                }
+            }
+            None
+        };
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        let total_chars = buf.len_chars().0;
+        let mut next = Vec::with_capacity(self.selections.len());
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            let start_line = buf.byte_to_line(sb)? as usize;
+            let mut end_line = buf.byte_to_line(eb)? as usize;
+            let end_line_ch = buf.rope.line_to_char(end_line) as u64;
+            if !sel.is_empty() && end_line > start_line && ec.0 == end_line_ch {
+                end_line -= 1;
+            }
+            let target_indent = (start_line..=end_line)
+                .filter_map(line_indent)
+                .min()
+                .unwrap_or(0);
+            let mut top = start_line;
+            while top > 0 {
+                match line_indent(top - 1) {
+                    None => top -= 1,
+                    Some(w) if w >= target_indent => top -= 1,
+                    Some(_) => break,
+                }
+            }
+            while top < start_line && line_indent(top).is_none() {
+                top += 1;
+            }
+            let mut bot = end_line;
+            while bot + 1 < line_count {
+                match line_indent(bot + 1) {
+                    None => bot += 1,
+                    Some(w) if w >= target_indent => bot += 1,
+                    Some(_) => break,
+                }
+            }
+            while bot > end_line && line_indent(bot).is_none() {
+                bot -= 1;
+            }
+            let new_start = buf.rope.line_to_char(top) as u64;
+            let new_end = if bot + 1 < line_count {
+                buf.rope.line_to_char(bot + 1) as u64
+            } else {
+                total_chars
+            };
+            next.push(CursorSelection {
+                anchor: CharOffset(new_start),
+                head: CharOffset(new_end),
+                preferred_col: None,
+            });
+        }
+        self.selections = next;
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
+    /// Expands every selection to the innermost enclosing matching quote pair (`"`, `'`, `` ` ``).
+    /// First call selects inside the quotes; second call includes the quote delimiters.
+    pub fn expand_selection_to_quotes(&mut self, buf: &RopeBuffer) -> Result<bool, BufferError> {
+        const MAX_QUOTE_WINDOW: usize = 4_096;
+        let line_count = buf.len_lines() as usize;
+        if line_count == 0 {
+            return Ok(false);
+        }
+        let total = buf.len_chars().0 as usize;
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        let mut next = Vec::with_capacity(self.selections.len());
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let s_idx = (sc.0 as usize).min(total);
+            let e_idx = (ec.0 as usize).min(total);
+            let sb = buf.char_to_byte(CharOffset(s_idx as u64))?;
+            let line = buf.byte_to_line(sb)? as usize;
+            let line_start = buf.rope.line_to_char(line);
+            let line_end = if line + 1 < line_count {
+                buf.rope.line_to_char(line + 1)
+            } else {
+                total
+            };
+            let win_start = line_start.max(s_idx.saturating_sub(MAX_QUOTE_WINDOW));
+            let win_end = line_end.min(e_idx.saturating_add(MAX_QUOTE_WINDOW));
+            let window: Vec<char> = buf.rope.slice(win_start..win_end).chars().collect();
+
+            let mut pairs: Vec<(usize, usize)> = Vec::new();
+            let mut open_quote: Option<(char, usize)> = None;
+            let mut i = 0usize;
+            while i < window.len() {
+                let ch = window[i];
+                if ch == '\\' && i + 1 < window.len() {
+                    i += 2;
+                    continue;
+                }
+                if ch == '"' || ch == '\'' || ch == '`' {
+                    match open_quote {
+                        None => open_quote = Some((ch, win_start + i)),
+                        Some((q, oi)) if q == ch => {
+                            pairs.push((oi, win_start + i));
+                            open_quote = None;
+                        }
+                        Some(_) => {}
+                    }
+                }
+                i += 1;
+            }
+
+            let mut best: Option<(usize, usize)> = None;
+            for (oi, ci) in pairs {
+                let inside = s_idx > oi && e_idx <= ci;
+                let exact_inner = s_idx == oi + 1 && e_idx == ci;
+                if inside && !exact_inner {
+                    best = Some((oi + 1, ci));
+                } else if exact_inner {
+                    best = Some((oi, ci + 1));
+                }
+            }
+
+            if let Some((ns, ne)) = best {
+                next.push(CursorSelection {
+                    anchor: CharOffset(ns as u64),
+                    head: CharOffset(ne as u64),
+                    preferred_col: None,
+                });
+            } else {
+                next.push(*sel);
+            }
         }
         self.selections = next;
         self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
@@ -3866,6 +4226,25 @@ pub fn comment_prefix_for_path(rel_path: &str) -> &'static str {
     }
 }
 
+/// Returns the block comment `(open, close)` delimiters for `rel_path`.
+pub fn block_comment_delimiters_for_path(rel_path: &str) -> (&'static str, &'static str) {
+    let base = rel_path.rsplit(['/', '\\']).next().unwrap_or(rel_path);
+    let ext = base
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "html" | "htm" | "xml" | "svg" | "md" | "markdown" | "mdx" | "vue" | "svelte" => {
+            ("<!--", "-->")
+        }
+        "py" | "pyi" => ("\"\"\"", "\"\"\""),
+        "hs" => ("{-", "-}"),
+        "ml" | "mli" | "pas" => ("(*", "*)"),
+        "lua" => ("--[[", "]]"),
+        _ => ("/*", "*/"),
+    }
+}
+
 fn strip_eol(raw: &str) -> &str {
     raw.strip_suffix("\r\n")
         .or_else(|| raw.strip_suffix('\n'))
@@ -4526,6 +4905,79 @@ mod wave5h_tests {
             find_companion_file("web/util.test.ts", &files).as_deref(),
             Some("web/util.ts")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn wave5o_block_comment_and_indentation_quote_expansion()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(block_comment_delimiters_for_path("main.rs"), ("/*", "*/"));
+        assert_eq!(
+            block_comment_delimiters_for_path("page.html"),
+            ("<!--", "-->")
+        );
+        assert_eq!(
+            block_comment_delimiters_for_path("script.py"),
+            ("\"\"\"", "\"\"\"")
+        );
+        assert_eq!(block_comment_delimiters_for_path("Mod.hs"), ("{-", "-}"));
+        assert_eq!(block_comment_delimiters_for_path("lib.ml"), ("(*", "*)"));
+        assert_eq!(
+            block_comment_delimiters_for_path("init.lua"),
+            ("--[[", "]]")
+        );
+
+        // Wrap and unwrap block comment around selection.
+        let mut buf = RopeBuffer::from_str("let x = foo_bar;");
+        let mut cursors = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(8),
+            head: CharOffset(15),
+            preferred_col: None,
+        });
+        let rev0 = buf.rev();
+        let (edits, next) = cursors.build_toggle_block_comment_edits(&buf, "/*", "*/")?;
+        let rev1 = buf.apply_batch(rev0, &edits)?;
+        assert_eq!(buf.line_utf8(0).as_deref(), Some("let x = /* foo_bar */;"));
+        cursors = next;
+        let (edits2, _) = cursors.build_toggle_block_comment_edits(&buf, "/*", "*/")?;
+        buf.apply_batch(rev1, &edits2)?;
+        assert_eq!(buf.line_utf8(0).as_deref(), Some("let x = foo_bar;"));
+
+        // Wrap blank line with empty caret.
+        let mut blank = RopeBuffer::from_str("  \n");
+        let blank_cur = MultiCursorState::new(CursorSelection::caret(CharOffset(1)));
+        let (bedits, bnext) = blank_cur.build_toggle_block_comment_edits(&blank, "<!--", "-->")?;
+        blank.apply_batch(blank.rev(), &bedits)?;
+        assert_eq!(blank.line_utf8(0).as_deref(), Some(" <!--  --> \n"));
+        assert_eq!(bnext.selections[0].head, CharOffset(6));
+
+        // Expand selection to indentation (does not swallow blank lines before sibling block).
+        let indent_buf = RopeBuffer::from_str(
+            "fn a() {\n    let x = 1;\n    let y = 2;\n}\n\nfn b() {\n    let z = 3;\n}\n",
+        );
+        let mut icur = MultiCursorState::new(CursorSelection::caret(CharOffset(13)));
+        assert!(icur.expand_selection_to_indentation(&indent_buf)?);
+        let (s, e) = icur.selections[0].ordered();
+        let sb = indent_buf.char_to_byte(s)?;
+        let eb = indent_buf.char_to_byte(e)?;
+        assert_eq!(
+            indent_buf.slice_utf8(sb..eb)?,
+            "    let x = 1;\n    let y = 2;\n"
+        );
+
+        // Escape-aware quote expansion: inner first, then including quotes.
+        let qbuf = RopeBuffer::from_str("let s = \"hello \\\"world\\\"\";");
+        let mut qcur = MultiCursorState::new(CursorSelection::caret(CharOffset(12)));
+        assert!(qcur.expand_selection_to_quotes(&qbuf)?);
+        let (qs, qe) = qcur.selections[0].ordered();
+        let qsb = qbuf.char_to_byte(qs)?;
+        let qeb = qbuf.char_to_byte(qe)?;
+        assert_eq!(qbuf.slice_utf8(qsb..qeb)?, "hello \\\"world\\\"");
+        assert!(qcur.expand_selection_to_quotes(&qbuf)?);
+        let (qs2, qe2) = qcur.selections[0].ordered();
+        let qsb2 = qbuf.char_to_byte(qs2)?;
+        let qeb2 = qbuf.char_to_byte(qe2)?;
+        assert_eq!(qbuf.slice_utf8(qsb2..qeb2)?, "\"hello \\\"world\\\"\"");
         Ok(())
     }
 }
