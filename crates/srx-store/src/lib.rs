@@ -31,8 +31,9 @@ pub use ddl::{
     KERNEL_V9_TABLE_COUNT, KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_TABLE_COUNT,
     KERNEL_V10_USER_VERSION, KERNEL_V11_DDL, KERNEL_V11_TABLE_COUNT, KERNEL_V11_USER_VERSION,
     KERNEL_V12_DDL, KERNEL_V12_TABLE_COUNT, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
-    KERNEL_V13_TABLE_COUNT, KERNEL_V13_USER_VERSION, open_db_nofollow,
-    prepare_db_and_sidecars_0600, store_custody_fence_contention_total, verify_sidecars_0600_lstat,
+    KERNEL_V13_TABLE_COUNT, KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_TABLE_COUNT,
+    KERNEL_V14_USER_VERSION, open_db_nofollow, prepare_db_and_sidecars_0600,
+    store_custody_fence_contention_total, verify_sidecars_0600_lstat,
 };
 pub use identity_db::{
     FederatedBindingRow, IDENTITY_V1_DDL, IDENTITY_V1_USER_VERSION, IDENTITY_V2_DDL,

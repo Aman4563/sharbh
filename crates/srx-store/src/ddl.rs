@@ -466,8 +466,11 @@ pub const KERNEL_V12_USER_VERSION: u32 = 12;
 /// `srx-kernel.db` schema version for `worktree_leases` crash-recovery reaper (`Phase 1A`).
 pub const KERNEL_V13_USER_VERSION: u32 = 13;
 
-/// Active `srx-kernel.db` schema version (`user_version = 13`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V13_USER_VERSION;
+/// `srx-kernel.db` schema version for `replay_turns_v2` and `shadow_outbox` (`ADR-0038`).
+pub const KERNEL_V14_USER_VERSION: u32 = 14;
+
+/// Active `srx-kernel.db` schema version (`user_version = 14`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V14_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -504,6 +507,9 @@ pub const KERNEL_V12_TABLE_COUNT: usize = 77;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 13` (`77 + 1`).
 pub const KERNEL_V13_TABLE_COUNT: usize = 78;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 14` (`78 + 2`).
+pub const KERNEL_V14_TABLE_COUNT: usize = 80;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -999,6 +1005,44 @@ CREATE INDEX idx_worktree_leases_active
 CREATE UNIQUE INDEX idx_worktree_leases_active_path
     ON worktree_leases (worktree_path)
     WHERE released_ns IS NULL;
+"#;
+
+/// `v13 -> v14` boundary replay turns and pre-injection shadow outbox (`ADR-0038`).
+pub const KERNEL_V14_DDL: &str = r#"
+CREATE TABLE replay_turns_v2 (
+    turn_id BLOB PRIMARY KEY CHECK (length(turn_id) = 16),
+    session_id BLOB NOT NULL CHECK (length(session_id) = 16),
+    parent_turn_id BLOB CHECK (parent_turn_id IS NULL OR length(parent_turn_id) = 16),
+    turn_seq INTEGER NOT NULL CHECK (turn_seq >= 0),
+    exec_mode TEXT NOT NULL CHECK (exec_mode IN ('stub_replayed', 're_executed_live')),
+    worktree_oid BLOB NOT NULL CHECK (length(worktree_oid) = 32),
+    tape_cas_digest BLOB NOT NULL CHECK (length(tape_cas_digest) = 32),
+    env_canon_sha256 BLOB NOT NULL CHECK (length(env_canon_sha256) = 32),
+    created_ns INTEGER NOT NULL,
+    UNIQUE (session_id, turn_seq)
+) STRICT;
+
+CREATE INDEX idx_replay_turns_v2_parent
+    ON replay_turns_v2 (session_id, parent_turn_id);
+
+CREATE TABLE shadow_outbox (
+    outbox_id BLOB PRIMARY KEY CHECK (length(outbox_id) = 16),
+    session_id BLOB NOT NULL CHECK (length(session_id) = 16),
+    branch_id BLOB NOT NULL CHECK (length(branch_id) = 16),
+    idempotency_key BLOB NOT NULL CHECK (length(idempotency_key) = 32),
+    tool_name TEXT NOT NULL,
+    mcp_read_only_hint_ignored INTEGER NOT NULL DEFAULT 1 CHECK (mcp_read_only_hint_ignored = 1),
+    payload_cas_digest BLOB NOT NULL CHECK (length(payload_cas_digest) = 32),
+    payload_blake3 BLOB NOT NULL CHECK (length(payload_blake3) = 32),
+    state TEXT NOT NULL CHECK (state IN ('trapped', 'promoting', 'promoted', 'ambiguous', 'discarded')),
+    approval_receipt_id BLOB CHECK (approval_receipt_id IS NULL OR length(approval_receipt_id) = 16),
+    created_ns INTEGER NOT NULL,
+    updated_ns INTEGER NOT NULL,
+    UNIQUE (session_id, idempotency_key)
+) STRICT;
+
+CREATE INDEX idx_shadow_outbox_branch_state
+    ON shadow_outbox (branch_id, state);
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

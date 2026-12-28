@@ -9,8 +9,9 @@ use crate::ddl::{
     KERNEL_V7_USER_VERSION, KERNEL_V8_DDL, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL,
     KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_USER_VERSION, KERNEL_V11_DDL,
     KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
-    KERNEL_V13_USER_VERSION, apply_pragmas, is_invisible_format, open_db_nofollow,
-    prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
+    KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, apply_pragmas,
+    is_invisible_format, open_db_nofollow, prepare_db_and_sidecars_0600,
+    verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
@@ -31,7 +32,8 @@ use srx_kernel::{
 use srx_kernel::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
     PlanItemId, PlanOverlayMismatch, PluginCrlState, PluginLifecycleState,
-    PluginRevocationTargetKind, TrustRank,
+    PluginRevocationTargetKind, ReplayExecMode, ReplayTurnRecordV2, ShadowOutboxEntry,
+    ShadowOutboxState, TrustRank,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -626,10 +628,10 @@ impl KernelStore {
                     }
                     if live_ver == 0 {
                         conn.execute_batch(&format!(
-                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n{KERNEL_V11_DDL}\n{KERNEL_V12_DDL}\n{KERNEL_V13_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
+                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n{KERNEL_V11_DDL}\n{KERNEL_V12_DDL}\n{KERNEL_V13_DDL}\n{KERNEL_V14_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
                         ))
                         .map_err(|e| {
-                            KernelError::Storage(format!("kernel v13 init failed: {e}"))
+                            KernelError::Storage(format!("kernel v14 init failed: {e}"))
                         })?;
                     }
                     Ok(())
@@ -1523,6 +1525,70 @@ impl KernelStore {
                                 conn,
                                 backup_path_created,
                                 KernelError::Storage(format!("kernel v12->v13 commit failed: {e}")),
+                            );
+                        }
+                    }
+                    Err(e) => return restore_backup(conn, backup_path_created, e),
+                }
+            }
+            let ver_after_v13: u32 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .map_err(|e| {
+                    KernelError::Storage(format!("read user_version after v13 failed: {e}"))
+                })?;
+            if ver_after_v13 == KERNEL_V13_USER_VERSION {
+                if let Err(e) = conn.execute_batch("BEGIN IMMEDIATE;") {
+                    return restore_backup(
+                        conn,
+                        backup_path_created,
+                        KernelError::Storage(format!("kernel v13->v14 begin failed: {e}")),
+                    );
+                }
+                let result = (|| -> Result<(), KernelError> {
+                    let live_ver: u32 = conn
+                        .pragma_query_value(None, "user_version", |row| row.get(0))
+                        .map_err(|e| {
+                            KernelError::Storage(format!("read user_version failed: {e}"))
+                        })?;
+                    if live_ver > KERNEL_SCHEMA_VERSION {
+                        return Err(KernelError::Storage(format!(
+                            "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+                        )));
+                    }
+                    if live_ver == KERNEL_V13_USER_VERSION {
+                        conn.execute_batch(&format!(
+                            "{KERNEL_V14_DDL}\nPRAGMA user_version = {KERNEL_V14_USER_VERSION};"
+                        ))
+                        .map_err(|e| {
+                            KernelError::Storage(format!("kernel v13->v14 ddl failed: {e}"))
+                        })?;
+                        if let Some(ref bpath) = backup_path_created {
+                            let bstr = bpath.to_string_lossy().into_owned();
+                            conn.execute(
+                                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                            )
+                            .map_err(|e| {
+                                KernelError::Storage(format!("store migration backup path: {e}"))
+                            })?;
+                            conn.execute(
+                                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                            )
+                            .map_err(|e| {
+                                KernelError::Storage(format!("store migration completed_ns: {e}"))
+                            })?;
+                        }
+                    }
+                    Ok(())
+                })();
+                match result {
+                    Ok(()) => {
+                        if let Err(e) = conn.execute_batch("COMMIT;") {
+                            return restore_backup(
+                                conn,
+                                backup_path_created,
+                                KernelError::Storage(format!("kernel v13->v14 commit failed: {e}")),
                             );
                         }
                     }
@@ -9712,6 +9778,342 @@ impl KernelStore {
         tx.commit()
             .map_err(|e| KernelError::Storage(format!("commit reap_dead_worktree_leases: {e}")))?;
         Ok(report)
+    }
+
+    /// Appends one boundary replay record to `replay_turns_v2` (`ADR-0038`).
+    pub fn append_replay_turn_v2(&self, row: &ReplayTurnRecordV2) -> Result<(), KernelError> {
+        let turn_seq_i64 = i64::try_from(row.turn_seq)
+            .map_err(|_| KernelError::Storage("replay turn_seq exceeds i64".to_owned()))?;
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO replay_turns_v2 (
+                turn_id, session_id, parent_turn_id, turn_seq, exec_mode,
+                worktree_oid, tape_cas_digest, env_canon_sha256, created_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                row.turn_id.as_slice(),
+                row.session_id.as_slice(),
+                row.parent_turn_id.as_ref().map(|p| p.as_slice()),
+                turn_seq_i64,
+                row.exec_mode.as_str(),
+                row.worktree_oid.as_slice(),
+                row.tape_cas_digest.as_slice(),
+                row.env_canon_sha256.as_slice(),
+                row.created_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("append_replay_turn_v2: {e}")))?;
+        Ok(())
+    }
+
+    /// Lists recorded turns for `session_id` ordered by `turn_seq` (capped at `1024`).
+    pub fn list_replay_turns_v2(
+        &self,
+        session_id: &[u8; 16],
+        limit: usize,
+    ) -> Result<Vec<ReplayTurnRecordV2>, KernelError> {
+        let capped = i64::try_from(limit.min(1_024)).unwrap_or(1_024);
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT turn_id, session_id, parent_turn_id, turn_seq, exec_mode,
+                        worktree_oid, tape_cas_digest, env_canon_sha256, created_ns
+                 FROM replay_turns_v2
+                 WHERE session_id = ?1
+                 ORDER BY turn_seq ASC
+                 LIMIT ?2",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_replay_turns_v2: {e}")))?;
+        let rows = stmt
+            .query_map(params![session_id.as_slice(), capped], |r| {
+                let turn_id_v: Vec<u8> = r.get(0)?;
+                let session_id_v: Vec<u8> = r.get(1)?;
+                let parent_v: Option<Vec<u8>> = r.get(2)?;
+                let turn_seq_i64: i64 = r.get(3)?;
+                let mode_str: String = r.get(4)?;
+                let worktree_v: Vec<u8> = r.get(5)?;
+                let tape_v: Vec<u8> = r.get(6)?;
+                let env_v: Vec<u8> = r.get(7)?;
+                let created_ns: i64 = r.get(8)?;
+                Ok((
+                    turn_id_v,
+                    session_id_v,
+                    parent_v,
+                    turn_seq_i64,
+                    mode_str,
+                    worktree_v,
+                    tape_v,
+                    env_v,
+                    created_ns,
+                ))
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_replay_turns_v2: {e}")))?;
+        let mut out = Vec::new();
+        for item in rows {
+            let (t_v, s_v, p_v, seq_i, mode_s, w_v, tape_v, env_v, created_ns) =
+                item.map_err(|e| KernelError::Storage(format!("row list_replay_turns_v2: {e}")))?;
+            let exec_mode = ReplayExecMode::parse_str(&mode_s).ok_or_else(|| {
+                KernelError::Storage(format!("invalid replay exec_mode: {mode_s}"))
+            })?;
+            let parent_turn_id = match p_v {
+                Some(b) => Some(b.try_into().map_err(|_| {
+                    KernelError::Storage("corrupt parent_turn_id length".to_owned())
+                })?),
+                None => None,
+            };
+            out.push(ReplayTurnRecordV2 {
+                turn_id: t_v
+                    .try_into()
+                    .map_err(|_| KernelError::Storage("corrupt turn_id length".to_owned()))?,
+                session_id: s_v
+                    .try_into()
+                    .map_err(|_| KernelError::Storage("corrupt session_id length".to_owned()))?,
+                parent_turn_id,
+                turn_seq: u64::try_from(seq_i)
+                    .map_err(|_| KernelError::Storage("negative turn_seq".to_owned()))?,
+                exec_mode,
+                worktree_oid: w_v
+                    .try_into()
+                    .map_err(|_| KernelError::Storage("corrupt worktree_oid length".to_owned()))?,
+                tape_cas_digest: tape_v.try_into().map_err(|_| {
+                    KernelError::Storage("corrupt tape_cas_digest length".to_owned())
+                })?,
+                env_canon_sha256: env_v.try_into().map_err(|_| {
+                    KernelError::Storage("corrupt env_canon_sha256 length".to_owned())
+                })?,
+                created_ns,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Queues a pre-injection external call in `shadow_outbox` (`ADR-0038`).
+    ///
+    /// Fails closed unless `mcp_read_only_hint_ignored == true`, `state == Trapped`,
+    /// and `tool_name` is non-empty without control or invisible scalars.
+    pub fn enqueue_shadow_outbox(&self, entry: &ShadowOutboxEntry) -> Result<(), KernelError> {
+        if !entry.mcp_read_only_hint_ignored {
+            return Err(KernelError::Storage(
+                "shadow_outbox must ignore untrusted MCP readOnlyHint".to_owned(),
+            ));
+        }
+        if entry.state != ShadowOutboxState::Trapped {
+            return Err(KernelError::Storage(
+                "shadow_outbox entries must enter in Trapped state".to_owned(),
+            ));
+        }
+        require_clean_text("tool_name", &entry.tool_name)?;
+        if entry.tool_name.len() > 256 {
+            return Err(KernelError::Storage(
+                "tool_name exceeds 256 byte limit".to_owned(),
+            ));
+        }
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO shadow_outbox (
+                outbox_id, session_id, branch_id, idempotency_key, tool_name,
+                mcp_read_only_hint_ignored, payload_cas_digest, payload_blake3,
+                state, approval_receipt_id, created_ns, updated_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                entry.outbox_id.as_slice(),
+                entry.session_id.as_slice(),
+                entry.branch_id.as_slice(),
+                entry.idempotency_key.as_slice(),
+                entry.tool_name,
+                entry.payload_cas_digest.as_slice(),
+                entry.payload_blake3.as_slice(),
+                entry.state.as_str(),
+                entry.approval_receipt_id.as_ref().map(|r| r.as_slice()),
+                entry.created_ns,
+                entry.updated_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("enqueue_shadow_outbox: {e}")))?;
+        Ok(())
+    }
+
+    /// Transitions one `shadow_outbox` row atomically, requiring `approval_receipt_id` for promotion.
+    pub fn transition_shadow_outbox_state(
+        &self,
+        outbox_id: &[u8; 16],
+        expected_state: ShadowOutboxState,
+        next_state: ShadowOutboxState,
+        approval_receipt_id: Option<[u8; 16]>,
+        now_ns: i64,
+    ) -> Result<bool, KernelError> {
+        if matches!(
+            expected_state,
+            ShadowOutboxState::Promoted | ShadowOutboxState::Discarded
+        ) {
+            return Err(KernelError::Storage(format!(
+                "cannot transition out of terminal shadow_outbox state {expected_state:?}"
+            )));
+        }
+        if matches!(
+            next_state,
+            ShadowOutboxState::Promoting | ShadowOutboxState::Promoted
+        ) && approval_receipt_id.is_none()
+        {
+            return Err(KernelError::Storage(
+                "approval_receipt_id is required to promote a shadow_outbox entry".to_owned(),
+            ));
+        }
+        let conn = self.lock()?;
+        let updated = conn
+            .execute(
+                "UPDATE shadow_outbox
+                 SET state = ?1,
+                     approval_receipt_id = COALESCE(?2, approval_receipt_id),
+                     updated_ns = ?3
+                 WHERE outbox_id = ?4 AND state = ?5",
+                params![
+                    next_state.as_str(),
+                    approval_receipt_id.as_ref().map(|r| r.as_slice()),
+                    now_ns,
+                    outbox_id.as_slice(),
+                    expected_state.as_str(),
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("transition_shadow_outbox_state: {e}")))?;
+        Ok(updated > 0)
+    }
+
+    /// Atomically marks all `trapped` sibling-branch outbox rows in `session_id` as `discarded`.
+    pub fn discard_sibling_outboxes(
+        &self,
+        session_id: &[u8; 16],
+        keep_branch_id: &[u8; 16],
+        now_ns: i64,
+    ) -> Result<u64, KernelError> {
+        let conn = self.lock()?;
+        let count = conn
+            .execute(
+                "UPDATE shadow_outbox
+                 SET state = 'discarded', updated_ns = ?1
+                 WHERE session_id = ?2 AND branch_id != ?3 AND state = 'trapped'",
+                params![now_ns, session_id.as_slice(), keep_branch_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("discard_sibling_outboxes: {e}")))?;
+        Ok(count as u64)
+    }
+
+    /// Lists `shadow_outbox` rows for `branch_id`, optionally filtered by `state` (capped at `1024`).
+    pub fn list_shadow_outbox(
+        &self,
+        branch_id: &[u8; 16],
+        state: Option<ShadowOutboxState>,
+        limit: usize,
+    ) -> Result<Vec<ShadowOutboxEntry>, KernelError> {
+        let capped = i64::try_from(limit.min(1_024)).unwrap_or(1_024);
+        let conn = self.lock()?;
+        let mut out = Vec::new();
+        let sql = if state.is_some() {
+            "SELECT outbox_id, session_id, branch_id, idempotency_key, tool_name,
+                    mcp_read_only_hint_ignored, payload_cas_digest, payload_blake3,
+                    state, approval_receipt_id, created_ns, updated_ns
+             FROM shadow_outbox
+             WHERE branch_id = ?1 AND state = ?2
+             ORDER BY created_ns ASC
+             LIMIT ?3"
+        } else {
+            "SELECT outbox_id, session_id, branch_id, idempotency_key, tool_name,
+                    mcp_read_only_hint_ignored, payload_cas_digest, payload_blake3,
+                    state, approval_receipt_id, created_ns, updated_ns
+             FROM shadow_outbox
+             WHERE branch_id = ?1
+             ORDER BY created_ns ASC
+             LIMIT ?2"
+        };
+        let mut stmt = conn
+            .prepare(sql)
+            .map_err(|e| KernelError::Storage(format!("prepare list_shadow_outbox: {e}")))?;
+        let map_row = |r: &rusqlite::Row<'_>| {
+            let outbox_v: Vec<u8> = r.get(0)?;
+            let session_v: Vec<u8> = r.get(1)?;
+            let branch_v: Vec<u8> = r.get(2)?;
+            let idem_v: Vec<u8> = r.get(3)?;
+            let tool_name: String = r.get(4)?;
+            let hint_ignored: i64 = r.get(5)?;
+            let cas_v: Vec<u8> = r.get(6)?;
+            let blake_v: Vec<u8> = r.get(7)?;
+            let state_s: String = r.get(8)?;
+            let receipt_v: Option<Vec<u8>> = r.get(9)?;
+            let created_ns: i64 = r.get(10)?;
+            let updated_ns: i64 = r.get(11)?;
+            Ok((
+                outbox_v,
+                session_v,
+                branch_v,
+                idem_v,
+                tool_name,
+                hint_ignored,
+                cas_v,
+                blake_v,
+                state_s,
+                receipt_v,
+                created_ns,
+                updated_ns,
+            ))
+        };
+        let iter = if let Some(st) = state {
+            stmt.query_map(params![branch_id.as_slice(), st.as_str(), capped], map_row)
+        } else {
+            stmt.query_map(params![branch_id.as_slice(), capped], map_row)
+        }
+        .map_err(|e| KernelError::Storage(format!("query list_shadow_outbox: {e}")))?;
+        for item in iter {
+            let (
+                o_v,
+                s_v,
+                b_v,
+                i_v,
+                tool_name,
+                hint_ignored,
+                cas_v,
+                blake_v,
+                st_s,
+                rec_v,
+                created_ns,
+                updated_ns,
+            ) = item.map_err(|e| KernelError::Storage(format!("row list_shadow_outbox: {e}")))?;
+            let parsed_state = ShadowOutboxState::parse_str(&st_s).ok_or_else(|| {
+                KernelError::Storage(format!("invalid shadow_outbox state: {st_s}"))
+            })?;
+            let approval_receipt_id = match rec_v {
+                Some(b) => Some(b.try_into().map_err(|_| {
+                    KernelError::Storage("corrupt approval_receipt_id length".to_owned())
+                })?),
+                None => None,
+            };
+            out.push(ShadowOutboxEntry {
+                outbox_id: o_v
+                    .try_into()
+                    .map_err(|_| KernelError::Storage("corrupt outbox_id length".to_owned()))?,
+                session_id: s_v
+                    .try_into()
+                    .map_err(|_| KernelError::Storage("corrupt session_id length".to_owned()))?,
+                branch_id: b_v
+                    .try_into()
+                    .map_err(|_| KernelError::Storage("corrupt branch_id length".to_owned()))?,
+                idempotency_key: i_v.try_into().map_err(|_| {
+                    KernelError::Storage("corrupt idempotency_key length".to_owned())
+                })?,
+                tool_name,
+                mcp_read_only_hint_ignored: hint_ignored == 1,
+                payload_cas_digest: cas_v.try_into().map_err(|_| {
+                    KernelError::Storage("corrupt payload_cas_digest length".to_owned())
+                })?,
+                payload_blake3: blake_v.try_into().map_err(|_| {
+                    KernelError::Storage("corrupt payload_blake3 length".to_owned())
+                })?,
+                state: parsed_state,
+                approval_receipt_id,
+                created_ns,
+                updated_ns,
+            });
+        }
+        Ok(out)
     }
 }
 
