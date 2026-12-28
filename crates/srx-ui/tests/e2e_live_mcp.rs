@@ -1316,4 +1316,300 @@ done\n",
         let _ = fs::remove_dir_all(&state_dir);
         let _ = fs::remove_dir_all(&work_dir);
     }
+
+    #[test]
+    fn live_srxd_desktop_orca_worktree_worker_mailbox_gate_and_kiosk_roundtrip() {
+        use srx_proto::{
+            MailboxCheckReq, MailboxSendReq, OrchTaskStatus, WorkerDoneReq, WorkerStartReq,
+        };
+        use std::path::Path;
+
+        let Some(srxd_bin) = find_srxd() else {
+            eprintln!("skipping live_srxd_desktop_orca: sibling srxd binary not yet built");
+            return;
+        };
+
+        let state_dir = temp_dir("orca-ui-s");
+        let work_dir = temp_dir("orca-ui-w");
+
+        // Seed real Git repo with committed HEAD .worktreeinclude + post-commit untracked files.
+        let init_st = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&work_dir)
+            .status()
+            .unwrap_or_else(|e| panic!("git init: {e}"));
+        assert!(init_st.success());
+        for (k, v) in [
+            ("user.name", "Sharbh Test"),
+            ("user.email", "test@sharbh.dev"),
+        ] {
+            let st = Command::new("git")
+                .args(["config", k, v])
+                .current_dir(&work_dir)
+                .status()
+                .unwrap_or_else(|e| panic!("git config {k}: {e}"));
+            assert!(st.success());
+        }
+        fs::write(work_dir.join(".worktreeinclude"), "local/ok.txt\n")
+            .unwrap_or_else(|e| panic!("write .worktreeinclude: {e}"));
+        fs::write(work_dir.join("README.md"), "hello\n")
+            .unwrap_or_else(|e| panic!("write README.md: {e}"));
+        let add_st = Command::new("git")
+            .args(["add", ".worktreeinclude", "README.md"])
+            .current_dir(&work_dir)
+            .status()
+            .unwrap_or_else(|e| panic!("git add: {e}"));
+        assert!(add_st.success());
+        let commit_st = Command::new("git")
+            .args(["commit", "-q", "-m", "seed repo"])
+            .current_dir(&work_dir)
+            .status()
+            .unwrap_or_else(|e| panic!("git commit: {e}"));
+        assert!(commit_st.success());
+
+        // Untracked safe file matched by committed .worktreeinclude + untracked secret file.
+        let local_dir = work_dir.join("local");
+        fs::create_dir_all(&local_dir).unwrap_or_else(|e| panic!("mkdir local: {e}"));
+        fs::write(local_dir.join("ok.txt"), "safe seed\n")
+            .unwrap_or_else(|e| panic!("write local/ok.txt: {e}"));
+        fs::write(work_dir.join(".env"), format!("API_KEY={FAKE_SECRET}\n"))
+            .unwrap_or_else(|e| panic!("write .env: {e}"));
+
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args([
+                    "--state-dir",
+                    &state_dir.to_string_lossy(),
+                    "--workspace",
+                    &work_dir.to_string_lossy(),
+                ])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+        let sock_path = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !sock_path.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(sock_path.exists(), "srxd client.sock did not appear");
+
+        let mut shell = DesktopShell::new(
+            Box::new(HeadlessDesktopBackend::default()),
+            false,
+            ThemeId::SharbhDark,
+        );
+        shell.attach_daemon(state_dir.clone());
+
+        // 1. CoW worktree creation seeds committed .worktreeinclude safe file and excludes .env.
+        let wt = match shell
+            .dispatch_live_action(DesktopLiveAction::CreateWorktree(WorktreeCreateReq {
+                slug: "orca-desk".to_owned(),
+                branch: None,
+                base_ref: None,
+                cow_seed: true,
+            }))
+            .unwrap_or_else(|e| panic!("CreateWorktree: {e}"))
+        {
+            DesktopLiveResult::Worktree(wt) => wt,
+            other => panic!("unexpected CreateWorktree result: {other:?}"),
+        };
+        assert!(Path::new(&wt.path).join("local/ok.txt").is_file());
+        assert!(!Path::new(&wt.path).join(".env").exists());
+
+        // 2. Create run.
+        let run = match shell
+            .dispatch_live_action(DesktopLiveAction::CreateRun(RunCreateReq {
+                name: "desk-orca".to_owned(),
+                worktree_id: Some(wt.id.clone()),
+                max_depth: Some(2),
+            }))
+            .unwrap_or_else(|e| panic!("CreateRun: {e}"))
+        {
+            DesktopLiveResult::Run(run) => run,
+            other => panic!("unexpected CreateRun result: {other:?}"),
+        };
+
+        // 3. Create task.
+        let task = match shell
+            .dispatch_live_action(DesktopLiveAction::CreateTask(TaskCreateReq {
+                run_id: run.id.clone(),
+                title: "verify-desk".to_owned(),
+                spec: "check".to_owned(),
+                depends_on: Vec::new(),
+            }))
+            .unwrap_or_else(|e| panic!("CreateTask: {e}"))
+        {
+            DesktopLiveResult::Task(task) => task,
+            other => panic!("unexpected CreateTask result: {other:?}"),
+        };
+
+        // 4. Start worker with --on and --inject fields.
+        let disp = match shell
+            .dispatch_live_action(DesktopLiveAction::StartWorker(WorkerStartReq {
+                run_id: run.id.clone(),
+                task_id: task.id.clone(),
+                worktree_id: Some(wt.id.clone()),
+                agent: "claude".to_owned(),
+                command: Vec::new(),
+                parent_depth: 0,
+                target_server: Some("local".to_owned()),
+                inject_prompt: Some("run tests".to_owned()),
+            }))
+            .unwrap_or_else(|e| panic!("StartWorker: {e}"))
+        {
+            DesktopLiveResult::Dispatch(disp) => disp,
+            other => panic!("unexpected StartWorker result: {other:?}"),
+        };
+
+        // 5. Send mailbox message.
+        let sent = shell
+            .dispatch_live_action(DesktopLiveAction::SendMailbox(MailboxSendReq {
+                run_id: run.id.clone(),
+                sender: "desktop-user".to_owned(),
+                recipient: "@all".to_owned(),
+                body: "status check".to_owned(),
+            }))
+            .unwrap_or_else(|e| panic!("SendMailbox: {e}"));
+        assert!(matches!(sent, DesktopLiveResult::MailboxMessage(_)));
+
+        // 6. Read mailbox without marking read.
+        let msgs = match shell
+            .dispatch_live_action(DesktopLiveAction::CheckMailbox(MailboxCheckReq {
+                run_id: run.id.clone(),
+                recipient: "@all".to_owned(),
+                mark_read: false,
+            }))
+            .unwrap_or_else(|e| panic!("CheckMailbox: {e}"))
+        {
+            DesktopLiveResult::MailboxMessages(msgs) => msgs,
+            other => panic!("unexpected CheckMailbox result: {other:?}"),
+        };
+        assert!(!msgs.is_empty());
+
+        // 7. Create and resolve decision gate.
+        let gate = match shell
+            .dispatch_live_action(DesktopLiveAction::CreateGate(GateCreateReq {
+                run_id: run.id.clone(),
+                task_id: Some(task.id.clone()),
+                question: "ship?".to_owned(),
+                options: vec!["approve".to_owned(), "reject".to_owned()],
+            }))
+            .unwrap_or_else(|e| panic!("CreateGate: {e}"))
+        {
+            DesktopLiveResult::GateCreated(gate) => gate,
+            other => panic!("unexpected CreateGate result: {other:?}"),
+        };
+        let resolved = shell
+            .dispatch_live_action(DesktopLiveAction::ResolveGate(GateResolveReq {
+                gate_id: gate.id,
+                actor: "desktop-user".to_owned(),
+                decision: "approve".to_owned(),
+                note: None,
+            }))
+            .unwrap_or_else(|e| panic!("ResolveGate: {e}"));
+        assert!(matches!(resolved, DesktopLiveResult::Gate(_)));
+
+        // 8. Settle worker.
+        let settled = match shell
+            .dispatch_live_action(DesktopLiveAction::FinishWorker(WorkerDoneReq {
+                task_id: task.id.clone(),
+                dispatch_id: disp.dispatch_id.clone(),
+                outcome: OrchTaskStatus::Completed,
+                summary: "all green".to_owned(),
+            }))
+            .unwrap_or_else(|e| panic!("FinishWorker: {e}"))
+        {
+            DesktopLiveResult::Dispatch(disp) => disp,
+            other => panic!("unexpected FinishWorker result: {other:?}"),
+        };
+        assert_eq!(settled.status, "settled");
+
+        // TV Kiosk denies mutating Orca RPCs and mark_read=true, allows read-only CheckMailbox.
+        let mut kiosk = DesktopShell::new(
+            Box::new(HeadlessDesktopBackend::default()),
+            true,
+            ThemeId::SharbhDark,
+        );
+        kiosk.attach_daemon(state_dir.clone());
+        assert!(matches!(
+            kiosk.dispatch_live_action(DesktopLiveAction::CreateWorktree(WorktreeCreateReq {
+                slug: "nope".to_owned(),
+                branch: None,
+                base_ref: None,
+                cow_seed: true,
+            })),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
+        assert!(matches!(
+            kiosk.dispatch_live_action(DesktopLiveAction::CreateTask(TaskCreateReq {
+                run_id: run.id.clone(),
+                title: "nope".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+            })),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
+        assert!(matches!(
+            kiosk.dispatch_live_action(DesktopLiveAction::StartWorker(WorkerStartReq {
+                run_id: run.id.clone(),
+                task_id: task.id.clone(),
+                worktree_id: None,
+                agent: "claude".to_owned(),
+                command: Vec::new(),
+                parent_depth: 0,
+                target_server: None,
+                inject_prompt: None,
+            })),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
+        assert!(matches!(
+            kiosk.dispatch_live_action(DesktopLiveAction::FinishWorker(WorkerDoneReq {
+                task_id: task.id.clone(),
+                dispatch_id: disp.dispatch_id,
+                outcome: OrchTaskStatus::Completed,
+                summary: String::new(),
+            })),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
+        assert!(matches!(
+            kiosk.dispatch_live_action(DesktopLiveAction::SendMailbox(MailboxSendReq {
+                run_id: run.id.clone(),
+                sender: "kiosk".to_owned(),
+                recipient: "@all".to_owned(),
+                body: "nope".to_owned(),
+            })),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
+        assert!(matches!(
+            kiosk.dispatch_live_action(DesktopLiveAction::CreateGate(GateCreateReq {
+                run_id: run.id.clone(),
+                task_id: None,
+                question: "nope?".to_owned(),
+                options: vec!["approve".to_owned()],
+            })),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
+        assert!(matches!(
+            kiosk.dispatch_live_action(DesktopLiveAction::CheckMailbox(MailboxCheckReq {
+                run_id: run.id.clone(),
+                recipient: "@all".to_owned(),
+                mark_read: true,
+            })),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
+        let kiosk_read =
+            kiosk.dispatch_live_action(DesktopLiveAction::CheckMailbox(MailboxCheckReq {
+                run_id: run.id,
+                recipient: "@all".to_owned(),
+                mark_read: false,
+            }));
+        assert!(matches!(
+            kiosk_read,
+            Ok(DesktopLiveResult::MailboxMessages(_))
+        ));
+
+        drop(_srxd);
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+    }
 }

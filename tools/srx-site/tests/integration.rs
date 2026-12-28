@@ -6371,6 +6371,9 @@ fn orca_migration_page_builds_cleanly_for_website() {
     assert!(html.contains("auto_run_denied = true"));
     assert!(html.contains("CoW"));
     assert!(html.contains("/worker-done"));
+    assert!(html.contains("/import-orca"));
+    assert!(html.contains("/tasks"));
+    assert!(html.contains("/workspace/orca/preview"));
     assert!(
         srx_site::verify::verify_tier1_no_executable_scripts(
             std::path::Path::new("migrate/orca/index.html"),

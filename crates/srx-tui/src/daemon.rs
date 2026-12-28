@@ -4070,20 +4070,8 @@ impl DaemonBridge {
                 Ok(summary)
             }
             "/inbox" => {
-                let mut it = rest.split_whitespace();
-                let run_id = it
-                    .next()
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "usage: /inbox <run_id> <recipient>".to_owned())?;
-                let recipient = it
-                    .next()
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "usage: /inbox <run_id> <recipient>".to_owned())?;
-                let msgs = self.check_mailbox(&MailboxCheckReq {
-                    run_id: run_id.to_owned(),
-                    recipient: recipient.to_owned(),
-                    mark_read: false,
-                })?;
+                let req = parse_inbox_check_slash_args(rest)?;
+                let msgs = self.check_mailbox(&req)?;
                 let preview = msgs
                     .iter()
                     .take(5)
@@ -4096,7 +4084,10 @@ impl DaemonBridge {
                     preview
                 };
                 let summary = app.scrub_text(&format!(
-                    "[srxd] inbox run={run_id} to={recipient} count={}: {body}",
+                    "[srxd] inbox run={} to={} mark_read={} count={}: {body}",
+                    req.run_id,
+                    req.recipient,
+                    req.mark_read,
                     msgs.len()
                 ));
                 app.push_chat_line(&summary);
@@ -4153,6 +4144,35 @@ impl DaemonBridge {
                     rec.run_id,
                     rec.status.as_str(),
                     rec.title
+                ));
+                app.push_chat_line(&summary);
+                Ok(summary)
+            }
+            "/tasks" => {
+                let run_id = if let Some(explicit) = rest.split_whitespace().next() {
+                    explicit.to_owned()
+                } else {
+                    self.list_runs()?
+                        .into_iter()
+                        .next()
+                        .map(|r| r.id)
+                        .ok_or_else(|| "no active runs (usage: /tasks <run_id>)".to_owned())?
+                };
+                let tasks = self.list_tasks(&run_id)?;
+                let preview = tasks
+                    .iter()
+                    .take(10)
+                    .map(|t| format!("{} [{}] {}", t.id, t.status.as_str(), t.title))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                let body = if preview.is_empty() {
+                    "empty".to_owned()
+                } else {
+                    preview
+                };
+                let summary = app.scrub_text(&format!(
+                    "[srxd] tasks run={run_id} count={}: {body}",
+                    tasks.len()
                 ));
                 app.push_chat_line(&summary);
                 Ok(summary)
@@ -4963,6 +4983,30 @@ pub fn parse_worker_done_slash_args(rest: &str) -> Result<WorkerDoneReq, String>
     })
 }
 
+/// Parses `/inbox <run_id> <recipient> [--mark-read]`.
+pub fn parse_inbox_check_slash_args(rest: &str) -> Result<MailboxCheckReq, String> {
+    let usage = "usage: /inbox <run_id> <recipient> [--mark-read]";
+    let mut mark_read = false;
+    let mut positional: Vec<&str> = Vec::new();
+    for tok in rest.split_whitespace() {
+        if tok == "--mark-read" {
+            mark_read = true;
+        } else if tok.starts_with("--") {
+            return Err(format!("unknown flag '{tok}' — {usage}"));
+        } else {
+            positional.push(tok);
+        }
+    }
+    if positional.len() != 2 {
+        return Err(usage.to_owned());
+    }
+    Ok(MailboxCheckReq {
+        run_id: positional[0].to_owned(),
+        recipient: positional[1].to_owned(),
+        mark_read,
+    })
+}
+
 /// Parses `/worker-start <run_id> <task_id> <agent> [--on <server>] [--inject <prompt...>]`.
 pub fn parse_worker_start_slash_args(rest: &str) -> Result<WorkerStartReq, String> {
     let usage =
@@ -5222,6 +5266,37 @@ pub fn preview_tui_orca_yaml(
 #[cfg(test)]
 mod approval_binding_tests {
     use super::*;
+
+    #[test]
+    fn parse_inbox_check_accepts_optional_mark_read_and_rejects_invalid() {
+        let plain =
+            parse_inbox_check_slash_args("run-1 @all").unwrap_or_else(|e| panic!("plain: {e}"));
+        assert_eq!(plain.run_id, "run-1");
+        assert_eq!(plain.recipient, "@all");
+        assert!(!plain.mark_read);
+
+        let end = parse_inbox_check_slash_args("run-1 @idle --mark-read")
+            .unwrap_or_else(|e| panic!("end flag: {e}"));
+        assert_eq!(end.recipient, "@idle");
+        assert!(end.mark_read);
+
+        let mid = parse_inbox_check_slash_args("run-1 --mark-read @all")
+            .unwrap_or_else(|e| panic!("mid flag: {e}"));
+        assert_eq!(mid.run_id, "run-1");
+        assert_eq!(mid.recipient, "@all");
+        assert!(mid.mark_read);
+
+        let start = parse_inbox_check_slash_args("--mark-read run-1 @worktree:wt-1")
+            .unwrap_or_else(|e| panic!("start flag: {e}"));
+        assert_eq!(start.run_id, "run-1");
+        assert_eq!(start.recipient, "@worktree:wt-1");
+        assert!(start.mark_read);
+
+        assert!(parse_inbox_check_slash_args("").is_err());
+        assert!(parse_inbox_check_slash_args("run-1").is_err());
+        assert!(parse_inbox_check_slash_args("run-1 @all extra").is_err());
+        assert!(parse_inbox_check_slash_args("run-1 @all --bogus").is_err());
+    }
 
     #[test]
     fn parse_wt_create_accepts_cow_flag_in_any_position() {

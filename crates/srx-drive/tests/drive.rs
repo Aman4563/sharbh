@@ -1711,6 +1711,16 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert_eq!(src, "builtin");
     assert!(body.contains("srx worker start"));
     assert!(srx_tui::daemon::resolve_tui_skill_topic("../etc/passwd", None).is_err());
+    let inbox_ro = srx_tui::daemon::parse_inbox_check_slash_args("r1 @all")
+        .unwrap_or_else(|e| panic!("parse_inbox_check_slash_args ro: {e}"));
+    assert!(!inbox_ro.mark_read);
+    let inbox_rw = srx_tui::daemon::parse_inbox_check_slash_args("r1 @idle --mark-read")
+        .unwrap_or_else(|e| panic!("parse_inbox_check_slash_args rw: {e}"));
+    assert!(inbox_rw.mark_read);
+    assert!(
+        srx_tui::daemon::preview_tui_orca_yaml("../escape.yaml", Some(std::path::Path::new(".")))
+            .is_err()
+    );
 
     // 4. Web (Wave O2/O5/O8/O9): 0 B JS SSR Orca summary + all 5 Operator forms; Kiosk omits them.
     let session = srx_web::WebSessionSummary {
@@ -1764,7 +1774,10 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
         "/workspace/daemon/worker/start",
         "/workspace/daemon/worker/done",
         "/workspace/daemon/inbox/send",
+        "/workspace/daemon/inbox/check",
+        "name=\"mark_read\"",
         "/workspace/daemon/gate/create",
+        "/workspace/orca/preview",
     ] {
         assert!(html.contains(action), "missing Operator form {action}");
     }
@@ -1803,6 +1816,7 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
         "/workspace/daemon/worker/start",
         "/workspace/daemon/worker/done",
         "/workspace/daemon/inbox/send",
+        "name=\"mark_read\"",
         "/workspace/daemon/gate/create",
     ] {
         assert!(
@@ -1810,4 +1824,7 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
             "KioskViewer HTML leaked mutating form {action}"
         );
     }
+    assert!(kiosk_html.contains("/workspace/daemon/inbox/check"));
+    assert!(kiosk_html.contains("/workspace/orca/preview"));
+    assert!(!kiosk_html.to_ascii_lowercase().contains("<script"));
 }
