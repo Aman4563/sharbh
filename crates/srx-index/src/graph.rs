@@ -20,56 +20,8 @@ use std::io::Read;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0o400000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NONBLOCK: i32 = 0x0004;
-#[cfg(target_os = "linux")]
-const UNIX_O_NONBLOCK: i32 = 0o4000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NONBLOCK: i32 = 0;
+#[cfg(unix)]
+use srx_sys::{UNIX_O_NOFOLLOW, UNIX_O_NONBLOCK};
 
 /// Maximum lazy unlinked mention hits returned per `graph_backlinks` call.
 pub const DEFAULT_MAX_UNLINKED_HITS: u32 = 100;

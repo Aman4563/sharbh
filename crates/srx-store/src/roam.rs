@@ -344,7 +344,8 @@ impl KernelStore {
         let tx = conn
             .transaction()
             .map_err(|e| KernelError::Storage(format!("redeem_roam_invite tx: {e}")))?;
-        let row: Option<(String, String, u8, u32, u32, i64, Option<i64>)> = tx
+        type RoamInviteRow = (String, String, u8, u32, u32, i64, Option<i64>);
+        let row: Option<RoamInviteRow> = tx
             .query_row(
                 "SELECT invite_id, scope_place_id, role_u8, max_uses, used_count, expires_ns, revoked_ns
                  FROM roam_invites WHERE slug = ?1",

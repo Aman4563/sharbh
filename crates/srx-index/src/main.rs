@@ -22,56 +22,8 @@ const MAX_INDEX_FILES: usize = 128;
 const MAX_INDEX_FILE_BYTES: u64 = 64 * 1024;
 const MAX_MAP_NODES: usize = 64;
 
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0o400000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NONBLOCK: i32 = 0x0004;
-#[cfg(target_os = "linux")]
-const UNIX_O_NONBLOCK: i32 = 0o4000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NONBLOCK: i32 = 0;
+#[cfg(unix)]
+use srx_sys::{UNIX_O_NOFOLLOW, UNIX_O_NONBLOCK};
 
 fn validate_cli_arg(value: &str, label: &str) -> Result<(), String> {
     if value.chars().any(srx_proto::is_invisible_or_control) {
