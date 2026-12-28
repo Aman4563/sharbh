@@ -192,6 +192,7 @@ fn preflight_fetch_checks_enabled_quotas_and_model_fit() {
         disabled.preflight_fetch(1024, false, None, None),
         Err(BlobError::PolicyDenied(_))
     ));
+    drop(disabled);
 
     let runtime = match BlobRuntime::open(dir.clone(), BlobConfig::default()) {
         Ok(r) => r,
@@ -1022,6 +1023,7 @@ fn public_swarm_policy_gate_and_live_bt_public_worker_round_trip() {
         ),
         Err(BlobError::PolicyDenied(_))
     ));
+    drop(disabled_rt);
 
     // 2. enabled = true still denies LanVpnMesh and respects WORKER_ID_BLOB_BT quarantine.
     let rt = match BlobRuntime::open(dir.clone(), BlobConfig::default()) {

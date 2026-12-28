@@ -105,11 +105,12 @@ mod unix_enterprise_e2e_tests {
         let work_dir = base.join("w");
         fs::create_dir_all(&work_dir)?;
 
+        fs::create_dir_all(&state_dir)?;
+        seed_canary_audit_row(&state_dir, ChangeId([0x5a; 16]))?;
         let rt = Arc::new(DaemonRuntime::open(DaemonConfig::zero_config(
             state_dir.clone(),
             work_dir,
         ))?);
-        seed_canary_audit_row(&state_dir, ChangeId([0x5a; 16]))?;
 
         let client_sock = rt.client_sock.clone();
         let shutdown = Arc::new(Notify::new());
@@ -204,11 +205,12 @@ mod unix_enterprise_e2e_tests {
         let work_dir = base.join("w");
         fs::create_dir_all(&work_dir)?;
 
+        fs::create_dir_all(&state_dir)?;
+        seed_canary_audit_row(&state_dir, ChangeId([0x7c; 16]))?;
         let rt = Arc::new(DaemonRuntime::open(DaemonConfig::zero_config(
             state_dir.clone(),
             work_dir,
         ))?);
-        seed_canary_audit_row(&state_dir, ChangeId([0x7c; 16]))?;
 
         let client_sock = rt.client_sock.clone();
         let shutdown = Arc::new(Notify::new());
@@ -392,13 +394,14 @@ mod unix_enterprise_e2e_tests {
         let adv_bytes = b"srx-advisory-e2e-fixture-v1";
         let expected_adv_sha = srx_policy::sha256_hex_lower(adv_bytes);
 
+        fs::create_dir_all(&state_dir)?;
+        seed_canary_audit_row(&state_dir, ChangeId([0x9e; 16]))?;
         let rt = Arc::new(DaemonRuntime::open_with_mdm(
             DaemonConfig::zero_config(state_dir.clone(), work_dir),
             &StubMdmLoader(mdm_json.to_owned()),
         )?);
         let expected_policy_sha = rt.status()?.policy_bundle_sha256;
         fs::write(state_dir.join("srx-advisory.db"), adv_bytes)?;
-        seed_canary_audit_row(&state_dir, ChangeId([0x9e; 16]))?;
 
         let client_sock = rt.client_sock.clone();
         let shutdown = Arc::new(Notify::new());

@@ -420,6 +420,7 @@ fn store_preserves_crlf_blocks_marker_injection_rolls_back_and_guards_cas() {
     // 7. Symlinked cas_dir is rejected by StoredDebugController::new.
     #[cfg(unix)]
     {
+        drop(ctrl);
         let cas_link = dir.join("cas-link");
         std::os::unix::fs::symlink(&cas, &cas_link).unwrap_or_else(|e| panic!("symlink cas: {e}"));
         let store2 =
